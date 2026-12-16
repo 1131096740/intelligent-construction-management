@@ -2761,5 +2761,12 @@ describe("退款经营投影按实际账户收付", () => {
       companyEntityId: "co-xiongcheng"
     });
     expect(companyView.operating.confirmedCostCents).toBe("0");
+    expect(tx.projectAffiliateAssignment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          assignmentKind: "external_affiliate"
+        })
+      })
+    );
   });
 });

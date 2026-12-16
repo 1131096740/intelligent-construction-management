@@ -239,6 +239,85 @@ function normalizeContractSigningSubjectType(
   return value;
 }
 
+const SELF_OPERATED_EXTERNAL_CONTRACT_FORBIDDEN_MESSAGE =
+  "自营总包项目无外部施工企业，不支持表外、对上或已签直接登记合同";
+
+function isExternalOrDirectSignedContract(input: {
+  relationship?: string | null;
+  signingSubjectType?: string | null;
+  handlingMode?: string | null;
+  draftData?: unknown;
+}): boolean {
+  if (
+    input.relationship === "outside" ||
+    input.relationship === "upward" ||
+    input.signingSubjectType === "affiliate" ||
+    input.signingSubjectType === "upward" ||
+    input.handlingMode === "direct_signed"
+  ) {
+    return true;
+  }
+  if (input.draftData && typeof input.draftData === "object" && !Array.isArray(input.draftData)) {
+    const draft = input.draftData as Record<string, unknown>;
+    if (draft.relationship === "outside" || draft.relationship === "upward") {
+      return true;
+    }
+    const basics =
+      draft.contractBasics && typeof draft.contractBasics === "object" && !Array.isArray(draft.contractBasics)
+        ? (draft.contractBasics as Record<string, unknown>)
+        : null;
+    if (basics?.relationship === "outside" || basics?.relationship === "upward") {
+      return true;
+    }
+    const direct =
+      draft.directSigningInput &&
+      typeof draft.directSigningInput === "object" &&
+      !Array.isArray(draft.directSigningInput)
+        ? (draft.directSigningInput as Record<string, unknown>)
+        : null;
+    if (
+      direct?.source === "direct_signed" ||
+      direct?.relationship === "outside" ||
+      direct?.relationship === "upward"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function assertContractAllowedForProjectMode(
+  client: { project?: { findUnique?: unknown } },
+  projectId: string,
+  input: {
+    relationship?: string | null;
+    signingSubjectType?: string | null;
+    handlingMode?: string | null;
+    draftData?: unknown;
+  },
+  knownContractingMode?: string | null
+): Promise<void> {
+  if (!isExternalOrDirectSignedContract(input)) {
+    return;
+  }
+  let contractingMode = knownContractingMode;
+  if (contractingMode === undefined && typeof client.project?.findUnique === "function") {
+    const project = await (
+      client.project.findUnique as (args: {
+        where: { id: string };
+        select: { contractingMode: true };
+      }) => Promise<{ contractingMode?: string | null } | null>
+    )({
+      where: { id: projectId },
+      select: { contractingMode: true }
+    });
+    contractingMode = project?.contractingMode;
+  }
+  if (contractingMode === "self_operated") {
+    throw new BadRequestException(SELF_OPERATED_EXTERNAL_CONTRACT_FORBIDDEN_MESSAGE);
+  }
+}
+
 @Injectable()
 export class ContractService {
   @Inject(BusinessEntryTransactionService)
@@ -274,8 +353,8 @@ export class ContractService {
   async canCreateUpwardPendingDraft(projectId: string, actorUserId: string): Promise<boolean> {
     try {
       return await this.prisma.$transaction(async tx => {
-        const project = await tx.project.findUnique({ where: { id: projectId }, select: { isActive: true } });
-        if (!project?.isActive) return false;
+        const project = await tx.project.findUnique({ where: { id: projectId }, select: { isActive: true, contractingMode: true } });
+        if (!project?.isActive || project.contractingMode === "self_operated") return false;
         const access = await resolveGovernedFinalArchiveAccess(tx, { projectId, actorUserId, handlerUserId: actorUserId });
         if (!access.canUpload) return false;
         const saveWitness = await discoverUpwardPendingSave(tx);
@@ -300,14 +379,24 @@ export class ContractService {
       throw new BadRequestException("业务场景与场景模板映射必须同时选择或同时留空");
     }
     return this.prisma.$transaction(async (tx) => {
-      const [project] = await tx.$queryRaw<Array<{ id: string; isActive: boolean }>>(Prisma.sql`
-        SELECT "id", "isActive" FROM "Project"
+      const [project] = await tx.$queryRaw<Array<{ id: string; isActive: boolean; contractingMode?: string | null }>>(Prisma.sql`
+        SELECT "id", "isActive", "contractingMode" FROM "Project"
         WHERE "id" = ${input.projectId}
         FOR UPDATE
       `);
       if (!project?.isActive) {
         throw new BadRequestException("项目不存在或已停用，不能新建合同草稿");
       }
+      await assertContractAllowedForProjectMode(
+        tx,
+        input.projectId,
+        {
+          relationship: input.relationship,
+          signingSubjectType,
+          handlingMode: input.handlingMode
+        },
+        project.contractingMode
+      );
       const affiliate = signingSubjectType === "affiliate"
         ? await resolveCurrentProjectAffiliate(tx, input.projectId)
         : null;
@@ -554,13 +643,26 @@ export class ContractService {
     }
     const upwardDirect = input.handlingMode === "direct_signed" && input.relationship === "upward";
     if (upwardDirect && input.paymentTermsOriginalText !== undefined) throw new BadRequestException("新建对上已签草稿时不能同时写入付款约定");
+    await assertContractAllowedForProjectMode(this.prisma, input.projectId, {
+      relationship: input.relationship,
+      handlingMode: input.handlingMode
+    });
     return this.prisma.$transaction(async tx => {
       const upwardQualification = upwardDirect ? await qualifyUpwardPendingCreate(tx) : null;
       const directQualification = !upwardDirect && input.handlingMode === "direct_signed" ? await assertDirectPendingSourceQualification(tx) : null;
-      const [project] = await tx.$queryRaw<Array<{ id: string; isActive: boolean }>>(Prisma.sql`
-        SELECT "id", "isActive" FROM "Project" WHERE "id" = ${input.projectId} FOR UPDATE
+      const [project] = await tx.$queryRaw<Array<{ id: string; isActive: boolean; contractingMode?: string | null }>>(Prisma.sql`
+        SELECT "id", "isActive", "contractingMode" FROM "Project" WHERE "id" = ${input.projectId} FOR UPDATE
       `);
       if (!project?.isActive) throw new BadRequestException("项目不存在或已停用，不能新建合同草稿");
+      await assertContractAllowedForProjectMode(
+        tx,
+        input.projectId,
+        {
+          relationship: input.relationship,
+          handlingMode: input.handlingMode
+        },
+        project.contractingMode
+      );
       const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replaceAll("-", "");
       const temporaryCode = `草稿-${date}-${Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0")}`;
       if (directQualification) await assertDirectPendingSourceContinuity(tx, directQualification);
@@ -669,6 +771,15 @@ export class ContractService {
       if (!source) throw new NotFoundException("未找到来源合同草稿");
       const project = await tx.project.findUnique({ where: { id: sourceContract.projectId } });
       if (!project?.isActive) throw new ConflictException("来源合同所属项目已停用，不能复制");
+      await assertContractAllowedForProjectMode(
+        tx,
+        sourceContract.projectId,
+        {
+          signingSubjectType: source.signingSubjectType,
+          draftData: source.draftData
+        },
+        project.contractingMode
+      );
 
       const now = new Date();
       const datePart = chinaDateOnly(now).replaceAll("-", "");
@@ -880,6 +991,10 @@ export class ContractService {
       if (!latest || latest.id !== effectiveVersionId) {
         throw new BadRequestException("只能从当前最新生效合同版本发起变更");
       }
+      await assertContractAllowedForProjectMode(tx, contract.projectId, {
+        signingSubjectType: latest.signingSubjectType,
+        draftData: latest.draftData
+      });
       const latestVersion = await tx.contractVersion.findFirst({
         where: { contractId: contract.id },
         orderBy: { versionNo: "desc" },
@@ -1887,6 +2002,18 @@ export class ContractService {
       if (version.status !== "seal_approved_pending_archive") {
         throw new Error("当前合同尚不能上传签字归档文件，请先完成合同审批和用章审批");
       }
+      if (isExternalOrDirectSignedContract({ signingSubjectType: version.signingSubjectType, draftData: version.draftData })) {
+        const archiveContract = await tx.contract.findUnique({
+          where: { id: version.contractId },
+          select: { projectId: true }
+        });
+        if (archiveContract) {
+          await assertContractAllowedForProjectMode(tx, archiveContract.projectId, {
+            signingSubjectType: version.signingSubjectType,
+            draftData: version.draftData
+          });
+        }
+      }
 
       if (!this.files) {
         throw new Error("合同归档文件服务暂不可用，请稍后重试或联系管理员");
@@ -1993,6 +2120,10 @@ export class ContractService {
         });
         if (!contract) throw new Error("未找到合同主信息，请刷新合同后重试");
         if (contract.voidedAt) throw new Error("作废合同不能提交审批，请重新选择有效合同");
+        await assertContractAllowedForProjectMode(tx, contract.projectId, {
+          signingSubjectType: version.signingSubjectType,
+          draftData: version.draftData
+        });
         if (
           submissionRequest
             ? contract.ownerUserId !== actorUserId
@@ -3678,6 +3809,18 @@ export class ContractService {
       }
       const version = await tx.contractVersion.findUnique({ where: { id: contractVersionId } });
       if (!version) throw new BadRequestException("未找到合同版本，请刷新合同台账后重试");
+      if (isExternalOrDirectSignedContract({ signingSubjectType: version.signingSubjectType, draftData: version.draftData })) {
+        const archiveContract = await tx.contract.findUnique({
+          where: { id: version.contractId },
+          select: { projectId: true }
+        });
+        if (archiveContract) {
+          await assertContractAllowedForProjectMode(tx, archiveContract.projectId, {
+            signingSubjectType: version.signingSubjectType,
+            draftData: version.draftData
+          });
+        }
+      }
 
       if (version.status !== "pending_archive_confirm") {
         throw new ConflictException("当前合同版本尚不能确认归档，请先完成用印并上传已签署合同归档文件");

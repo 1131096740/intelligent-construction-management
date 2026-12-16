@@ -109,6 +109,13 @@ interface TakeoverFactRow {
   amountCents: bigint | null;
 }
 
+const SELF_OPERATED_FORBIDDEN_TAKEOVER_SCENES = new Set<string>([
+  "construction_enterprise_company_payment",
+  "construction_enterprise_downstream_payment",
+  "construction_enterprise_deduction",
+  "construction_enterprise_wage"
+]);
+
 @Injectable()
 export class OperatingTakeoverService {
   constructor(
@@ -147,9 +154,10 @@ export class OperatingTakeoverService {
   }
 
   async sceneList(projectId: string, actorUserId: string) {
-    const roles = await this.assertProjectAction(projectId, actorUserId, "operating_takeover.manage");
+    const { project, roles } = await this.assertProjectActionWithProject(projectId, actorUserId, "operating_takeover.manage");
     return OPERATING_TAKEOVER_SCENE_DEFINITIONS.filter((definition) =>
-      definition.permissions?.view?.some((role) => roles.includes(role))
+      definition.permissions?.view?.some((role) => roles.includes(role)) &&
+      (project.contractingMode !== "self_operated" || !SELF_OPERATED_FORBIDDEN_TAKEOVER_SCENES.has(definition.key))
     ).map((definition) => ({
         key: definition.key,
         entityType: definition.entityType,
@@ -168,7 +176,7 @@ export class OperatingTakeoverService {
     const project = await this.project(projectId);
     const rows = this.inputRows(input);
     const existing = await this.existingRows(projectId);
-    const result = await this.evaluateRows(projectId, actorUserId, rows, project.operatingLedgerEffectiveDate, existing, this.batchCreatorValidationRoles(roles));
+    const result = await this.evaluateRows(projectId, actorUserId, rows, project.operatingLedgerEffectiveDate, existing, this.batchCreatorValidationRoles(roles), project.contractingMode);
     return {
       ...result,
       zeroWrites: true,
@@ -226,7 +234,7 @@ export class OperatingTakeoverService {
     const rows = this.inputRows(input);
     if (!rows.length) throw new BadRequestException("历史接管批次至少需要一行业务事实");
     const existing = await this.existingRows(projectId);
-    const checked = await this.evaluateRows(projectId, actorUserId, rows, project.operatingLedgerEffectiveDate, existing, this.batchCreatorValidationRoles(roles));
+    const checked = await this.evaluateRows(projectId, actorUserId, rows, project.operatingLedgerEffectiveDate, existing, this.batchCreatorValidationRoles(roles), project.contractingMode);
     if (checked.summary.blockedRows > 0) {
       throw new BadRequestException({
         message: "历史接管预检存在阻断项，不能生成草稿",
@@ -462,7 +470,7 @@ export class OperatingTakeoverService {
     if (!current) throw new NotFoundException("历史接管行不存在，请刷新后重试");
     if (current.batch.status === "activated") throw new ConflictException("批次已激活，只能追加更正或冲销，不能修改原接管行");
     if (current.revision !== input.expectedRevision) throw new ConflictException("接管行版本已变化，请刷新后再修改");
-    const checked = await this.evaluateRows(projectId, actorUserId, [{ sceneKey: current.sceneKey, definitionVersion: current.definitionVersion, values: input.values }], project.operatingLedgerEffectiveDate, await this.existingRows(projectId, rowId), undefined);
+    const checked = await this.evaluateRows(projectId, actorUserId, [{ sceneKey: current.sceneKey, definitionVersion: current.definitionVersion, values: input.values }], project.operatingLedgerEffectiveDate, await this.existingRows(projectId, rowId), undefined, project.contractingMode);
     const checkedRow = checked.rows[0];
     if (checked.summary.blockedRows > 0) throw new BadRequestException({ message: "接管行未通过业务校验", issues: checkedRow.issues });
     await this.prisma.$transaction(async (tx) => {
@@ -619,7 +627,7 @@ export class OperatingTakeoverService {
     return result;
   }
 
-  private async evaluateRows(projectId: string, actorUserId: string, rows: TakeoverRowInput[], effectiveDate: Date | null, existing: Array<{ sceneKey: string; rowFingerprint?: string | null; businessRef: string | null; occurredAt: Date | null; amountCents: bigint | null }>, validationRoles?: readonly RoleKey[]): Promise<TakeoverCheckResult> {
+  private async evaluateRows(projectId: string, actorUserId: string, rows: TakeoverRowInput[], effectiveDate: Date | null, existing: Array<{ sceneKey: string; rowFingerprint?: string | null; businessRef: string | null; occurredAt: Date | null; amountCents: bigint | null }>, validationRoles?: readonly RoleKey[], contractingMode?: string | null): Promise<TakeoverCheckResult> {
     const output: CheckedTakeoverRow[] = [];
     const fingerprintsInWorkbook = new Map<string, number>();
     for (const [index, input] of rows.entries()) {
@@ -629,6 +637,13 @@ export class OperatingTakeoverService {
       if (!definition) {
         output.push({ rowNo: index + 1, sceneKey: sceneKey ?? "", values: input.values, definitionVersion: null, amountCents: null, evidenceLevel: null, duplicateStatus: "none", duplicateNote: null, occurredAt: null, issues: [{ code: "unknown_scene", severity: "error", message: "接管场景不存在" }] });
         continue;
+      }
+      if (contractingMode === "self_operated" && SELF_OPERATED_FORBIDDEN_TAKEOVER_SCENES.has(definition.key)) {
+        issues.push({
+          code: "self_operated_forbidden_scene",
+          severity: "error",
+          message: "自营总包项目无外部施工企业，不支持施工企业专用历史接管场景"
+        });
       }
       let normalized: ReturnType<typeof normalizeTakeoverRow> | undefined;
       try {
@@ -682,8 +697,17 @@ export class OperatingTakeoverService {
 
   private async factInput(tx: DbTransaction, projectId: string, batch: TakeoverFactBatch, row: TakeoverFactRow, actorUserId: string): Promise<{ input: AppendOperatingFactInput; entryKind: OperatingFactEntryKind }> {
     if (!(row.occurredAt instanceof Date)) throw new BadRequestException("历史接管行缺少发生日期，不能激活");
-    const project = await tx.project.findUnique({ where: { id: projectId, isActive: true }, select: { operatingLedgerEffectiveDate: true } });
+    const project = await tx.project.findUnique({ where: { id: projectId, isActive: true }, select: { operatingLedgerEffectiveDate: true, contractingMode: true, generalContractorCompanyEntityId: true } });
     if (!project?.operatingLedgerEffectiveDate) throw new BadRequestException("项目尚未设置经营账生效日期，不能激活");
+    const isSelfOperated = project.contractingMode === "self_operated";
+    if (isSelfOperated) {
+      if (SELF_OPERATED_FORBIDDEN_TAKEOVER_SCENES.has(row.sceneKey)) {
+        throw new BadRequestException("自营总包项目无外部施工企业，不支持施工企业专用历史接管场景");
+      }
+      if (!project.generalContractorCompanyEntityId) {
+        throw new BadRequestException("自营总包项目缺少总包公司配置，不能激活");
+      }
+    }
     const assignment = await tx.projectAffiliateAssignment.findFirst({ where: { projectId, effectiveFrom: { lte: row.occurredAt }, OR: [{ endedAt: null }, { endedAt: { gt: row.occurredAt } }] }, orderBy: { effectiveFrom: "desc" } });
     if (!assignment) throw new BadRequestException("事实日没有有效的施工企业档案，不能激活");
     if (row.amountCents === null) throw new BadRequestException("历史接管行金额不能为空，不能激活");
@@ -728,8 +752,11 @@ export class OperatingTakeoverService {
           : targetWasFrozen ? "construction_enterprise_funds_freeze" : "construction_enterprise_funds_decrease";
       }
     }
-    const subjects = await this.subjects(tx, projectId, row.occurredAt, assignment, row.sceneKey, values);
-    const impacts = this.impacts(row.sceneKey, amountCents, values, subjects, returnImpactKind, returnFundsImpactKind);
+    const subjects = await this.subjects(tx, projectId, row.occurredAt, assignment, row.sceneKey, values, {
+      isSelfOperated,
+      generalContractorCompanyEntityId: project.generalContractorCompanyEntityId ?? null
+    });
+    const impacts = this.impacts(row.sceneKey, amountCents, values, subjects, returnImpactKind, returnFundsImpactKind, isSelfOperated);
     if (!OPERATING_FACT_KINDS.includes(factKind) || !impacts.length) throw new BadRequestException("历史接管行未能生成合法经营事实");
     const confirmation = batch.confirmations?.find((item) => item.profession === "finance") ?? batch.confirmations?.[0];
     const confirmedAt = confirmation?.confirmedAt ?? new Date();
@@ -802,8 +829,33 @@ export class OperatingTakeoverService {
     return { input, entryKind };
   }
 
-  private async subjects(tx: DbTransaction, projectId: string, occurredAt: Date, assignment: { businessPartyId: string }, sceneKey: string, values: Record<string, unknown>): Promise<OperatingFactSubjects> {
+  private async subjects(
+    tx: DbTransaction,
+    projectId: string,
+    occurredAt: Date,
+    assignment: { businessPartyId: string },
+    sceneKey: string,
+    values: Record<string, unknown>,
+    projectMode: { isSelfOperated: boolean; generalContractorCompanyEntityId: string | null } = {
+      isSelfOperated: false,
+      generalContractorCompanyEntityId: null
+    }
+  ): Promise<OperatingFactSubjects> {
+    if (projectMode.isSelfOperated && SELF_OPERATED_FORBIDDEN_TAKEOVER_SCENES.has(sceneKey)) {
+      throw new BadRequestException("自营总包项目无外部施工企业，不支持施工企业专用历史接管场景");
+    }
     const constructionEnterprise: OperatingSubjectReference = { kind: "construction_enterprise", id: assignment.businessPartyId };
+    const generalContractorSubject: OperatingSubjectReference = projectMode.isSelfOperated
+      ? (() => {
+          if (!projectMode.generalContractorCompanyEntityId) {
+            throw new BadRequestException("自营总包项目缺少总包公司配置，不能激活");
+          }
+          return {
+            kind: "participating_company" as const,
+            id: projectMode.generalContractorCompanyEntityId
+          };
+        })()
+      : constructionEnterprise;
     const participant = async (name: unknown): Promise<OperatingSubjectReference> => {
       const text = textValue(name);
       if (!text) throw new BadRequestException("历史接管行缺少我方公司主体");
@@ -824,8 +876,8 @@ export class OperatingTakeoverService {
       return { kind: "employee", id: `employee:${text}` };
     };
     switch (sceneKey) {
-      case "owner_settlement": return { debtor: await party(values.counterpartyName, "owner"), creditor: constructionEnterprise };
-      case "owner_payment": return { actualPayer: await party(values.actualPayerName ?? values.counterpartyName, "owner"), payee: constructionEnterprise };
+      case "owner_settlement": return { debtor: await party(values.counterpartyName, "owner"), creditor: generalContractorSubject };
+      case "owner_payment": return { actualPayer: await party(values.actualPayerName ?? values.counterpartyName, "owner"), payee: generalContractorSubject };
       case "construction_enterprise_company_payment": return { actualPayer: constructionEnterprise, payee: await participant(values.payeeName ?? values.counterpartyName) };
       case "construction_enterprise_downstream_payment": return { actualPayer: constructionEnterprise, payee: await party(values.payeeName ?? values.counterpartyName, "downstream_counterparty") };
       case "construction_enterprise_deduction": return { costBearingCompany: constructionEnterprise };
@@ -848,11 +900,14 @@ export class OperatingTakeoverService {
     }
   }
 
-  private impacts(sceneKey: string, amountCents: bigint, values: Record<string, unknown>, subjects: OperatingFactSubjects, returnImpactKind?: "estimated_clearing_expense" | "confirmed_cost", returnFundsImpactKind: "construction_enterprise_funds_release" | "construction_enterprise_funds_increase" | "construction_enterprise_funds_freeze" | "construction_enterprise_funds_decrease" = "construction_enterprise_funds_increase"): OperatingImpactInput[] {
+  private impacts(sceneKey: string, amountCents: bigint, values: Record<string, unknown>, subjects: OperatingFactSubjects, returnImpactKind?: "estimated_clearing_expense" | "confirmed_cost", returnFundsImpactKind: "construction_enterprise_funds_release" | "construction_enterprise_funds_increase" | "construction_enterprise_funds_freeze" | "construction_enterprise_funds_decrease" = "construction_enterprise_funds_increase", isSelfOperated = false): OperatingImpactInput[] {
+    if (isSelfOperated && SELF_OPERATED_FORBIDDEN_TAKEOVER_SCENES.has(sceneKey)) {
+      throw new BadRequestException("自营总包项目无外部施工企业，不支持施工企业专用历史接管场景");
+    }
     const impact = (key: string, impactKind: OperatingImpactKind, direction: "increase" | "decrease" | "notice", subjectRole?: OperatingSubjectRole, subject?: OperatingSubjectReference): OperatingImpactInput => ({ idempotencyKey: `${key}:${amountCents.toString()}`, sourceImpactKey: key, impactKind, direction, amountCents, subjectRole, subject, costCategoryCode: textValue(values.costCategoryCode) as PrimaryCostCategoryCode | undefined, description: textValue(values.sourceDescription), impactSnapshot: { sceneKey } });
     switch (sceneKey) {
       case "owner_settlement": return [impact("income", "confirmed_income", "increase", "creditor", subjects.creditor), impact("receivable", "receivable_increase", "increase", "debtor", subjects.debtor)];
-      case "owner_payment": return [impact("receivable", "receivable_decrease", "decrease", "actual_payer", subjects.actualPayer), impact("funds", "construction_enterprise_funds_increase", "increase", "payee", subjects.payee)];
+      case "owner_payment": return [impact("receivable", "receivable_decrease", "decrease", "actual_payer", subjects.actualPayer), impact("funds", isSelfOperated ? "company_project_funds_increase" : "construction_enterprise_funds_increase", "increase", "payee", subjects.payee)];
       case "construction_enterprise_company_payment": return [impact("affiliate_funds", "construction_enterprise_funds_decrease", "decrease", "actual_payer", subjects.actualPayer), impact("company_funds", "company_project_funds_increase", "increase", "payee", subjects.payee)];
       case "construction_enterprise_downstream_payment": return [impact("payable", "payable_decrease", "decrease", "payee", subjects.payee), impact("funds", "construction_enterprise_funds_decrease", "decrease", "actual_payer", subjects.actualPayer)];
       case "construction_enterprise_deduction": {
@@ -941,7 +996,7 @@ export class OperatingTakeoverService {
   }
 
   private async project(projectId: string) {
-    const project = await this.prisma.project.findUnique({ where: { id: projectId, isActive: true }, select: { id: true, operatingLedgerEffectiveDate: true } });
+    const project = await this.prisma.project.findUnique({ where: { id: projectId, isActive: true }, select: { id: true, operatingLedgerEffectiveDate: true, contractingMode: true, generalContractorCompanyEntityId: true } });
     if (!project) throw new NotFoundException("项目不存在或已停用，请刷新后重试");
     return project;
   }

@@ -100,6 +100,45 @@ function hasSummaryContractReadRole(roleKeys: readonly RoleKey[]): boolean {
   return roleKeys.some((role) => SUMMARY_CONTRACT_READ_ROLES.has(role));
 }
 
+const SELF_OPERATED_EXTERNAL_APPLICATION_FORBIDDEN_MESSAGE =
+  "自营总包项目无外部施工企业，不支持发起或办理表外/对上合同申请";
+
+async function assertProjectAllowsExternalContractApplication(
+  client: { project?: { findUnique?: unknown; findFirst?: unknown } },
+  projectId: string,
+  knownContractingMode?: string | null
+): Promise<void> {
+  let contractingMode = knownContractingMode;
+  if (contractingMode === undefined) {
+    if (typeof client.project?.findUnique === "function") {
+      const project = await (
+        client.project.findUnique as (args: {
+          where: { id: string };
+          select: { contractingMode: true };
+        }) => Promise<{ contractingMode?: string | null } | null>
+      )({
+        where: { id: projectId },
+        select: { contractingMode: true }
+      });
+      contractingMode = project?.contractingMode;
+    } else if (typeof client.project?.findFirst === "function") {
+      const project = await (
+        client.project.findFirst as (args: {
+          where: { id: string };
+          select: { contractingMode: true };
+        }) => Promise<{ contractingMode?: string | null } | null>
+      )({
+        where: { id: projectId },
+        select: { contractingMode: true }
+      });
+      contractingMode = project?.contractingMode;
+    }
+  }
+  if (contractingMode === "self_operated") {
+    throw new BadRequestException(SELF_OPERATED_EXTERNAL_APPLICATION_FORBIDDEN_MESSAGE);
+  }
+}
+
 @Injectable()
 export class ExternalContractApplicationService {
   constructor(
@@ -726,11 +765,12 @@ export class ExternalContractApplicationService {
       await lockMasterDataRow(tx, "Project", input.projectId, "share");
       const project = await tx.project.findFirst({
         where: { id: input.projectId, isActive: true },
-        select: { id: true }
+        select: { id: true, contractingMode: true }
       });
       if (!project) {
         throw new NotFoundException("项目不存在或已停用，请刷新后重试");
       }
+      await assertProjectAllowsExternalContractApplication(tx, project.id, project.contractingMode);
 
       const scopes = await loadActorRoleScopes(tx, actorUserId, project.id);
       const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
@@ -857,11 +897,12 @@ export class ExternalContractApplicationService {
       await lockMasterDataRow(tx, "Project", app.projectId, "share");
       const activeProject = await tx.project.findFirst({
         where: { id: app.projectId, isActive: true },
-        select: { id: true }
+        select: { id: true, contractingMode: true }
       });
       if (!activeProject) {
         throw new NotFoundException("项目不存在或已停用，请刷新后重试");
       }
+      await assertProjectAllowsExternalContractApplication(tx, activeProject.id, activeProject.contractingMode);
       const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
       const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
       const isDirector = actorRoles.includes("contract_director");
@@ -1060,6 +1101,7 @@ export class ExternalContractApplicationService {
         include: { files: { where: { fileRole: "draft_document" } } }
       });
       if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      await assertProjectAllowsExternalContractApplication(tx, app.projectId);
       if (!EDITABLE_STATUSES.has(app.status)) {
         throw new BadRequestException("当前状态不可提交审批");
       }
@@ -1192,6 +1234,7 @@ export class ExternalContractApplicationService {
         where: { id: applicationId }
       });
       if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      await assertProjectAllowsExternalContractApplication(tx, app.projectId);
       if (app.status !== "in_approval" || !app.approvalInstanceId) {
         throw new BadRequestException("当前申请不在审批中");
       }
@@ -1598,6 +1641,7 @@ export class ExternalContractApplicationService {
       await lockExternalContractApplication(tx, applicationId);
       const app = await tx.externalContractApplication.findUnique({ where: { id: applicationId } });
       if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      await assertProjectAllowsExternalContractApplication(tx, app.projectId);
       if (app.applicationType !== "upward") {
         throw new BadRequestException("表外合同由施工企业对外盖章，无需我方综合部用章确认");
       }
@@ -1664,6 +1708,7 @@ export class ExternalContractApplicationService {
         include: { files: true }
       });
       if (!preApp) throw new NotFoundException("新签表外或对上合同申请不存在");
+      await assertProjectAllowsExternalContractApplication(this.prisma, preApp.projectId);
       if (
         preApp.status !== "seal_approved_pending_archive" &&
         preApp.status !== "pending_archive_confirm"
@@ -1711,6 +1756,7 @@ export class ExternalContractApplicationService {
         include: { files: true }
       });
       if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      await assertProjectAllowsExternalContractApplication(tx, app.projectId);
       if (
         app.status !== "seal_approved_pending_archive" &&
         app.status !== "pending_archive_confirm"
@@ -1909,6 +1955,7 @@ export class ExternalContractApplicationService {
         }
       });
       if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      await assertProjectAllowsExternalContractApplication(tx, app.projectId);
       if (app.status !== "pending_archive_confirm") {
         throw new BadRequestException("当前申请尚未上传双方签章原件或已完成归档");
       }

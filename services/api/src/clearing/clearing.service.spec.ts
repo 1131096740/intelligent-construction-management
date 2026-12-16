@@ -1965,4 +1965,50 @@ describe("ClearingService", () => {
       ]
     });
   });
+
+  it("hard-blocks createCase and createEvent on self_operated projects", async () => {
+    const tx = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ contractingMode: "self_operated" })
+      },
+      clearingCommandReceipt: { findUnique: jest.fn().mockResolvedValue(null) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "case-self-1" }]),
+      clearingCase: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "case-self-1",
+          projectId: "proj-self-1",
+          revision: 1
+        })
+      }
+    };
+    const prisma = {
+      project: tx.project,
+      $transaction: jest.fn(async (work: (client: typeof tx) => unknown) => work(tx))
+    };
+    const roles = { resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_director"]) };
+    const service = new ClearingService(prisma as never, roles as never, {} as never, {} as never);
+
+    await expect(
+      service.createCase("u-1", {
+        idempotencyKey: "44444444-4444-4444-8444-444444444444",
+        expectedRevision: 0,
+        projectId: "proj-self-1",
+        constructionEnterpriseAssignmentId: "assignment-1",
+        category: "management_fee",
+        governedSubjectKey: "管理费",
+        authoritativeGrossCapCents: "1000"
+      })
+    ).rejects.toThrow("自营总包项目无外部施工企业，不支持施工企业扣款对账与清分");
+
+    await expect(
+      service.createEvent("u-1", "case-self-1", {
+        idempotencyKey: "55555555-5555-4555-8555-555555555555",
+        expectedRevision: 1,
+        kind: "withheld",
+        amountCents: "100",
+        evidenceLevel: "A",
+        payload: { occurredAt: "2026-09-01", sourceDescription: "测试" }
+      })
+    ).rejects.toThrow("自营总包项目无外部施工企业，不支持施工企业扣款对账与清分");
+  });
 });

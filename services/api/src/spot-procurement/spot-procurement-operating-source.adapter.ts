@@ -29,6 +29,49 @@ export const SPOT_PROCUREMENT_REFUND_SOURCE_TYPE = "spot_procurement_refund";
 export const SPOT_PROCUREMENT_INVOICE_RECORD_SOURCE_TYPE =
   "spot_procurement_invoice_record";
 
+interface SpotProjectContractingContext {
+  contractingMode: string;
+  generalContractorCompanyEntityId: string | null;
+}
+
+async function readSpotProjectContractingContext(
+  tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+  projectId: string
+): Promise<SpotProjectContractingContext> {
+  const project =
+    typeof tx.project?.findUnique === "function"
+      ? await tx.project.findUnique({
+          where: { id: projectId },
+          select: {
+            contractingMode: true,
+            generalContractorCompanyEntityId: true
+          }
+        })
+      : null;
+  if (
+    project?.contractingMode === "self_operated" &&
+    !project.generalContractorCompanyEntityId
+  ) {
+    throw new BadRequestException("自营总包项目缺少总包公司配置，请刷新后重试");
+  }
+  return {
+    contractingMode: project?.contractingMode ?? "external_construction_enterprise",
+    generalContractorCompanyEntityId: project?.generalContractorCompanyEntityId ?? null
+  };
+}
+
+function selfOperatedSnapshotFields(
+  projectContext: SpotProjectContractingContext
+): Record<string, string> {
+  if (projectContext.contractingMode !== "self_operated") {
+    return {};
+  }
+  return {
+    contractingMode: "self_operated",
+    generalContractorCompanyEntityId: projectContext.generalContractorCompanyEntityId!
+  };
+}
+
 export class SpotProcurementReceiptOperatingSourceAdapter
   implements OperatingSourceAdapter
 {
@@ -145,10 +188,20 @@ export class SpotProcurementReceiptOperatingSourceAdapter
     if (amountCents <= 0n) {
       throw new BadRequestException("零采收货实际成本必须大于 0");
     }
-    const costBearingCompany = {
-      kind: "construction_enterprise" as const,
-      id: affiliate.businessPartyVersionId
-    };
+    const isSelfOperated = source.contractingMode === "self_operated";
+    const costBearingCompany = isSelfOperated
+      ? {
+          kind: "participating_company" as const,
+          id: requiredJsonText(
+            source,
+            "generalContractorCompanyEntityId",
+            "零采收货复核"
+          )
+        }
+      : {
+          kind: "construction_enterprise" as const,
+          id: affiliate.businessPartyVersionId
+        };
     return {
       entryKind: "original",
       input: {
@@ -249,12 +302,13 @@ export class SpotProcurementReceiptOperatingSourceAdapter
     if (!procurement) {
       throw new BadRequestException("零采收货复核关联的当前采购不存在或已失效");
     }
-    const [effectiveDate, affiliate] = await Promise.all([
+    const [effectiveDate, affiliate, projectContext] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, procurement.projectId),
       readAffiliateSnapshot(tx, {
         projectId: procurement.projectId,
         occurredAt: review.createdAt
-      })
+      }),
+      readSpotProjectContractingContext(tx, procurement.projectId)
     ]);
     return {
       projectId: procurement.projectId,
@@ -275,6 +329,7 @@ export class SpotProcurementReceiptOperatingSourceAdapter
         confirmedAt: review.createdAt.toISOString(),
         reviewedByUserId: review.reviewedByUserId,
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),
+        ...selfOperatedSnapshotFields(projectContext),
         affiliate
       })
     };
@@ -364,10 +419,20 @@ export class SpotProcurementPaymentApprovalOperatingSourceAdapter
     if (amountCents <= 0n) {
       throw new BadRequestException("零星材料付款审批金额必须大于 0");
     }
-    const costBearingCompany = {
-      kind: "construction_enterprise" as const,
-      id: affiliate.businessPartyVersionId
-    };
+    const isSelfOperated = source.contractingMode === "self_operated";
+    const costBearingCompany = isSelfOperated
+      ? {
+          kind: "participating_company" as const,
+          id: requiredJsonText(
+            source,
+            "generalContractorCompanyEntityId",
+            "零星材料付款审批"
+          )
+        }
+      : {
+          kind: "construction_enterprise" as const,
+          id: affiliate.businessPartyVersionId
+        };
     return {
       entryKind: "original",
       input: {
@@ -470,12 +535,13 @@ export class SpotProcurementPaymentApprovalOperatingSourceAdapter
       : null;
     const confirmedByUserId = lastApproveLog?.actorUserId ?? payment.handlerUserId;
     const confirmedAt = lastApproveLog?.createdAt ?? payment.approvedAt;
-    const [effectiveDate, affiliate] = await Promise.all([
+    const [effectiveDate, affiliate, projectContext] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, payment.projectId),
       readAffiliateSnapshot(tx, {
         projectId: payment.projectId,
         occurredAt: payment.approvedAt
-      })
+      }),
+      readSpotProjectContractingContext(tx, payment.projectId)
     ]);
     return {
       projectId: payment.projectId,
@@ -497,6 +563,7 @@ export class SpotProcurementPaymentApprovalOperatingSourceAdapter
         confirmedAt: confirmedAt.toISOString(),
         confirmedByUserId,
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),
+        ...selfOperatedSnapshotFields(projectContext),
         affiliate
       })
     };
@@ -631,8 +698,9 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
     if (amountCents <= 0n) {
       throw new BadRequestException("零采实际付款金额必须大于 0");
     }
+    const isSelfOperated = source.contractingMode === "self_operated";
     const isPublicCash = source.actualPayerKind === "public_cash";
-    const isCompanyPayer = !isPublicCash && Boolean(source.paymentType);
+    const isCompanyPayer = !isPublicCash && (Boolean(source.paymentType) || isSelfOperated);
     const actualPayer = isPublicCash
       ? {
           kind: "public_cash" as const,
@@ -641,11 +709,17 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
       : isCompanyPayer
         ? {
             kind: "participating_company" as const,
-            id: requiredJsonText(
-              source,
-              "payerCompanyEntityId",
-              "零采实际付款"
-            )
+            id: source.paymentType
+              ? requiredJsonText(
+                  source,
+                  "payerCompanyEntityId",
+                  "零采实际付款"
+                )
+              : requiredJsonText(
+                  source,
+                  "generalContractorCompanyEntityId",
+                  "零采实际付款"
+                )
           }
         : {
             kind: "construction_enterprise" as const,
@@ -798,12 +872,13 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
     if (!voucherFileIds.length) {
       throw new BadRequestException("零采实际付款缺少已冻结的付款凭证");
     }
-    const [effectiveDate, affiliate] = await Promise.all([
+    const [effectiveDate, affiliate, projectContext] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, payment.projectId),
       readAffiliateSnapshot(tx, {
         projectId: payment.projectId,
         occurredAt: execution.paidAt
-      })
+      }),
+      readSpotProjectContractingContext(tx, payment.projectId)
     ]);
     const payeeId = payment.payeePartyId
       ? payment.payeePartyId
@@ -837,6 +912,7 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         executedByUserId: execution.executedByUserId,
         voucherFileIds,
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),
+        ...selfOperatedSnapshotFields(projectContext),
         affiliate
       })
     };
@@ -930,7 +1006,8 @@ export class SpotProcurementRefundOperatingSourceAdapter
     if (amountCents <= 0n) {
       throw new BadRequestException("零采退款金额必须大于 0");
     }
-    const isCompanyPayer = Boolean(source.paymentType);
+    const isSelfOperated = source.contractingMode === "self_operated";
+    const isCompanyPayer = Boolean(source.paymentType) || isSelfOperated;
     const actualPayer = source.refundCounterpartyUserId
       ? {
           kind: "employee" as const,
@@ -943,7 +1020,13 @@ export class SpotProcurementRefundOperatingSourceAdapter
     const payee = isCompanyPayer
       ? {
           kind: "participating_company" as const,
-          id: requiredJsonText(source, "payerCompanyEntityId", "零采退款")
+          id: source.paymentType
+            ? requiredJsonText(source, "payerCompanyEntityId", "零采退款")
+            : requiredJsonText(
+                source,
+                "generalContractorCompanyEntityId",
+                "零采退款"
+              )
         }
       : {
           kind: "construction_enterprise" as const,
@@ -1068,12 +1151,13 @@ export class SpotProcurementRefundOperatingSourceAdapter
     ) {
       throw new BadRequestException("零采退款关联的原付款主体或收款对象不完整");
     }
-    const [effectiveDate, affiliate] = await Promise.all([
+    const [effectiveDate, affiliate, projectContext] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, procurement.projectId),
       readAffiliateSnapshot(tx, {
         projectId: procurement.projectId,
         occurredAt: refund.receivedAt
-      })
+      }),
+      readSpotProjectContractingContext(tx, procurement.projectId)
     ]);
     const refundCounterpartyId = payment.payeePartyId
       ? payment.payeePartyId
@@ -1102,6 +1186,7 @@ export class SpotProcurementRefundOperatingSourceAdapter
         refundCounterpartyId,
         refundCounterpartyUserId: payment.payeeUserId,
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),
+        ...selfOperatedSnapshotFields(projectContext),
         affiliate
       })
     };

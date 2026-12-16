@@ -250,7 +250,7 @@ export class ContractSimpleWorkbenchService {
           if (!await hasSimpleWorkbenchRole(tx, this.visibility, actor, projectId)) {
             throw new ForbiddenException("当前账号无权在此项目新建合同");
           }
-          const project = await tx.project.findUnique({ where: { id: projectId }, select: { isActive: true } });
+          const project = await tx.project.findUnique({ where: { id: projectId }, select: { isActive: true, contractingMode: true } });
           if (!project?.isActive) throw new BadRequestException("项目不存在或已停用，不能新建合同草稿");
           const original = originalContractId ? await this.loadOriginal(tx, projectId, originalContractId, actor) : null;
           assertValidSimpleRawInput(rawForm, body.notionBill);
@@ -259,6 +259,12 @@ export class ContractSimpleWorkbenchService {
             contractTypeKey: rawForm.contractTypeKey ?? (original ? "change_supplement" : undefined)
           }, original?.form);
           form.contractRelationship ??= "in_ledger";
+          if (
+            project.contractingMode === "self_operated" &&
+            (form.contractRelationship === "affiliate" || form.contractRelationship === "upward")
+          ) {
+            throw new BadRequestException("自营总包项目无外部施工企业，不支持表外或对上合同");
+          }
           assertSimpleRelationshipAndType(form, { hasOriginalContract: Boolean(original), isDerivedVersion: false });
           if (!original && rawForm.partyA === undefined) form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
           const notionBill = normalizeNotionBill(body.notionBill, form.taxRatePercent);
@@ -325,6 +331,15 @@ export class ContractSimpleWorkbenchService {
         const draft = recordValue(version.draftData);
         const originalLink = readSimpleOriginalContractLink(draft);
         const hasOriginalContract = Boolean(originalLink?.id);
+        if (form.contractRelationship === "affiliate" || form.contractRelationship === "upward") {
+          const project =
+            typeof tx.project?.findUnique === "function"
+              ? await tx.project.findUnique({ where: { id: contract.projectId }, select: { contractingMode: true } })
+              : null;
+          if (project?.contractingMode === "self_operated") {
+            throw new BadRequestException("自营总包项目无外部施工企业，不支持表外或对上合同");
+          }
+        }
         assertSimpleRelationshipAndType(form, { hasOriginalContract, isDerivedVersion: derived });
         if (!derived && form.contractNo !== contract.code) await this.assertAvailableCode(tx, form.contractNo, contract.id);
         const notionBill = body.notionBill === undefined
@@ -625,7 +640,7 @@ export class ContractSimpleWorkbenchService {
   private async defaultPartyA(tx: Tx, projectId: string, relationship: SimpleContractForm["contractRelationship"]) {
     if (relationship === "affiliate") {
       const assignments = await tx.projectAffiliateAssignment.findMany({
-        where: { projectId, endedAt: null, effectiveFrom: { lte: new Date() } }, take: 2
+        where: { projectId, assignmentKind: "external_affiliate", endedAt: null, effectiveFrom: { lte: new Date() } }, take: 2
       });
       if (assignments.length === 1) return { name: assignments[0].affiliateNameSnapshot, companyId: assignments[0].businessPartyId };
       return { name: "" };

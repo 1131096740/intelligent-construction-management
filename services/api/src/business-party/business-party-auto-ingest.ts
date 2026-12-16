@@ -68,14 +68,14 @@ async function assertNotOwnCompanyOrProjectEnterprise(
     });
     if (ownCompany) {
       throw new BadRequestException(
-        "该单位与我方公司主体档案一致，请走对上合同流程，不能作为下游合作单位入档"
+        "该单位与我方公司主体档案一致，不能作为下游合作单位入档"
       );
     }
   }
 
   if (typeof tx.projectAffiliateAssignment?.findMany === "function") {
     const assignments = await tx.projectAffiliateAssignment.findMany({
-      where: { projectId },
+      where: { projectId, assignmentKind: "external_affiliate" },
       select: {
         businessPartyId: true,
         businessPartyVersionId: true,

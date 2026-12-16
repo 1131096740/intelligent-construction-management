@@ -806,13 +806,43 @@ export class ActualPurchaseBatchService {
     await this.audit.record(tx, { actorUserId, action: "actual_purchase_batch.cost.confirm", businessType: "actual_purchase_batch", businessId: batch.id, metadata: { totalAmountCents: batch.totalAmountCents.toString(), costFactId: factId } });
   }
 
+  private async resolveSpotMaterialCostBearingCompany(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    affiliateBusinessPartyVersionId: string
+  ): Promise<
+    | { kind: "participating_company"; id: string }
+    | { kind: "construction_enterprise"; id: string }
+  > {
+    const project =
+      typeof (tx as { project?: { findUnique?: unknown } }).project?.findUnique === "function"
+        ? await tx.project.findUnique({
+            where: { id: projectId },
+            select: { contractingMode: true, generalContractorCompanyEntityId: true }
+          })
+        : null;
+    if (project?.contractingMode === "self_operated") {
+      if (!project.generalContractorCompanyEntityId) {
+        throw new BadRequestException("自营总包项目缺少总包公司配置，不能确认实际采购批次成本");
+      }
+      return {
+        kind: "participating_company" as const,
+        id: project.generalContractorCompanyEntityId
+      };
+    }
+    return {
+      kind: "construction_enterprise" as const,
+      id: affiliateBusinessPartyVersionId
+    };
+  }
+
   private async appendBatchCostFactInTransaction(tx: Prisma.TransactionClient, batch: BatchRow, actorUserId: string, amountCents: bigint, occurredAt: Date): Promise<string | null> {
     if (!batch.projectId) return null;
     const affiliate = await readAffiliateSnapshot(tx, { projectId: batch.projectId, occurredAt });
     const effectiveDate = await readOperatingLedgerEffectiveDate(tx, batch.projectId);
     const company = batch.kind === "general"
       ? (batch.companyEntityId ? { kind: "participating_company" as const, id: batch.companyEntityId } : null)
-      : { kind: "construction_enterprise" as const, id: affiliate.businessPartyVersionId };
+      : await this.resolveSpotMaterialCostBearingCompany(tx, batch.projectId, affiliate.businessPartyVersionId);
     const costCategoryCode: BatchCostCategoryCode = batch.kind === "spot_material" ? "material" : await this.generalCostCategory(tx, batch);
     const input = {
       projectId: batch.projectId,
@@ -1060,7 +1090,7 @@ export class ActualPurchaseBatchService {
     const effectiveDate = await readOperatingLedgerEffectiveDate(tx, batch.projectId);
     const company = batch.kind === "general"
       ? (batch.companyEntityId ? { kind: "participating_company" as const, id: batch.companyEntityId } : null)
-      : { kind: "construction_enterprise" as const, id: affiliate.businessPartyVersionId };
+      : await this.resolveSpotMaterialCostBearingCompany(tx, batch.projectId, affiliate.businessPartyVersionId);
     const costCategoryCode: BatchCostCategoryCode = batch.kind === "spot_material" ? "material" : await this.generalCostCategory(tx, batch);
     const amountCents = deltaCents < 0n ? -deltaCents : deltaCents;
     const direction = deltaCents < 0n ? "inflow" as const : "outflow" as const;

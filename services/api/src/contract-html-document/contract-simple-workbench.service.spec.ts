@@ -863,3 +863,46 @@ it("exportSimpleBill 对表头、文本及多选标签进行公式注入转义�
   expect(sheet.getRow(3).getCell(col("名称")).value).toBe("合计");
   expect(sheet.getRow(3).getCell(col("含税合价(元)")).value).toBe(1130);
 });
+
+test("self_operated project hard-blocks affiliate and upward drafts in ContractSimpleWorkbenchService while allowing in_ledger", async () => {
+  const f = fixture();
+  f.tx.project.findUnique.mockResolvedValue({ isActive: true, name: "自营项目", contractingMode: "self_operated" } as never);
+
+  await expect(
+    f.workbench.create(actor, {
+      projectId,
+      form: {
+        contractName: "自营项目表外合同",
+        contractRelationship: "affiliate",
+        contractTypeKey: "material_purchase",
+        partyA: { name: "施工企业甲" },
+        partyB: { name: "供应商甲" }
+      }
+    })
+  ).rejects.toThrow("自营总包项目无外部施工企业，不支持表外或对上合同");
+
+  await expect(
+    f.workbench.create(actor, {
+      projectId,
+      form: {
+        contractName: "自营项目对上合同",
+        contractRelationship: "upward",
+        contractTypeKey: "other",
+        partyA: { name: "施工企业甲" },
+        partyB: { name: "我方公司" }
+      }
+    })
+  ).rejects.toThrow("自营总包项目无外部施工企业，不支持表外或对上合同");
+
+  const inside = await f.workbench.create(actor, {
+    projectId,
+    form: {
+      contractName: "自营项目表内采购合同",
+      contractRelationship: "in_ledger",
+      contractTypeKey: "material_purchase",
+      partyA: { name: existingCompany.name, companyId: existingCompany.id },
+      partyB: { name: "供应商甲" }
+    }
+  });
+  expect(inside.form.contractName).toBe("自营项目表内采购合同");
+});

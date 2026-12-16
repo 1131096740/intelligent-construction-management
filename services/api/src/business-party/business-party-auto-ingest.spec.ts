@@ -179,6 +179,28 @@ describe("ensureDownstreamBusinessPartyInTransaction", () => {
         sourceBusinessType: "project_affiliate_contract_fact"
       })
     ).rejects.toThrow("该单位属于本项目施工企业");
+    expect(tx.projectAffiliateAssignment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { projectId: "proj-1", assignmentKind: "external_affiliate" }
+      })
+    );
     expect(tx.businessParty.create).not.toHaveBeenCalled();
+  });
+
+  it("uses a mode-neutral error message when blocking own company entities", async () => {
+    const tx = makeTx({
+      ownCompanies: [{ id: "co-v1", name: "我方自营总包公司" }]
+    });
+
+    await expect(
+      ensureDownstreamBusinessPartyInTransaction(tx as never, {
+        projectId: "proj-self",
+        actorUserId: "user-1",
+        partyName: "我方自营总包公司",
+        contractTypeKey: "material_purchase",
+        sourceLabel: "合同业务自动建档",
+        sourceBusinessType: "contract_version"
+      })
+    ).rejects.toThrow("该单位与我方公司主体档案一致，不能作为下游合作单位入档");
   });
 });

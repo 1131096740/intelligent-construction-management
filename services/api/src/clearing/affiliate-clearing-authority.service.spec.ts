@@ -2497,4 +2497,25 @@ describe("#214 AffiliateClearingAuthorityService", () => {
     await expect(service.allocationOptions("employee-1", "case-1"))
       .rejects.toThrow("当前账号没有该权威来源动作权限");
   });
+
+  it("hard-blocks confirmAuthority on self_operated projects", async () => {
+    const { service, tx } = harness();
+    (tx as Record<string, unknown>).project = {
+      findUnique: jest.fn().mockResolvedValue({ contractingMode: "self_operated" })
+    };
+    tx.affiliateClearingAuthorityVersion.findUnique.mockResolvedValue({
+      id: "auth-self-1",
+      projectId: "project-self-1",
+      status: "submitted",
+      createdByUserId: "other-user",
+      submittedByUserId: "other-user"
+    });
+
+    await expect(
+      service.confirmAuthority("finance-director-1", "auth-self-1", {
+        idempotencyKey: "66666666-6666-4666-8666-666666666666",
+        expectedRevision: 1
+      })
+    ).rejects.toThrow("自营总包项目无外部施工企业，不支持施工企业扣款对账与清分");
+  });
 });

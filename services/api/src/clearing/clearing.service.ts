@@ -117,6 +117,30 @@ class ClearingConfirmationAuthorizationDriftException extends ConflictException 
   }
 }
 
+const SELF_OPERATED_CLEARING_FORBIDDEN_MESSAGE =
+  "自营总包项目无外部施工企业，不支持施工企业扣款对账与清分";
+
+async function assertProjectAllowsClearing(
+  client: { project?: { findUnique?: unknown } },
+  projectId: string | null | undefined
+): Promise<void> {
+  if (!projectId || typeof client.project?.findUnique !== "function") {
+    return;
+  }
+  const project = await (
+    client.project.findUnique as (args: {
+      where: { id: string };
+      select: { contractingMode: true };
+    }) => Promise<{ contractingMode?: string | null } | null>
+  )({
+    where: { id: projectId },
+    select: { contractingMode: true }
+  });
+  if (project?.contractingMode === "self_operated") {
+    throw new BadRequestException(SELF_OPERATED_CLEARING_FORBIDDEN_MESSAGE);
+  }
+}
+
 @Injectable()
 export class ClearingService {
   constructor(
@@ -308,6 +332,7 @@ export class ClearingService {
   async createCase(actorUserId: string, input: CreateClearingCaseDto) {
     validateCaseInput(input);
     const effectiveInput = await this.resolveAuthorityCaseInput(actorUserId, input);
+    await assertProjectAllowsClearing(this.prisma, effectiveInput.projectId);
     const identity = await this.resolveIdentity(
       actorUserId,
       effectiveInput.delegatorUserId,
@@ -329,10 +354,12 @@ export class ClearingService {
       if (transactionFingerprint !== fingerprint) {
         throw new ConflictException("authority selectionRef 在事务内解析结果已变化，拒绝写入");
       }
+      await assertProjectAllowsClearing(tx, transactionInput.projectId);
       const assignment = await tx.projectAffiliateAssignment.findFirst({
         where: {
           id: transactionInput.constructionEnterpriseAssignmentId,
           projectId: transactionInput.projectId,
+          assignmentKind: "external_affiliate",
           endedAt: null
         },
         select: { id: true }
@@ -385,6 +412,7 @@ export class ClearingService {
     if (input.authority.category !== input.category) throw new ConflictException("历史行与清分类别不一致");
     if (!Number.isSafeInteger(input.sourceVersion) || input.sourceVersion < 1) throw new ConflictException("历史来源版本必须是正整数");
     const authority = await this.authorities.revalidateResolvedAuthority(tx, input.authority);
+    await assertProjectAllowsClearing(tx, authority.projectId);
     const now = new Date();
     const caseId = randomUUID();
     await tx.$executeRaw(Prisma.sql`
@@ -1165,6 +1193,7 @@ export class ClearingService {
         select: { id: true, clearingCase: { select: { projectId: true } } }
       });
       if (!event) throw new NotFoundException("清分事件不存在，请刷新后重试");
+      await assertProjectAllowsClearing(tx, event.clearingCase.projectId);
       await this.resolveIdentity(actorUserId, undefined, "clearing.prepare", "clearing_project", event.clearingCase.projectId);
       const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
         SELECT public.jg_delete_unsubmitted_clearing_event_draft(${eventId}, ${actorUserId}, ${expectedRevision}::integer) AS deleted
@@ -2625,6 +2654,7 @@ export class ClearingService {
     if (!locked.length) throw new NotFoundException("清算事项不存在，请刷新后重试");
     const row = await tx.clearingCase.findUnique({ where: { id } });
     if (!row) throw new NotFoundException("清算事项不存在，请刷新后重试");
+    await assertProjectAllowsClearing(tx, row.projectId);
     return row;
   }
 
@@ -2636,6 +2666,13 @@ export class ClearingService {
     if (!locked.length) throw new NotFoundException("清算事件不存在，请刷新后重试");
     const row = await tx.clearingEvent.findUnique({ where: { id } });
     if (!row) throw new NotFoundException("清算事件不存在，请刷新后重试");
+    if (typeof tx.clearingCase?.findUnique === "function") {
+      const clearingCase = await tx.clearingCase.findUnique({
+        where: { id: row.clearingCaseId },
+        select: { projectId: true }
+      });
+      await assertProjectAllowsClearing(tx, clearingCase?.projectId);
+    }
     return row;
   }
 

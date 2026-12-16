@@ -972,4 +972,109 @@ describe("ProjectFundDisputeService public business seam", () => {
       ]
     });
   });
+
+  it("pre-resolves self_operated_anchor before SERIALIZABLE tx and blocks construction_enterprise holder and inter_subject dispute", async () => {
+    const harness = createHarness();
+    const txOrder: string[] = [];
+    const preTxProjectFindUnique = jest.fn().mockResolvedValue({ contractingMode: "self_operated" });
+    const preTxAnchorFindFirst = jest.fn().mockResolvedValue({ id: "anchor-self-1" });
+    const prismaWithPre = harness.prisma as unknown as Record<string, unknown>;
+    prismaWithPre.project = { findUnique: preTxProjectFindUnique };
+    prismaWithPre.projectAffiliateAssignment = { findFirst: preTxAnchorFindFirst };
+
+    harness.tx.$executeRaw.mockImplementation(async () => {
+      txOrder.push("lockEconomicIdentity");
+      return 1;
+    });
+    harness.tx.project.findUnique.mockImplementation(async () => {
+      txOrder.push("tx.project.findUnique");
+      return {
+        isActive: true,
+        operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z"),
+        contractingMode: "self_operated"
+      };
+    });
+    harness.tx.projectAffiliateAssignment.findFirst.mockResolvedValue({
+      id: "anchor-self-1",
+      assignmentKind: "self_operated_anchor",
+      businessPartyVersionId: "company-gc-v1",
+      affiliateNameSnapshot: "我方总包公司",
+      affiliateCreditCodeSnapshot: "91310000GC"
+    });
+    harness.tx.projectParticipatingCompany.findFirst.mockResolvedValue({ id: "ppc-1" });
+
+    const created = await harness.service.saveDraft({
+      projectId: "project-1",
+      businessCode: "争议-自营-001",
+      fundHolderKind: "participating_company",
+      fundHolderId: "company-gc-1",
+      disputeKind: "downstream",
+      counterpartyKind: "downstream_counterparty",
+      counterpartyId: "cp-1",
+      counterpartyNameSnapshot: "分包单位甲",
+      referenceCode: "REF-SELF-001",
+      basisKind: "written_evidence",
+      basisBusinessIdOrEvidenceSha256: evidenceSha256,
+      entryKind: "establish",
+      amountCents: "120000",
+      occurredAt: "2026-09-01",
+      evidenceLevel: "A",
+      evidenceFileId: "file-1",
+      evidenceSha256,
+      disputeSummary: "自营项目下游结算争议",
+      idempotencyKey: draftIdempotencyKey
+    }, { userId: "finance-staff-1" });
+
+    expect(created.disputeId).toBeTruthy();
+    expect(preTxAnchorFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { projectId: "project-1", assignmentKind: "self_operated_anchor", endedAt: null }
+      })
+    );
+    expect(txOrder[0]).toBe("lockEconomicIdentity");
+
+    await expect(harness.service.saveDraft({
+      projectId: "project-1",
+      businessCode: "争议-自营-002",
+      fundHolderKind: "construction_enterprise",
+      fundHolderId: "affiliate-version-1",
+      disputeKind: "downstream",
+      counterpartyKind: "downstream_counterparty",
+      counterpartyId: "cp-1",
+      counterpartyNameSnapshot: "分包单位甲",
+      referenceCode: "REF-SELF-002",
+      basisKind: "written_evidence",
+      basisBusinessIdOrEvidenceSha256: evidenceSha256,
+      entryKind: "establish",
+      amountCents: "120000",
+      occurredAt: "2026-09-01",
+      evidenceLevel: "A",
+      evidenceFileId: "file-1",
+      evidenceSha256,
+      disputeSummary: "非法施工企业持有人",
+      idempotencyKey: "22222222-2222-4222-8222-222222222222"
+    }, { userId: "finance-staff-1" })).rejects.toThrow("自营总包项目无外部施工企业");
+
+    await expect(harness.service.saveDraft({
+      projectId: "project-1",
+      businessCode: "争议-自营-003",
+      fundHolderKind: "participating_company",
+      fundHolderId: "company-gc-1",
+      disputeKind: "inter_subject",
+      counterpartyKind: "participating_company",
+      counterpartyId: "company-gc-1",
+      counterpartyNameSnapshot: "我方总包公司",
+      referenceCode: "REF-SELF-003",
+      basisKind: "written_evidence",
+      basisBusinessIdOrEvidenceSha256: evidenceSha256,
+      entryKind: "establish",
+      amountCents: "120000",
+      occurredAt: "2026-09-01",
+      evidenceLevel: "A",
+      evidenceFileId: "file-1",
+      evidenceSha256,
+      disputeSummary: "非法主体归属争议",
+      idempotencyKey: "33333333-3333-4333-8333-333333333333"
+    }, { userId: "finance-staff-1" })).rejects.toThrow("不支持施工企业与参与公司资金归属争议");
+  });
 });

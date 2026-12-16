@@ -48,9 +48,10 @@ export class NecessaryExpenseReserveDraftDto implements NecessaryExpenseReserveD
   @MaxLength(128, { message: "业务编号超出长度限制" })
   businessCode!: string;
 
+  @IsOptional()
   @IsString({ message: "挂靠分配标识必须是文本" })
   @MaxLength(128, { message: "挂靠分配标识超出长度限制" })
-  affiliateAssignmentId!: string;
+  affiliateAssignmentId?: string;
 
   @IsString({ message: "资金持有人类型必须是文本" })
   @MaxLength(64, { message: "资金持有人类型超出长度限制" })
