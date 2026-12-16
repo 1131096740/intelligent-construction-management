@@ -5,6 +5,7 @@ import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import type { TableSort } from "tdesign-vue-next";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import {
@@ -36,7 +37,10 @@ import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
-  LEDGER_STICKY_HEADER_AFFIX,
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  sanitizeLedgerDisplayText
+} from "../../lib/ledger-plain-text";
+import {
   formatCentsBigIntYuan,
   sumCentsValues,
   sumDisplayAmounts
@@ -197,6 +201,9 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
         updatedAt: item.updatedAt,
         currentNodeName: item.status === "pending_review" ? "财务主管复核" : "—",
         pendingApproverNames: item.status === "pending_review" ? "财务主管" : "—",
+        currentHandlerNames: item.currentHandlerNames,
+        currentHandlerMode: item.currentHandlerMode,
+        currentHandlerSubtitle: item.currentHandlerSubtitle,
         returnReason: item.status === "returned" ? "财务主管已退回，请查看详情并修改重提" : ""
       };
     });
@@ -376,6 +383,7 @@ const DEFAULT_EXPENSE_SORT: PersonalTableSort = {
 const EXPENSE_COLUMNS: JgLedgerColumnDefinition<UnifiedExpenseWorkbenchRow>[] = [
   { key: "code", label: "报销编号", required: true, fixed: "left", defaultWidth: 196, minWidth: 168, cellRole: "code" },
   { key: "statusLabel", label: "状态", defaultVisible: true, defaultWidth: 152, minWidth: 120, cellRole: "full-name" },
+  { key: "pendingApproverNames", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultVisible: true, defaultWidth: 168, minWidth: 124, cellRole: "full-name" },
   { key: "claimTypeLabel", label: "业务类型", defaultVisible: true, defaultWidth: 128, minWidth: 108, cellRole: "short" },
   { key: "reason", label: "事由摘要", defaultVisible: true, defaultWidth: 260, minWidth: 180, cellRole: "summary" },
   { key: "projectName", label: "项目或使用单位", required: true, defaultWidth: 210, minWidth: 160, cellRole: "full-name" },
@@ -388,8 +396,7 @@ const EXPENSE_COLUMNS: JgLedgerColumnDefinition<UnifiedExpenseWorkbenchRow>[] = 
   { key: "categoryLabel", label: "费用类别", defaultVisible: false, defaultWidth: 132, minWidth: 104, cellRole: "short" },
   { key: "settledAmount", label: "已付款/冲销", defaultVisible: false, defaultWidth: 148, minWidth: 124, cellRole: "money" },
   { key: "outstandingAmount", label: "待付金额", defaultVisible: false, defaultWidth: 148, minWidth: 124, cellRole: "money" },
-  { key: "currentNodeName", label: "当前节点", defaultVisible: false, defaultWidth: 156, minWidth: 120, cellRole: "full-name" },
-  { key: "pendingApproverNames", label: "当前处理人", defaultVisible: false, defaultWidth: 148, minWidth: 112, cellRole: "full-name" },
+  { key: "currentNodeName", label: "当前环节", defaultVisible: false, defaultWidth: 156, minWidth: 120, cellRole: "full-name" },
   { key: "returnReason", label: "退回原因", defaultVisible: false, defaultWidth: 220, minWidth: 160, cellRole: "summary" },
   { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 88, cellRole: "actions", resizable: false }
@@ -467,14 +474,14 @@ const exportFilters = computed(() => {
   if (claimType.value) {
     filters.push({
       label: "业务类型",
-      value: claimTypeOptions.find((item) => item.value === claimType.value)?.label ?? claimType.value
+      value: claimTypeOptions.find((item) => item.value === claimType.value)?.label ?? sanitizeLedgerDisplayText(claimType.value, "已选类型")
     });
   }
   if (keyword.value.trim()) filters.push({ label: "关键词", value: keyword.value.trim() });
   if (view.value !== "all") {
     filters.push({
       label: "办理视图",
-      value: viewOptions.find((item) => item.value === view.value)?.label ?? view.value
+      value: viewOptions.find((item) => item.value === view.value)?.label ?? sanitizeLedgerDisplayText(view.value, "已选视图")
     });
   }
   if (filteredOfflineRows.value.length > 0) {
@@ -498,12 +505,16 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
     ...(row.latestRejection
       ? [{ label: "驳回意见", value: `${row.latestRejection.actorName}：${row.latestRejection.comment || "已驳回，请核对修改"}` }]
       : []),
-    ...(row.currentNodeName && row.currentNodeName !== "—"
-      ? [{ label: "当前节点", value: row.currentNodeName }]
-      : []),
-    ...(row.pendingApproverNames && row.pendingApproverNames !== "—"
-      ? [{ label: "当前处理人", value: row.pendingApproverNames }]
-      : []),
+    ...(row.currentHandlerNames?.length
+      ? [{
+          label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+          value: row.currentHandlerNames.join(row.currentHandlerMode === "any" ? " / " : "、")
+        }]
+      : row.pendingApproverNames && row.pendingApproverNames !== "—"
+        ? [{ label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, value: sanitizeLedgerDisplayText(row.pendingApproverNames, "—") }]
+        : row.currentNodeName && row.currentNodeName !== "—"
+          ? [{ label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, value: sanitizeLedgerDisplayText(row.currentNodeName, "—") }]
+          : []),
     { label: row.isOfflineBackfill ? "付款账户" : "报销单位", value: row.companyName },
     {
       label: "报销人 / 借款人",
@@ -927,13 +938,13 @@ onMounted(async () => {
           class="jg-desktop-record-list"
         >
           <JgLedgerTable
+            scroll-mode="viewport"
             row-key="id"
             size="small"
             table-width-mode="wide"
             :preferences="tablePrefs"
             :data="displayRows"
             :foot-data="expensePageFootData"
-            :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
             @sort-change="onSortChange"
             @reset-preferences="onResetPreferences"
@@ -1010,7 +1021,7 @@ onMounted(async () => {
             <template #statusLabel="{ row }">
               <div class="expense-status-cell">
                 <JgStatusTag
-                  :label="row.statusLabel"
+                  :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
                   :tone="statusTone(row.status, Boolean(row.latestRejection))"
                 />
                 <small
@@ -1021,6 +1032,17 @@ onMounted(async () => {
                   {{ row.latestRejection.actorName }}：{{ row.latestRejection.comment || "已驳回，请修改" }}
                 </small>
               </div>
+            </template>
+            <template #pendingApproverNames="{ row }">
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :fallback="row.pendingApproverNames || row.currentNodeName"
+              />
+            </template>
+            <template #currentNodeName="{ row }">
+              {{ sanitizeLedgerDisplayText(row.currentNodeName, "—") }}
             </template>
             <template #returnReason="{ row }">
               <JgLedgerSummaryCell :text="row.returnReason" />

@@ -20,6 +20,7 @@ import {
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessMobileCards from "../../../components/BusinessMobileCards.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgStatusTag from "../../../components/JgStatusTag.vue";
@@ -29,7 +30,7 @@ import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../../lib/money";
 import { formatBeijingDateTime } from "../../../lib/date-display";
-import { LEDGER_STICKY_HEADER_AFFIX } from "../../../lib/ledger-totals";
+import { sanitizeLedgerDisplayText } from "../../../lib/ledger-plain-text";
 import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
 import {
   resolveSpotPaymentMerchantPayeeDisplay,
@@ -90,7 +91,7 @@ const PAYMENT_COLUMNS: JgLedgerColumnDefinition<SpotProcurementPaymentListItemRe
   { key: "merchantPayee", label: "商户 / 收款对象", defaultVisible: true, defaultWidth: 210, minWidth: 160, cellRole: "full-name" },
   { key: "approvalAmount", label: "审批金额", defaultVisible: true, defaultWidth: 136, minWidth: 116, cellRole: "money", sortable: true },
   { key: "paymentProgress", label: "实付 / 退款 / 剩余", defaultVisible: true, defaultWidth: 196, minWidth: 168, cellRole: "full-name" },
-  { key: "statusTask", label: "状态 / 当前办理人", defaultVisible: true, defaultWidth: 186, minWidth: 150, cellRole: "full-name" },
+  { key: "statusTask", label: "状态 / 当前待办人", defaultVisible: true, defaultWidth: 196, minWidth: 152, cellRole: "full-name" },
   { key: "createdAt", label: "提交时间", defaultVisible: true, defaultWidth: 160, minWidth: 144, cellRole: "time", sortable: true },
   { key: "payerCompanyName", label: "付款主体（我方公司）", defaultVisible: false, defaultWidth: 190, minWidth: 150, cellRole: "full-name" },
   { key: "handlerName", label: "经办人 / 申请人", defaultVisible: false, defaultWidth: 130, minWidth: 108, cellRole: "full-name" },
@@ -383,7 +384,12 @@ const mobileRows = computed(() =>
         ...(row.handler?.name ? [{ label: "经办人", value: row.handler.name }] : []),
         { label: "付款进度", value: paymentProgress(row) },
         { label: "发票资料", value: receiptInvoice(row) },
-        { label: "当前办理", value: row.currentTask.label }
+        {
+          label: "当前待办人",
+          value: row.currentHandlerNames?.length
+            ? row.currentHandlerNames.join(row.currentHandlerMode === "any" ? " / " : "、")
+            : sanitizeLedgerDisplayText(row.currentTask.label, "—")
+        }
       ],
       nextAction: taskPresentation(row).actionLabel,
       to: `/零星材料付款/${encodeURIComponent(row.id)}`
@@ -529,12 +535,12 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
         class="jg-desktop-record-list jg-ledger-card__table"
       >
         <JgLedgerTable
+          scroll-mode="viewport"
           row-key="id"
           size="small"
           table-width-mode="wide"
           :preferences="tablePrefs"
           :data="pagedRows"
-          :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="loading"
           @sort-change="onSortChange"
           @reset-preferences="onResetPreferences"
@@ -621,10 +627,15 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           <template #statusTask="{ row }">
             <div class="payment-status-cell">
               <JgStatusTag
-                :label="row.statusLabel"
+                :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
                 :tone="statusSemanticToTone(spotPaymentStatusSemantic(row.status))"
               />
-              <span class="payment-status-cell__task">{{ row.currentTask.label }}</span>
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :fallback="row.currentTask.label"
+              />
             </div>
           </template>
           <template #createdAt="{ row }">

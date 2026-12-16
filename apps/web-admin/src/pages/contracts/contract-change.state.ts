@@ -437,7 +437,7 @@ export function isCurrentChangeSubmission(
 
 const ROUTE_LABELS: Record<string, string> = {
   ...roleLabels as Record<RoleKey, string>,
-  chairman_or_general_manager: "董事长/总经理或签"
+  chairman_or_general_manager: "董事长或总经理任一人审批"
 };
 
 export function contractApprovalRouteText(roleKeys: unknown) {

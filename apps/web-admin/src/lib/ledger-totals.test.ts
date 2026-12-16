@@ -42,25 +42,26 @@ describe("ledger sticky headers and exact BigInt totals (#675 M3)", () => {
     expect(formatCentsBigIntYuan(-123456n)).toBe("-¥1,234.56");
   });
 
-  it("enables sticky headers and financial summary totals across core ledgers without breaking virtual scroll", () => {
-    const ledgers = [
+  it("enables unified viewport scroll and financial summary totals across core ledgers without breaking virtual scroll", () => {
+    const bucket1Ledgers = [
       "pages/contracts/ContractListPage.vue",
       "pages/settlements/SettlementListPage.vue",
       "pages/payments/PaymentListPage.vue",
       "pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
-      "pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
-      "pages/fund-flow/FundFlowPage.vue"
+      "pages/general-procurement/GeneralProcurementWorkbenchPage.vue"
     ];
-    for (const ledgerPath of ledgers) {
+    for (const ledgerPath of bucket1Ledgers) {
       const source = fs.readFileSync(path.join(srcRoot, ledgerPath), "utf8");
-      expect(source, `${ledgerPath} should bind :header-affixed-top`).toContain(":header-affixed-top=");
+      expect(source, `${ledgerPath} should enable scroll-mode="viewport"`).toContain('scroll-mode="viewport"');
+      expect(source, `${ledgerPath} should not use legacy :header-affixed-top`).not.toContain(":header-affixed-top=");
       expect(source, `${ledgerPath} should bind :foot-data`).toContain(":foot-data=");
     }
 
     const fundFlow = fs.readFileSync(path.join(srcRoot, "pages/fund-flow/FundFlowPage.vue"), "utf8");
+    expect(fundFlow).toContain(":foot-data=");
     expect(fundFlow).toContain("threshold: 60");
-    expect(fundFlow).toContain("resolveStickyHeaderAffix(displayRows.length, true)");
+    expect(fundFlow).toMatch(/scroll-mode="viewport"|resolveStickyHeaderAffix\(displayRows\.length, true\)/);
     expect(fundFlow).toContain("jg-money--inflow");
     expect(fundFlow).toContain("jg-money--outflow");
     expect(fundFlow).toContain("flow-summary-inline");

@@ -1,6 +1,7 @@
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
+import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../lib/ledger-plain-text";
 
 export type ContractStatusTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -50,6 +51,9 @@ export interface ContractLedgerRow {
   amount: string;
   version: string;
   currentNode: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   nodeTone: ContractStatusTone;
   ownerDepartment: string;
   pendingOwner: string;
@@ -248,11 +252,11 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
   },
   {
     key: "currentNode",
-    label: "当前节点",
+    label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
     defaultVisible: true,
-    defaultWidth: 120,
-    minWidth: 112,
-    cellRole: "short"
+    defaultWidth: 168,
+    minWidth: 132,
+    cellRole: "full-name"
   },
   {
     key: "createdAt",
@@ -281,9 +285,9 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
   },
   {
     key: "pendingOwner",
-    label: "当前处理人",
+    label: "待办人",
     defaultVisible: false,
-    defaultWidth: 112,
+    defaultWidth: 120,
     minWidth: 100,
     cellRole: "short"
   },

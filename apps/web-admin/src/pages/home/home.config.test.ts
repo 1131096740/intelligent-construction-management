@@ -135,7 +135,7 @@ describe("home workbench card helpers", () => {
             projectName: "测试项目",
             businessCode: "FK-001",
             amountText: "¥1,000.00",
-            currentNode: "董事长/总经理或签",
+            currentNode: "董事长/总经理任一人审批",
             stayedText: "已停留 2 小时",
             nextAction: "处理当前审批",
             targetPath: "/付款管理/FK-001",

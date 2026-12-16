@@ -495,7 +495,7 @@ describe("Outbound loan forms, details, backfill, and write-off pages", () => {
     }>(OutboundLoanFormPage as unknown as { setup: (...args: unknown[]) => unknown });
 
     await flushPromises();
-    expect(vm.approvalFlowSummary.value).toContain("3 岗并联审批");
+    expect(vm.approvalFlowSummary.value).toContain("3 岗多人审批");
 
     vm.form.borrowerKind = "person";
     vm.form.borrowerName = "张三";
@@ -503,7 +503,7 @@ describe("Outbound loan forms, details, backfill, and write-off pages", () => {
     vm.form.amountYuan = "50000";
     vm.form.reason = "项目周转借款";
     await nextTick();
-    expect(vm.approvalFlowSummary.value).toContain("4 岗并联审批");
+    expect(vm.approvalFlowSummary.value).toContain("4 岗多人审批");
 
     await vm.submit();
     expect(vm.submitError.value).toBe("");

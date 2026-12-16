@@ -3,9 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
 import type {
-  TemporaryContractAdvanceCreateOptionsReadModel,
-  TemporaryContractAdvanceListItemReadModel,
-  TemporaryContractAdvanceListResponseReadModel
+  TemporaryContractAdvanceCreateOptionsReadModel
 } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
@@ -14,6 +12,8 @@ import {
   fetchTemporaryContractAdvanceCreateOptions,
   fetchTemporaryContractAdvances,
   uploadTemporaryContractAdvanceAttachment,
+  type TemporaryContractAdvanceListItemWithHandlers,
+  type TemporaryContractAdvanceListResponseWithHandlers,
   type TemporaryContractAdvanceWorkbenchView
 } from "../../api/temporary-contract-advance.api";
 import { listBusinessParties } from "../../api/contract-workbench.api";
@@ -24,6 +24,7 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
@@ -37,6 +38,7 @@ import {
   fetchCounterpartyBankInfo
 } from "../../lib/counterparty-bank-autofill";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import {
   DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT,
   resolveNextTemporaryContractAdvanceSort,
@@ -55,7 +57,7 @@ const loadError = ref("");
 const activeView = ref<TemporaryContractAdvanceWorkbenchView>("all");
 const projectFilter = ref("");
 const keyword = ref("");
-const listData = ref<TemporaryContractAdvanceListResponseReadModel>({
+const listData = ref<TemporaryContractAdvanceListResponseWithHandlers>({
   summary: {
     totalCount: 0,
     pendingApprovalCount: 0,
@@ -89,7 +91,7 @@ const viewTabs: ReadonlyArray<{ label: string; value: TemporaryContractAdvanceWo
   { label: "已核销闭环", value: "closed" }
 ];
 
-const tablePrefs = useTablePreferences<TemporaryContractAdvanceListItemReadModel>({
+const tablePrefs = useTablePreferences<TemporaryContractAdvanceListItemWithHandlers>({
   pageId: "temporary-contract-advance-ledger",
   schemaVersion: 2,
   userId: () => auth.user?.id,
@@ -775,7 +777,7 @@ onMounted(async () => {
           {{ listData.summary.pendingApprovalCount }} 笔
         </div>
         <div class="temp-advance-kpi__hint">
-          四岗位并联特批
+          四岗位多人特批
         </div>
       </t-card>
 
@@ -857,6 +859,7 @@ onMounted(async () => {
 
       <JgLedgerTable
         v-if="!isCompact"
+        scroll-mode="viewport"
         row-key="id"
         :data="sortedItems"
         :preferences="tablePrefs"
@@ -934,8 +937,16 @@ onMounted(async () => {
             :theme="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
             variant="light"
           >
-            {{ row.statusLabel }}
+            {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
           </t-tag>
+        </template>
+
+        <template #currentHandler="{ row }">
+          <JgPendingHandlerCell
+            :names="row.currentHandlerNames"
+            :mode="row.currentHandlerMode"
+            :subtitle="row.currentHandlerSubtitle"
+          />
         </template>
 
         <template #applicantName="{ row }">
@@ -998,7 +1009,7 @@ onMounted(async () => {
         <t-alert
           theme="warning"
           title="受控特批规则"
-          message="提交后将进入「项目经理、合同部主管、财务主管、董事长/总经理」四岗位并联特批，全部通过后方可付款。实付仅记项目往来、不提前确认成本；超过预计补签日未核销将红警并拦截本项目对同一收款方的新增急付。"
+          message="提交后将进入「项目经理、合同部主管、财务主管、董事长/总经理」四岗位多人特批，全部通过后方可付款。实付仅记项目往来、不提前确认成本；超过预计补签日未核销将红警并拦截本项目对同一收款方的新增急付。"
         />
 
         <t-alert

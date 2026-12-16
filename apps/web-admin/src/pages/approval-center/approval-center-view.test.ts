@@ -214,10 +214,10 @@ describe("审批中心四视图与筛选", () => {
     expect(approvalStatusLabel("voided")).toBe("已作废");
   });
 
-  it("摘要显示主要事项、对象/金额和并联完成数", () => {
+  it("摘要显示主要事项、对象/金额和多人审批进度", () => {
     const summary = approvalItemSummary(item());
     expect(summary).toEqual({ title: "付款审批：钢材采购合同", object: "一号项目 · FK-001", amount: "¥1,200.00", current: "财务主管" });
-    expect(parallelCompletionText(item())).toBe("并联完成 2/5");
+    expect(parallelCompletionText(item())).toBe("已批 2/5");
     expect(parallelCompletionText(item({ parallelCompletion: undefined }))).toBe("");
   });
 

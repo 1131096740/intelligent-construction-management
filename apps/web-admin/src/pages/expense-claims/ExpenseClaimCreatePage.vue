@@ -434,7 +434,7 @@ const projectOptions = computed(() => [
       form.claimType === "loan"
         ? "无项目（免项目经理审批）"
         : form.claimType === "incidental_expense"
-          ? "公司日常（无项目，3 岗并联审批）"
+          ? "公司日常（无项目，3 岗多人审批）"
           : "非项目报销（公司日常）",
     value: ""
   },
@@ -1357,7 +1357,7 @@ onBeforeUnmount(() => {
                   :loading="selectableBatchLoading"
                 />
                 <p class="expense-claim-create__hint">
-                  {{ selectableBatchMessage || "关联综合采购的员工垫付报销包含副总经理审批节点；关联零星材料采购走 4 岗并联审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
+                  {{ selectableBatchMessage || "关联综合采购的员工垫付报销包含副总经理审批环节；关联零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
                 </p>
                 <t-alert
                   v-if="excludedQueryProcurementIds.length > 0"
@@ -1372,7 +1372,7 @@ onBeforeUnmount(() => {
                   :message="
                     selectedProcurements.length === 1
                       ? `已关联${selectedProcurements[0]!.kind === 'general' ? '综合采购' : '零星材料采购'} ${selectedProcurements[0]!.code}（${selectedProcurements[0]!.projectName} · ${selectedProcurements[0]!.categoryLabel}）${selectedProcurements[0]!.kind === 'general' ? '，审批流含副总经理节点' : ''}`
-                      : `已合并关联 ${selectedProcurements.length} 张${selectedProcurementKind === 'general' ? '综合采购' : '零星材料采购'}（${selectedProcurements.map((item) => item.code).join('、')}）${selectedProcurementKind === 'general' ? '，审批流含副总经理节点' : '，走 4 岗并联审批'}`
+                      : `已合并关联 ${selectedProcurements.length} 张${selectedProcurementKind === 'general' ? '综合采购' : '零星材料采购'}（${selectedProcurements.map((item) => item.code).join('、')}）${selectedProcurementKind === 'general' ? '，审批流含副总经理审批' : '，走 4 岗多人审批'}`
                   "
                 />
                 <t-alert
@@ -1621,7 +1621,7 @@ onBeforeUnmount(() => {
               <p class="expense-claim-create__hint">
                 {{ form.claimType === "loan"
                   ? "暂支备用金无需填写明细；审批通过后按渠道放款，后续报销自动冲账或退回余款。"
-                  : "无合同直接付款无需填写报销明细；项目范围走 4 岗并联审批，公司日常走 3 岗并联审批。" }}
+                  : "无合同直接付款无需填写报销明细；项目范围走 4 岗多人审批，公司日常走 3 岗多人审批。" }}
               </p>
             </template>
           </section>

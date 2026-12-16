@@ -19,6 +19,7 @@ export function isOriginalContractVersion(value?: string | number | null): boole
 }
 
 export function contractTypeLabel(value?: string | null) {
+  if (!value) return "未知合同类型";
   return (
     {
       material_purchase: "材料采购合同",
@@ -27,7 +28,7 @@ export function contractTypeLabel(value?: string | null) {
       generic_contract: "通用合同",
       other: "其他合同",
       professional_subcontract: "专业分包合同"
-    }[value ?? ""] ?? value ?? "未知合同类型"
+    }[value] ?? "其他合同"
   );
 }
 
@@ -65,9 +66,7 @@ export function templateStatusLabel(value?: string | null) {
       processing: "处理中",
       succeeded: "已完成",
       failed: "失败"
-    }[value ?? ""] ??
-    value ??
-    "未知"
+    }[value ?? ""] ?? "未知状态"
   );
 }
 

@@ -142,7 +142,7 @@ export function spotPaymentCurrentTaskPresentation(input: {
       semantic: "neutral",
       focus: [
         `付款状态：${summary.statusLabel}`,
-        `当前节点：${summary.currentNodeName || "暂无在途节点"}`
+        `当前待办人：${summary.currentNodeName || "暂无在途环节"}`
       ],
       actions: []
     };
@@ -219,7 +219,7 @@ export function spotPaymentCurrentTaskPresentation(input: {
         title: currentTask.label || "当前付款任务",
         description: currentTask.hint || currentTask.disabledReason || "请查看当前付款状态。",
         semantic: currentTask.priority === 400 ? "danger" : "neutral",
-        focus: [`当前节点：${summary.currentNodeName || "—"}`],
+        focus: [`当前待办人：${summary.currentNodeName || "—"}`],
         actions: []
       };
   }

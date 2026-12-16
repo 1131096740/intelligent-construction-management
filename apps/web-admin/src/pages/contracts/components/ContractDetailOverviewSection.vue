@@ -75,7 +75,6 @@
         size="small"
         :columns="billColumns"
         :data="notionBillRows"
-        horizontal-scroll-affixed-bottom
       >
         <template
           v-for="column in billColumns"

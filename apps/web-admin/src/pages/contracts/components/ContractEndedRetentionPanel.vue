@@ -32,7 +32,6 @@
           :data="candidateRows"
           :preferences="candidateTablePrefs"
           :loading="loading"
-          :header-affixed-top="false"
         >
           <template #contractCode="{ row }">
             <JgBusinessRecordLink
@@ -90,7 +89,6 @@
           :data="heldRows"
           :preferences="heldTablePrefs"
           :loading="loading"
-          :header-affixed-top="false"
         >
           <template #contractCode="{ row }">
             <JgBusinessRecordLink

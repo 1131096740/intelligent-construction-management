@@ -66,14 +66,14 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
 
   it("supports parallel approval duty selection and avoids hardcoded serial wording for new submissions", () => {
     expect(listPage).not.toContain("串行");
-    expect(listPage).toContain("并联特批");
+    expect(listPage).toContain("多人特批");
     expect(detailPage).toContain("<t-radio-group");
     expect(detailPage).toContain("v-model=\"selectedMainDutyNodeIndex\"");
     expect(detailPage).toContain("v-model=\"selectedExpenseDutyNodeIndexes[conv.id]\"");
     expect(detailPage).toContain("v-if=\"canAdjustMainApprovedAmount\"");
     expect(detailPage).toContain("v-if=\"mainRequiresSelfReview\"");
     expect(detailPage).toContain("v-if=\"expenseRequiresSelfReview(conv)\"");
-    expect(detailPage).toContain("并联审批");
+    expect(detailPage).toContain("多人审批");
   });
 
   it("upgrades attachments, payment vouchers, and refund receipts to JgInlineFileGallery with audit reasons", () => {

@@ -15,6 +15,7 @@ import {
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../lib/ledger-plain-text";
 
 export interface WorkbenchCardViewModel extends WorkbenchSummaryCardReadModel {
   countText: string;
@@ -193,7 +194,7 @@ export const HOME_WORK_ITEM_COLUMNS: readonly JgLedgerColumnDefinition<HomeWorkI
   },
   {
     key: "currentNode",
-    label: "当前办理",
+    label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
     cellRole: "full-name",
     defaultWidth: 180,
     minWidth: 132
@@ -219,7 +220,7 @@ export const HOME_WORK_ITEM_COLUMNS: readonly JgLedgerColumnDefinition<HomeWorkI
   },
   {
     key: "title",
-    label: "工作项标题",
+    label: "事项标题",
     defaultVisible: false,
     cellRole: "full-name",
     defaultWidth: 240,
@@ -352,13 +353,13 @@ export function toWorkbenchQueues(
     {
       id: "blocked",
       title: "阻塞事项",
-      description: "会影响付款、归档或试运行事实链的风险项。",
+      description: "会影响付款、归档或业务流转的风险项。",
       cards: []
     },
     {
       id: "started",
       title: "我发起的进行中",
-      description: "现有摘要接口暂未返回逐单发起记录，待后端工作项模型补齐。",
+      description: "现有摘要接口暂未返回逐单发起记录，待后端待办数据补齐。",
       cards: []
     }
   ];
@@ -534,6 +535,8 @@ export function filterAndSortHomeWorkItemRows(
       row.businessTypeLabel,
       row.contractRelationshipLabel,
       row.currentNode,
+      ...(row.currentHandlerNames ?? []),
+      row.currentHandlerSubtitle,
       row.nextAction,
       row.amountText
     ]
@@ -667,7 +670,7 @@ const queueDefs: Array<Omit<WorkItemQueueViewModel, "items" | "total" | "truncat
   {
     id: "blocked",
     title: "阻塞事项",
-    description: "会影响付款、归档或试运行事实链的风险项。"
+    description: "会影响付款、归档或业务流转的风险项。"
   },
   {
     id: "started",
@@ -743,8 +746,8 @@ export function workItemBusinessTypeLabel(
   const labels: Record<string, string> = {
     contract_takeover: "历史接管",
     contract_takeover_batch: "历史合同批次",
-    contract_takeover_contract_facts: "历史合同事实确认",
-    contract_takeover_finance_facts: "历史财务事实确认",
+    contract_takeover_contract_facts: "历史合同信息确认",
+    contract_takeover_finance_facts: "历史财务信息确认",
     contract_takeover_correction: "历史接管更正",
     operating_takeover_batch: "历史经营接管",
     company_history_expense_batch: "历史费用入账",

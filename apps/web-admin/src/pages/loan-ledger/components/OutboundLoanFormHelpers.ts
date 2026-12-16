@@ -10,6 +10,7 @@ import {
   type OpeningDateZone
 } from "../../../lib/use-fund-account-opening-treatment";
 import { formatLoanLedgerYuan, parseYuanTenThousandths } from "../loan-ledger.helpers";
+import { formatLedgerRoleLabel } from "../../../lib/ledger-plain-text";
 
 export const OUTBOUND_LOAN_ROLE_LABELS: Readonly<Partial<Record<RoleKey, string>>> = {
   chairman: "董事长",
@@ -38,7 +39,7 @@ export const OUTBOUND_LOAN_ROLE_LABELS: Readonly<Partial<Record<RoleKey, string>
 
 export function formatOutboundLoanRoleLabel(roleKey: string | null | undefined): string {
   if (!roleKey) return "—";
-  return OUTBOUND_LOAN_ROLE_LABELS[roleKey as RoleKey] ?? roleKey;
+  return OUTBOUND_LOAN_ROLE_LABELS[roleKey as RoleKey] ?? formatLedgerRoleLabel(roleKey, "审批岗位");
 }
 
 export function formatAccountBalanceYuan(value: string | null | undefined): string {

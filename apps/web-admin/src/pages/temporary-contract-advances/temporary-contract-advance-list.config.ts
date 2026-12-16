@@ -2,14 +2,18 @@ import type { TableSort } from "tdesign-vue-next";
 import type { TemporaryContractAdvanceListItemReadModel } from "@jiangkong/shared-domain";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
-import type { TemporaryContractAdvanceSortParam } from "../../api/temporary-contract-advance.api";
+import type {
+  TemporaryContractAdvanceListItemWithHandlers,
+  TemporaryContractAdvanceSortParam
+} from "../../api/temporary-contract-advance.api";
+import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../lib/ledger-plain-text";
 
 export const DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT: PersonalTableSort = {
   key: "createdAt",
   direction: "desc"
 };
 
-export const TEMPORARY_CONTRACT_ADVANCE_COLUMNS: readonly JgLedgerColumnDefinition<TemporaryContractAdvanceListItemReadModel>[] = [
+export const TEMPORARY_CONTRACT_ADVANCE_COLUMNS: readonly JgLedgerColumnDefinition<TemporaryContractAdvanceListItemWithHandlers>[] = [
   {
     key: "code",
     label: "暂付单号",
@@ -89,6 +93,13 @@ export const TEMPORARY_CONTRACT_ADVANCE_COLUMNS: readonly JgLedgerColumnDefiniti
     defaultWidth: 148,
     minWidth: 110,
     cellRole: "short"
+  },
+  {
+    key: "currentHandler",
+    label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+    defaultWidth: 168,
+    minWidth: 124,
+    cellRole: "full-name"
   },
   {
     key: "applicantName",
@@ -177,10 +188,12 @@ export function toTemporaryContractAdvanceSortParam(
   return `createdAt:${dir}`;
 }
 
-export function sortTemporaryContractAdvanceRows(
-  rows: readonly TemporaryContractAdvanceListItemReadModel[],
+export function sortTemporaryContractAdvanceRows<
+  T extends TemporaryContractAdvanceListItemReadModel
+>(
+  rows: readonly T[],
   sort: PersonalTableSort | null | undefined
-): TemporaryContractAdvanceListItemReadModel[] {
+): T[] {
   const effective = sort ?? DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT;
   const factor = effective.direction === "asc" ? 1 : -1;
 

@@ -209,7 +209,7 @@ async function submitWriteOff() {
     v-model:visible="dialogVisible"
     header="发起坏账核销申请"
     width="620px"
-    :confirm-btn="{ content: '提交并联审批', theme: 'danger', loading: submitting, disabled: uploading }"
+    :confirm-btn="{ content: '提交多人审批', theme: 'danger', loading: submitting, disabled: uploading }"
     @confirm="submitWriteOff"
   >
     <div

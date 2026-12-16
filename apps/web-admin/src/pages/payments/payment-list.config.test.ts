@@ -61,13 +61,13 @@ describe("payment ledger page configuration", () => {
       "已实付金额",
       "审批状态",
       "实付状态",
+      "当前待办人",
       "提交时间",
       "我方付款主体（甲方）",
       "合同分类",
       "关联合同",
       "付款来源",
-      "当前节点",
-      "当前处理人",
+      "当前环节",
       "停留时长",
       "退回原因",
       "下一步动作",
@@ -85,6 +85,7 @@ describe("payment ledger page configuration", () => {
       "paidAmountCents",
       "approvalStatus",
       "paymentStatus",
+      "pendingOwner",
       "createdAt"
     ]);
     const defaultDefs = PAYMENT_LEDGER_COLUMN_DEFINITIONS.filter(
@@ -153,7 +154,8 @@ describe("payment ledger page configuration", () => {
     expect(ledgerSource).toContain("schemaVersion: 4");
     expect(ledgerSource).toContain("@sort-change=");
     expect(ledgerSource).toContain(":foot-data=");
-    expect(ledgerSource).toContain(":header-affixed-top=");
+    expect(ledgerSource).toContain('scroll-mode="viewport"');
+    expect(ledgerSource).not.toContain(":header-affixed-top=");
     expect(ledgerSource).toContain('if (key === "createdAt") return "createdAtIso";');
     expect(ledgerSource).toContain('if (key === "updatedAt") return "updatedAtIso";');
     expect(ledgerSource).not.toContain("<LedgerColumnSettings");
@@ -221,7 +223,7 @@ describe("payment ledger page configuration", () => {
   it("states the core payment gate and execution rules", () => {
     expect(paymentRules).toEqual([
       "普通付款按合同累计已生效结算发起，单张结算入口保留兼容",
-      "所有付款审批需董事长/总经理二选一或签",
+      "所有付款审批需董事长或总经理任一人审批",
       "审批通过后进入已批待付，不代表已付款",
       "出纳/财务登记实付并上传付款凭证"
     ]);

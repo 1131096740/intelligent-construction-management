@@ -555,7 +555,7 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     await flush();
 
     expect(allNodes(root).some((n) => n.tag === "t-radio-group-stub")).toBe(false);
-    expect(nodeText(root)).toContain("当前办理岗位");
+    expect(nodeText(root)).toContain("当前审批岗位");
     expect(nodeText(root)).toContain("财务主管审核");
     expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(false);
 

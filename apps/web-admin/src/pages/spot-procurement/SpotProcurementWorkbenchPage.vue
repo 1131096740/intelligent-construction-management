@@ -4,10 +4,10 @@ import type { TableSort, UploadFile } from "tdesign-vue-next";
 import { MessagePlugin } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import {
-  LEDGER_STICKY_HEADER_AFFIX,
   formatCentsBigIntYuan,
   sumDisplayAmounts
 } from "../../lib/ledger-totals";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useAuthStore } from "../../auth/auth.store";
 import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
@@ -47,6 +47,7 @@ import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import { resolveSpotProcurementLegacySupplier } from "./spot-procurement-workbench.config";
@@ -355,7 +356,7 @@ const SPOT_COLUMNS: JgLedgerColumnDefinition<SpotProcurementListItemReadModel>[]
   { key: "estimatedAmount", label: "预计金额（元）", defaultVisible: true, defaultWidth: 148, minWidth: 124, cellRole: "money" },
   { key: "arrival", label: "到位日期", defaultVisible: true, defaultWidth: 128, minWidth: 112, cellRole: "time" },
   { key: "fulfillment", label: "采购待办 / 付款", defaultVisible: true, defaultWidth: 210, minWidth: 170, cellRole: "full-name" },
-  { key: "status", label: "状态 / 当前办理", defaultVisible: true, defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
+  { key: "status", label: "状态 / 当前待办人", defaultVisible: true, defaultWidth: 186, minWidth: 148, cellRole: "full-name" },
   { key: "createdAt", label: "提交时间", defaultVisible: true, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
   { key: "legacySupplier", label: "供应商（历史单据）", defaultVisible: false, defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
   { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
@@ -427,7 +428,7 @@ const exportFilters = computed(() => {
   const project = projectOptions.value.find((option) => option.value === filters.projectId);
   if (project && project.value) filtersValue.push({ label: "项目", value: project.label });
   if (filters.view !== "active") filtersValue.push({ label: "生命周期", value: filters.view === "ended" ? "已放弃草稿" : "办理中记录" });
-  if (filters.status) filtersValue.push({ label: "采购状态", value: statusOptions.find((option) => option.value === filters.status)?.label ?? filters.status });
+  if (filters.status) filtersValue.push({ label: "采购状态", value: statusOptions.find((option) => option.value === filters.status)?.label ?? sanitizeLedgerDisplayText(filters.status, "已选状态") });
   if (filters.dateFrom) filtersValue.push({ label: "开始日期", value: filters.dateFrom });
   if (filters.dateTo) filtersValue.push({ label: "结束日期", value: filters.dateTo });
   if (filters.keyword.trim()) filtersValue.push({ label: "关键词", value: filters.keyword.trim() });
@@ -1003,7 +1004,14 @@ const mobileRows = computed(() => rows.value.map((row) => ({
   facts: [{ label: "申请人", value: row.applicationName ?? row.applicant.name },
     { label: "到位日期", value: arrivalDateText(row) },
     ...(row.requestProtocolVersion === 2 ? [{label: "采购待办", value: row.purchaseTask?.pending ? row.purchaseTask.label : row.statusLabel}] : [{ label: "付款", value: paymentLabel(row) }, { label: "收货", value: receiptLabel(row) }]),
-    { label: "当前办理", value: row.approval.currentNodeName || row.statusLabel }],
+    {
+      label: "当前待办人",
+      value: (row.currentHandlerNames ?? row.approval?.currentHandlerNames)?.length
+        ? (row.currentHandlerNames ?? row.approval?.currentHandlerNames ?? []).join(
+            (row.currentHandlerMode ?? row.approval?.currentHandlerMode) === "any" ? " / " : "、"
+          )
+        : sanitizeLedgerDisplayText(row.approval.currentNodeName || row.statusLabel, "—")
+    }],
   nextAction: mobilePaymentShortcutIds.value.has(row.id) ? "填写付款申请" : row.status === "draft" ? "继续填写" : "查看办理进度",
   to: canFillPaymentDraft(row) && isRealPaymentSummary(row.payment) && row.payment.paymentId
     ? paymentDetailUrl(row.payment.paymentId)
@@ -1224,13 +1232,13 @@ onMounted(() => {
           class="jg-desktop-record-list jg-ledger-card__table"
         >
           <JgLedgerTable
+            scroll-mode="viewport"
             row-key="id"
             size="small"
             table-width-mode="wide"
             :preferences="tablePrefs"
             :data="rows"
             :foot-data="spotPageFootData"
-            :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
             @sort-change="onSortChange"
             @reset-preferences="onResetPreferences"
@@ -1308,10 +1316,15 @@ onMounted(() => {
             <template #status="{ row }">
               <div class="two-line-cell">
                 <JgStatusTag
-                  :label="row.statusLabel"
+                  :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
                   :tone="statusTheme(row.status)"
                 />
-                <span>{{ row.approval.currentNodeName || "—" }}</span>
+                <JgPendingHandlerCell
+                  :names="row.currentHandlerNames ?? row.approval?.currentHandlerNames"
+                  :mode="row.currentHandlerMode ?? row.approval?.currentHandlerMode"
+                  :subtitle="row.currentHandlerSubtitle ?? row.approval?.currentHandlerSubtitle"
+                  :fallback="row.approval.currentNodeName"
+                />
               </div>
             </template>
             <template #legacySupplier="{ row }">
