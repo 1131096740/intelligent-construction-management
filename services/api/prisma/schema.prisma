@@ -6724,6 +6724,7 @@ model ProjectUpstreamFundFact {
   affiliateAssignmentId           String
   affiliateBusinessPartyVersionId String
   affiliateNameSnapshot           String
+  periodLabel                     String?
   description                     String?
   evidenceFileId                  String?
   documentVersion                 Int       @default(1)
@@ -7159,6 +7160,8 @@ model ProjectOwnerSettlementEntry {
   recordedByUserId                String
   recordedAt                      DateTime @default(now())
   idempotencyKey                  String   @unique
+  periodLabel                     String?
+  remark                          String?
 
   @@index([projectId, settledAt])
   @@index([voucherFileId])

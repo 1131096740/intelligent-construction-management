@@ -220,4 +220,37 @@ describe("navigation entry access matrix", () => {
       expect(visible(role).has("loan_ledger"), `${role} 不应可见借款总台账`).toBe(false);
     }
   });
+
+  it("业主结算与收款入口覆盖四部门九岗位及管理只读岗位，严禁 super_admin 与普通员工", () => {
+    const nineRecordRoles: readonly RoleKey[] = [
+      "contract_director",
+      "contract_staff",
+      "budget_director",
+      "budget_staff",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "finance_director",
+      "finance_accountant",
+      "finance_staff"
+    ];
+    for (const role of [
+      ...nineRecordRoles,
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "project_manager"
+    ] as const) {
+      expect(
+        visible(role).has("owner_settlement_payments"),
+        `${role} 应可见业主结算与收款`
+      ).toBe(true);
+    }
+    for (const denied of ["super_admin", "employee", "engineering_tech"] as const) {
+      expect(
+        visible(denied).has("owner_settlement_payments"),
+        `${denied} 不应可见业主结算与收款`
+      ).toBe(false);
+    }
+    expect(NAVIGATION_ENTRY_ACCESS.historical_operating_takeover).toBeDefined();
+  });
 });
