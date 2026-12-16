@@ -613,6 +613,11 @@
           </template>
 
           <template #receipt-confirm>
+            <t-alert
+              v-if="upwardRemittanceInvoiceMissing"
+              theme="info"
+              message="当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账。"
+            />
             <div
               v-if="canWriteUpstreamFunds && (directUpstreamReceipt || pendingReceiptAttempt)"
               class="receipt-form__confirm"
@@ -1450,6 +1455,21 @@ const participatingCompanySelectOptions = computed(() =>
   }))
 );
 
+function formatAffiliateCompanyContractLabel(contract: {
+  companyEntityNameSnapshot: string;
+  contractReference: string;
+  contractName?: string | null;
+}) {
+  const company = contract.companyEntityNameSnapshot.trim();
+  const ref = contract.contractReference.trim();
+  const name = contract.contractName?.trim() ?? "";
+  const parts = [company, ref];
+  if (name && name !== ref) {
+    parts.push(name);
+  }
+  return parts.filter(Boolean).join(" · ");
+}
+
 const affiliateCompanyContractSelectOptions = computed(() =>
   (upstreamFundReferenceOptions.value?.affiliateCompanyContracts ?? [])
     .filter(
@@ -1458,7 +1478,7 @@ const affiliateCompanyContractSelectOptions = computed(() =>
         contract.companyEntityId === receiptForm.value.companyEntityId
     )
     .map((contract) => ({
-      label: `${contract.contractReference} · ${contract.contractName} · ${contract.companyEntityNameSnapshot}`,
+      label: formatAffiliateCompanyContractLabel(contract),
       value: contract.id
     }))
 );
@@ -1467,7 +1487,7 @@ const affiliateSettlementSelectOptions = computed(() =>
   (upstreamFundReferenceOptions.value?.affiliateSettlements ?? [])
     .filter(
       (settlement) =>
-        !receiptForm.value.affiliateCompanyContractId ||
+        Boolean(receiptForm.value.affiliateCompanyContractId) &&
         settlement.affiliateCompanyContractId === receiptForm.value.affiliateCompanyContractId
     )
     .map((settlement) => ({
@@ -1493,6 +1513,15 @@ const invoiceRecordSelectOptions = computed(() => {
       value: invoice.id
     }));
 });
+
+const upwardRemittanceInvoiceMissing = computed(
+  () =>
+    canWriteUpstreamFunds.value &&
+    receiptForm.value.factType === "affiliate_remittance_to_company" &&
+    Boolean(receiptForm.value.affiliateCompanyContractId) &&
+    invoiceRecordSelectOptions.value.length === 0 &&
+    !receiptForm.value.invoiceRecordId
+);
 
 const upstreamSettlementSelectOptions = computed(() =>
   (upstreamFundReferenceOptions.value?.upstreamSettlements ?? []).map((settlement) => ({
@@ -3360,13 +3389,17 @@ function normalizeReceiptReferenceSelections() {
     receiptForm.value.invoiceRecordId = "";
   }
   if (
-    !options.affiliateSettlements.some(
-      (settlement) => settlement.id === receiptForm.value.affiliateSettlementFactId
+    !affiliateSettlementSelectOptions.value.some(
+      (settlement) => settlement.value === receiptForm.value.affiliateSettlementFactId
     )
   ) {
     receiptForm.value.affiliateSettlementFactId = "";
   }
-  if (!options.invoices.some((invoice) => invoice.id === receiptForm.value.invoiceRecordId)) {
+  if (
+    !invoiceRecordSelectOptions.value.some(
+      (invoice) => invoice.value === receiptForm.value.invoiceRecordId
+    )
+  ) {
     receiptForm.value.invoiceRecordId = "";
   }
   if (

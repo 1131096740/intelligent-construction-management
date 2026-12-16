@@ -106,9 +106,29 @@ const isRemittanceTarget = computed(
   () => correctionTarget.value?.kind === "affiliate_remittance_to_company"
 );
 
+function formatRemittanceContractLabel(contract: {
+  companyEntityNameSnapshot: string;
+  contractReference: string;
+  contractName?: string | null;
+}) {
+  const company = contract.companyEntityNameSnapshot.trim();
+  const ref = contract.contractReference.trim();
+  const name = contract.contractName?.trim() ?? "";
+  const parts = [company, ref];
+  if (name && name !== ref) {
+    parts.push(name);
+  }
+  return parts.filter(Boolean).join(" · ");
+}
+
+const selectedRemittanceContract = computed(() =>
+  remittanceReferenceOptions.value?.affiliateCompanyContracts.find(
+    (contract) => contract.id === correctionForm.affiliateCompanyContractId
+  )
+);
 const remittanceContractOptions = computed(() =>
   (remittanceReferenceOptions.value?.affiliateCompanyContracts ?? []).map((contract) => ({
-    label: `${contract.companyEntityNameSnapshot} · ${contract.contractReference}`,
+    label: formatRemittanceContractLabel(contract),
     value: contract.id
   }))
 );
@@ -116,7 +136,7 @@ const remittanceSettlementOptions = computed(() =>
   (remittanceReferenceOptions.value?.affiliateSettlements ?? [])
     .filter(
       (settlement) =>
-        !correctionForm.affiliateCompanyContractId ||
+        Boolean(correctionForm.affiliateCompanyContractId) &&
         settlement.affiliateCompanyContractId === correctionForm.affiliateCompanyContractId
     )
     .map((settlement) => ({
@@ -125,9 +145,7 @@ const remittanceSettlementOptions = computed(() =>
     }))
 );
 const remittanceInvoiceOptions = computed(() => {
-  const selectedContract = remittanceReferenceOptions.value?.affiliateCompanyContracts.find(
-    (contract) => contract.id === correctionForm.affiliateCompanyContractId
-  );
+  const selectedContract = selectedRemittanceContract.value;
   return (remittanceReferenceOptions.value?.invoices ?? [])
     .filter(
       (invoice) =>
@@ -135,10 +153,17 @@ const remittanceInvoiceOptions = computed(() => {
         invoice.sellerName === selectedContract.companyEntityNameSnapshot
     )
     .map((invoice) => ({
-      label: `${invoice.invoiceCode ?? invoice.invoiceNumber ?? invoice.externalIdentifier ?? invoice.id} · ${formatYuan(invoice.totalAmountCents)}`,
+      label: `${[invoice.invoiceCode, invoice.invoiceNumber].filter(Boolean).join("/") || invoice.externalIdentifier || invoice.id} · ${formatYuan(invoice.totalAmountCents)}`,
       value: invoice.id
     }));
 });
+const remittanceInvoiceMissing = computed(
+  () =>
+    correctionStage.value === "request" &&
+    Boolean(selectedRemittanceContract.value) &&
+    remittanceInvoiceOptions.value.length === 0 &&
+    !correctionForm.invoiceRecordId
+);
 
 const showSameDateOpeningSelector = computed(() => {
   if (!isRemittanceTarget.value) return false;
@@ -295,20 +320,20 @@ function handleRemittanceContractChange(contractId: string) {
   const contract = remittanceReferenceOptions.value?.affiliateCompanyContracts.find(
     (item) => item.id === contractId
   );
-  if (contract) {
-    correctionForm.companyEntityId = contract.companyEntityId;
-  }
+  correctionForm.companyEntityId = contract?.companyEntityId ?? "";
   if (
-    correctionForm.affiliateSettlementFactId &&
-    !remittanceSettlementOptions.value.some(
-      (opt) => opt.value === correctionForm.affiliateSettlementFactId
-    )
+    !contract ||
+    (correctionForm.affiliateSettlementFactId &&
+      !remittanceSettlementOptions.value.some(
+        (opt) => opt.value === correctionForm.affiliateSettlementFactId
+      ))
   ) {
     correctionForm.affiliateSettlementFactId = "";
   }
   if (
-    correctionForm.invoiceRecordId &&
-    !remittanceInvoiceOptions.value.some((opt) => opt.value === correctionForm.invoiceRecordId)
+    !contract ||
+    (correctionForm.invoiceRecordId &&
+      !remittanceInvoiceOptions.value.some((opt) => opt.value === correctionForm.invoiceRecordId))
   ) {
     correctionForm.invoiceRecordId = "";
   }
@@ -436,6 +461,22 @@ async function submitCorrectionRequest() {
   correctionError.value = "";
   try {
     if (!correctionForm.correctionReason.trim()) throw new Error("请填写更正原因");
+    if (
+      entry.kind === "affiliate_remittance_to_company" &&
+      remittanceReferenceOptions.value &&
+      (correctionForm.affiliateCompanyContractId ||
+        originalRemittanceFact.value?.affiliateCompanyContractId)
+    ) {
+      if (!correctionForm.affiliateCompanyContractId) {
+        throw new Error("请选择更正后的我方合同");
+      }
+      if (!correctionForm.affiliateSettlementFactId) {
+        throw new Error("请选择更正后的对应已确认结算");
+      }
+      if (!correctionForm.invoiceRecordId) {
+        throw new Error("请选择更正后的对应有效发票");
+      }
+    }
     const matchingContext =
       remittanceCompanyContext.value &&
       remittanceCompanyContext.value.companyEntityId === correctionForm.companyEntityId.trim() &&
@@ -747,9 +788,20 @@ async function submitCorrectionConfirmation() {
               v-model="correctionForm.invoiceRecordId"
               :options="remittanceInvoiceOptions"
               :disabled="correctionStage === 'confirm'"
-              placeholder="保持原发票或重新选择"
+              :placeholder="
+                !correctionForm.affiliateCompanyContractId
+                  ? '请先选择我方合同'
+                  : remittanceInvoiceOptions.length === 0
+                    ? '该公司暂无可用有效发票'
+                    : '保持原发票或重新选择'
+              "
             />
           </label>
+          <t-alert
+            v-if="remittanceInvoiceMissing"
+            theme="info"
+            message="当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账。"
+          />
         </template>
         <label v-if="isRemittanceTarget">
           更正后核对文字依据
