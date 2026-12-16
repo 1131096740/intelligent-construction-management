@@ -56,6 +56,7 @@ import {
   type ProjectAffiliateBusinessFactType,
   type SupplementProjectAffiliateBusinessEvidenceDto
 } from "./dto/supplement-project-affiliate-business-evidence.dto";
+import { resolveNonAffiliateUpwardSettlementCoverageBase } from "./upward-remittance-lineage";
 
 type EffectDirection = "increase" | "decrease";
 type AffiliateFactStatus = "pending_confirm" | "confirmed";
@@ -2086,7 +2087,7 @@ export async function measureSettlementEffectiveAmountCoverage(
         ]
       }
     : { status: "confirmed" };
-  const effectiveAmountCents =
+  let effectiveAmountCents =
     proposedNetAmountCents ??
     netMoneyFacts(
       await tx.projectAffiliateSettlementFact.findMany({
@@ -2098,7 +2099,7 @@ export async function measureSettlementEffectiveAmountCoverage(
         select: { effectDirection: true, amountCents: true }
       })
     );
-  const paidAmountCents =
+  let paidAmountCents =
     netMoneyFacts(
       await tx.projectAffiliatePaymentFact.findMany({
         where: {
@@ -2125,13 +2126,29 @@ export async function measureSettlementEffectiveAmountCoverage(
     },
     select: { id: true }
   });
-  const remittedAmountCents = settlementFacts.length
+  let remittanceSettlementIds = settlementFacts.map((fact) => fact.id);
+  if (settlementFacts.length === 0) {
+    const nonAffiliateSettlement =
+      await resolveNonAffiliateUpwardSettlementCoverageBase(
+        tx,
+        projectId,
+        settlementLedgerId
+      );
+    if (nonAffiliateSettlement) {
+      if (proposedNetAmountCents === undefined) {
+        effectiveAmountCents = nonAffiliateSettlement.effectiveAmountCents;
+      }
+      paidAmountCents += nonAffiliateSettlement.historicalPaidBaseCents;
+      remittanceSettlementIds = [nonAffiliateSettlement.settlementId];
+    }
+  }
+  const remittedAmountCents = remittanceSettlementIds.length
     ? netMoneyFacts(
         await tx.projectUpstreamFundFact.findMany({
           where: {
             projectId,
             factType: "affiliate_remittance_to_company",
-            affiliateSettlementFactId: { in: settlementFacts.map((fact) => fact.id) },
+            affiliateSettlementFactId: { in: remittanceSettlementIds },
             OR: [
               { status: "confirmed" },
               { status: "pending_confirm", effectDirection: "increase" }

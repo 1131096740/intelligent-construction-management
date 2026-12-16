@@ -679,6 +679,223 @@ describe("upward remittance Phase A frontend components and composable", () => {
     staffApp.unmount();
   });
 
+  it("ConstructionEnterprisePaymentDialog supports takeover contracts + opening settlements, contractName labels, empty-invoice guidance, and linkage clearing", async () => {
+    const recordUpstreamMock = vi.fn().mockResolvedValue({
+      id: "fact-takeover-1",
+      settlementCoverage: { overpaidCents: "0" }
+    });
+    const contextMock = vi.fn().mockImplementation((companyId: string) =>
+      Promise.resolve(
+        makeContext({
+          companyEntityId: companyId,
+          companyName: companyId === "co-2" ? "我方二公司" : "我方一公司"
+        })
+      )
+    );
+    const LinkagePanel = makeLinkagePanelSfc();
+
+    const Dialog = compileSfc("pages/projects/components/ConstructionEnterprisePaymentDialog.vue", (name) => {
+      if (name === "vue") return Vue;
+      if (name === "../../../auth/auth.store") {
+        return {
+          useAuthStore: () => ({
+            user: { id: "user-1", roleKeys: ["finance_staff"], globalRoleKeys: ["finance_staff"] }
+          })
+        };
+      }
+      if (name === "../../../components/CompanyBankEventSelect.vue") {
+        return { default: defineComponent({ props: ["projectId", "modelValue"], render: () => h("CompanyBankEventSelect") }) };
+      }
+      if (name === "../../../components/DurableFilePicker.vue") {
+        return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
+      }
+      if (name === "../../../components/JgBusinessRecordLink.vue") {
+        return { default: defineComponent({ props: ["to", "label"], render: () => h("JgBusinessRecordLink") }) };
+      }
+      if (name === "./UpwardRemittanceFundLinkagePanel.vue") return { default: LinkagePanel };
+      if (name === "./useUpwardRemittanceFundLinkage") {
+        return compileTsModule("pages/projects/components/useUpwardRemittanceFundLinkage.ts", (sub) => {
+          if (sub === "vue") return Vue;
+          if (sub === "../../../api/error-message") return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
+          if (sub === "../../../api/fund-account.api") return { fetchUpwardRemittanceCompanyContext: contextMock };
+          if (sub === "../../../lib/use-fund-account-opening-treatment") return { useFundAccountOpeningTreatment };
+          throw new Error(sub);
+        });
+      }
+      if (name === "../../../api/core-flow-http.helpers") return { CoreFlowApiError };
+      if (name === "../../../api/error-message") return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
+      if (name === "../../../lib/money") {
+        return {
+          centsTextToYuanText: (v: string) => (Number(v) / 100).toFixed(2),
+          yuanTextToCentsText: (v: string) => String(Math.round(Number(v) * 100))
+        };
+      }
+      if (name === "../../../lib/date-display") return { todayBeijingDate: () => "2026-08-15" };
+      if (name === "../../../api/core-flow-read.api") {
+        return {
+          fetchProjectAffiliateBusinessFacts: vi.fn().mockResolvedValue({ contracts: [], settlements: [] }),
+          fetchProjectAffiliateRecordCapability: vi.fn().mockResolvedValue({ availableActions: [] }),
+          fetchProjectUpstreamFundRecordCapability: vi.fn().mockResolvedValue({ availableActions: ["record_upstream_fund_fact"] }),
+          fetchProjectUpstreamFundReferenceOptions: vi.fn().mockResolvedValue({
+            projectId: "proj-1",
+            affiliateCompanyContracts: [
+              {
+                id: "contract-takeover-sand",
+                contractReference: "HT-SAND-01",
+                contractName: "砂石供应合同",
+                companyEntityId: "co-1",
+                companyEntityNameSnapshot: "我方一公司"
+              },
+              {
+                id: "contract-same-name",
+                contractReference: "HT-CEMENT-02",
+                contractName: "HT-CEMENT-02",
+                companyEntityId: "co-2",
+                companyEntityNameSnapshot: "我方二公司"
+              }
+            ],
+            affiliateSettlements: [
+              {
+                id: "settle-opening-1",
+                ledgerId: "ledger-opening-1",
+                affiliateCompanyContractId: "contract-takeover-sand",
+                periodLabel: "历史接管期初已结",
+                counterpartyName: "我方一公司",
+                effectDirection: "increase",
+                amountCents: "30000000"
+              },
+              {
+                id: "settle-co2-1",
+                ledgerId: "ledger-co2-1",
+                affiliateCompanyContractId: "contract-same-name",
+                periodLabel: "2026-09",
+                counterpartyName: "我方二公司",
+                effectDirection: "increase",
+                amountCents: "50000"
+              }
+            ],
+            invoices: [
+              {
+                id: "inv-sand-1",
+                invoiceCode: "01100",
+                invoiceNumber: "668899",
+                externalIdentifier: null,
+                issueDate: "2026-08-10",
+                sellerName: "我方一公司",
+                buyerName: "施工企业甲",
+                totalAmountCents: "15000000"
+              }
+            ],
+            upstreamSettlements: [],
+            affiliatePaymentRequests: []
+          }),
+          recordProjectAffiliatePaymentFact: vi.fn(),
+          recordProjectUpstreamFundFact: recordUpstreamMock,
+          uploadProjectAffiliatePaymentPrivateFile: vi.fn(),
+          uploadProjectUpstreamFundPrivateFile: vi.fn()
+        };
+      }
+      throw new Error(`Unexpected dependency in ConstructionEnterprisePaymentDialog: ${name}`);
+    });
+
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Dialog, { modelValue: true, projectId: "proj-1" });
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const dialogNode = findNodes(root, (n) => n.tag === "TDialog")[0]!;
+    const initialSelects = findNodes(root, (n) => n.tag === "TSelect");
+    const contractSelect = initialSelects[0]!;
+    const contractOptions = contractSelect.props.options as Array<{ label: string; value: string }>;
+    expect(contractOptions).toEqual([
+      { label: "我方一公司 · HT-SAND-01 · 砂石供应合同", value: "contract-takeover-sand" },
+      { label: "我方二公司 · HT-CEMENT-02", value: "contract-same-name" }
+    ]);
+    // Before selecting a contract, settlement list is empty and no empty-invoice guidance is shown
+    expect(initialSelects[1]!.props.options).toEqual([]);
+    expect(collectText(root)).not.toContain("当前未查到该公司开具给施工企业的有效发票");
+
+    // Select takeover contract with invoice and opening settlement
+    (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-takeover-sand");
+    await flush();
+    const afterTakeoverSelects = findNodes(root, (n) => n.tag === "TSelect");
+    expect(afterTakeoverSelects[1]!.props.options).toEqual([
+      { label: "历史接管期初已结 · ¥300000.00", value: "settle-opening-1" }
+    ]);
+    expect(afterTakeoverSelects[2]!.props.options).toEqual([
+      { label: "01100/668899 · ¥150000.00", value: "inv-sand-1" }
+    ]);
+    expect(collectText(root)).not.toContain("当前未查到该公司开具给施工企业的有效发票");
+
+    (afterTakeoverSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("settle-opening-1");
+    (afterTakeoverSelects[2]!.props["onUpdate:modelValue"] as (v: string) => void)("inv-sand-1");
+    await flush();
+
+    // Switch to co-2 contract (no invoices) -> clears stale settlement & invoice, shows gentle invoice hint
+    (afterTakeoverSelects[0]!.props["onUpdate:modelValue"] as (v: string) => void)("contract-same-name");
+    await flush();
+    const afterSwitchSelects = findNodes(root, (n) => n.tag === "TSelect");
+    expect(afterSwitchSelects[1]!.props.modelValue).toBe("");
+    expect(afterSwitchSelects[2]!.props.modelValue).toBe("");
+    expect(afterSwitchSelects[1]!.props.options).toEqual([
+      { label: "2026-09 · ¥500.00", value: "settle-co2-1" }
+    ]);
+    expect(afterSwitchSelects[2]!.props.options).toEqual([]);
+    expect(collectText(root)).toContain("当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账");
+
+    // Fill settlement/amount/evidence/password but missing invoice -> strictly blocked
+    (afterSwitchSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("settle-co2-1");
+    const amountInput = findNodes(root, (n) => n.tag === "TInput" && n.props.placeholder === "请输入实际到账金额")[0]!;
+    (amountInput.props["onUpdate:modelValue"] as (v: string) => void)("1000.00");
+    const evidenceTextarea = findNodes(root, (n) => n.tag === "TTextarea")[0]!;
+    (evidenceTextarea.props["onUpdate:modelValue"] as (v: string) => void)("工行回单 T-100");
+    const passwordInput = findNodes(root, (n) => n.tag === "TInput" && n.props.type === "password")[0]!;
+    (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("cashier-pw");
+    await flush();
+    (dialogNode.props.onConfirm as () => void)();
+    await flush();
+    expect(recordUpstreamMock).not.toHaveBeenCalled();
+    expect(collectText(root)).toContain("转我方必须保留公司、对上合同、结算和发票完整链路");
+
+    // Switch back to takeover contract -> stale co-2 settlement cleared, hint disappears
+    (afterSwitchSelects[0]!.props["onUpdate:modelValue"] as (v: string) => void)("contract-takeover-sand");
+    await flush();
+    const backSelects = findNodes(root, (n) => n.tag === "TSelect");
+    expect(backSelects[1]!.props.modelValue).toBe("");
+    expect(collectText(root)).not.toContain("当前未查到该公司开具给施工企业的有效发票");
+
+    // Missing settlement even with invoice selected -> strictly blocked
+    (backSelects[2]!.props["onUpdate:modelValue"] as (v: string) => void)("inv-sand-1");
+    await flush();
+    (dialogNode.props.onConfirm as () => void)();
+    await flush();
+    expect(recordUpstreamMock).not.toHaveBeenCalled();
+    expect(collectText(root)).toContain("转我方必须保留公司、对上合同、结算和发票完整链路");
+
+    // Select opening settlement -> submits cleanly with complete linkage payload
+    (backSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("settle-opening-1");
+    await flush();
+    (dialogNode.props.onConfirm as () => void)();
+    await flush();
+    expect(recordUpstreamMock).toHaveBeenCalledWith(
+      "proj-1",
+      expect.objectContaining({
+        confirmedReceipt: true,
+        confirmationPassword: "cashier-pw",
+        factType: "affiliate_remittance_to_company",
+        companyEntityId: "co-1",
+        affiliateCompanyContractId: "contract-takeover-sand",
+        affiliateSettlementFactId: "settle-opening-1",
+        invoiceRecordId: "inv-sand-1",
+        amountCents: "100000",
+        evidenceReference: "工行回单 T-100",
+        fundOpeningTreatment: "post_opening_add"
+      })
+    );
+    app.unmount();
+  });
+
   it("ProjectUpstreamAndExpenseTab hides write form for accountant and renders upward remittance linkage panel + treatment tags", async () => {
     const LinkagePanel = makeLinkagePanelSfc();
     const Tab = compileSfc("pages/projects/components/ProjectUpstreamAndExpenseTab.vue", (name) => {
@@ -986,8 +1203,14 @@ describe("upward remittance Phase A frontend components and composable", () => {
             }),
             fetchProjectUpstreamFundReferenceOptions: vi.fn().mockResolvedValue({
               projectId: "proj-1",
-              affiliateCompanyContracts: [{ id: "contract-1", contractReference: "HT-1", companyEntityId: "co-1", companyEntityNameSnapshot: "我方一公司" }],
-              affiliateSettlements: [{ id: "settle-1", affiliateCompanyContractId: "contract-1", periodLabel: "2026-08", amountCents: "100000" }],
+              affiliateCompanyContracts: [
+                { id: "contract-1", contractReference: "HT-1", contractName: "砂石供应合同", companyEntityId: "co-1", companyEntityNameSnapshot: "我方一公司" },
+                { id: "contract-2", contractReference: "HT-2", contractName: "HT-2", companyEntityId: "co-2", companyEntityNameSnapshot: "我方二公司" }
+              ],
+              affiliateSettlements: [
+                { id: "settle-1", affiliateCompanyContractId: "contract-1", periodLabel: "2026-08", amountCents: "100000" },
+                { id: "settle-2", affiliateCompanyContractId: "contract-2", periodLabel: "历史接管期初已结", amountCents: "200000" }
+              ],
               invoices: [{ id: "inv-1", invoiceCode: "001", invoiceNumber: "888", sellerName: "我方一公司", totalAmountCents: "100000" }],
               upstreamSettlements: []
             }),
@@ -1179,6 +1402,54 @@ describe("upward remittance Phase A frontend components and composable", () => {
       })
     );
     sameDayApp.unmount();
+
+    // 6. Switching contract in correction drawer renders contractName labels, clears stale settlement/invoice, shows empty-invoice hint, and blocks missing settlement/invoice
+    requestMock.mockClear();
+    const SwitchDrawer = buildDrawer(["finance_director"]);
+    const switchRoot = makeNode("root");
+    const switchApp = testRenderer.createApp(SwitchDrawer, { modelValue: true, projectId: "proj-1", canConfirm: true });
+    registerTDesignStubs(switchApp);
+    switchApp.mount(switchRoot);
+    await flush();
+
+    const switchButtons = findNodes(switchRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"));
+    (switchButtons[0]!.props.onClick as () => void)();
+    await flush();
+
+    const switchDialog = findNodes(switchRoot, (n) => n.tag === "TDialog")[0]!;
+    const switchSelects = findNodes(switchDialog, (n) => n.tag === "TSelect");
+    expect(switchSelects[0]!.props.options).toEqual([
+      { label: "我方一公司 · HT-1 · 砂石供应合同", value: "contract-1" },
+      { label: "我方二公司 · HT-2", value: "contract-2" }
+    ]);
+    expect(collectText(switchDialog)).not.toContain("当前未查到该公司开具给施工企业的有效发票");
+
+    // Switch to contract-2 (co-2, no invoices) -> clears stale settlement & invoice, shows hint
+    (switchSelects[0]!.props["onUpdate:modelValue"] as (v: string) => void)("contract-2");
+    await flush();
+    const afterDrawerSwitchSelects = findNodes(switchDialog, (n) => n.tag === "TSelect");
+    expect(afterDrawerSwitchSelects[1]!.props.modelValue).toBe("");
+    expect(afterDrawerSwitchSelects[2]!.props.modelValue).toBe("");
+    expect(afterDrawerSwitchSelects[1]!.props.options).toEqual([
+      { label: "历史接管期初已结 · ¥2000.00", value: "settle-2" }
+    ]);
+    expect(collectText(switchDialog)).toContain("当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账");
+
+    const switchReasonInput = findNodes(switchDialog, (n) => n.tag === "TInput")[2]!;
+    (switchReasonInput.props["onUpdate:modelValue"] as (v: string) => void)("切换至二公司合同");
+    await flush();
+    (switchDialog.props.onConfirm as () => void)();
+    await flush();
+    expect(requestMock).not.toHaveBeenCalled();
+    expect(collectText(switchDialog)).toContain("请选择更正后的对应已确认结算");
+
+    (afterDrawerSwitchSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("settle-2");
+    await flush();
+    (switchDialog.props.onConfirm as () => void)();
+    await flush();
+    expect(requestMock).not.toHaveBeenCalled();
+    expect(collectText(switchDialog)).toContain("请选择更正后的对应有效发票");
+    switchApp.unmount();
   });
 
   it("ProjectOperatingOverviewPage enforces accountant readonly, comprehensive downstream-only, and finance_staff upward remittance access", () => {
@@ -1195,6 +1466,9 @@ describe("upward remittance Phase A frontend components and composable", () => {
     expect(overviewSource).toContain('option.value === "affiliate_remittance_to_company"');
     expect(overviewSource).toContain("evidenceReference");
     expect(overviewSource).toContain("fundOpeningTreatment");
+    expect(overviewSource).toContain("formatAffiliateCompanyContractLabel");
+    expect(overviewSource).toContain("upwardRemittanceInvoiceMissing");
+    expect(overviewSource).toContain("当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账");
     expect(overviewSource).not.toMatch(/localStorage\.setItem\([^)]*Password/i);
 
     // Ensure submitReceipt calls loadOverview() BEFORE finishReceiptSubmission(...) in both paths so receiptMessage is preserved

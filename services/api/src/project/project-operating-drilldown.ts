@@ -45,6 +45,7 @@ export interface ContractDrilldownContractInput {
     advanceBalanceCents?: bigint;
   } | null;
   extraUpwardSettledCents?: bigint;
+  extraUpwardReceivedCents?: bigint;
 }
 
 export interface ContractDrilldownAffiliateContractInput {
@@ -356,7 +357,8 @@ export function mergeContractDrilldown(input: {
           );
           const upwardReceived = nonNegativeBigInt(
             (takeover?.historicalPaidCents ?? 0n) +
-              (takeover?.historicalAdvancePaidCents ?? 0n)
+              (takeover?.historicalAdvancePaidCents ?? 0n) +
+              (contract.extraUpwardReceivedCents ?? 0n)
           );
           settledCents = upwardSettled.toString();
           paidCents = upwardReceived.toString();

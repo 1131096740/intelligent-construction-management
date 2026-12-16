@@ -488,4 +488,49 @@ describe("#668 全量在履约合同钻取 (includeAllEffectiveContracts: true)"
       historicalDirectCostCents: "0"
     });
   });
+
+  it("对上合同计入 extraUpwardReceivedCents 到已付并准确扣减未付，不与历史期初重复累加", () => {
+    const rows = mergeContractDrilldown({
+      includeAllEffectiveContracts: true,
+      projectId: "proj-1",
+      projectionRows: [],
+      contracts: [
+        {
+          id: "c-hist-upward",
+          code: "HT-UP-001",
+          name: "历史接管砂石对上合同",
+          counterparty: "施工企业甲",
+          source: "historical_takeover",
+          contractTypeKey: "material_purchase",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            isHistoricalUpward: true,
+            amountLimitType: "capped",
+            numericProtocolVersion: 1,
+            amountCents: 300000n,
+            amountYuan: null
+          },
+          confirmedTakeover: {
+            historicalSettledCents: 120000n,
+            historicalPaidCents: 40000n,
+            historicalAdvancePaidCents: 10000n
+          },
+          extraUpwardSettledCents: 30000n,
+          extraUpwardReceivedCents: 25000n
+        }
+      ],
+      affiliateContracts: [],
+      companyContracts: [],
+      paymentRequests: []
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      contractKey: "c-hist-upward",
+      isInternalUpward: true,
+      settledCents: "150000",
+      paidCents: "75000",
+      unpaidCents: "75000"
+    });
+  });
 });

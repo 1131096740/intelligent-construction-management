@@ -23,6 +23,7 @@ import type {
   OperatingSourceLocator,
   OperatingSourceSnapshot
 } from "../operating-ledger/operating-source-adapter";
+import { resolveUpwardRemittanceSettlementForOperatingSnapshot } from "./upward-remittance-lineage";
 
 export const PROJECT_OWNER_SETTLEMENT_ENTRY_SOURCE_TYPE = "project_owner_settlement_entry";
 export const PROJECT_UPSTREAM_SETTLEMENT_SOURCE_TYPE =
@@ -95,15 +96,6 @@ function sourceDirection(value: string): "increase" | "decrease" {
 
 function absoluteMoney(value: bigint): bigint {
   return value < 0n ? -value : value;
-}
-
-function signedSettlementAmount(fact: {
-  effectDirection: string;
-  amountCents: bigint;
-}): bigint {
-  return fact.effectDirection === "decrease"
-    ? -fact.amountCents
-    : fact.amountCents;
 }
 
 function sourceCore(
@@ -410,7 +402,7 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
     if (!row.occurredAt) {
       throw new BadRequestException("上游资金缺少业务发生时间");
     }
-    const [effectiveDate, affiliate, remittanceSettlement, frozenRemittanceFact] =
+    const [effectiveDate, affiliate, frozenRemittanceFact] =
       await Promise.all([
         readOperatingLedgerEffectiveDate(tx, row.projectId),
         readAffiliateSnapshot(tx, {
@@ -419,17 +411,6 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
           assignmentId: row.affiliateAssignmentId,
           businessPartyVersionId: row.affiliateBusinessPartyVersionId
         }),
-        row.factType === "affiliate_remittance_to_company" &&
-          row.affiliateSettlementFactId
-          ? tx.projectAffiliateSettlementFact.findFirst({
-              where: {
-                id: row.affiliateSettlementFactId,
-                projectId: row.projectId,
-                status: "confirmed"
-              },
-              select: { ledgerId: true }
-            })
-          : Promise.resolve(null),
         row.factType === "affiliate_remittance_to_company"
           ? tx.operatingFact.findUnique({
               where: {
@@ -452,23 +433,21 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
           "施工企业向我方公司拨款"
         )
       : null;
-    const remittanceSettlementFacts =
-      remittanceSettlement && frozenRemittancePayableAmountCents === null
-        ? await tx.projectAffiliateSettlementFact.findMany({
-            where: {
-              projectId: row.projectId,
-              ledgerId: remittanceSettlement.ledgerId,
-              status: "confirmed"
-            },
-            select: { effectDirection: true, amountCents: true }
-          })
-        : [];
+    const remittanceSettlement =
+      row.factType === "affiliate_remittance_to_company" &&
+      row.affiliateSettlementFactId
+        ? await resolveUpwardRemittanceSettlementForOperatingSnapshot(
+            tx,
+            row.projectId,
+            row.affiliateSettlementFactId,
+            {
+              frozenPayableAmountCents: frozenRemittancePayableAmountCents,
+              expectedContractId: row.affiliateCompanyContractId
+            }
+          )
+        : null;
     const remittancePayableAmountCents =
-      frozenRemittancePayableAmountCents ??
-      remittanceSettlementFacts.reduce(
-        (total, fact) => total + signedSettlementAmount(fact),
-        0n
-      );
+      remittanceSettlement?.payableAmountCents ?? 0n;
     if (
       row.factType === "affiliate_remittance_to_company" &&
       (!row.affiliateCompanyContractId ||

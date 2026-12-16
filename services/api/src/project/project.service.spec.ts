@@ -4156,6 +4156,105 @@ describe("ProjectService", () => {
       );
       expect(result.business.effectiveSettlementAmountCents).toBe("30000");
     });
+
+    it("aggregates confirmed affiliate_remittance_to_company net receipts into Contract-based upward drilldown paidCents", async () => {
+      const tx = baseTx({
+        contract: {
+          count: jest.fn().mockResolvedValue(1),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-legacy-upward",
+              code: "AA-UP-1",
+              name: "历史接管对上合同",
+              counterparty: "施工企业甲",
+              source: "historical_takeover",
+              contractTypeKey: "material_purchase"
+            }
+          ])
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "v-legacy-upward",
+              contractId: "c-legacy-upward",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              amountLimitType: "capped",
+              numericProtocolVersion: 1,
+              amountCents: 400000n,
+              amountYuan: null,
+              draftData: {
+                historicalTakeover: true,
+                relationship: "upward",
+                historicalUpwardAuthority: {
+                  companyEntityId: "company-1",
+                  companyEntityVersionId: "company-v1",
+                  companyName: "我方参与公司",
+                  affiliate: {
+                    assignmentId: "aff-1",
+                    businessPartyVersionId: "bp-v1",
+                    name: "施工企业甲"
+                  }
+                }
+              }
+            }
+          ])
+        },
+        contractTakeover: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "to-legacy-upward",
+              contractId: "c-legacy-upward",
+              contractVersionId: "v-legacy-upward",
+              historicalSettledCents: 60000n,
+              historicalPaidCents: 20000n,
+              historicalAdvancePaidCents: 0n,
+              historicalAdvanceDeductedCents: 0n
+            }
+          ])
+        },
+        settlement: {
+          count: jest.fn().mockResolvedValue(1),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        projectUpstreamFundFact: {
+          count: jest.fn().mockResolvedValue(0),
+          findMany: jest.fn().mockImplementation(async (args?: { where?: { affiliateCompanyContractId?: unknown } }) => {
+            if (args?.where?.affiliateCompanyContractId) {
+              return [
+                { affiliateCompanyContractId: "c-legacy-upward", amountCents: 18000n, effectDirection: "increase" },
+                { affiliateCompanyContractId: "c-legacy-upward", amountCents: 3000n, effectDirection: "decrease" }
+              ];
+            }
+            return [];
+          })
+        }
+      });
+      const projection = {
+        readProjectCompatibilitySnapshot: jest.fn().mockImplementation(
+          async (_actorUserId, _input, readAdditional) => ({
+            projection: baseAggregate({ contractDrilldown: [] }),
+            additional: await readAdditional(tx, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          })
+        )
+      };
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+
+      const result = await service.getOperatingFundsOverview("project-1", "finance-1");
+
+      // historicalSettled=60000; historicalPaid=20000 + net extraUpwardReceived=(18000-3000)=15000 => paid=35000, unpaid=25000
+      expect(result.contractDrilldown).toEqual([
+        expect.objectContaining({
+          contractKey: "c-legacy-upward",
+          isInternalUpward: true,
+          settledCents: "60000",
+          paidCents: "35000",
+          unpaidCents: "25000"
+        })
+      ]);
+    });
   });
 
 });
