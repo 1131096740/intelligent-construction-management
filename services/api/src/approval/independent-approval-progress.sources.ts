@@ -887,11 +887,13 @@ const operatingCostAttribution = source("operating_cost_attribution", "经营成
   });
 }, { status: "pending_review" });
 const paymentExecutionCorrection = source("payment_execution_correction", "实付更正确认", "paymentExecutionCorrection", {
-  status: { in: ["pending_confirm", "confirmed", "cancelled", "voided"] }
+  status: { in: ["pending_confirm", "confirmed", "rejected", "cancelled", "voided"] }
 }, async (db, row, identity) => {
   const state = str(row, "status");
-  if (!["pending_confirm", "confirmed", "cancelled", "voided"].includes(state)) return null;
-  const payment = await get(db, "paymentRequest", str(row, "paymentRequestId"));
+  if (!["pending_confirm", "confirmed", "rejected", "cancelled", "voided"].includes(state)) return null;
+  const paymentRequestId = str(row, "paymentRequestId");
+  const payment = paymentRequestId ? await get(db, "paymentRequest", paymentRequestId) : null;
+  const correctedAmount = typeof row.correctedAmountCents === "bigint" ? row.correctedAmountCents : null;
   return one(row, identity, {
     projectId: str(row, "projectId") || null,
     applicant: str(row, "requestedByUserId"),
@@ -901,8 +903,15 @@ const paymentExecutionCorrection = source("payment_execution_correction", "实�
     pending: state === "pending_confirm",
     approved: state === "confirmed",
     cancelled: ["cancelled", "voided"].includes(state),
-    participants: people(str(row, "confirmedByUserId")),
-    history: event(row, "confirmedByUserId", "confirmedAt", "实付更正确认", "reviewNote")
+    participants: people(str(row, "confirmedByUserId"), str(row, "rejectedByUserId")),
+    amountCents: correctedAmount,
+    targetPath: paymentRequestId
+      ? `/付款管理/${encodeURIComponent(paymentRequestId)}?tab=execution&correctionId=${encodeURIComponent(str(row, "id"))}`
+      : "/更正中心",
+    history: [
+      ...event(row, "confirmedByUserId", "confirmedAt", "实付更正确认", "reviewNote"),
+      ...event(row, "rejectedByUserId", "rejectedAt", "实付更正驳回", "rejectionReason")
+    ]
   });
 }, { status: "pending_confirm" });
 const ownerContractSupplement = source("owner_contract_supplement", "业主主合同补充协议确认", "projectOwnerContractSupplement", {

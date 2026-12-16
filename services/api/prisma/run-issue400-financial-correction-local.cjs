@@ -97,9 +97,20 @@ async function main() {
       { ...env, CHECKPOINT_DISABLE: "1" }, { quiet: true }));
     // db push cannot create the refund/correction database guards (trigger and
     // partial unique index live in migrations). Install the same guards copied
-    // from migration 20261123010000 so the PG case exercises the production cap.
+    // from migration 20261123010000 / 20261129022000 / 20261216190000 so the PG case exercises the production cap.
+    const effectiveExecutionSql = readFileSync(
+      path.join(root, "services/api/prisma/migrations/20261129022000_payment_refund_effective_execution/migration.sql"),
+      "utf8"
+    );
     await phase("payment-refund-constraints", () => docker(["exec", "-i", containerId, "psql", "-X", "-v", "ON_ERROR_STOP=1",
-      "-U", "jiangkong", "-d", database], { quiet: true, input: readFileSync(path.join(root, writerSqlFile), "utf8") }));
+      "-U", "jiangkong", "-d", database], {
+      quiet: true,
+      input: [
+        "CREATE EXTENSION IF NOT EXISTS pgcrypto;",
+        readFileSync(path.join(root, writerSqlFile), "utf8"),
+        effectiveExecutionSql
+      ].join("\n")
+    }));
     // schema.prisma 无法表达部分唯一索引；生产迁移链中的下列索引是
     // “同一笔外部付款不得重复登记 / 每个事实只允许一次反向”的真实约束，
     // 必须在真库用例中一并还原，否则测试会低估生产约束。

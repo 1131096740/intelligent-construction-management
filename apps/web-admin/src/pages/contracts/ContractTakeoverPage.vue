@@ -134,13 +134,23 @@
               <span class="amount-num">已结 {{ formatMoney(row.historicalSettledYuan) }} / {{ row.contractRelationship === "upward" ? "已收" : "已付" }} {{ formatMoney(row.historicalPaidYuan) }}</span>
             </template>
             <template #takeoverStatus="{ row }">
-              <t-tag
-                size="small"
-                variant="light"
-                :theme="statusTheme(row.takeoverStatus)"
-              >
-                {{ statusText(row.takeoverStatus) }}
-              </t-tag>
+              <div class="status-cell">
+                <t-tag
+                  size="small"
+                  variant="light"
+                  :theme="statusTheme(row.takeoverStatus)"
+                >
+                  {{ statusText(row.takeoverStatus) }}
+                </t-tag>
+                <t-tag
+                  v-if="row.pendingOpeningPaidCorrectionCount && row.pendingOpeningPaidCorrectionCount > 0"
+                  size="small"
+                  variant="light"
+                  theme="warning"
+                >
+                  待复核已付更正
+                </t-tag>
+              </div>
             </template>
             <template #operation="{ row }">
               <div class="row-actions">
@@ -150,7 +160,7 @@
                   variant="text"
                   @click="openRecord(row.takeoverId)"
                 >
-                  {{ row.canFinanceReview ? "去核对期初" : row.canReview ? "去复核" : row.canEdit ? "继续编辑" : "查看详情" }}
+                  {{ row.canFinanceReview ? "去核对期初" : row.canReview ? "去复核" : row.canReviewOpeningPaidCorrection ? "复核已付更正" : row.canEdit ? "继续编辑" : "查看详情" }}
                 </t-button>
                 <JgBusinessRecordLink
                   v-if="row.takeoverStatus === 'confirmed'"
@@ -623,6 +633,13 @@
           </dl>
         </t-card>
 
+        <SimpleTakeoverOpeningPaidCorrectionPanel
+          v-if="currentStatus === 'confirmed' && snapshot"
+          :takeover-id="snapshot.takeover.id"
+          :is-upward="isUpwardContract"
+          @updated="refreshConfirmedSnapshot"
+        />
+
         <t-card
           title="已签合同扫描件核验"
           :bordered="true"
@@ -856,6 +873,7 @@ import { vInputMode } from "../../lib/input-mode";
 import { resolveNextDefaultDescTableSort } from "./contract-list.config";
 import SimpleContractAttachments from "./workbench/SimpleContractAttachments.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
+import SimpleTakeoverOpeningPaidCorrectionPanel from "./components/SimpleTakeoverOpeningPaidCorrectionPanel.vue";
 import { emptyNotionBill } from "./workbench/notion-bill.utils";
 import { contractTypeOptions } from "./workbench/use-simple-contract-workbench";
 
@@ -1466,6 +1484,18 @@ async function openRecord(id: string) {
   }
 }
 
+async function refreshConfirmedSnapshot() {
+  if (!takeoverId.value) return;
+  try {
+    const data = await fetchSimpleTakeover(takeoverId.value);
+    if (data.takeover.id === takeoverId.value) {
+      applySnapshot(data);
+    }
+  } catch (failure) {
+    error.value = formatUnknownApiError(failure, "刷新历史合同接管详情失败");
+  }
+}
+
 async function backToList() {
   openRecordSequence++;
   mode.value = "list";
@@ -1859,7 +1889,7 @@ onMounted(async () => {
   gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .takeover-header--sticky { position: sticky; top: 0; z-index: 4; }
-.takeover-title, .takeover-actions, .row-actions, .bottom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.takeover-title, .takeover-actions, .row-actions, .bottom-actions, .status-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .takeover-title { flex: 1 1 280px; min-width: 0; }
 .takeover-subtitle { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); overflow-wrap: anywhere; }
 .takeover-title h1 { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-title); overflow-wrap: anywhere; }

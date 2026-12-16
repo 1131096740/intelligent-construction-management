@@ -3,24 +3,24 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 984,
-    "classificationOverrideCount": 210,
-    "derivedProductionPageCount": 774,
-    "classificationOverrideSha256": "dd331faaf6743a19e5f31c083c818bdce8ca53ebdffdba00a0298634c2c83943",
-    "consumerSurfaceOverrideSha256": "f283c39f1ffcbb57affeb8428d19e604887f98d96c806710ffd2c11814453b59",
+    "routeCount": 991,
+    "classificationOverrideCount": 205,
+    "derivedProductionPageCount": 786,
+    "classificationOverrideSha256": "975c0716bca29d4ce6d44e6eb25871611db51991af14c273a06ef8372c92c763",
+    "consumerSurfaceOverrideSha256": "35bfbf53b8499eee206b4aac2731258a321a6f705d2c0a5d8ecd2990f15e0508",
     "usageCounts": {
-      "page": 793,
+      "page": 805,
       "external_takeover": 74,
       "exit_candidate": 13,
-      "internal_task": 104,
+      "internal_task": 99,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 804,
+      "web_api_wrapper": 816,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 102,
+      "operator_endpoint": 97,
       "none": 66
     }
   },
@@ -825,36 +825,6 @@
     },
     {
       "method": "GET",
-      "path": "/payment-financial/payments/:paymentId/corrections",
-      "usage": "internal_task",
-      "reason": "issue_400_finance_correction_and_refund_api_for_unified_entry_page"
-    },
-    {
-      "method": "GET",
-      "path": "/payment-financial/payments/:paymentId/refunds/capability",
-      "usage": "internal_task",
-      "reason": "issue_400_finance_correction_and_refund_api_for_unified_entry_page"
-    },
-    {
-      "method": "POST",
-      "path": "/payment-financial/corrections/:correctionId/confirmation",
-      "usage": "internal_task",
-      "reason": "issue_400_finance_correction_and_refund_api_for_unified_entry_page"
-    },
-    {
-      "method": "POST",
-      "path": "/payment-financial/payments/:paymentId/executions/:executionId/corrections",
-      "usage": "internal_task",
-      "reason": "issue_400_finance_correction_and_refund_api_for_unified_entry_page"
-    },
-    {
-      "method": "POST",
-      "path": "/payment-financial/payments/:paymentId/executions/:executionId/refunds",
-      "usage": "internal_task",
-      "reason": "issue_400_finance_correction_and_refund_api_for_unified_entry_page"
-    },
-    {
-      "method": "GET",
       "path": "/actual-purchase-batches/:batchId",
       "usage": "internal_task",
       "reason": "issue_403_actual_purchase_batch_detail_and_update_api_not_yet_consumed_by_web_page"
@@ -1494,36 +1464,6 @@
           "ticketField": "downloadUrl"
         }
       ]
-    },
-    {
-      "method": "GET",
-      "path": "/payment-financial/payments/:paymentId/corrections",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_400_finance_correction_and_refund_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "GET",
-      "path": "/payment-financial/payments/:paymentId/refunds/capability",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_400_finance_correction_and_refund_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/payment-financial/corrections/:correctionId/confirmation",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_400_finance_correction_and_refund_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/payment-financial/payments/:paymentId/executions/:executionId/corrections",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_400_finance_correction_and_refund_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/payment-financial/payments/:paymentId/executions/:executionId/refunds",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_400_finance_correction_and_refund_api_not_yet_consumed_by_web_page"
     },
     {
       "method": "GET",

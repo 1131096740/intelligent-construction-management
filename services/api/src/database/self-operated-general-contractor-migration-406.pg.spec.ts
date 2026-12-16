@@ -8,9 +8,9 @@ const ROOT = join(__dirname, "..", "..");
 const REPO_ROOT = join(ROOT, "..", "..");
 const SCHEMA_PATH = join(ROOT, "prisma", "schema.prisma");
 const MIGRATION_DIR = join(ROOT, "prisma", "migrations");
-const MIGRATION_404 = "20261216180000_owner_settlement_payment_1step_and_history";
-const MIGRATION_405 = "20261216200000_self_operated_general_contractor";
-const MIGRATION_405_PATH = join(MIGRATION_DIR, MIGRATION_405, "migration.sql");
+const MIGRATION_405 = "20261216190000_payment_execution_correction_rejection";
+const MIGRATION_406 = "20261216200000_self_operated_general_contractor";
+const MIGRATION_406_PATH = join(MIGRATION_DIR, MIGRATION_406, "migration.sql");
 const MANIFEST_PATH = join(ROOT, "prisma", "database-dynamic-gate-manifest.json");
 const STAGED_TAIL_PATH = join(ROOT, "prisma", "local-staged-tail-qualification.cjs");
 const GATE_353_PATH = join(ROOT, "prisma", "dynamic-gate-353.cjs");
@@ -39,22 +39,22 @@ function assertDisposableLocalDatabaseUrl(value: string | undefined): string {
   return url.toString();
 }
 
-describe("Migration #405 static SQL, schema, sealed-table, and baseline contract", () => {
+describe("Migration #406 static SQL, schema, sealed-table, and baseline contract", () => {
   const schema = readFileSync(SCHEMA_PATH, "utf8");
-  const sql = readFileSync(MIGRATION_405_PATH, "utf8");
+  const sql = readFileSync(MIGRATION_406_PATH, "utf8");
   const executableSql = stripSqlComments(sql);
 
   const normalizedModel = (name: string) =>
     (schema.match(new RegExp(`model ${name} \\{([\\s\\S]*?)\\n\\}`, "u"))?.[1] ?? "")
       .replace(/[ \t]+/gu, " ");
 
-  it("places migration #405 strictly after #404 at index 404", () => {
+  it("places migration #406 strictly after #405 at index 405", () => {
     const dirs = readdirSync(MIGRATION_DIR)
       .filter((entry) => /^\d{14}_/u.test(entry))
       .sort();
-    expect(dirs.indexOf(MIGRATION_404)).toBe(403);
     expect(dirs.indexOf(MIGRATION_405)).toBe(404);
-    expect(dirs.length).toBeGreaterThanOrEqual(405);
+    expect(dirs.indexOf(MIGRATION_406)).toBe(405);
+    expect(dirs.length).toBeGreaterThanOrEqual(406);
   });
 
   it("updates Project, ProjectAffiliateAssignment, and ProjectOwnerContract in schema.prisma", () => {
@@ -119,11 +119,11 @@ describe("Migration #405 static SQL, schema, sealed-table, and baseline contract
     }
   });
 
-  it("syncs dynamic gate manifest, dynamic-gate-353.cjs, local-staged-tail-qualification.cjs, run-database-dynamic-gate-local.cjs, and POL-21 at #405", () => {
+  it("syncs dynamic gate manifest, dynamic-gate-353.cjs, local-staged-tail-qualification.cjs, run-database-dynamic-gate-local.cjs, and POL-21 at #406", () => {
     const migrationNames = readdirSync(MIGRATION_DIR)
       .filter((entry) => /^\d{14}_/u.test(entry))
       .sort();
-    const ledger405 = migrationNames.slice(0, 405).map((name) => ({
+    const ledger406 = migrationNames.slice(0, 406).map((name) => ({
       name,
       sha256: createHash("sha256")
         .update(readFileSync(join(MIGRATION_DIR, name, "migration.sql")))
@@ -131,10 +131,10 @@ describe("Migration #405 static SQL, schema, sealed-table, and baseline contract
       finished: true,
       rolledBack: false
     }));
-    const candidate405 = createHash("sha256")
-      .update(JSON.stringify(ledger405))
+    const candidate406 = createHash("sha256")
+      .update(JSON.stringify(ledger406))
       .digest("hex");
-    const checksum405 = ledger405[404]!.sha256;
+    const checksum406 = ledger406[405]!.sha256;
 
     const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as {
       migrationBaseline: {
@@ -143,39 +143,40 @@ describe("Migration #405 static SQL, schema, sealed-table, and baseline contract
         terminalMigrationChecksum: string;
       };
     };
-    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(405);
-    if (manifest.migrationBaseline.expectedDirectoryCount === 405) {
-      expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_405);
-      expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(checksum405);
+    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(406);
+    if (manifest.migrationBaseline.expectedDirectoryCount === 406) {
+      expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_406);
+      expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(checksum406);
     }
 
     const stagedTail = readFileSync(STAGED_TAIL_PATH, "utf8");
-    expect(stagedTail).toContain(`CANDIDATE405='${candidate405}'`);
-    expect(stagedTail).toContain("fullLedger.length===405&&fullHash===CANDIDATE405");
+    expect(stagedTail).toContain(`CANDIDATE406='${candidate406}'`);
+    expect(stagedTail).toContain("fullLedger.length===406&&fullHash===CANDIDATE406");
 
     const requireFromHere = createRequire(__filename);
     const gate353 = requireFromHere(GATE_353_PATH) as {
-      matchesBaseline405?: (baseline: unknown) => boolean;
-      commandFor405?: unknown;
-      unadmittedGroups405?: unknown;
+      matchesBaseline406?: (baseline: unknown) => boolean;
+      commandFor406?: unknown;
+      unadmittedGroups406?: unknown;
     };
-    expect(typeof gate353.matchesBaseline405).toBe("function");
-    expect(typeof gate353.commandFor405).toBe("function");
-    expect(typeof gate353.unadmittedGroups405).toBe("function");
-    if (manifest.migrationBaseline.expectedDirectoryCount === 405) {
-      expect(gate353.matchesBaseline405?.(manifest.migrationBaseline)).toBe(true);
+    expect(typeof gate353.matchesBaseline406).toBe("function");
+    expect(typeof gate353.commandFor406).toBe("function");
+    expect(typeof gate353.unadmittedGroups406).toBe("function");
+    if (manifest.migrationBaseline.expectedDirectoryCount === 406) {
+      expect(gate353.matchesBaseline406?.(manifest.migrationBaseline)).toBe(true);
     }
 
     const runner = readFileSync(DYNAMIC_RUNNER_PATH, "utf8");
-    expect(runner).toContain("matchesBaseline405");
+    expect(runner).toContain("matchesBaseline406");
 
     const pol21 = readFileSync(POL21_PATH, "utf8");
-    expect(pol21).toContain("migrationCount === 405");
-    expect(pol21).toContain("gate353.matchesBaseline405");
+    expect(pol21).toContain("migrationCount === 406");
+    expect(pol21).toContain("gate353.matchesBaseline406");
   });
 });
 
 const LIVE_PG16_ENABLED =
+  process.env.SELF_OPERATED_MIGRATION_406_PG16_RUN === "1" ||
   process.env.SELF_OPERATED_MIGRATION_405_PG16_RUN === "1" ||
   process.env.SELF_OPERATED_MIGRATION_404_PG16_RUN === "1";
 const describePg16 = LIVE_PG16_ENABLED ? describe : describe.skip;

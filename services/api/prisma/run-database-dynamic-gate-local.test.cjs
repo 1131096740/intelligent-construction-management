@@ -447,8 +447,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 47, files: 111, tests: 612 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 614);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 47, files: 112, tests: 613 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 615);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -539,9 +539,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 46, files: 110, tests: 604 });
-  assert.equal(receipt.coveredFiles, 110);
-  assert.equal(receipt.coveredTests, 604);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 46, files: 111, tests: 605 });
+  assert.equal(receipt.coveredFiles, 111);
+  assert.equal(receipt.coveredTests, 605);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -813,19 +813,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 113,
-    fullyPendingSuites: 93,
+    pendingFiles: 114,
+    fullyPendingSuites: 94,
     partiallyPendingSuites: 20,
-    pendingTests: 614,
-    coveredFiles: 113,
-    coveredTests: 614,
+    pendingTests: 615,
+    coveredFiles: 114,
+    coveredTests: 615,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 612);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 613);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -1261,7 +1261,7 @@ test("manifest validation fails closed when inventory totals drift", () => {
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=614/u
+    /inventory\.coveredTests=26，派生值=615/u
   );
 });
 
@@ -2239,14 +2239,23 @@ test("356 admits contract_simple_takeover with exact SHA while 355 fails closed"
   const manifest = loadManifest();
   const group = manifest.coveredGroups.find(item => item.id === "contract_simple_takeover");
   assert.ok(group);
-  assert.equal(group.pendingTests, 3);
-  assert.deepEqual(group.testFiles, [{
-    path: "services/api/src/contract-takeover/contract-simple-takeover.e2e.pg.spec.ts",
-    pendingTests: 3,
-    suiteStatus: "fully_pending",
-    runFlag: "RUN_SIMPLE_TAKEOVER_E2E_PG16",
-    databaseEnv: ["DATABASE_URL"]
-  }]);
+  assert.equal(group.pendingTests, 4);
+  assert.deepEqual(group.testFiles, [
+    {
+      path: "services/api/src/contract-takeover/contract-simple-takeover.e2e.pg.spec.ts",
+      pendingTests: 3,
+      suiteStatus: "fully_pending",
+      runFlag: "RUN_SIMPLE_TAKEOVER_E2E_PG16",
+      databaseEnv: ["DATABASE_URL"]
+    },
+    {
+      path: "services/api/src/contract-takeover/simple-takeover-opening-paid-correction.pg.spec.ts",
+      pendingTests: 1,
+      suiteStatus: "fully_pending",
+      runFlag: "RUN_SIMPLE_TAKEOVER_CORRECTION_PG16",
+      databaseEnv: ["DATABASE_URL"]
+    }
+  ]);
   const sha = "c".repeat(40);
   const resolved = resolveGroupCommand(group, { candidateSha: sha, migrationCount: 356 });
   assert.equal(resolved.command, "bash");

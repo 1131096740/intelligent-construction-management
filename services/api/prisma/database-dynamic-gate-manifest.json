@@ -3,7 +3,7 @@
   "id": "jiangkong-local-postgresql16-pending-dynamic-gate",
   "description": "Current RUN_* gated database test inventory and the disposable local PostgreSQL 16 runners that can execute a verified subset.",
   "migrationBaseline": {
-    "expectedDirectoryCount": 405,
+    "expectedDirectoryCount": 406,
     "terminalMigration": "20261216200000_self_operated_general_contractor",
     "terminalMigrationChecksum": "65709f7ef97aed49b9499fa1ca93b4c2be10e89cb2f730f19400cdf729970873",
     "postgresMajorVersion": 16,
@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 113,
-    "fullyPendingSuites": 93,
+    "pendingFiles": 114,
+    "fullyPendingSuites": 94,
     "partiallyPendingSuites": 20,
-    "pendingTests": 614,
-    "coveredFiles": 113,
-    "coveredTests": 614,
+    "pendingTests": 615,
+    "coveredFiles": 114,
+    "coveredTests": 615,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -1185,13 +1185,22 @@
     },
     {
       "id": "contract_simple_takeover",
-      "pendingTests": 3,
+      "pendingTests": 4,
       "testFiles": [
         {
           "path": "services/api/src/contract-takeover/contract-simple-takeover.e2e.pg.spec.ts",
           "pendingTests": 3,
           "suiteStatus": "fully_pending",
           "runFlag": "RUN_SIMPLE_TAKEOVER_E2E_PG16",
+          "databaseEnv": [
+            "DATABASE_URL"
+          ]
+        },
+        {
+          "path": "services/api/src/contract-takeover/simple-takeover-opening-paid-correction.pg.spec.ts",
+          "pendingTests": 1,
+          "suiteStatus": "fully_pending",
+          "runFlag": "RUN_SIMPLE_TAKEOVER_CORRECTION_PG16",
           "databaseEnv": [
             "DATABASE_URL"
           ]
@@ -1209,8 +1218,8 @@
   "executionInventory": {
     "ciEligible": {
       "groups": 47,
-      "files": 111,
-      "tests": 612
+      "files": 112,
+      "tests": 613
     },
     "manualOnly": {
       "groups": 2,

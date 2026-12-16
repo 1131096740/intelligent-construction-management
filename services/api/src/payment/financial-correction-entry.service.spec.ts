@@ -114,4 +114,39 @@ describe("统一更正入口：实际采购批次", () => {
       paymentUnauthorized.service.capability("payment_request", "pay-1", "mat-1")
     ).rejects.toThrow("当前账号无权查看该付款单据的财务更正入口");
   });
+
+  it("keeps finance_accountant strictly read-only on payment correction/refund entry actions and routes finance_staff to execution tab", async () => {
+    const basePaymentOverrides = {
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({ id: "pay-1", code: "FK-1", projectId: "proj-1", status: "paid" })
+      },
+      paymentExecution: {
+        findUnique: jest.fn().mockResolvedValue({ paymentRequestId: "pay-1" }),
+        findMany: jest.fn().mockResolvedValue([{ id: "exec-1", amountCents: 10000n, paidAt: new Date("2026-11-01") }])
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+
+    const accountant = serviceWith({
+      ...basePaymentOverrides,
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-director-position", key: "finance_accountant" }]) }
+    });
+    const accResult = await accountant.service.capability("payment_execution", "exec-1", "acc-1");
+    expect(accResult.actions).toEqual([
+      expect.objectContaining({ key: "correct_payment_execution", enabled: false })
+    ]);
+
+    const cashier = serviceWith({
+      ...basePaymentOverrides,
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-director-position", key: "finance_staff" }]) }
+    });
+    const cashierResult = await cashier.service.capability("payment_request", "pay-1", "staff-1");
+    expect(cashierResult.actions).toEqual([
+      expect.objectContaining({ key: "correct_payment_execution", enabled: true, path: "/付款管理/pay-1?tab=execution" }),
+      expect.objectContaining({ key: "record_payment_refund", enabled: true, path: "/付款管理/pay-1?tab=execution" })
+    ]);
+  });
 });

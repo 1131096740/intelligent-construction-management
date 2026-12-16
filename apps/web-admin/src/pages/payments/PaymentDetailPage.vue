@@ -627,6 +627,15 @@
         class="tab-content"
         aria-label="付款实付与入账"
       >
+        <PaymentExecutionCorrectionRefundPanel
+          v-if="paymentDetail?.id"
+          :payment-id="paymentDetail.id"
+          :payment-code="paymentDetailHeaderView.businessCode"
+          :highlight-correction-id="routeHighlightCorrectionId"
+          :refresh-key="`${paymentDetail.lifecycleUpdatedAt ?? ''}:${financialPanelRefreshKey}`"
+          @mutated="handlePaymentFinancialMutated"
+        />
+
         <section class="content-panel table-panel">
           <header class="section-heading">
             <div>
@@ -687,7 +696,7 @@
         :message="registeredDetailRefreshWarning"
       />
       <RegisteredPaymentExecutionPanel
-        :key="routePaymentId()"
+        :key="`${routePaymentId()}:${registeredPanelRefreshKey}`"
         :payment-reference="routePaymentId()"
         @recorded="refreshRegisteredPaymentDetail"
       />
@@ -826,6 +835,7 @@ import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import BusinessEntryReadonlySnapshot from "../../components/BusinessEntryReadonlySnapshot.vue";
 import PaymentDetailOverviewTab from "./components/PaymentDetailOverviewTab.vue";
 import PaymentDetailRelatedAuditSection from "./components/PaymentDetailRelatedAuditSection.vue";
+import PaymentExecutionCorrectionRefundPanel from "./components/PaymentExecutionCorrectionRefundPanel.vue";
 import PaymentFinanceEntryForm from "./PaymentFinanceEntryForm.vue";
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -933,14 +943,27 @@ let paymentApprovalCapabilityGeneration = 0;
 const detailLoading = ref(false);
 const paymentDetailLoadError = ref("");
 const props = defineProps<{ initialRecordTab?: "execution" }>();
+const routeHighlightCorrectionId = computed(() =>
+  typeof route.query?.correctionId === "string" ? route.query.correctionId.trim() : ""
+);
+const financialPanelRefreshKey = ref(0);
+const registeredPanelRefreshKey = ref(0);
 const selectedTab = ref<string | null>(
   props.initialRecordTab ??
-    (route.query?.tab === "execution" || route.query?.openPayment === "1" ? "execution" : null)
+    (route.query?.tab === "execution" || route.query?.openPayment === "1" || Boolean(route.query?.correctionId) ? "execution" : null)
 );
 const activeTab = computed({
   get: () => selectedTab.value ?? (paymentReviewEnabled.value ? "process" : "overview"),
   set: (value: string) => { selectedTab.value = value; }
 });
+watch(
+  [() => route.query?.tab, () => route.query?.correctionId],
+  ([tab, correctionId]) => {
+    if (tab === "execution" || (typeof correctionId === "string" && correctionId.trim())) {
+      selectedTab.value = "execution";
+    }
+  }
+);
 watch(
   [() => route.query?.openPayment, () => paymentDetail.value?.id],
   ([openFlag, loadedId]) => {
@@ -1511,10 +1534,16 @@ async function refreshRegisteredPaymentDetail(paymentId: string, paymentReferenc
   try {
     const refreshed = await reloadPaymentDetail();
     if (!isCurrent()) return;
+    financialPanelRefreshKey.value += 1;
     if (!refreshed) registeredDetailRefreshWarning.value = "实际付款已登记，付款详情暂未刷新，请点击刷新核对；无需重复登记。";
   } catch {
     if (isCurrent()) registeredDetailRefreshWarning.value = "实际付款已登记，付款详情暂未刷新，请点击刷新核对；无需重复登记。";
   }
+}
+
+async function handlePaymentFinancialMutated() {
+  await reloadPaymentDetail();
+  registeredPanelRefreshKey.value += 1;
 }
 
 async function reloadPaymentDetail() {

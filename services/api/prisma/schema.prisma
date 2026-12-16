@@ -4789,6 +4789,10 @@ model PaymentExecutionCorrection {
   confirmedByUserId    String?
   confirmedAt          DateTime?
   confirmationKey      String?   @unique
+  rejectedByUserId     String?
+  rejectedAt           DateTime?
+  rejectionReason      String?
+  rejectionKey         String?   @unique
   payloadFingerprint   String
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
