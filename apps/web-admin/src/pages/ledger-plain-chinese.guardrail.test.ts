@@ -156,19 +156,41 @@ export function scanPageDirectoriesForViolations(
   return violations;
 }
 
-describe("ledger plain-Chinese and unified scroll guardrails (Bucket 2)", () => {
-  it("forbids cloned affix header and bottom-affixed scrollbar props across Bucket 2 pages", () => {
-    const violations = scanPageDirectoriesForViolations(BUCKET_2_PAGE_DIRS, FORBIDDEN_AFFIX_RULES);
+export const ALL_PAGE_DIRS = [
+  ...BUCKET_1_PAGE_DIRS,
+  ...BUCKET_2_PAGE_DIRS
+] as const;
+
+describe("ledger plain-Chinese and unified scroll guardrails (site-wide)", () => {
+  it("forbids cloned affix header and bottom-affixed scrollbar props across all page directories", () => {
+    const violations = scanPageDirectoriesForViolations(ALL_PAGE_DIRS, FORBIDDEN_AFFIX_RULES);
     expect(violations).toEqual([]);
   });
 
-  it("forbids technical/system jargon across Bucket 2 ledger configs and templates", () => {
-    const violations = scanPageDirectoriesForViolations(BUCKET_2_PAGE_DIRS, FORBIDDEN_JARGON_RULES);
+  it("forbids technical/system jargon across all page directories", () => {
+    const violations = scanPageDirectoriesForViolations(ALL_PAGE_DIRS, FORBIDDEN_JARGON_RULES);
     expect(violations).toEqual([]);
   });
 
-  it("enables unified viewport scrolling on standalone Bucket 2 full-page ledgers", () => {
+  it("enables unified viewport scrolling on standalone full-page ledgers across Bucket 1 and Bucket 2", () => {
     const viewportLedgers = [
+      // Bucket 1 standalone full-page ledgers
+      "approval-center/ApprovalCenterPage.vue",
+      "approval-center/ApprovalDocumentsPage.vue",
+      "contracts/ContractListPage.vue",
+      "contracts/ContractTakeoverPage.vue",
+      "contracts/components/FullContractLedgerPanel.vue",
+      "contracts/components/ContractWorkbenchClassificationHub.vue",
+      "settlements/SettlementListPage.vue",
+      "settlements/components/FullSettlementLedgerPanel.vue",
+      "payments/PaymentListPage.vue",
+      "expense-claims/ExpenseClaimWorkbenchPage.vue",
+      "spot-procurement/SpotProcurementWorkbenchPage.vue",
+      "spot-procurement/components/SpotProcurementPaymentTabPanel.vue",
+      "general-procurement/GeneralProcurementWorkbenchPage.vue",
+      "temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+      "loan-ledger/LoanLedgerPage.vue",
+      // Bucket 2 standalone full-page ledgers
       "funds/FundsWorkbenchPage.vue",
       "funds/FundAdvanceReceiptsPanel.vue",
       "funds/FundProjectCashReturns.vue",
