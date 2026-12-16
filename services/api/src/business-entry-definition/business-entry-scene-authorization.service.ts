@@ -113,6 +113,15 @@ export class BusinessEntrySceneAuthorizationService {
           }
         },
         {
+          sceneKey: "project_self_operated_general_contractor",
+          resolve: (context) => {
+            if (context.scope !== "project" || !context.projectId || this.targetId(context) !== context.projectId) {
+              throw new BadRequestException("自营总包设置目标与当前项目不一致");
+            }
+            return projectOperatingProfiles.assertCanMaintainBusinessEntry(context.projectId, context.actorUserId, context.tx);
+          }
+        },
+        {
           sceneKey: "project_participating_company_add",
           resolve: (context) => {
             if (context.scope !== "project" || !context.projectId || this.targetId(context) !== context.projectId) {

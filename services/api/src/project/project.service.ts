@@ -59,6 +59,7 @@ import {
   stableNamedSubjectId
 } from "../operating-ledger/formal-operating-source.helpers";
 import type { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
+import type { AssignProjectSelfOperatedGeneralContractorDto } from "./dto/assign-project-self-operated-general-contractor.dto";
 import type { ConfirmProjectUpstreamSettlementDto } from "./dto/confirm-project-upstream-settlement.dto";
 import type { ConfirmProjectUpstreamFundFactDto } from "./dto/confirm-project-upstream-fund-fact.dto";
 import type { RecordProjectProxyPaymentDto } from "./dto/record-project-proxy-payment.dto";
@@ -75,7 +76,10 @@ import type { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financ
 import type { ReviewSettlementExceptionQuotaDto } from "./dto/review-settlement-exception-quota.dto";
 import type { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-financing-quota.dto";
 import type { UpdateProjectDto } from "./dto/update-project.dto";
-import { resolveCurrentProjectAffiliate } from "./project-affiliate-subject";
+import {
+  resolveCurrentProjectAffiliate,
+  SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE
+} from "./project-affiliate-subject";
 import { ProjectUpstreamFundFactCursorCodec } from "./project-upstream-fund-fact-cursor";
 import { ProjectUpstreamFundBusinessEntryService } from "./project-upstream-fund-business-entry.service";
 import {
@@ -120,7 +124,12 @@ import {
   listUpstreamFundFacts
 } from "./project-operating-read";
 import { recordProxyPayment } from "./project-proxy-payment";
-import { assignAffiliate, getAffiliateMappingReport, listRoster } from "./project-roster";
+import {
+  assignAffiliate,
+  assignSelfOperatedGeneralContractor,
+  getAffiliateMappingReport,
+  listRoster
+} from "./project-roster";
 import {
   bumpProjectLedgerWatermarks
 } from "../operating-projection/projection-snapshot-cache";
@@ -413,6 +422,19 @@ export class ProjectService {
     return assignAffiliate(this.dependencies, projectId, actorUserId, input);
   }
 
+  async assignSelfOperatedGeneralContractor(
+    projectId: string,
+    actorUserId: string,
+    input: AssignProjectSelfOperatedGeneralContractorDto
+  ) {
+    return assignSelfOperatedGeneralContractor(
+      this.dependencies,
+      projectId,
+      actorUserId,
+      input
+    );
+  }
+
   private findActiveProjectOptions(extraWhere: object = {}) {
     return this.prisma.project.findMany({
       where: { isActive: true, ...extraWhere },
@@ -666,10 +688,18 @@ export class ProjectService {
         if (!directReceipt) await lockMasterDataRow(tx, "Project", projectId);
         const project = await tx.project.findFirst({
           where: { id: projectId, isActive: true },
-          select: { id: true }
+          select: { id: true, contractingMode: true }
         });
         if (!project) {
           throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+        }
+        if (
+          project.contractingMode === "self_operated" &&
+          (factType === "owner_payment_to_affiliate" ||
+            factType === "affiliate_remittance_to_company" ||
+            factType === "affiliate_deduction")
+        ) {
+          throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
         }
         const roleKeys = receiptRoles ?? await loadActorRoleKeys(tx, actorUserId, projectId);
         const recordedByRoleKey = isUpwardRemittance
@@ -1538,13 +1568,48 @@ export class ProjectService {
 
       const project = await tx.project.findFirst({
         where: { id: projectId, isActive: true },
-        select: { operatingLedgerEffectiveDate: true }
+        select: {
+          operatingLedgerEffectiveDate: true,
+          contractingMode: true,
+          generalContractorCompanyEntityId: true
+        }
       });
       if (!project) throw new NotFoundException("项目不存在或已停用，请刷新后重试");
       if (!project.operatingLedgerEffectiveDate || settledAt < project.operatingLedgerEffectiveDate) {
         throw new BadRequestException("请先启用项目经营账，启用前的历史业主结算请从历史接管登记");
       }
-      const affiliate = await resolveCurrentProjectAffiliate(tx, projectId);
+      const isSelfOperated = project.contractingMode === "self_operated";
+      let affiliateAssignmentId: string;
+      let affiliateBusinessPartyVersionId: string;
+      let ownerSettlementCounterpartyId: string;
+      if (isSelfOperated) {
+        if (!project.generalContractorCompanyEntityId) {
+          throw new BadRequestException("项目缺少自营总包公司配置，请先在项目设置中完成绑定");
+        }
+        const anchor = await tx.projectAffiliateAssignment.findFirst({
+          where: {
+            projectId,
+            endedAt: null,
+            assignmentKind: "self_operated_anchor"
+          },
+          orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }],
+          select: {
+            id: true,
+            businessPartyVersionId: true
+          }
+        });
+        if (!anchor) {
+          throw new BadRequestException("项目缺少有效自营总包锚点，请联系管理员核对项目设置");
+        }
+        affiliateAssignmentId = anchor.id;
+        affiliateBusinessPartyVersionId = anchor.businessPartyVersionId;
+        ownerSettlementCounterpartyId = project.generalContractorCompanyEntityId;
+      } else {
+        const affiliate = await resolveCurrentProjectAffiliate(tx, projectId);
+        affiliateAssignmentId = affiliate.assignmentId;
+        affiliateBusinessPartyVersionId = affiliate.businessPartyVersionId;
+        ownerSettlementCounterpartyId = affiliate.businessPartyId;
+      }
       const [voucher] = await tx.$queryRaw<Array<{
         uploadedByUserId: string | null;
         storageStatus: string;
@@ -1557,13 +1622,13 @@ export class ProjectService {
         voucher.storageStatus !== "active" || !voucher.contentSha256) {
         throw new BadRequestException("请使用本人上传并已完成校验的业主结算凭证");
       }
-      const cumulative = await readOwnerSettlementCumulative(tx, projectId, ownerSubjectId, affiliate.businessPartyId);
+      const cumulative = await readOwnerSettlementCumulative(tx, projectId, ownerSubjectId, ownerSettlementCounterpartyId);
       const { amountYuan } = resolveOwnerSettlementAdjustment(cumulative, input.amountYuan);
       const entry = await tx.projectOwnerSettlementEntry.create({
         data: {
           projectId, ownerName, ownerSubjectId, settledAt, amountYuan,
-          affiliateAssignmentId: affiliate.assignmentId,
-          affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
+          affiliateAssignmentId,
+          affiliateBusinessPartyVersionId,
           voucherFileId, voucherSha256: voucher.contentSha256, recordedByUserId: actorUserId, idempotencyKey
         }
       });

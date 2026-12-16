@@ -21,6 +21,7 @@ import {
   type OperatingSourceAppendPort
 } from "../operating-ledger/operating-source-replay.service";
 import { lockSettlementLedger, syncAffiliatePaymentRequest } from "./project-affiliate-business.service";
+import { SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE } from "./project-affiliate-subject";
 import { validateRemittanceLineage } from "./project.service";
 import { CONSTRUCTION_ENTERPRISE_FEE_SOURCE_TYPE } from "./project-construction-enterprise-fee-operating-source.adapter";
 import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
@@ -192,9 +193,14 @@ export class ProjectConstructionPaymentCorrectionService {
     const idempotencyKey = requiredText(input.idempotencyKey, "请提供施工企业付款更正幂等键");
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`
+      const [lockedProject] = await tx.$queryRaw<
+        Array<{ id: string; contractingMode?: string | null }>
+      >(
+        Prisma.sql`SELECT "id", "contractingMode" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`
       );
+      if (lockedProject?.contractingMode === "self_operated") {
+        throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
+      }
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       if (sourceType === "affiliate_remittance_to_company") {
         assertUpwardRemittanceActorCanCorrect(roleKeys);
@@ -615,9 +621,14 @@ export class ProjectConstructionPaymentCorrectionService {
         : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`
+      const [lockedProject] = await tx.$queryRaw<
+        Array<{ id: string; contractingMode?: string | null }>
+      >(
+        Prisma.sql`SELECT "id", "contractingMode" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`
       );
+      if (lockedProject?.contractingMode === "self_operated") {
+        throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
+      }
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       if (sourceType === "affiliate_remittance_to_company") {
         assertUpwardRemittanceActorCanConfirm(roleKeys);

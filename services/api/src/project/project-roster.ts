@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { type RoleKey } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import type { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
+import type { AssignProjectSelfOperatedGeneralContractorDto } from "./dto/assign-project-self-operated-general-contractor.dto";
 import {
   isUniqueConstraintError,
   type ProjectDependencies,
@@ -11,6 +12,7 @@ import {
   unique
 } from "./project-common";
 import { autoActivateProjectOperatingLedgerIfReadyInTransaction } from "./project-operating-activation";
+import { translateOperatingProfileConstraint } from "./project-operating-constraint";
 
 const ROLE_LABELS: Record<RoleKey, string> = {
   chairman: "董事长",
@@ -40,12 +42,12 @@ const ROLE_LABELS: Record<RoleKey, string> = {
 export async function getAffiliateMappingReport(deps: Pick<ProjectDependencies, "prisma">) {
   const [projects, assignments] = await Promise.all([
     deps.prisma.project.findMany({
-      where: { isActive: true },
-      select: { id: true, code: true, name: true },
+      where: { isActive: true, contractingMode: { not: "self_operated" } },
+      select: { id: true, code: true, name: true, contractingMode: true },
       orderBy: [{ code: "asc" }, { name: "asc" }]
     }),
     deps.prisma.projectAffiliateAssignment.findMany({
-      where: { endedAt: null },
+      where: { endedAt: null, assignmentKind: "external_affiliate" },
       select: {
         id: true,
         projectId: true,
@@ -57,6 +59,9 @@ export async function getAffiliateMappingReport(deps: Pick<ProjectDependencies, 
       orderBy: [{ projectId: "asc" }, { effectiveFrom: "desc" }, { id: "asc" }]
     })
   ]);
+  const externalEligibleProjects = projects.filter(
+    (project) => (project as { contractingMode?: string }).contractingMode !== "self_operated"
+  );
   const assignmentsByProject = new Map<string, typeof assignments>();
   for (const assignment of assignments) {
     const rows = assignmentsByProject.get(assignment.projectId) ?? [];
@@ -64,7 +69,7 @@ export async function getAffiliateMappingReport(deps: Pick<ProjectDependencies, 
     assignmentsByProject.set(assignment.projectId, rows);
   }
 
-  const rows = projects.map((project) => {
+  const rows = externalEligibleProjects.map((project) => {
     const current = assignmentsByProject.get(project.id) ?? [];
     const ready = current.length === 1 ? current[0] : null;
     return {
@@ -119,16 +124,25 @@ export async function assignAffiliate(
       const [project] = await tx.$queryRaw<Array<{
         id: string;
         isActive: boolean;
+        contractingMode?: string | null;
+        generalContractorCompanyEntityId?: string | null;
         constructionEnterpriseLockedAt: Date | null;
         operatingLedgerEffectiveDate: Date | null;
       }>>(Prisma.sql`
-          SELECT "id", "isActive", "constructionEnterpriseLockedAt", "operatingLedgerEffectiveDate"
+          SELECT "id", "isActive", "contractingMode", "generalContractorCompanyEntityId", "constructionEnterpriseLockedAt", "operatingLedgerEffectiveDate"
           FROM "Project"
           WHERE "id" = ${projectId}
           FOR UPDATE
         `);
       if (!project?.isActive) {
         throw new NotFoundException("项目不存在或已停用，不能配置施工企业");
+      }
+      if (
+        project.contractingMode === "self_operated" ||
+        (project.generalContractorCompanyEntityId !== undefined &&
+          project.generalContractorCompanyEntityId !== null)
+      ) {
+        throw new BadRequestException("项目已绑定我方自营总包公司，不能再绑定外部施工企业");
       }
 
       const currentAssignments = await tx.$queryRaw<
@@ -195,9 +209,18 @@ export async function assignAffiliate(
           ? snapshot.unifiedSocialCreditCode.trim() || null
           : null;
 
+      if (project.contractingMode === "unconfigured") {
+        await tx.project.update({
+          where: { id: projectId },
+          data: { contractingMode: "external_construction_enterprise" }
+        });
+      }
+
       const assignment = await tx.projectAffiliateAssignment.create({
         data: {
           projectId,
+          assignmentKind: "external_affiliate",
+          projectContractingMode: "external_construction_enterprise",
           businessPartyId: version.businessPartyId,
           businessPartyVersionId: version.id,
           affiliateNameSnapshot,
@@ -239,6 +262,275 @@ export async function assignAffiliate(
     }
     throw error;
   }
+}
+
+function parseStrictEffectiveDate(rawValue: string, label: string): {
+  effectiveFrom: Date;
+  effectiveFromDateOnly: Date;
+  effectiveFromDateStr: string;
+} {
+  const trimmed = requiredTrimmed(rawValue, `请选择${label}`);
+  let effectiveFrom: Date;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    effectiveFrom = new Date(`${trimmed}T00:00:00.000Z`);
+    if (
+      Number.isNaN(effectiveFrom.getTime()) ||
+      effectiveFrom.toISOString().slice(0, 10) !== trimmed
+    ) {
+      throw new BadRequestException(`${label}格式不正确`);
+    }
+  } else {
+    effectiveFrom = new Date(trimmed);
+    if (Number.isNaN(effectiveFrom.getTime())) {
+      throw new BadRequestException(`${label}格式不正确`);
+    }
+  }
+  if (effectiveFrom.getTime() > Date.now()) {
+    throw new BadRequestException(`${label}不能晚于当前时间`);
+  }
+  const effectiveFromDateStr = effectiveFrom.toISOString().slice(0, 10);
+  const effectiveFromDateOnly = new Date(`${effectiveFromDateStr}T00:00:00.000Z`);
+  return { effectiveFrom, effectiveFromDateOnly, effectiveFromDateStr };
+}
+
+export async function assignSelfOperatedGeneralContractor(
+  deps: Pick<ProjectDependencies, "audit" | "masterDataAccess" | "prisma">,
+  projectId: string,
+  actorUserId: string,
+  input: AssignProjectSelfOperatedGeneralContractorDto
+) {
+  const companyEntityId = requiredTrimmed(
+    input.companyEntityId,
+    "请选择我方自营总包公司"
+  );
+  const changeReason = requiredTrimmed(
+    input.changeReason,
+    "自营总包绑定依据及原因不能为空"
+  );
+  const { effectiveFromDateOnly, effectiveFromDateStr } = parseStrictEffectiveDate(
+    input.effectiveFrom,
+    "自营总包生效日期"
+  );
+
+  return translateOperatingProfileConstraint(
+    deps.prisma.$transaction(async (tx) => {
+      await deps.masterDataAccess.assertCanMaintain(actorUserId, tx);
+      const [project] = await tx.$queryRaw<
+        Array<{
+          id: string;
+          isActive: boolean;
+          contractingMode: string;
+          generalContractorCompanyEntityId: string | null;
+          constructionEnterpriseLockedAt: Date | null;
+          operatingLedgerEffectiveDate: Date | null;
+        }>
+      >(Prisma.sql`
+        SELECT "id", "isActive", "contractingMode", "generalContractorCompanyEntityId",
+               "constructionEnterpriseLockedAt", "operatingLedgerEffectiveDate"
+        FROM "Project"
+        WHERE "id" = ${projectId}
+        FOR UPDATE
+      `);
+      if (!project?.isActive) {
+        throw new NotFoundException("项目不存在或已停用，不能绑定我方自营总包公司");
+      }
+      if (
+        project.contractingMode === "self_operated" ||
+        project.generalContractorCompanyEntityId !== null
+      ) {
+        throw new BadRequestException("项目已绑定我方自营总包公司，不能重复绑定或更换总包公司");
+      }
+      if (project.contractingMode !== "unconfigured") {
+        throw new BadRequestException("项目已绑定外部施工企业，不能切换为我方自营总包模式");
+      }
+      if (project.constructionEnterpriseLockedAt !== null) {
+        throw new BadRequestException("项目总包主体已锁定，不能绑定我方自营总包公司");
+      }
+
+      const existingAssignments = await tx.$queryRaw<
+        Array<{ id: string; assignmentKind?: string | null; endedAt?: Date | null }>
+      >(Prisma.sql`
+        SELECT "id", "assignmentKind", "endedAt"
+        FROM "ProjectAffiliateAssignment"
+        WHERE "projectId" = ${projectId}
+        FOR UPDATE
+      `);
+      if (existingAssignments.length > 0) {
+        throw new BadRequestException("项目已存在施工企业绑定记录，不能切换为我方自营总包模式");
+      }
+      if (
+        project.operatingLedgerEffectiveDate &&
+        effectiveFromDateStr > project.operatingLedgerEffectiveDate.toISOString().slice(0, 10)
+      ) {
+        throw new BadRequestException("自营总包生效日不得晚于经营账生效日");
+      }
+
+      await lockMasterDataRow(tx, "CompanyEntity", companyEntityId);
+      const company = await tx.companyEntity.findUnique({
+        where: { id: companyEntityId },
+        select: {
+          id: true,
+          name: true,
+          unifiedSocialCreditCode: true,
+          currentVersionNo: true,
+          isActive: true,
+          dataStatus: true
+        }
+      });
+      if (!company?.isActive || company.dataStatus !== "complete") {
+        throw new BadRequestException("所选我方公司不存在、资料不完整或已停用，不能作为项目自营总包公司");
+      }
+      const companyVersion = await tx.companyEntityVersion.findUnique({
+        where: {
+          companyEntityId_versionNo: {
+            companyEntityId: company.id,
+            versionNo: company.currentVersionNo
+          }
+        },
+        select: {
+          id: true,
+          companyEntityId: true,
+          versionNo: true,
+          name: true,
+          unifiedSocialCreditCode: true,
+          isActive: true
+        }
+      });
+      if (!companyVersion?.isActive) {
+        throw new BadRequestException("所选我方公司缺少有效版本，请先维护公司资料");
+      }
+      const companyNameSnapshot = requiredTrimmed(
+        companyVersion.name,
+        "所选我方公司版本缺少公司名称，不能作为项目自营总包公司"
+      );
+      const companyCreditCodeSnapshot =
+        typeof companyVersion.unifiedSocialCreditCode === "string"
+          ? companyVersion.unifiedSocialCreditCode.trim() || null
+          : null;
+
+      const existingParticipants = await tx.projectParticipatingCompany.findMany({
+        where: { projectId, companyEntityId: company.id },
+        orderBy: [{ effectiveFrom: "asc" }, { id: "asc" }],
+        select: { id: true, effectiveFrom: true, endedAt: true }
+      });
+      const hasCoveringParticipant = existingParticipants.some(
+        (participant) =>
+          participant.endedAt === null &&
+          participant.effectiveFrom.toISOString().slice(0, 10) <= effectiveFromDateStr
+      );
+      if (existingParticipants.length > 0 && !hasCoveringParticipant) {
+        throw new BadRequestException(
+          "所选总包公司在本项目已有参与期间记录，但生效日晚于总包生效日或已设置停止日期，请先处理参与期间后再绑定自营总包公司"
+        );
+      }
+
+      const lockedAt = new Date();
+      await tx.project.update({
+        where: { id: projectId },
+        data: {
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: company.id,
+          generalContractorCompanyEntityVersionId: companyVersion.id,
+          constructionEnterpriseLockedAt: lockedAt
+        }
+      });
+
+      const anchor = await tx.projectAffiliateAssignment.create({
+        data: {
+          projectId,
+          assignmentKind: "self_operated_anchor",
+          projectContractingMode: "self_operated",
+          sourceCompanyEntityId: company.id,
+          sourceCompanyEntityVersionId: companyVersion.id,
+          businessPartyId: company.id,
+          businessPartyVersionId: companyVersion.id,
+          affiliateNameSnapshot: companyNameSnapshot,
+          affiliateCreditCodeSnapshot: companyCreditCodeSnapshot,
+          effectiveFrom: effectiveFromDateOnly,
+          changeReason,
+          assignedByUserId: actorUserId
+        }
+      });
+
+      let autoAddedParticipatingCompany = false;
+      if (!hasCoveringParticipant) {
+        const autoReason = "绑定项目自营总包公司自动加入";
+        const participant = await tx.projectParticipatingCompany.create({
+          data: {
+            projectId,
+            companyEntityId: company.id,
+            companyEntityVersionId: companyVersion.id,
+            companyNameSnapshot,
+            companyCreditCodeSnapshot: companyVersion.unifiedSocialCreditCode,
+            effectiveFrom: effectiveFromDateOnly,
+            endedAt: null,
+            changeReason: autoReason,
+            addedByUserId: actorUserId
+          }
+        });
+        await deps.audit.record(tx, {
+          actorUserId,
+          action: "project.participating_company.add",
+          businessType: "project_participating_company",
+          businessId: participant.id,
+          metadata: {
+            projectId,
+            companyEntityId: company.id,
+            companyEntityVersionId: companyVersion.id,
+            effectiveFrom: effectiveFromDateStr,
+            changeReason: autoReason,
+            autoAddedBySelfOperatedGeneralContractor: true
+          }
+        });
+        autoAddedParticipatingCompany = true;
+      }
+
+      await deps.audit.record(tx, {
+        actorUserId,
+        action: "project.self_operated_general_contractor.assign",
+        businessType: "project",
+        businessId: projectId,
+        metadata: {
+          projectId,
+          contractingMode: "self_operated",
+          companyEntityId: company.id,
+          companyEntityVersionId: companyVersion.id,
+          companyNameSnapshot,
+          companyCreditCodeSnapshot,
+          anchorAssignmentId: anchor.id,
+          effectiveFrom: effectiveFromDateStr,
+          changeReason,
+          autoAddedParticipatingCompany
+        }
+      });
+
+      const activatedDate = await autoActivateProjectOperatingLedgerIfReadyInTransaction(tx, {
+        projectId,
+        actorUserId,
+        audit: deps.audit,
+        triggerSource: "self_operated_general_contractor"
+      });
+
+      return {
+        projectId,
+        contractingMode: "self_operated" as const,
+        generalContractorCompany: {
+          companyEntityId: company.id,
+          companyEntityVersionId: companyVersion.id,
+          name: companyNameSnapshot,
+          creditCode: companyCreditCodeSnapshot,
+          effectiveFrom: effectiveFromDateStr,
+          lockedAt: lockedAt.toISOString(),
+          isLocked: true
+        },
+        autoAddedParticipatingCompany,
+        operatingLedgerEffectiveDate:
+          activatedDate?.toISOString().slice(0, 10) ??
+          project.operatingLedgerEffectiveDate?.toISOString().slice(0, 10) ??
+          null
+      };
+    })
+  );
 }
 
 const EXECUTIVE_PROTECTED_ROLES = new Set<RoleKey>([

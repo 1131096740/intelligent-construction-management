@@ -13,6 +13,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { readAffiliateSnapshot } from "../operating-ledger/formal-operating-source.helpers";
+import { SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE } from "./project-affiliate-subject";
 import { ProjectUpstreamFundBusinessEntryService } from "./project-upstream-fund-business-entry.service";
 import type { RecordProjectConstructionEnterpriseDeductionDto } from "./dto/record-project-construction-enterprise-deduction.dto";
 
@@ -163,9 +164,15 @@ export class ProjectConstructionEnterpriseDeductionService {
   async getCapability(projectId: string, actorUserId: string) {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, isActive: true },
-      select: { id: true }
+      select: { id: true, contractingMode: true }
     });
     if (!project) throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+    if (project.contractingMode === "self_operated") {
+      return {
+        projectId,
+        availableActions: []
+      };
+    }
     const roleKeys = await loadActorRoleKeys(
       this.prisma as unknown as Prisma.TransactionClient,
       actorUserId,
@@ -219,10 +226,13 @@ export class ProjectConstructionEnterpriseDeductionService {
 
         const project = await tx.project.findFirst({
           where: { id: projectId, isActive: true },
-          select: { id: true }
+          select: { id: true, contractingMode: true }
         });
         if (!project) {
           throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+        }
+        if (project.contractingMode === "self_operated") {
+          throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
         }
         const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
         if (!canPerform("project.construction_enterprise_deduction.record", roleKeys)) {

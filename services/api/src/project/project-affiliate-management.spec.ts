@@ -172,6 +172,8 @@ describe("ProjectService affiliate mapping", () => {
     expect(tx.projectAffiliateAssignment.create).toHaveBeenCalledWith({
       data: {
         projectId: "project-1",
+        assignmentKind: "external_affiliate",
+        projectContractingMode: "external_construction_enterprise",
         businessPartyId: "party-new",
         businessPartyVersionId: "party-version-new",
         affiliateNameSnapshot: "新挂靠建设集团",

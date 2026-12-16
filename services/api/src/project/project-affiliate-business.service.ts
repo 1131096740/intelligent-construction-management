@@ -57,6 +57,10 @@ import {
   type SupplementProjectAffiliateBusinessEvidenceDto
 } from "./dto/supplement-project-affiliate-business-evidence.dto";
 import type { VoidProjectAffiliateContractFactDto } from "./dto/void-project-affiliate-contract-fact.dto";
+import {
+  assertNotSelfOperatedProject,
+  SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE
+} from "./project-affiliate-subject";
 import { resolveNonAffiliateUpwardSettlementCoverageBase } from "./upward-remittance-lineage";
 
 type EffectDirection = "increase" | "decrease";
@@ -585,7 +589,7 @@ export class ProjectAffiliateBusinessService {
     const entryKind = normalizeEntryKind(inputEntryKind ?? "original");
     const adjustsFactId = optionalTrimmed(inputAdjustsFactId);
     return this.prisma.$transaction(async (tx) => {
-      await this.requireActiveProject(tx, projectId);
+      await this.requireActiveProject(tx, projectId, false, true);
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       const originalAllowed =
         (businessType === "contract" &&
@@ -629,7 +633,7 @@ export class ProjectAffiliateBusinessService {
   ) {
     const businessType = normalizeBusinessType(inputBusinessType);
     return this.prisma.$transaction(async (tx) => {
-      await this.requireActiveProject(tx, projectId);
+      await this.requireActiveProject(tx, projectId, false, true);
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       const fact = await factDelegate(tx, businessType).findFirst({
         where: { id: factId, projectId }
@@ -1396,7 +1400,7 @@ export class ProjectAffiliateBusinessService {
   ) {
     const businessType = normalizeBusinessType(inputBusinessType);
     return this.prisma.$transaction(async (tx) => {
-      await this.requireActiveProject(tx, projectId);
+      await this.requireActiveProject(tx, projectId, false, true);
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       requireEvidenceRole(roleKeys, businessType);
       await assertFactExists(tx, businessType, projectId, factId);
@@ -1469,6 +1473,7 @@ export class ProjectAffiliateBusinessService {
 
     return this.prisma.$transaction(async (tx) => {
       await lockEconomicProject(tx, projectId);
+      await assertNotSelfOperatedProject(tx, projectId);
       const delegate = factDelegate(tx, businessType);
       const replay = await delegate.findUnique({ where: { confirmationActionId } });
       if (replay) {
@@ -1645,14 +1650,22 @@ export class ProjectAffiliateBusinessService {
     });
   }
 
-  private async requireActiveProject(tx: Prisma.TransactionClient, projectId: string, lock = false) {
+  private async requireActiveProject(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    lock = false,
+    forbidSelfOperated = lock
+  ) {
     if (lock) await lockMasterDataRow(tx, "Project", projectId);
     const project = await tx.project.findFirst({
       where: { id: projectId, isActive: true },
-      select: { id: true }
+      select: { id: true, contractingMode: true }
     });
     if (!project) {
       throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+    }
+    if (forbidSelfOperated && project.contractingMode === "self_operated") {
+      throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
     }
     return project;
   }

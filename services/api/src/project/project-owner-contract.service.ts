@@ -118,7 +118,7 @@ export class ProjectOwnerContractService {
       }
       const [activeAffiliate, contracts, supplements] = await Promise.all([
         tx.projectAffiliateAssignment.findFirst({
-          where: { projectId, endedAt: null },
+          where: { projectId, endedAt: null, assignmentKind: "external_affiliate" },
           select: {
             id: true,
             affiliateNameSnapshot: true,
@@ -370,7 +370,7 @@ export class ProjectOwnerContractService {
       }
       const [activeAffiliate, contract, supplements] = await Promise.all([
         tx.projectAffiliateAssignment.findFirst({
-          where: { projectId, endedAt: null },
+          where: { projectId, endedAt: null, assignmentKind: "external_affiliate" },
           select: {
             id: true,
             affiliateNameSnapshot: true,
