@@ -6802,12 +6802,16 @@ model ProjectAffiliateContractFact {
   confirmationSignatureSha256     String?
   selfConfirmed                   Boolean   @default(false)
   selfConfirmReason               String?
+  voidedAt                        DateTime?
+  voidedByUserId                  String?
+  voidReason                      String?
   sourceMode                      String    @default("post_sign_record")
   approvalApplicationId           String?   @unique
   createdAt                       DateTime  @default(now())
   updatedAt                       DateTime  @updatedAt
 
   @@index([projectId, ledgerId, status])
+  @@index([projectId, status, voidedAt])
   @@index([adjustsFactId])
   @@index([evidenceFileId])
   @@index([externalContractReference])

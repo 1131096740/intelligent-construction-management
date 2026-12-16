@@ -1,7 +1,7 @@
 jest.mock("../contract-ledger/contract-proxy-capacity", () => ({ contractProxyPaid: jest.fn().mockResolvedValue(0n), contractProxyPaidForContract: jest.fn().mockResolvedValue(0n) }));
 // 该套件验证原审批/归档职责；履约范围事务守卫由 contract-economic-* 与 PostgreSQL 套件独立覆盖。
 jest.mock("../contract-ledger/contract-economic-coverage", () => ({ ...jest.requireActual("../contract-ledger/contract-economic-coverage"), assertEconomicContractReady: jest.fn().mockResolvedValue(undefined) }));
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { ProjectAffiliateBusinessService } from "./project-affiliate-business.service";
 
@@ -370,7 +370,7 @@ describe("ProjectAffiliateBusinessService", () => {
 
     expect(result).toMatchObject({
       status: "pending_confirm",
-      availableActions: ["supplement_evidence"]
+      availableActions: ["supplement_evidence", "void"]
     });
     expect(tx.approvalInstance.create).not.toHaveBeenCalled();
   });
@@ -1556,6 +1556,338 @@ describe("ProjectAffiliateBusinessService", () => {
     );
     expect(confirmedFactCapability.availableActions).toEqual([]);
     expect(pendingFactCapability.availableActions).toEqual([]);
+  });
+
+  describe("voidPendingContractFact", () => {
+    function buildVoidFixture(options: {
+      roleKeys: string[];
+      factOverrides?: Record<string, unknown>;
+      updateCount?: number;
+      confirmPasswordError?: Error;
+    }) {
+      const pendingFact = contractFact({
+        status: "pending_confirm",
+        recordedByUserId: "contract-staff-1",
+        confirmedByUserId: null,
+        confirmedAt: null,
+        confirmationActionId: null,
+        confirmationSignatureVersionId: null,
+        confirmationSignatureFileId: null,
+        confirmationSignatureSha256: null,
+        voidedAt: null,
+        voidedByUserId: null,
+        voidReason: null,
+        ...options.factOverrides
+      });
+      const voidedAt = new Date("2026-12-16T08:30:00.000Z");
+      let currentFact = { ...pendingFact };
+      const updateMany = jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        if ((options.updateCount ?? 1) === 1) {
+          currentFact = { ...currentFact, ...data };
+        }
+        return { count: options.updateCount ?? 1 };
+      });
+      const auditRecord = jest.fn().mockResolvedValue(undefined);
+      const confirmPassword = options.confirmPasswordError
+        ? jest.fn().mockRejectedValue(options.confirmPasswordError)
+        : jest.fn().mockResolvedValue(undefined);
+
+      const roles = {
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue(
+            options.roleKeys.map((positionKey) => ({ positionKey }))
+          )
+        },
+        position: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const tx = {
+        ...roles,
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "project-1" }]),
+        project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+        projectAffiliateContractFact: {
+          findFirst: jest.fn(async () => currentFact),
+          findUnique: jest.fn(async () => currentFact),
+          findMany: jest.fn(async () => [currentFact]),
+          updateMany
+        },
+        projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+        projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+        projectAffiliateBusinessEvidence: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const prisma = {
+        ...roles,
+        projectAffiliateContractFact: tx.projectAffiliateContractFact,
+        $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx))
+      };
+      const service = new ProjectAffiliateBusinessService(
+        prisma as never,
+        { record: auditRecord } as never,
+        { confirmPassword } as never
+      );
+      return { service, tx, prisma, updateMany, auditRecord, confirmPassword, voidedAt };
+    }
+
+    it("allows the original recorder to void a pending_confirm contract fact and records an audit log", async () => {
+      const { service, updateMany, auditRecord, confirmPassword, voidedAt } = buildVoidFixture({
+        roleKeys: ["contract_staff"]
+      });
+
+      const result = await service.voidPendingContractFact(
+        "project-1",
+        "contract-fact-1",
+        "contract-staff-1",
+        {
+          confirmationPassword: "valid-password",
+          voidReason: "录错相对方，已重新录入正式合同"
+        },
+        voidedAt
+      );
+
+      expect(confirmPassword).toHaveBeenCalledWith("contract-staff-1", "valid-password");
+      expect(updateMany).toHaveBeenCalledWith({
+        where: {
+          id: "contract-fact-1",
+          projectId: "project-1",
+          status: "pending_confirm",
+          confirmedAt: null,
+          confirmationActionId: null
+        },
+        data: {
+          status: "voided",
+          voidedAt,
+          voidedByUserId: "contract-staff-1",
+          voidReason: "录错相对方，已重新录入正式合同"
+        }
+      });
+      expect(auditRecord).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          actorUserId: "contract-staff-1",
+          action: "project.affiliate_contract_fact.void",
+          businessType: "project_affiliate_contract_fact",
+          businessId: "contract-fact-1",
+          metadata: expect.objectContaining({
+            projectId: "project-1",
+            voidReason: "录错相对方，已重新录入正式合同",
+            externalContractReference: "GK-HT-2026-001",
+            counterpartyName: "材料供应商"
+          })
+        })
+      );
+      expect(result).toMatchObject({
+        id: "contract-fact-1",
+        status: "voided",
+        voidedAt,
+        voidedByUserId: "contract-staff-1",
+        voidReason: "录错相对方，已重新录入正式合同",
+        availableActions: []
+      });
+    });
+
+    it("allows the project contract_director to void another user's pending_confirm contract fact", async () => {
+      const { service, updateMany, auditRecord, voidedAt } = buildVoidFixture({
+        roleKeys: ["contract_director"]
+      });
+
+      const result = await service.voidPendingContractFact(
+        "project-1",
+        "contract-fact-1",
+        "contract-director-9",
+        {
+          confirmationPassword: "director-password",
+          voidReason: "相对方填写有误，主管撤回作废"
+        },
+        voidedAt
+      );
+
+      expect(updateMany).toHaveBeenCalledTimes(1);
+      expect(auditRecord).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          actorUserId: "contract-director-9",
+          action: "project.affiliate_contract_fact.void",
+          businessType: "project_affiliate_contract_fact",
+          businessId: "contract-fact-1"
+        })
+      );
+      expect(result).toMatchObject({
+        status: "voided",
+        voidedByUserId: "contract-director-9",
+        availableActions: []
+      });
+    });
+
+    it("rejects unauthorized roles and other contract_staff who did not record the fact", async () => {
+      for (const roleKeys of [["finance_staff"], ["contract_staff"], ["project_manager"]]) {
+        const { service, updateMany, confirmPassword } = buildVoidFixture({ roleKeys });
+        await expect(
+          service.voidPendingContractFact("project-1", "contract-fact-1", "other-user-2", {
+            confirmationPassword: "pw",
+            voidReason: "尝试越权作废"
+          })
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(confirmPassword).not.toHaveBeenCalled();
+        expect(updateMany).not.toHaveBeenCalled();
+      }
+    });
+
+    it("rejects super_admin even if also holding contract_director or matching recorder", async () => {
+      const { service, updateMany, confirmPassword } = buildVoidFixture({
+        roleKeys: ["super_admin", "contract_director"]
+      });
+      await expect(
+        service.voidPendingContractFact("project-1", "contract-fact-1", "contract-staff-1", {
+          confirmationPassword: "pw",
+          voidReason: "系统管理员不能操作业务"
+        })
+      ).rejects.toMatchObject({
+        status: 403,
+        message: "系统管理员不可作废业务合同事实"
+      });
+      expect(confirmPassword).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it("rejects voiding an already confirmed contract fact", async () => {
+      const { service, updateMany, confirmPassword } = buildVoidFixture({
+        roleKeys: ["contract_director"],
+        factOverrides: {
+          status: "confirmed",
+          confirmedByUserId: "contract-director-1",
+          confirmedAt: new Date("2026-07-28T00:00:00.000Z"),
+          confirmationActionId: "e832035b-e073-4c04-8d43-b72583e99c32"
+        }
+      });
+
+      await expect(
+        service.voidPendingContractFact("project-1", "contract-fact-1", "contract-director-1", {
+          confirmationPassword: "pw",
+          voidReason: "试图作废已确认记录"
+        })
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(confirmPassword).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it("rejects voiding an already voided contract fact", async () => {
+      const { service, updateMany, confirmPassword } = buildVoidFixture({
+        roleKeys: ["contract_director"],
+        factOverrides: {
+          status: "voided",
+          voidedAt: new Date("2026-12-16T08:00:00.000Z"),
+          voidedByUserId: "contract-director-1",
+          voidReason: "已作废"
+        }
+      });
+
+      await expect(
+        service.voidPendingContractFact("project-1", "contract-fact-1", "contract-director-1", {
+          confirmationPassword: "pw",
+          voidReason: "重复作废"
+        })
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(confirmPassword).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it("rejects blank voidReason or blank confirmationPassword", async () => {
+      const { service, updateMany, confirmPassword } = buildVoidFixture({
+        roleKeys: ["contract_director"]
+      });
+
+      await expect(
+        service.voidPendingContractFact("project-1", "contract-fact-1", "contract-director-1", {
+          confirmationPassword: "pw",
+          voidReason: "   "
+        })
+      ).rejects.toMatchObject({ status: 400, message: "请填写作废原因" });
+
+      await expect(
+        service.voidPendingContractFact("project-1", "contract-fact-1", "contract-director-1", {
+          confirmationPassword: "  ",
+          voidReason: "录错单位"
+        })
+      ).rejects.toMatchObject({ status: 400, message: "请输入当前登录密码" });
+
+      expect(confirmPassword).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it("exposes void capability and list availableActions only for authorized pending_confirm contracts and none for voided rows", async () => {
+      const recorderFixture = buildVoidFixture({ roleKeys: ["contract_staff"] });
+      const recorderCap = await recorderFixture.service.getFactCapability(
+        "project-1",
+        "contract-fact-1",
+        "contract-staff-1",
+        "contract"
+      );
+      expect(recorderCap.availableActions).toContain("void_affiliate_contract_fact");
+
+      const otherStaffCap = await recorderFixture.service.getFactCapability(
+        "project-1",
+        "contract-fact-1",
+        "contract-staff-other",
+        "contract"
+      );
+      expect(otherStaffCap.availableActions).not.toContain("void_affiliate_contract_fact");
+
+      const directorFixture = buildVoidFixture({ roleKeys: ["contract_director"] });
+      const directorList = await directorFixture.service.listFacts("project-1", "contract-director-9");
+      expect(directorList.contracts[0].availableActions).toContain("void");
+      expect(directorList.contracts[0].availableActions).toContain("confirm");
+
+      const superAdminFixture = buildVoidFixture({ roleKeys: ["super_admin"] });
+      const superAdminCap = await superAdminFixture.service.getFactCapability(
+        "project-1",
+        "contract-fact-1",
+        "contract-staff-1",
+        "contract"
+      );
+      expect(superAdminCap.availableActions).toEqual([]);
+
+      const voidedFixture = buildVoidFixture({
+        roleKeys: ["contract_director"],
+        factOverrides: {
+          status: "voided",
+          voidedAt: new Date("2026-12-16T08:00:00.000Z"),
+          voidedByUserId: "contract-director-1",
+          voidReason: "误录作废"
+        }
+      });
+      const voidedCap = await voidedFixture.service.getFactCapability(
+        "project-1",
+        "contract-fact-1",
+        "contract-director-1",
+        "contract"
+      );
+      expect(voidedCap.availableActions).toEqual([]);
+      const voidedList = await voidedFixture.service.listFacts("project-1", "contract-director-1");
+      expect(voidedList.contracts[0].availableActions).toEqual([]);
+    });
+
+    it("rejects supplementing evidence on a voided contract fact", async () => {
+      const { service } = buildVoidFixture({
+        roleKeys: ["contract_director"],
+        factOverrides: {
+          status: "voided",
+          voidedAt: new Date("2026-12-16T08:00:00.000Z"),
+          voidedByUserId: "contract-director-1",
+          voidReason: "误录作废"
+        }
+      });
+      await expect(
+        service.assertEvidenceUploadAllowed(
+          "project-1",
+          "contract-fact-1",
+          "contract-director-1",
+          "contract"
+        )
+      ).rejects.toMatchObject({
+        status: 400,
+        message: "已作废的施工企业外部事实不能补充依据"
+      });
+    });
   });
 });
 

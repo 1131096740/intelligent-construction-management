@@ -9,20 +9,20 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 550,
+    "registeredActionCount": 551,
     "pageActionCount": 97,
-    "backgroundActionCount": 453,
+    "backgroundActionCount": 454,
     "reachableVueFileCount": 301,
     "routeRootCount": 116,
     "totalVueFileCount": 304,
     "parsedVueFileCount": 304,
     "reachableProductionModuleCount": 546,
-    "templateEventDirectiveCount": 2277,
+    "templateEventDirectiveCount": 2279,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 543,
-    "candidateProductionMutationConsumerCount": 543,
-    "acceptedProductionMutationConsumerCount": 543,
-    "productionMutationConsumerPairCount": 543,
+    "coveredProductionMutationConsumerCount": 544,
+    "candidateProductionMutationConsumerCount": 544,
+    "acceptedProductionMutationConsumerCount": 544,
+    "productionMutationConsumerPairCount": 544,
     "blockerCount": 0
   },
   "evidence": {
@@ -32218,7 +32218,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliateContractFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 839,
+        "sourceLine": 905,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32289,7 +32289,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliateContractEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 717,
+        "sourceLine": 731,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32360,7 +32360,7 @@
         "event": "call",
         "handler": "recordProjectAffiliateContractFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 642,
+        "sourceLine": 656,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32411,6 +32411,77 @@
       ]
     },
     {
+      "id": "project.affiliate-contract.void",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/付款管理",
+        "/历史经营接管",
+        "/合同台账",
+        "/合同工作台",
+        "/合同工作台/已签补录",
+        "/清分工作台",
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidProjectAffiliateContractFactWithCapability",
+        "kind": "background_call",
+        "sourceLine": 843,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "void_affiliate_contract_fact",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
+          "wrapper": "voidProjectAffiliateContractFact",
+          "method": "POST",
+          "path": "/projects/:param/affiliate-contract-facts/:param/void",
+          "normalizedKey": "POST /projects/:param/affiliate-contract-facts/:param/void",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/affiliate-contract-facts/:factId/void",
+            "normalizedKey": "POST /projects/:param/affiliate-contract-facts/:param/void",
+            "controller": "ProjectController",
+            "handler": "voidAffiliateContractFact",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "voidProjectAffiliateContractFactWithCapability",
+              "voidProjectAffiliateContractFact"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "project.affiliate-fact.supplement-evidence",
       "usage": "background",
       "routePaths": [
@@ -32431,7 +32502,7 @@
         "event": "call",
         "handler": "supplementProjectAffiliateBusinessEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 935,
+        "sourceLine": 1001,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32538,7 +32609,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliatePaymentFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 881,
+        "sourceLine": 947,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32609,7 +32680,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliatePaymentEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 767,
+        "sourceLine": 781,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32680,7 +32751,7 @@
         "event": "call",
         "handler": "recordProjectAffiliatePaymentFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 692,
+        "sourceLine": 706,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32751,7 +32822,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliateSettlementFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 860,
+        "sourceLine": 926,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32822,7 +32893,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliateSettlementEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 742,
+        "sourceLine": 756,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32893,7 +32964,7 @@
         "event": "call",
         "handler": "recordProjectAffiliateSettlementFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 667,
+        "sourceLine": 681,
         "sourceColumn": 0
       },
       "semantic": "business_write",

@@ -34,6 +34,7 @@ import {
   uploadProjectAffiliateContractPrivateFile,
   uploadProjectAffiliatePaymentPrivateFile,
   uploadProjectAffiliateSettlementPrivateFile,
+  voidProjectAffiliateContractFact,
   type ProjectAffiliateBusinessFactType,
   type ProjectAffiliateBusinessFactsReadModel,
   type ProjectAffiliateCompanyContractsReadModel,
@@ -85,6 +86,10 @@ const confirmTarget = ref<ConfirmTarget | null>(null);
 const confirmVisible = ref(false);
 const confirmBusy = ref(false);
 const confirmError = ref("");
+const voidTarget = ref<ProjectAffiliateContractFactReadModel | null>(null);
+const voidVisible = ref(false);
+const voidBusy = ref(false);
+const voidError = ref("");
 const supplementTarget = ref<ConfirmTarget | null>(null);
 const supplementVisible = ref(false);
 const supplementBusy = ref(false);
@@ -110,6 +115,15 @@ const isContractSelfConfirm = computed(() => {
   if (!target || target.businessType !== "contract") return false;
   const uid = getActivePinia() ? useAuthStore().user?.id ?? null : null;
   return Boolean(uid && target.fact.recordedByUserId === uid);
+});
+const voidDialogFacts = computed(() => {
+  const target = voidTarget.value;
+  if (!target) return [];
+  return [
+    { label: "外部合同编号", value: target.externalContractReference },
+    { label: "合同相对方", value: target.counterpartyName },
+    { label: "合同金额", value: formatMoney(target.amountCents) }
+  ];
 });
 const contractForm = ref(createContractForm());
 const settlementForm = ref(createSettlementForm());
@@ -795,6 +809,58 @@ function openConfirmation(target: ConfirmTarget) {
   confirmVisible.value = true;
 }
 
+function openVoidContract(fact: ProjectAffiliateContractFactReadModel) {
+  voidTarget.value = fact;
+  voidError.value = "";
+  voidVisible.value = true;
+}
+
+async function submitVoidContract(values: { password: string; reason: string }) {
+  const target = voidTarget.value;
+  if (!target) return;
+  voidBusy.value = true;
+  voidError.value = "";
+  try {
+    await voidProjectAffiliateContractFactWithCapability(
+      props.projectId,
+      target.id,
+      {
+        confirmationPassword: required(values.password, "当前登录密码"),
+        voidReason: required(values.reason, "作废原因")
+      }
+    );
+    voidVisible.value = false;
+    voidTarget.value = null;
+    showNotice("待确认的表外合同已作废撤回，原记录保留在不可变台账中留痕。");
+    await load();
+  } catch (error) {
+    voidError.value = errorMessage(error, "作废撤回表外合同失败");
+  } finally {
+    voidBusy.value = false;
+  }
+}
+
+async function voidProjectAffiliateContractFactWithCapability(
+  projectId: string,
+  factId: string,
+  body: Parameters<typeof voidProjectAffiliateContractFact>[2]
+) {
+  const capability = await fetchProjectAffiliateFactCapability(
+    projectId,
+    "contract",
+    factId
+  );
+  const matchesRequestedProject = capability.projectId === projectId;
+  if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
+  const matchesRequestedFact = capability.factId === factId;
+  if (!matchesRequestedFact) throw new Error("施工企业合同事实已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes(
+    "void_affiliate_contract_fact"
+  );
+  if (!operationAllowed) throw new Error("当前用户不能作废撤回该施工企业合同事实");
+  return voidProjectAffiliateContractFact(projectId, factId, body);
+}
+
 async function submitConfirmation(values: { password: string; reason?: string }) {
   const target = confirmTarget.value;
   if (!target) return;
@@ -1133,7 +1199,15 @@ function basisLabel(value: string) {
 }
 
 function statusLabel(value: string) {
-  return value === "confirmed" ? "已确认" : "待确认";
+  if (value === "confirmed") return "已确认";
+  if (value === "voided") return "已作废";
+  return "待确认";
+}
+
+function statusTheme(value: string): "success" | "warning" | "default" {
+  if (value === "confirmed") return "success";
+  if (value === "voided") return "default";
+  return "warning";
 }
 
 function showNotice(message: string) {
@@ -1240,7 +1314,7 @@ function errorMessage(error: unknown, fallback: string) {
               </t-tag>
             </template>
             <template #status="{ row }">
-              <t-tag :theme="row.status === 'confirmed' ? 'success' : 'warning'">
+              <t-tag :theme="statusTheme(row.status)">
                 {{ statusLabel(row.status) }}
               </t-tag>
             </template>
@@ -1252,6 +1326,13 @@ function errorMessage(error: unknown, fallback: string) {
                   @click="openConfirmation(targetOf('contract', row))"
                 >
                   确认
+                </t-link>
+                <t-link
+                  v-if="actionAvailable(row, 'void')"
+                  theme="danger"
+                  @click="openVoidContract(row)"
+                >
+                  作废撤回
                 </t-link>
                 <t-link
                   v-if="actionAvailable(row, 'supplement_evidence')"
@@ -1675,6 +1756,22 @@ function errorMessage(error: unknown, fallback: string) {
       :error="confirmError"
       @confirm="submitConfirmation"
       @cancel="confirmTarget = null"
+    />
+
+    <SensitiveActionDialog
+      v-model="voidVisible"
+      title="作废撤回待确认表外合同"
+      description="作废后该待确认记录将转为「已作废」终态，原记录保留在不可变台账中留痕且不可恢复，同时从待办列表移除。"
+      :facts="voidDialogFacts"
+      confirm-text="确认作废撤回"
+      confirm-theme="danger"
+      :require-password="true"
+      :require-reason="true"
+      reason-label="作废原因"
+      :loading="voidBusy"
+      :error="voidError"
+      @confirm="submitVoidContract"
+      @cancel="voidTarget = null"
     />
 
     <JgFullscreenActionPage

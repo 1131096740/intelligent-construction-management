@@ -57,6 +57,7 @@ import { CreateProjectDto } from "./dto/create-project.dto";
 import { RecordProjectOwnerContractDto } from "./dto/record-project-owner-contract.dto";
 import { RecordProjectAffiliateCompanyContractDto } from "./dto/record-project-affiliate-company-contract.dto";
 import { RecordProjectAffiliateContractFactDto } from "./dto/record-project-affiliate-contract-fact.dto";
+import { VoidProjectAffiliateContractFactDto } from "./dto/void-project-affiliate-contract-fact.dto";
 import { RecordProjectAffiliatePaymentFactDto } from "./dto/record-project-affiliate-payment-fact.dto";
 import { RecordProjectAffiliateSettlementFactDto } from "./dto/record-project-affiliate-settlement-fact.dto";
 import { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
@@ -708,6 +709,22 @@ export class ProjectController {
     @Body() body: ConfirmProjectAffiliateBusinessFactDto
   ) {
     return this.affiliateBusinessService().confirmContractFact(
+      projectId,
+      factId,
+      user.id,
+      body
+    );
+  }
+
+  @Post(":projectId/affiliate-contract-facts/:factId/void")
+  @ServiceScopedAuth("服务层按登录人在目标项目上的合同部主管岗位或原录入人身份校验待确认表外合同作废撤回")
+  voidAffiliateContractFact(
+    @Param("projectId") projectId: string,
+    @Param("factId") factId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: VoidProjectAffiliateContractFactDto
+  ) {
+    return this.affiliateBusinessService().voidPendingContractFact(
       projectId,
       factId,
       user.id,

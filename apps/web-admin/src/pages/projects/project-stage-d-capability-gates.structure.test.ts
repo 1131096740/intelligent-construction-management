@@ -53,6 +53,7 @@ describe("project stage D capability gates", () => {
     ["record_affiliate_settlement_fact", "recordProjectAffiliateSettlementFactWithCapability"],
     ["record_affiliate_payment_fact", "recordProjectAffiliatePaymentFactWithCapability"],
     ["confirm_affiliate_fact", "confirmProjectAffiliateContractFactWithCapability"],
+    ["void_affiliate_contract_fact", "voidProjectAffiliateContractFactWithCapability"],
     ["confirm_affiliate_fact", "confirmProjectAffiliateSettlementFactWithCapability"],
     ["confirm_affiliate_fact", "confirmProjectAffiliatePaymentFactWithCapability"],
     [

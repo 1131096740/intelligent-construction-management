@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 79,
-    "exportedFunctionCount": 900,
-    "transportWrapperCount": 876,
+    "exportedFunctionCount": 901,
+    "transportWrapperCount": 877,
     "pureExportCount": 24,
-    "mainRequestBindingCount": 961,
+    "mainRequestBindingCount": 962,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 902,
-    "productionConsumerCount": 762,
+    "requestEdgeCount": 903,
+    "productionConsumerCount": 763,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -19477,7 +19477,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-assignment",
           "normalizedPath": "/projects/:param/affiliate-assignment",
@@ -19505,7 +19505,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/construction-payment-corrections/:param/:param/confirmation",
           "normalizedPath": "/projects/:param/construction-payment-corrections/:param/:param/confirmation",
@@ -19536,7 +19536,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/:param/confirmation",
@@ -19566,7 +19566,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-contract-facts/:param/confirmation",
@@ -19596,7 +19596,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-payment-facts/:param/confirmation",
@@ -19626,7 +19626,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts/:param/confirmation",
@@ -19656,7 +19656,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/upstream-fund-facts/:param/confirmation",
@@ -19687,7 +19687,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/upstream-settlements/:param/confirmation",
           "normalizedPath": "/projects/:param/upstream-settlements/:param/confirmation",
@@ -19715,7 +19715,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects",
           "normalizedPath": "/projects",
@@ -19759,7 +19759,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 235,
+          "sourceLine": 236,
           "method": "POST",
           "path": "/operating-projections/export",
           "normalizedPath": "/operating-projections/export",
@@ -19789,7 +19789,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-paid",
           "normalizedPath": "/projects/:param/construction-enterprise-paid",
@@ -19817,7 +19817,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/construction-payment-corrections/capability",
           "normalizedPath": "/projects/:param/construction-payment-corrections/capability",
@@ -19846,7 +19846,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/contract-create-options",
           "normalizedPath": "/projects/contract-create-options",
@@ -19876,7 +19876,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/operating-projections/as-of?:param",
           "normalizedPath": "/operating-projections/as-of",
@@ -19891,7 +19891,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/operating-projections/company/:param?:param",
           "normalizedPath": "/operating-projections/company/:param",
@@ -19906,7 +19906,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/operating-projections/project/:param?:param",
           "normalizedPath": "/operating-projections/project/:param",
@@ -19936,7 +19936,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts",
           "normalizedPath": "/projects/:param/affiliate-business-facts",
@@ -19967,7 +19967,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -19998,7 +19998,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts/:param/capability?businessType=:param",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/capability",
@@ -20026,7 +20026,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/affiliate-mapping-report",
           "normalizedPath": "/projects/affiliate-mapping-report",
@@ -20054,7 +20054,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts/record-capability?:param",
           "normalizedPath": "/projects/:param/affiliate-business-facts/record-capability",
@@ -20083,7 +20083,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-deductions/capability",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions/capability",
@@ -20113,7 +20113,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-deductions",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions",
@@ -20143,7 +20143,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/create-capability",
           "normalizedPath": "/projects/create-capability",
@@ -20174,7 +20174,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/expense-requests",
           "normalizedPath": "/projects/:param/expense-requests",
@@ -20204,7 +20204,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/operating-funds-overview",
           "normalizedPath": "/projects/:param/operating-funds-overview",
@@ -20235,7 +20235,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/owner-settlements/record-capability",
           "normalizedPath": "/projects/:param/owner-settlements/record-capability",
@@ -20263,7 +20263,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/roster",
           "normalizedPath": "/projects/roster",
@@ -20294,7 +20294,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/operating-projections/as-of?:param",
           "normalizedPath": "/operating-projections/as-of",
@@ -20325,7 +20325,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/update-capability",
           "normalizedPath": "/projects/:param/update-capability",
@@ -20357,7 +20357,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/:param/confirmation-capability",
           "normalizedPath": "/projects/:param/upstream-fund-facts/:param/confirmation-capability",
@@ -20385,7 +20385,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts",
           "normalizedPath": "/projects/:param/upstream-fund-facts",
@@ -20417,7 +20417,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/record-capability",
           "normalizedPath": "/projects/:param/upstream-fund-facts/record-capability",
@@ -20446,7 +20446,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/reference-options",
           "normalizedPath": "/projects/:param/upstream-fund-facts/reference-options",
@@ -20478,7 +20478,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/projects",
           "normalizedPath": "/projects",
@@ -20531,7 +20531,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -20559,7 +20559,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -20576,7 +20576,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 118,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/file-uploads",
@@ -20608,7 +20608,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts",
           "normalizedPath": "/projects/:param/affiliate-contract-facts",
@@ -20638,7 +20638,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts",
           "normalizedPath": "/projects/:param/affiliate-payment-facts",
@@ -20669,7 +20669,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts",
@@ -20699,7 +20699,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/construction-enterprise-deductions",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions",
@@ -20729,7 +20729,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/owner-settlements",
           "normalizedPath": "/projects/:param/owner-settlements",
@@ -20757,7 +20757,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts",
           "normalizedPath": "/projects/:param/upstream-fund-facts",
@@ -20788,7 +20788,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/upstream-settlements",
           "normalizedPath": "/projects/:param/upstream-settlements",
@@ -20816,7 +20816,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/construction-payment-corrections",
           "normalizedPath": "/projects/:param/construction-payment-corrections",
@@ -20847,7 +20847,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/:param/affiliate-business-facts/:param/evidence",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/evidence",
@@ -20877,7 +20877,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 107,
+          "sourceLine": 108,
           "method": "PATCH",
           "path": "/projects/:param",
           "normalizedPath": "/projects/:param",
@@ -20907,7 +20907,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 118,
           "method": "POST",
           "path": "/projects/:param/affiliate-business-facts/:param/evidence-file-uploads",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/evidence-file-uploads",
@@ -20935,7 +20935,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 118,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/file-uploads",
@@ -20961,7 +20961,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 118,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-contract-facts/file-uploads",
@@ -20989,7 +20989,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 118,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-payment-facts/file-uploads",
@@ -21018,7 +21018,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 118,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts/file-uploads",
@@ -21046,7 +21046,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 118,
           "method": "POST",
           "path": "/projects/:param/owner-settlements/file-uploads",
           "normalizedPath": "/projects/:param/owner-settlements/file-uploads",
@@ -21074,7 +21074,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 118,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts/file-uploads",
           "normalizedPath": "/projects/:param/upstream-fund-facts/file-uploads",
@@ -21104,7 +21104,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 97,
           "method": "POST",
           "path": "/projects/create-validation",
           "normalizedPath": "/projects/create-validation",
@@ -21124,6 +21124,36 @@
       ],
       "testConsumers": [
         "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "voidProjectAffiliateContractFact",
+      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 97,
+          "method": "POST",
+          "path": "/projects/:param/affiliate-contract-facts/:param/void",
+          "normalizedPath": "/projects/:param/affiliate-contract-facts/:param/void",
+          "normalizedKey": "POST /projects/:param/affiliate-contract-facts/:param/void",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "voidProjectAffiliateContractFact",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue"
       ],
       "unreachableConsumers": []
     },

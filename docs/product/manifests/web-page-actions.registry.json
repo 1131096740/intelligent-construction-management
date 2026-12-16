@@ -4096,6 +4096,31 @@
       ]
     },
     {
+      "id": "project.affiliate-contract.void",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidProjectAffiliateContractFactWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "void_affiliate_contract_fact"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
+          "name": "voidProjectAffiliateContractFact"
+        }
+      ]
+    },
+    {
       "id": "project.affiliate-fact.supplement-evidence",
       "usage": "background",
       "routePaths": [
