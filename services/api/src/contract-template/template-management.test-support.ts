@@ -189,7 +189,7 @@ export class TemplateSyntheticStore {
       findMany: async (args: { where?: Row; orderBy?: Row | Row[] } = {}) => this.sorted(find(args.where), args.orderBy),
       create: async ({ data }: { data: Row }) => {
         if (name === "contractPristineDraftDeletionReceipt") this.pristineReceiptWriteAttempts++;
-        const row = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), draftRevision: 1, status: "draft", ...(name === "contract" ? { voidedAt: null } : {}), ...(name === "fileObject" ? { purgeReceiptId: null } : {}), ...(name === "contractSealTask" ? { approvedByUserId: null, approvedAt: null, completedByUserId: null, completedAt: null, cancelledByUserId: null, cancelledAt: null, cancellationReason: null } : {}), ...(name === "contractEconomicReview" ? { revision: 1, status: "pending_review", confirmedAt: null, contractReviewedById: null, financeReviewedById: null, frozenSources: null } : {}), ...(name === "contractVersion" ? { baseVersionId: null, firstSubmittedAt: null, effectiveAt: null, documentContentRevision: 1, documentContentFingerprint: null, readinessSnapshot: null, companyEntityId: null, companyEntityNameSnapshot: null, estimatedAmountCents: null, estimatedAmountYuan: null, settlementMode: "none", settlementModeConfirmedAt: null, latestDraftPreviewDocumentId: null } : {}), ...(name === "contractGeneratedDocument" ? { docxFileId: null, pdfFileId: null, errorMessage: null } : {}), ...data };
+        const row = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), draftRevision: 1, status: "draft", ...(name === "project" ? { contractingMode: "external_construction_enterprise", generalContractorCompanyEntityId: null, generalContractorCompanyEntityVersionId: null } : {}), ...(name === "projectAffiliateAssignment" ? { assignmentKind: "external_affiliate" } : {}), ...(name === "contract" ? { voidedAt: null } : {}), ...(name === "fileObject" ? { purgeReceiptId: null } : {}), ...(name === "contractSealTask" ? { approvedByUserId: null, approvedAt: null, completedByUserId: null, completedAt: null, cancelledByUserId: null, cancelledAt: null, cancellationReason: null } : {}), ...(name === "contractEconomicReview" ? { revision: 1, status: "pending_review", confirmedAt: null, contractReviewedById: null, financeReviewedById: null, frozenSources: null } : {}), ...(name === "contractVersion" ? { baseVersionId: null, firstSubmittedAt: null, effectiveAt: null, documentContentRevision: 1, documentContentFingerprint: null, readinessSnapshot: null, companyEntityId: null, companyEntityNameSnapshot: null, estimatedAmountCents: null, estimatedAmountYuan: null, settlementMode: "none", settlementModeConfirmedAt: null, latestDraftPreviewDocumentId: null } : {}), ...(name === "contractGeneratedDocument" ? { docxFileId: null, pdfFileId: null, errorMessage: null } : {}), ...data };
         this.apply(row, data, name);
         this.rows[name].push(row);
         return fixtureClone(row);
@@ -1099,7 +1099,10 @@ export class TemplateSyntheticStore {
       }
       if (['SELECT "id" FROM "Project" WHERE "id" = ? FOR UPDATE',
         'SELECT "id" FROM public."Project" WHERE "id" = ? FOR UPDATE'].includes(text)) return this.prisma.project.findMany({ where: { id } });
-      if (text === 'SELECT "id", "isActive" FROM "Project" WHERE "id" = ? FOR UPDATE') { const project = await this.prisma.project.findUnique({ where: { id } }); return project ? [project] : []; }
+      if ([
+        'SELECT "id", "isActive" FROM "Project" WHERE "id" = ? FOR UPDATE',
+        'SELECT "id", "isActive", "contractingMode" FROM "Project" WHERE "id" = ? FOR UPDATE'
+      ].includes(text)) { const project = await this.prisma.project.findUnique({ where: { id } }); return project ? [{ contractingMode: "external_construction_enterprise", ...project }] : []; }
       // FileService's real referenced-predecessor cleanup path. Model only the
       // exact lock and positive generated-document reference facts of this fake;
       // orphan/unmodeled references remain refused, never guessed false.

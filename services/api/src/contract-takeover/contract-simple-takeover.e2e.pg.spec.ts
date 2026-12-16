@@ -932,7 +932,10 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     });
     await prisma.project.update({
       where: { id: opProject.id },
-      data: { operatingLedgerEffectiveDate: new Date("2025-01-01T00:00:00.000Z") }
+      data: {
+        contractingMode: "external_construction_enterprise",
+        operatingLedgerEffectiveDate: new Date("2025-01-01T00:00:00.000Z")
+      }
     });
     const vendorParty = await prisma.businessParty.create({
       data: {
@@ -1558,7 +1561,10 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     });
     await prisma.project.update({
       where: { id: opProject.id },
-      data: { operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00Z") }
+      data: {
+        contractingMode: "external_construction_enterprise",
+        operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00Z")
+      }
     });
 
     const opCreate = await api<{ takeover: { id: string }; version: { id: string } }>(
