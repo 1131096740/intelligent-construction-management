@@ -359,3 +359,51 @@ describe("只读付款更正行", () => {
     expect(JSON.stringify([reversal, replacement])).not.toContain("internal-");
   });
 });
+
+describe("自营总包业主直接收款合同关系识别", () => {
+  it("SQL 预筛和内存过滤均将 owner_payment_to_company 归类为 owner 且不误归 upward", async () => {
+    const readAt = new Date("2026-12-20T00:00:00Z");
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      operatingFact: { findMany: jest.fn().mockResolvedValue([]) },
+      operatingImpactEntry: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundAccount: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    await buildProjectionRefundSnapshot(tx as never, {
+      projectIds: ["project-self"],
+      readAt,
+      cutoffAt: readAt,
+      filters: { contractRelationship: "owner" },
+      memberships: [],
+      maxFacts: 20,
+      maxImpacts: 20,
+      mapFact: jest.fn()
+    });
+    const firstQuery = tx.$queryRaw.mock.calls[0]?.[0] as { sql?: string } | undefined;
+    expect(firstQuery?.sql).toContain("IN ('owner_payment_to_affiliate', 'owner_payment_to_company') THEN 'owner'");
+
+    const ownerDirectFact = {
+      id: "fact-owner-direct",
+      projectId: "project-self",
+      sourceType: "payment_execution",
+      sourceBusinessId: "exec-owner-direct",
+      factKind: "downstream_payment",
+      entryKind: "original",
+      sourceSnapshot: { factType: "owner_payment_to_company", companyEntityId: "co-gc-1" },
+      impacts: [{
+        id: "impact-1",
+        impactKind: "company_project_funds_increase",
+        amountCents: 30000000n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "co-gc-1"
+      }]
+    } as import("./operating-projection.reducer").ProjectionFactInput;
+    expect([...selectRefundOriginals([ownerDirectFact], { contractRelationship: "owner" }, 10).keys()]).toEqual(["exec-owner-direct"]);
+    expect(selectRefundOriginals([ownerDirectFact], { contractRelationship: "upward" }, 10).size).toBe(0);
+  });
+});

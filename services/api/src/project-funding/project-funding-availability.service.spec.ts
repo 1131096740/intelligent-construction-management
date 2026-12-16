@@ -228,7 +228,7 @@ describe("ProjectFundingAvailabilityService", () => {
     expect(tx.projectUpstreamFundFact.findMany).toHaveBeenCalledWith({
       where: {
         projectId: "project-1",
-        factType: "affiliate_remittance_to_company",
+        factType: { in: ["affiliate_remittance_to_company", "owner_payment_to_company"] },
         status: "confirmed"
       },
       select: { amountCents: true, effectDirection: true }
@@ -676,5 +676,68 @@ describe("ProjectFundingAvailabilityService", () => {
       },
       select: { amountCents: true }
     });
+  });
+
+  it("includes confirmed owner_payment_to_company (original, correction, reversal, included_in_opening) in self-owned project cash pool without forcing financing quota", async () => {
+    const groupByMock = jest.fn().mockResolvedValue([
+      // original (+300_000) + included_in_opening (+100_000) + correction new (+120_000) = 520_000
+      { effectDirection: "increase", _sum: { amountCents: 520_000n }, _min: { amountCents: 100_000n } },
+      // correction reversal (-100_000) + standalone reversal (-20_000) = 120_000 => net 400_000
+      { effectDirection: "decrease", _sum: { amountCents: 120_000n }, _min: { amountCents: 20_000n } }
+    ]);
+    const tx = transactionMock({
+      receipts: [],
+      quotas: []
+    });
+    (tx.projectUpstreamFundFact as unknown as { groupBy: typeof groupByMock }).groupBy = groupByMock;
+
+    const result = await service.allocateExecution(
+      tx as unknown as Prisma.TransactionClient,
+      { ...execution, amountCents: 400_000n }
+    );
+
+    expect(groupByMock).toHaveBeenCalledWith({
+      by: ["effectDirection"],
+      where: {
+        projectId: "project-1",
+        factType: { in: ["affiliate_remittance_to_company", "owner_payment_to_company"] },
+        status: "confirmed"
+      },
+      _sum: { amountCents: true },
+      _min: { amountCents: true }
+    });
+    expect(result).toMatchObject({
+      kind: "allocated",
+      projectCashAmountCents: 400_000n,
+      financingQuotaAmountCents: 0n
+    });
+  });
+
+  it("blocks overdraw when owner_payment_to_company net cash is reduced below already-allocated payments", async () => {
+    const tx = transactionMock({
+      receipts: [],
+      upstreamFundFacts: [
+        { amountCents: 300_000n, effectDirection: "increase" },
+        { amountCents: 200_000n, effectDirection: "decrease" }
+      ],
+      allocations: [{
+        id: "cash-used-1",
+        executionType: "payment_execution",
+        executionId: "old-payment-1",
+        sourceType: "project_cash",
+        sourceKey: "project_cash",
+        sourceId: null,
+        direction: "debit",
+        amountCents: 150_000n,
+        reversalOfAllocationId: null
+      }]
+    });
+
+    await expect(
+      service.assertPersistedProjectFundingLedgerCoverage(
+        tx as unknown as Prisma.TransactionClient,
+        "project-1"
+      )
+    ).rejects.toThrow("项目自有资金占用超过当前确认资金来源");
   });
 });

@@ -14,6 +14,7 @@ import {
   CONTRACT_SUMMARY_VIEW_ROLE_KEYS,
   GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
   resolveEffectiveRoleKeys,
+  type ProjectContractingMode,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
@@ -103,7 +104,15 @@ export class ProjectOwnerContractService {
     return this.prisma.$transaction(async (tx) => {
       const project = await tx.project.findUnique({
         where: { id: projectId },
-        select: { id: true, name: true, code: true, isActive: true }
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          isActive: true,
+          contractingMode: true,
+          generalContractorCompanyEntityId: true,
+          generalContractorCompanyEntityVersionId: true
+        }
       });
       if (!project) {
         throw new NotFoundException("项目不存在，请刷新后重试");
@@ -116,7 +125,8 @@ export class ProjectOwnerContractService {
       if (!isFullRead && !isSummaryOnly) {
         throw new ForbiddenException("当前账号无权查看该项目的业主主合同");
       }
-      const [activeAffiliate, contracts, supplements] = await Promise.all([
+      const isSelfOperated = project.contractingMode === "self_operated";
+      const [activeAffiliate, selfOperatedAnchor, contracts, supplements] = await Promise.all([
         tx.projectAffiliateAssignment.findFirst({
           where: { projectId, endedAt: null, assignmentKind: "external_affiliate" },
           select: {
@@ -125,6 +135,18 @@ export class ProjectOwnerContractService {
             affiliateCreditCodeSnapshot: true
           }
         }),
+        isSelfOperated
+          ? tx.projectAffiliateAssignment.findFirst({
+              where: { projectId, endedAt: null, assignmentKind: "self_operated_anchor" },
+              orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }],
+              select: {
+                sourceCompanyEntityId: true,
+                sourceCompanyEntityVersionId: true,
+                affiliateNameSnapshot: true,
+                affiliateCreditCodeSnapshot: true
+              }
+            })
+          : Promise.resolve(null),
         tx.projectOwnerContract.findMany({
           where: { projectId },
           orderBy: [{ signedAt: "desc" }, { createdAt: "desc" }]
@@ -134,6 +156,18 @@ export class ProjectOwnerContractService {
           orderBy: [{ signedAt: "asc" }, { createdAt: "asc" }]
         })
       ]);
+      const contractingMode: ProjectContractingMode =
+        project.contractingMode === "self_operated" ||
+        project.contractingMode === "external_construction_enterprise" ||
+        project.contractingMode === "unconfigured"
+          ? project.contractingMode
+          : activeAffiliate
+            ? "external_construction_enterprise"
+            : "unconfigured";
+      const generalContractorCompany =
+        contractingMode === "self_operated"
+          ? await resolveGeneralContractorCompanyInfo(tx, project, selfOperatedAnchor)
+          : null;
       const visibleContracts = isSummaryOnly
         ? contracts.filter((contract) => contract.status === "effective" && !contract.voidedAt)
         : contracts;
@@ -193,15 +227,19 @@ export class ProjectOwnerContractService {
           id: project.id,
           name: project.name,
           code: project.code,
-          isActive: project.isActive
+          isActive: project.isActive,
+          contractingMode
         },
-        constructionEnterprise: activeAffiliate
-          ? {
-              assignmentId: activeAffiliate.id,
-              name: activeAffiliate.affiliateNameSnapshot,
-              unifiedSocialCreditCode: activeAffiliate.affiliateCreditCodeSnapshot
-            }
-          : null,
+        contractingMode,
+        constructionEnterprise:
+          contractingMode === "self_operated" || !activeAffiliate
+            ? null
+            : {
+                assignmentId: activeAffiliate.id,
+                name: activeAffiliate.affiliateNameSnapshot,
+                unifiedSocialCreditCode: activeAffiliate.affiliateCreditCodeSnapshot
+              },
+        generalContractorCompany,
         availableActions: canRecord ? (["record_owner_contract"] as const) : [],
         canSelfConfirm: canConfirm,
         summary: {
@@ -236,7 +274,7 @@ export class ProjectOwnerContractService {
         : {};
     const projects = await this.prisma.project.findMany({
       where: projectWhere,
-      select: { id: true, name: true, code: true, isActive: true },
+      select: { id: true, name: true, code: true, isActive: true, contractingMode: true },
       orderBy: { name: "asc" }
     });
     const projectIds = projects.map((p) => p.id);
@@ -355,7 +393,15 @@ export class ProjectOwnerContractService {
     return this.prisma.$transaction(async (tx) => {
       const project = await tx.project.findUnique({
         where: { id: projectId },
-        select: { id: true, name: true, code: true, isActive: true }
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          isActive: true,
+          contractingMode: true,
+          generalContractorCompanyEntityId: true,
+          generalContractorCompanyEntityVersionId: true
+        }
       });
       if (!project) {
         throw new NotFoundException("项目不存在，请刷新后重试");
@@ -368,7 +414,8 @@ export class ProjectOwnerContractService {
       if (!isFullRead && !isSummaryOnly) {
         throw new ForbiddenException("当前账号无权查看该业主主合同");
       }
-      const [activeAffiliate, contract, supplements] = await Promise.all([
+      const isSelfOperated = project.contractingMode === "self_operated";
+      const [activeAffiliate, selfOperatedAnchor, contract, supplements] = await Promise.all([
         tx.projectAffiliateAssignment.findFirst({
           where: { projectId, endedAt: null, assignmentKind: "external_affiliate" },
           select: {
@@ -377,6 +424,18 @@ export class ProjectOwnerContractService {
             affiliateCreditCodeSnapshot: true
           }
         }),
+        isSelfOperated
+          ? tx.projectAffiliateAssignment.findFirst({
+              where: { projectId, endedAt: null, assignmentKind: "self_operated_anchor" },
+              orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }],
+              select: {
+                sourceCompanyEntityId: true,
+                sourceCompanyEntityVersionId: true,
+                affiliateNameSnapshot: true,
+                affiliateCreditCodeSnapshot: true
+              }
+            })
+          : Promise.resolve(null),
         tx.projectOwnerContract.findFirst({
           where: { id: ownerContractId, projectId }
         }),
@@ -388,6 +447,18 @@ export class ProjectOwnerContractService {
       if (!contract) {
         throw new NotFoundException("业主主合同不存在");
       }
+      const contractingMode: ProjectContractingMode =
+        project.contractingMode === "self_operated" ||
+        project.contractingMode === "external_construction_enterprise" ||
+        project.contractingMode === "unconfigured"
+          ? project.contractingMode
+          : activeAffiliate
+            ? "external_construction_enterprise"
+            : "unconfigured";
+      const generalContractorCompany =
+        contractingMode === "self_operated"
+          ? await resolveGeneralContractorCompanyInfo(tx, project, selfOperatedAnchor)
+          : null;
       if (isSummaryOnly && (contract.status !== "effective" || contract.voidedAt !== null)) {
         throw new ForbiddenException("当前岗位仅可查看已生效的业主主合同摘要");
       }
@@ -412,15 +483,19 @@ export class ProjectOwnerContractService {
           id: project.id,
           name: project.name,
           code: project.code,
-          isActive: project.isActive
+          isActive: project.isActive,
+          contractingMode
         },
-        constructionEnterprise: activeAffiliate
-          ? {
-              assignmentId: activeAffiliate.id,
-              name: activeAffiliate.affiliateNameSnapshot,
-              unifiedSocialCreditCode: activeAffiliate.affiliateCreditCodeSnapshot
-            }
-          : null,
+        contractingMode,
+        constructionEnterprise:
+          contractingMode === "self_operated" || !activeAffiliate
+            ? null
+            : {
+                assignmentId: activeAffiliate.id,
+                name: activeAffiliate.affiliateNameSnapshot,
+                unifiedSocialCreditCode: activeAffiliate.affiliateCreditCodeSnapshot
+              },
+        generalContractorCompany,
         contract: formatOwnerContractItem(
           contract,
           visibleSupplements,
@@ -1062,6 +1137,10 @@ function formatOwnerContractItem(
     affiliateBusinessPartyVersionId: string | null;
     affiliateNameSnapshot: string | null;
     affiliateCreditCodeSnapshot: string | null;
+    generalContractorCompanyEntityId?: string | null;
+    generalContractorCompanyEntityVersionId?: string | null;
+    generalContractorNameSnapshot?: string | null;
+    generalContractorCreditCodeSnapshot?: string | null;
     fileId: string;
     documentVersion: number;
     fileContentSha256Snapshot: string | null;
@@ -1167,6 +1246,16 @@ function formatOwnerContractItem(
     affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId,
     affiliateNameSnapshot: contract.affiliateNameSnapshot,
     affiliateCreditCodeSnapshot: contract.affiliateCreditCodeSnapshot,
+    generalContractorCompanyEntityId: contract.generalContractorCompanyEntityId ?? null,
+    generalContractorCompanyEntityVersionId: contract.generalContractorCompanyEntityVersionId ?? null,
+    generalContractorNameSnapshot: contract.generalContractorNameSnapshot ?? null,
+    generalContractorCreditCodeSnapshot: contract.generalContractorCreditCodeSnapshot ?? null,
+    contractorPartyKind: contract.generalContractorCompanyEntityId
+      ? ("self_operated_company" as const)
+      : ("external_construction_enterprise" as const),
+    contractorPartyName: contract.generalContractorCompanyEntityId
+      ? (contract.generalContractorNameSnapshot ?? null)
+      : (contract.affiliateNameSnapshot ?? null),
     fileId: summaryOnly ? null : contract.fileId,
     documentVersion: contract.documentVersion,
     fileContentSha256Snapshot: summaryOnly ? null : contract.fileContentSha256Snapshot,
@@ -1291,4 +1380,51 @@ function normalizePositiveCents(value: unknown, message: string): bigint {
   const cents = parseMoneyCentsInput(value as string, "金额", message);
   if (cents <= 0n) throw new BadRequestException(message);
   return cents;
+}
+
+async function resolveGeneralContractorCompanyInfo(
+  tx: Prisma.TransactionClient,
+  project: {
+    generalContractorCompanyEntityId?: string | null;
+    generalContractorCompanyEntityVersionId?: string | null;
+  },
+  anchor: {
+    sourceCompanyEntityId: string | null;
+    sourceCompanyEntityVersionId: string | null;
+    affiliateNameSnapshot: string;
+    affiliateCreditCodeSnapshot: string | null;
+  } | null
+) {
+  if (anchor) {
+    return {
+      companyEntityId: project.generalContractorCompanyEntityId ?? anchor.sourceCompanyEntityId ?? "",
+      companyEntityVersionId:
+        project.generalContractorCompanyEntityVersionId ??
+        anchor.sourceCompanyEntityVersionId ??
+        "",
+      name: anchor.affiliateNameSnapshot,
+      creditCode: anchor.affiliateCreditCodeSnapshot,
+      unifiedSocialCreditCode: anchor.affiliateCreditCodeSnapshot
+    };
+  }
+  if (
+    project.generalContractorCompanyEntityId &&
+    project.generalContractorCompanyEntityVersionId &&
+    typeof tx.companyEntityVersion?.findUnique === "function"
+  ) {
+    const version = await tx.companyEntityVersion.findUnique({
+      where: { id: project.generalContractorCompanyEntityVersionId },
+      select: { name: true, unifiedSocialCreditCode: true }
+    });
+    if (version) {
+      return {
+        companyEntityId: project.generalContractorCompanyEntityId,
+        companyEntityVersionId: project.generalContractorCompanyEntityVersionId,
+        name: version.name,
+        creditCode: version.unifiedSocialCreditCode ?? null,
+        unifiedSocialCreditCode: version.unifiedSocialCreditCode ?? null
+      };
+    }
+  }
+  return null;
 }

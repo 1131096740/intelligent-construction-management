@@ -25,6 +25,7 @@ import { SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE } from "./project-affiliate
 import { validateRemittanceLineage } from "./project.service";
 import { CONSTRUCTION_ENTERPRISE_FEE_SOURCE_TYPE } from "./project-construction-enterprise-fee-operating-source.adapter";
 import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
+import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import type { FundReceiptOpeningTreatment } from "../fund-account/fund-receipt-opening-policy";
 import {
   CROSS_CORRECTION_CONFIRMATION_REQUIRED_CODE,
@@ -46,6 +47,7 @@ import {
 export const CONSTRUCTION_PAYMENT_CORRECTION_SOURCES = [
   "downstream_payment",
   "affiliate_remittance_to_company",
+  "owner_payment_to_company",
   "affiliate_deduction"
 ] as const;
 export type ConstructionPaymentCorrectionSource =
@@ -155,7 +157,10 @@ export class ProjectConstructionPaymentCorrectionService {
     @Optional()
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
-      missingOperatingSourceReplayService()
+      missingOperatingSourceReplayService(),
+    @Optional()
+    private readonly funding: ProjectFundingAvailabilityService =
+      new ProjectFundingAvailabilityService()
   ) {}
 
   async getCorrectionCapability(projectId: string, actorUserId: string) {
@@ -194,16 +199,27 @@ export class ProjectConstructionPaymentCorrectionService {
 
     return this.prisma.$transaction(async (tx) => {
       const [lockedProject] = await tx.$queryRaw<
-        Array<{ id: string; contractingMode?: string | null }>
+        Array<{
+          id: string;
+          contractingMode?: string | null;
+          generalContractorCompanyEntityId?: string | null;
+        }>
       >(
-        Prisma.sql`SELECT "id", "contractingMode" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`
+        Prisma.sql`SELECT "id", "contractingMode", "generalContractorCompanyEntityId" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`
       );
-      if (lockedProject?.contractingMode === "self_operated") {
+      const isSelfOperated = lockedProject?.contractingMode === "self_operated";
+      const isOwnerDirect = sourceType === "owner_payment_to_company";
+      const isFundLinkedReceipt =
+        sourceType === "affiliate_remittance_to_company" || isOwnerDirect;
+      if (isSelfOperated && !isOwnerDirect) {
         throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
       }
+      if (!isSelfOperated && isOwnerDirect) {
+        throw new BadRequestException("非自营总包项目不支持业主直付我方收款更正");
+      }
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
-      if (sourceType === "affiliate_remittance_to_company") {
-        assertUpwardRemittanceActorCanCorrect(roleKeys);
+      if (isFundLinkedReceipt) {
+        assertUpwardRemittanceActorCanCorrect(roleKeys, sourceType);
       } else if (
         !roleKeys.some(
           (role) =>
@@ -408,26 +424,37 @@ export class ProjectConstructionPaymentCorrectionService {
         Prisma.ProjectUpstreamFundFactGetPayload<Record<string, never>> &
           UpwardRemittanceBaseFact
       >(tx, projectId, originalFactId);
-      if (!effectiveOriginal) throw new NotFoundException("待更正的施工企业拨款事实不存在");
+      const receiptFactLabel = isOwnerDirect ? "业主直付我方收款" : "施工企业拨款";
+      const receiptTransferLabel = isOwnerDirect ? "业主直付我方收款" : "施工企业向我方转款";
+      if (!effectiveOriginal) throw new NotFoundException(`待更正的${receiptFactLabel}事实不存在`);
       if (
-        effectiveOriginal.factType !== "affiliate_remittance_to_company" ||
+        effectiveOriginal.factType !== sourceType ||
         !["original", "correction"].includes(effectiveOriginal.entryKind) ||
         effectiveOriginal.status !== "confirmed"
       ) {
-        throw new BadRequestException("只能对已确认的施工企业拨款事实发起更正");
+        throw new BadRequestException(`只能对已确认的${receiptFactLabel}事实发起更正`);
       }
       await tx.$queryRaw(Prisma.sql`
         SELECT "id" FROM "ProjectUpstreamFundFact"
         WHERE "id" = ${effectiveOriginal.id} AND "projectId" = ${projectId} FOR UPDATE
       `);
       await this.assertNoOpenCorrection(tx, effectiveOriginal.id);
-      const corrected = await this.resolveRemittanceCorrection(
-        tx,
-        projectId,
-        actorUserId,
-        effectiveOriginal,
-        input
-      );
+      const corrected = isOwnerDirect
+        ? await this.resolveOwnerDirectPaymentCorrection(
+            tx,
+            projectId,
+            actorUserId,
+            effectiveOriginal,
+            input,
+            lockedProject?.generalContractorCompanyEntityId ?? null
+          )
+        : await this.resolveRemittanceCorrection(
+            tx,
+            projectId,
+            actorUserId,
+            effectiveOriginal,
+            input
+          );
       const lockedAccounts = await lockCompanyFundAccountsInOrder(
         tx,
         [effectiveOriginal.companyEntityId, corrected.companyEntityId].filter(
@@ -453,13 +480,14 @@ export class ProjectConstructionPaymentCorrectionService {
         pendingReview: targetState.pendingReview,
         requestedTreatment: requestedOpeningTreatment,
         requireExplicitSameDateChoice: false,
-        fallbackSameDateTreatment: fallbackSameDate
+        fallbackSameDateTreatment: fallbackSameDate,
+        factType: sourceType
       });
       if (
         targetOpeningTreatment === "post_opening_add" &&
         !corrected.evidenceReference
       ) {
-        throw new BadRequestException("施工企业向我方转款核对后实收必须填写核对文字依据");
+        throw new BadRequestException(`${receiptTransferLabel}核对后实收必须填写核对文字依据`);
       }
 
       const originLinkage = await resolveUpwardRemittanceOriginLinkage(
@@ -591,8 +619,11 @@ export class ProjectConstructionPaymentCorrectionService {
     ) {
       const preClient = this.prisma as unknown as Prisma.TransactionClient;
       const roleKeys = await loadActorRoleKeys(preClient, actorUserId, projectId);
-      if (sourceType === "affiliate_remittance_to_company") {
-        assertUpwardRemittanceActorCanConfirm(roleKeys);
+      if (
+        sourceType === "affiliate_remittance_to_company" ||
+        sourceType === "owner_payment_to_company"
+      ) {
+        assertUpwardRemittanceActorCanConfirm(roleKeys, sourceType);
       } else if (!canPerform("project.construction_payment_correction.confirm", roleKeys)) {
         throw new ForbiddenException("施工企业付款更正必须由财务主管确认");
       }
@@ -626,12 +657,19 @@ export class ProjectConstructionPaymentCorrectionService {
       >(
         Prisma.sql`SELECT "id", "contractingMode" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`
       );
-      if (lockedProject?.contractingMode === "self_operated") {
+      const isSelfOperated = lockedProject?.contractingMode === "self_operated";
+      const isOwnerDirect = sourceType === "owner_payment_to_company";
+      const isFundLinkedReceipt =
+        sourceType === "affiliate_remittance_to_company" || isOwnerDirect;
+      if (isSelfOperated && !isOwnerDirect) {
         throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
       }
+      if (!isSelfOperated && isOwnerDirect) {
+        throw new BadRequestException("非自营总包项目不支持业主直付我方收款更正");
+      }
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
-      if (sourceType === "affiliate_remittance_to_company") {
-        assertUpwardRemittanceActorCanConfirm(roleKeys);
+      if (isFundLinkedReceipt) {
+        assertUpwardRemittanceActorCanConfirm(roleKeys, sourceType);
       } else if (!canPerform("project.construction_payment_correction.confirm", roleKeys)) {
         throw new ForbiddenException("施工企业付款更正必须由财务主管确认");
       }
@@ -708,7 +746,12 @@ export class ProjectConstructionPaymentCorrectionService {
         for (const requestId of requestIds) {
           await syncAffiliatePaymentRequest(tx, projectId, requestId);
         }
-      } else if (sourceType === "affiliate_remittance_to_company") {
+      } else if (
+        sourceType === "affiliate_remittance_to_company" ||
+        sourceType === "owner_payment_to_company"
+      ) {
+        const receiptTransferLabel =
+          sourceType === "owner_payment_to_company" ? "业主直付我方收款" : "施工企业向我方转款";
         await tx.$queryRaw(Prisma.sql`
           SELECT "id" FROM "ProjectUpstreamFundFact"
           WHERE "id" = ${pair.originalFactId} AND "projectId" = ${projectId} FOR UPDATE
@@ -725,7 +768,11 @@ export class ProjectConstructionPaymentCorrectionService {
           })
         ]);
         if (!effectiveBase || effectiveBase.status !== "confirmed" || !reversalFact || !replacementFact) {
-          throw new ConflictException("施工企业拨款更正状态已变化，请刷新后核对");
+          throw new ConflictException(`${receiptTransferLabel}更正状态已变化，请刷新后核对`);
+        }
+        const decreasesProjectCash = replacementFact.amountCents < effectiveBase.amountCents;
+        if (decreasesProjectCash) {
+          await this.funding.lockFundingContext(tx, projectId);
         }
         const lockedAccounts = await lockCompanyFundAccountsInOrder(
           tx,
@@ -751,7 +798,8 @@ export class ProjectConstructionPaymentCorrectionService {
             (replacementFact.fundOpeningTreatment as FundReceiptOpeningTreatment | null) ??
             undefined,
           requireExplicitSameDateChoice: false,
-          fallbackSameDateTreatment: fallbackSameDate
+          fallbackSameDateTreatment: fallbackSameDate,
+          factType: sourceType
         });
         const originLinkage = await resolveUpwardRemittanceOriginLinkage(
           tx,
@@ -838,10 +886,10 @@ export class ProjectConstructionPaymentCorrectionService {
                 evidenceReference:
                   replacementFact.evidenceReference ??
                   effectiveBase.evidenceReference ??
-                  "施工企业向我方转款同公司更正",
+                  `${receiptTransferLabel}同公司更正`,
                 reason:
                   replacementFact.description ??
-                  `施工企业向我方转款更正（原单 ${effectiveBase.id}）`,
+                  `${receiptTransferLabel}更正（原单 ${effectiveBase.id}）`,
                 actorUserId,
                 idempotencyKey: `${confirmationActionId}:upward_correction`,
                 now
@@ -896,10 +944,10 @@ export class ProjectConstructionPaymentCorrectionService {
                 evidenceReference:
                   effectiveBase.evidenceReference ??
                   replacementFact.evidenceReference ??
-                  "施工企业向我方转款更正回退",
+                  `${receiptTransferLabel}更正回退`,
                 reason: sameCompany
-                  ? `施工企业向我方转款日期回调至核对日及之前（原单 ${effectiveBase.id}）`
-                  : `施工企业向我方转款变更收款公司回退原账户（原单 ${effectiveBase.id}）`,
+                  ? `${receiptTransferLabel}日期回调至核对日及之前（原单 ${effectiveBase.id}）`
+                  : `${receiptTransferLabel}变更收款公司回退原账户（原单 ${effectiveBase.id}）`,
                 actorUserId,
                 idempotencyKey: `${confirmationActionId}:upward_reversal`,
                 now
@@ -920,17 +968,22 @@ export class ProjectConstructionPaymentCorrectionService {
               const refText =
                 replacementFact.evidenceReference ??
                 effectiveBase.evidenceReference ??
-                "施工企业向我方转款变更收款公司重登";
+                `${receiptTransferLabel}变更收款公司重登`;
               const credited = await creditAccountForUpwardRemittance({
                 tx,
                 accountState: targetState,
                 projectId,
                 affiliateName: effectiveBase.affiliateNameSnapshot,
+                sourceCounterpartyName:
+                  sourceType === "owner_payment_to_company"
+                    ? replacementFact.counterpartyName
+                    : effectiveBase.affiliateNameSnapshot,
+                factType: sourceType,
                 amountCents: replacementFact.amountCents,
                 evidenceReference: refText,
                 reason:
                   replacementFact.description ??
-                  `施工企业向我方转款更正重登（原单 ${effectiveBase.id}）`,
+                  `${receiptTransferLabel}更正重登（原单 ${effectiveBase.id}）`,
                 actorUserId,
                 idempotencyKey: `${confirmationActionId}:upward_receipt`,
                 now
@@ -951,17 +1004,22 @@ export class ProjectConstructionPaymentCorrectionService {
           const refText =
             replacementFact.evidenceReference ??
             effectiveBase.evidenceReference ??
-            "施工企业向我方转款更正转入核对后实收";
+            `${receiptTransferLabel}更正转入核对后实收`;
           const credited = await creditAccountForUpwardRemittance({
             tx,
             accountState: targetState,
             projectId,
             affiliateName: effectiveBase.affiliateNameSnapshot,
+            sourceCounterpartyName:
+              sourceType === "owner_payment_to_company"
+                ? replacementFact.counterpartyName
+                : effectiveBase.affiliateNameSnapshot,
+            factType: sourceType,
             amountCents: replacementFact.amountCents,
             evidenceReference: refText,
             reason:
               replacementFact.description ??
-              `施工企业向我方转款更正重登（原单 ${effectiveBase.id}）`,
+              `${receiptTransferLabel}更正重登（原单 ${effectiveBase.id}）`,
             actorUserId,
             idempotencyKey: `${confirmationActionId}:upward_receipt`,
             now
@@ -996,7 +1054,7 @@ export class ProjectConstructionPaymentCorrectionService {
           }
         });
         if (revUpdated.count !== 1) {
-          throw new ConflictException("施工企业拨款更正已被其他操作确认，请刷新后核对");
+          throw new ConflictException(`${receiptTransferLabel}更正已被其他操作确认，请刷新后核对`);
         }
         const repUpdated = await tx.projectUpstreamFundFact.updateMany({
           where: {
@@ -1017,10 +1075,13 @@ export class ProjectConstructionPaymentCorrectionService {
           }
         });
         if (repUpdated.count !== 1) {
-          throw new ConflictException("施工企业拨款更正已被其他操作确认，请刷新后核对");
+          throw new ConflictException(`${receiptTransferLabel}更正已被其他操作确认，请刷新后核对`);
         }
 
         await enforceUpwardRemittanceConstraintsImmediate(tx);
+        if (decreasesProjectCash) {
+          await this.funding.assertPersistedProjectFundingLedgerCoverage(tx, projectId);
+        }
 
         for (const factId of [pair.reversalFactId, pair.replacementFactId]) {
           await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
@@ -1166,7 +1227,8 @@ export class ProjectConstructionPaymentCorrectionService {
   } | null> {
     let targetFactId = originalFactId;
     if (
-      sourceType === "affiliate_remittance_to_company" &&
+      (sourceType === "affiliate_remittance_to_company" ||
+        sourceType === "owner_payment_to_company") &&
       projectId &&
       typeof tx.projectUpstreamFundFact?.findMany === "function"
     ) {
@@ -1402,6 +1464,96 @@ export class ProjectConstructionPaymentCorrectionService {
       description: optionalText(input.description) ?? original.description,
       evidenceFileId: evidence.evidenceFileId,
       fileContentSha256Snapshot: evidence.fileContentSha256Snapshot
+    };
+  }
+
+  private async resolveOwnerDirectPaymentCorrection(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    actorUserId: string,
+    original: Prisma.ProjectUpstreamFundFactGetPayload<Record<string, never>>,
+    input: RequestConstructionPaymentCorrectionInput,
+    generalContractorCompanyEntityId: string | null
+  ) {
+    if (
+      input.affiliateCompanyContractId ||
+      input.affiliateSettlementFactId ||
+      input.invoiceRecordId ||
+      input.contractLedgerId ||
+      input.settlementLedgerId ||
+      input.paymentRequestId ||
+      input.feeName
+    ) {
+      throw new BadRequestException("业主直付我方收款更正不能关联外部施工企业合同、结算或发票");
+    }
+    const requestedCompanyId = optionalText(input.companyEntityId);
+    const companyEntityId = original.companyEntityId ?? generalContractorCompanyEntityId;
+    if (!companyEntityId) {
+      throw new BadRequestException("业主直付我方收款缺少收款总包公司主体");
+    }
+    if (requestedCompanyId && requestedCompanyId !== companyEntityId) {
+      throw new BadRequestException("自营总包项目业主直付更正不得变更收款总包公司");
+    }
+    if (
+      generalContractorCompanyEntityId &&
+      companyEntityId !== generalContractorCompanyEntityId
+    ) {
+      throw new BadRequestException("自营总包项目业主直付收款公司必须为项目绑定的自营总包公司");
+    }
+    const counterpartyName =
+      optionalText(input.counterpartyName) ?? original.counterpartyName;
+    const occurredAt = parseCorrectionDate(
+      input.occurredAt,
+      original.occurredAt,
+      "更正后的到账日期格式不正确"
+    );
+    if (typeof tx.projectParticipatingCompany?.findFirst === "function") {
+      const participant = await tx.projectParticipatingCompany.findFirst({
+        where: {
+          projectId,
+          companyEntityId,
+          effectiveFrom: { lte: occurredAt },
+          OR: [{ endedAt: null }, { endedAt: { gt: occurredAt } }]
+        },
+        select: { companyEntityId: true }
+      });
+      if (!participant) {
+        throw new BadRequestException("自营总包公司在更正后的到账日未参与当前项目");
+      }
+    }
+    const evidence = await this.resolveEvidence(
+      tx,
+      actorUserId,
+      original.evidenceFileId,
+      input.evidenceFileId,
+      original.basisType,
+      false
+    );
+    const evidenceReference =
+      optionalText(input.evidenceReference) ??
+      original.evidenceReference ??
+      null;
+    return {
+      projectId,
+      factType: "owner_payment_to_company",
+      occurredAt,
+      amountCents: positiveMoney(input.amountCents, original.amountCents),
+      counterpartyName,
+      basisType: "written",
+      deductionCategory: null,
+      upstreamSettlementId: original.upstreamSettlementId,
+      companyEntityId,
+      affiliateCompanyContractId: null,
+      affiliateSettlementFactId: null,
+      invoiceRecordId: null,
+      affiliateAssignmentId: original.affiliateAssignmentId,
+      affiliateBusinessPartyVersionId: original.affiliateBusinessPartyVersionId,
+      affiliateNameSnapshot: original.affiliateNameSnapshot,
+      description: optionalText(input.description) ?? original.description,
+      evidenceFileId: evidence.evidenceFileId,
+      evidenceReference,
+      fileContentSha256Snapshot: evidence.fileContentSha256Snapshot,
+      bankObservationReference: original.bankObservationReference
     };
   }
 

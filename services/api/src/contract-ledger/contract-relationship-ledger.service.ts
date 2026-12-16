@@ -271,8 +271,14 @@ export class ContractRelationshipLedgerService {
             : c.estimatedAmountCents !== null && c.estimatedAmountCents !== undefined
               ? (c.estimatedAmountCents + delta > 0n ? c.estimatedAmountCents + delta : 0n).toString()
               : null;
+          const ownerContractorName = c.generalContractorNameSnapshot ?? c.affiliateNameSnapshot ?? "施工企业";
+          if (c.generalContractorCompanyEntityId) {
+            involvedCompanies.set(c.generalContractorCompanyEntityId, ownerContractorName);
+          }
           pushRow({ ...base(c.projectId, c.id, "owner"), reference: c.contractCode, name: c.contractName,
-            signingParty: c.ownerName, counterparty: c.affiliateNameSnapshot ?? "施工企业", amountCents, occurredAt: c.signedAt.toISOString(),
+            signingParty: c.ownerName, counterparty: ownerContractorName,
+            companyEntityId: c.generalContractorCompanyEntityId ?? null,
+            amountCents, occurredAt: c.signedAt.toISOString(),
             createdAt: toIsoTimestamp(c.createdAt) ?? c.signedAt.toISOString(),
             detailPath: `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(c.projectId)}`,
             sourceMode: "post_sign_record",
@@ -538,7 +544,7 @@ export class ContractRelationshipLedgerService {
         const [bankReceipts, matches, receipts] = await Promise.all([
           tx.operatingFact.findMany({where:{...scope,sourceType:"fund_execution",direction:"inflow",status:"confirmed",occurredAt:{lte:cutoff},impacts:{some:{impactKind:"company_project_funds_increase",direction:"increase"}}},include:{impacts:true},take:MAX_ROWS+1}),
           tx.upwardReceiptMatch.findMany({where:{...scope,status:"confirmed",occurredAt:{lte:cutoff}}}),
-          tx.projectUpstreamFundFact.findMany({ where: { ...scope, status: "confirmed", factType: { in: ["owner_payment_to_affiliate", "affiliate_remittance_to_company"] } }, take: MAX_ROWS + 1 })
+          tx.projectUpstreamFundFact.findMany({ where: { ...scope, status: "confirmed", factType: { in: ["owner_payment_to_affiliate", "owner_payment_to_company", "affiliate_remittance_to_company"] } }, take: MAX_ROWS + 1 })
         ]);
         assertBounded(bankReceipts, receipts);
         const matchesByReceiptFactId = new Map<string, typeof matches>();
@@ -559,12 +565,25 @@ export class ContractRelationshipLedgerService {
             pushRow({...base(bank.projectId,`${bank.id}:${relationship}`,relationship),reference:"银行实际到账",name:"公司项目到账",signingParty:bank.affiliateNameSnapshot??"待核对拨款方",counterparty:frozen?.companyName??"到账账户所属公司",companyEntityId:bank.payeeSubjectId,actualPayer:bank.affiliateNameSnapshot,amountCents:value.toString(),occurredAt:bank.occurredAt.toISOString(),createdAt:toIsoTimestamp(bank.recordedAt)??bank.occurredAt.toISOString(),accountingEffect:relationship==="upward"?"原到账已匹配对上应收；不重复确认现金或收入":"原实际到账待匹配；保留资金，不假定合同或确认收入",detailPath:`/资金执行案件?projectId=${encodeURIComponent(bank.projectId)}`});
           }
         }
-        for (const r of receipts) pushRow({ ...base(r.projectId, r.id, r.factType === "owner_payment_to_affiliate" ? "owner" : "upward"),
-          reference: r.description ?? "收款登记", name: "实际到账", signingParty: r.affiliateNameSnapshot,
-          counterparty: r.counterpartyName, companyEntityId: r.companyEntityId, actualPayer: r.factType === "owner_payment_to_affiliate" ? r.counterpartyName : r.affiliateNameSnapshot,
-          amountCents: signed(r.amountCents, r.effectDirection), occurredAt: r.occurredAt.toISOString(),
-          createdAt: toIsoTimestamp(r.createdAt) ?? r.occurredAt.toISOString(),
-          accountingEffect: r.factType === "owner_payment_to_affiliate" ? "业主实际付款，到账不等于确认收入" : "施工企业向我方拨款，项目内部资金移动" }, r.recordedByUserId);
+        for (const r of receipts) {
+          const isOwnerDirect = r.factType === "owner_payment_to_company";
+          const isOwnerReceipt = r.factType === "owner_payment_to_affiliate" || isOwnerDirect;
+          pushRow({ ...base(r.projectId, r.id, isOwnerReceipt ? "owner" : "upward"),
+            reference: r.description ?? "收款登记",
+            name: isOwnerDirect ? "业主直接到账" : "实际到账",
+            signingParty: r.affiliateNameSnapshot,
+            counterparty: r.counterpartyName,
+            companyEntityId: r.companyEntityId,
+            actualPayer: isOwnerReceipt ? r.counterpartyName : r.affiliateNameSnapshot,
+            amountCents: signed(r.amountCents, r.effectDirection),
+            occurredAt: r.occurredAt.toISOString(),
+            createdAt: toIsoTimestamp(r.createdAt) ?? r.occurredAt.toISOString(),
+            accountingEffect: isOwnerDirect
+              ? "业主直接付款至我方总包公司，计入项目可用资金，到账不等于确认收入"
+              : r.factType === "owner_payment_to_affiliate"
+                ? "业主实际付款，到账不等于确认收入"
+                : "施工企业向我方拨款，项目内部资金移动" }, r.recordedByUserId);
+        }
       }
       if (section === "payments") {
         const proxy = await tx.contractProxyExecution.findMany({where:{...scope,status:"confirmed",occurredAt:{lte:cutoff}},take:MAX_ROWS+1});assertBounded(proxy);
@@ -630,7 +649,8 @@ export class ContractRelationshipLedgerService {
         }
       }
       const companies = [...new Map(rows.filter((r) => r.companyEntityId).map((r) => [r.companyEntityId!, {
-        id: r.companyEntityId!, name: r.relationship === "upward" ? r.counterparty : r.signingParty
+        id: r.companyEntityId!,
+        name: involvedCompanies.get(r.companyEntityId!) ?? (r.relationship === "upward" ? r.counterparty : r.signingParty)
       }])).values()];
       const companyIds = new Set(companies.map(c => c.id));
       for(const [id,name] of involvedCompanies)if(!companyIds.has(id)){companyIds.add(id);companies.push({id,name});}

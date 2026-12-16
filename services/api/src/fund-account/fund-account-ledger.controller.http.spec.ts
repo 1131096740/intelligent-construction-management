@@ -1291,4 +1291,221 @@ describe("FundAccountLedgerController HTTP Excel export (#781)", () => {
     expect(fullSheet.getRow(8).getCell(changeCol).value).toBe(-22000);
     expect(fullSheet.getRow(9).getCell(changeCol).value).toBe(-9000);
   });
+
+  it("renders & exports self-operated owner_direct_* ledger entries via HTTP with businessKindGroup=owner_direct and historical folding", async () => {
+    const suffix = randomBytes(4).toString("hex");
+    await tablesPrisma.registeredFundAccount.create({
+      data: {
+        id: "acc-co-a",
+        scopeKey: "company:company-a",
+        kind: "company",
+        companyEntityId: "company-a",
+        writeRevision: 3
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-od-http-open",
+        accountId: "acc-co-a",
+        version: 1,
+        kind: "opening",
+        status: "confirmed",
+        previousRegistrationId: null,
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("100000.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "期初对账单",
+        reconciliationNote: "期初余额",
+        reason: "期初登记",
+        idempotencyKey: `k-od-open-${suffix}`,
+        payloadFingerprint: "fp-od-open",
+        createdByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-01T01:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-od-http-in",
+        accountId: "acc-co-a",
+        version: 2,
+        kind: "owner_direct_receipt",
+        status: "confirmed",
+        previousRegistrationId: "reg-od-http-open",
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("350000.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "业主网银回单-001",
+        reconciliationNote: "业主直付到账",
+        reason: "水务局首笔工程款",
+        idempotencyKey: `k-od-in-${suffix}`,
+        payloadFingerprint: "fp-od-in",
+        createdByUserId: "finance",
+        confirmedByUserId: "finance",
+        confirmedAt: new Date("2026-12-10T03:00:00.000Z")
+      }
+    });
+    await tablesPrisma.fundAccountBalanceRegistration.create({
+      data: {
+        id: "reg-od-http-corr",
+        accountId: "acc-co-a",
+        version: 3,
+        kind: "owner_direct_correction",
+        status: "confirmed",
+        previousRegistrationId: "reg-od-http-in",
+        approvalInstanceId: null,
+        balanceYuan: new Prisma.Decimal("320000.0000"),
+        coveredExecutionIds: [],
+        transferId: null,
+        asOfDate: "2026-12-01",
+        evidenceReference: "业主更正回单-002",
+        reconciliationNote: "业主直付金额更正",
+        reason: "调减 30000 元",
+        idempotencyKey: `k-od-corr-${suffix}`,
+        payloadFingerprint: "fp-od-corr",
+        createdByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-11T03:00:00.000Z")
+      }
+    });
+    await tablesPrisma.projectUpstreamFundFact.create({
+      data: {
+        id: "fact-od-http-in",
+        projectId: "project-a",
+        factType: "owner_payment_to_company",
+        entryKind: "original",
+        adjustsFactId: null,
+        effectDirection: "increase",
+        occurredAt: new Date("2026-12-10T02:00:00.000Z"),
+        amountCents: 25000000n,
+        counterpartyName: "市水务局",
+        companyEntityId: "company-a",
+        affiliateCompanyContractId: null,
+        affiliateSettlementFactId: null,
+        invoiceRecordId: null,
+        affiliateNameSnapshot: "甲公司",
+        description: "水务局工程款到账",
+        evidenceReference: "业主网银回单-001",
+        fundOpeningTreatment: "post_opening_add",
+        fundAnchorAsOfDate: "2026-12-01",
+        fundAccountId: "acc-co-a",
+        fundRegistrationId: "reg-od-http-in",
+        fundBalanceSkippedReason: null,
+        status: "confirmed",
+        recordedByUserId: "finance",
+        confirmedByUserId: "finance",
+        confirmedAt: new Date("2026-12-10T03:00:00.000Z"),
+        createdAt: new Date("2026-12-10T02:50:00.000Z")
+      }
+    });
+    await tablesPrisma.projectUpstreamFundFact.create({
+      data: {
+        id: "fact-od-http-corr",
+        projectId: "project-a",
+        factType: "owner_payment_to_company",
+        entryKind: "correction",
+        adjustsFactId: "fact-od-http-in",
+        effectDirection: "increase",
+        occurredAt: new Date("2026-12-11T02:00:00.000Z"),
+        amountCents: 22000000n,
+        counterpartyName: "市水务局",
+        companyEntityId: "company-a",
+        affiliateCompanyContractId: null,
+        affiliateSettlementFactId: null,
+        invoiceRecordId: null,
+        affiliateNameSnapshot: "甲公司",
+        description: "更正业主直付调减 30000 元",
+        evidenceReference: "业主更正回单-002",
+        fundOpeningTreatment: "post_opening_add",
+        fundAnchorAsOfDate: "2026-12-01",
+        fundAccountId: "acc-co-a",
+        fundRegistrationId: "reg-od-http-corr",
+        fundBalanceSkippedReason: null,
+        status: "confirmed",
+        recordedByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-11T03:00:00.000Z"),
+        createdAt: new Date("2026-12-11T02:50:00.000Z")
+      }
+    });
+    await tablesPrisma.projectUpstreamFundFact.create({
+      data: {
+        id: "fact-od-http-hist",
+        projectId: "project-a",
+        factType: "owner_payment_to_company",
+        entryKind: "original",
+        adjustsFactId: null,
+        effectDirection: "increase",
+        occurredAt: new Date("2026-11-20T02:00:00.000Z"),
+        amountCents: 12000000n,
+        counterpartyName: "市水务局",
+        companyEntityId: "company-a",
+        affiliateCompanyContractId: null,
+        affiliateSettlementFactId: null,
+        invoiceRecordId: null,
+        affiliateNameSnapshot: "甲公司",
+        description: "核对日前已含期初业主直付",
+        evidenceReference: "历史业主回单-000",
+        fundOpeningTreatment: "included_in_opening",
+        fundAnchorAsOfDate: "2026-12-01",
+        fundAccountId: "acc-co-a",
+        fundRegistrationId: null,
+        fundBalanceSkippedReason: "included_in_opening",
+        status: "confirmed",
+        recordedByUserId: "director",
+        confirmedByUserId: "director",
+        confirmedAt: new Date("2026-12-12T03:00:00.000Z"),
+        createdAt: new Date("2026-12-12T02:50:00.000Z")
+      }
+    });
+
+    const accViewRes = await requestRaw("accountant", "/fund-accounts/company%3Acompany-a");
+    expect(accViewRes.status).toBe(200);
+    const accView = (await accViewRes.json()) as {
+      ledgerEntries: Array<{
+        businessKind: string;
+        summary: string;
+        detailPath: string | null;
+        includedInOpening?: boolean;
+      }>;
+    };
+    expect(accView.ledgerEntries.some(
+      (e) => e.businessKind === "owner_direct_receipt" && e.includedInOpening === false && e.detailPath === "/项目经营?projectId=project-a&tab=operations"
+    )).toBe(true);
+    expect(accView.ledgerEntries.some(
+      (e) => e.businessKind === "owner_direct_correction" && e.summary.includes("市水务局")
+    )).toBe(true);
+    expect(accView.ledgerEntries.some(
+      (e) => e.businessKind === "owner_direct_receipt" && e.includedInOpening === true && e.detailPath === "/项目经营?projectId=project-a&tab=operations"
+    )).toBe(true);
+
+    // Default export folds included_in_opening (2 active + 1 header + 4 footer = 7 rows)
+    const foldedRes = await requestRaw(
+      "accountant",
+      "/fund-account-ledger/export.xlsx?scopeKey=company%3Acompany-a&businessKindGroup=owner_direct"
+    );
+    expect(foldedRes.status).toBe(200);
+    const wbFolded = new ExcelJS.Workbook();
+    await wbFolded.xlsx.load(Buffer.from(await foldedRes.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    expect(wbFolded.getWorksheet("资金业务明细账")!.rowCount).toBe(7);
+
+    // Explicit includeOpeningIncluded=true shows historical row with 0 change and preserves subtotals
+    const fullRes = await requestRaw(
+      "accountant",
+      "/fund-account-ledger/export.xlsx?scopeKey=company%3Acompany-a&businessKindGroup=owner_direct&includeOpeningIncluded=true"
+    );
+    expect(fullRes.status).toBe(200);
+    const wbFull = new ExcelJS.Workbook();
+    await wbFull.xlsx.load(Buffer.from(await fullRes.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    const fullSheet = wbFull.getWorksheet("资金业务明细账")!;
+    expect(fullSheet.rowCount).toBe(8);
+    const changeCol = headerIndex("本次变动金额（元）");
+    expect(fullSheet.getRow(5).getCell(changeCol).value).toBe(250000);
+    expect(fullSheet.getRow(6).getCell(changeCol).value).toBe(-30000);
+    expect(fullSheet.getRow(7).getCell(changeCol).value).toBe(220000);
+  });
 });

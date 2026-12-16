@@ -167,7 +167,7 @@ export class ProjectFundingAvailabilityService {
     };
     const remittanceWhere = {
       projectId,
-      factType: "affiliate_remittance_to_company",
+      factType: { in: ["affiliate_remittance_to_company", "owner_payment_to_company"] },
       status: "confirmed"
     };
     const receiptDelegate = tx.projectReceipt as unknown as {
@@ -225,7 +225,7 @@ export class ProjectFundingAvailabilityService {
             .then((groups) =>
               groups.map((group) => {
                 if (group._min.amountCents !== null && group._min.amountCents < 0n) {
-                  throw new ConflictException("施工企业向我方拨款金额无效");
+                  throw new ConflictException("项目上游收款入账金额无效");
                 }
                 return {
                   effectDirection: group.effectDirection,
@@ -302,11 +302,11 @@ export class ProjectFundingAvailabilityService {
             fact.effectDirection !== "increase" &&
             fact.effectDirection !== "decrease"
           ) {
-            throw new ConflictException("施工企业向我方拨款方向无效");
+            throw new ConflictException("项目上游收款入账方向无效");
           }
           return total +
             (fact.effectDirection === "decrease" ? -1n : 1n) *
-              dbMoneyToBigInt(fact.amountCents, "施工企业向我方拨款");
+              dbMoneyToBigInt(fact.amountCents, "项目上游收款入账");
         },
         0n
       );

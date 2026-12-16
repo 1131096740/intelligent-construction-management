@@ -1134,16 +1134,24 @@ export class ProjectCloseProfitService {
         }),
         tx.project.findUnique({
           where: { id: projectId },
-          select: { isActive: true, operatingLedgerEffectiveDate: true }
+          select: { isActive: true, operatingLedgerEffectiveDate: true, contractingMode: true }
         })
       ]);
       assertProjectionFingerprint(projection.fingerprint, expectedProjectionFingerprint);
+      const isSelfOperated = project?.contractingMode === "self_operated";
       const affiliate = await tx.projectAffiliateAssignment.findFirst({
-        where: {
-          projectId,
-          effectiveFrom: { lte: projection.cutoffAt },
-          OR: [{ endedAt: null }, { endedAt: { gt: projection.cutoffAt } }]
-        },
+        where: isSelfOperated
+          ? {
+              projectId,
+              assignmentKind: "self_operated_anchor",
+              endedAt: null
+            }
+          : {
+              projectId,
+              assignmentKind: "external_affiliate",
+              effectiveFrom: { lte: projection.cutoffAt },
+              OR: [{ endedAt: null }, { endedAt: { gt: projection.cutoffAt } }]
+            },
         orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }],
         select: {
           id: true,
@@ -1164,7 +1172,11 @@ export class ProjectCloseProfitService {
         throw new BadRequestException("暂分对象必须是投影截止日有效的项目参与公司");
       }
       if (!project?.isActive || !project.operatingLedgerEffectiveDate || !affiliate) {
-        throw new ConflictException("项目经营账或施工企业快照不完整，不能暂分利润");
+        throw new ConflictException(
+          isSelfOperated
+            ? "项目经营账或自营总包锚点快照不完整，不能暂分利润"
+            : "项目经营账或施工企业快照不完整，不能暂分利润"
+        );
       }
       const currentDistributable = requiredMoney(
         projection.projection.distribution.currentDistributableProfitCents,
@@ -1897,7 +1909,10 @@ export class ProjectCloseProfitService {
           (temporaryByCompany.get(temporary.companyEntityId) ?? 0n) + temporary.amountCents
         );
       }
-      const currentFundsByCompany = currentCompanyProjectFundsByCompany(projection.projection);
+      const currentFundsByCompany = currentCompanyProjectFundsByCompany(
+        projection.projection,
+        participants
+      );
       const lineRows = requestedLines.map((line) => {
         const participant = participantById.get(line.projectParticipatingCompanyId)!;
         const finalShare = line.finalShareCents;
@@ -2479,11 +2494,29 @@ export function calculateExistingFundsApplied(
 }
 
 function currentCompanyProjectFundsByCompany(
-  projection: Awaited<ReturnType<OperatingProjectionService["readProjectInTransaction"]>>["projection"]
+  projection: Awaited<ReturnType<OperatingProjectionService["readProjectInTransaction"]>>["projection"],
+  participatingCompanies?: ReadonlyArray<{ companyEntityId: string; companyEntityVersionId?: string | null }>
 ) {
+  const companyIdByVersionId = new Map<string, string>();
+  for (const participant of participatingCompanies ?? []) {
+    if (participant.companyEntityVersionId) {
+      companyIdByVersionId.set(participant.companyEntityVersionId, participant.companyEntityId);
+    }
+  }
   const result = new Map<string, bigint>();
+  const byCompanyCents = projection.companyProjectFundsByCompanyCents;
+  if (byCompanyCents && Object.keys(byCompanyCents).length > 0) {
+    for (const [subjectId, amount] of Object.entries(byCompanyCents)) {
+      if (!subjectId || amount === null || amount === undefined) continue;
+      const signed = requiredMoney(amount, "公司项目资金投影金额无效");
+      const canonicalCompanyId = companyIdByVersionId.get(subjectId) ?? subjectId;
+      result.set(canonicalCompanyId, (result.get(canonicalCompanyId) ?? 0n) + signed);
+    }
+    return result;
+  }
   for (const detail of projection.details ?? []) {
     if (
+      detail.evidenceLevel === "C" ||
       detail.subjectKind !== "participating_company" ||
       !detail.subjectId ||
       detail.signedImpactCents === null ||
@@ -2496,7 +2529,8 @@ function currentCompanyProjectFundsByCompany(
       detail.signedImpactCents,
       "公司项目资金投影金额无效"
     );
-    result.set(detail.subjectId, (result.get(detail.subjectId) ?? 0n) + signed);
+    const canonicalCompanyId = companyIdByVersionId.get(detail.subjectId) ?? detail.subjectId;
+    result.set(canonicalCompanyId, (result.get(canonicalCompanyId) ?? 0n) + signed);
   }
   return result;
 }

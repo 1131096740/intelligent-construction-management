@@ -675,6 +675,7 @@ export class ProjectController {
     if (
       sourceType !== "downstream_payment" &&
       sourceType !== "affiliate_remittance_to_company" &&
+      sourceType !== "owner_payment_to_company" &&
       sourceType !== "affiliate_deduction"
     ) {
       throw new BadRequestException("施工企业付款更正来源类型不正确");

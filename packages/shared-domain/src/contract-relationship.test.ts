@@ -45,7 +45,11 @@ describe("签约关系独立于付款主体", () => {
   });
   it("对上与业主关系明确区分", () => {
     expect(operatingContractRelationship("project_affiliate_settlement_fact", { affiliateCompanyContractId: "up" })).toBe("upward");
+    expect(operatingContractRelationship("project_upstream_fund_fact", { factType: "affiliate_remittance_to_company" })).toBe("upward");
     expect(operatingContractRelationship("project_upstream_settlement", {})).toBe("owner");
+    expect(operatingContractRelationship("project_upstream_fund_fact", { factType: "owner_payment_to_affiliate" })).toBe("owner");
+    expect(operatingContractRelationship("project_upstream_fund_fact", { factType: "owner_payment_to_company" })).toBe("owner");
+    expect(operatingContractRelationship("project_upstream_fund_fact", { factType: "owner_payment_to_company", companyEntityId: "co-gc-1" })).toBe("owner");
   });
   it("付款缺少签约快照时不按实际付款人推测", () => {
     expect(operatingContractRelationship("payment_execution", { actualPayerType: "our_company" })).toBe("unclassified");

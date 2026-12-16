@@ -15,6 +15,9 @@ export type FundAccountLedgerExportBusinessKind =
   | "upward_remittance_receipt"
   | "upward_remittance_correction"
   | "upward_remittance_reversal"
+  | "owner_direct_receipt"
+  | "owner_direct_correction"
+  | "owner_direct_reversal"
   | "expense_reimbursement"
   | "incidental_expense"
   | "spot_procurement_payment"
@@ -54,6 +57,10 @@ export const FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES = [
   "upward_remittance_receipt",
   "upward_remittance_correction",
   "upward_remittance_reversal",
+  "owner_direct",
+  "owner_direct_receipt",
+  "owner_direct_correction",
+  "owner_direct_reversal",
   "expense_reimbursement",
   "incidental_expense",
   "spot_procurement_payment",
@@ -249,6 +256,13 @@ export function matchesFundLedgerBusinessKindGroup(
       kind === "upward_remittance_receipt" ||
       kind === "upward_remittance_correction" ||
       kind === "upward_remittance_reversal"
+    );
+  }
+  if (group === "owner_direct") {
+    return (
+      kind === "owner_direct_receipt" ||
+      kind === "owner_direct_correction" ||
+      kind === "owner_direct_reversal"
     );
   }
   if (group === "employee_loan") {

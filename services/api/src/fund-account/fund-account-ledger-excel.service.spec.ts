@@ -822,4 +822,143 @@ describe("fund-account-ledger-excel foundation", () => {
     expect(sheet.getRow(9).getCell(changeCol).value).toBe(-22000);
     expect(sheet.getRow(10).getCell(changeCol).value).toBe(-9000);
   });
+
+  it("supports owner_direct group & granular filters, folds included_in_opening without polluting subtotals, and exports valid .xlsx", async () => {
+    const entries: FundAccountLedgerExportEntry[] = [
+      makeEntry({
+        id: "reg:od-in",
+        businessKind: "owner_direct_receipt",
+        businessKindLabel: "业主直接工程款到账",
+        direction: "inflow",
+        changeYuan: "+300000.0000",
+        originalAmountYuan: "300000.0000",
+        balanceAfterYuan: "400000.0000",
+        occurredDate: "2026-12-10",
+        recordedAt: "2026-12-10T02:00:00.000Z",
+        sequenceOrder: 1,
+        projectName: "水务局运维项目",
+        summary: "业主直接工程款到账 · 市水务局 · 水务局运维项目",
+        payerName: "市水务局",
+        payeeName: "甲总包公司"
+      }),
+      makeEntry({
+        id: "reg:od-corr",
+        businessKind: "owner_direct_correction",
+        businessKindLabel: "业主直接收款更正",
+        direction: "outflow",
+        changeYuan: "-20000.0000",
+        originalAmountYuan: "20000.0000",
+        balanceAfterYuan: "380000.0000",
+        occurredDate: "2026-12-11",
+        recordedAt: "2026-12-11T02:00:00.000Z",
+        sequenceOrder: 2,
+        projectName: "水务局运维项目",
+        summary: "业主直接收款更正（差额 -20000.00 元） · 市水务局 · 水务局运维项目",
+        payerName: "市水务局",
+        payeeName: "甲总包公司"
+      }),
+      makeEntry({
+        id: "reg:od-rev",
+        businessKind: "owner_direct_reversal",
+        businessKindLabel: "业主直接收款冲减",
+        direction: "outflow",
+        changeYuan: "-50000.0000",
+        originalAmountYuan: "50000.0000",
+        balanceAfterYuan: "330000.0000",
+        occurredDate: "2026-12-12",
+        recordedAt: "2026-12-12T02:00:00.000Z",
+        sequenceOrder: 3,
+        projectName: "水务局运维项目",
+        summary: "业主直接收款冲减 · 市水务局 · 水务局运维项目",
+        payerName: "甲总包公司",
+        payeeName: "市水务局"
+      }),
+      makeEntry({
+        id: "owner-direct:od-hist",
+        businessKind: "owner_direct_receipt",
+        businessKindLabel: "业主直接工程款到账",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "150000.0000",
+        balanceAfterYuan: null,
+        occurredDate: "2026-11-20",
+        recordedAt: "2026-12-13T02:00:00.000Z",
+        sequenceOrder: 4,
+        projectName: "水务局运维项目",
+        summary: "业主直接工程款到账 · 市水务局 · 水务局运维项目",
+        payerName: "市水务局",
+        payeeName: "甲总包公司"
+      }),
+      makeEntry({
+        id: "reg:up-other",
+        businessKind: "upward_remittance_receipt",
+        businessKindLabel: "对上合同工程款到账",
+        direction: "inflow",
+        changeYuan: "+99999.0000",
+        originalAmountYuan: "99999.0000",
+        occurredDate: "2026-12-12",
+        recordedAt: "2026-12-12T05:00:00.000Z",
+        sequenceOrder: 5
+      })
+    ];
+
+    const defaultFiltered = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "owner_direct"
+    });
+    expect(defaultFiltered.map((e) => e.id)).toEqual(["reg:od-rev", "reg:od-corr", "reg:od-in"]);
+    expect(summarizeFundAccountLedgerEntries(defaultFiltered)).toEqual({
+      totalCount: 3,
+      businessCount: 3,
+      inflowYuan: "300000.0000",
+      outflowYuan: "70000.0000",
+      netYuan: "+230000.0000",
+      netSign: "positive"
+    });
+
+    // Individual kind filter
+    expect(
+      filterFundAccountLedgerEntries(entries, { scopeKey: "company:co-1", businessKindGroup: "owner_direct_receipt" }).map((e) => e.id)
+    ).toEqual(["reg:od-in"]);
+    expect(
+      filterFundAccountLedgerEntries(entries, { scopeKey: "company:co-1", businessKindGroup: "owner_direct_correction" }).map((e) => e.id)
+    ).toEqual(["reg:od-corr"]);
+    expect(
+      filterFundAccountLedgerEntries(entries, { scopeKey: "company:co-1", businessKindGroup: "owner_direct_reversal" }).map((e) => e.id)
+    ).toEqual(["reg:od-rev"]);
+
+    // With included_in_opening visible, subtotals stay identical
+    const withOpening = filterFundAccountLedgerEntries(entries, {
+      scopeKey: "company:co-1",
+      businessKindGroup: "owner_direct",
+      includeOpeningIncluded: true
+    });
+    expect(withOpening.map((e) => e.id)).toEqual(["owner-direct:od-hist", "reg:od-rev", "reg:od-corr", "reg:od-in"]);
+    expect(summarizeFundAccountLedgerEntries(withOpening)).toEqual({
+      totalCount: 4,
+      businessCount: 3,
+      inflowYuan: "300000.0000",
+      outflowYuan: "70000.0000",
+      netYuan: "+230000.0000",
+      netSign: "positive"
+    });
+
+    const built = await buildFundAccountLedgerWorkbookBuffer({ entries: withOpening });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(built.buffer as unknown as ExcelJS.Buffer);
+    const sheet = workbook.getWorksheet("资金业务明细账")!;
+    const changeCol = headerIndex("本次变动金额（元）");
+    const origCol = headerIndex("原单金额（元）");
+    const kindCol = headerIndex("业务类型");
+    // Row 2 is included_in_opening: change = 0, original = 150000
+    expect(sheet.getRow(2).getCell(kindCol).value).toBe("业主直接工程款到账");
+    expect(sheet.getRow(2).getCell(origCol).value).toBe(150000);
+    expect(sheet.getRow(2).getCell(changeCol).value).toBe(0);
+    // Footer subtotals (rows 6, 7, 8)
+    expect(sheet.getRow(6).getCell(changeCol).value).toBe(300000);
+    expect(sheet.getRow(7).getCell(changeCol).value).toBe(-70000);
+    expect(sheet.getRow(8).getCell(changeCol).value).toBe(230000);
+  });
 });

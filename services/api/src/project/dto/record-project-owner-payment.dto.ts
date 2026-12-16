@@ -1,4 +1,8 @@
-import { IsDateString, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateIf } from "class-validator";
+import {
+  FUND_RECEIPT_OPENING_TREATMENTS,
+  type FundReceiptOpeningTreatment
+} from "../../fund-account/fund-receipt-opening-policy";
 
 export class RecordProjectOwnerPaymentDto {
   @IsString({ message: "业主名称必须是文字" })
@@ -28,6 +32,15 @@ export class RecordProjectOwnerPaymentDto {
   @IsString({ message: "到账凭证格式不正确" })
   @IsNotEmpty({ message: "请上传业主付款到账凭证" })
   voucherFileId!: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "核对文字依据必须是文字" })
+  @MaxLength(500, { message: "核对文字依据最多 500 字" })
+  evidenceReference?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(FUND_RECEIPT_OPENING_TREATMENTS, { message: "资金账户联动方式不正确" })
+  fundOpeningTreatment?: FundReceiptOpeningTreatment;
 
   @IsString({ message: "登录密码格式不正确" })
   @IsNotEmpty({ message: "请输入当前登录密码" })

@@ -350,7 +350,9 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
       tx.projectUpstreamFundFact.findMany({
         where: {
           projectId: project.id,
-          factType: "affiliate_remittance_to_company",
+          factType: {
+            in: ["affiliate_remittance_to_company", "owner_payment_to_company"]
+          },
           status: "confirmed"
         },
         select: { amountCents: true, effectDirection: true }

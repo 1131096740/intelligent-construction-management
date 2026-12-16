@@ -697,4 +697,97 @@ describe("跨页面统一签约关系台账", () => {
     ]);
   });
 
+  it("classifies owner_payment_to_company into owner receipts (including reversals) without misclassifying as upward", async () => {
+    const receiptDate = new Date("2026-12-10T02:00:00.000Z");
+    const reversalDate = new Date("2026-12-12T02:00:00.000Z");
+    const tx = {
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-self", name: "水务局运维项目" }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateCompanyContract: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      operatingFact: { findMany: jest.fn().mockResolvedValue([]) },
+      upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+      projectUpstreamFundFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "owner-direct-1",
+            projectId: "p-self",
+            factType: "owner_payment_to_company",
+            description: "业主预付款直付我方总包",
+            affiliateNameSnapshot: "甲总包建工有限公司",
+            counterpartyName: "市水务局",
+            companyEntityId: "co-gc-1",
+            amountCents: 30000000n,
+            effectDirection: "increase",
+            occurredAt: receiptDate,
+            createdAt: receiptDate,
+            recordedByUserId: "u-cashier"
+          },
+          {
+            id: "owner-direct-rev-1",
+            projectId: "p-self",
+            factType: "owner_payment_to_company",
+            description: "业主直付冲减",
+            affiliateNameSnapshot: "甲总包建工有限公司",
+            counterpartyName: "市水务局",
+            companyEntityId: "co-gc-1",
+            amountCents: 5000000n,
+            effectDirection: "decrease",
+            occurredAt: reversalDate,
+            createdAt: reversalDate,
+            recordedByUserId: "u-fin-dir"
+          }
+        ])
+      }
+    };
+    const service = new ContractRelationshipLedgerService(
+      { $transaction: async <T>(run: (client: unknown) => Promise<T>) => run(tx) } as never,
+      {
+        visibleProjectIdsInTransaction: async () => ["p-self"],
+        effectiveRoleKeysByProjectInTransaction: async () => new Map([["p-self", ["finance_director"]]])
+      } as never
+    );
+
+    const ledger = await service.list("actor", { section: "receipts", asOf: "2026-12-20" });
+    expect(tx.projectUpstreamFundFact.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: "confirmed",
+          factType: { in: ["owner_payment_to_affiliate", "owner_payment_to_company", "affiliate_remittance_to_company"] }
+        })
+      })
+    );
+    expect(ledger.rows).toHaveLength(2);
+    expect(ledger.rows.every((r) => r.relationship === "owner")).toBe(true);
+    expect(ledger.rows.find((r) => r.id === "owner-direct-1")).toMatchObject({
+      relationship: "owner",
+      name: "业主直接到账",
+      signingParty: "甲总包建工有限公司",
+      counterparty: "市水务局",
+      actualPayer: "市水务局",
+      companyEntityId: "co-gc-1",
+      amountCents: "30000000"
+    });
+    expect(ledger.rows.find((r) => r.id === "owner-direct-rev-1")).toMatchObject({
+      relationship: "owner",
+      amountCents: "-5000000"
+    });
+    expect(ledger.totals).toEqual([
+      expect.objectContaining({
+        relationship: "owner",
+        count: 2,
+        knownAmountCents: "25000000"
+      })
+    ]);
+    expect(ledger.companies).toEqual([{ id: "co-gc-1", name: "甲总包建工有限公司" }]);
+
+    const upwardOnly = await service.list("actor", { section: "receipts", relationship: "upward", asOf: "2026-12-20" });
+    expect(upwardOnly.rows).toHaveLength(0);
+
+    const companyFiltered = await service.list("actor", { section: "receipts", companyEntityId: "co-gc-1", asOf: "2026-12-20" });
+    expect(companyFiltered.rows).toHaveLength(2);
+  });
+
 });

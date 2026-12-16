@@ -33,6 +33,7 @@ import {
 const UPSTREAM_FUND_FACT_LABELS: Record<ProjectUpstreamFundFactType, string> = {
   owner_payment_to_affiliate: "业主向施工企业付款",
   affiliate_remittance_to_company: "施工企业向我方拨款",
+  owner_payment_to_company: "业主向我方总包公司直接付款",
   affiliate_deduction: "施工企业扣款",
   unreconciled_receipt_difference: "待核对到账差额"
 };
@@ -330,7 +331,8 @@ export function assertUpstreamFundAdjustment(
   if (
     target.entryKind !== "original" &&
     !(
-      target.factType === "affiliate_remittance_to_company" &&
+      (target.factType === "affiliate_remittance_to_company" ||
+        target.factType === "owner_payment_to_company") &&
       target.entryKind === "correction" &&
       requested.entryKind === "reversal"
     )
@@ -473,7 +475,8 @@ export function toUpstreamFundFactReadModel(
   const signedAmountCents = upstreamFundFactSignedAmount(fact);
   const cashEffectCents =
     fact.status === "confirmed" &&
-    fact.factType === "affiliate_remittance_to_company"
+    (fact.factType === "affiliate_remittance_to_company" ||
+      fact.factType === "owner_payment_to_company")
       ? signedAmountCents
       : 0n;
   const payableAmountCents = derived?.payableAmountCents ?? null;
@@ -605,7 +608,8 @@ export async function getUpstreamFundFactConfirmationCapability(
     projectId
   );
   const canConfirm =
-    fact.factType === "affiliate_remittance_to_company"
+    fact.factType === "affiliate_remittance_to_company" ||
+    fact.factType === "owner_payment_to_company"
       ? roleKeys.includes("finance_director")
       : fact.basisType === "oral"
         ? roleKeys.includes("finance_director")

@@ -19,6 +19,7 @@ import {
 export const PROJECT_UPSTREAM_FUND_FACT_TYPES = [
   "owner_payment_to_affiliate",
   "affiliate_remittance_to_company",
+  "owner_payment_to_company",
   "affiliate_deduction",
   "unreconciled_receipt_difference"
 ] as const;

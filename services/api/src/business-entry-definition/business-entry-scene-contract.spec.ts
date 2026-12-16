@@ -39,8 +39,22 @@ describe("POL-19P3 explicit scene contract", () => {
       "deductionCategory",
       "description"
     ]);
+    expect(
+      definition?.fields.find((field) => field.key === "factType")?.options
+    ).toEqual(
+      expect.arrayContaining([
+        { value: "owner_payment_to_affiliate", label: "业主向施工企业付款" },
+        { value: "affiliate_remittance_to_company", label: "施工企业向我方拨款" },
+        { value: "owner_payment_to_company", label: "业主向我方总包公司直接付款" }
+      ])
+    );
+    expect(definition?.fields.find((field) => field.key === "companyEntityId")?.visibleWhen)
+      .toEqual({
+        fieldKey: "factType",
+        operator: "in",
+        value: ["affiliate_remittance_to_company", "owner_payment_to_company"]
+      });
     for (const fieldKey of [
-      "companyEntityId",
       "affiliateCompanyContractId",
       "affiliateSettlementFactId",
       "invoiceRecordId"
@@ -48,6 +62,12 @@ describe("POL-19P3 explicit scene contract", () => {
       expect(definition?.fields.find((field) => field.key === fieldKey)?.visibleWhen)
         .toEqual({ fieldKey: "factType", operator: "eq", value: "affiliate_remittance_to_company" });
     }
+    expect(definition?.fields.find((field) => field.key === "upstreamSettlementId")?.visibleWhen)
+      .toEqual({
+        fieldKey: "factType",
+        operator: "in",
+        value: ["owner_payment_to_affiliate", "owner_payment_to_company"]
+      });
     expect(BUSINESS_ENTRY_ACCESS_REGISTRY.get("project_upstream_fund_fact").permission)
       .toEqual({
         kind: "business_action",
