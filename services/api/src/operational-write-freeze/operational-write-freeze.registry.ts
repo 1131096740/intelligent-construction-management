@@ -110,6 +110,8 @@ export const OPERATIONAL_WRITE_CONTROLLER_EXTRA_MODULES: Readonly<
 export const PROJECT_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
   "ProjectController.recordOwnerSettlement",
   "ProjectController.uploadOwnerSettlementFile",
+  "ProjectController.recordOwnerPayment",
+  "ProjectController.uploadOwnerPaymentFile",
   "ProjectController.recordUpstreamFundFact",
   "ProjectController.uploadUpstreamFundPrivateFile",
   "ProjectController.confirmUpstreamFundFact",

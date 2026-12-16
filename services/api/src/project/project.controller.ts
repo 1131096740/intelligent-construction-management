@@ -23,6 +23,7 @@ import {
 } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import {
   LEDGER_READ_POSITION_KEYS,
   PROJECT_OVERVIEW_READ_POSITION_KEYS
@@ -61,6 +62,7 @@ import { RecordProjectAffiliateContractFactDto } from "./dto/record-project-affi
 import { VoidProjectAffiliateContractFactDto } from "./dto/void-project-affiliate-contract-fact.dto";
 import { RecordProjectAffiliatePaymentFactDto } from "./dto/record-project-affiliate-payment-fact.dto";
 import { RecordProjectAffiliateSettlementFactDto } from "./dto/record-project-affiliate-settlement-fact.dto";
+import { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-payment.dto";
 import { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
 import { RecordProjectUpstreamSettlementDto } from "./dto/record-project-upstream-settlement.dto";
 import { RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-fund-fact.dto";
@@ -864,6 +866,15 @@ export class ProjectController {
     return this.uploadPrivateFile(file, user, idempotencyKey, "施工企业业务补充依据");
   }
 
+  @Get(":projectId/owner-settlement-payments")
+  @RequireScopedPositions(...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS)
+  ownerSettlementPayments(
+    @Param("projectId") projectId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.projects.getOwnerSettlementPaymentOverview(projectId, user.id);
+  }
+
   @Post(":projectId/owner-settlements")
   @RequireProjectRole("project.owner_settlement.record")
   recordOwnerSettlement(
@@ -893,6 +904,31 @@ export class ProjectController {
   @RequireProjectRole("project.owner_settlement.record")
   ownerSettlementRecordCapability(@Param("projectId") projectId: string) {
     return { projectId, availableActions: ["record_owner_settlement"] };
+  }
+
+  @Post(":projectId/owner-payments")
+  @RequireProjectRole("project.upstream_fund_fact.record")
+  recordOwnerPayment(
+    @Param("projectId") projectId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RecordProjectOwnerPaymentDto
+  ) {
+    return this.projects.recordOwnerPayment(projectId, user.id, body);
+  }
+
+  @Post(":projectId/owner-payments/file-uploads")
+  @RequireProjectRole("project.upstream_fund_fact.record")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  uploadOwnerPaymentFile(
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
+  ) {
+    return this.uploadPrivateFile(file, user, idempotencyKey, "业主付款凭证");
   }
 
   @Post(":projectId/upstream-settlements")

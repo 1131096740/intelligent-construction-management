@@ -5,8 +5,11 @@ import {
   activeApprovalNodeIndexes,
   isParallelApprovalRound
 } from "../approval/parallel-approval-protocol";
-import { readOwnerSettlementCumulative, resolveOwnerSettlementAdjustment } from "./project-owner-balance";
-import { requiredPastChinaDate } from "@jiangkong/shared-domain";
+import {
+  getOwnerSettlementPaymentOverview,
+  recordProjectOwnerPayment,
+  recordProjectOwnerSettlement
+} from "./project-owner-settlement-payment";
 import { claimContractBankEvent } from "../contract-ledger/contract-bank-event";
 import { hasProjectBusiness, lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -47,17 +50,13 @@ import {
   type OperatingSourceAppendPort
 } from "../operating-ledger/operating-source-replay.service";
 import {
-  PROJECT_OWNER_SETTLEMENT_ENTRY_SOURCE_TYPE,
   PROJECT_UPSTREAM_FUND_SOURCE_TYPE,
   PROJECT_UPSTREAM_SETTLEMENT_SOURCE_TYPE
 } from "./project-operating-source.adapter";
 import {
   CONSTRUCTION_ENTERPRISE_FEE_SOURCE_TYPE
 } from "./project-construction-enterprise-fee-operating-source.adapter";
-import {
-  readAffiliateSnapshot,
-  stableNamedSubjectId
-} from "../operating-ledger/formal-operating-source.helpers";
+import { readAffiliateSnapshot } from "../operating-ledger/formal-operating-source.helpers";
 import type { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
 import type { AssignProjectSelfOperatedGeneralContractorDto } from "./dto/assign-project-self-operated-general-contractor.dto";
 import type { ConfirmProjectUpstreamSettlementDto } from "./dto/confirm-project-upstream-settlement.dto";
@@ -67,6 +66,7 @@ import type { ConfirmProjectOwnerContractDto } from "./dto/confirm-project-owner
 import type { CreateProjectDto } from "./dto/create-project.dto";
 import type { RecordProjectOwnerContractDto } from "./dto/record-project-owner-contract.dto";
 import type { RecordProjectReceiptDto } from "./dto/record-project-receipt.dto";
+import type { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-payment.dto";
 import type { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
 import type { RecordProjectUpstreamSettlementDto } from "./dto/record-project-upstream-settlement.dto";
 import { type RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-fund-fact.dto";
@@ -1526,125 +1526,50 @@ export class ProjectService {
     actorUserId: string,
     input: RecordProjectOwnerSettlementDto
   ) {
-    const ownerName = requiredTrimmed(input.ownerName, "请填写业主名称");
-    const ownerSubjectId = stableNamedSubjectId("owner", ownerName);
-    const voucherFileId = requiredTrimmed(input.voucherFileId, "请上传业主结算凭证");
-    const idempotencyKey = requiredTrimmed(input.idempotencyKey, "请提供业主结算登记编号");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.settledAt)) {
-      throw new BadRequestException("请选择有效的业主结算日期");
-    }
-    let settledAt: Date;
-    try {
-      requiredPastChinaDate(input.settledAt, "业主结算日期");
-      settledAt = new Date(`${input.settledAt}T00:00:00.000Z`);
-    } catch {
-      throw new BadRequestException("请选择实际发生且不晚于今天的业主结算日期");
-    }
+    return recordProjectOwnerSettlement(
+      {
+        audit: this.audit,
+        auth: this.auth,
+        operatingSources: this.operatingSources,
+        prisma: this.prisma,
+        upstreamFundBusinessEntry: this.upstreamFundBusinessEntry
+      },
+      projectId,
+      actorUserId,
+      input
+    );
+  }
 
-    return this.prisma.$transaction(async (tx) => {
-      await lockMasterDataRow(tx, "Project", projectId);
-      const scopes = await new ProjectVisibilityService(this.prisma)
-        .effectiveRoleScopesInTransaction(tx, actorUserId, projectId);
-      const activeRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
-      if (!canPerform("project.owner_settlement.record", activeRoles)) {
-        throw new ForbiddenException("当前岗位无权登记业主结算");
-      }
+  async recordOwnerPayment(
+    projectId: string,
+    actorUserId: string,
+    input: RecordProjectOwnerPaymentDto,
+    now: Date = new Date()
+  ) {
+    return recordProjectOwnerPayment(
+      {
+        audit: this.audit,
+        auth: this.auth,
+        operatingSources: this.operatingSources,
+        prisma: this.prisma,
+        upstreamFundBusinessEntry: this.upstreamFundBusinessEntry
+      },
+      projectId,
+      actorUserId,
+      input,
+      now
+    );
+  }
 
-      if (input.amountYuan.startsWith("-") &&
-        !activeRoles.some(role => role === "finance_accountant" || role === "finance_director")) {
-        throw new ForbiddenException("只有项目财务人员或财务主管可以冲减业主结算");
-      }
-
-      const existing = await tx.projectOwnerSettlementEntry.findUnique({ where: { idempotencyKey } });
-      if (existing) {
-        if (existing.projectId !== projectId || existing.recordedByUserId !== actorUserId ||
-          existing.ownerSubjectId !== ownerSubjectId || existing.voucherFileId !== voucherFileId ||
-          existing.settledAt.getTime() !== settledAt.getTime() ||
-          !existing.amountYuan.equals(input.amountYuan)) {
-          throw new ConflictException("业主结算登记编号已用于其他资料");
-        }
-        return { id: existing.id, amountYuan: existing.amountYuan.toFixed(4) };
-      }
-
-      const project = await tx.project.findFirst({
-        where: { id: projectId, isActive: true },
-        select: {
-          operatingLedgerEffectiveDate: true,
-          contractingMode: true,
-          generalContractorCompanyEntityId: true
-        }
-      });
-      if (!project) throw new NotFoundException("项目不存在或已停用，请刷新后重试");
-      if (!project.operatingLedgerEffectiveDate || settledAt < project.operatingLedgerEffectiveDate) {
-        throw new BadRequestException("请先启用项目经营账，启用前的历史业主结算请从历史接管登记");
-      }
-      const isSelfOperated = project.contractingMode === "self_operated";
-      let affiliateAssignmentId: string;
-      let affiliateBusinessPartyVersionId: string;
-      let ownerSettlementCounterpartyId: string;
-      if (isSelfOperated) {
-        if (!project.generalContractorCompanyEntityId) {
-          throw new BadRequestException("项目缺少自营总包公司配置，请先在项目设置中完成绑定");
-        }
-        const anchor = await tx.projectAffiliateAssignment.findFirst({
-          where: {
-            projectId,
-            endedAt: null,
-            assignmentKind: "self_operated_anchor"
-          },
-          orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }],
-          select: {
-            id: true,
-            businessPartyVersionId: true
-          }
-        });
-        if (!anchor) {
-          throw new BadRequestException("项目缺少有效自营总包锚点，请联系管理员核对项目设置");
-        }
-        affiliateAssignmentId = anchor.id;
-        affiliateBusinessPartyVersionId = anchor.businessPartyVersionId;
-        ownerSettlementCounterpartyId = project.generalContractorCompanyEntityId;
-      } else {
-        const affiliate = await resolveCurrentProjectAffiliate(tx, projectId);
-        affiliateAssignmentId = affiliate.assignmentId;
-        affiliateBusinessPartyVersionId = affiliate.businessPartyVersionId;
-        ownerSettlementCounterpartyId = affiliate.businessPartyId;
-      }
-      const [voucher] = await tx.$queryRaw<Array<{
-        uploadedByUserId: string | null;
-        storageStatus: string;
-        contentSha256: string | null;
-      }>>`
-        SELECT "uploadedByUserId", "storageStatus", "contentSha256" FROM "FileObject"
-        WHERE id = ${voucherFileId} FOR SHARE
-      `;
-      if (!voucher || voucher.uploadedByUserId !== actorUserId ||
-        voucher.storageStatus !== "active" || !voucher.contentSha256) {
-        throw new BadRequestException("请使用本人上传并已完成校验的业主结算凭证");
-      }
-      const cumulative = await readOwnerSettlementCumulative(tx, projectId, ownerSubjectId, ownerSettlementCounterpartyId);
-      const { amountYuan } = resolveOwnerSettlementAdjustment(cumulative, input.amountYuan);
-      const entry = await tx.projectOwnerSettlementEntry.create({
-        data: {
-          projectId, ownerName, ownerSubjectId, settledAt, amountYuan,
-          affiliateAssignmentId,
-          affiliateBusinessPartyVersionId,
-          voucherFileId, voucherSha256: voucher.contentSha256, recordedByUserId: actorUserId, idempotencyKey
-        }
-      });
-      const booked = await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(tx, {
-        projectId, sourceType: PROJECT_OWNER_SETTLEMENT_ENTRY_SOURCE_TYPE, sourceBusinessId: entry.id
-      }, actorUserId);
-      if (!booked) throw new ConflictException("项目经营账尚未启用，请刷新后重试");
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "project.owner_settlement.record",
-        businessType: PROJECT_OWNER_SETTLEMENT_ENTRY_SOURCE_TYPE,
-        businessId: entry.id,
-        metadata: { projectId, amountYuan, ownerSubjectId, voucherFileId }
-      });
-      return { id: entry.id, amountYuan };
-    });
+  async getOwnerSettlementPaymentOverview(
+    projectId: string,
+    actorUserId: string
+  ) {
+    return getOwnerSettlementPaymentOverview(
+      { prisma: this.prisma },
+      projectId,
+      actorUserId
+    );
   }
 
   async recordUpstreamSettlement(

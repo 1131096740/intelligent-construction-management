@@ -45,7 +45,7 @@ type ConstructionEnterpriseSourceRow = {
   effectDirection: string;
   amountCents: bigint;
   counterpartyName: string;
-  periodLabel?: string;
+  periodLabel?: string | null;
   affiliateAssignmentId: string;
   affiliateBusinessPartyVersionId: string;
   affiliateNameSnapshot: string;
@@ -172,7 +172,7 @@ function sourceSnapshot(
       effectDirection: row.effectDirection,
       amountCents: row.amountCents?.toString() ?? null,
       counterpartyName: row.counterpartyName,
-      periodLabel: row.periodLabel,
+      ...(row.periodLabel != null ? { periodLabel: row.periodLabel } : {}),
       description: row.description,
       evidenceFileId: row.evidenceFileId,
       recordedByUserId: row.recordedByUserId,
@@ -1045,6 +1045,15 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
     const sourceKey = `${snapshot.sourceType}:${snapshot.sourceBusinessId}`;
     const impactKinds = ["confirmed_income", isReduction ? "receivable_decrease" : "receivable_increase"] as const;
 
+    const settledAt = requiredJsonDate(source, "settledAt", "业主结算登记");
+    const effectiveDateText = optionalJsonText(source, "operatingLedgerEffectiveDate");
+    const isBeforeEffectiveDate = effectiveDateText
+      ? occurredBeforeEffectiveDate(
+          settledAt,
+          requiredJsonDate(source, "operatingLedgerEffectiveDate", "业主结算登记")
+        )
+      : false;
+
     return {
       entryKind: "original",
       input: {
@@ -1054,7 +1063,7 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
         sourceBusinessCode: snapshot.sourceBusinessCode,
         sourceVersion: snapshot.sourceVersion,
         idempotencyKey: sourceKey,
-        occurredAt: requiredJsonDate(source, "settledAt", "业主结算登记"),
+        occurredAt: settledAt,
         confirmedAt: requiredJsonDate(source, "recordedAt", "业主结算登记"),
         confirmedByUserId: requiredJsonText(source, "recordedByUserId", "业主结算登记"),
         factKind: "owner_settlement",
@@ -1065,7 +1074,7 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
         amountYuan,
         currencyCode: "CNY",
         direction: isReduction ? "outflow" : "inflow",
-        isBeforeOperatingLedgerEffectiveDate: false,
+        isBeforeOperatingLedgerEffectiveDate: isBeforeEffectiveDate,
         affiliateAssignmentId: affiliate.assignmentId,
         affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
         affiliateNameSnapshot: affiliate.name,
@@ -1102,7 +1111,8 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
     const projectClient = (tx as unknown as {
       project?: { findUnique?: typeof tx.project.findUnique };
     }).project;
-    const [affiliate, project] = await Promise.all([
+    const [effectiveDate, affiliate, project] = await Promise.all([
+      readOperatingLedgerEffectiveDate(tx, entry.projectId),
       readAffiliateSnapshot(tx, {
         projectId: entry.projectId,
         occurredAt: entry.settledAt,
@@ -1119,6 +1129,7 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
           })
         : Promise.resolve(null)
     ]);
+    const isHistorical = occurredBeforeEffectiveDate(entry.settledAt, effectiveDate);
     return {
       projectId: entry.projectId,
       sourceType: this.sourceType,
@@ -1142,6 +1153,9 @@ export class ProjectOwnerSettlementEntryOperatingSourceAdapter implements Operat
               generalContractorCompanyEntityId: project.generalContractorCompanyEntityId
             }
           : {}),
+        ...(isHistorical ? { operatingLedgerEffectiveDate: effectiveDate.toISOString() } : {}),
+        ...(entry.periodLabel ? { periodLabel: entry.periodLabel } : {}),
+        ...(entry.remark ? { remark: entry.remark } : {}),
         affiliate
       })
     };

@@ -40,6 +40,7 @@ const PATH_KEYWORDS: Record<string, string> = {
   "/审批中心": "spzx approval shenpi 待办 审批",
   "/审批单留存": "spdlc archive 留存 PDF 审批单",
   "/项目经营": "xmjy project 项目 经营 看板",
+  "/业主结算与收款": "yzjsysk owner settlement payment 业主 结算 收款 付款 经营控制",
   "/历史经营接管": "lsjyjg takeover 历史 接管",
   "/历史费用核实入账": "lsfy 历史 费用 入账",
   "/清分工作台": "qfgzt clearing 清分 分配",
@@ -81,6 +82,7 @@ export function iconForCommandPath(path: string): JgNavIconName {
   if (path === "/审批中心" || path === "/委托台账") return "approval";
   if (path === "/审批单留存" || path === "/资料库") return "archive";
   if (path.startsWith("/项目") || path === "/历史经营接管") return "project";
+  if (path.startsWith("/业主结算与收款")) return "settlement";
   if (path.startsWith("/合同") || path === "/历史合同接管") return "contract";
   if (path.startsWith("/结算")) return "settlement";
   if (path.startsWith("/零星采购") || path.startsWith("/综合采购")) return "procurement";

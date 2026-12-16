@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 552,
+    "registeredActionCount": 557,
     "pageActionCount": 98,
-    "backgroundActionCount": 454,
-    "reachableVueFileCount": 301,
-    "routeRootCount": 116,
-    "totalVueFileCount": 304,
-    "parsedVueFileCount": 304,
-    "reachableProductionModuleCount": 546,
-    "templateEventDirectiveCount": 2280,
+    "backgroundActionCount": 459,
+    "reachableVueFileCount": 302,
+    "routeRootCount": 117,
+    "totalVueFileCount": 305,
+    "parsedVueFileCount": 305,
+    "reachableProductionModuleCount": 548,
+    "templateEventDirectiveCount": 2296,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 545,
-    "candidateProductionMutationConsumerCount": 545,
-    "acceptedProductionMutationConsumerCount": 545,
-    "productionMutationConsumerPairCount": 545,
+    "coveredProductionMutationConsumerCount": 550,
+    "candidateProductionMutationConsumerCount": 550,
+    "acceptedProductionMutationConsumerCount": 550,
+    "productionMutationConsumerPairCount": 550,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 560,
-    "reachableProductionModuleCount": 546,
-    "totalVueFileCount": 304,
-    "parsedVueFileCount": 304
+    "totalProductionModuleCount": 562,
+    "reachableProductionModuleCount": 548,
+    "totalVueFileCount": 305,
+    "parsedVueFileCount": 305
   },
   "actions": [
     {
@@ -8798,7 +8798,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 2658,
+        "sourceLine": 2664,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8866,7 +8866,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 2701,
+        "sourceLine": 2707,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29680,7 +29680,7 @@
         "event": "call",
         "handler": "reconcileProjectCloseImpactsWithCapability",
         "kind": "background_call",
-        "sourceLine": 2423,
+        "sourceLine": 2429,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -29947,7 +29947,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 3732,
+        "sourceLine": 3738,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30012,7 +30012,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3708,
+        "sourceLine": 3714,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30077,7 +30077,7 @@
         "event": "call",
         "handler": "uploadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3109,
+        "sourceLine": 3115,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30142,7 +30142,7 @@
         "event": "call",
         "handler": "createProjectExpenseRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 3097,
+        "sourceLine": 3103,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30445,7 +30445,7 @@
         "event": "call",
         "handler": "recordProjectExpensePurchaseExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 3681,
+        "sourceLine": 3687,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32244,7 +32244,7 @@
         "event": "confirm",
         "handler": "submitOperatingProjectionExport",
         "kind": "event",
-        "sourceLine": 858,
+        "sourceLine": 864,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -33714,7 +33714,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2336,
+        "sourceLine": 2342,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33765,6 +33765,383 @@
       ]
     },
     {
+      "id": "project.owner-ledger.download-voucher",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "ownerRoutePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadOwnerVoucherWithCapability",
+        "kind": "background_call",
+        "sourceLine": 633,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadOwnerVoucherWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadOwnerVoucherWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.owner-ledger.record-payment",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "ownerRoutePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordOwnerPaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 515,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.actions.canRecordPayment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/owner-ledger.api.ts",
+          "wrapper": "recordOwnerPaymentEntry",
+          "method": "POST",
+          "path": "/projects/:param/owner-payments",
+          "normalizedKey": "POST /projects/:param/owner-payments",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-payments",
+            "normalizedKey": "POST /projects/:param/owner-payments",
+            "controller": "ProjectController",
+            "handler": "recordOwnerPayment",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.upstream_fund_fact.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "recordOwnerPaymentWithCapability",
+              "recordOwnerPaymentEntry"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project.owner-ledger.record-settlement",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "ownerRoutePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordOwnerSettlementWithCapability",
+        "kind": "background_call",
+        "sourceLine": 305,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.actions.canRecordSettlement",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
+          "wrapper": "recordProjectOwnerSettlement",
+          "method": "POST",
+          "path": "/projects/:param/owner-settlements",
+          "normalizedKey": "POST /projects/:param/owner-settlements",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-settlements",
+            "normalizedKey": "POST /projects/:param/owner-settlements",
+            "controller": "ProjectController",
+            "handler": "recordOwnerSettlement",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_settlement.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "recordOwnerSettlementWithCapability",
+              "recordProjectOwnerSettlement"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project.owner-ledger.upload-payment-voucher",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "ownerRoutePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadOwnerPaymentVoucherWithCapability",
+        "kind": "background_call",
+        "sourceLine": 502,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.actions.canRecordPayment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/owner-ledger.api.ts",
+          "wrapper": "uploadOwnerPaymentVoucher",
+          "method": "POST",
+          "path": "/projects/:param/owner-payments/file-uploads",
+          "normalizedKey": "POST /projects/:param/owner-payments/file-uploads",
+          "bodyKind": "raw",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-payments/file-uploads",
+            "normalizedKey": "POST /projects/:param/owner-payments/file-uploads",
+            "controller": "ProjectController",
+            "handler": "uploadOwnerPaymentFile",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.upstream_fund_fact.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadOwnerPaymentVoucherWithCapability",
+              "uploadOwnerPaymentVoucher"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project.owner-ledger.upload-settlement-voucher",
+      "usage": "background",
+      "routePaths": [
+        "/业主结算与收款"
+      ],
+      "ownerRoutePaths": [
+        "/业主结算与收款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadOwnerSettlementFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 292,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.actions.canRecordSettlement",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
+          "wrapper": "uploadProjectOwnerSettlementFile",
+          "method": "POST",
+          "path": "/projects/:param/owner-settlements/file-uploads",
+          "normalizedKey": "POST /projects/:param/owner-settlements/file-uploads",
+          "bodyKind": "raw",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-settlements/file-uploads",
+            "normalizedKey": "POST /projects/:param/owner-settlements/file-uploads",
+            "controller": "ProjectController",
+            "handler": "uploadOwnerSettlementFile",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_settlement.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadOwnerSettlementFileWithCapability",
+              "uploadProjectOwnerSettlementFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "project.owner-settlement.evidence-upload",
       "usage": "background",
       "routePaths": [
@@ -33779,7 +34156,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1878,
+        "sourceLine": 1884,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33844,7 +34221,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1866,
+        "sourceLine": 1872,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34257,7 +34634,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2343,
+        "sourceLine": 2349,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34322,7 +34699,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3540,
+        "sourceLine": 3546,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34389,7 +34766,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3483,
+        "sourceLine": 3489,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34458,7 +34835,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3435,
+        "sourceLine": 3441,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34525,7 +34902,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3447,
+        "sourceLine": 3453,
         "sourceColumn": 0
       },
       "semantic": "business_write",

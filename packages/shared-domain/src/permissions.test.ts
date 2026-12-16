@@ -609,6 +609,23 @@ describe("role-specific gates", () => {
     expect(
       canPerform("project.upstream_fund_fact.record", ["comprehensive_director"])
     ).toBe(true);
+    for (const role of [
+      "contract_director",
+      "contract_staff",
+      "budget_director",
+      "budget_staff",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "finance_director",
+      "finance_accountant",
+      "finance_staff"
+    ] as const) {
+      expect(canPerform("project.owner_settlement.record", [role])).toBe(true);
+      expect(canPerform("project.upstream_fund_fact.record", [role])).toBe(true);
+    }
+    expect(canPerform("project.owner_settlement.record", ["super_admin"])).toBe(false);
+    expect(canPerform("project.upstream_fund_fact.record", ["super_admin"])).toBe(false);
+    expect(canPerform("project.owner_settlement.record", ["project_manager"])).toBe(false);
     expect(canPerform("project.upstream_fund_fact.record", ["project_manager"])).toBe(false);
     expect(canPerform("project.upstream_fund_fact.confirm", ["chairman"])).toBe(false);
     expect(

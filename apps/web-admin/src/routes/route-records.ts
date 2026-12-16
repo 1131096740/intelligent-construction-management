@@ -26,6 +26,8 @@ export const otherProjectPaymentRoleKeys = navigationEntryRoleKeys("other_projec
 export const fundMovementRoleKeys = navigationEntryRoleKeys("fund_movement_workbench") ?? [];
 export const fundExecutionRoleKeys = navigationEntryRoleKeys("fund_execution_cases") ?? [];
 export const projectOperationsRoleKeys = navigationEntryRoleKeys("project_workbench") ?? [];
+export const ownerSettlementPaymentsRoleKeys =
+  navigationEntryRoleKeys("owner_settlement_payments") ?? [];
 export const historicalTakeoverRoleKeys =
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS;
 export const companyEntityReaderRoleKeys = COMPANY_ENTITY_READER_ROLES;
@@ -86,7 +88,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     label: "项目",
     items: [
       { label: "项目工作台", path: "/项目经营", access: "project_workbench" },
-      { label: "历史经营接管", path: "/历史经营接管", access: "historical_operating_takeover" },
+      { label: "业主结算与收款", path: "/业主结算与收款", access: "owner_settlement_payments" },
       { label: "历史费用核实入账", path: "/历史费用核实入账", access: "historical_expense" },
       { label: "清分工作台", path: "/清分工作台", access: "clearing_workbench" },
       { label: "必要费用准备", path: "/必要费用准备", access: "necessary_expense_reserve" },
@@ -381,6 +383,11 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "项目经营",
         component: () => import("../pages/projects/ProjectOperatingOverviewPage.vue"),
         meta: { requiredRoleKeys: projectOperationsRoleKeys, title: "项目经营" }
+      },
+      {
+        path: "业主结算与收款",
+        component: () => import("../pages/projects/OwnerSettlementPaymentPage.vue"),
+        meta: { requiredRoleKeys: ownerSettlementPaymentsRoleKeys, title: "业主结算与收款" }
       },
       {
         path: "历史经营接管",

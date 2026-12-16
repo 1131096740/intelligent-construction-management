@@ -783,7 +783,11 @@ describe("Self-operated general contractor (PR 1 core)", () => {
           findUnique: jest.fn().mockResolvedValue(null),
           create: jest.fn().mockResolvedValue({
             id: "owner-settlement-1",
-            amountYuan: new Prisma.Decimal("50000.0000")
+            ownerName: "某市水务局",
+            settledAt: new Date("2026-06-15T00:00:00.000Z"),
+            amountYuan: new Prisma.Decimal("50000.0000"),
+            periodLabel: null,
+            remark: null
           })
         },
         project: {
@@ -796,6 +800,7 @@ describe("Self-operated general contractor (PR 1 core)", () => {
         projectAffiliateAssignment: {
           findFirst: jest.fn().mockResolvedValue({
             id: "anchor-1",
+            businessPartyId: "bp-gc-1",
             businessPartyVersionId: "company-gc-ver-2"
           })
         },
@@ -820,7 +825,9 @@ describe("Self-operated general contractor (PR 1 core)", () => {
           voucherFileId: "voucher-1",
           idempotencyKey: "owner-settle-idem-1"
         })
-      ).resolves.toEqual({ id: "owner-settlement-1", amountYuan: "50000.0000" });
+      ).resolves.toEqual(
+        expect.objectContaining({ id: "owner-settlement-1", amountYuan: "50000.0000" })
+      );
 
       expect(tx.projectAffiliateAssignment.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({

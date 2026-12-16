@@ -1361,7 +1361,7 @@ test("deploy-production-server.sh refuses on-host install without --bundle and d
         gitSha,
         platform,
         arch,
-        migrationCount: 404,
+        migrationCount: 405,
         api: { prodDepsPruned, hasPrismaClient: true, hasPrismaCli: true }
       };
       writeFileSync(join(rel, "release-manifest.json"), JSON.stringify(manifest, null, 2));

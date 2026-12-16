@@ -1,7 +1,14 @@
 BEGIN;
 
 -- =============================================================================
--- Migration #404: Self-operated general contractor (自营总包) foundation
+-- Migration #405: Self-operated general contractor (自营总包) foundation
+--
+-- Preserves all #404 (20261216180000_owner_settlement_payment_1step_and_history)
+-- invariants:
+--   - Historical owner settlement dates before Project.operatingLedgerEffectiveDate
+--     remain allowed in requireProjectOwnerSettlementSource().
+--   - Written confirmed owner_payment_to_affiliate rows without optional signature
+--     snapshot remain allowed in ProjectUpstreamFundFact_business_check.
 --
 -- Red-line invariants strictly preserved:
 --   1. ZERO triggers added, modified, or dropped on the 8 sealed tables
@@ -750,9 +757,20 @@ ALTER TABLE public."ProjectUpstreamFundFact"
             AND "confirmedByUserId" IS NOT NULL
             AND "confirmedAt" IS NOT NULL
             AND "confirmationActionId" IS NOT NULL
-            AND "confirmationSignatureVersionId" IS NOT NULL
-            AND "confirmationSignatureFileId" IS NOT NULL
-            AND length("confirmationSignatureSha256") = 64)
+            AND (
+              (
+                "confirmationSignatureVersionId" IS NOT NULL
+                AND "confirmationSignatureFileId" IS NOT NULL
+                AND length("confirmationSignatureSha256") = 64
+              )
+              OR (
+                "factType" = 'owner_payment_to_affiliate'
+                AND "basisType" = 'written'
+                AND "confirmationSignatureVersionId" IS NULL
+                AND "confirmationSignatureFileId" IS NULL
+                AND "confirmationSignatureSha256" IS NULL
+              )
+            ))
         ))
     )
   ),
@@ -1846,11 +1864,13 @@ BEGIN
   END IF;
   -- The API takes the same project lock before reading history and appending
   -- the signed entry. Retain that serialization at the ledger boundary.
+  -- Historical dates before operatingLedgerEffectiveDate remain allowed once
+  -- the project operating ledger is enabled (preserved from #404).
   SELECT p.* INTO project_row FROM public."Project" p WHERE p.id = NEW."projectId"
-    AND p."isActive" AND p."operatingLedgerEffectiveDate" <= NEW."occurredAt"
+    AND p."isActive" AND p."operatingLedgerEffectiveDate" IS NOT NULL
     FOR UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION '项目经营账尚未启用或业主结算属于历史期间' USING ERRCODE = '23514';
+    RAISE EXCEPTION '项目经营账尚未启用，不能登记业主结算' USING ERRCODE = '23514';
   END IF;
 
   SELECT * INTO source FROM public."ProjectOwnerSettlementEntry"
@@ -1952,7 +1972,7 @@ BEGIN
   LOOP
     fn_oid := pg_catalog.to_regprocedure(fn_sig);
     IF fn_oid IS NULL THEN
-      RAISE EXCEPTION 'MIGRATION_404_MISSING_FUNCTION: %', fn_sig USING ERRCODE = '55000';
+      RAISE EXCEPTION 'MIGRATION_405_MISSING_FUNCTION: %', fn_sig USING ERRCODE = '55000';
     END IF;
     IF EXISTS (
       SELECT 1
@@ -1960,7 +1980,7 @@ BEGIN
       CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
       WHERE p.oid = fn_oid AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
     ) THEN
-      RAISE EXCEPTION 'MIGRATION_404_PUBLIC_EXECUTE_LEAK: %', fn_sig USING ERRCODE = '55000';
+      RAISE EXCEPTION 'MIGRATION_405_PUBLIC_EXECUTE_LEAK: %', fn_sig USING ERRCODE = '55000';
     END IF;
   END LOOP;
 END $privilege_verify$;

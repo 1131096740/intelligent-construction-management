@@ -1,6 +1,7 @@
 import {
   ACTION_REQUIRED_ROLES,
   FINAL_APPROVAL_ROLES,
+  OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES,
   type BusinessAction
 } from "./permissions";
 import {
@@ -37,6 +38,17 @@ export const PROJECT_OVERVIEW_READ_ROLE_KEYS = [
     (role) => role !== "contract_staff" && role !== "comprehensive_staff"
   ),
   "project_manager"
+] as const satisfies readonly RoleKey[];
+
+/**
+ * 业主结算与收款（`GET /projects/:projectId/owner-settlement-payments`）只读及导航入口岗位：
+ * 覆盖项目经营可读业务岗位与四部门九个登记岗位，严禁包含 `super_admin`。
+ */
+export const OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS = [
+  ...new Set<RoleKey>([
+    ...PROJECT_OVERVIEW_READ_ROLE_KEYS.filter((role) => role !== "super_admin"),
+    ...OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES
+  ])
 ] as const satisfies readonly RoleKey[];
 
 /** 档案资料库（`GET /archives`）的只读岗位。 */
@@ -131,6 +143,10 @@ export const NAVIGATION_ENTRY_ACCESS = {
   approval_delegation: { kind: "authenticated" },
 
   project_workbench: { kind: "positions", roles: PROJECT_OVERVIEW_READ_ROLE_KEYS },
+  owner_settlement_payments: {
+    kind: "positions",
+    roles: OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS
+  },
   historical_operating_takeover: {
     kind: "actions",
     actions: [

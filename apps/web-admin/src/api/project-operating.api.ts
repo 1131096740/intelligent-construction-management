@@ -309,8 +309,21 @@ export interface RecordProjectOwnerSettlementPayload {
   ownerName: string;
   settledAt: string;
   amountYuan: string;
+  periodLabel?: string;
+  remark?: string;
   voucherFileId: string;
+  confirmationPassword?: string;
   idempotencyKey: string;
+}
+
+export interface RecordProjectOwnerSettlementResult {
+  id: string;
+  amountYuan: string;
+  periodLabel?: string | null;
+  remark?: string | null;
+  settledAt?: string;
+  ownerName?: string;
+  isHistorical?: boolean;
 }
 
 export function fetchProjectOwnerSettlementCapability(projectId: string) {
@@ -319,7 +332,7 @@ export function fetchProjectOwnerSettlementCapability(projectId: string) {
   );
 }
 
-export function uploadProjectOwnerSettlementFile(projectId: string, file: File, idempotencyKey: string) {
+export function uploadProjectOwnerSettlementFile(projectId: string, file: File, idempotencyKey?: string) {
   return postForm<PrivateFileReadModel>(
     `/projects/${encodeURIComponent(projectId)}/owner-settlements/file-uploads`,
     projectDomainPrivateFileForm(file, file.name, undefined, idempotencyKey)
@@ -327,7 +340,7 @@ export function uploadProjectOwnerSettlementFile(projectId: string, file: File, 
 }
 
 export function recordProjectOwnerSettlement(projectId: string, body: RecordProjectOwnerSettlementPayload) {
-  return postJson<{ id: string; amountYuan: string }>(
+  return postJson<RecordProjectOwnerSettlementResult>(
     `/projects/${encodeURIComponent(projectId)}/owner-settlements`, body
   );
 }
