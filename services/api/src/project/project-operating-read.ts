@@ -18,6 +18,7 @@ import {
 import { type ProjectUpstreamFundFactCursorPosition } from "./project-upstream-fund-fact-cursor";
 import { type ProjectDependencies } from "./project-common";
 import { toUpstreamFundFactReadModel } from "./project-upstream-fund";
+import { listUpwardRemittanceReferences } from "./upward-remittance-lineage";
 
 const DEFAULT_UPSTREAM_FUND_FACT_PAGE_SIZE = 50;
 
@@ -617,13 +618,17 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           })
           .map((contract) => contract.id);
         const companyContractIds = companyContractRows.map((row) => row.id);
+        const upwardContractIdSet = new Set(upwardContractIds);
+        const allUpwardReceiptContractIds = [
+          ...new Set([...companyContractIds, ...upwardContractIds])
+        ];
 
         const [
           advanceAccountRows,
           extraUpwardSettlementRows,
           upwardRevisionRows,
           companyUpwardSettlementRows,
-          companyUpwardReceiptRows
+          upwardReceiptRows
         ] = await Promise.all([
           takeoverIds.length > 0 &&
           typeof tx.contractTakeoverBalanceAccount?.findMany === "function"
@@ -683,14 +688,14 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
                 }
               })
             : Promise.resolve([]),
-          companyContractIds.length > 0 &&
+          allUpwardReceiptContractIds.length > 0 &&
           typeof tx.projectUpstreamFundFact?.findMany === "function"
             ? tx.projectUpstreamFundFact.findMany({
                 where: {
                   projectId,
                   status: "confirmed",
                   factType: "affiliate_remittance_to_company",
-                  affiliateCompanyContractId: { in: companyContractIds }
+                  affiliateCompanyContractId: { in: allUpwardReceiptContractIds }
                 },
                 select: {
                   affiliateCompanyContractId: true,
@@ -725,6 +730,16 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           extraUpwardSettledByContractId.set(
             row.contractId,
             (extraUpwardSettledByContractId.get(row.contractId) ?? 0n) + row.amountCents
+          );
+        }
+        const upwardReceivedByContractId = new Map<string, bigint>();
+        for (const row of upwardReceiptRows) {
+          if (!row.affiliateCompanyContractId) continue;
+          const delta =
+            row.effectDirection === "decrease" ? -row.amountCents : row.amountCents;
+          upwardReceivedByContractId.set(
+            row.affiliateCompanyContractId,
+            (upwardReceivedByContractId.get(row.affiliateCompanyContractId) ?? 0n) + delta
           );
         }
 
@@ -781,7 +796,10 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
                   }
                 : null,
               extraUpwardSettledCents:
-                extraUpwardSettledByContractId.get(contract.id) ?? 0n
+                extraUpwardSettledByContractId.get(contract.id) ?? 0n,
+              extraUpwardReceivedCents: upwardContractIdSet.has(contract.id)
+                ? (upwardReceivedByContractId.get(contract.id) ?? 0n)
+                : 0n
             };
           }
         );
@@ -819,17 +837,6 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
             (companyUpwardSettledById.get(row.affiliateCompanyContractId) ?? 0n) + delta
           );
         }
-        const companyUpwardReceivedById = new Map<string, bigint>();
-        for (const row of companyUpwardReceiptRows) {
-          if (!row.affiliateCompanyContractId) continue;
-          const delta =
-            row.effectDirection === "decrease" ? -row.amountCents : row.amountCents;
-          companyUpwardReceivedById.set(
-            row.affiliateCompanyContractId,
-            (companyUpwardReceivedById.get(row.affiliateCompanyContractId) ?? 0n) + delta
-          );
-        }
-
         const enrichedCompanyContracts: ContractDrilldownCompanyContractInput[] =
           companyContractRows.map((row) => {
             const revision = latestUpwardRevisionByContractId.get(row.id);
@@ -844,7 +851,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
               approvalApplicationId: row.approvalApplicationId,
               projectId,
               upwardSettledCents: companyUpwardSettledById.get(row.id) ?? 0n,
-              upwardReceivedCents: companyUpwardReceivedById.get(row.id) ?? 0n
+              upwardReceivedCents: upwardReceivedByContractId.get(row.id) ?? 0n
             };
           });
 
@@ -1186,40 +1193,12 @@ export async function getUpstreamFundReferenceOptions(deps: Pick<ProjectDependen
     throw new NotFoundException("项目不存在或已停用，请刷新后重试");
   }
   const [
-    affiliateCompanyContracts,
-    affiliateSettlements,
+    upwardReferences,
     invoices,
     upstreamSettlements,
     affiliatePaymentRequests
   ] = await Promise.all([
-      deps.prisma.projectAffiliateCompanyContract.findMany({
-        where: { projectId, status: "confirmed" },
-        select: {
-          id: true,
-          contractReference: true,
-          contractName: true,
-          companyEntityId: true,
-          companyEntityNameSnapshot: true
-        },
-        orderBy: [{ signedAt: "desc" }, { id: "asc" }]
-      }),
-      deps.prisma.projectAffiliateSettlementFact.findMany({
-        where: {
-          projectId,
-          status: "confirmed",
-          affiliateCompanyContractId: { not: null }
-        },
-        select: {
-          id: true,
-          ledgerId: true,
-          affiliateCompanyContractId: true,
-          periodLabel: true,
-          counterpartyName: true,
-          effectDirection: true,
-          amountCents: true
-        },
-        orderBy: [{ settledAt: "desc" }, { id: "asc" }]
-      }),
+      listUpwardRemittanceReferences(deps.prisma, projectId),
       deps.prisma.invoiceRecord.findMany({
         where: { projectId, status: "active", invalidatedAt: null },
         select: {
@@ -1271,9 +1250,20 @@ export async function getUpstreamFundReferenceOptions(deps: Pick<ProjectDependen
     ]);
   return {
     projectId,
-    affiliateCompanyContracts,
-    affiliateSettlements: affiliateSettlements.map((settlement) => ({
-      ...settlement,
+    affiliateCompanyContracts: upwardReferences.contracts.map((contract) => ({
+      id: contract.id,
+      contractReference: contract.contractReference,
+      contractName: contract.contractName,
+      companyEntityId: contract.companyEntityId,
+      companyEntityNameSnapshot: contract.companyEntityNameSnapshot
+    })),
+    affiliateSettlements: upwardReferences.settlements.map((settlement) => ({
+      id: settlement.id,
+      ledgerId: settlement.ledgerId,
+      affiliateCompanyContractId: settlement.affiliateCompanyContractId,
+      periodLabel: settlement.periodLabel,
+      counterpartyName: settlement.counterpartyName,
+      effectDirection: settlement.effectDirection,
       amountCents: moneyCentsToApi(settlement.amountCents)
     })),
     invoices: invoices.map((invoice) => ({

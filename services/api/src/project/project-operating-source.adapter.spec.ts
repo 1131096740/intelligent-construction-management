@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import {
   ProjectAffiliateContractFactOperatingSourceAdapter,
   ProjectAffiliatePaymentFactOperatingSourceAdapter,
@@ -191,6 +192,129 @@ describe("POL-08 construction-enterprise operating source adapters", () => {
       expect.objectContaining({
         payableAmountCents: "12000",
         companyUnpaidAmountCents: "2000"
+      })
+    );
+  });
+
+  it("snapshots and replays remittances linked to historical takeover upward Contract + HT-OPEN Settlement and SignedContractSettlement", async () => {
+    const adapter = new ProjectUpstreamFundFactOperatingSourceAdapter();
+    const historicalUpwardDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      historicalUpwardAuthority: {
+        companyEntityId: "company-1",
+        companyEntityVersionId: "company-v1",
+        companyName: "我方公司",
+        affiliate: {
+          assignmentId: "affiliate-assignment-1",
+          businessPartyVersionId: "affiliate-version-1",
+          name: "施工企业甲"
+        }
+      }
+    };
+    const baseTx = remittanceFundTx();
+    const tx = {
+      ...baseTx,
+      projectUpstreamFundFact: {
+        findFirst: jest.fn().mockResolvedValue({
+          ...(await baseTx.projectUpstreamFundFact.findFirst()),
+          affiliateCompanyContractId: "contract-hist-upward-1",
+          affiliateSettlementFactId: "settlement-open-1",
+          amountCents: 30000n
+        })
+      },
+      projectAffiliateCompanyContract: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      projectAffiliateSettlementFact: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      contract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "contract-hist-upward-1",
+          code: "HT-UP-001",
+          temporaryCode: null,
+          name: "历史接管对上合同",
+          counterparty: "施工企业甲",
+          contractTypeKey: "material_purchase",
+          voidedAt: null
+        })
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "version-hist-1",
+            contractId: "contract-hist-upward-1",
+            versionNo: 1,
+            status: "effective",
+            signingSubjectType: "our_company",
+            draftData: historicalUpwardDraft
+          }
+        ])
+      },
+      settlement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "settlement-open-1",
+          contractId: "contract-hist-upward-1",
+          status: "effective",
+          amountCents: 100000n
+        })
+      },
+      signedContractSettlement: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      }
+    };
+
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "fund-fact-remittance-1"
+    });
+    const { input } = adapter.toOperatingFactInput(snapshot!);
+
+    expect(input.factKind).toBe("fund_movement");
+    expect(input.operatingLevel).toBe("participating_company");
+    expect(input.impacts.some((i) => i.impactKind === "confirmed_income")).toBe(false);
+    expect(input.impacts.some((i) => i.impactKind === "confirmed_cost")).toBe(false);
+    expect(input.basisSnapshot).toEqual(
+      expect.objectContaining({
+        affiliateCompanyContractId: "contract-hist-upward-1",
+        affiliateSettlementFactId: "settlement-open-1",
+        payableAmountCents: "100000",
+        actualPaymentAmountCents: "30000",
+        companyUnpaidAmountCents: "70000"
+      })
+    );
+
+    // SignedContractSettlement replay
+    tx.projectUpstreamFundFact.findFirst.mockResolvedValueOnce({
+      ...(await baseTx.projectUpstreamFundFact.findFirst()),
+      affiliateCompanyContractId: "contract-hist-upward-1",
+      affiliateSettlementFactId: "signed-settlement-1",
+      amountCents: 15000n
+    });
+    tx.settlement.findFirst.mockResolvedValueOnce(null);
+    tx.signedContractSettlement.findFirst.mockResolvedValueOnce({
+      id: "signed-settlement-1",
+      contractId: "contract-hist-upward-1",
+      contractKind: "upward",
+      state: "confirmed",
+      amountYuan: new Prisma.Decimal("500.0000")
+    });
+
+    const signedSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "fund-fact-remittance-1"
+    });
+    const signedResult = adapter.toOperatingFactInput(signedSnapshot!);
+    expect(signedResult.input.basisSnapshot).toEqual(
+      expect.objectContaining({
+        affiliateSettlementFactId: "signed-settlement-1",
+        payableAmountCents: "50000",
+        actualPaymentAmountCents: "15000",
+        companyUnpaidAmountCents: "35000"
       })
     );
   });

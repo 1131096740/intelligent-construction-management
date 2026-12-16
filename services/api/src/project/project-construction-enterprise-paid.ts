@@ -1,5 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { loadNonAffiliateUpwardSettlementEffectiveMap } from "./upward-remittance-lineage";
 
 /**
  * OPS-07：施工企业已付金额 = 施工企业直接付下游 + 施工企业转我方。
@@ -190,6 +191,38 @@ export async function readConstructionEnterprisePaid(
     }
   }
 
+  const unmatchedRemittanceSettlementIds = [
+    ...new Set(
+      remittances
+        .map((remittance) => remittance.affiliateSettlementFactId)
+        .filter(
+          (id): id is string =>
+            typeof id === "string" &&
+            id.length > 0 &&
+            !ledgerByAnySettlementFact.has(id)
+        )
+    )
+  ];
+  const historicalPaidBaseByLedger = new Map<string, bigint>();
+  if (unmatchedRemittanceSettlementIds.length > 0) {
+    const nonAffiliateSettlements =
+      await loadNonAffiliateUpwardSettlementEffectiveMap(
+        tx,
+        projectId,
+        unmatchedRemittanceSettlementIds
+      );
+    for (const [settlementId, info] of nonAffiliateSettlements) {
+      ledgerByAnySettlementFact.set(settlementId, info.ledgerId);
+      effectiveByLedger.set(info.ledgerId, info.effectiveAmountCents);
+      if (info.historicalPaidBaseCents > 0n) {
+        historicalPaidBaseByLedger.set(
+          info.ledgerId,
+          info.historicalPaidBaseCents
+        );
+      }
+    }
+  }
+
   const facts: ConstructionEnterprisePaidEntry[] = [];
   for (const payment of payments) {
     facts.push({
@@ -229,6 +262,11 @@ export async function readConstructionEnterprisePaid(
       fact.settlementLedgerId,
       (paidByLedger.get(fact.settlementLedgerId) ?? 0n) + signedAmount(fact)
     );
+  }
+  for (const [ledgerId, historicalBase] of historicalPaidBaseByLedger) {
+    if (paidByLedger.has(ledgerId)) {
+      paidByLedger.set(ledgerId, paidByLedger.get(ledgerId)! + historicalBase);
+    }
   }
   const overpaid = overpaidByLedger(effectiveByLedger, paidByLedger);
   for (const fact of facts) {
@@ -429,6 +467,7 @@ export async function listConstructionEnterprisePaid(
   // 超付提示按结算账本口径计算；下钻会返回项目全部已确认事实中的账本余额，
   // 因此这里补充读取同账本事实，避免只按当前页误判。
   const allFacts = await readConstructionEnterprisePaid(tx, projectId);
+  const allFactById = new Map(allFacts.entries.map((fact) => [fact.id, fact]));
   const overpaidByLedgerId = new Map<string, bigint>();
   for (const fact of allFacts.entries) {
     if (fact.settlementLedgerId) {
@@ -436,9 +475,15 @@ export async function listConstructionEnterprisePaid(
     }
   }
   for (const fact of page) {
-    fact.ledgerOverpaidCents = fact.settlementLedgerId
-      ? overpaidByLedgerId.get(fact.settlementLedgerId) ?? 0n
-      : 0n;
+    const resolved = allFactById.get(fact.id);
+    if (resolved) {
+      fact.settlementLedgerId = resolved.settlementLedgerId;
+      fact.ledgerOverpaidCents = resolved.ledgerOverpaidCents;
+    } else {
+      fact.ledgerOverpaidCents = fact.settlementLedgerId
+        ? overpaidByLedgerId.get(fact.settlementLedgerId) ?? 0n
+        : 0n;
+    }
   }
 
   return {

@@ -1410,4 +1410,780 @@ describe("ProjectService upstream fund facts", () => {
     expect(tx.projectUpstreamFundFact.create).not.toHaveBeenCalled();
   });
 
+  it("lists historical takeover upward contracts, HT-OPEN & regular settlements, and signed settlements in reference options", async () => {
+    const prisma = {
+      project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+      projectAffiliateCompanyContract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "company-contract-1",
+            contractReference: "GL-2026-001",
+            contractName: "补录对上协议",
+            companyEntityId: "company-1",
+            companyEntityNameSnapshot: "我方公司",
+            signedAt: new Date("2026-07-05T00:00:00.000Z")
+          }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "contract-hist-upward-1",
+            code: "HT-UP-001",
+            temporaryCode: null,
+            name: "砂石历史接管对上合同",
+            counterparty: "挂靠建设集团",
+            contractTypeKey: "material_purchase",
+            voidedAt: null,
+            createdAt: new Date("2026-07-10T00:00:00.000Z"),
+            updatedAt: new Date("2026-07-10T00:00:00.000Z")
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "version-hist-1",
+            contractId: "contract-hist-upward-1",
+            versionNo: 1,
+            status: "effective",
+            effectiveAt: new Date("2026-07-12T00:00:00.000Z"),
+            signingSubjectType: "our_company",
+            draftData: {
+              historicalTakeover: true,
+              relationship: "upward",
+              historicalUpwardAuthority: {
+                companyEntityId: "company-1",
+                companyEntityVersionId: "company-v1",
+                companyName: "我方公司",
+                affiliate: {
+                  assignmentId: "assignment-1",
+                  businessPartyVersionId: "party-version-1",
+                  name: "挂靠建设集团"
+                }
+              }
+            }
+          }
+        ])
+      },
+      projectAffiliateSettlementFact: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "set-open-1",
+            contractId: "contract-hist-upward-1",
+            code: "HT-OPEN-tk-1",
+            periodLabel: "历史期初",
+            status: "effective",
+            amountCents: 100000n,
+            paidAmountCents: 40000n,
+            sourceType: "historical_takeover",
+            periodEnd: null,
+            createdAt: new Date("2026-07-12T00:00:00.000Z")
+          },
+          {
+            id: "set-reg-2",
+            contractId: "contract-hist-upward-1",
+            code: "JS-2026-002",
+            periodLabel: "2026年8月",
+            status: "effective",
+            amountCents: 50000n,
+            paidAmountCents: 0n,
+            sourceType: "system",
+            periodEnd: new Date("2026-08-20T00:00:00.000Z"),
+            createdAt: new Date("2026-08-21T00:00:00.000Z")
+          }
+        ])
+      },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "signed-1",
+            contractId: "contract-hist-upward-1",
+            contractKind: "upward",
+            state: "confirmed",
+            number: "YJ-2026-001",
+            amountYuan: new Prisma.Decimal("300.0000"),
+            reviewedAt: new Date("2026-09-01T00:00:00.000Z"),
+            createdAt: new Date("2026-09-01T00:00:00.000Z")
+          }
+        ])
+      },
+      invoiceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      projectUpstreamSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const service = new ProjectService(prisma as never);
+
+    const options = await service.getUpstreamFundReferenceOptions("project-1");
+
+    expect(options.affiliateCompanyContracts.map((c) => c.id)).toEqual([
+      "contract-hist-upward-1",
+      "company-contract-1"
+    ]);
+    expect(options.affiliateSettlements).toEqual([
+      {
+        id: "signed-1",
+        ledgerId: "signed-1",
+        affiliateCompanyContractId: "contract-hist-upward-1",
+        periodLabel: "YJ-2026-001",
+        counterpartyName: "我方公司",
+        effectDirection: "increase",
+        amountCents: "30000"
+      },
+      {
+        id: "set-reg-2",
+        ledgerId: "set-reg-2",
+        affiliateCompanyContractId: "contract-hist-upward-1",
+        periodLabel: "2026年8月",
+        counterpartyName: "我方公司",
+        effectDirection: "increase",
+        amountCents: "50000"
+      },
+      {
+        id: "set-open-1",
+        ledgerId: "set-open-1",
+        affiliateCompanyContractId: "contract-hist-upward-1",
+        periodLabel: "历史期初",
+        counterpartyName: "我方公司",
+        effectDirection: "increase",
+        amountCents: "100000"
+      }
+    ]);
+  });
+
+  it("records upward remittance against historical takeover upward Contract + HT-OPEN Settlement, accounts for historical paid base, and rejects wrong contract/settlement/invoice", async () => {
+    const historicalDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      historicalUpwardAuthority: {
+        companyEntityId: "company-1",
+        companyEntityVersionId: "company-v1",
+        companyName: "我方公司",
+        affiliate: {
+          assignmentId: "assignment-1",
+          businessPartyVersionId: "party-version-1",
+          name: "挂靠建设集团"
+        }
+      }
+    };
+    const makeTx = () => ({
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+      projectAffiliateAssignment: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: "assignment-1",
+          businessPartyId: "party-1",
+          businessPartyVersionId: "party-version-1",
+          affiliateNameSnapshot: "挂靠建设集团",
+          affiliateCreditCodeSnapshot: "91310000AFFILIATE",
+          effectiveFrom: new Date("2026-07-01T00:00:00.000Z")
+        }]),
+        findFirst: jest.fn().mockResolvedValue({
+          id: "assignment-1",
+          businessPartyVersionId: "party-version-1",
+          affiliateNameSnapshot: "挂靠建设集团",
+          affiliateCreditCodeSnapshot: "91310000AFFILIATE"
+        })
+      },
+      ...roleTables("finance_staff"),
+      registeredFundAccount: {
+        update: jest.fn().mockResolvedValue({ id: "account-1", writeRevision: 2 }),
+        findMany: jest.fn().mockResolvedValue([{
+          id: "account-1",
+          scopeKey: "company:company-1",
+          companyEntityId: "company-1"
+        }])
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn()
+          .mockResolvedValueOnce({
+            id: "reg-opening-1",
+            accountId: "account-1",
+            version: 1,
+            kind: "opening",
+            status: "confirmed",
+            asOfDate: "2026-07-01",
+            balanceYuan: new Prisma.Decimal("500.0000"),
+            coveredExecutionIds: [],
+            sources: [{
+              id: "batch-opening-1",
+              lineNo: 1,
+              amountYuan: new Prisma.Decimal("500.0000"),
+              sourceStatus: "known",
+              sourceName: "期初余额",
+              projectStatus: "company_daily",
+              projectId: null
+            }]
+          })
+          .mockResolvedValueOnce(null),
+        create: jest.fn().mockResolvedValue({ id: "reg-receipt-1" })
+      },
+      fundAccountSourceBatch: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: "batch-remittance-1" })
+      },
+      projectUpstreamFundFact: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockImplementation(async ({ data }) =>
+          fundFact({ ...data, id: "fund-fact-open-1", evidenceFileId: null, fileContentSha256Snapshot: null })
+        )
+      },
+      projectAffiliateCompanyContract: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      projectAffiliateSettlementFact: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "contract-hist-upward-1",
+          code: "HT-UP-001",
+          temporaryCode: null,
+          name: "历史接管对上合同",
+          counterparty: "挂靠建设集团",
+          contractTypeKey: "material_purchase",
+          voidedAt: null
+        })
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "version-hist-1",
+            contractId: "contract-hist-upward-1",
+            versionNo: 1,
+            status: "effective",
+            signingSubjectType: "our_company",
+            draftData: historicalDraft
+          }
+        ])
+      },
+      settlement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "set-open-1",
+          contractId: "contract-hist-upward-1",
+          status: "effective",
+          amountCents: 100000n,
+          paidAmountCents: 40000n,
+          sourceType: "historical_takeover"
+        })
+      },
+      signedContractSettlement: { findFirst: jest.fn().mockResolvedValue(null) },
+      invoiceRecord: {
+        findFirst: jest.fn().mockResolvedValue({
+          sellerName: "我方公司",
+          buyerName: "挂靠建设集团"
+        })
+      },
+      projectParticipatingCompany: {
+        findFirst: jest.fn().mockResolvedValue({ companyEntityId: "company-1" })
+      },
+      $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string }) => {
+        const sql = query.sql ?? "";
+        if (sql.includes('FROM "User"')) return [{ id: "finance-1", isActive: true, name: "出纳样本" }];
+        if (sql.includes('FROM "HandwrittenSignatureVersion"')) return [{ id: "signature-1", fileId: "signature-file", contentSha256: "b".repeat(64) }];
+        if (sql.includes('FROM "FileObject"')) return [{ id: "signature-file", storageStatus: "active", contentSha256: "b".repeat(64) }];
+        return [{ id: "set-open-1", writeRevision: 1 }];
+      }),
+      auditLog: { create: jest.fn() }
+    });
+
+    // 1. Happy path within remaining amount: effective=100000, historicalPaid=40000, new=50000 -> overpaid=0
+    const tx1 = makeTx();
+    const service1 = new ProjectService(
+      { $transaction: jest.fn(async (cb: (client: typeof tx1) => unknown) => cb(tx1)) } as never,
+      undefined,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      upstreamFundEntrySnapshotService() as never
+    );
+    const result1 = await service1.recordUpstreamFundFact("project-1", "finance-1", {
+      factType: "affiliate_remittance_to_company",
+      basisType: "written",
+      evidenceReference: "回单 HT-OPEN-01",
+      confirmedReceipt: true,
+      confirmationPassword: "isolated-password",
+      occurredAt: "2026-07-29T00:00:00.000Z",
+      amountCents: "50000",
+      counterpartyName: "我方公司",
+      companyEntityId: "company-1",
+      affiliateCompanyContractId: "contract-hist-upward-1",
+      affiliateSettlementFactId: "set-open-1",
+      invoiceRecordId: "invoice-1",
+      idempotencyKey: "11111111-1111-4111-8111-111111111111"
+    });
+    expect(result1.settlementCoverage).toEqual({
+      effectiveAmountCents: "100000",
+      paidAmountCents: "40000",
+      remittedAmountCents: "0",
+      overpaidCents: "0",
+      overpaid: false
+    });
+    expect(
+      tx1.$queryRaw.mock.calls.some(([q]) => String((q as { sql?: string })?.sql ?? "").includes('FROM "Settlement"'))
+    ).toBe(true);
+
+    // 2. Rejects mismatched contract for settlement
+    const tx2 = makeTx();
+    tx2.settlement.findFirst.mockResolvedValue({
+      id: "set-open-1",
+      contractId: "other-upward-contract",
+      status: "effective",
+      amountCents: 100000n,
+      paidAmountCents: 0n,
+      sourceType: "historical_takeover"
+    });
+    const service2 = new ProjectService(
+      { $transaction: jest.fn(async (cb: (client: typeof tx2) => unknown) => cb(tx2)) } as never,
+      undefined,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      upstreamFundEntrySnapshotService() as never
+    );
+    await expect(
+      service2.recordUpstreamFundFact("project-1", "finance-1", {
+        factType: "affiliate_remittance_to_company",
+        basisType: "written",
+        evidenceReference: "回单 HT-OPEN-02",
+        confirmedReceipt: true,
+        confirmationPassword: "isolated-password",
+        occurredAt: "2026-07-29T00:00:00.000Z",
+        amountCents: "10000",
+        counterpartyName: "我方公司",
+        companyEntityId: "company-1",
+        affiliateCompanyContractId: "contract-hist-upward-1",
+        affiliateSettlementFactId: "set-open-1",
+        invoiceRecordId: "invoice-1",
+        idempotencyKey: "22222222-2222-4222-8222-222222222222"
+      })
+    ).rejects.toThrow("施工企业向我方公司拨款必须关联已确认且有效的施工企业结算");
+
+    // 3. Rejects wrong invoice (wrong buyer)
+    const tx3 = makeTx();
+    tx3.invoiceRecord.findFirst.mockResolvedValue({
+      sellerName: "我方公司",
+      buyerName: "错误买方单位"
+    });
+    const service3 = new ProjectService(
+      { $transaction: jest.fn(async (cb: (client: typeof tx3) => unknown) => cb(tx3)) } as never,
+      undefined,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      upstreamFundEntrySnapshotService() as never
+    );
+    await expect(
+      service3.recordUpstreamFundFact("project-1", "finance-1", {
+        factType: "affiliate_remittance_to_company",
+        basisType: "written",
+        evidenceReference: "回单 HT-OPEN-03",
+        confirmedReceipt: true,
+        confirmationPassword: "isolated-password",
+        occurredAt: "2026-07-29T00:00:00.000Z",
+        amountCents: "10000",
+        counterpartyName: "我方公司",
+        companyEntityId: "company-1",
+        affiliateCompanyContractId: "contract-hist-upward-1",
+        affiliateSettlementFactId: "set-open-1",
+        invoiceRecordId: "invoice-wrong",
+        idempotencyKey: "33333333-3333-4333-8333-333333333333"
+      })
+    ).rejects.toThrow("施工企业向我方公司拨款必须关联我方开具给施工企业的有效发票");
+
+    // 4. Rejects downstream contract/settlement (not upward)
+    const tx4 = makeTx();
+    tx4.contractVersion.findMany.mockResolvedValue([
+      {
+        id: "version-down-1",
+        contractId: "contract-hist-upward-1",
+        versionNo: 1,
+        status: "effective",
+        signingSubjectType: "our_company",
+        draftData: {}
+      }
+    ]);
+    const service4 = new ProjectService(
+      { $transaction: jest.fn(async (cb: (client: typeof tx4) => unknown) => cb(tx4)) } as never,
+      undefined,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      upstreamFundEntrySnapshotService() as never
+    );
+    await expect(
+      service4.recordUpstreamFundFact("project-1", "finance-1", {
+        factType: "affiliate_remittance_to_company",
+        basisType: "written",
+        evidenceReference: "回单 HT-OPEN-04",
+        confirmedReceipt: true,
+        confirmationPassword: "isolated-password",
+        occurredAt: "2026-07-29T00:00:00.000Z",
+        amountCents: "10000",
+        counterpartyName: "我方公司",
+        companyEntityId: "company-1",
+        affiliateCompanyContractId: "contract-hist-upward-1",
+        affiliateSettlementFactId: "set-open-1",
+        invoiceRecordId: "invoice-1",
+        idempotencyKey: "44444444-4444-4444-8444-444444444444"
+      })
+    ).rejects.toThrow("施工企业向我方公司拨款必须关联已确认且有效的施工企业结算");
+  });
+
+  it("confirms pending upward remittance linked to HT-OPEN Settlement and computes coverage with historical paid base", async () => {
+    const pendingFact = fundFact({
+      id: "fund-fact-pending-open",
+      factType: "affiliate_remittance_to_company",
+      status: "pending_confirm",
+      amountCents: 70000n,
+      counterpartyName: "我方公司",
+      companyEntityId: "company-1",
+      affiliateCompanyContractId: "contract-hist-upward-1",
+      affiliateSettlementFactId: "set-open-1",
+      invoiceRecordId: "invoice-1"
+    });
+    const tx = {
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+      projectUpstreamFundFact: {
+        findUnique: jest.fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({ ...pendingFact, status: "confirmed", confirmedByUserId: "director-1", confirmedAt }),
+        findFirst: jest.fn().mockResolvedValue(pendingFact),
+        findMany: jest.fn().mockResolvedValue([
+          { effectDirection: "increase", amountCents: 70000n }
+        ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 })
+      },
+      projectAffiliateCompanyContract: { findFirst: jest.fn().mockResolvedValue(null) },
+      projectAffiliateSettlementFact: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "contract-hist-upward-1",
+          code: "HT-UP-001",
+          temporaryCode: null,
+          name: "历史接管对上合同",
+          counterparty: "挂靠建设集团",
+          contractTypeKey: "material_purchase",
+          voidedAt: null
+        })
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "version-hist-1",
+            contractId: "contract-hist-upward-1",
+            versionNo: 1,
+            status: "effective",
+            signingSubjectType: "our_company",
+            draftData: {
+              historicalTakeover: true,
+              relationship: "upward",
+              historicalUpwardAuthority: {
+                companyEntityId: "company-1",
+                companyEntityVersionId: "company-v1",
+                companyName: "我方公司",
+                affiliate: {
+                  assignmentId: "assignment-1",
+                  businessPartyVersionId: "party-version-1",
+                  name: "挂靠建设集团"
+                }
+              }
+            }
+          }
+        ])
+      },
+      settlement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "set-open-1",
+          contractId: "contract-hist-upward-1",
+          status: "effective",
+          amountCents: 100000n,
+          paidAmountCents: 40000n,
+          sourceType: "historical_takeover"
+        })
+      },
+      signedContractSettlement: { findFirst: jest.fn().mockResolvedValue(null) },
+      ...roleTables("finance_director"),
+      $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string }) => {
+        const sql = query.sql ?? "";
+        if (sql.includes('FROM "User"')) return [{ id: "director-1", isActive: true, name: "财务主管" }];
+        if (sql.includes('FROM "HandwrittenSignatureVersion"')) return [{ id: "signature-1", fileId: "signature-file", contentSha256: "b".repeat(64) }];
+        if (sql.includes('FROM "FileObject"')) return [{ id: "signature-file", storageStatus: "active", contentSha256: "b".repeat(64) }];
+        return [{ id: "set-open-1" }];
+      }),
+      auditLog: { create: jest.fn() }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (cb: (client: typeof tx) => unknown) => cb(tx))
+    };
+    const sources = { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) };
+    const service = new ProjectService(
+      prisma as never,
+      undefined,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      sources as never
+    );
+
+    const confirmed = await service.confirmUpstreamFundFact(
+      "project-1",
+      "fund-fact-pending-open",
+      "director-1",
+      {
+        confirmationPassword: "isolated-password",
+        confirmationActionId: "55555555-5555-4555-8555-555555555555"
+      },
+      confirmedAt
+    );
+
+    // effective=100000, historicalPaid=40000 + remitted=70000 = 110000 -> overpaid=10000
+    expect(confirmed.settlementCoverage).toEqual({
+      effectiveAmountCents: "100000",
+      paidAmountCents: "40000",
+      remittedAmountCents: "70000",
+      overpaidCents: "10000",
+      overpaid: true
+    });
+    expect(sources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("records upward remittance against regular Settlement and confirmed SignedContractSettlement", async () => {
+    const historicalDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      historicalUpwardAuthority: {
+        companyEntityId: "company-1",
+        companyEntityVersionId: "company-v1",
+        companyName: "我方公司",
+        affiliate: {
+          assignmentId: "assignment-1",
+          businessPartyVersionId: "party-version-1",
+          name: "挂靠建设集团"
+        }
+      }
+    };
+    const makeTx = () => ({
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+      projectAffiliateAssignment: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: "assignment-1",
+          businessPartyId: "party-1",
+          businessPartyVersionId: "party-version-1",
+          affiliateNameSnapshot: "挂靠建设集团",
+          affiliateCreditCodeSnapshot: "91310000AFFILIATE",
+          effectiveFrom: new Date("2026-07-01T00:00:00.000Z")
+        }]),
+        findFirst: jest.fn().mockResolvedValue({
+          id: "assignment-1",
+          businessPartyVersionId: "party-version-1",
+          affiliateNameSnapshot: "挂靠建设集团",
+          affiliateCreditCodeSnapshot: "91310000AFFILIATE"
+        })
+      },
+      ...roleTables("finance_staff"),
+      registeredFundAccount: {
+        update: jest.fn().mockResolvedValue({ id: "account-1", writeRevision: 2 }),
+        findMany: jest.fn().mockResolvedValue([{
+          id: "account-1",
+          scopeKey: "company:company-1",
+          companyEntityId: "company-1"
+        }])
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn()
+          .mockResolvedValueOnce({
+            id: "reg-opening-1",
+            accountId: "account-1",
+            version: 1,
+            kind: "opening",
+            status: "confirmed",
+            asOfDate: "2026-07-01",
+            balanceYuan: new Prisma.Decimal("500.0000"),
+            coveredExecutionIds: [],
+            sources: [{
+              id: "batch-opening-1",
+              lineNo: 1,
+              amountYuan: new Prisma.Decimal("500.0000"),
+              sourceStatus: "known",
+              sourceName: "期初余额",
+              projectStatus: "company_daily",
+              projectId: null
+            }]
+          })
+          .mockResolvedValueOnce(null),
+        create: jest.fn().mockResolvedValue({ id: "reg-receipt-1" })
+      },
+      fundAccountSourceBatch: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: "batch-remittance-1" })
+      },
+      projectUpstreamFundFact: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockImplementation(async ({ data }) =>
+          fundFact({ ...data, id: "fund-fact-extra-1", evidenceFileId: null, fileContentSha256Snapshot: null })
+        )
+      },
+      projectAffiliateCompanyContract: { findFirst: jest.fn().mockResolvedValue(null) },
+      projectAffiliateSettlementFact: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "contract-hist-upward-1",
+          code: "HT-UP-001",
+          temporaryCode: null,
+          name: "历史接管对上合同",
+          counterparty: "挂靠建设集团",
+          contractTypeKey: "material_purchase",
+          voidedAt: null
+        })
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "version-hist-1",
+            contractId: "contract-hist-upward-1",
+            versionNo: 1,
+            status: "effective",
+            signingSubjectType: "our_company",
+            draftData: historicalDraft
+          }
+        ])
+      },
+      settlement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "set-reg-2",
+          contractId: "contract-hist-upward-1",
+          status: "effective",
+          amountCents: 60000n,
+          paidAmountCents: 0n,
+          sourceType: "system"
+        })
+      },
+      signedContractSettlement: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      invoiceRecord: {
+        findFirst: jest.fn().mockResolvedValue({
+          sellerName: "我方公司",
+          buyerName: "挂靠建设集团"
+        })
+      },
+      projectParticipatingCompany: {
+        findFirst: jest.fn().mockResolvedValue({ companyEntityId: "company-1" })
+      },
+      $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string }) => {
+        const sql = query.sql ?? "";
+        if (sql.includes('FROM "User"')) return [{ id: "finance-1", isActive: true, name: "出纳样本" }];
+        if (sql.includes('FROM "HandwrittenSignatureVersion"')) return [{ id: "signature-1", fileId: "signature-file", contentSha256: "b".repeat(64) }];
+        if (sql.includes('FROM "FileObject"')) return [{ id: "signature-file", storageStatus: "active", contentSha256: "b".repeat(64) }];
+        return [{ id: "set-reg-2", writeRevision: 1 }];
+      }),
+      auditLog: { create: jest.fn() }
+    });
+
+    // Regular Settlement
+    const txReg = makeTx();
+    const svcReg = new ProjectService(
+      { $transaction: jest.fn(async (cb: (client: typeof txReg) => unknown) => cb(txReg)) } as never,
+      undefined,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      upstreamFundEntrySnapshotService() as never
+    );
+    const resReg = await svcReg.recordUpstreamFundFact("project-1", "finance-1", {
+      factType: "affiliate_remittance_to_company",
+      basisType: "written",
+      evidenceReference: "回单 REG-01",
+      confirmedReceipt: true,
+      confirmationPassword: "isolated-password",
+      occurredAt: "2026-08-25T00:00:00.000Z",
+      amountCents: "40000",
+      counterpartyName: "我方公司",
+      companyEntityId: "company-1",
+      affiliateCompanyContractId: "contract-hist-upward-1",
+      affiliateSettlementFactId: "set-reg-2",
+      invoiceRecordId: "invoice-1",
+      idempotencyKey: "66666666-6666-4666-8666-666666666666"
+    });
+    expect(resReg.settlementCoverage).toEqual({
+      effectiveAmountCents: "60000",
+      paidAmountCents: "0",
+      remittedAmountCents: "0",
+      overpaidCents: "0",
+      overpaid: false
+    });
+
+    // Confirmed SignedContractSettlement
+    const txSigned = makeTx();
+    txSigned.settlement.findFirst.mockResolvedValue(null);
+    txSigned.signedContractSettlement.findFirst.mockResolvedValue({
+      id: "signed-1",
+      contractId: "contract-hist-upward-1",
+      contractKind: "upward",
+      state: "confirmed",
+      number: "YJ-2026-009",
+      amountYuan: new Prisma.Decimal("500.0000")
+    });
+    const svcSigned = new ProjectService(
+      { $transaction: jest.fn(async (cb: (client: typeof txSigned) => unknown) => cb(txSigned)) } as never,
+      undefined,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      upstreamFundEntrySnapshotService() as never
+    );
+    const resSigned = await svcSigned.recordUpstreamFundFact("project-1", "finance-1", {
+      factType: "affiliate_remittance_to_company",
+      basisType: "written",
+      evidenceReference: "回单 SIGNED-01",
+      confirmedReceipt: true,
+      confirmationPassword: "isolated-password",
+      occurredAt: "2026-09-05T00:00:00.000Z",
+      amountCents: "55000",
+      counterpartyName: "我方公司",
+      companyEntityId: "company-1",
+      affiliateCompanyContractId: "contract-hist-upward-1",
+      affiliateSettlementFactId: "signed-1",
+      invoiceRecordId: "invoice-1",
+      idempotencyKey: "77777777-7777-4777-8777-777777777777"
+    });
+    expect(resSigned.settlementCoverage).toEqual({
+      effectiveAmountCents: "50000",
+      paidAmountCents: "0",
+      remittedAmountCents: "0",
+      overpaidCents: "5000",
+      overpaid: true
+    });
+    expect(
+      txSigned.$queryRaw.mock.calls.some(([q]) =>
+        String((q as { sql?: string })?.sql ?? "").includes('FROM "SignedContractSettlement"')
+      )
+    ).toBe(true);
+  });
+
 });

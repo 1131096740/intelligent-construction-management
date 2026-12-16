@@ -22,6 +22,13 @@ import {
   settlementCoverageToApi
 } from "./project-affiliate-business.service";
 import { loadActorRoleKeys, type ProjectDependencies } from "./project-common";
+import {
+  locateUpwardRemittanceSettlement,
+  lockUpwardRemittanceSettlement,
+  readSignedContractSettlementByIdSafely,
+  resolveUpwardRemittanceContract,
+  signedContractSettlementAmountYuanToCents
+} from "./upward-remittance-lineage";
 
 const UPSTREAM_FUND_FACT_LABELS: Record<ProjectUpstreamFundFactType, string> = {
   owner_payment_to_affiliate: "业主向施工企业付款",
@@ -69,56 +76,27 @@ export async function validateRemittanceLineage(
     };
   }
 ) {
-  const settlementReference = await tx.projectAffiliateSettlementFact.findFirst({
-    where: {
-      id: input.affiliateSettlementFactId,
-      projectId: input.projectId,
-      status: "confirmed"
-    },
-    select: { id: true, ledgerId: true }
-  });
+  const settlementReference = await locateUpwardRemittanceSettlement(
+    tx,
+    input.projectId,
+    input.affiliateSettlementFactId
+  );
   if (!settlementReference) {
     throw new BadRequestException("施工企业向我方公司拨款必须关联已确认且有效的施工企业结算");
   }
-  await lockSettlementLedger(tx, input.projectId, settlementReference.ledgerId);
+  await lockUpwardRemittanceSettlement(
+    tx,
+    input.projectId,
+    settlementReference,
+    lockSettlementLedger
+  );
 
-  const [companyContract, settlementFact, ledgerFacts, invoice] = await Promise.all([
-    tx.projectAffiliateCompanyContract.findFirst({
-      where: {
-        id: input.affiliateCompanyContractId,
-        projectId: input.projectId,
-        status: "confirmed"
-      },
-      select: {
-        companyEntityId: true,
-        companyEntityNameSnapshot: true,
-        affiliateAssignmentId: true,
-        affiliateBusinessPartyVersionId: true
-      }
-    }),
-    tx.projectAffiliateSettlementFact.findFirst({
-      where: {
-        id: input.affiliateSettlementFactId,
-        projectId: input.projectId,
-        status: "confirmed"
-      },
-      select: {
-        id: true,
-        ledgerId: true,
-        counterpartyName: true,
-        affiliateCompanyContractId: true,
-        affiliateAssignmentId: true,
-        affiliateBusinessPartyVersionId: true
-      }
-    }),
-    tx.projectAffiliateSettlementFact.findMany({
-      where: {
-        projectId: input.projectId,
-        ledgerId: settlementReference.ledgerId,
-        status: "confirmed"
-      },
-      select: { effectDirection: true, amountCents: true }
-    }),
+  const [companyContract, invoice] = await Promise.all([
+    resolveUpwardRemittanceContract(
+      tx,
+      input.projectId,
+      input.affiliateCompanyContractId
+    ),
     tx.invoiceRecord.findFirst({
       where: {
         id: input.invoiceRecordId,
@@ -132,10 +110,7 @@ export async function validateRemittanceLineage(
       }
     })
   ]);
-  const netAmountCents = ledgerFacts.reduce(
-    (total, ledgerFact) => total + affiliateSettlementFactSignedAmount(ledgerFact),
-    0n
-  );
+
   if (
     !companyContract ||
     companyContract.companyEntityId !== input.companyEntityId ||
@@ -146,16 +121,96 @@ export async function validateRemittanceLineage(
   ) {
     throw new BadRequestException("施工企业向我方公司拨款的我方合同链路不匹配");
   }
-  if (
-    !settlementFact ||
-    settlementFact.affiliateCompanyContractId !== input.affiliateCompanyContractId ||
-    settlementFact.affiliateAssignmentId !== input.affiliate.assignmentId ||
-    settlementFact.affiliateBusinessPartyVersionId !==
-      input.affiliate.businessPartyVersionId ||
-    settlementFact.counterpartyName !== input.counterpartyName ||
-    netAmountCents <= 0n
-  ) {
-    throw new BadRequestException("施工企业向我方公司拨款必须关联已确认且有效的施工企业结算");
+
+  let netAmountCents = 0n;
+  if (settlementReference.source === "affiliate_settlement_fact") {
+    const [settlementFact, ledgerFacts] = await Promise.all([
+      tx.projectAffiliateSettlementFact.findFirst({
+        where: {
+          id: input.affiliateSettlementFactId,
+          projectId: input.projectId,
+          status: "confirmed"
+        },
+        select: {
+          id: true,
+          ledgerId: true,
+          counterpartyName: true,
+          affiliateCompanyContractId: true,
+          affiliateAssignmentId: true,
+          affiliateBusinessPartyVersionId: true
+        }
+      }),
+      tx.projectAffiliateSettlementFact.findMany({
+        where: {
+          projectId: input.projectId,
+          ledgerId: settlementReference.ledgerId,
+          status: "confirmed"
+        },
+        select: { effectDirection: true, amountCents: true }
+      })
+    ]);
+    netAmountCents = ledgerFacts.reduce(
+      (total, ledgerFact) => total + affiliateSettlementFactSignedAmount(ledgerFact),
+      0n
+    );
+    if (
+      !settlementFact ||
+      companyContract.source !== "affiliate_company_contract" ||
+      settlementFact.affiliateCompanyContractId !== input.affiliateCompanyContractId ||
+      settlementFact.affiliateAssignmentId !== input.affiliate.assignmentId ||
+      settlementFact.affiliateBusinessPartyVersionId !==
+        input.affiliate.businessPartyVersionId ||
+      settlementFact.counterpartyName !== input.counterpartyName ||
+      netAmountCents <= 0n
+    ) {
+      throw new BadRequestException("施工企业向我方公司拨款必须关联已确认且有效的施工企业结算");
+    }
+  } else if (settlementReference.source === "contract_settlement") {
+    const settlement =
+      typeof tx.settlement?.findFirst === "function"
+        ? await tx.settlement.findFirst({
+            where: {
+              id: settlementReference.id,
+              projectId: input.projectId,
+              status: { in: ["effective", "partially_paid", "paid"] }
+            },
+            select: {
+              id: true,
+              contractId: true,
+              status: true,
+              amountCents: true
+            }
+          })
+        : null;
+    netAmountCents = settlement
+      ? dbMoneyToBigInt(settlement.amountCents, "施工企业结算金额")
+      : 0n;
+    if (
+      !settlement ||
+      companyContract.source !== "contract" ||
+      settlement.contractId !== input.affiliateCompanyContractId ||
+      netAmountCents <= 0n
+    ) {
+      throw new BadRequestException("施工企业向我方公司拨款必须关联已确认且有效的施工企业结算");
+    }
+  } else {
+    const signed = await readSignedContractSettlementByIdSafely(
+      tx,
+      input.projectId,
+      settlementReference.id
+    );
+    const parsedCents = signed
+      ? signedContractSettlementAmountYuanToCents(signed.amountYuan)
+      : null;
+    netAmountCents = parsedCents ?? 0n;
+    if (
+      !signed ||
+      signed.contractId !== input.affiliateCompanyContractId ||
+      (signed.contractKind === "downstream" && companyContract.source !== "contract") ||
+      netAmountCents <= 0n
+    ) {
+      throw new BadRequestException("施工企业向我方公司拨款必须关联已确认且有效的施工企业结算");
+    }
   }
   if (
     !invoice ||
@@ -512,14 +567,11 @@ export async function upstreamSettlementCoverage(
   ) {
     return null;
   }
-  const settlement = await client.projectAffiliateSettlementFact.findFirst({
-    where: {
-      id: fact.affiliateSettlementFactId,
-      projectId,
-      status: "confirmed"
-    },
-    select: { ledgerId: true }
-  });
+  const settlement = await locateUpwardRemittanceSettlement(
+    client,
+    projectId,
+    fact.affiliateSettlementFactId
+  );
   if (!settlement) return null;
   return settlementCoverageToApi(
     await measureSettlementEffectiveAmountCoverage(

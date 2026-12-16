@@ -83,6 +83,10 @@ import {
   measureSettlementEffectiveAmountCoverage,
   settlementCoverageToApi
 } from "./project-affiliate-business.service";
+import {
+  locateUpwardRemittanceSettlement,
+  lockUpwardRemittanceSettlement
+} from "./upward-remittance-lineage";
 import { assertProjectFinancingQuotaApprovalSnapshot } from "./project-financing-quota-approval";
 import {
   isUniqueConstraintError,
@@ -1345,23 +1349,25 @@ export class ProjectService {
         if (!fact.affiliateSettlementFactId) {
           throw new BadRequestException("施工企业拨款缺少关联结算");
         }
-        const settlementFact = await tx.projectAffiliateSettlementFact.findFirst({
-          where: {
-            id: fact.affiliateSettlementFactId,
-            projectId,
-            status: "confirmed"
-          },
-          select: { ledgerId: true }
-        });
-        if (!settlementFact) {
+        const settlementReference = await locateUpwardRemittanceSettlement(
+          tx,
+          projectId,
+          fact.affiliateSettlementFactId
+        );
+        if (!settlementReference) {
           throw new BadRequestException("施工企业拨款关联的结算不存在或尚未确认");
         }
-        await lockSettlementLedger(tx, projectId, settlementFact.ledgerId);
+        await lockUpwardRemittanceSettlement(
+          tx,
+          projectId,
+          settlementReference,
+          lockSettlementLedger
+        );
         remittanceCoverage =
           await measureSettlementEffectiveAmountCoverage(
             tx,
             projectId,
-            settlementFact.ledgerId
+            settlementReference.ledgerId
           );
       }
 
