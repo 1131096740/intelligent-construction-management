@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 79,
-    "exportedFunctionCount": 901,
-    "transportWrapperCount": 877,
-    "pureExportCount": 24,
-    "mainRequestBindingCount": 962,
+    "exportedFunctionCount": 903,
+    "transportWrapperCount": 878,
+    "pureExportCount": 25,
+    "mainRequestBindingCount": 963,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 903,
-    "productionConsumerCount": 763,
+    "requestEdgeCount": 904,
+    "productionConsumerCount": 764,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -19149,7 +19149,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 105,
+          "sourceLine": 145,
           "method": "POST",
           "path": "/projects/:param/participating-companies",
           "normalizedPath": "/projects/:param/participating-companies",
@@ -19164,7 +19164,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/project-operating-profile.api.test.ts"
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
@@ -19179,7 +19180,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 105,
+          "sourceLine": 145,
           "method": "POST",
           "path": "/projects/:param/construction-enterprise",
           "normalizedPath": "/projects/:param/construction-enterprise",
@@ -19194,7 +19195,39 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/project-operating-profile.api.test.ts"
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "assignProjectSelfOperatedGeneralContractor",
+      "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 145,
+          "method": "POST",
+          "path": "/projects/:param/self-operated-general-contractor",
+          "normalizedPath": "/projects/:param/self-operated-general-contractor",
+          "normalizedKey": "POST /projects/:param/self-operated-general-contractor",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "assignProjectSelfOperatedGeneralContractor",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
@@ -19209,7 +19242,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 156,
           "method": "PATCH",
           "path": "/projects/:param/participating-companies/:param/deactivation",
           "normalizedPath": "/projects/:param/participating-companies/:param/deactivation",
@@ -19224,7 +19257,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/project-operating-profile.api.test.ts"
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
@@ -19239,7 +19273,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 140,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-options",
           "normalizedPath": "/projects/:param/construction-enterprise-options",
@@ -19254,7 +19288,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/project-operating-profile.api.test.ts"
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
@@ -19269,7 +19304,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 140,
           "method": "GET",
           "path": "/projects/management",
           "normalizedPath": "/projects/management",
@@ -19297,7 +19332,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 140,
           "method": "GET",
           "path": "/projects/:param/operating-profile",
           "normalizedPath": "/projects/:param/operating-profile",
@@ -19312,7 +19347,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/project-operating-profile.api.test.ts"
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
@@ -19332,7 +19368,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 140,
           "method": "GET",
           "path": "/projects/:param/participating-company-options",
           "normalizedPath": "/projects/:param/participating-company-options",
@@ -19347,7 +19383,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/project-operating-profile.api.test.ts"
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/fund-flow/FundFlowPage.vue",
@@ -19365,7 +19402,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 126,
+          "sourceLine": 166,
           "method": "DELETE",
           "path": "/projects/:param/participating-companies/:param",
           "normalizedPath": "/projects/:param/participating-companies/:param",
@@ -19380,7 +19417,23 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/project-operating-profile.api.test.ts"
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resolveProjectContractingMode",
+      "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
+      "kind": "pure",
+      "returnProvenance": "unverified",
+      "requests": [],
+      "testConsumers": [
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
@@ -19395,7 +19448,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 156,
           "method": "PATCH",
           "path": "/projects/:param/operating-profile",
           "normalizedPath": "/projects/:param/operating-profile",
@@ -19410,7 +19463,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/project-operating-profile.api.test.ts"
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
@@ -19425,7 +19479,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 105,
+          "sourceLine": 145,
           "method": "POST",
           "path": "/projects/:param/status",
           "normalizedPath": "/projects/:param/status",
@@ -19453,7 +19507,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 105,
+          "sourceLine": 145,
           "method": "POST",
           "path": "/projects/:param/participating-companies/:param/deactivation/validate",
           "normalizedPath": "/projects/:param/participating-companies/:param/deactivation/validate",
@@ -19470,7 +19524,9 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {

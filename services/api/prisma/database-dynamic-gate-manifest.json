@@ -5,7 +5,7 @@
   "migrationBaseline": {
     "expectedDirectoryCount": 404,
     "terminalMigration": "20261216180000_self_operated_general_contractor",
-    "terminalMigrationChecksum": "8e360d057ab08ba450c43bfc01fba5602d6a0473697abb77cea5c86af19e2098",
+    "terminalMigrationChecksum": "ce85b6fbb7391833d6408db23943bca41669391f67068a2ffda1a30113f1f10e",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

@@ -506,8 +506,7 @@ DECLARE
 BEGIN
   SELECT p.* INTO project_row
   FROM public."Project" p
-  WHERE p."id" = OLD."projectId"
-  FOR SHARE;
+  WHERE p."id" = OLD."projectId";
 
   IF NOT FOUND
     OR project_row."contractingMode" <> 'self_operated'

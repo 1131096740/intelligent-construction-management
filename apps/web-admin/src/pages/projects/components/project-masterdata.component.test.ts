@@ -12,7 +12,32 @@ const api = { fetchProjectRoster, fetchProjectCreateCapability, fetchProjectUpda
 import {useAuthStore} from "../../../auth/auth.store";
 import * as errors from "../../../api/error-message";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
-import * as operatingProfileApi from "../../../api/project-operating-profile.api";
+import {
+  addProjectParticipatingCompany,
+  assignProjectConstructionEnterprise,
+  assignProjectSelfOperatedGeneralContractor,
+  deactivateProjectParticipatingCompany,
+  fetchProjectConstructionEnterpriseOptions,
+  fetchProjectOperatingProfile,
+  fetchProjectParticipatingCompanyOptions,
+  removeProjectParticipatingCompany,
+  resolveProjectContractingMode,
+  updateProjectOperatingProfile,
+  validateProjectParticipatingCompanyDeactivation
+} from "../../../api/project-operating-profile.api";
+const operatingProfileApi = {
+  addProjectParticipatingCompany,
+  assignProjectConstructionEnterprise,
+  assignProjectSelfOperatedGeneralContractor,
+  deactivateProjectParticipatingCompany,
+  fetchProjectConstructionEnterpriseOptions,
+  fetchProjectOperatingProfile,
+  fetchProjectParticipatingCompanyOptions,
+  removeProjectParticipatingCompany,
+  resolveProjectContractingMode,
+  updateProjectOperatingProfile,
+  validateProjectParticipatingCompanyDeactivation
+};
 import * as sharedDomain from "@jiangkong/shared-domain";
 type Node = { tag: string; text: string; props: Record<string, unknown>; children: Node[]; parent: Node | null };
 const node = (tag: string, text = ""): Node => ({ tag, text, props: {}, children: [], parent: null });

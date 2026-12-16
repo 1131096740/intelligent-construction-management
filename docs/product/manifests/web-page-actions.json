@@ -9,20 +9,20 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 551,
-    "pageActionCount": 97,
+    "registeredActionCount": 552,
+    "pageActionCount": 98,
     "backgroundActionCount": 454,
     "reachableVueFileCount": 301,
     "routeRootCount": 116,
     "totalVueFileCount": 304,
     "parsedVueFileCount": 304,
     "reachableProductionModuleCount": 546,
-    "templateEventDirectiveCount": 2279,
+    "templateEventDirectiveCount": 2280,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 544,
-    "candidateProductionMutationConsumerCount": 544,
-    "acceptedProductionMutationConsumerCount": 544,
-    "productionMutationConsumerPairCount": 544,
+    "coveredProductionMutationConsumerCount": 545,
+    "candidateProductionMutationConsumerCount": 545,
+    "acceptedProductionMutationConsumerCount": 545,
+    "productionMutationConsumerPairCount": 545,
     "blockerCount": 0
   },
   "evidence": {
@@ -31680,7 +31680,7 @@
         "event": "submit",
         "handler": "addParticipant",
         "kind": "event",
-        "sourceLine": 126,
+        "sourceLine": 225,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -31780,7 +31780,7 @@
         "event": "confirm",
         "handler": "confirmDeactivate",
         "kind": "event",
-        "sourceLine": 155,
+        "sourceLine": 254,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31880,7 +31880,7 @@
         "event": "confirm",
         "handler": "remove",
         "kind": "event",
-        "sourceLine": 113,
+        "sourceLine": 212,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -32044,8 +32044,8 @@
         "event": "submit",
         "handler": "saveConstructionEnterprise",
         "kind": "event",
-        "sourceLine": 71,
-        "sourceColumn": 8
+        "sourceLine": 115,
+        "sourceColumn": 12
       },
       "semantic": "business_write",
       "capability": {
@@ -32123,6 +32123,106 @@
             "localCallChain": [
               "saveConstructionEnterprise",
               "assignProjectConstructionEnterprise"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project-operating-profile.set-self-operated-general-contractor",
+      "usage": "page_action",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
+      "trigger": {
+        "element": "t-form",
+        "event": "submit",
+        "handler": "saveSelfOperatedGeneralContractor",
+        "kind": "event",
+        "sourceLine": 142,
+        "sourceColumn": 12
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "profile.canManageMasterData",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/business-entry.api.ts",
+          "wrapper": "validateBusinessEntryDraft",
+          "method": "POST",
+          "path": "/business-entry-definitions/:param/validate",
+          "normalizedKey": "POST /business-entry-definitions/:param/validate",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/business-entry-definitions/:sceneKey/validate",
+            "normalizedKey": "POST /business-entry-definitions/:param/validate",
+            "controller": "BusinessEntryDefinitionController",
+            "handler": "validateDraft",
+            "sourceFile": "services/api/src/business-entry-definition/business-entry-definition.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "saveSelfOperatedGeneralContractor",
+              "validateBusinessEntryDraft"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
+          "wrapper": "assignProjectSelfOperatedGeneralContractor",
+          "method": "POST",
+          "path": "/projects/:param/self-operated-general-contractor",
+          "normalizedKey": "POST /projects/:param/self-operated-general-contractor",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/self-operated-general-contractor",
+            "normalizedKey": "POST /projects/:param/self-operated-general-contractor",
+            "controller": "ProjectController",
+            "handler": "assignSelfOperatedGeneralContractor",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.master_data.manage"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "saveSelfOperatedGeneralContractor",
+              "assignProjectSelfOperatedGeneralContractor"
             ]
           },
           "ticketFollowups": []
