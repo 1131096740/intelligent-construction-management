@@ -99,7 +99,7 @@ function refundOriginalFilterSql(filters: ProjectionFilters | undefined, readAt:
       CASE
         WHEN fact."sourceSnapshot" ->> 'contractRelationship' IN ('inside', 'outside', 'upward', 'owner', 'unclassified', 'non_contract')
           THEN fact."sourceSnapshot" ->> 'contractRelationship'
-        WHEN fact."sourceSnapshot" ->> 'factType' = 'owner_payment_to_affiliate' THEN 'owner'
+        WHEN fact."sourceSnapshot" ->> 'factType' IN ('owner_payment_to_affiliate', 'owner_payment_to_company') THEN 'owner'
         WHEN NULLIF(fact."sourceSnapshot" ->> 'affiliateCompanyContractId', '') IS NOT NULL OR
           fact."sourceSnapshot" ->> 'factType' = 'affiliate_remittance_to_company' THEN 'upward'
         WHEN fact."sourceSnapshot" ->> 'signingSubjectType' = 'our_company' AND (

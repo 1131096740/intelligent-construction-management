@@ -50,7 +50,14 @@ export class ProjectUpstreamFundBusinessEntryService {
         invoiceRecordId: fact.invoiceRecordId
       });
     }
-    if (fact.factType === "owner_payment_to_affiliate" && fact.upstreamSettlementId) {
+    if (fact.factType === "owner_payment_to_company") {
+      values.companyEntityId = fact.companyEntityId;
+    }
+    if (
+      (fact.factType === "owner_payment_to_affiliate" ||
+        fact.factType === "owner_payment_to_company") &&
+      fact.upstreamSettlementId
+    ) {
       values.upstreamSettlementId = fact.upstreamSettlementId;
     }
     if (fact.factType === "affiliate_deduction") {

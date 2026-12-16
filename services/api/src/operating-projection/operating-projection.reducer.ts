@@ -386,6 +386,7 @@ export interface OperatingProjectionReadModel {
     gapAmountCents: string;
   };
   impactTotalsByKind: Partial<Record<OperatingImpactKind, ApiMoney>>;
+  companyProjectFundsByCompanyCents?: Readonly<Record<string, ApiMoney>>;
   details: OperatingProjectionDetail[];
   clearingRiskDetails: Array<{
     projectId: string;
@@ -3297,6 +3298,21 @@ function reduceLegacyOperatingProjection(
   const continuedRetained = sumRisk("continuedWithheldRetainedCents");
   const currentOperatingProfit = confirmedIncome + nonOperatingIncome - confirmedCost;
   const currentEstimatedProfit = currentOperatingProfit - estimatedClearing;
+  const companyProjectFundsByCompanyMap = new Map<string, bigint>();
+  for (const [holderKey, balance] of selectedHolderCashBalances.entries()) {
+    const parts = holderKey.split("\u0000");
+    if (parts.length === 3 && parts[1] === "participating_company" && parts[2]) {
+      companyProjectFundsByCompanyMap.set(
+        parts[2],
+        (companyProjectFundsByCompanyMap.get(parts[2]) ?? 0n) + balance
+      );
+    }
+  }
+  const companyProjectFundsByCompanyCents = Object.fromEntries(
+    Array.from(companyProjectFundsByCompanyMap.entries())
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([companyId, amount]) => [companyId, apiMoney(amount)])
+  );
   const nonNegativeUsableCashStart = Array.from(
     selectedHolderCashBalances.values()
   ).reduce((sum, balance) => sum + nonNegative(balance), 0n);
@@ -3590,6 +3606,7 @@ function reduceLegacyOperatingProjection(
       interSubjectBalanceCents: ((relationshipTotals.get(`${relationship}:inter_subject_balance_increase`) ?? 0n) + (relationshipTotals.get(`${relationship}:inter_subject_balance_decrease`) ?? 0n)).toString()
     })),
     impactTotalsByKind,
+    companyProjectFundsByCompanyCents,
     clearingRiskDetails,
     details: details.sort((left, right) =>
       right.occurredAt.localeCompare(left.occurredAt) ||

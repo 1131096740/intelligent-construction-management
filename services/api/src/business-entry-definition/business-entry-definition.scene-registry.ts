@@ -35,6 +35,7 @@ const spotProcurementRequestRoles = ["material_staff", "material_director"] as c
 const upstreamFundFactTypes = [
   { value: "owner_payment_to_affiliate", label: "业主向施工企业付款" },
   { value: "affiliate_remittance_to_company", label: "施工企业向我方拨款" },
+  { value: "owner_payment_to_company", label: "业主向我方总包公司直接付款" },
   { value: "affiliate_deduction", label: "施工企业扣款" },
   { value: "unreconciled_receipt_difference", label: "待核对到账差额" }
 ] as const;
@@ -206,12 +207,22 @@ const remittanceOnly = {
   operator: "eq" as const,
   value: "affiliate_remittance_to_company"
 };
+const companyReceiptOnly = {
+  fieldKey: "factType",
+  operator: "in" as const,
+  value: ["affiliate_remittance_to_company", "owner_payment_to_company"]
+};
+const ownerPaymentOnly = {
+  fieldKey: "factType",
+  operator: "in" as const,
+  value: ["owner_payment_to_affiliate", "owner_payment_to_company"]
+};
 
 export const PROJECT_UPSTREAM_FUND_FACT_DEFINITION: BusinessEntrySceneDefinition = {
   key: "project_upstream_fund_fact",
   entityType: "project_upstream_fund_fact",
-  name: "施工企业资金事实",
-  description: "业主付款、施工企业向我方拨款、施工企业扣款及待核对到账差额共用的统一填写定义。",
+  name: "上游资金事实",
+  description: "业主向施工企业付款、业主向我方总包公司直接付款、施工企业向我方拨款、施工企业扣款及待核对到账差额共用的统一填写定义。",
   version: 1,
   fields: [
     textField("factType", "事实类型", projectFinanceRoles, {
@@ -227,8 +238,8 @@ export const PROJECT_UPSTREAM_FUND_FACT_DEFINITION: BusinessEntrySceneDefinition
       type: "money", unit: "元", precision: 2, required: true
     }),
     textField("counterpartyName", "交易对方", projectFinanceRoles, { required: true }),
-    textField("companyEntityId", "拨款我方公司", projectFinanceRoles, {
-      type: "company", required: true, visibleWhen: remittanceOnly
+    textField("companyEntityId", "收款我方公司", projectFinanceRoles, {
+      type: "company", required: true, visibleWhen: companyReceiptOnly
     }),
     textField("affiliateCompanyContractId", "施工企业—我方合同", projectFinanceRoles, {
       type: "contract", required: true, visibleWhen: remittanceOnly
@@ -241,7 +252,7 @@ export const PROJECT_UPSTREAM_FUND_FACT_DEFINITION: BusinessEntrySceneDefinition
     }),
     textField("upstreamSettlementId", "对应业主结算", projectFinanceRoles, {
       type: "settlement",
-      visibleWhen: { fieldKey: "factType", operator: "eq", value: "owner_payment_to_affiliate" }
+      visibleWhen: ownerPaymentOnly
     }),
     textField("deductionCategory", "扣款类型", projectFinanceRoles, {
       type: "single_select",

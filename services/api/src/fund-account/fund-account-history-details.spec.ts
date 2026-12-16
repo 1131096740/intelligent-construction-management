@@ -3907,4 +3907,403 @@ describe("buildFundAccountHistoryDetails", () => {
       detailPath: "/线下已付补录/ob-ext-hist"
     });
   });
+
+  it("完整渲染自营总包业主直接工程款到账/更正/冲减及核对日前已含期初折叠记录（明示业主与项目并跳转项目收支）", async () => {
+    const tx = makeFakeTx({
+      projectUpstreamFundFact: [
+        {
+          id: "od-in-1",
+          projectId: "proj-self-1",
+          factType: "owner_payment_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-12-10T02:00:00.000Z"),
+          amountCents: 30000000n,
+          counterpartyName: "市水务局",
+          companyEntityId: "co-gc-1",
+          affiliateCompanyContractId: null,
+          affiliateSettlementFactId: null,
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "甲总包建工有限公司",
+          description: "水务局运维首笔预付款",
+          evidenceReference: "网银回单-YZ-20261210",
+          fundOpeningTreatment: "post_opening_add",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-gc",
+          fundRegistrationId: "reg-od-in",
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-cashier",
+          confirmedByUserId: "u-cashier",
+          confirmedAt: new Date("2026-12-10T02:10:00.000Z"),
+          createdAt: new Date("2026-12-10T02:05:00.000Z")
+        },
+        {
+          id: "od-corr-1",
+          projectId: "proj-self-1",
+          factType: "owner_payment_to_company",
+          entryKind: "correction",
+          adjustsFactId: "od-in-1",
+          effectDirection: "increase",
+          occurredAt: new Date("2026-12-11T02:00:00.000Z"),
+          amountCents: 28000000n,
+          counterpartyName: "市水务局",
+          companyEntityId: "co-gc-1",
+          affiliateCompanyContractId: null,
+          affiliateSettlementFactId: null,
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "甲总包建工有限公司",
+          description: "更正业主直付金额调减 20000 元",
+          evidenceReference: "更正回单-YZ-20261211",
+          fundOpeningTreatment: "post_opening_add",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-gc",
+          fundRegistrationId: "reg-od-corr",
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-11T03:00:00.000Z"),
+          createdAt: new Date("2026-12-11T02:55:00.000Z")
+        },
+        {
+          id: "od-rev-1",
+          projectId: "proj-self-1",
+          factType: "owner_payment_to_company",
+          entryKind: "reversal",
+          adjustsFactId: "od-corr-1",
+          effectDirection: "decrease",
+          occurredAt: new Date("2026-12-12T02:00:00.000Z"),
+          amountCents: 28000000n,
+          counterpartyName: "市水务局",
+          companyEntityId: "co-gc-1",
+          affiliateCompanyContractId: null,
+          affiliateSettlementFactId: null,
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "甲总包建工有限公司",
+          description: "业主直付录错冲减",
+          evidenceReference: "冲减回单-YZ-20261212",
+          fundOpeningTreatment: "post_opening_add",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-gc",
+          fundRegistrationId: "reg-od-rev",
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-12T03:00:00.000Z"),
+          createdAt: new Date("2026-12-12T02:55:00.000Z")
+        },
+        {
+          id: "od-hist-1",
+          projectId: "proj-self-1",
+          factType: "owner_payment_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-11-20T02:00:00.000Z"),
+          amountCents: 15000000n,
+          counterpartyName: "市水务局",
+          companyEntityId: "co-gc-1",
+          affiliateCompanyContractId: null,
+          affiliateSettlementFactId: null,
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "甲总包建工有限公司",
+          description: "核对日前已含期初业主直付",
+          evidenceReference: "历史回单-YZ-20261120",
+          fundOpeningTreatment: "included_in_opening",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-gc",
+          fundRegistrationId: null,
+          fundBalanceSkippedReason: "included_in_opening",
+          status: "confirmed",
+          recordedByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-13T01:00:00.000Z"),
+          createdAt: new Date("2026-12-13T00:55:00.000Z")
+        },
+        {
+          id: "od-hist-rev-1",
+          projectId: "proj-self-1",
+          factType: "owner_payment_to_company",
+          entryKind: "reversal",
+          adjustsFactId: "od-hist-1",
+          effectDirection: "decrease",
+          occurredAt: new Date("2026-11-21T02:00:00.000Z"),
+          amountCents: 5000000n,
+          counterpartyName: "市水务局",
+          companyEntityId: "co-gc-1",
+          affiliateCompanyContractId: null,
+          affiliateSettlementFactId: null,
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "甲总包建工有限公司",
+          description: "核对日前历史业主直付冲减",
+          evidenceReference: "历史冲减-YZ-20261121",
+          fundOpeningTreatment: "included_in_opening",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: null,
+          fundRegistrationId: null,
+          fundBalanceSkippedReason: "included_in_opening",
+          status: "confirmed",
+          recordedByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-13T02:00:00.000Z"),
+          createdAt: new Date("2026-12-13T01:55:00.000Z")
+        }
+      ],
+      project: [{ id: "proj-self-1", name: "水务局运维项目" }],
+      user: [
+        { id: "u-cashier", name: "陈出纳" },
+        { id: "u-fin-dir", name: "王财务主管" }
+      ]
+    });
+
+    const baseReg = {
+      accountId: "acc-co-gc",
+      approvalInstanceId: null,
+      coveredExecutionIds: [],
+      transferId: null,
+      asOfDate: "2026-12-01",
+      evidenceReference: "ref",
+      reconciliationNote: "note",
+      reason: "reason",
+      payloadFingerprint: "fp",
+      createdByUserId: "u-cashier",
+      confirmedByUserId: "u-cashier",
+      reviewNote: null,
+      closedByUserId: null,
+      closedAt: null,
+      closeReason: null
+    };
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-co-gc",
+          scopeKey: "company:co-gc-1",
+          kind: "company",
+          companyEntityId: "co-gc-1",
+          registrations: [
+            {
+              ...baseReg,
+              id: "reg-open",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              balanceYuan: dec("100000.0000"),
+              idempotencyKey: "k-open",
+              confirmedAt: new Date("2026-12-01T01:00:00.000Z"),
+              createdAt: new Date("2026-12-01T01:00:00.000Z"),
+              sources: [
+                {
+                  id: "src-base",
+                  registrationId: "reg-open",
+                  lineNo: 1,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "pending",
+                  sourceName: null,
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("100000.0000")
+                }
+              ]
+            },
+            {
+              ...baseReg,
+              id: "reg-od-in",
+              version: 2,
+              kind: "owner_direct_receipt",
+              status: "confirmed",
+              previousRegistrationId: "reg-open",
+              balanceYuan: dec("400000.0000"),
+              idempotencyKey: "k-od-in",
+              confirmedAt: new Date("2026-12-10T02:10:00.000Z"),
+              createdAt: new Date("2026-12-10T02:10:00.000Z"),
+              sources: [
+                {
+                  id: "src-base-2",
+                  registrationId: "reg-od-in",
+                  lineNo: 1,
+                  previousSourceBatchId: "src-base",
+                  receivedTransferLineId: null,
+                  sourceStatus: "pending",
+                  sourceName: null,
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("100000.0000")
+                },
+                {
+                  id: "src-od-1",
+                  registrationId: "reg-od-in",
+                  lineNo: 2,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "known",
+                  sourceName: "业主工程款 · 市水务局",
+                  projectStatus: "project",
+                  projectId: "proj-self-1",
+                  amountYuan: dec("300000.0000")
+                }
+              ]
+            },
+            {
+              ...baseReg,
+              id: "reg-od-corr",
+              version: 3,
+              kind: "owner_direct_correction",
+              status: "confirmed",
+              previousRegistrationId: "reg-od-in",
+              balanceYuan: dec("380000.0000"),
+              idempotencyKey: "k-od-corr",
+              createdByUserId: "u-fin-dir",
+              confirmedByUserId: "u-fin-dir",
+              confirmedAt: new Date("2026-12-11T03:00:00.000Z"),
+              createdAt: new Date("2026-12-11T03:00:00.000Z"),
+              sources: []
+            },
+            {
+              ...baseReg,
+              id: "reg-od-rev",
+              version: 4,
+              kind: "owner_direct_reversal",
+              status: "confirmed",
+              previousRegistrationId: "reg-od-corr",
+              balanceYuan: dec("100000.0000"),
+              idempotencyKey: "k-od-rev",
+              createdByUserId: "u-fin-dir",
+              confirmedByUserId: "u-fin-dir",
+              confirmedAt: new Date("2026-12-12T03:00:00.000Z"),
+              createdAt: new Date("2026-12-12T03:00:00.000Z"),
+              sources: []
+            }
+          ]
+        }
+      ],
+      scopes: [
+        {
+          scopeKey: "company:co-gc-1",
+          name: "甲总包建工有限公司",
+          companyEntityId: "co-gc-1",
+          kind: "company",
+          active: true
+        }
+      ],
+      companies: [{ id: "co-gc-1", name: "甲总包建工有限公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: (id) => (id === "u-fin-dir" ? "王财务主管" : "陈出纳"),
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_accountant"],
+      actorUserId: "u-acc"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("company:co-gc-1") ?? [];
+    const byId = new Map(entries.map(row => [row.id, row]));
+
+    // None of the owner_direct_* rows may fall back to "correction"
+    expect(entries.filter(row => row.businessKind === "correction")).toHaveLength(0);
+
+    expect(byId.get("reg:reg-od-in")).toMatchObject({
+      businessKind: "owner_direct_receipt",
+      businessKindLabel: "业主直接工程款到账",
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "inflow",
+      changeYuan: "+300000.0000",
+      balanceAfterYuan: "400000.0000",
+      occurredDate: "2026-12-10",
+      projectId: "proj-self-1",
+      projectName: "水务局运维项目",
+      payerName: "市水务局",
+      payeeName: "甲总包建工有限公司",
+      evidenceReference: "网银回单-YZ-20261210",
+      detailPath: "/项目经营?projectId=proj-self-1&tab=operations",
+      detailActionLabel: "查看项目收支"
+    });
+    expect(byId.get("reg:reg-od-in")?.summary).toContain("市水务局");
+    expect(byId.get("reg:reg-od-in")?.summary).toContain("水务局运维项目");
+
+    expect(byId.get("reg:reg-od-corr")).toMatchObject({
+      businessKind: "owner_direct_correction",
+      businessKindLabel: "业主直接收款更正",
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "outflow",
+      changeYuan: "-20000.0000",
+      balanceAfterYuan: "380000.0000",
+      occurredDate: "2026-12-11",
+      projectId: "proj-self-1",
+      projectName: "水务局运维项目",
+      payerName: "市水务局",
+      payeeName: "甲总包建工有限公司",
+      detailPath: "/项目经营?projectId=proj-self-1&tab=operations",
+      detailActionLabel: "查看项目收支"
+    });
+    expect(byId.get("reg:reg-od-corr")?.summary).toContain("业主直接收款更正（差额 -20000.00 元）");
+    expect(byId.get("reg:reg-od-corr")?.summary).toContain("市水务局");
+    expect(byId.get("reg:reg-od-corr")?.summary).toContain("水务局运维项目");
+
+    expect(byId.get("reg:reg-od-rev")).toMatchObject({
+      businessKind: "owner_direct_reversal",
+      businessKindLabel: "业主直接收款冲减",
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "outflow",
+      changeYuan: "-280000.0000",
+      balanceAfterYuan: "100000.0000",
+      occurredDate: "2026-12-12",
+      projectId: "proj-self-1",
+      projectName: "水务局运维项目",
+      payerName: "甲总包建工有限公司",
+      payeeName: "市水务局",
+      detailPath: "/项目经营?projectId=proj-self-1&tab=operations",
+      detailActionLabel: "查看项目收支"
+    });
+    expect(byId.get("reg:reg-od-rev")?.summary).toContain("市水务局");
+    expect(byId.get("reg:reg-od-rev")?.summary).toContain("水务局运维项目");
+
+    expect(byId.get("owner-direct:od-hist-1")).toMatchObject({
+      entrySource: "owner_direct_receipt",
+      businessKind: "owner_direct_receipt",
+      businessKindLabel: "业主直接工程款到账",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "150000.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-11-20",
+      projectId: "proj-self-1",
+      projectName: "水务局运维项目",
+      payerName: "市水务局",
+      payeeName: "甲总包建工有限公司",
+      detailPath: "/项目经营?projectId=proj-self-1&tab=operations",
+      detailActionLabel: "查看项目收支"
+    });
+    expect(byId.get("owner-direct:od-hist-1")?.summary).toContain("市水务局");
+    expect(byId.get("owner-direct:od-hist-1")?.summary).toContain("水务局运维项目");
+
+    expect(byId.get("owner-direct:od-hist-rev-1")).toMatchObject({
+      entrySource: "owner_direct_receipt",
+      businessKind: "owner_direct_reversal",
+      businessKindLabel: "业主直接收款冲减",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "50000.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-11-21",
+      payerName: "甲总包建工有限公司",
+      payeeName: "市水务局",
+      detailPath: "/项目经营?projectId=proj-self-1&tab=operations",
+      detailActionLabel: "查看项目收支"
+    });
+  });
 });

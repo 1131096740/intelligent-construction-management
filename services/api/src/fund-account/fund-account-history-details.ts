@@ -19,6 +19,9 @@ export type FundAccountLedgerBusinessKind =
   | "upward_remittance_receipt"
   | "upward_remittance_correction"
   | "upward_remittance_reversal"
+  | "owner_direct_receipt"
+  | "owner_direct_correction"
+  | "owner_direct_reversal"
   | "expense_reimbursement"
   | "incidental_expense"
   | "spot_procurement_payment"
@@ -84,6 +87,7 @@ export interface FundAccountLedgerEntry {
     | "advance_receipt"
     | "non_operating_income"
     | "upward_remittance"
+    | "owner_direct_receipt"
     | "principal_repayment_backfill"
     | "bank_fee"
     | "outbound_loan"
@@ -200,6 +204,9 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   upward_remittance_receipt: "对上合同工程款到账",
   upward_remittance_correction: "对上合同工程款更正",
   upward_remittance_reversal: "对上合同工程款冲减",
+  owner_direct_receipt: "业主直接工程款到账",
+  owner_direct_correction: "业主直接收款更正",
+  owner_direct_reversal: "业主直接收款冲减",
   expense_reimbursement: "费用报销",
   incidental_expense: "无合同直接付款",
   spot_procurement_payment: "零星材料付款",
@@ -680,7 +687,14 @@ export async function buildFundAccountHistoryDetails(
     ].includes(reg.kind))
     .map(reg => reg.id);
   const upwardRemittanceRegIds = allRegs
-    .filter(reg => ["upward_remittance_receipt", "upward_remittance_correction", "upward_remittance_reversal"].includes(reg.kind))
+    .filter(reg => [
+      "upward_remittance_receipt",
+      "upward_remittance_correction",
+      "upward_remittance_reversal",
+      "owner_direct_receipt",
+      "owner_direct_correction",
+      "owner_direct_reversal"
+    ].includes(reg.kind))
     .map(reg => reg.id);
   const accountCompanyIds = uniq(persisted.map(account => account.companyEntityId));
 
@@ -972,7 +986,7 @@ export async function buildFundAccountHistoryDetails(
       }>((tx as unknown as { projectUpstreamFundFact?: unknown }).projectUpstreamFundFact as never, {
         where: accountIds.length
           ? {
-              factType: "affiliate_remittance_to_company",
+              factType: { in: ["affiliate_remittance_to_company", "owner_payment_to_company"] },
               OR: [
                 ...(upwardRemittanceRegIds.length ? [{ fundRegistrationId: { in: upwardRemittanceRegIds } }] : []),
                 { fundAccountId: { in: accountIds }, fundOpeningTreatment: "included_in_opening", status: "confirmed" },
@@ -981,7 +995,7 @@ export async function buildFundAccountHistoryDetails(
                   : [])
               ]
             }
-          : { factType: "affiliate_remittance_to_company", fundRegistrationId: { in: upwardRemittanceRegIds } },
+          : { factType: { in: ["affiliate_remittance_to_company", "owner_payment_to_company"] }, fundRegistrationId: { in: upwardRemittanceRegIds } },
         select: {
           id: true, projectId: true, factType: true, entryKind: true, adjustsFactId: true,
           effectDirection: true, occurredAt: true, amountCents: true, counterpartyName: true,
@@ -2274,6 +2288,83 @@ export async function buildFundAccountHistoryDetails(
       };
     }
 
+    if (
+      row.kind === "owner_direct_receipt" ||
+      row.kind === "owner_direct_correction" ||
+      row.kind === "owner_direct_reversal"
+    ) {
+      const fact = upwardRemittanceByRegId.get(row.id);
+      const addedSource = row.sources.find(source => source.previousSourceBatchId === null && source.projectId);
+      const projectId = fact?.projectId ?? addedSource?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const fallbackOwner = addedSource?.sourceName?.startsWith("业主工程款 · ")
+        ? addedSource.sourceName.slice("业主工程款 · ".length).trim()
+        : null;
+      const ownerName =
+        fact?.counterpartyName?.trim() ||
+        fallbackOwner ||
+        "业主单位";
+      const ownerAndProjectSummary = [ownerName, projectName].filter(Boolean).join(" · ");
+      const detailPath = projectId
+        ? `/项目经营?projectId=${encodeURIComponent(projectId)}&tab=operations`
+        : "/项目经营";
+      const detailActionLabel = projectId ? "查看项目收支" : null;
+      const evidenceReference =
+        fact?.evidenceReference?.trim() ||
+        cleanEvidenceReference(row.evidenceReference, null);
+      const occurredDate = formatDateOnly(fact?.occurredAt, defaultDate);
+
+      if (row.kind === "owner_direct_correction") {
+        const diffLabel = delta !== null ? formatSignedYuanCompact(delta) : "0.00";
+        return {
+          businessKind: "owner_direct_correction",
+          occurredDate,
+          businessCode: null,
+          projectId,
+          projectName,
+          summary: `业主直接收款更正（差额 ${diffLabel} 元）${ownerAndProjectSummary ? ` · ${ownerAndProjectSummary}` : ""}`,
+          payerName: ownerName,
+          payeeName: accountName,
+          reason: fact?.description?.trim() || row.reason,
+          evidenceReference,
+          detailPath,
+          detailActionLabel
+        };
+      }
+
+      if (row.kind === "owner_direct_reversal") {
+        return {
+          businessKind: "owner_direct_reversal",
+          occurredDate,
+          businessCode: null,
+          projectId,
+          projectName,
+          summary: `业主直接收款冲减${ownerAndProjectSummary ? ` · ${ownerAndProjectSummary}` : ""}`,
+          payerName: accountName,
+          payeeName: ownerName,
+          reason: fact?.description?.trim() || row.reason,
+          evidenceReference,
+          detailPath,
+          detailActionLabel
+        };
+      }
+
+      return {
+        businessKind: "owner_direct_receipt",
+        occurredDate,
+        businessCode: null,
+        projectId,
+        projectName,
+        summary: `业主直接工程款到账${ownerAndProjectSummary ? ` · ${ownerAndProjectSummary}` : ""}`,
+        payerName: ownerName,
+        payeeName: accountName,
+        reason: fact?.description?.trim() || row.reason,
+        evidenceReference,
+        detailPath,
+        detailActionLabel
+      };
+    }
+
     if (row.kind === "offline_backfill_payment" || row.kind === "offline_backfill_reversal") {
       const isReversal = row.kind === "offline_backfill_reversal";
       const rec = offlineBackfillByRegId.get(row.id);
@@ -3344,7 +3435,7 @@ export async function buildFundAccountHistoryDetails(
       });
     }
 
-    // Add included_in_opening confirmed upward contract remittances (opt-in toggle, affectsBalance = false)
+    // Add included_in_opening confirmed upward contract remittances & self-operated owner direct receipts (opt-in toggle, affectsBalance = false)
     const includedUpwardRemittances = upwardRemittances
       .filter(rec =>
         rec.fundOpeningTreatment === "included_in_opening" &&
@@ -3363,6 +3454,72 @@ export async function buildFundAccountHistoryDetails(
     for (const rec of includedUpwardRemittances) {
       const amountDecimal = centsToDecimal(rec.amountCents);
       const projectName = projectNameById.get(rec.projectId) ?? "原登记项目";
+      const isHistoricalReversal = rec.entryKind === "reversal" || rec.effectDirection === "decrease";
+      const isHistoricalCorrection = rec.entryKind === "correction";
+
+      if (rec.factType === "owner_payment_to_company") {
+        const ownerName = rec.counterpartyName?.trim() || "业主单位";
+        const ownerAndProjectSummary = [ownerName, projectName].filter(Boolean).join(" · ");
+        const businessKind: FundAccountLedgerBusinessKind = isHistoricalReversal
+          ? "owner_direct_reversal"
+          : isHistoricalCorrection
+            ? "owner_direct_correction"
+            : "owner_direct_receipt";
+        const summaryPrefix = isHistoricalReversal
+          ? "业主直接收款冲减（已含期初）"
+          : isHistoricalCorrection
+            ? "业主直接收款更正（已含期初）"
+            : "业主直接工程款到账";
+
+        entriesAsc.push({
+          id: `owner-direct:${rec.id}`,
+          entrySource: "owner_direct_receipt",
+          registrationId: null,
+          executionId: null,
+          scopeKey: scope.scopeKey,
+          accountName: scope.name,
+          accountKind: scope.kind,
+          kind: businessKind,
+          businessKind,
+          businessKindLabel: BUSINESS_KIND_LABELS[businessKind],
+          status: "confirmed",
+          statusLabel: isHistoricalReversal ? "已含核对余额（历史冲减）" : "已含核对余额（不重复增加）",
+          affectsBalance: false,
+          includedInOpening: true,
+          direction: "none",
+          changeYuan: null,
+          originalAmountYuan: amountDecimal.toFixed(4),
+          balanceAfterYuan: null,
+          occurredDate: formatDateOnly(rec.occurredAt, chinaDateOnly(rec.createdAt)),
+          recordedAt: toIso(rec.confirmedAt ?? rec.createdAt),
+          sequenceOrder: ++sequence,
+          businessCode: null,
+          projectId: rec.projectId,
+          projectName,
+          summary: `${summaryPrefix}${ownerAndProjectSummary ? ` · ${ownerAndProjectSummary}` : ""}`,
+          payerName: isHistoricalReversal ? scope.name : ownerName,
+          payeeName: isHistoricalReversal ? ownerName : scope.name,
+          reason: rec.description?.trim() || rec.evidenceReference?.trim() || "核对日前已含期初业主直接工程款",
+          evidenceReference: rec.evidenceReference?.trim() || null,
+          reconciliationNote: "历史业主直接工程款已含在当前核对余额内，仅记项目经营与业主收款台账，不重复增加当前余额",
+          actorName: resolveUserName(rec.recordedByUserId),
+          confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
+          confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
+          reviewNote: null,
+          closeReason: null,
+          closedByName: null,
+          detailPath: `/项目经营?projectId=${encodeURIComponent(rec.projectId)}&tab=operations`,
+          detailActionLabel: "查看项目收支",
+          sourceChanges: [],
+          coveredPaymentCount: 0,
+          approvalEvidence: [],
+          canConfirm: false,
+          canWithdraw: false,
+          pendingConfiguration: false
+        });
+        continue;
+      }
+
       const contract = rec.affiliateCompanyContractId
         ? affiliateCompanyContractById.get(rec.affiliateCompanyContractId)
         : undefined;
@@ -3378,8 +3535,6 @@ export async function buildFundAccountHistoryDetails(
         "施工企业";
       const refSummary = buildUpwardRemittanceReferenceSummary(contract, settlement, invoice);
       const businessCode = contract?.contractReference ?? null;
-      const isHistoricalReversal = rec.entryKind === "reversal" || rec.effectDirection === "decrease";
-      const isHistoricalCorrection = rec.entryKind === "correction";
       const businessKind: FundAccountLedgerBusinessKind = isHistoricalReversal
         ? "upward_remittance_reversal"
         : isHistoricalCorrection

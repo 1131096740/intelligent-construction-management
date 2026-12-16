@@ -25,6 +25,49 @@ export const FUND_ACCOUNT_OPENING_REQUIRED_CODE = "FUND_ACCOUNT_OPENING_REQUIRED
 export const CROSS_CORRECTION_CONFIRMATION_REQUIRED_CODE =
   "CROSS_CORRECTION_CONFIRMATION_REQUIRED";
 
+export type FundLinkedUpstreamFactType =
+  | "affiliate_remittance_to_company"
+  | "owner_payment_to_company";
+
+function fundLinkageProfile(factType: FundLinkedUpstreamFactType = "affiliate_remittance_to_company") {
+  if (factType === "owner_payment_to_company") {
+    return {
+      label: "业主直付我方收款",
+      receiptLabel: "业主工程款",
+      sourceNamePrefix: "业主工程款",
+      receiptKind: "owner_direct_receipt" as const,
+      correctionKind: "owner_direct_correction" as const,
+      reversalKind: "owner_direct_reversal" as const,
+      receiptNote: "业主直付我方总包公司核对后实收联动入账",
+      receiptReviewNote: "业主直付我方总包公司核对实收直接联动增加账户余额与项目资金来源",
+      correctionNote: "业主直付我方总包公司更正净差额调整",
+      correctionReviewNote: "业主直付我方总包公司更正净差额联动调整",
+      reversalNote: "业主直付我方总包公司红冲扣回余额",
+      reversalReviewNote: "业主直付我方总包公司冲减联动扣回账户余额"
+    };
+  }
+  return {
+    label: "施工企业向我方转款",
+    receiptLabel: "施工企业工程款",
+    sourceNamePrefix: "施工企业工程款",
+    receiptKind: "upward_remittance_receipt" as const,
+    correctionKind: "upward_remittance_correction" as const,
+    reversalKind: "upward_remittance_reversal" as const,
+    receiptNote: "施工企业向我方转款核对后实收联动入账",
+    receiptReviewNote: "施工企业向我方转款核对实收直接联动增加账户余额与项目资金来源",
+    correctionNote: "施工企业向我方转款同公司更正净差额调整",
+    correctionReviewNote: "施工企业向我方转款同公司更正净差额联动调整",
+    reversalNote: "施工企业向我方转款红冲/换公司扣回余额",
+    reversalReviewNote: "施工企业向我方转款冲减/换公司联动扣回账户余额"
+  };
+}
+
+function resolveFundLinkedFactType(factType?: string | null): FundLinkedUpstreamFactType {
+  return factType === "owner_payment_to_company"
+    ? "owner_payment_to_company"
+    : "affiliate_remittance_to_company";
+}
+
 export type LockedCompanyFundAccountState = {
   companyEntityId: string;
   accountId: string;
@@ -82,42 +125,52 @@ export function assertUpwardRemittanceActorCanRecord(
   options: {
     entryKind: "original" | "reversal";
     openingTreatment?: FundReceiptOpeningTreatment;
+    factType?: FundLinkedUpstreamFactType;
   }
 ): void {
+  const profile = fundLinkageProfile(options.factType);
   const isFinanceDirector = roles.includes("finance_director");
   const isFinanceStaff = roles.includes("finance_staff");
   if (!isFinanceDirector && !isFinanceStaff) {
     if (roles.includes("finance_accountant")) {
       throw new ForbiddenException(
-        "会计岗位对施工企业向我方转款仅限只读查看，不能登记、确认或冲红"
+        `会计岗位对${profile.label}仅限只读查看，不能登记、确认或冲红`
       );
     }
     if (roles.includes("comprehensive_director")) {
       throw new ForbiddenException(
-        "综合部主管不再代录施工企业向我方转款，请由出纳或财务主管办理"
+        `综合部主管不再代录${profile.label}，请由出纳或财务主管办理`
       );
     }
-    throw new ForbiddenException("只有出纳或财务主管可以办理施工企业向我方转款");
+    throw new ForbiddenException(`只有出纳或财务主管可以办理${profile.label}`);
   }
   if (options.entryKind === "reversal" && !isFinanceDirector) {
-    throw new ForbiddenException("施工企业向我方转款单独红冲仅限财务主管操作");
+    throw new ForbiddenException(`${profile.label}单独红冲仅限财务主管操作`);
   }
   if (options.openingTreatment === "included_in_opening" && !isFinanceDirector) {
     throw new ForbiddenException(
-      "归入期初余额仅限财务主管操作，出纳不能将转款归入期初余额"
+      "归入期初余额仅限财务主管操作，出纳不能将收款归入期初余额"
     );
   }
 }
 
-export function assertUpwardRemittanceActorCanConfirm(roles: readonly RoleKey[]): void {
+export function assertUpwardRemittanceActorCanConfirm(
+  roles: readonly RoleKey[],
+  factType?: FundLinkedUpstreamFactType
+): void {
+  const profile = fundLinkageProfile(factType);
   if (roles.includes("finance_director")) return;
   if (roles.includes("finance_accountant")) {
-    throw new ForbiddenException("会计岗位对施工企业向我方转款仅限只读查看，不能执行确认");
+    throw new ForbiddenException(`会计岗位对${profile.label}仅限只读查看，不能执行确认`);
   }
-  throw new ForbiddenException("施工企业向我方转款确认仅限财务主管操作");
+  throw new ForbiddenException(`${profile.label}确认仅限财务主管操作`);
 }
 
-export function assertUpwardRemittanceActorCanCorrect(roles: readonly RoleKey[]): void {
+export function assertUpwardRemittanceActorCanCorrect(
+  roles: readonly RoleKey[],
+  factType?: FundLinkedUpstreamFactType
+): void {
+  const profile = fundLinkageProfile(factType);
   if (
     roles.includes("finance_staff") ||
     roles.includes("comprehensive_director") ||
@@ -126,9 +179,9 @@ export function assertUpwardRemittanceActorCanCorrect(roles: readonly RoleKey[])
     return;
   }
   if (roles.includes("finance_accountant")) {
-    throw new ForbiddenException("会计岗位对施工企业向我方转款仅限只读查看，不能发起更正");
+    throw new ForbiddenException(`会计岗位对${profile.label}仅限只读查看，不能发起更正`);
   }
-  throw new ForbiddenException("只有出纳、综合部主管或财务主管可以发起施工企业向我方转款更正");
+  throw new ForbiddenException(`只有出纳、综合部主管或财务主管可以发起${profile.label}更正`);
 }
 
 export function resolveUpwardRemittanceOpeningTreatment(params: {
@@ -139,6 +192,7 @@ export function resolveUpwardRemittanceOpeningTreatment(params: {
   requestedTreatment?: FundReceiptOpeningTreatment;
   requireExplicitSameDateChoice: boolean;
   fallbackSameDateTreatment?: FundReceiptOpeningTreatment;
+  factType?: FundLinkedUpstreamFactType;
 }): FundReceiptOpeningTreatment {
   const {
     occurredAt,
@@ -147,8 +201,10 @@ export function resolveUpwardRemittanceOpeningTreatment(params: {
     pendingReview,
     requestedTreatment,
     requireExplicitSameDateChoice,
-    fallbackSameDateTreatment
+    fallbackSameDateTreatment,
+    factType
   } = params;
+  const profile = fundLinkageProfile(factType);
   const receivedOn = chinaDateOnly(occurredAt);
   let chosen: FundReceiptOpeningTreatment;
 
@@ -177,7 +233,7 @@ export function resolveUpwardRemittanceOpeningTreatment(params: {
     openingTreatment: chosen,
     anchorAsOfDate: asOfDate,
     currentBalanceKnown,
-    receiptLabel: "施工企业工程款",
+    receiptLabel: profile.receiptLabel,
     onBalanceUnknownError: (message) => new ConflictException(message)
   });
 
@@ -207,7 +263,7 @@ export async function lockCompanyFundAccountsInOrder(
       throw new ConflictException({
         code: FUND_ACCOUNT_OPENING_REQUIRED_CODE,
         message:
-          "收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入施工企业转我方"
+          "收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入项目工程款收款"
       });
     }
   }
@@ -245,7 +301,7 @@ export async function lockCompanyFundAccountsInOrder(
       throw new ConflictException({
         code: FUND_ACCOUNT_OPENING_REQUIRED_CODE,
         message:
-          "收款公司尚未在「资金账户 → 各公司资金」确认期初余额或核对基准日，请先完成期初登记后再录入施工企业转我方"
+          "收款公司尚未在「资金账户 → 各公司资金」确认期初余额或核对基准日，请先完成期初登记后再录入项目工程款收款"
       });
     }
 
@@ -287,14 +343,14 @@ export async function findLatestEffectiveRemittanceFact<
     const correction = children.find((row) => row.entryKind === "correction");
     if (reversal && correction) {
       if (visited.has(correction.id)) {
-        throw new ConflictException("施工企业向我方转款更正链存在异常循环，请联系管理员");
+        throw new ConflictException("项目收款更正链存在异常循环，请联系管理员");
       }
       visited.add(correction.id);
       current = correction as unknown as T;
       continue;
     }
     if (reversal && !correction) {
-      throw new ConflictException("该笔施工企业向我方转款已红冲，不能再次更正或重复扣款");
+      throw new ConflictException("该笔项目收款已红冲，不能再次更正或重复扣款");
     }
     break;
   }
@@ -306,6 +362,8 @@ export async function creditAccountForUpwardRemittance(params: {
   accountState: LockedCompanyFundAccountState;
   projectId: string;
   affiliateName: string;
+  sourceCounterpartyName?: string;
+  factType?: FundLinkedUpstreamFactType;
   amountCents: bigint;
   evidenceReference: string;
   reason: string;
@@ -323,6 +381,8 @@ export async function creditAccountForUpwardRemittance(params: {
     accountState,
     projectId,
     affiliateName,
+    sourceCounterpartyName,
+    factType,
     amountCents,
     evidenceReference,
     reason,
@@ -330,6 +390,7 @@ export async function creditAccountForUpwardRemittance(params: {
     idempotencyKey,
     now
   } = params;
+  const profile = fundLinkageProfile(factType);
   const { currentReg } = accountState;
   if (accountState.pendingReview || currentReg.balanceYuan === null) {
     throw new ConflictException(
@@ -353,7 +414,7 @@ export async function creditAccountForUpwardRemittance(params: {
   const payloadFingerprint = createHash("sha256")
     .update(
       JSON.stringify({
-        kind: "upward_remittance_receipt",
+        kind: profile.receiptKind,
         accountId: accountState.accountId,
         previousRegistrationId: currentReg.id,
         projectId,
@@ -371,21 +432,21 @@ export async function creditAccountForUpwardRemittance(params: {
       id: registrationId,
       accountId: accountState.accountId,
       version: currentReg.version + 1,
-      kind: "upward_remittance_receipt",
+      kind: profile.receiptKind,
       status: "confirmed",
       previousRegistrationId: currentReg.id,
       balanceYuan: nextBalanceYuan,
       coveredExecutionIds: currentReg.coveredExecutionIds,
       asOfDate: currentReg.asOfDate,
       evidenceReference,
-      reconciliationNote: "施工企业向我方转款核对后实收联动入账",
+      reconciliationNote: profile.receiptNote,
       reason,
       idempotencyKey,
       payloadFingerprint,
       createdByUserId: actorUserId,
       confirmedByUserId: actorUserId,
       confirmedAt: now,
-      reviewNote: "施工企业向我方转款核对实收直接联动增加账户余额与项目资金来源"
+      reviewNote: profile.receiptReviewNote
     }
   });
 
@@ -404,6 +465,8 @@ export async function creditAccountForUpwardRemittance(params: {
     });
   }
 
+  const counterpartyLabel =
+    (sourceCounterpartyName ?? affiliateName).trim() || affiliateName;
   const sourceBatch = await tx.fundAccountSourceBatch.create({
     data: {
       registrationId,
@@ -412,7 +475,7 @@ export async function creditAccountForUpwardRemittance(params: {
       receivedTransferLineId: null,
       amountYuan,
       sourceStatus: "known",
-      sourceName: `施工企业工程款 · ${affiliateName}`,
+      sourceName: `${profile.sourceNamePrefix} · ${counterpartyLabel}`,
       projectStatus: "project",
       projectId
     }
@@ -605,6 +668,7 @@ export async function inspectRemittanceBatchAdjustment(params: {
   }
 
   const available = await availableRegisteredBalance(tx, accountState.currentReg);
+  const profile = fundLinkageProfile(resolveFundLinkedFactType(baseFact.factType));
   const evaluation = evaluatePostOpeningReceiptReversal({
     currentConfirmed: accountState.currentReg,
     available,
@@ -614,7 +678,7 @@ export async function inspectRemittanceBatchAdjustment(params: {
     maxConfirmedCorrectionVersion: maxCorrectionReg?.version ?? null,
     sourceBatchId: originSourceBatchId,
     expectedDebitYuan: centsToRegisteredBalanceDecimal(requiredDebitCents),
-    receiptLabel: "施工企业向我方转款"
+    receiptLabel: profile.label
   });
 
   if (!evaluation.reversible) {
@@ -678,11 +742,12 @@ export async function adjustAccountForSameCompanyCorrection(params: {
     data: { writeRevision: { increment: 1 } }
   });
 
+  const profile = fundLinkageProfile(resolveFundLinkedFactType(baseFact.factType));
   const registrationId = randomUUID();
   const payloadFingerprint = createHash("sha256")
     .update(
       JSON.stringify({
-        kind: "upward_remittance_correction",
+        kind: profile.correctionKind,
         accountId: accountState.accountId,
         previousRegistrationId: currentReg.id,
         baseFactId: baseFact.id,
@@ -700,21 +765,21 @@ export async function adjustAccountForSameCompanyCorrection(params: {
       id: registrationId,
       accountId: accountState.accountId,
       version: currentReg.version + 1,
-      kind: "upward_remittance_correction",
+      kind: profile.correctionKind,
       status: "confirmed",
       previousRegistrationId: currentReg.id,
       balanceYuan: nextBalanceYuan,
       coveredExecutionIds: currentReg.coveredExecutionIds,
       asOfDate: currentReg.asOfDate,
       evidenceReference,
-      reconciliationNote: "施工企业向我方转款同公司更正净差额调整",
+      reconciliationNote: profile.correctionNote,
       reason,
       idempotencyKey,
       payloadFingerprint,
       createdByUserId: actorUserId,
       confirmedByUserId: actorUserId,
       confirmedAt: now,
-      reviewNote: "施工企业向我方转款同公司更正净差额联动调整"
+      reviewNote: profile.correctionReviewNote
     }
   });
 
@@ -798,11 +863,12 @@ export async function debitAccountForUpwardRemittanceReversal(params: {
     data: { writeRevision: { increment: 1 } }
   });
 
+  const profile = fundLinkageProfile(resolveFundLinkedFactType(baseFact.factType));
   const registrationId = randomUUID();
   const payloadFingerprint = createHash("sha256")
     .update(
       JSON.stringify({
-        kind: "upward_remittance_reversal",
+        kind: profile.reversalKind,
         accountId: accountState.accountId,
         previousRegistrationId: currentReg.id,
         baseFactId: baseFact.id,
@@ -820,21 +886,21 @@ export async function debitAccountForUpwardRemittanceReversal(params: {
       id: registrationId,
       accountId: accountState.accountId,
       version: currentReg.version + 1,
-      kind: "upward_remittance_reversal",
+      kind: profile.reversalKind,
       status: "confirmed",
       previousRegistrationId: currentReg.id,
       balanceYuan: nextBalanceYuan,
       coveredExecutionIds: currentReg.coveredExecutionIds,
       asOfDate: currentReg.asOfDate,
       evidenceReference,
-      reconciliationNote: "施工企业向我方转款红冲/换公司扣回余额",
+      reconciliationNote: profile.reversalNote,
       reason,
       idempotencyKey,
       payloadFingerprint,
       createdByUserId: actorUserId,
       confirmedByUserId: actorUserId,
       confirmedAt: now,
-      reviewNote: "施工企业向我方转款冲减/换公司联动扣回账户余额"
+      reviewNote: profile.reversalReviewNote
     }
   });
 

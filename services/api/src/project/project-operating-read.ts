@@ -9,6 +9,7 @@ import {
 import { readProjectOwnerBalance } from "./project-owner-balance";
 import { BadRequestException, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import type { ProjectContractingMode } from "@jiangkong/shared-domain";
 import { timingSafeEqual } from "node:crypto";
 import { moneyCentsToApi } from "../money/decimal-money";
 import {
@@ -455,7 +456,16 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
         ] = await Promise.all([
             tx.project.findFirst({
               where: { id: projectId, isActive: true },
-              select: { id: true, code: true, name: true }
+              select: {
+                id: true,
+                code: true,
+                name: true,
+                contractingMode: true,
+                generalContractorCompanyEntityId: true,
+                generalContractorCompanyEntityVersionId: true,
+                constructionEnterpriseLockedAt: true,
+                operatingLedgerEffectiveDate: true
+              }
             }),
             tx.projectUpstreamFundFact.count({
               where: { projectId, basisType: "written" }
@@ -855,8 +865,128 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
             };
           });
 
+        const isSelfOperated = project?.contractingMode === "self_operated";
+        const [activeExternalAffiliate, selfOperatedAnchor] =
+          project && typeof tx.projectAffiliateAssignment?.findFirst === "function"
+            ? await Promise.all([
+                isSelfOperated
+                  ? Promise.resolve(null)
+                  : tx.projectAffiliateAssignment.findFirst({
+                      where: { projectId, endedAt: null, assignmentKind: "external_affiliate" },
+                      orderBy: { effectiveFrom: "desc" },
+                      select: {
+                        id: true,
+                        businessPartyId: true,
+                        businessPartyVersionId: true,
+                        affiliateNameSnapshot: true,
+                        affiliateCreditCodeSnapshot: true,
+                        effectiveFrom: true
+                      }
+                    }),
+                isSelfOperated
+                  ? tx.projectAffiliateAssignment.findFirst({
+                      where: { projectId, endedAt: null, assignmentKind: "self_operated_anchor" },
+                      orderBy: { effectiveFrom: "desc" },
+                      select: {
+                        sourceCompanyEntityId: true,
+                        sourceCompanyEntityVersionId: true,
+                        affiliateNameSnapshot: true,
+                        affiliateCreditCodeSnapshot: true,
+                        effectiveFrom: true
+                      }
+                    })
+                  : Promise.resolve(null)
+              ])
+            : [null, null];
+
+        const contractingMode: ProjectContractingMode =
+          project?.contractingMode === "self_operated" ||
+          project?.contractingMode === "external_construction_enterprise" ||
+          project?.contractingMode === "unconfigured"
+            ? project.contractingMode
+            : activeExternalAffiliate
+              ? "external_construction_enterprise"
+              : "unconfigured";
+
+        let generalContractorCompany: {
+          companyEntityId: string;
+          companyEntityVersionId: string;
+          name: string;
+          creditCode: string | null;
+          effectiveFrom: string;
+          lockedAt: string | null;
+          isLocked: boolean;
+        } | null = null;
+        if (contractingMode === "self_operated" && project) {
+          if (selfOperatedAnchor) {
+            generalContractorCompany = {
+              companyEntityId:
+                project.generalContractorCompanyEntityId ??
+                selfOperatedAnchor.sourceCompanyEntityId ??
+                "",
+              companyEntityVersionId:
+                project.generalContractorCompanyEntityVersionId ??
+                selfOperatedAnchor.sourceCompanyEntityVersionId ??
+                "",
+              name: selfOperatedAnchor.affiliateNameSnapshot,
+              creditCode: selfOperatedAnchor.affiliateCreditCodeSnapshot,
+              effectiveFrom: selfOperatedAnchor.effectiveFrom.toISOString().slice(0, 10),
+              lockedAt: project.constructionEnterpriseLockedAt?.toISOString() ?? null,
+              isLocked: true
+            };
+          } else if (
+            project.generalContractorCompanyEntityId &&
+            project.generalContractorCompanyEntityVersionId &&
+            typeof tx.companyEntityVersion?.findUnique === "function"
+          ) {
+            const companyVersion = await tx.companyEntityVersion.findUnique({
+              where: { id: project.generalContractorCompanyEntityVersionId },
+              select: { name: true, unifiedSocialCreditCode: true }
+            });
+            if (companyVersion) {
+              const fallbackDate =
+                project.operatingLedgerEffectiveDate ??
+                project.constructionEnterpriseLockedAt ??
+                new Date();
+              generalContractorCompany = {
+                companyEntityId: project.generalContractorCompanyEntityId,
+                companyEntityVersionId: project.generalContractorCompanyEntityVersionId,
+                name: companyVersion.name,
+                creditCode: companyVersion.unifiedSocialCreditCode ?? null,
+                effectiveFrom: fallbackDate.toISOString().slice(0, 10),
+                lockedAt: project.constructionEnterpriseLockedAt?.toISOString() ?? null,
+                isLocked: true
+              };
+            }
+          }
+        }
+
+        const constructionEnterprise =
+          contractingMode === "external_construction_enterprise" && activeExternalAffiliate
+            ? {
+                assignmentId: activeExternalAffiliate.id,
+                businessPartyId: activeExternalAffiliate.businessPartyId,
+                businessPartyVersionId: activeExternalAffiliate.businessPartyVersionId,
+                name: activeExternalAffiliate.affiliateNameSnapshot,
+                creditCode: activeExternalAffiliate.affiliateCreditCodeSnapshot,
+                effectiveFrom: activeExternalAffiliate.effectiveFrom.toISOString().slice(0, 10),
+                lockedAt: project?.constructionEnterpriseLockedAt?.toISOString() ?? null,
+                isLocked: true
+              }
+            : null;
+
         return {
-          project,
+          project: project
+            ? {
+                id: project.id,
+                code: project.code,
+                name: project.name,
+                contractingMode
+              }
+            : null,
+          contractingMode,
+          constructionEnterprise,
+          generalContractorCompany,
           writtenCount,
           oralCount,
           contracts,
@@ -873,6 +1003,9 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     );
   const {
     project,
+    contractingMode,
+    constructionEnterprise,
+    generalContractorCompany,
     writtenCount,
     oralCount,
     contracts,
@@ -934,6 +1067,9 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     projectionAsOf: projection.asOf,
     projectionIntegrity: projection.integrity,
     project,
+    contractingMode,
+    constructionEnterprise,
+    generalContractorCompany,
     cash: {
       actualReceiptsCents: null,
       legacyReceiptsCents: null,

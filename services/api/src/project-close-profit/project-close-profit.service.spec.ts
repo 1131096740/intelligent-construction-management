@@ -1798,3 +1798,252 @@ describe("Issue #758 ProjectCloseProfit pre-auth & idempotency binding", () => {
     ).rejects.toThrow("幂等键已用于不同的项目收口操作");
   });
 });
+
+describe("自营总包项目结项暂分与总包持资归集", () => {
+  it("自营项目暂分利润时读取 self_operated_anchor 而非 external_affiliate，且不向结项事实泄漏外部施工企业主体", async () => {
+    const readAt = new Date("2026-12-18T10:30:00.000Z");
+    const tx = temporaryDistributionTx(readAt);
+    tx.project.findUnique.mockResolvedValue({
+      isActive: true,
+      operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z"),
+      contractingMode: "self_operated"
+    });
+    tx.projectAffiliateAssignment.findFirst.mockResolvedValue({
+      id: "anchor-self-1",
+      businessPartyVersionId: "company-version-1",
+      affiliateNameSnapshot: "甲总包公司",
+      affiliateCreditCodeSnapshot: "91310000GC"
+    });
+    const ledger = { appendConfirmedSourceInTransaction: jest.fn().mockResolvedValue({}) };
+    const service = new ProjectCloseProfitService(
+      { $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as never,
+      { readProjectInTransaction: jest.fn().mockResolvedValue(completeProjection(readAt)) } as never,
+      {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+          new Map([["project-1", ["finance_director"]]])
+        )
+      } as never,
+      { record: jest.fn() } as never,
+      ledger as never
+    );
+
+    const res = await service.createTemporaryDistribution("finance-user", "project-1", {
+      expectedProjectionFingerprint: "projection-fingerprint",
+      idempotencyKey: randomUUID(),
+      basis: { summary: "自营项目允许暂分", evidenceFileIds: [] },
+      projectParticipatingCompanyId: "participant-1",
+      amountCents: "1000"
+    });
+
+    expect(res).toMatchObject({
+      temporaryDistributionId: "temporary-1",
+      profitAuthorizationId: "authorization-1",
+      amountCents: "1000"
+    });
+    expect(tx.projectAffiliateAssignment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          projectId: "project-1",
+          assignmentKind: "self_operated_anchor",
+          endedAt: null
+        }
+      })
+    );
+    expect(ledger.appendConfirmedSourceInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        affiliateAssignmentId: "anchor-self-1",
+        affiliateBusinessPartyVersionId: "company-version-1",
+        affiliateNameSnapshot: "甲总包公司",
+        subjects: {},
+        impacts: [
+          expect.objectContaining({
+            impactKind: "temporary_profit_distribution",
+            subject: { kind: "participating_company", id: "company-1" }
+          })
+        ]
+      }),
+      "finance-user"
+    );
+  });
+
+  it("自营项目缺失 self_operated_anchor 时返回准确的自营锚点冲突提示而非施工企业报错", async () => {
+    const readAt = new Date("2026-12-18T10:30:00.000Z");
+    const tx = temporaryDistributionTx(readAt);
+    tx.project.findUnique.mockResolvedValue({
+      isActive: true,
+      operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z"),
+      contractingMode: "self_operated"
+    });
+    tx.projectAffiliateAssignment.findFirst.mockResolvedValue(null);
+    const service = new ProjectCloseProfitService(
+      { $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as never,
+      { readProjectInTransaction: jest.fn().mockResolvedValue(completeProjection(readAt)) } as never,
+      {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+          new Map([["project-1", ["finance_director"]]])
+        )
+      } as never,
+      { record: jest.fn() } as never,
+      { appendConfirmedSourceInTransaction: jest.fn() } as never
+    );
+
+    await expect(
+      service.createTemporaryDistribution("finance-user", "project-1", {
+        expectedProjectionFingerprint: "projection-fingerprint",
+        idempotencyKey: randomUUID(),
+        basis: { summary: "锚点缺失校验", evidenceFileIds: [] },
+        projectParticipatingCompanyId: "participant-1",
+        amountCents: "1000"
+      })
+    ).rejects.toThrow("项目经营账或自营总包锚点快照不完整，不能暂分利润");
+  });
+
+  it("自营项目结项分配按 companyEntityId 精准归集 owner_payment_to_company 持资（含冲减、下游实付与版本折叠），不重复计算且忽略外部施工企业分录", async () => {
+    const readAt = new Date("2026-12-18T11:00:00.000Z");
+    const tx = distributionTx(readAt);
+    tx.projectCloseStageVersion.create.mockResolvedValue({
+      id: "stage-self-6",
+      stageKey: "profit_distribution_completed",
+      revision: 1,
+      status: "completed",
+      confirmedAt: readAt
+    });
+    tx.projectCloseDistribution.create.mockResolvedValue({
+      id: "distribution-self-1",
+      revision: 1,
+      confirmedAt: readAt
+    });
+    tx.projectProfitDistributionAuthorization.findMany.mockResolvedValue([]);
+    const lockedProjection = completeProjection(readAt);
+    lockedProjection.projection.details = [
+      // 业主直接收款至我方总包公司（companyEntityId = "company-1"）：+5000
+      {
+        subjectKind: "participating_company",
+        subjectId: "company-1",
+        impactKind: "company_project_funds_increase",
+        signedImpactCents: "5000"
+      },
+      // 业主直付对应的应收核减：不计入公司项目资金持资
+      {
+        subjectKind: "participating_company",
+        subjectId: "company-1",
+        impactKind: "receivable_decrease",
+        signedImpactCents: "-5000"
+      },
+      // 业主直付冲减：-1000
+      {
+        subjectKind: "participating_company",
+        subjectId: "company-1",
+        impactKind: "company_project_funds_increase",
+        signedImpactCents: "-1000"
+      },
+      // 下游实付（按 companyEntityVersionId 记账也能折叠到同一 companyEntityId）：-1500 => 净持资 2500
+      {
+        subjectKind: "participating_company",
+        subjectId: "company-version-1",
+        impactKind: "company_project_funds_decrease",
+        signedImpactCents: "-1500"
+      },
+      // 外部施工企业分录（防御性测试）：绝不可混入总包持资
+      {
+        subjectKind: "construction_enterprise",
+        subjectId: "company-1",
+        impactKind: "construction_enterprise_funds_increase",
+        signedImpactCents: "9999"
+      }
+    ];
+    const service = new ProjectCloseProfitService(
+      { $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as never,
+      { readProjectInTransaction: jest.fn().mockResolvedValue(lockedProjection) } as never,
+      {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+          new Map([["project-1", ["general_manager"]]])
+        )
+      } as never,
+      { record: jest.fn() } as never
+    );
+
+    await service.confirmDistribution("gm-user", "project-1", {
+      expectedProjectionFingerprint: "projection-fingerprint",
+      idempotencyKey: randomUUID(),
+      submissionId: "5a648f91-5085-4dad-b6fb-d5b9aac5d9f7"
+    });
+
+    // finalShare = 6000, currentCompanyProjectFunds = 2500 => existingFundsApplied = 2500, toReceive = 3500
+    expect(tx.projectCloseDistributionLine.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          companyEntityId: "company-1",
+          existingFundsAppliedCents: 2500n,
+          actualTransferCents: 0n,
+          toReceiveCents: 3500n,
+          toReturnCents: 0n,
+          sourceSnapshot: expect.objectContaining({
+            currentCompanyProjectFundsCents: "2500"
+          })
+        })
+      ]
+    });
+  });
+
+  it("流式聚合投影 details 为空时优先从 companyProjectFundsByCompanyCents 归集总包持资（真实 PG16 路径回归）", async () => {
+    const readAt = new Date("2026-12-18T10:30:00.000Z");
+    const tx = distributionTx(readAt);
+    tx.projectCloseStageVersion.create.mockResolvedValue({
+      id: "stage-self-stream-6",
+      stageKey: "profit_distribution_completed",
+      revision: 1,
+      status: "completed",
+      confirmedAt: readAt
+    });
+    tx.projectCloseDistribution.create.mockResolvedValue({
+      id: "distribution-self-stream-1",
+      revision: 1,
+      confirmedAt: readAt
+    });
+    tx.projectProfitDistributionAuthorization.findMany.mockResolvedValue([]);
+    tx.projectTemporaryProfitDistribution.findMany.mockResolvedValue([]);
+    const lockedProjection = completeProjection(readAt);
+    lockedProjection.projection.details = [];
+    (
+      lockedProjection.projection as unknown as {
+        companyProjectFundsByCompanyCents?: Record<string, string>;
+      }
+    ).companyProjectFundsByCompanyCents = {
+      "company-1": "4000",
+      "company-version-1": "-1500"
+    };
+    const service = new ProjectCloseProfitService(
+      { $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as never,
+      { readProjectInTransaction: jest.fn().mockResolvedValue(lockedProjection) } as never,
+      {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+          new Map([["project-1", ["general_manager"]]])
+        )
+      } as never,
+      { record: jest.fn() } as never
+    );
+
+    await service.confirmDistribution("gm-user", "project-1", {
+      expectedProjectionFingerprint: "projection-fingerprint",
+      idempotencyKey: randomUUID(),
+      submissionId: "5a648f91-5085-4dad-b6fb-d5b9aac5d9f7"
+    });
+
+    expect(tx.projectCloseDistributionLine.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          companyEntityId: "company-1",
+          existingFundsAppliedCents: 2500n,
+          actualTransferCents: 0n,
+          toReceiveCents: 3500n,
+          toReturnCents: 0n,
+          sourceSnapshot: expect.objectContaining({
+            currentCompanyProjectFundsCents: "2500"
+          })
+        })
+      ]
+    });
+  });
+});

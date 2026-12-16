@@ -18,6 +18,8 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { stableNamedSubjectId } from "../operating-ledger/formal-operating-source.helpers";
+import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
+import type { FundReceiptOpeningTreatment } from "../fund-account/fund-receipt-opening-policy";
 import type { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-payment.dto";
 import type { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
 import {
@@ -36,7 +38,14 @@ import {
 } from "./project-owner-balance";
 import { ProjectUpstreamFundBusinessEntryService } from "./project-upstream-fund-business-entry.service";
 import { upstreamFundRequestFingerprint } from "./project-upstream-fund";
-import { SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE } from "./project-affiliate-subject";
+import {
+  assertUpwardRemittanceActorCanRecord,
+  creditAccountForUpwardRemittance,
+  enforceUpwardRemittanceConstraintsImmediate,
+  lockCompanyFundAccountsInOrder,
+  normalizeUpwardRemittanceOpeningTreatment,
+  resolveUpwardRemittanceOpeningTreatment
+} from "./project-upward-remittance-fund";
 
 const YUAN4_SCALE = 10_000n;
 
@@ -215,7 +224,8 @@ export function summarizeOwnerControlFromOperatingImpacts(
 
     if (
       row.factKind === "owner_payment" &&
-      row.impactKind === "construction_enterprise_funds_increase"
+      (row.impactKind === "construction_enterprise_funds_increase" ||
+        row.impactKind === "company_project_funds_increase")
     ) {
       ownerPaidUnits += signedUnits;
       continue;
@@ -517,8 +527,7 @@ export async function recordProjectOwnerSettlement(
       }
       affiliateAssignmentId = anchor.id;
       affiliateBusinessPartyVersionId = anchor.businessPartyVersionId;
-      ownerSettlementCounterpartyId =
-        anchor.businessPartyId ?? project.generalContractorCompanyEntityId;
+      ownerSettlementCounterpartyId = project.generalContractorCompanyEntityId;
     } else {
       const affiliate = await resolveProjectAffiliateForDate(
         tx,
@@ -650,23 +659,32 @@ export async function recordProjectOwnerPayment(
   }
 
   const amountCents = parsePositivePaymentAmountCents(input.amountYuan);
+  const requestedEvidenceReference = optionalTrimmed(input.evidenceReference);
+  const requestedOpeningTreatment = normalizeUpwardRemittanceOpeningTreatment(
+    input.fundOpeningTreatment
+  );
   if (!deps.auth) {
     throw new Error("缺少身份认证服务，无法核验业主付款登录密码");
   }
 
-  const requestFingerprint = upstreamFundRequestFingerprint({
-    factType: "owner_payment_to_affiliate",
-    basisType: "written",
-    entryKind: "original",
-    effectDirection: "increase",
-    occurredAt: paidAt.toISOString(),
-    amountCents: amountCents.toString(),
-    counterpartyName: ownerName,
-    evidenceFileId: voucherFileId,
-    description: remark ?? undefined,
-    ...(periodLabel ? { periodLabel } : {}),
-    confirmedReceipt: true
-  });
+  const buildRequestFingerprint = (
+    factType: "owner_payment_to_affiliate" | "owner_payment_to_company"
+  ) =>
+    upstreamFundRequestFingerprint({
+      factType,
+      basisType: "written",
+      entryKind: "original",
+      effectDirection: "increase",
+      occurredAt: paidAt.toISOString(),
+      amountCents: amountCents.toString(),
+      counterpartyName: ownerName,
+      evidenceFileId: voucherFileId,
+      description: remark ?? undefined,
+      ...(periodLabel ? { periodLabel } : {}),
+      ...(requestedEvidenceReference ? { evidenceReference: requestedEvidenceReference } : {}),
+      ...(requestedOpeningTreatment ? { fundOpeningTreatment: requestedOpeningTreatment } : {}),
+      confirmedReceipt: true
+    });
 
   let skipPasswordForReplay = false;
   if (
@@ -677,10 +695,14 @@ export async function recordProjectOwnerPayment(
       where: { idempotencyKey }
     });
     if (existingPre) {
+      const preFactType =
+        existingPre.factType === "owner_payment_to_company"
+          ? "owner_payment_to_company"
+          : "owner_payment_to_affiliate";
       if (
         existingPre.projectId !== projectId ||
         existingPre.recordedByUserId !== actorUserId ||
-        existingPre.requestFingerprint !== requestFingerprint
+        existingPre.requestFingerprint !== buildRequestFingerprint(preFactType)
       ) {
         throw new ConflictException("业主付款登记编号已用于其他资料");
       }
@@ -697,28 +719,54 @@ export async function recordProjectOwnerPayment(
       : (await deps.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined)
     : null;
 
+  let lastResolvedFactType: "owner_payment_to_affiliate" | "owner_payment_to_company" =
+    "owner_payment_to_affiliate";
   try {
     return await deps.prisma.$transaction(async (tx) => {
       await lockMasterDataRow(tx, "Project", projectId);
       const scopes = await new ProjectVisibilityService(deps.prisma)
         .effectiveRoleScopesInTransaction(tx, actorUserId, projectId);
       const activeRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
-      const recordedByRoleKey = canPerform("project.upstream_fund_fact.record", activeRoles)
-        ? pickRecordedByRoleKey(activeRoles)
-        : null;
-      if (!recordedByRoleKey) {
-        throw new ForbiddenException("当前岗位无权登记业主付款");
-      }
 
       const project = await tx.project.findFirst({
         where: { id: projectId, isActive: true },
-        select: { id: true, operatingLedgerEffectiveDate: true, contractingMode: true }
+        select: {
+          id: true,
+          operatingLedgerEffectiveDate: true,
+          contractingMode: true,
+          generalContractorCompanyEntityId: true
+        }
       });
       if (!project) {
         throw new NotFoundException("项目不存在或已停用，请刷新后重试");
       }
-      if (project.contractingMode === "self_operated") {
-        throw new BadRequestException(SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE);
+      const isSelfOperated = project.contractingMode === "self_operated";
+      const factType = isSelfOperated
+        ? "owner_payment_to_company"
+        : "owner_payment_to_affiliate";
+      lastResolvedFactType = factType;
+      const requestFingerprint = buildRequestFingerprint(factType);
+
+      let recordedByRoleKey: RoleKey | null;
+      if (isSelfOperated) {
+        if (!canPerform("project.upstream_fund_fact.record", activeRoles)) {
+          throw new ForbiddenException("当前岗位无权登记业主付款");
+        }
+        assertUpwardRemittanceActorCanRecord(activeRoles, {
+          entryKind: "original",
+          openingTreatment: requestedOpeningTreatment,
+          factType: "owner_payment_to_company"
+        });
+        recordedByRoleKey = activeRoles.includes("finance_director")
+          ? "finance_director"
+          : "finance_staff";
+      } else {
+        recordedByRoleKey = canPerform("project.upstream_fund_fact.record", activeRoles)
+          ? pickRecordedByRoleKey(activeRoles)
+          : null;
+        if (!recordedByRoleKey) {
+          throw new ForbiddenException("当前岗位无权登记业主付款");
+        }
       }
 
       const existing = await tx.projectUpstreamFundFact.findUnique({
@@ -756,13 +804,6 @@ export async function recordProjectOwnerPayment(
         throw new BadRequestException("项目尚未启用经营账，请先在项目经营配置中启用经营账");
       }
 
-      const affiliate = await resolveProjectAffiliateForDate(
-        tx,
-        projectId,
-        paidAt,
-        "业主付款日期"
-      );
-
       const evidence = await tx.fileObject.findUnique({
         where: { id: voucherFileId },
         select: {
@@ -786,14 +827,148 @@ export async function recordProjectOwnerPayment(
         throw new BadRequestException("业主付款到账凭证尚未完成有效性校验");
       }
 
-      const signature = await snapshotApprovalSignature(tx, actorUserId, { required: false });
+      let affiliateAssignmentId: string;
+      let affiliateBusinessPartyVersionId: string;
+      let affiliateNameSnapshot: string;
+      let companyEntityId: string | null = null;
+      let fundLinkage: {
+        evidenceReference: string | null;
+        fundOpeningTreatment: FundReceiptOpeningTreatment | null;
+        fundAnchorAsOfDate: string | null;
+        fundAccountId: string | null;
+        fundRegistrationId: string | null;
+        fundSourceBatchId: string | null;
+        fundBalanceSkippedReason: string | null;
+      } = {
+        evidenceReference: null,
+        fundOpeningTreatment: null,
+        fundAnchorAsOfDate: null,
+        fundAccountId: null,
+        fundRegistrationId: null,
+        fundSourceBatchId: null,
+        fundBalanceSkippedReason: null
+      };
+
+      if (isSelfOperated) {
+        if (!project.generalContractorCompanyEntityId) {
+          throw new BadRequestException("项目缺少自营总包公司配置，请先在项目设置中完成绑定");
+        }
+        const anchor = await tx.projectAffiliateAssignment.findFirst({
+          where: {
+            projectId,
+            endedAt: null,
+            assignmentKind: "self_operated_anchor"
+          },
+          orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }],
+          select: {
+            id: true,
+            businessPartyVersionId: true,
+            affiliateNameSnapshot: true
+          }
+        });
+        if (!anchor) {
+          throw new BadRequestException("项目缺少有效自营总包锚点，请联系管理员核对项目设置");
+        }
+        if (typeof tx.projectParticipatingCompany?.findFirst === "function") {
+          const participant = await tx.projectParticipatingCompany.findFirst({
+            where: {
+              projectId,
+              companyEntityId: project.generalContractorCompanyEntityId,
+              effectiveFrom: { lte: paidAt },
+              OR: [{ endedAt: null }, { endedAt: { gt: paidAt } }]
+            },
+            select: { companyEntityId: true }
+          });
+          if (!participant) {
+            throw new BadRequestException("自营总包公司在业主付款日期未参与当前项目");
+          }
+        }
+        affiliateAssignmentId = anchor.id;
+        affiliateBusinessPartyVersionId = anchor.businessPartyVersionId;
+        affiliateNameSnapshot = anchor.affiliateNameSnapshot;
+        companyEntityId = project.generalContractorCompanyEntityId;
+
+        const lockedAccounts = await lockCompanyFundAccountsInOrder(tx, [
+          project.generalContractorCompanyEntityId
+        ]);
+        const accountState = lockedAccounts.get(project.generalContractorCompanyEntityId)!;
+        const resolvedTreatment = resolveUpwardRemittanceOpeningTreatment({
+          occurredAt: paidAt,
+          asOfDate: accountState.currentReg.asOfDate,
+          currentBalanceKnown: accountState.currentReg.balanceYuan !== null,
+          pendingReview: accountState.pendingReview,
+          requestedTreatment: requestedOpeningTreatment,
+          requireExplicitSameDateChoice: true,
+          factType: "owner_payment_to_company"
+        });
+        assertUpwardRemittanceActorCanRecord(activeRoles, {
+          entryKind: "original",
+          openingTreatment: resolvedTreatment,
+          factType: "owner_payment_to_company"
+        });
+        const resolvedEvidenceReference =
+          requestedEvidenceReference ??
+          remark ??
+          periodLabel ??
+          `业主直接付款 · ${ownerName} · ${input.paidAt}`;
+        if (resolvedTreatment === "post_opening_add") {
+          const credited = await creditAccountForUpwardRemittance({
+            tx,
+            accountState,
+            projectId,
+            affiliateName: anchor.affiliateNameSnapshot,
+            sourceCounterpartyName: ownerName,
+            factType: "owner_payment_to_company",
+            amountCents,
+            evidenceReference: resolvedEvidenceReference,
+            reason:
+              remark ?? `业主直付我方收款（${ownerName} · ${resolvedEvidenceReference}）`,
+            actorUserId,
+            idempotencyKey,
+            now
+          });
+          fundLinkage = {
+            evidenceReference: resolvedEvidenceReference,
+            fundOpeningTreatment: "post_opening_add",
+            fundAnchorAsOfDate: credited.fundAnchorAsOfDate,
+            fundAccountId: credited.fundAccountId,
+            fundRegistrationId: credited.fundRegistrationId,
+            fundSourceBatchId: credited.fundSourceBatchId,
+            fundBalanceSkippedReason: null
+          };
+        } else {
+          fundLinkage = {
+            evidenceReference: resolvedEvidenceReference,
+            fundOpeningTreatment: "included_in_opening",
+            fundAnchorAsOfDate: accountState.currentReg.asOfDate,
+            fundAccountId: accountState.accountId,
+            fundRegistrationId: null,
+            fundSourceBatchId: null,
+            fundBalanceSkippedReason: null
+          };
+        }
+      } else {
+        const affiliate = await resolveProjectAffiliateForDate(
+          tx,
+          projectId,
+          paidAt,
+          "业主付款日期"
+        );
+        affiliateAssignmentId = affiliate.assignmentId;
+        affiliateBusinessPartyVersionId = affiliate.businessPartyVersionId;
+        affiliateNameSnapshot = affiliate.name;
+      }
+
+      const signature = await snapshotApprovalSignature(tx, actorUserId, {
+        required: isSelfOperated
+      });
       const hasSignature = Boolean(
         signature.versionId && signature.fileId && signature.sha256
       );
       const created = await tx.projectUpstreamFundFact.create({
         data: {
           projectId,
-          factType: "owner_payment_to_affiliate",
+          factType,
           entryKind: "original",
           adjustsFactId: null,
           effectDirection: "increase",
@@ -803,16 +978,27 @@ export async function recordProjectOwnerPayment(
           basisType: "written",
           deductionCategory: null,
           upstreamSettlementId: null,
-          companyEntityId: null,
+          companyEntityId,
           affiliateCompanyContractId: null,
           affiliateSettlementFactId: null,
           invoiceRecordId: null,
-          affiliateAssignmentId: affiliate.assignmentId,
-          affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
-          affiliateNameSnapshot: affiliate.name,
+          affiliateAssignmentId,
+          affiliateBusinessPartyVersionId,
+          affiliateNameSnapshot,
           periodLabel,
           description: remark,
           evidenceFileId: voucherFileId,
+          ...(isSelfOperated
+            ? {
+                evidenceReference: fundLinkage.evidenceReference,
+                fundOpeningTreatment: fundLinkage.fundOpeningTreatment,
+                fundAnchorAsOfDate: fundLinkage.fundAnchorAsOfDate,
+                fundAccountId: fundLinkage.fundAccountId,
+                fundRegistrationId: fundLinkage.fundRegistrationId,
+                fundSourceBatchId: fundLinkage.fundSourceBatchId,
+                fundBalanceSkippedReason: fundLinkage.fundBalanceSkippedReason
+              }
+            : {}),
           documentVersion: 1,
           fileContentSha256Snapshot: evidence.contentSha256,
           idempotencyKey,
@@ -833,6 +1019,10 @@ export async function recordProjectOwnerPayment(
         await deps.upstreamFundBusinessEntry.freeze(tx, actorUserId, created);
       }
 
+      if (isSelfOperated) {
+        await enforceUpwardRemittanceConstraintsImmediate(tx);
+      }
+
       const booked = await deps.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
         tx,
         {
@@ -845,16 +1035,19 @@ export async function recordProjectOwnerPayment(
       if (!booked) {
         throw new ConflictException("项目经营账尚未启用，请刷新后重试");
       }
+      if (isSelfOperated) {
+        await bumpProjectLedgerWatermarks(tx, [projectId]);
+      }
 
       const isHistorical = dateOnly(paidAt) < dateOnly(project.operatingLedgerEffectiveDate);
       await deps.audit.record(tx, {
         actorUserId,
         action: "project.upstream_fund_fact.record",
-        businessType: "owner_payment_to_affiliate",
+        businessType: factType,
         businessId: created.id,
         metadata: {
           projectId,
-          factType: "owner_payment_to_affiliate",
+          factType,
           entryKind: "original",
           effectDirection: "increase",
           ownerName,
@@ -865,6 +1058,13 @@ export async function recordProjectOwnerPayment(
           remark,
           voucherFileId,
           fileContentSha256Snapshot: evidence.contentSha256,
+          ...(isSelfOperated
+            ? {
+                companyEntityId,
+                fundOpeningTreatment: fundLinkage.fundOpeningTreatment,
+                fundRegistrationId: fundLinkage.fundRegistrationId
+              }
+            : {}),
           confirmationActionId: idempotencyKey,
           ...(hasSignature ? { confirmationSignatureVersionId: signature.versionId } : {}),
           isHistorical,
@@ -895,7 +1095,12 @@ export async function recordProjectOwnerPayment(
         existing &&
         existing.projectId === projectId &&
         existing.recordedByUserId === actorUserId &&
-        existing.requestFingerprint === requestFingerprint
+        existing.requestFingerprint ===
+          buildRequestFingerprint(
+            existing.factType === "owner_payment_to_company"
+              ? "owner_payment_to_company"
+              : lastResolvedFactType
+          )
       ) {
         const project = await deps.prisma.project.findFirst({
           where: { id: projectId },
@@ -933,7 +1138,8 @@ export async function getOwnerSettlementPaymentOverview(
       select: {
         id: true,
         name: true,
-        operatingLedgerEffectiveDate: true
+        operatingLedgerEffectiveDate: true,
+        contractingMode: true
       }
     });
     if (!project) {
@@ -972,7 +1178,7 @@ export async function getOwnerSettlementPaymentOverview(
       tx.projectUpstreamFundFact.findMany({
         where: {
           projectId,
-          factType: "owner_payment_to_affiliate",
+          factType: { in: ["owner_payment_to_affiliate", "owner_payment_to_company"] },
           status: { in: ["confirmed", "pending_confirm"] }
         },
         orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }]
@@ -1217,7 +1423,11 @@ export async function getOwnerSettlementPaymentOverview(
     });
 
     const canRecordSettlement = canPerform("project.owner_settlement.record", activeRoles);
-    const canRecordPayment = canPerform("project.upstream_fund_fact.record", activeRoles);
+    const canRecordPayment =
+      project.contractingMode === "self_operated"
+        ? canPerform("project.upstream_fund_fact.record", activeRoles) &&
+          (activeRoles.includes("finance_staff") || activeRoles.includes("finance_director"))
+        : canPerform("project.upstream_fund_fact.record", activeRoles);
 
     return {
       projectId: project.id,

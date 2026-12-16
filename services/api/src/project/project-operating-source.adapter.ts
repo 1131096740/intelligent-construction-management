@@ -63,6 +63,7 @@ type ConstructionEnterpriseSourceRow = {
   affiliateCompanyContractId?: string | null;
   affiliateSettlementFactId?: string | null;
   invoiceRecordId?: string | null;
+  fundOpeningTreatment?: string | null;
   ledgerId?: string;
   contractLedgerId?: string;
   settlementLedgerId?: string | null;
@@ -274,6 +275,41 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
           description: "业主实际付款冲减施工企业应收"
         });
       }
+    } else if (factType === "owner_payment_to_company") {
+      factKind = "owner_payment";
+      operatingLevel = "project";
+      direction = "inflow";
+      const companyId = requiredJsonText(source, "companyEntityId", "业主直付我方收款");
+      const company = {
+        kind: "participating_company" as const,
+        id: companyId
+      };
+      subjects = {
+        actualPayer: { kind: "owner", id: stableNamedSubjectId("owner", counterparty) },
+        payee: company
+      };
+      impacts.push(
+        {
+          idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:company-funds`,
+          sourceImpactKey: "company_project_funds_increase",
+          impactKind: "company_project_funds_increase",
+          amountCents,
+          direction: effectDirection,
+          subjectRole: "payee",
+          subject: company,
+          description: "业主直接向我方总包公司付款增加公司项目资金"
+        },
+        {
+          idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
+          sourceImpactKey: "receivable_decrease",
+          impactKind: "receivable_decrease",
+          amountCents,
+          direction: effectDirection === "increase" ? "decrease" : "increase",
+          subjectRole: "payee",
+          subject: company,
+          description: "业主直接向我方总包公司付款冲减业主应收"
+        }
+      );
     } else if (factType === "affiliate_remittance_to_company") {
       factKind = "fund_movement";
       operatingLevel = "participating_company";
@@ -458,6 +494,9 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
     ) {
       throw new BadRequestException("施工企业向我方公司拨款缺少完整业务链路");
     }
+    if (row.factType === "owner_payment_to_company" && !row.companyEntityId) {
+      throw new BadRequestException("业主直付我方收款缺少总包公司主体");
+    }
     const companyEntityId =
       row.factType === "affiliate_remittance_to_company"
         ? await resolveHistoricalCompanyEntityId(tx, row)
@@ -470,6 +509,14 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
       affiliate,
       {
         factType: row.factType,
+        ...(row.factType === "owner_payment_to_company"
+          ? {
+              contractRelationship: "owner",
+              ...(row.fundOpeningTreatment
+                ? { fundOpeningTreatment: row.fundOpeningTreatment }
+                : {})
+            }
+          : {}),
         deductionCategory: row.deductionCategory,
         upstreamSettlementId: row.upstreamSettlementId,
         companyEntityId,
@@ -1223,10 +1270,16 @@ export class ProjectUpstreamSettlementOperatingSourceAdapter
     if (amountCents <= 0n) {
       throw new BadRequestException("业主结算正式金额必须大于 0");
     }
-    const creditor = {
-      kind: "construction_enterprise" as const,
-      id: affiliate.businessPartyVersionId
-    };
+    const isSelfOperated = source.contractingMode === "self_operated";
+    const creditor = isSelfOperated
+      ? {
+          kind: "participating_company" as const,
+          id: requiredJsonText(source, "generalContractorCompanyEntityId", "业主结算")
+        }
+      : {
+          kind: "construction_enterprise" as const,
+          id: affiliate.businessPartyVersionId
+        };
     return {
       entryKind: "original",
       input: {
@@ -1319,14 +1372,26 @@ export class ProjectUpstreamSettlementOperatingSourceAdapter
     if (!row.confirmedByUserId || !row.confirmedAt) {
       throw new BadRequestException("业主结算缺少正式确认人或确认时间");
     }
-    const [effectiveDate, affiliate] = await Promise.all([
+    const projectClient = (tx as unknown as {
+      project?: { findUnique?: typeof tx.project.findUnique };
+    }).project;
+    const [effectiveDate, affiliate, project] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, row.projectId),
       readAffiliateSnapshot(tx, {
         projectId: row.projectId,
         occurredAt: row.settledAt,
         assignmentId: row.affiliateAssignmentId,
         businessPartyVersionId: row.affiliateBusinessPartyVersionId
-      })
+      }),
+      typeof projectClient?.findUnique === "function"
+        ? projectClient.findUnique({
+            where: { id: row.projectId },
+            select: {
+              contractingMode: true,
+              generalContractorCompanyEntityId: true
+            }
+          })
+        : Promise.resolve(null)
     ]);
     return {
       projectId: row.projectId,
@@ -1347,6 +1412,12 @@ export class ProjectUpstreamSettlementOperatingSourceAdapter
         confirmedByUserId: row.confirmedByUserId,
         confirmedAt: row.confirmedAt.toISOString(),
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),
+        ...(project?.contractingMode === "self_operated"
+          ? {
+              contractingMode: "self_operated",
+              generalContractorCompanyEntityId: project.generalContractorCompanyEntityId
+            }
+          : {}),
         affiliate
       })
     };

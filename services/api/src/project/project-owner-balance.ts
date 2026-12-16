@@ -76,27 +76,53 @@ export async function readProjectOwnerBalance(
     WITH posted AS (
       SELECT CASE f."factKind" WHEN 'owner_settlement' THEN 'settlement' ELSE 'receipt' END AS kind,
         CASE f."factKind" WHEN 'owner_settlement' THEN f."debtorSubjectId" ELSE f."actualPayerSubjectId" END AS owner,
-        a."businessPartyId" AS enterprise,
+        CASE
+          WHEN p."contractingMode" = 'self_operated' THEN
+            CASE
+              WHEN f."factKind" = 'owner_settlement'
+                AND f."creditorSubjectKind" = 'participating_company'
+                AND p."generalContractorCompanyEntityId" IS NOT NULL
+                AND f."creditorSubjectId" = p."generalContractorCompanyEntityId"
+              THEN 'co:' || p."generalContractorCompanyEntityId"
+              WHEN f."factKind" = 'owner_payment'
+                AND f."payeeSubjectKind" = 'participating_company'
+                AND p."generalContractorCompanyEntityId" IS NOT NULL
+                AND f."payeeSubjectId" = p."generalContractorCompanyEntityId"
+              THEN 'co:' || p."generalContractorCompanyEntityId"
+            END
+          ELSE
+            CASE WHEN a."businessPartyId" IS NOT NULL THEN 'ce:' || a."businessPartyId" END
+        END AS contractor,
         CASE WHEN i.direction IN ('increase', 'decrease') THEN
           CASE WHEN i.direction = 'decrease' THEN -1 ELSE 1 END *
           CASE i."numericProtocolVersion" WHEN 1 THEN i."amountCents"::numeric / 100
             WHEN 2 THEN i."amountYuan" END
         END AS amount
       FROM "OperatingFact" f
+      JOIN "Project" p ON p.id = f."projectId"
       JOIN "OperatingImpactEntry" i ON i."factId" = f.id AND i."projectId" = f."projectId"
-      LEFT JOIN "ProjectAffiliateAssignment" a ON a.id = f."affiliateAssignmentId" AND a."projectId" = f."projectId"
+      LEFT JOIN "ProjectAffiliateAssignment" a
+        ON a.id = f."affiliateAssignmentId"
+       AND a."projectId" = f."projectId"
+       AND a."assignmentKind" = 'external_affiliate'
       WHERE f."projectId" = ${projectId} AND f.status = 'confirmed' AND f."evidenceLevel" IN ('A', 'B')
         AND f."occurredAt" <= ${cutoffAt} AND f."confirmedAt" <= ${readAt}
         AND f."createdAt" <= ${readAt} AND i."createdAt" <= ${readAt}
         AND (
           (f."factKind" = 'owner_settlement' AND f."debtorSubjectKind" = 'owner' AND i."impactKind" = 'confirmed_income')
-          OR (f."factKind" = 'owner_payment' AND f."actualPayerSubjectKind" = 'owner'
-            AND i."impactKind" = 'construction_enterprise_funds_increase')
+          OR (
+            f."factKind" = 'owner_payment'
+            AND f."actualPayerSubjectKind" = 'owner'
+            AND (
+              (p."contractingMode" = 'self_operated' AND i."impactKind" = 'company_project_funds_increase')
+              OR (p."contractingMode" <> 'self_operated' AND i."impactKind" = 'construction_enterprise_funds_increase')
+            )
+          )
         )
     )
-    SELECT kind, owner AS "ownerId", enterprise AS "constructionEnterpriseId",
+    SELECT kind, owner AS "ownerId", contractor AS "constructionEnterpriseId",
       CASE WHEN count(amount) = count(*) THEN round(sum(amount), 4)::text END AS "amountYuan"
-    FROM posted GROUP BY kind, owner, enterprise
+    FROM posted GROUP BY kind, owner, contractor
   `;
   const postings: OwnerBalancePosting[] = [];
   for (const { kind, ownerId, constructionEnterpriseId, amountYuan } of rows) {
@@ -111,7 +137,7 @@ export async function readOwnerSettlementCumulative(
   tx: import("@prisma/client").Prisma.TransactionClient,
   projectId: string,
   ownerId: string,
-  constructionEnterpriseId: string
+  contractorSubjectId: string
 ): Promise<string> {
   const [row] = await tx.$queryRaw<Array<{ amountYuan: string }>>`
     SELECT COALESCE(SUM(
@@ -120,11 +146,28 @@ export async function readOwnerSettlementCumulative(
         WHEN 2 THEN i."amountYuan" END
     ), 0)::numeric(28,4)::text AS "amountYuan"
     FROM "OperatingFact" f
+    JOIN "Project" p ON p.id = f."projectId"
     JOIN "OperatingImpactEntry" i ON i."factId" = f.id AND i."projectId" = f."projectId"
-    JOIN "ProjectAffiliateAssignment" a ON a.id = f."affiliateAssignmentId" AND a."projectId" = f."projectId"
+    LEFT JOIN "ProjectAffiliateAssignment" a
+      ON a.id = f."affiliateAssignmentId"
+     AND a."projectId" = f."projectId"
+     AND a."assignmentKind" = 'external_affiliate'
     WHERE f."projectId" = ${projectId} AND f.status = 'confirmed' AND f."evidenceLevel" IN ('A', 'B')
       AND f."factKind" = 'owner_settlement' AND f."debtorSubjectKind" = 'owner' AND f."debtorSubjectId" = ${ownerId}
-      AND a."businessPartyId" = ${constructionEnterpriseId} AND i."impactKind" = 'confirmed_income'
+      AND (
+        (
+          p."contractingMode" = 'self_operated'
+          AND f."creditorSubjectKind" = 'participating_company'
+          AND p."generalContractorCompanyEntityId" IS NOT NULL
+          AND f."creditorSubjectId" = p."generalContractorCompanyEntityId"
+          AND f."creditorSubjectId" = ${contractorSubjectId}
+        )
+        OR (
+          p."contractingMode" <> 'self_operated'
+          AND a."businessPartyId" = ${contractorSubjectId}
+        )
+      )
+      AND i."impactKind" = 'confirmed_income'
       AND i.direction IN ('increase', 'decrease')
   `;
   return row!.amountYuan;
