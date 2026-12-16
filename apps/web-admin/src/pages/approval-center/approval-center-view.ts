@@ -590,28 +590,44 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
   const updatedAtMs = parseTimestampMs(updatedAt);
 
   const currentNode = resolveApprovalCurrentNode(item.currentNodeName, statusLabel);
+  const hasBackendHandlerInfo =
+    item.currentHandlerNames !== undefined ||
+    item.currentHandlerMode !== undefined ||
+    Boolean(cleanText(item.currentHandlerSubtitle));
   const activeNode =
-    item.nodes?.find((node) => node.status === "pending" || node.status === "in_progress") ??
+    item.nodes?.find(
+      (node) =>
+        node.status === "处理中" ||
+        node.status === "pending" ||
+        node.status === "in_progress"
+    ) ??
     (Number.isInteger(item.currentNodeIndex) ? item.nodes?.[item.currentNodeIndex] : undefined);
-  const progressHandlerNames = (
-    item.pendingRecipients?.length
-      ? item.pendingRecipients
-      : (activeNode?.pending ?? [])
-  )
-    .map((person) => cleanText(person.name))
-    .filter(Boolean);
+  const progressHandlerNames = hasBackendHandlerInfo
+    ? (item.currentHandlerNames ?? []).map((name) => cleanText(name)).filter(Boolean)
+    : (
+        item.pendingRecipients?.length
+          ? item.pendingRecipients
+          : (activeNode?.pending ?? [])
+      )
+        .map((person) => cleanText(person.name))
+        .filter(Boolean);
   const progressHandlerMode: "single" | "any" | "all" | undefined =
-    progressHandlerNames.length > 0
-      ? activeNode?.mode === "all"
+    item.currentHandlerMode ??
+    (progressHandlerNames.length > 0
+      ? item.parallelCompletion || activeNode?.mode === "会签" || activeNode?.mode === "all"
         ? "all"
-        : activeNode?.mode === "any" || activeNode?.mode === "or"
+        : activeNode?.mode === "或签" || activeNode?.mode === "any" || activeNode?.mode === "or"
           ? "any"
           : "single"
-      : undefined;
-  const progressHandlerSubtitle =
-    progressHandlerNames.length > 0 && currentNode && currentNode !== statusLabel
-      ? currentNode
-      : null;
+      : undefined);
+  const backendHandlerSubtitle = cleanText(item.currentHandlerSubtitle);
+  const fallbackHandlerSubtitle =
+    progressHandlerNames.length > 0 && item.parallelCompletion
+      ? `多人审批（已批 ${item.parallelCompletion.completed}/${item.parallelCompletion.total}）`
+      : progressHandlerNames.length > 0 && currentNode && currentNode !== statusLabel
+        ? currentNode
+        : null;
+  const progressHandlerSubtitle = backendHandlerSubtitle || fallbackHandlerSubtitle;
 
   return {
     id: item.id,

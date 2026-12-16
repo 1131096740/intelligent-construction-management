@@ -801,6 +801,7 @@ export class SettlementReadService {
         contractRelationshipLabel: classificationByVersion.get(settlement.contractVersionId) ?? "待确认分类",
         settlementId: settlement.id,
         projectId: settlement.projectId,
+        status: settlement.status,
         lifecycleKind: "formal_record",
         lifecycleUpdatedAt: settlement.updatedAt.toISOString()
       },

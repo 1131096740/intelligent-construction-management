@@ -1,9 +1,16 @@
 import { BadRequestException, Injectable, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { computeExpensePayeeIdentity, resolveExpensePayeeName, type RoleKey } from "@jiangkong/shared-domain";
+import { loadActiveApprovalSummaries, type ActiveApprovalSummary } from "../approval/active-approval-summary";
+import {
+  resolveRoleHolderNamesBatch,
+  type PendingHandlerMode,
+  type RoleHolderLookupRequest
+} from "../approval/pending-handler-display";
 import { MeService, type FundsPendingReadBudget } from "../me/me.service";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
+import { SPOT_PROCUREMENT_BUSINESS_TYPES } from "../spot-procurement/spot-procurement.constants";
 import { executionHasActiveVoucher } from "../spot-procurement/spot-payment-voucher";
 import { spotPaymentRefundOwnerId } from "../spot-procurement/spot-payment-refund-owner";
 
@@ -75,6 +82,9 @@ type FundRow = {
   payeeAccountNameSnapshot?: string | null;
   payeeBankNameSnapshot?: string | null;
   payeeBankAccountSnapshot?: string | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: PendingHandlerMode;
+  currentHandlerSubtitle?: string;
 };
 
 @Injectable()
@@ -469,6 +479,103 @@ export class FundsWorkbenchService {
                 take: remaining + 1
               }))).map((file) => file.id))
             : new Set<string>();
+          const pendingApprovalPaymentIds = payments
+            .filter((payment) => payment.status === "approval_pending")
+            .map((payment) => payment.id);
+          const pendingApprovalSpotIds = spotPayments
+            .filter((payment) => payment.status === "approval_pending")
+            .map((payment) => payment.id);
+          const pendingApprovalExpenseIds = expenses
+            .filter((expense) => expense.status === "approval_pending")
+            .map((expense) => expense.id);
+          const paymentProjectIdById = new Map(payments.map((payment) => [payment.id, payment.projectId]));
+          const spotProjectIdById = new Map(spotPayments.map((payment) => [payment.id, payment.projectId]));
+          const expenseProjectIdById = new Map(expenses.map((expense) => [expense.id, expense.projectId]));
+          const roleRequestMap = new Map<string, RoleHolderLookupRequest>();
+          const addRoleRequest = (
+            key: string,
+            roleKeys: readonly RoleKey[],
+            projectId: string | null | undefined,
+            scope: "global" | "project" | "any"
+          ) => {
+            if (!roleRequestMap.has(key)) {
+              roleRequestMap.set(key, { key, roleKeys, projectId, scope });
+            }
+          };
+          for (const payment of payments) {
+            if (["approved_pending_payment", "partially_paid"].includes(payment.status)) {
+              addRoleRequest(
+                fundsFinanceRoleKey(payment.projectId),
+                ["finance_staff"],
+                payment.projectId,
+                payment.projectId ? "any" : "global"
+              );
+            }
+          }
+          for (const payment of spotPayments) {
+            if (["approved_pending_payment", "partially_paid", "paid"].includes(payment.status)) {
+              addRoleRequest(
+                fundsFinanceRoleKey(payment.projectId),
+                ["finance_staff"],
+                payment.projectId,
+                payment.projectId ? "any" : "global"
+              );
+              if (payment.payerAccountKind === "public_cash") {
+                addRoleRequest(FUNDS_PUBLIC_CASH_ROLE_KEY, ["comprehensive_director"], null, "global");
+              } else if (payment.payerAccountKind !== "company") {
+                addRoleRequest(
+                  fundsFinanceOrPublicCashRoleKey(payment.projectId),
+                  ["finance_staff", "comprehensive_director"],
+                  payment.projectId,
+                  "any"
+                );
+              }
+            }
+          }
+          for (const expense of expenses) {
+            if (
+              [
+                "approved_pending_payment",
+                "partially_paid",
+                "approved_pending_disbursement",
+                "partially_disbursed"
+              ].includes(expense.status)
+            ) {
+              const isPublicCash =
+                expense.loanFundingChannel === "public_cash" || expense.paymentSubject === "public_cash";
+              if (isPublicCash) {
+                addRoleRequest(FUNDS_PUBLIC_CASH_ROLE_KEY, ["comprehensive_director"], null, "global");
+              } else {
+                addRoleRequest(
+                  fundsFinanceRoleKey(expense.projectId),
+                  ["finance_staff"],
+                  expense.projectId,
+                  expense.projectId ? "any" : "global"
+                );
+              }
+            }
+          }
+          const [paymentApprovalSummaries, spotApprovalSummaries, expenseApprovalSummaries, roleHolders] =
+            await Promise.all([
+              loadActiveApprovalSummaries(tx, "payment_request", pendingApprovalPaymentIds, {
+                projectIdByBusinessId: paymentProjectIdById,
+                prioritizeUserId: actorUserId
+              }),
+              loadActiveApprovalSummaries(
+                tx,
+                SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+                pendingApprovalSpotIds,
+                {
+                  projectIdByBusinessId: spotProjectIdById,
+                  prioritizeUserId: actorUserId
+                }
+              ),
+              loadActiveApprovalSummaries(tx, "expense_claim", pendingApprovalExpenseIds, {
+                projectIdByBusinessId: expenseProjectIdById,
+                prioritizeUserId: actorUserId
+              }),
+              resolveRoleHolderNamesBatch(tx, [...roleRequestMap.values()])
+            ]);
           return {
             projects,
             contracts,
@@ -491,7 +598,11 @@ export class FundsWorkbenchService {
             executionCapabilities,
             narrowRefundPaymentIds: narrowSpotPaymentIds?.refundPaymentIds ?? new Set<string>(),
             narrowEvidencePaymentIds: narrowSpotPaymentIds?.evidencePaymentIds ?? new Set<string>(),
-            databaseCounts
+            databaseCounts,
+            paymentApprovalSummaries,
+            spotApprovalSummaries,
+            expenseApprovalSummaries,
+            roleHolders
           };
         }
       );
@@ -518,7 +629,11 @@ export class FundsWorkbenchService {
       executionCapabilities,
       narrowRefundPaymentIds,
       narrowEvidencePaymentIds,
-      databaseCounts
+      databaseCounts,
+      paymentApprovalSummaries,
+      spotApprovalSummaries,
+      expenseApprovalSummaries,
+      roleHolders
     } = snapshot.additional;
     const pendingRefundSpotPaymentIds = new Set([
       ...narrowRefundPaymentIds,
@@ -582,7 +697,7 @@ export class FundsWorkbenchService {
           (paid === null || payment.requestedAmountCents > paid) &&
           (executableContractPaymentProjectIds.has(payment.projectId) ||
             executionCapabilities.isPublicCashCustodian);
-        return this.contractPaymentRow(
+        const row = this.contractPaymentRow(
           payment,
           paid,
           projectById,
@@ -595,6 +710,15 @@ export class FundsWorkbenchService {
           pendingContractPaymentIds.has(payment.id),
           canRecordPayment
         );
+        return {
+          ...row,
+          ...resolveFundRowPendingHandlers({
+            row,
+            activeApproval: paymentApprovalSummaries?.get(payment.id) ?? null,
+            roleHolders,
+            channel: "company"
+          })
+        };
       }),
       ...spotPayments.map((payment) => {
         const paid = projectedPaid(payment.id, payment.projectId);
@@ -613,7 +737,7 @@ export class FundsWorkbenchService {
           ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
           (paid === null || payment.companyPaymentAmountCents > paid) &&
           canExecuteChannel;
-        return this.spotPaymentRow(
+        const row = this.spotPaymentRow(
           payment,
           paid,
           projectById,
@@ -624,6 +748,21 @@ export class FundsWorkbenchService {
           pendingSpotPaymentIds.has(payment.id),
           canRecordPayment
         );
+        const channel =
+          payment.payerAccountKind === "public_cash"
+            ? "public_cash"
+            : payment.payerAccountKind === "company"
+              ? "company"
+              : "either";
+        return {
+          ...row,
+          ...resolveFundRowPendingHandlers({
+            row,
+            activeApproval: spotApprovalSummaries?.get(payment.id) ?? null,
+            roleHolders,
+            channel
+          })
+        };
       }),
       ...expenses.flatMap((expense) => {
         const paid =
@@ -644,6 +783,8 @@ export class FundsWorkbenchService {
             : ["approved_pending_payment", "partially_paid"].includes(expense.status) &&
               (paid === null || expense.companyPayableAmountCents > paid) &&
               (executionCapabilities.isPublicCashCustodian || canFinancePay);
+        const isPublicCash =
+          expense.loanFundingChannel === "public_cash" || expense.paymentSubject === "public_cash";
         return this.expenseRows(
           expense,
           paid,
@@ -651,7 +792,15 @@ export class FundsWorkbenchService {
           userNameById,
           pendingExpenseClaimIds.has(expense.id),
           canRecordPayment
-        );
+        ).map((row) => ({
+          ...row,
+          ...resolveFundRowPendingHandlers({
+            row,
+            activeApproval: expenseApprovalSummaries?.get(expense.id) ?? null,
+            roleHolders,
+            channel: isPublicCash ? "public_cash" : "company"
+          })
+        }));
       })
     ];
     const formalRows = rows.filter((row) => this.isFormal(row));
@@ -1022,7 +1171,7 @@ export class FundsWorkbenchService {
 
   private statusLabel(status: string, remaining: bigint | null, pendingRefund: boolean, pendingEvidence: boolean) {
     if (pendingRefund) return "待退款处理";
-    if (pendingEvidence) return "待补票据";
+    if (pendingEvidence) return "待补凭证";
     if (status === "approval_pending") return "审批中";
     if (remaining === 0n && ["paid", "settled", "disbursed", "offset_completed"].includes(status)) return "已完成";
     if (["partially_paid", "partially_disbursed"].includes(status)) return "部分支付";
@@ -1077,6 +1226,93 @@ export class FundsWorkbenchService {
       }
     }
   }
+}
+
+const FUNDS_PUBLIC_CASH_ROLE_KEY = "public_cash";
+
+function fundsFinanceRoleKey(projectId: string | null | undefined): string {
+  return `finance_staff:${projectId ?? "global"}`;
+}
+
+function fundsFinanceOrPublicCashRoleKey(projectId: string | null | undefined): string {
+  return `finance_or_public_cash:${projectId ?? "global"}`;
+}
+
+function resolveFundRowPendingHandlers(input: {
+  row: FundRow;
+  activeApproval: ActiveApprovalSummary | null;
+  roleHolders?: ReadonlyMap<string, string[]>;
+  channel: "company" | "public_cash" | "either";
+}): Pick<FundRow, "currentHandlerNames" | "currentHandlerMode" | "currentHandlerSubtitle"> {
+  const { row, activeApproval, roleHolders, channel } = input;
+  const projectId = row.project?.id ?? null;
+  const financeHolders = roleHolders?.get(fundsFinanceRoleKey(projectId)) ?? [];
+  const handlerName = row.handlerName?.trim() || "";
+
+  if (row.pendingRefund) {
+    const names = handlerName ? [handlerName] : financeHolders;
+    return {
+      currentHandlerNames: names,
+      currentHandlerMode: names.length > 1 ? "any" : "single",
+      currentHandlerSubtitle: "待退款处理"
+    };
+  }
+  if (row.pendingEvidence) {
+    const names = financeHolders.length ? financeHolders : (handlerName ? [handlerName] : []);
+    return {
+      currentHandlerNames: names,
+      currentHandlerMode: names.length > 1 ? "any" : "single",
+      currentHandlerSubtitle: "待补凭证"
+    };
+  }
+  if (row.status === "approval_pending") {
+    if (activeApproval) {
+      return {
+        currentHandlerNames: activeApproval.currentHandlerNames,
+        currentHandlerMode: activeApproval.currentHandlerMode,
+        currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+      };
+    }
+    return {
+      currentHandlerNames: [],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: "审批中"
+    };
+  }
+  if (
+    row.remainingAmountCents !== "0" &&
+    [
+      "approved_pending_payment",
+      "partially_paid",
+      "approved_pending_disbursement",
+      "partially_disbursed"
+    ].includes(row.status)
+  ) {
+    const isPartial = row.status === "partially_paid" || row.status === "partially_disbursed";
+    const isLoan = row.source === "loan_disbursement";
+    const holders =
+      channel === "public_cash"
+        ? (roleHolders?.get(FUNDS_PUBLIC_CASH_ROLE_KEY) ?? [])
+        : channel === "either"
+          ? (roleHolders?.get(fundsFinanceOrPublicCashRoleKey(projectId)) ?? [])
+          : financeHolders;
+    const subtitle =
+      channel === "public_cash"
+        ? isLoan
+          ? (isPartial ? "待公共现金保管人继续放款" : "待公共现金保管人放款")
+          : (isPartial ? "待公共现金保管人继续付款" : "待公共现金保管人付款")
+        : channel === "either"
+          ? (isPartial ? "待财务/综合部继续付款" : "待财务/综合部付款")
+          : isLoan
+            ? (isPartial ? "待出纳继续放款" : "待出纳放款")
+            : (isPartial ? "待出纳继续付款" : "待出纳付款");
+    return {
+      currentHandlerNames: holders,
+      currentHandlerMode: holders.length > 1 ? "any" : "single",
+      currentHandlerSubtitle: subtitle
+    };
+  }
+  return {};
 }
 
 function fundSourceEnabled(
