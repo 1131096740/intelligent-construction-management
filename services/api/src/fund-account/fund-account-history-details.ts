@@ -267,7 +267,7 @@ function buildUpwardRemittanceReferenceSummary(
   if (contract) {
     const title = contract.contractName?.trim();
     const ref = contract.contractReference?.trim();
-    if (ref && title) parts.push(`合同 ${ref}（${title}）`);
+    if (ref && title && ref !== title) parts.push(`合同 ${ref}（${title}）`);
     else if (ref || title) parts.push(`合同 ${ref || title}`);
   }
   if (settlement?.periodLabel?.trim()) {
@@ -470,6 +470,66 @@ async function safeFindMany<T>(
 ): Promise<T[]> {
   if (!delegate?.findMany) return [];
   return delegate.findMany(args);
+}
+
+function isPgPermissionDeniedError(error: unknown): boolean {
+  if (!error) return false;
+  if (typeof error === "object") {
+    const candidate = error as { code?: unknown; meta?: { code?: unknown }; message?: unknown };
+    if (candidate.code === "42501" || candidate.meta?.code === "42501") return true;
+    const message = typeof candidate.message === "string" ? candidate.message : String(error);
+    return message.includes("42501") || /permission denied/iu.test(message);
+  }
+  const message = String(error);
+  return message.includes("42501") || /permission denied/iu.test(message);
+}
+
+async function safeFindSignedContractSettlements(
+  tx: Prisma.TransactionClient,
+  ids: string[]
+): Promise<Array<{ id: string; number: string | null }>> {
+  if (!ids.length) return [];
+  const delegate = (
+    tx as unknown as {
+      signedContractSettlement?: {
+        findMany?: (args: Record<string, unknown>) => Promise<Array<{ id: string; number: string | null }>>;
+      };
+    }
+  ).signedContractSettlement;
+  if (typeof delegate?.findMany !== "function") return [];
+
+  const executeRawUnsafe = (
+    tx as unknown as { $executeRawUnsafe?: (query: string) => Promise<unknown> }
+  ).$executeRawUnsafe;
+  const savepointName = "sp_fund_ledger_signed_settlement_fallback";
+  let savepointActive = false;
+  if (typeof executeRawUnsafe === "function") {
+    try {
+      await executeRawUnsafe.call(tx, `SAVEPOINT ${savepointName}`);
+      savepointActive = true;
+    } catch {
+      savepointActive = false;
+    }
+  }
+  try {
+    const rows = await delegate.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, number: true }
+    });
+    if (savepointActive) {
+      await executeRawUnsafe!.call(tx, `RELEASE SAVEPOINT ${savepointName}`);
+    }
+    return rows;
+  } catch (error) {
+    if (savepointActive) {
+      await executeRawUnsafe!.call(tx, `ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => undefined);
+      await executeRawUnsafe!.call(tx, `RELEASE SAVEPOINT ${savepointName}`).catch(() => undefined);
+    }
+    if (isPgPermissionDeniedError(error)) {
+      return [];
+    }
+    throw error;
+  }
 }
 
 function formatPayerWithDebtor(
@@ -1393,6 +1453,70 @@ export async function buildFundAccountHistoryDetails(
       : Promise.resolve([])
   ]);
 
+  const affiliateCompanyContractById = new Map(affiliateCompanyContracts.map(row => [row.id, row]));
+  const missingAffiliateCompanyContractIds = affiliateCompanyContractIds.filter(
+    id => !affiliateCompanyContractById.has(id)
+  );
+  const affiliateSettlementById = new Map(affiliateSettlementFacts.map(row => [row.id, row]));
+  const missingAffiliateSettlementFactIds = affiliateSettlementFactIds.filter(
+    id => !affiliateSettlementById.has(id)
+  );
+
+  const [fallbackUpwardContracts, fallbackUpwardSettlements] = await Promise.all([
+    missingAffiliateCompanyContractIds.length
+      ? safeFindMany<{ id: string; code: string | null; temporaryCode: string | null; name: string }>(
+        tx.contract as never,
+        {
+          where: { id: { in: missingAffiliateCompanyContractIds } },
+          select: { id: true, code: true, temporaryCode: true, name: true }
+        }
+      )
+      : Promise.resolve([]),
+    missingAffiliateSettlementFactIds.length
+      ? safeFindMany<{ id: string; periodLabel: string; code: string }>(
+        tx.settlement as never,
+        {
+          where: { id: { in: missingAffiliateSettlementFactIds } },
+          select: { id: true, periodLabel: true, code: true }
+        }
+      )
+      : Promise.resolve([])
+  ]);
+
+  for (const row of fallbackUpwardContracts) {
+    if (!affiliateCompanyContractById.has(row.id)) {
+      affiliateCompanyContractById.set(row.id, {
+        id: row.id,
+        contractReference: row.code?.trim() || row.temporaryCode?.trim() || row.name,
+        contractName: row.name
+      });
+    }
+  }
+
+  for (const row of fallbackUpwardSettlements) {
+    if (!affiliateSettlementById.has(row.id)) {
+      affiliateSettlementById.set(row.id, {
+        id: row.id,
+        periodLabel: row.periodLabel?.trim() || row.code
+      });
+    }
+  }
+
+  const remainingAffiliateSettlementIds = missingAffiliateSettlementFactIds.filter(
+    id => !affiliateSettlementById.has(id)
+  );
+  if (remainingAffiliateSettlementIds.length) {
+    const fallbackSignedSettlements = await safeFindSignedContractSettlements(tx, remainingAffiliateSettlementIds);
+    for (const row of fallbackSignedSettlements) {
+      if (!affiliateSettlementById.has(row.id)) {
+        affiliateSettlementById.set(row.id, {
+          id: row.id,
+          periodLabel: row.number?.trim() || "已签结算"
+        });
+      }
+    }
+  }
+
   // Index maps for O(1) lookup
   const opById = new Map(operationalPayments.map(row => [row.id, row]));
   const opByRegId = new Map(
@@ -1580,8 +1704,6 @@ export async function buildFundAccountHistoryDetails(
         return { detailPath: fallbackPath, detailActionLabel: "查看银行扣费" };
     }
   };
-  const affiliateCompanyContractById = new Map(affiliateCompanyContracts.map(row => [row.id, row]));
-  const affiliateSettlementById = new Map(affiliateSettlementFacts.map(row => [row.id, row]));
   const upwardInvoiceById = new Map(upwardInvoiceRecords.map(row => [row.id, row]));
   const allocationsByExecId = new Map<string, Array<(typeof contractAllocations)[number]>>();
   for (const alloc of contractAllocations) {

@@ -1825,6 +1825,490 @@ describe("buildFundAccountHistoryDetails", () => {
     });
   });
 
+  it("对上合同工程款回退查询主合同表 Contract、常规/期初结算 Settlement 与已签结算 SignedContractSettlement（含核对日后加余额与核对日前已含期初）", async () => {
+    const tx = makeFakeTx({
+      projectUpstreamFundFact: [
+        {
+          id: "upward-main-takeover",
+          projectId: "proj-up-main",
+          factType: "affiliate_remittance_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-12-10T02:00:00.000Z"),
+          amountCents: 12000000n,
+          counterpartyName: "华建施工有限公司",
+          companyEntityId: "co-up-main",
+          affiliateCompanyContractId: "con-main-1",
+          affiliateSettlementFactId: "set-takeover-1",
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "华建施工有限公司",
+          description: "历史接管对上合同期初结算回款",
+          evidenceReference: "网银回单-TK-001",
+          fundOpeningTreatment: "post_opening_add",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-up-main",
+          fundRegistrationId: "reg-up-main-1",
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-cashier",
+          confirmedByUserId: "u-cashier",
+          confirmedAt: new Date("2026-12-10T02:10:00.000Z"),
+          createdAt: new Date("2026-12-10T02:05:00.000Z")
+        },
+        {
+          id: "upward-main-temp-code",
+          projectId: "proj-up-main",
+          factType: "affiliate_remittance_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-12-11T02:00:00.000Z"),
+          amountCents: 8000000n,
+          counterpartyName: "华建施工有限公司",
+          companyEntityId: "co-up-main",
+          affiliateCompanyContractId: "con-main-temp",
+          affiliateSettlementFactId: "set-code-fallback",
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "华建施工有限公司",
+          description: "临时编号合同常规结算回款",
+          evidenceReference: "网银回单-TK-002",
+          fundOpeningTreatment: "post_opening_add",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-up-main",
+          fundRegistrationId: "reg-up-main-2",
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-cashier",
+          confirmedByUserId: "u-cashier",
+          confirmedAt: new Date("2026-12-11T02:10:00.000Z"),
+          createdAt: new Date("2026-12-11T02:05:00.000Z")
+        },
+        {
+          id: "upward-main-signed",
+          projectId: "proj-up-main",
+          factType: "affiliate_remittance_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-12-12T02:00:00.000Z"),
+          amountCents: 5000000n,
+          counterpartyName: "华建施工有限公司",
+          companyEntityId: "co-up-main",
+          affiliateCompanyContractId: "con-main-nonum",
+          affiliateSettlementFactId: "signed-set-1",
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "华建施工有限公司",
+          description: "已签结算回款",
+          evidenceReference: "网银回单-YQ-003",
+          fundOpeningTreatment: "post_opening_add",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-up-main",
+          fundRegistrationId: "reg-up-main-3",
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-cashier",
+          confirmedByUserId: "u-cashier",
+          confirmedAt: new Date("2026-12-12T02:10:00.000Z"),
+          createdAt: new Date("2026-12-12T02:05:00.000Z")
+        },
+        {
+          id: "upward-hist-settlement",
+          projectId: "proj-up-main",
+          factType: "affiliate_remittance_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-11-20T02:00:00.000Z"),
+          amountCents: 6000000n,
+          counterpartyName: "华建施工有限公司",
+          companyEntityId: "co-up-main",
+          affiliateCompanyContractId: "con-main-1",
+          affiliateSettlementFactId: "set-regular-1",
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "华建施工有限公司",
+          description: "核对日前历史回款（常规结算）",
+          evidenceReference: "历史回单-20261120",
+          fundOpeningTreatment: "included_in_opening",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-up-main",
+          fundRegistrationId: null,
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-10T03:00:00.000Z"),
+          createdAt: new Date("2026-12-10T03:00:00.000Z")
+        },
+        {
+          id: "upward-hist-signed-nonum",
+          projectId: "proj-up-main",
+          factType: "affiliate_remittance_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-11-25T02:00:00.000Z"),
+          amountCents: 4000000n,
+          counterpartyName: "华建施工有限公司",
+          companyEntityId: "co-up-main",
+          affiliateCompanyContractId: "con-main-temp",
+          affiliateSettlementFactId: "signed-set-nonum",
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "华建施工有限公司",
+          description: "核对日前历史回款（无编号已签结算）",
+          evidenceReference: "历史回单-20261125",
+          fundOpeningTreatment: "included_in_opening",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-up-main",
+          fundRegistrationId: null,
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-10T03:05:00.000Z"),
+          createdAt: new Date("2026-12-10T03:05:00.000Z")
+        }
+      ],
+      projectAffiliateCompanyContract: [],
+      projectAffiliateSettlementFact: [],
+      contract: [
+        { id: "con-main-1", code: "HT-DS-2026-001", temporaryCode: "LS-IGNORED", name: "历史接管对上施工合同" },
+        { id: "con-main-temp", code: null, temporaryCode: "LS-DS-2026-002", name: "临时编号对上分包合同" },
+        { id: "con-main-nonum", code: null, temporaryCode: null, name: "无编号历史对上合同" }
+      ],
+      settlement: [
+        { id: "set-takeover-1", periodLabel: "历史接管期初结算", code: "JS-TK-001" },
+        { id: "set-code-fallback", periodLabel: "", code: "JS-2026-002" },
+        { id: "set-regular-1", periodLabel: "2026年11月进度结算", code: "JS-2026-011" }
+      ],
+      signedContractSettlement: [
+        { id: "signed-set-1", number: "YQJS-2026-003" },
+        { id: "signed-set-nonum", number: null }
+      ],
+      project: [{ id: "proj-up-main", name: "城北综合管廊项目" }],
+      user: [
+        { id: "u-cashier", name: "陈出纳" },
+        { id: "u-fin-dir", name: "王财务主管" }
+      ]
+    });
+
+    const baseReg = {
+      accountId: "acc-co-up-main",
+      approvalInstanceId: null,
+      coveredExecutionIds: [],
+      transferId: null,
+      asOfDate: "2026-12-01",
+      evidenceReference: "ref",
+      reconciliationNote: "note",
+      reason: "reason",
+      payloadFingerprint: "fp",
+      createdByUserId: "u-cashier",
+      confirmedByUserId: "u-cashier",
+      reviewNote: null,
+      closedByUserId: null,
+      closedAt: null,
+      closeReason: null
+    };
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-co-up-main",
+          scopeKey: "company:co-up-main",
+          kind: "company",
+          companyEntityId: "co-up-main",
+          registrations: [
+            {
+              ...baseReg,
+              id: "reg-open-main",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              balanceYuan: dec("100000.0000"),
+              idempotencyKey: "k-open-main",
+              confirmedAt: new Date("2026-12-01T01:00:00.000Z"),
+              createdAt: new Date("2026-12-01T01:00:00.000Z"),
+              sources: [
+                {
+                  id: "src-main-base",
+                  registrationId: "reg-open-main",
+                  lineNo: 1,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "pending",
+                  sourceName: null,
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("100000.0000")
+                }
+              ]
+            },
+            {
+              ...baseReg,
+              id: "reg-up-main-1",
+              version: 2,
+              kind: "upward_remittance_receipt",
+              status: "confirmed",
+              previousRegistrationId: "reg-open-main",
+              balanceYuan: dec("220000.0000"),
+              idempotencyKey: "k-up-main-1",
+              confirmedAt: new Date("2026-12-10T02:10:00.000Z"),
+              createdAt: new Date("2026-12-10T02:10:00.000Z"),
+              sources: [
+                {
+                  id: "src-main-1",
+                  registrationId: "reg-up-main-1",
+                  lineNo: 1,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "known",
+                  sourceName: "施工企业工程款 · 华建施工有限公司",
+                  projectStatus: "project",
+                  projectId: "proj-up-main",
+                  amountYuan: dec("120000.0000")
+                }
+              ]
+            },
+            {
+              ...baseReg,
+              id: "reg-up-main-2",
+              version: 3,
+              kind: "upward_remittance_receipt",
+              status: "confirmed",
+              previousRegistrationId: "reg-up-main-1",
+              balanceYuan: dec("300000.0000"),
+              idempotencyKey: "k-up-main-2",
+              confirmedAt: new Date("2026-12-11T02:10:00.000Z"),
+              createdAt: new Date("2026-12-11T02:10:00.000Z"),
+              sources: [
+                {
+                  id: "src-main-2",
+                  registrationId: "reg-up-main-2",
+                  lineNo: 1,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "known",
+                  sourceName: "施工企业工程款 · 华建施工有限公司",
+                  projectStatus: "project",
+                  projectId: "proj-up-main",
+                  amountYuan: dec("80000.0000")
+                }
+              ]
+            },
+            {
+              ...baseReg,
+              id: "reg-up-main-3",
+              version: 4,
+              kind: "upward_remittance_receipt",
+              status: "confirmed",
+              previousRegistrationId: "reg-up-main-2",
+              balanceYuan: dec("350000.0000"),
+              idempotencyKey: "k-up-main-3",
+              confirmedAt: new Date("2026-12-12T02:10:00.000Z"),
+              createdAt: new Date("2026-12-12T02:10:00.000Z"),
+              sources: [
+                {
+                  id: "src-main-3",
+                  registrationId: "reg-up-main-3",
+                  lineNo: 1,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "known",
+                  sourceName: "施工企业工程款 · 华建施工有限公司",
+                  projectStatus: "project",
+                  projectId: "proj-up-main",
+                  amountYuan: dec("50000.0000")
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "company:co-up-main", name: "甲建工公司", companyEntityId: "co-up-main", kind: "company", active: true }],
+      companies: [{ id: "co-up-main", name: "甲建工公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: (id) => (id === "u-fin-dir" ? "王财务主管" : "陈出纳"),
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_accountant"],
+      actorUserId: "u-acc"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("company:co-up-main") ?? [];
+    const byId = new Map(entries.map(row => [row.id, row]));
+
+    // 1. 核对日后加余额：Contract(code) + Settlement(历史接管期初结算)
+    expect(byId.get("reg:reg-up-main-1")).toMatchObject({
+      businessKind: "upward_remittance_receipt",
+      affectsBalance: true,
+      includedInOpening: false,
+      businessCode: "HT-DS-2026-001",
+      summary: "对上合同工程款到账 · 合同 HT-DS-2026-001（历史接管对上施工合同） · 结算 历史接管期初结算"
+    });
+
+    // 2. 核对日后加余额：Contract(temporaryCode) + Settlement(code 回退)
+    expect(byId.get("reg:reg-up-main-2")).toMatchObject({
+      businessKind: "upward_remittance_receipt",
+      affectsBalance: true,
+      includedInOpening: false,
+      businessCode: "LS-DS-2026-002",
+      summary: "对上合同工程款到账 · 合同 LS-DS-2026-002（临时编号对上分包合同） · 结算 JS-2026-002"
+    });
+
+    // 3. 核对日后加余额：Contract(仅 name) + SignedContractSettlement(number)
+    expect(byId.get("reg:reg-up-main-3")).toMatchObject({
+      businessKind: "upward_remittance_receipt",
+      affectsBalance: true,
+      includedInOpening: false,
+      businessCode: "无编号历史对上合同",
+      summary: "对上合同工程款到账 · 合同 无编号历史对上合同 · 结算 YQJS-2026-003"
+    });
+
+    // 4. 核对日前已含期初：Contract(code) + Settlement(常规结算)
+    expect(byId.get("upward:upward-hist-settlement")).toMatchObject({
+      entrySource: "upward_remittance",
+      businessKind: "upward_remittance_receipt",
+      affectsBalance: false,
+      includedInOpening: true,
+      businessCode: "HT-DS-2026-001",
+      summary: "对上合同工程款到账 · 合同 HT-DS-2026-001（历史接管对上施工合同） · 结算 2026年11月进度结算"
+    });
+
+    // 5. 核对日前已含期初：Contract(temporaryCode) + SignedContractSettlement(无编号回退「已签结算」)
+    expect(byId.get("upward:upward-hist-signed-nonum")).toMatchObject({
+      entrySource: "upward_remittance",
+      businessKind: "upward_remittance_receipt",
+      affectsBalance: false,
+      includedInOpening: true,
+      businessCode: "LS-DS-2026-002",
+      summary: "对上合同工程款到账 · 合同 LS-DS-2026-002（临时编号对上分包合同） · 结算 已签结算"
+    });
+  });
+
+  it("对上合同工程款回退查询 SignedContractSettlement 遇 42501 或桩缺失时安全降级（通过 SAVEPOINT 保护事务）且保留主合同信息", async () => {
+    const baseTables = {
+      projectUpstreamFundFact: [
+        {
+          id: "upward-signed-42501",
+          projectId: "proj-up-42501",
+          factType: "affiliate_remittance_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-12-10T02:00:00.000Z"),
+          amountCents: 3000000n,
+          counterpartyName: "华建施工有限公司",
+          companyEntityId: "co-up-42501",
+          affiliateCompanyContractId: "con-main-42501",
+          affiliateSettlementFactId: "signed-set-denied",
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "华建施工有限公司",
+          description: "受限角色读取已签结算降级验证",
+          evidenceReference: "网银回单-42501",
+          fundOpeningTreatment: "included_in_opening",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-42501",
+          fundRegistrationId: null,
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-fin-dir",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-10T03:00:00.000Z"),
+          createdAt: new Date("2026-12-10T03:00:00.000Z")
+        }
+      ],
+      projectAffiliateCompanyContract: [],
+      projectAffiliateSettlementFact: [],
+      contract: [
+        { id: "con-main-42501", code: "HT-DS-42501", temporaryCode: null, name: "受限降级测试对上合同" }
+      ],
+      settlement: [],
+      project: [{ id: "proj-up-42501", name: "受限降级测试项目" }],
+      user: [{ id: "u-fin-dir", name: "王财务主管" }]
+    };
+
+    const runWithTx = (tx: Prisma.TransactionClient) =>
+      buildFundAccountHistoryDetails({
+        tx,
+        persisted: [
+          {
+            id: "acc-co-42501",
+            scopeKey: "company:co-up-42501",
+            kind: "company",
+            companyEntityId: "co-up-42501",
+            registrations: []
+          }
+        ],
+        scopes: [{ scopeKey: "company:co-up-42501", name: "甲建工公司", companyEntityId: "co-up-42501", kind: "company", active: true }],
+        companies: [{ id: "co-up-42501", name: "甲建工公司" }],
+        availableByAccount: new Map(),
+        approvalLogs: [],
+        actorName: () => "王财务主管",
+        validPending: new Set(),
+        reviewable: new Set(),
+        reviewerAvailable: true,
+        roles: ["finance_accountant"],
+        actorUserId: "u-acc"
+      });
+
+    // Case 1: SignedContractSettlement throws PostgreSQL 42501 inside transaction
+    const executeRawUnsafe = jest.fn().mockResolvedValue(0);
+    const baseTx42501 = makeFakeTx(baseTables);
+    const tx42501 = new Proxy(baseTx42501 as unknown as Record<string, unknown>, {
+      get(target, prop: string) {
+        if (prop === "$executeRawUnsafe") return executeRawUnsafe;
+        if (prop === "signedContractSettlement") {
+          return {
+            findMany: jest.fn().mockRejectedValue(
+              new Prisma.PrismaClientKnownRequestError("permission denied for table SignedContractSettlement", {
+                code: "P2010",
+                clientVersion: "test",
+                meta: { code: "42501" }
+              })
+            )
+          };
+        }
+        return target[prop];
+      }
+    }) as unknown as Prisma.TransactionClient;
+
+    const result42501 = await runWithTx(tx42501);
+    const row42501 = (result42501.ledgerEntriesByScope.get("company:co-up-42501") ?? []).find(
+      row => row.id === "upward:upward-signed-42501"
+    );
+    expect(row42501).toMatchObject({
+      businessCode: "HT-DS-42501",
+      summary: "对上合同工程款到账 · 合同 HT-DS-42501（受限降级测试对上合同）"
+    });
+    expect(executeRawUnsafe.mock.calls).toEqual([
+      ["SAVEPOINT sp_fund_ledger_signed_settlement_fallback"],
+      ["ROLLBACK TO SAVEPOINT sp_fund_ledger_signed_settlement_fallback"],
+      ["RELEASE SAVEPOINT sp_fund_ledger_signed_settlement_fallback"]
+    ]);
+
+    // Case 2: SignedContractSettlement delegate missing on slim test stub
+    const baseTxMissing = makeFakeTx(baseTables);
+    const txMissing = new Proxy(baseTxMissing as unknown as Record<string, unknown>, {
+      get(target, prop: string) {
+        if (prop === "signedContractSettlement") return undefined;
+        return target[prop];
+      }
+    }) as unknown as Prisma.TransactionClient;
+
+    const resultMissing = await runWithTx(txMissing);
+    const rowMissing = (resultMissing.ledgerEntriesByScope.get("company:co-up-42501") ?? []).find(
+      row => row.id === "upward:upward-signed-42501"
+    );
+    expect(rowMissing).toMatchObject({
+      businessCode: "HT-DS-42501",
+      summary: "对上合同工程款到账 · 合同 HT-DS-42501（受限降级测试对上合同）"
+    });
+  });
+
   it("映射已归还本金补录（post_opening_deduct、冲销与 included_in_opening 折叠，含第三方代收标注与外部渠道隔离）", async () => {
     const tx = makeFakeTx({
       principalRepaymentBackfillRecord: [
