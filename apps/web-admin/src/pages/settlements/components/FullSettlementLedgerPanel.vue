@@ -7,6 +7,12 @@
       theme="info"
       message="全口径结算台账汇集当前授权范围内全部已确认/已生效结算（含历史接管期初、已签结算登记、表外/对上/业主补录结算及旧系统结算），不含草稿与待复核单据；4 类签约关系分别独立小计，绝不跨关系混加，导出 Excel 亦不跨关系求和。"
     />
+    <t-alert
+      v-if="isSelectedProjectSelfOperated"
+      theme="info"
+      :close="false"
+      message="当前所选项目为我方自营总包项目，仅包含表内下游结算与业主收入结算，无表外/对上结算。"
+    />
 
     <div
       class="full-settlement-ledger__subtotals"
@@ -234,6 +240,9 @@
             <template #initiatorName="{ row }">
               {{ row.initiatorName || "—" }}
             </template>
+            <template #counterparty="{ row }">
+              {{ resolveCounterpartyName(row) }}
+            </template>
             <template #amount="{ row }">
               <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
             </template>
@@ -305,6 +314,10 @@ import {
   type RelationshipLedgerSourceMode
 } from "../../../api/contract-relationship-ledger.api";
 import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode
+} from "../../../api/project-operating-profile.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../../app/use-table-preferences";
@@ -334,6 +347,8 @@ const loadError = ref("");
 const showMoreFilters = ref(false);
 const ledger = ref<ContractRelationshipLedger | null>(null);
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
+const isSelectedProjectSelfOperated = ref(false);
+let projectProfileSeq = 0;
 
 const filters = reactive<{
   relationship: "" | ContractRelationship;
@@ -671,6 +686,40 @@ function formatRowAmount(row: ContractRelationshipLedgerRow): string {
   if (row.amountCents === null) return "待确定";
   return `¥${centsTextToYuanText(row.amountCents)}`;
 }
+
+function resolveCounterpartyName(row: ContractRelationshipLedgerRow): string {
+  const extended = row as ContractRelationshipLedgerRow & {
+    contractorPartyName?: string | null;
+    generalContractorNameSnapshot?: string | null;
+  };
+  return (
+    row.counterparty?.trim() ||
+    extended.contractorPartyName?.trim() ||
+    extended.generalContractorNameSnapshot?.trim() ||
+    "—"
+  );
+}
+
+watch(
+  () => filters.projectId,
+  async (nextProjectId) => {
+    const seq = ++projectProfileSeq;
+    if (!nextProjectId) {
+      isSelectedProjectSelfOperated.value = false;
+      return;
+    }
+    try {
+      const profile = await fetchProjectOperatingProfile(nextProjectId);
+      if (seq !== projectProfileSeq) return;
+      isSelectedProjectSelfOperated.value =
+        resolveProjectContractingMode(profile) === "self_operated";
+    } catch {
+      if (seq !== projectProfileSeq) return;
+      isSelectedProjectSelfOperated.value = false;
+    }
+  },
+  { immediate: true }
+);
 
 function toggleCategoryCard(key: MainCategory) {
   filters.relationship = filters.relationship === key ? "" : key;

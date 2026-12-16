@@ -47,7 +47,11 @@ import {
   type ClearingAllocationOption
 } from "../../api/clearing.api";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
-import { fetchProjectOperatingProfile } from "../../api/project-operating-profile.api";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode,
+  type ProjectOperatingProfileReadModel
+} from "../../api/project-operating-profile.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import {
@@ -98,6 +102,10 @@ const keyword = ref("");
 const statusFilter = ref("");
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const capabilities = ref<ClearingCapabilities>({ ...emptyCapabilities });
+const selectedProjectProfile = ref<ProjectOperatingProfileReadModel | null>(null);
+const isSelfOperatedProject = computed(
+  () => resolveProjectContractingMode(selectedProjectProfile.value) === "self_operated"
+);
 const cases = ref<ClearingCaseReadModel[]>([]);
 const authorityOptions = ref<import("../../api/clearing.api").AffiliateClearingAuthorityOption[]>([]);
 const allocationOptions = ref<ClearingAllocationOption[]>([]);
@@ -453,7 +461,11 @@ async function loadInitial() {
     capabilities.value = capability;
     projects.value = projectRows;
     if (!selectedProjectId.value && projectRows[0]) selectedProjectId.value = projectRows[0].id;
-    await Promise.all([loadCases(), loadAuthorityOptions()]);
+    await Promise.all([
+      loadCases(),
+      loadAuthorityOptions(),
+      loadSelectedProjectProfile(selectedProjectId.value)
+    ]);
     if (routeRecordId.value) {
       await openCase(routeRecordId.value, { force: true });
     }
@@ -489,14 +501,31 @@ async function loadAuthorityOptions() {
   authorityOptions.value = (await fetchAffiliateClearingAuthorityOptions(selectedProjectId.value || undefined)).options;
 }
 
+async function loadSelectedProjectProfile(projectId: string) {
+  if (!projectId) {
+    selectedProjectProfile.value = null;
+    return;
+  }
+  try {
+    selectedProjectProfile.value = await fetchProjectOperatingProfile(projectId);
+  } catch {
+    selectedProjectProfile.value = null;
+  }
+}
+
 async function changeProject() {
   detail.value = null;
   allocationOptions.value = [];
+  selectedProjectProfile.value = null;
   clearRouteQueryKeys(router, route, ["recordId"]);
   loading.value = true;
   errorMessage.value = "";
   try {
-    await Promise.all([loadCases(), loadAuthorityOptions()]);
+    await Promise.all([
+      loadCases(),
+      loadAuthorityOptions(),
+      loadSelectedProjectProfile(selectedProjectId.value)
+    ]);
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "加载清分事项失败");
   } finally {
@@ -522,7 +551,8 @@ async function openCase(caseId: unknown, options: { force?: boolean } = {}) {
       selectedProjectId.value = loaded.projectId;
       const [projectCases, projectAuthorities] = await Promise.all([
         fetchClearingCases(loaded.projectId),
-        fetchAffiliateClearingAuthorityOptions(loaded.projectId)
+        fetchAffiliateClearingAuthorityOptions(loaded.projectId),
+        loadSelectedProjectProfile(loaded.projectId)
       ]);
       cases.value = projectCases;
       authorityOptions.value = projectAuthorities.options;
@@ -538,6 +568,7 @@ async function openCase(caseId: unknown, options: { force?: boolean } = {}) {
 
 function openCaseCreate() {
   if (!capabilities.value.availableActions.includes("clearing.prepare")) return;
+  if (isSelfOperatedProject.value) return;
   caseForm.projectId = selectedProjectId.value || projects.value[0]?.id || "";
   caseForm.governedSubjectKey = "";
   caseForm.category = "management_fee";
@@ -567,6 +598,9 @@ async function saveCase() {
       });
     } else {
       const profile = await fetchProjectOperatingProfile(caseForm.projectId);
+      if (resolveProjectContractingMode(profile) === "self_operated") {
+        throw new Error("自营总包项目无外部施工企业，无需办理施工企业扣款对账与清分");
+      }
       if (!profile.constructionEnterprise?.assignmentId) {
         throw new Error("项目尚未设置有效施工企业档案");
       }
@@ -899,12 +933,20 @@ function formatCompactDateTime(value: string | null | undefined) {
           v-if="capabilities.prepare"
           theme="primary"
           size="medium"
+          :disabled="isSelfOperatedProject || loading || submitting"
           @click="openCaseCreate"
         >
           新建扣款对账事项
         </t-button>
       </template>
     </JgPageHeader>
+
+    <t-alert
+      v-if="isSelfOperatedProject"
+      theme="info"
+      :close="false"
+      message="自营总包项目无外部施工企业，无需办理施工企业扣款对账与清分"
+    />
 
     <t-alert
       v-if="errorMessage"

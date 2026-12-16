@@ -494,4 +494,146 @@ describe("FundAccountLedgerPanel Batch 3 upward remittance & Excel export", () =
 
     app.unmount();
   });
+
+  it("renders owner_direct three states with 原冲 prefix, /项目经营?projectId=...&tab=operations link, and owner_direct export filter", async () => {
+    const exportMock = vi.fn().mockResolvedValue(undefined);
+    const Panel = compileLedgerPanel(exportMock);
+    const account: FundAccount = {
+      scopeKey: "company:gc-1",
+      name: "我方总包公司",
+      kind: "company",
+      active: true,
+      companyEntityId: "gc-1",
+      balanceYuan: "85000.0000",
+      currentRegistrationId: "od-3",
+      asOfDate: "2026-12-10",
+      custodianLabel: "出纳",
+      sources: [],
+      projectBalances: [],
+      history: [],
+      canRegisterBalance: true,
+      canRegisterOpening: true,
+      canRequestCorrection: true,
+      canReview: true,
+      ledgerEntries: [
+        makeUpwardEntry({
+          id: "od-receipt-1",
+          scopeKey: "company:gc-1",
+          accountName: "我方总包公司",
+          entrySource: "owner_direct_receipt",
+          kind: "owner_direct_receipt",
+          businessKind: "owner_direct_receipt",
+          businessKindLabel: "业主直接工程款到账",
+          direction: "inflow",
+          changeYuan: "+100000.0000",
+          originalAmountYuan: "100000.0000",
+          balanceAfterYuan: "100000.0000",
+          projectId: "proj-self-1",
+          projectName: "自营示范项目",
+          payerName: "昆明建设业主单位",
+          payeeName: "我方总包公司",
+          detailPath: null,
+          detailActionLabel: null,
+          sequenceOrder: 1
+        }),
+        makeUpwardEntry({
+          id: "od-corr-1",
+          scopeKey: "company:gc-1",
+          accountName: "我方总包公司",
+          entrySource: "owner_direct_receipt",
+          kind: "owner_direct_correction",
+          businessKind: "owner_direct_correction",
+          businessKindLabel: "业主直接收款更正",
+          direction: "outflow",
+          changeYuan: "-15000.0000",
+          originalAmountYuan: "15000.0000",
+          balanceAfterYuan: "85000.0000",
+          projectId: "proj-self-1",
+          projectName: "自营示范项目",
+          detailPath: null,
+          detailActionLabel: null,
+          sequenceOrder: 2
+        }),
+        makeUpwardEntry({
+          id: "od-rev-hist-1",
+          scopeKey: "company:gc-1",
+          accountName: "我方总包公司",
+          entrySource: "owner_direct_receipt",
+          kind: "owner_direct_reversal",
+          businessKind: "owner_direct_reversal",
+          businessKindLabel: "业主直接收款冲减",
+          affectsBalance: false,
+          includedInOpening: true,
+          direction: "none",
+          changeYuan: null,
+          originalAmountYuan: "5000.0000",
+          balanceAfterYuan: null,
+          projectId: "proj-self-1",
+          projectName: "自营示范项目",
+          detailPath: null,
+          detailActionLabel: null,
+          sequenceOrder: 3
+        })
+      ]
+    };
+
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Panel, {
+      accounts: [account],
+      projects: [{ id: "proj-self-1", name: "自营示范项目" }],
+      selectedScopeKey: "company:gc-1",
+      includeNonEffective: false
+    });
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    // 开启「显示已含期初历史收支单据」以渲染历史冲减行
+    const openingCheckbox = findNodes(
+      root,
+      (n) => n.tag === "TCheckbox" && collectText(n).includes("历史收支单据")
+    )[0];
+    expect(openingCheckbox).toBeDefined();
+    (openingCheckbox!.props["onUpdate:modelValue"] as (v: boolean) => void)(true);
+    await flush();
+
+    const kindSelect = findNodes(
+      root,
+      (n) => n.tag === "TSelect" && n.props.placeholder === "业务类型"
+    )[0]!;
+    (kindSelect.props["onUpdate:modelValue"] as (v: string) => void)("owner_direct");
+    await flush();
+
+    const text = collectText(root);
+    expect(text).toContain("业主直接工程款到账");
+    expect(text).toContain("业主直接收款更正");
+    expect(text).toContain("业主直接收款冲减");
+    expect(text).toContain("原冲");
+
+    const detailLinks = findNodes(root, (n) => n.tag === "JgBusinessRecordLink");
+    expect(
+      detailLinks.some(
+        (link) =>
+          link.props.to === "/项目经营?projectId=proj-self-1&tab=operations" &&
+          link.props.label === "查看项目收款"
+      )
+    ).toBe(true);
+
+    const exportBtn = findNodes(
+      root,
+      (n) => n.tag === "TButton" && collectText(n).includes("导出 Excel（.xlsx）")
+    )[0]!;
+    (exportBtn.props.onClick as () => void)();
+    await flush();
+
+    expect(exportMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scopeKey: "company:gc-1",
+        businessKindGroup: "owner_direct",
+        includeOpeningIncluded: true
+      })
+    );
+
+    app.unmount();
+  });
 });

@@ -59,6 +59,8 @@
       v-model:selected-category="selectedCategory"
       :inside-count="lifecycleSummary.formal_ledger"
       :can-manage-contracts="canManageContracts"
+      :selected-project-id="serverFilters.projectId"
+      :is-selected-project-self-operated="isSelectedProjectSelfOperated"
       @quick-record="openQuickRecordPicker"
     />
 
@@ -466,6 +468,10 @@ import {
   fetchProjects,
   type ContractLifecycleLedgerRow
 } from "../../api/core-flow-read.api";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode
+} from "../../api/project-operating-profile.api";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -561,22 +567,62 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
 }
 const activeTab = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
 const selectedCategory = ref<ContractWorkbenchCategory>("all");
-const newContractDropdownOptions: DropdownOption[] = [
-  { content: "表内合同（我方公司 ↔ 下游单位）", value: "inside" },
-  { content: "表外合同（施工企业 ↔ 下游单位）", value: "outside" },
-  { content: "对上合同（施工企业 ↔ 我方公司）", value: "upward" }
-];
-const signedRecordDropdownOptions: DropdownOption[] = [
-  { content: "表外合同补录（施工企业 ↔ 下游单位）", value: "outside" },
-  { content: "对上合同补录（施工企业 ↔ 我方公司）", value: "upward" },
-  { content: "— 业主总包主合同（不属对上合同）—", value: "group_owner", disabled: true, divider: true },
-  { content: "业主主合同登记（业主单位 ↔ 施工企业）", value: "owner" }
-];
-const takeoverDropdownOptions: DropdownOption[] = [
-  { content: "表内历史合同接管（我方公司 ↔ 下游单位）", value: "in_ledger" },
-  { content: "表外历史合同接管（施工企业 ↔ 下游单位）", value: "affiliate" },
-  { content: "对上历史合同接管（施工企业 ↔ 我方公司）", value: "upward" }
-];
+const isSelectedProjectSelfOperated = ref(false);
+let selectedProjectProfileSeq = 0;
+
+watch(
+  () => serverFilters.projectId,
+  async (nextProjectId) => {
+    const seq = ++selectedProjectProfileSeq;
+    if (!nextProjectId) {
+      isSelectedProjectSelfOperated.value = false;
+      return;
+    }
+    try {
+      const profile = await fetchProjectOperatingProfile(nextProjectId);
+      if (seq !== selectedProjectProfileSeq) return;
+      isSelectedProjectSelfOperated.value =
+        resolveProjectContractingMode(profile) === "self_operated";
+    } catch {
+      if (seq !== selectedProjectProfileSeq) return;
+      isSelectedProjectSelfOperated.value = false;
+    }
+  },
+  { immediate: true }
+);
+
+const newContractDropdownOptions = computed<DropdownOption[]>(() => {
+  const base: DropdownOption[] = [
+    { content: "表内合同（我方公司 ↔ 下游单位）", value: "inside" },
+    { content: "表外合同（施工企业 ↔ 下游单位）", value: "outside" },
+    { content: "对上合同（施工企业 ↔ 我方公司）", value: "upward" }
+  ];
+  return isSelectedProjectSelfOperated.value
+    ? base.filter((item) => item.value === "inside")
+    : base;
+});
+const signedRecordDropdownOptions = computed<DropdownOption[]>(() => {
+  const base: DropdownOption[] = [
+    { content: "表外合同补录（施工企业 ↔ 下游单位）", value: "outside" },
+    { content: "对上合同补录（施工企业 ↔ 我方公司）", value: "upward" },
+    { content: "— 业主总包主合同（不属对上合同）—", value: "group_owner", disabled: true, divider: true },
+    { content: "业主主合同登记（业主单位 ↔ 施工企业）", value: "owner" }
+  ];
+  if (!isSelectedProjectSelfOperated.value) return base;
+  return [
+    { content: "业主主合同登记（业主单位 ↔ 我方总包公司）", value: "owner" }
+  ];
+});
+const takeoverDropdownOptions = computed<DropdownOption[]>(() => {
+  const base: DropdownOption[] = [
+    { content: "表内历史合同接管（我方公司 ↔ 下游单位）", value: "in_ledger" },
+    { content: "表外历史合同接管（施工企业 ↔ 下游单位）", value: "affiliate" },
+    { content: "对上历史合同接管（施工企业 ↔ 我方公司）", value: "upward" }
+  ];
+  return isSelectedProjectSelfOperated.value
+    ? base.filter((item) => item.value === "in_ledger")
+    : base;
+});
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
 const serverFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
 const formalSortOptions = [
@@ -969,35 +1015,45 @@ function handleNewContractOption(option: DropdownOption) {
     goNewContract();
     return;
   }
-  if (value === "outside" || value === "upward") {
+  if ((value === "outside" || value === "upward") && !isSelectedProjectSelfOperated.value) {
     openRouteInNewTab(router, {
       path: "/合同工作台/表外对上新建",
-      query: { type: value }
+      query: {
+        type: value,
+        ...(serverFilters.projectId ? { projectId: serverFilters.projectId } : {})
+      }
     });
   }
 }
 
 function handleSignedRecordOption(option: DropdownOption) {
   const value = String(option.value ?? "");
-  if (value === "outside" || value === "upward" || value === "owner") {
+  if (value === "owner" || ((value === "outside" || value === "upward") && !isSelectedProjectSelfOperated.value)) {
     openQuickRecordPicker(value);
   }
 }
 
 function handleTakeoverOption(option: DropdownOption) {
   const value = String(option.value ?? "");
-  if (value === "in_ledger" || value === "affiliate" || value === "upward") {
+  if (value === "in_ledger" || ((value === "affiliate" || value === "upward") && !isSelectedProjectSelfOperated.value)) {
     openRouteInNewTab(router, {
       path: "/历史合同接管",
-      query: { relationship: value }
+      query: {
+        relationship: value,
+        ...(serverFilters.projectId ? { projectId: serverFilters.projectId } : {})
+      }
     });
   }
 }
 
 function openQuickRecordPicker(target: "outside" | "upward" | "owner") {
+  const effectiveTarget = isSelectedProjectSelfOperated.value ? "owner" : target;
   openRouteInNewTab(router, {
     path: "/合同工作台/已签补录",
-    query: { type: target }
+    query: {
+      type: effectiveTarget,
+      ...(serverFilters.projectId ? { projectId: serverFilters.projectId } : {})
+    }
   });
 }
 

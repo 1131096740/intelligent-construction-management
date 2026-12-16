@@ -82,21 +82,29 @@
     </t-card>
 
     <section class="signed-record-tabs-panel">
+      <t-alert
+        v-if="isSelfOperatedProject"
+        theme="info"
+        :close="false"
+        message="自营总包项目仅办理表内合同，无表外/对上合同；本页仅需办理业主主合同与补充协议登记。"
+      />
       <t-tabs
         v-model="activeType"
         @change="handleTypeChange"
       >
         <t-tab-panel
+          v-if="!isSelfOperatedProject"
           value="outside"
           label="表外合同补录（施工企业 ↔ 下游）"
         />
         <t-tab-panel
+          v-if="!isSelfOperatedProject"
           value="upward"
           label="对上合同补录（施工企业 ↔ 我方）"
         />
         <t-tab-panel
           value="owner"
-          label="业主主合同登记与补充协议（业主 ↔ 施工企业）"
+          :label="isSelfOperatedProject ? '业主主合同登记与补充协议（业主 ↔ 我方总包公司）' : '业主主合同登记与补充协议（业主 ↔ 施工企业）'"
         />
       </t-tabs>
 
@@ -116,14 +124,14 @@
         class="signed-record-content"
       >
         <AffiliateBusinessLedgerPanel
-          v-if="activeType === 'outside'"
+          v-if="activeType === 'outside' && !isSelfOperatedProject"
           :key="`outside:${selectedProjectId}`"
           :project-id="selectedProjectId"
           contracts-only
           :initial-quick-action="autoOpenTab === 'outside' ? 'contract' : undefined"
         />
         <AffiliateCompanyContractPanel
-          v-else-if="activeType === 'upward'"
+          v-else-if="activeType === 'upward' && !isSelfOperatedProject"
           :key="`upward:${selectedProjectId}`"
           :project-id="selectedProjectId"
           :auto-open-create="autoOpenTab === 'upward'"
@@ -144,6 +152,10 @@ import { defineAsyncComponent, onMounted, ref, watch } from "vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode
+} from "../../api/project-operating-profile.api";
 import { listSimpleContractProjects } from "../../api/simple-contract-workbench.api";
 
 const AffiliateBusinessLedgerPanel = defineAsyncComponent(
@@ -178,6 +190,30 @@ const autoOpenTab = ref<SignedRecordType | "">(
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const projectsLoading = ref(false);
 const projectsError = ref("");
+const isSelfOperatedProject = ref(false);
+let projectProfileSeq = 0;
+
+async function syncProjectContractingMode(projectId: string) {
+  const seq = ++projectProfileSeq;
+  if (!projectId) {
+    isSelfOperatedProject.value = false;
+    return;
+  }
+  try {
+    const profile = await fetchProjectOperatingProfile(projectId);
+    if (seq !== projectProfileSeq) return;
+    const selfOperated = resolveProjectContractingMode(profile) === "self_operated";
+    isSelfOperatedProject.value = selfOperated;
+    if (selfOperated && activeType.value !== "owner") {
+      activeType.value = "owner";
+      autoOpenTab.value = "";
+      syncQuery();
+    }
+  } catch {
+    if (seq !== projectProfileSeq) return;
+    isSelfOperatedProject.value = false;
+  }
+}
 
 async function loadProjects() {
   projectsLoading.value = true;
@@ -222,17 +258,27 @@ function handleProjectChange() {
 }
 
 function handleTypeChange(value: string | number) {
-  activeType.value = normalizeType(String(value));
+  const next = normalizeType(String(value));
+  activeType.value = isSelfOperatedProject.value ? "owner" : next;
   autoOpenTab.value = "";
   syncQuery();
 }
 
 watch(
+  selectedProjectId,
+  (nextProjectId) => {
+    void syncProjectContractingMode(nextProjectId);
+  },
+  { immediate: true }
+);
+
+watch(
   () => [route.query.type, route.query.projectId] as const,
   ([nextType, nextProjectId]) => {
     const normalized = normalizeType(nextType);
-    if (activeType.value !== normalized) {
-      activeType.value = normalized;
+    const effective = isSelfOperatedProject.value ? "owner" : normalized;
+    if (activeType.value !== effective) {
+      activeType.value = effective;
     }
     const projectStr = queryText(nextProjectId);
     if (projectStr && selectedProjectId.value !== projectStr) {

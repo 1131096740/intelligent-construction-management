@@ -781,7 +781,7 @@ export function workItemBusinessTypeLabel(
     project_financing_quota: "项目融资额度审批",
     project_settlement_exception_quota: "结算例外额度审批",
     operating_cost_attribution_confirmation: "成本归属确认",
-    project_upstream_fund_fact: "对上收款复核",
+    project_upstream_fund_fact: "项目上游收款复核",
     project_affiliate_contract_fact: "挂靠合同复核",
     project_affiliate_settlement_fact: "挂靠结算复核",
     project_affiliate_payment_fact: "挂靠付款复核",

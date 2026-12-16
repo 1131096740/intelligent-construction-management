@@ -35,6 +35,10 @@ export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerB
   { label: "对上合同工程款到账", value: "upward_remittance_receipt" },
   { label: "对上合同工程款更正", value: "upward_remittance_correction" },
   { label: "对上合同工程款冲减", value: "upward_remittance_reversal" },
+  { label: "业主直接工程款（到账/更正/冲减）", value: "owner_direct" },
+  { label: "业主直接工程款到账", value: "owner_direct_receipt" },
+  { label: "业主直接收款更正", value: "owner_direct_correction" },
+  { label: "业主直接收款冲减", value: "owner_direct_reversal" },
   { label: "费用报销", value: "expense_reimbursement" },
   { label: "无合同直接付款", value: "incidental_expense" },
   { label: "零星材料付款", value: "spot_procurement_payment" },
@@ -71,6 +75,9 @@ const LEGACY_KIND_LABELS: Record<string, string> = {
   upward_remittance_receipt: "对上合同工程款到账",
   upward_remittance_correction: "对上合同工程款更正",
   upward_remittance_reversal: "对上合同工程款冲减",
+  owner_direct_receipt: "业主直接工程款到账",
+  owner_direct_correction: "业主直接收款更正",
+  owner_direct_reversal: "业主直接收款冲减",
   transfer: "资金转款",
   advance_receipt: "垫资/本金到账",
   advance_reversal: "垫资/借款冲销",
@@ -122,6 +129,7 @@ export function resolveLedgerKindTagTheme(
   if (entry.businessKind === "opening" || entry.businessKind === "correction") return "primary";
   if (
     entry.businessKind === "upward_remittance_correction" ||
+    entry.businessKind === "owner_direct_correction" ||
     entry.businessKind === "outbound_loan_disbursement_reversal" ||
     entry.businessKind === "outbound_loan_repayment_reversal"
   ) {
@@ -164,6 +172,12 @@ export function resolveLedgerDetailPath(
   ) {
     return `/项目经营?projectId=${encodeURIComponent(entry.projectId)}`;
   }
+  if (
+    (entry.entrySource === "owner_direct_receipt" || entry.businessKind.startsWith("owner_direct_")) &&
+    entry.projectId
+  ) {
+    return `/项目经营?projectId=${encodeURIComponent(entry.projectId)}&tab=operations`;
+  }
   return null;
 }
 
@@ -190,6 +204,9 @@ export function resolveLedgerDetailActionLabel(
   }
   if (entry.entrySource === "upward_remittance" || entry.businessKind.startsWith("upward_remittance_")) {
     return "查看项目总览";
+  }
+  if (entry.entrySource === "owner_direct_receipt" || entry.businessKind.startsWith("owner_direct_")) {
+    return "查看项目收款";
   }
   return "查看原单";
 }
@@ -256,6 +273,9 @@ function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): 
   if (kind === "upward_remittance_receipt") return "upward_remittance_receipt";
   if (kind === "upward_remittance_correction") return "upward_remittance_correction";
   if (kind === "upward_remittance_reversal") return "upward_remittance_reversal";
+  if (kind === "owner_direct_receipt") return "owner_direct_receipt";
+  if (kind === "owner_direct_correction") return "owner_direct_correction";
+  if (kind === "owner_direct_reversal") return "owner_direct_reversal";
   if (kind === "transfer") return changeUnits !== null && changeUnits < 0n ? "transfer_out" : "transfer_in";
   if (kind === "advance_receipt") return "advance_receipt";
   if (kind === "advance_reversal") return "advance_reversal";
@@ -394,6 +414,13 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
       kind === "upward_remittance_receipt" ||
       kind === "upward_remittance_correction" ||
       kind === "upward_remittance_reversal"
+    );
+  }
+  if (group === "owner_direct") {
+    return (
+      kind === "owner_direct_receipt" ||
+      kind === "owner_direct_correction" ||
+      kind === "owner_direct_reversal"
     );
   }
   if (group === "employee_loan") {
@@ -545,6 +572,7 @@ export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direct
   if (entry.direction === "outflow") return false;
   if (
     entry.businessKind === "upward_remittance_reversal" ||
+    entry.businessKind === "owner_direct_reversal" ||
     entry.businessKind === "outbound_loan_repayment_reversal"
   ) {
     return false;
@@ -554,6 +582,7 @@ export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direct
     entry.entrySource === "advance_receipt" ||
     entry.entrySource === "non_operating_income" ||
     entry.entrySource === "upward_remittance" ||
+    entry.entrySource === "owner_direct_receipt" ||
     entry.entrySource === "outbound_loan_repayment"
   ) {
     return true;
@@ -561,6 +590,8 @@ export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direct
   return (
     entry.businessKind === "upward_remittance_receipt" ||
     entry.businessKind === "upward_remittance_correction" ||
+    entry.businessKind === "owner_direct_receipt" ||
+    entry.businessKind === "owner_direct_correction" ||
     entry.businessKind === "cash_return_receipt" ||
     entry.businessKind === "advance_receipt" ||
     entry.businessKind === "non_operating_income" ||
