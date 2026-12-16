@@ -4,6 +4,7 @@ import {
   addOperatingTakeoverAttachmentGroup,
   confirmOperatingTakeover,
   fetchOperatingTakeoverBatches,
+  fetchOperatingTakeoverDetail,
   precheckOperatingTakeover,
   precheckOperatingTakeoverXlsx,
   updateOperatingTakeoverRow,
@@ -80,5 +81,68 @@ describe("operating takeover api", () => {
       "/projects/project%2F1/operating-takeovers/batch%2F1/attachments"
     ]);
     expect(mockApiFetch.mock.calls.map(([, init]) => init?.method)).toEqual(["PATCH", "POST"]);
+  });
+
+  it("reads confirmation progress and activation readiness from batch detail", async () => {
+    const payload = {
+      id: "batch-1",
+      projectId: "project/1",
+      batchNo: "OT-001",
+      sourceFileId: null,
+      sourceFileName: null,
+      sceneKeys: ["owner_settlement"],
+      status: "under_review",
+      revision: 2,
+      totalRows: 1,
+      readyRows: 1,
+      blockedRows: 0,
+      warningRows: 0,
+      createdAt: "2026-12-16T08:00:00.000Z",
+      rows: [],
+      confirmations: [],
+      requiredProfessions: ["contract", "finance"],
+      confirmedProfessions: [
+        {
+          profession: "contract",
+          confirmedByUserId: "u-contract",
+          confirmedByName: "程全航",
+          confirmedAt: "2026-12-16T08:10:00.000Z",
+          revision: 1
+        }
+      ],
+      missingProfessions: ["finance"],
+      canActivateNow: false,
+      activateBlockedReason: "需先完成财务专业确认后才能激活",
+      activation: null
+    };
+    mockApiFetch.mockResolvedValueOnce(new Response(JSON.stringify(payload), { status: 200 }));
+
+    const detail = await fetchOperatingTakeoverDetail("project/1", "batch/1");
+
+    expect(mockApiFetch).toHaveBeenCalledWith("/projects/project%2F1/operating-takeovers/batch%2F1");
+    expect(detail.requiredProfessions).toEqual(["contract", "finance"]);
+    expect(detail.confirmedProfessions?.[0]?.confirmedByName).toBe("程全航");
+    expect(detail.missingProfessions).toEqual(["finance"]);
+    expect(detail.canActivateNow).toBe(false);
+    expect(detail.activateBlockedReason).toBe("需先完成财务专业确认后才能激活");
+  });
+
+  it("includes row validation issue details in thrown errors when row update fails", async () => {
+    mockApiFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          message: "接管行未通过业务校验",
+          issues: [{ message: "相对方不能为空" }, { message: "金额格式不正确" }]
+        }),
+        { status: 400 }
+      )
+    );
+
+    await expect(
+      updateOperatingTakeoverRow("project/1", "batch/1", "row/1", {
+        expectedRevision: 1,
+        values: {}
+      })
+    ).rejects.toThrow("接管行未通过业务校验：相对方不能为空；金额格式不正确");
   });
 });

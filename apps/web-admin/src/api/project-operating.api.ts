@@ -46,7 +46,8 @@ import type {
   RecordProjectUpstreamFundFactPayload,
   RecordProjectUpstreamSettlementPayload,
   SupplementProjectAffiliateBusinessEvidencePayload,
-  UpdateProjectPayload
+  UpdateProjectPayload,
+  VoidProjectAffiliateContractFactPayload
 } from "./core-flow-read.types";
 
 async function ensureOk(response: Response, fallback: string): Promise<void> {
@@ -440,6 +441,17 @@ export function confirmProjectAffiliateContractFact(
 ) {
   return postJson<ProjectAffiliateContractFactReadModel>(
     `/projects/${encodeURIComponent(projectId)}/affiliate-contract-facts/${encodeURIComponent(factId)}/confirmation`,
+    body
+  );
+}
+
+export function voidProjectAffiliateContractFact(
+  projectId: string,
+  factId: string,
+  body: VoidProjectAffiliateContractFactPayload
+) {
+  return postJson<ProjectAffiliateContractFactReadModel>(
+    `/projects/${encodeURIComponent(projectId)}/affiliate-contract-facts/${encodeURIComponent(factId)}/void`,
     body
   );
 }

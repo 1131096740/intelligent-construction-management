@@ -1,5 +1,10 @@
 import { Prisma } from "@prisma/client";
-import type { RoleKey } from "@jiangkong/shared-domain";
+import {
+  OPERATING_TAKEOVER_PROFESSIONS,
+  type OperatingTakeoverProfession,
+  type RoleKey
+} from "@jiangkong/shared-domain";
+import { fingerprint, sceneDefinition } from "../operating-takeover/operating-takeover.utils";
 // Read-only adapters for existing domain state machines; never creates or advances a workflow.
 type Db = Prisma.TransactionClient;
 type Row = Record<string, unknown>;
@@ -1096,23 +1101,96 @@ const projectCloseProfit = source("project_close_profit", "项目收口盈亏/�
   }
   return result;
 }, { profitConfirmation: null, distribution: null });
+function takeoverRowsSnapshotFromRaw(rows: readonly Row[]): string {
+  const ordered = [...rows].sort((left, right) => {
+    const leftNo = typeof left.rowNo === "number" ? left.rowNo : 0;
+    const rightNo = typeof right.rowNo === "number" ? right.rowNo : 0;
+    return leftNo !== rightNo ? leftNo - rightNo : str(left, "id").localeCompare(str(right, "id"));
+  });
+  return fingerprint({
+    rows: ordered.map((row) => ({
+      id: str(row, "id"),
+      revision: typeof row.revision === "number" ? row.revision : 1,
+      values: row.valuesSnapshot
+    }))
+  });
+}
+
+function takeoverSnapshotFingerprint(value: unknown): string | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const fp = (value as Record<string, unknown>).fingerprint;
+  return typeof fp === "string" ? fp : undefined;
+}
+
+function takeoverRequiredProfessionsFromRaw(
+  rows: readonly Row[],
+  sceneKeys: unknown
+): OperatingTakeoverProfession[] {
+  const keys: string[] = [];
+  if (rows.length > 0) {
+    for (const row of rows) {
+      const key = str(row, "sceneKey");
+      if (key) keys.push(key);
+    }
+  } else if (Array.isArray(sceneKeys) && sceneKeys.length > 0) {
+    for (const key of sceneKeys) {
+      if (typeof key === "string") keys.push(key);
+    }
+  }
+  if (!keys.length) return [...OPERATING_TAKEOVER_PROFESSIONS];
+  const required = new Set<OperatingTakeoverProfession>();
+  for (const key of keys) {
+    for (const profession of sceneDefinition(key)?.requiredProfessions ?? []) {
+      required.add(profession);
+    }
+  }
+  return required.size > 0
+    ? OPERATING_TAKEOVER_PROFESSIONS.filter((profession) => required.has(profession))
+    : [...OPERATING_TAKEOVER_PROFESSIONS];
+}
+
 const operatingTakeoverBatch = source("operating_takeover_batch", "历史经营接管批次确认", "operatingTakeoverBatch", {
   status: { in: ["under_review", "activated", "cancelled"] }
 }, async (db, row, identity) => {
   const state = str(row, "status");
   if (!["under_review", "activated", "cancelled"].includes(state)) return null;
-  const confirmations = await many(db, "operatingTakeoverConfirmation", { batchId: str(row, "id") }, { confirmedAt: "asc" });
+  const batchId = str(row, "id");
+  const projectId = str(row, "projectId") || null;
+  const [confirmations, batchRows] = await Promise.all([
+    many(db, "operatingTakeoverConfirmation", { batchId }, { confirmedAt: "asc" }),
+    many(db, "operatingTakeoverRow", { batchId }, { rowNo: "asc" })
+  ]);
+  const requiredProfessions = takeoverRequiredProfessionsFromRaw(batchRows, row.sceneKeys);
+  const currentSnapshot = batchRows.length > 0 ? takeoverRowsSnapshotFromRaw(batchRows) : null;
+  const confirmedProfessions = new Set(
+    currentSnapshot
+      ? confirmations
+          .filter((c) => takeoverSnapshotFingerprint(c.snapshot) === currentSnapshot)
+          .map((c) => str(c, "profession"))
+      : []
+  );
+  const missingProfessions = requiredProfessions.filter((p) => !confirmedProfessions.has(p));
+  const pendingRoles: RoleKey[] =
+    missingProfessions.length > 0
+      ? missingProfessions.map((p) => (p === "contract" ? "contract_director" : "finance_director"))
+      : ["contract_director", "finance_director"];
   return one(row, identity, {
-    projectId: str(row, "projectId") || null,
+    projectId,
     applicant: str(row, "createdByUserId"),
     code: str(row, "batchNo") || "历史经营接管批次",
-    roles: ["contract_director", "finance_director"],
+    roles: pendingRoles,
     scope: "global_or_project",
     pending: state === "under_review",
     approved: state === "activated",
     cancelled: state === "cancelled",
+    targetPath: projectId
+      ? `/历史经营接管?projectId=${encodeURIComponent(projectId)}&batchId=${encodeURIComponent(batchId)}`
+      : "/历史经营接管",
     participants: people(str(row, "activatedByUserId"), ...confirmations.map(c => str(c, "confirmedByUserId"))),
-    history: confirmations.flatMap(c => event(c, "confirmedByUserId", "confirmedAt", str(c, "profession") === "contract" ? "合同侧确认" : "财务侧确认"))
+    history: [
+      ...confirmations.flatMap(c => event(c, "confirmedByUserId", "confirmedAt", str(c, "profession") === "contract" ? "合同侧确认" : "财务侧确认")),
+      ...event(row, "activatedByUserId", "activatedAt", "批次激活")
+    ]
   });
 }, { status: "under_review" });
 const companyHistoryExpenseBatch = source("company_history_expense_batch", "公司历史费用批次复核", "companyHistoryExpenseBatch", {}, async (_db, row, identity) => {

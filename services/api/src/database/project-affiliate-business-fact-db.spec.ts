@@ -85,6 +85,126 @@ describeDatabase("project affiliate business PostgreSQL constraints", () => {
     ).rejects.toThrow("affiliate contract facts cannot be deleted");
   });
 
+  it("allows pending_confirm -> voided with valid metadata, locks voided rows permanently, and allows re-entry of the same externalContractReference", async () => {
+    const id = randomUUID();
+    const projectId = `project-void-${id}`;
+    const externalRef = `EXT-VOID-${id}`;
+    await prisma.project.create({
+      data: { id: projectId, code: `AFF-VOID-${id}`, name: "表外合同作废测试项目" }
+    });
+    await prisma.projectAffiliateAssignment.create({
+      data: {
+        id: `assignment-void-${id}`,
+        projectId,
+        businessPartyId: `party-void-${id}`,
+        businessPartyVersionId: `party-version-void-${id}`,
+        affiliateNameSnapshot: "挂靠建设集团",
+        effectiveFrom: new Date("2020-01-01T00:00:00.000Z"),
+        changeReason: "作废数据库测试夹具",
+        assignedByUserId: "contract-constraint"
+      }
+    });
+    await prisma.projectAffiliateContractFact.create({
+      data: {
+        id,
+        ledgerId: id,
+        projectId,
+        contractType: "material_purchase",
+        externalContractReference: externalRef,
+        counterpartyName: "误录相对方公司",
+        signedAt: new Date("2026-12-10T00:00:00.000Z"),
+        amountNature: "fixed",
+        amountCents: 10000n,
+        affiliateAssignmentId: `assignment-void-${id}`,
+        affiliateBusinessPartyVersionId: `party-version-void-${id}`,
+        affiliateNameSnapshot: "挂靠建设集团",
+        basisType: "oral",
+        idempotencyKey: randomUUID(),
+        requestFingerprint: "a".repeat(64),
+        recordedByUserId: "contract-staff-1",
+        recordedByRoleKey: "contract_staff"
+      }
+    });
+
+    // Reject blank voidReason
+    await expect(
+      prisma.$executeRaw(Prisma.sql`
+        UPDATE "ProjectAffiliateContractFact"
+        SET "status" = 'voided',
+            "voidedAt" = NOW(),
+            "voidedByUserId" = 'contract-staff-1',
+            "voidReason" = '   '
+        WHERE "id" = ${id}
+      `)
+    ).rejects.toThrow("invalid void transition for pending affiliate contract fact");
+
+    // Reject mutating business field while voiding
+    await expect(
+      prisma.$executeRaw(Prisma.sql`
+        UPDATE "ProjectAffiliateContractFact"
+        SET "status" = 'voided',
+            "counterpartyName" = '篡改相对方',
+            "voidedAt" = NOW(),
+            "voidedByUserId" = 'contract-staff-1',
+            "voidReason" = '误录撤回'
+        WHERE "id" = ${id}
+      `)
+    ).rejects.toThrow("affiliate contract business fields are immutable");
+
+    // Valid pending_confirm -> voided transition
+    await prisma.projectAffiliateContractFact.update({
+      where: { id },
+      data: {
+        status: "voided",
+        voidedAt: new Date("2026-12-16T08:30:00.000Z"),
+        voidedByUserId: "contract-staff-1",
+        voidReason: "录错相对方，作废重录"
+      }
+    });
+
+    // Terminal: cannot resurrect voided row back to pending_confirm or confirmed
+    await expect(
+      prisma.$executeRaw(Prisma.sql`
+        UPDATE "ProjectAffiliateContractFact"
+        SET "status" = 'pending_confirm',
+            "voidedAt" = NULL,
+            "voidedByUserId" = NULL,
+            "voidReason" = NULL
+        WHERE "id" = ${id}
+      `)
+    ).rejects.toThrow("voided affiliate contract facts are terminal and immutable");
+
+    // Append-only: cannot DELETE voided row
+    await expect(
+      prisma.projectAffiliateContractFact.delete({ where: { id } })
+    ).rejects.toThrow("affiliate contract facts cannot be deleted");
+
+    // Re-entering the same externalContractReference in the same project succeeds after voiding
+    const replacementId = randomUUID();
+    const createdReplacement = await prisma.projectAffiliateContractFact.create({
+      data: {
+        id: replacementId,
+        ledgerId: replacementId,
+        projectId,
+        contractType: "material_purchase",
+        externalContractReference: externalRef,
+        counterpartyName: "正确下游供应商",
+        signedAt: new Date("2026-12-10T00:00:00.000Z"),
+        amountNature: "fixed",
+        amountCents: 10000n,
+        affiliateAssignmentId: `assignment-void-${id}`,
+        affiliateBusinessPartyVersionId: `party-version-void-${id}`,
+        affiliateNameSnapshot: "挂靠建设集团",
+        basisType: "oral",
+        idempotencyKey: randomUUID(),
+        requestFingerprint: "b".repeat(64),
+        recordedByUserId: "contract-staff-1",
+        recordedByRoleKey: "contract_staff"
+      }
+    });
+    expect(createdReplacement.status).toBe("pending_confirm");
+  });
+
   it("rejects the same external payment reference across projects", async () => {
     const externalPaymentReference = `BANK-${randomUUID()}`;
     const firstId = randomUUID();

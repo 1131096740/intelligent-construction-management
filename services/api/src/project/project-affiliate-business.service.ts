@@ -56,12 +56,14 @@ import {
   type ProjectAffiliateBusinessFactType,
   type SupplementProjectAffiliateBusinessEvidenceDto
 } from "./dto/supplement-project-affiliate-business-evidence.dto";
+import type { VoidProjectAffiliateContractFactDto } from "./dto/void-project-affiliate-contract-fact.dto";
 import { resolveNonAffiliateUpwardSettlementCoverageBase } from "./upward-remittance-lineage";
 
 type EffectDirection = "increase" | "decrease";
-type AffiliateFactStatus = "pending_confirm" | "confirmed";
+type AffiliateFactStatus = "pending_confirm" | "confirmed" | "voided";
 type AffiliateFactAction =
   | "confirm"
+  | "void"
   | "supplement_evidence"
   | "record_correction"
   | "record_reversal";
@@ -107,6 +109,9 @@ interface AffiliateContractFactRow extends AffiliateFactConfirmation {
   confirmationSignatureVersionId: string | null;
   confirmationSignatureFileId: string | null;
   confirmationSignatureSha256: string | null;
+  voidedAt?: Date | null;
+  voidedByUserId?: string | null;
+  voidReason?: string | null;
   createdAt: Date;
 }
 
@@ -136,6 +141,9 @@ interface AffiliateSettlementFactRow extends AffiliateFactConfirmation {
   confirmationSignatureVersionId: string | null;
   confirmationSignatureFileId: string | null;
   confirmationSignatureSha256: string | null;
+  voidedAt?: Date | null;
+  voidedByUserId?: string | null;
+  voidReason?: string | null;
   createdAt: Date;
 }
 
@@ -167,6 +175,9 @@ interface AffiliatePaymentFactRow extends AffiliateFactConfirmation {
   confirmationSignatureVersionId: string | null;
   confirmationSignatureFileId: string | null;
   confirmationSignatureSha256: string | null;
+  voidedAt?: Date | null;
+  voidedByUserId?: string | null;
+  voidReason?: string | null;
   createdAt: Date;
 }
 
@@ -253,7 +264,7 @@ export class ProjectAffiliateBusinessService {
             : [])
         ],
         contracts: contracts.map((fact) => ({
-          ...toContractReadModel(fact, roleKeys),
+          ...toContractReadModel(fact, roleKeys, actorUserId),
           supplementalEvidence: evidenceByFact.get(`contract:${fact.id}`) ?? []
         })),
         settlements: settlements.map((fact) => ({
@@ -391,7 +402,8 @@ export class ProjectAffiliateBusinessService {
           assertReplay(existing, projectId, actorUserId, requestFingerprint, "施工企业合同");
           return toContractReadModel(
             existing,
-            await loadActorRoleKeys(tx, actorUserId, projectId)
+            await loadActorRoleKeys(tx, actorUserId, projectId),
+            actorUserId
           );
         }
 
@@ -541,7 +553,7 @@ export class ProjectAffiliateBusinessService {
             recordedByRoleKey
           }
         });
-        return toContractReadModel(created, roleKeys);
+        return toContractReadModel(created, roleKeys, actorUserId);
       });
       if (confirmImmediately && recorded.status === "pending_confirm") {
         return (await this.confirmContractFact(projectId, recorded.id, actorUserId, {
@@ -627,7 +639,8 @@ export class ProjectAffiliateBusinessService {
         businessType,
         fact.status as AffiliateFactStatus,
         fact.basisType,
-        roleKeys
+        roleKeys,
+        { actorUserId, recordedByUserId: fact.recordedByUserId }
       );
       return {
         projectId,
@@ -635,6 +648,7 @@ export class ProjectAffiliateBusinessService {
         businessType,
         availableActions: [
           ...(factActions.includes("confirm") ? ["confirm_affiliate_fact"] : []),
+          ...(factActions.includes("void") ? ["void_affiliate_contract_fact"] : []),
           ...(factActions.includes("supplement_evidence")
             ? ["supplement_affiliate_evidence"]
             : [])
@@ -1177,6 +1191,114 @@ export class ProjectAffiliateBusinessService {
     return this.confirmFact("payment", projectId, factId, actorUserId, input, now);
   }
 
+  async voidPendingContractFact(
+    projectId: string,
+    factId: string,
+    actorUserId: string,
+    input: VoidProjectAffiliateContractFactDto,
+    now: Date = new Date()
+  ) {
+    const confirmationPassword = requiredTrimmed(
+      input.confirmationPassword,
+      "请输入当前登录密码"
+    );
+    const voidReason = requiredTrimmed(input.voidReason, "请填写作废原因");
+    if (!this.auth) {
+      throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+    }
+
+    const prismaClient = this.prisma as unknown as {
+      projectAffiliateContractFact?: { findFirst?: (args: unknown) => Promise<AffiliateContractFactRow | null> };
+      userPosition?: { findMany?: unknown };
+    };
+    if (
+      typeof prismaClient.projectAffiliateContractFact?.findFirst === "function" &&
+      typeof prismaClient.userPosition?.findMany === "function"
+    ) {
+      const preFact = await prismaClient.projectAffiliateContractFact.findFirst({
+        where: { id: factId, projectId }
+      });
+      if (preFact === null) {
+        throw new NotFoundException("待作废的施工企业合同事实不存在");
+      }
+      if (preFact) {
+        assertPendingContractFactVoidableStatus(preFact.status);
+        const preRoleKeys = await loadActorRoleKeys(
+          this.prisma as unknown as Prisma.TransactionClient,
+          actorUserId,
+          projectId
+        );
+        assertCanVoidContractFact(preFact.recordedByUserId, actorUserId, preRoleKeys);
+      }
+    }
+
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.requireActiveProject(tx, projectId, true);
+      await lockEconomicProject(tx, projectId);
+      await lockFactForConfirmation(tx, "contract", projectId, factId);
+      const fact = await tx.projectAffiliateContractFact.findFirst({
+        where: { id: factId, projectId }
+      });
+      if (!fact) {
+        throw new NotFoundException("待作废的施工企业合同事实不存在");
+      }
+      assertPendingContractFactVoidableStatus(fact.status);
+      const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
+      assertCanVoidContractFact(fact.recordedByUserId, actorUserId, roleKeys);
+      await assertPasswordInTx(tx);
+
+      const updated = await tx.projectAffiliateContractFact.updateMany({
+        where: {
+          id: factId,
+          projectId,
+          status: "pending_confirm",
+          confirmedAt: null,
+          confirmationActionId: null
+        },
+        data: {
+          status: "voided",
+          voidedAt: now,
+          voidedByUserId: actorUserId,
+          voidReason
+        }
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException("该施工企业合同事实状态已变化，请刷新后核对");
+      }
+      const voided = await tx.projectAffiliateContractFact.findUnique({
+        where: { id: factId }
+      });
+      if (!voided) {
+        throw new InternalServerErrorException("施工企业合同作废结果未正确保存");
+      }
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.affiliate_contract_fact.void",
+        businessType: "project_affiliate_contract_fact",
+        businessId: factId,
+        metadata: {
+          projectId,
+          factId,
+          ledgerId: voided.ledgerId,
+          entryKind: voided.entryKind,
+          externalContractReference: voided.externalContractReference,
+          counterpartyName: voided.counterpartyName,
+          recordedByUserId: voided.recordedByUserId,
+          voidReason,
+          voidedAt: now.toISOString(),
+          voidedByRoleKeys: roleKeys
+        }
+      });
+      return toContractReadModel(voided, roleKeys, actorUserId);
+    });
+  }
+
   async supplementEvidence(
     projectId: string,
     factId: string,
@@ -1519,7 +1641,7 @@ export class ProjectAffiliateBusinessService {
           settlementCoverage: settlementCoverageToApi(coverage)
         };
       }
-      return readModelByType(businessType, confirmed, roleKeys);
+      return readModelByType(businessType, confirmed, roleKeys, actorUserId);
     });
   }
 
@@ -1551,7 +1673,7 @@ export class ProjectAffiliateBusinessService {
       existing.recordedByUserId === actorUserId &&
       existing.requestFingerprint === requestFingerprint
     ) {
-      return toContractReadModel(existing, []);
+      return toContractReadModel(existing, [], actorUserId);
     }
     throw new ConflictException("施工企业合同事实或外部合同编号已登记，请刷新后核对");
   }
@@ -2484,18 +2606,21 @@ async function assertFactExists(
     businessType === "contract"
       ? await tx.projectAffiliateContractFact.findFirst({
           where: { id: factId, projectId },
-          select: { id: true }
+          select: { id: true, status: true }
         })
       : businessType === "settlement"
         ? await tx.projectAffiliateSettlementFact.findFirst({
             where: { id: factId, projectId },
-            select: { id: true }
+            select: { id: true, status: true }
           })
         : await tx.projectAffiliatePaymentFact.findFirst({
             where: { id: factId, projectId },
-            select: { id: true }
+            select: { id: true, status: true }
           });
   if (!fact) throw new NotFoundException("待补充依据的施工企业外部事实不存在");
+  if (fact.status === "voided") {
+    throw new BadRequestException("已作废的施工企业外部事实不能补充依据");
+  }
 }
 
 async function loadActorRoleKeys(
@@ -2584,12 +2709,49 @@ function requireEvidenceRole(
   throw new ForbiddenException("当前岗位不能为该施工企业外部事实补充依据");
 }
 
+function assertPendingContractFactVoidableStatus(status: string) {
+  if (status === "confirmed") {
+    throw new BadRequestException("已确认的施工企业合同事实不可作废，如需调整请追加更正或反向记录");
+  }
+  if (status === "voided") {
+    throw new BadRequestException("该施工企业合同事实已作废，请勿重复操作");
+  }
+  if (status !== "pending_confirm") {
+    throw new BadRequestException("当前施工企业合同事实状态不可作废");
+  }
+}
+
+function canVoidContractFact(
+  recordedByUserId: string | undefined,
+  actorUserId: string | undefined,
+  roleKeys: readonly RoleKey[]
+): boolean {
+  if (roleKeys.includes("super_admin")) return false;
+  if (roleKeys.includes("contract_director")) return true;
+  return Boolean(actorUserId && recordedByUserId && actorUserId === recordedByUserId);
+}
+
+function assertCanVoidContractFact(
+  recordedByUserId: string | undefined,
+  actorUserId: string,
+  roleKeys: readonly RoleKey[]
+) {
+  if (roleKeys.includes("super_admin")) {
+    throw new ForbiddenException("系统管理员不可作废业务合同事实");
+  }
+  if (!canVoidContractFact(recordedByUserId, actorUserId, roleKeys)) {
+    throw new ForbiddenException("只有原录入人或该项目合同部主管可以作废撤回待确认的表外合同");
+  }
+}
+
 function availableActions(
   businessType: ProjectAffiliateBusinessFactType,
   status: AffiliateFactStatus,
   basisType: string,
-  roleKeys: readonly RoleKey[]
+  roleKeys: readonly RoleKey[],
+  context?: { actorUserId?: string; recordedByUserId?: string }
 ): AffiliateFactAction[] {
+  if (status === "voided") return [];
   const actions: AffiliateFactAction[] = [];
   const canSupplement =
     (businessType === "contract" &&
@@ -2610,6 +2772,12 @@ function availableActions(
     } catch (error) {
       if (!(error instanceof ForbiddenException)) throw error;
     }
+    if (
+      businessType === "contract" &&
+      canVoidContractFact(context?.recordedByUserId, context?.actorUserId, roleKeys)
+    ) {
+      actions.push("void");
+    }
   } else if (canRecordAdjustment) {
     actions.push("record_correction", "record_reversal");
   }
@@ -2618,13 +2786,15 @@ function availableActions(
 
 function toContractReadModel(
   fact: AffiliateContractFactRow,
-  roleKeys: readonly RoleKey[]
+  roleKeys: readonly RoleKey[],
+  actorUserId?: string
 ) {
   const actions = availableActions(
     "contract",
     fact.status as AffiliateFactStatus,
     fact.basisType,
-    roleKeys
+    roleKeys,
+    { actorUserId, recordedByUserId: fact.recordedByUserId }
   );
   return {
     ...fact,
@@ -2694,10 +2864,11 @@ function toPaymentReadModel(
 function readModelByType(
   businessType: ProjectAffiliateBusinessFactType,
   fact: AffiliateFactConfirmation,
-  roleKeys: readonly RoleKey[]
+  roleKeys: readonly RoleKey[],
+  actorUserId?: string
 ) {
   if (businessType === "contract") {
-    return toContractReadModel(fact as AffiliateContractFactRow, roleKeys);
+    return toContractReadModel(fact as AffiliateContractFactRow, roleKeys, actorUserId);
   }
   if (businessType === "settlement") {
     return toSettlementReadModel(fact as AffiliateSettlementFactRow, roleKeys);

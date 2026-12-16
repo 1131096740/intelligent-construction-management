@@ -22,12 +22,15 @@ describe("affiliate downstream business ledger structure", () => {
     expect(panel).not.toContain("fetch(");
   });
 
-  it("keeps evidence, confirmation and append-only adjustments explicit", () => {
+  it("keeps evidence, confirmation, void withdrawal and append-only adjustments explicit", () => {
     expect(panel).toContain("<t-upload");
     expect(panel).toContain("<SensitiveActionDialog");
     expect(panel).toContain('"correction"');
     expect(panel).toContain('"reversal"');
     expect(panel).toContain("supplementProjectAffiliateBusinessEvidence");
+    expect(panel).toContain("voidProjectAffiliateContractFact");
+    expect(panel).toContain("作废撤回");
+    expect(panel).toContain("已作废");
   });
 
   it("keeps database ids hidden behind Chinese business references", () => {

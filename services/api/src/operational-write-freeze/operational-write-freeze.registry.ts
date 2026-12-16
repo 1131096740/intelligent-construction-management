@@ -122,6 +122,7 @@ export const PROJECT_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
   "ProjectController.recordAffiliateContractFact",
   "ProjectController.uploadAffiliateContractPrivateFile",
   "ProjectController.confirmAffiliateContractFact",
+  "ProjectController.voidAffiliateContractFact",
   "ProjectController.recordAffiliateSettlementFact",
   "ProjectController.uploadAffiliateSettlementPrivateFile",
   "ProjectController.confirmAffiliateSettlementFact",

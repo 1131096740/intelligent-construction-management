@@ -1,6 +1,12 @@
-import { canPerform, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  canPerform,
+  OPERATING_TAKEOVER_PROFESSIONS,
+  type OperatingTakeoverProfession,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import type { PrismaService } from "../database/prisma.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { fingerprint, sceneDefinition } from "../operating-takeover/operating-takeover.utils";
 import type { WorkItem, WorkbenchCardTone } from "./me.service";
 import type { WorkItemActionGroupKey } from "./work-item-action-group";
 import { workItemNoticeAt } from "./work-item-notice-order";
@@ -64,6 +70,54 @@ function projectIdsWithAnyRole(
   return scopes
     .filter((scope) => roles.some((role) => scope.roleKeys.includes(role)))
     .map((scope) => scope.projectId);
+}
+
+function takeoverRowsSnapshot(
+  rows: ReadonlyArray<{ id: string; rowNo?: number; revision: number; valuesSnapshot: unknown }>
+): string {
+  const ordered = [...rows].sort((left, right) => {
+    const rowNoDiff = (left.rowNo ?? 0) - (right.rowNo ?? 0);
+    return rowNoDiff !== 0 ? rowNoDiff : left.id.localeCompare(right.id);
+  });
+  return fingerprint({
+    rows: ordered.map((row) => ({
+      id: row.id,
+      revision: row.revision,
+      values: row.valuesSnapshot
+    }))
+  });
+}
+
+function takeoverSnapshotFingerprint(value: unknown): string | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const fp = (value as Record<string, unknown>).fingerprint;
+  return typeof fp === "string" ? fp : undefined;
+}
+
+function takeoverRequiredProfessions(
+  rows: ReadonlyArray<{ sceneKey: string }> | undefined,
+  sceneKeys: unknown
+): OperatingTakeoverProfession[] {
+  const keys: string[] = [];
+  if (Array.isArray(rows) && rows.length > 0) {
+    for (const row of rows) {
+      if (typeof row.sceneKey === "string") keys.push(row.sceneKey);
+    }
+  } else if (Array.isArray(sceneKeys) && sceneKeys.length > 0) {
+    for (const key of sceneKeys) {
+      if (typeof key === "string") keys.push(key);
+    }
+  }
+  if (!keys.length) return [...OPERATING_TAKEOVER_PROFESSIONS];
+  const required = new Set<OperatingTakeoverProfession>();
+  for (const key of keys) {
+    for (const profession of sceneDefinition(key)?.requiredProfessions ?? []) {
+      required.add(profession);
+    }
+  }
+  return required.size > 0
+    ? OPERATING_TAKEOVER_PROFESSIONS.filter((profession) => required.has(profession))
+    : [...OPERATING_TAKEOVER_PROFESSIONS];
 }
 
 /**
@@ -693,7 +747,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents, "无固定总价"),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对合同信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -741,7 +795,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: "预算岗确认",
             nextAction: mode === "started" ? "等待预算岗确认" : "核对结算信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -800,7 +854,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: requiresDirector ? "财务主管确认" : "财务确认",
             nextAction: mode === "started" ? "等待财务确认" : "核对付款信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -848,7 +902,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents, "无固定总价"),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对挂靠公司合同并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -1673,28 +1727,74 @@ export async function independentPendingWorkItems(
           id: true,
           projectId: true,
           batchNo: true,
+          sceneKeys: true,
           status: true,
           revision: true,
           totalRows: true,
           createdByUserId: true,
           updatedAt: true,
-          confirmations: { select: { profession: true, revision: true } }
+          rows: {
+            orderBy: [{ rowNo: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              rowNo: true,
+              sceneKey: true,
+              revision: true,
+              valuesSnapshot: true
+            }
+          },
+          confirmations: {
+            orderBy: { confirmedAt: "desc" },
+            select: { profession: true, revision: true, snapshot: true }
+          }
         }
       });
       for (const row of rows) {
         if (row.status !== "under_review") continue;
+        const batchRows = Array.isArray(row.rows) ? row.rows : undefined;
+        const requiredProfessions = takeoverRequiredProfessions(batchRows, row.sceneKeys);
+        const currentSnapshot = batchRows ? takeoverRowsSnapshot(batchRows) : null;
         const confirmedProfessions = new Set(
-          (row.confirmations ?? [])
-            .filter((c) => c.revision === row.revision)
-            .map((c) => c.profession)
+          currentSnapshot
+            ? (row.confirmations ?? [])
+                .filter((c) => takeoverSnapshotFingerprint(c.snapshot) === currentSnapshot)
+                .map((c) => c.profession)
+            : []
         );
-        const needsContract = !confirmedProfessions.has("contract");
-        const needsFinance = !confirmedProfessions.has("finance");
+        const missingProfessions = requiredProfessions.filter(
+          (profession) => !confirmedProfessions.has(profession)
+        );
+        const needsContract = missingProfessions.includes("contract");
+        const needsFinance = missingProfessions.includes("finance");
+        const readyToActivate = missingProfessions.length === 0;
         if (mode === "pending") {
-          const canConfirmContract = needsContract && contractDirectorProjectSet.has(row.projectId);
-          const canConfirmFinance = needsFinance && financeDirectorProjectSet.has(row.projectId);
-          if (!canConfirmContract && !canConfirmFinance) continue;
+          if (readyToActivate) {
+            const canActivate =
+              contractDirectorProjectSet.has(row.projectId) ||
+              financeDirectorProjectSet.has(row.projectId);
+            if (!canActivate) continue;
+          } else {
+            const canConfirmContract = needsContract && contractDirectorProjectSet.has(row.projectId);
+            const canConfirmFinance = needsFinance && financeDirectorProjectSet.has(row.projectId);
+            if (!canConfirmContract && !canConfirmFinance) continue;
+          }
         }
+        const currentNode = readyToActivate
+          ? "待激活历史经营接管批次"
+          : needsContract && needsFinance
+            ? "合同/财务双专业确认"
+            : needsContract
+              ? "合同主管专业确认"
+              : "财务主管专业确认";
+        const nextAction = readyToActivate
+          ? mode === "started"
+            ? "等待激活历史经营接管批次"
+            : requiredProfessions.length > 1
+              ? "双专业已确认，去激活批次"
+              : "专业确认已完成，去激活批次"
+          : mode === "started"
+            ? "等待专业复核确认"
+            : "核对导入台账并完成专业确认";
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}operating-takeover-batch:${row.id}`,
@@ -1708,14 +1808,9 @@ export async function independentPendingWorkItems(
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: `共 ${row.totalRows} 条`,
-            currentNode:
-              needsContract && needsFinance
-                ? "合同/财务双专业确认"
-                : needsContract
-                  ? "合同主管专业确认"
-                  : "财务主管专业确认",
-            nextAction: mode === "started" ? "等待专业复核确认" : "核对导入台账并完成专业确认",
-            targetPath: "/历史经营接管",
+            currentNode,
+            nextAction,
+            targetPath: `/历史经营接管?projectId=${encodeURIComponent(row.projectId)}&batchId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt
           },
           row.createdByUserId

@@ -1715,6 +1715,7 @@ export type ProjectAffiliateBasisType = "written" | "oral";
 export type ProjectAffiliateEntryKind = "original" | "correction" | "reversal";
 export type ProjectAffiliateFactAction =
   | "confirm"
+  | "void"
   | "supplement_evidence"
   | "record_correction"
   | "record_reversal";
@@ -1747,7 +1748,7 @@ export interface ProjectAffiliateFactReadModelBase {
   basisType: ProjectAffiliateBasisType;
   description: string | null;
   evidenceFileId: string | null;
-  status: "pending_confirm" | "confirmed";
+  status: "pending_confirm" | "confirmed" | "voided";
   recordedByUserId: string;
   recordedByRoleKey: string;
   confirmedByUserId: string | null;
@@ -1776,6 +1777,14 @@ export interface ProjectAffiliateContractFactReadModel
   advanceAllowed: boolean;
   advanceLimitCents: string | null;
   advanceTermsSummary: string | null;
+  voidedAt?: string | null;
+  voidedByUserId?: string | null;
+  voidReason?: string | null;
+}
+
+export interface VoidProjectAffiliateContractFactPayload {
+  confirmationPassword: string;
+  voidReason: string;
 }
 
 export interface ProjectAffiliateSettlementFactReadModel

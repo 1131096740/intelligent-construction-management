@@ -46,11 +46,24 @@ export interface OperatingTakeoverRowReadModel {
   attachmentGroups: OperatingTakeoverAttachmentGroupReadModel[];
 }
 
+export interface OperatingTakeoverConfirmedProfessionReadModel {
+  profession: OperatingTakeoverProfession;
+  confirmedByUserId: string;
+  confirmedByName: string;
+  confirmedAt: string;
+  revision: number;
+}
+
 export interface OperatingTakeoverDetailReadModel extends OperatingTakeoverBatchReadModel {
   canDeleteDraft?: boolean;
   rows: OperatingTakeoverRowReadModel[];
   attachmentGroups?: OperatingTakeoverAttachmentGroupReadModel[];
   confirmations: Array<{ profession: string; revision: number; confirmedAt: string }>;
+  requiredProfessions?: OperatingTakeoverProfession[];
+  confirmedProfessions?: OperatingTakeoverConfirmedProfessionReadModel[];
+  missingProfessions?: OperatingTakeoverProfession[];
+  canActivateNow?: boolean;
+  activateBlockedReason?: string | null;
   activation: { status: string; generatedFactIds: string[]; gapRowIds: string[] } | null;
 }
 
@@ -89,8 +102,23 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (!response.ok) {
     let detail = "";
     try {
-      const body = (await response.clone().json()) as { message?: unknown };
-      detail = Array.isArray(body.message) ? body.message.join("；") : typeof body.message === "string" ? body.message : "";
+      const body = (await response.clone().json()) as {
+        message?: unknown;
+        issues?: Array<{ message?: unknown }>;
+      };
+      const baseMessage = Array.isArray(body.message)
+        ? body.message.join("；")
+        : typeof body.message === "string"
+          ? body.message
+          : "";
+      const issueDetails = Array.isArray(body.issues)
+        ? body.issues
+            .map((issue) => (typeof issue?.message === "string" ? issue.message.trim() : ""))
+            .filter(Boolean)
+        : [];
+      detail = issueDetails.length
+        ? `${baseMessage ? `${baseMessage}：` : ""}${issueDetails.join("；")}`
+        : baseMessage;
     } catch {
       detail = "";
     }

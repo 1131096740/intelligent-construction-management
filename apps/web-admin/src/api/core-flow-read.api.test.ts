@@ -65,6 +65,7 @@ import {
   fetchProjectAffiliateBusinessFacts,
   recordProjectAffiliateContractFact,
   confirmProjectAffiliateContractFact,
+  voidProjectAffiliateContractFact,
   recordProjectAffiliateSettlementFact,
   confirmProjectAffiliateSettlementFact,
   recordProjectAffiliatePaymentFact,
@@ -1531,6 +1532,10 @@ describe("core flow read API client", () => {
       confirmationPassword: "current-password",
       confirmationActionId: "e832035b-e073-4c04-8d43-b72583e99c32"
     });
+    await voidProjectAffiliateContractFact("project/1", "contract/1", {
+      confirmationPassword: "current-password",
+      voidReason: "录错相对方，作废撤回"
+    });
     await recordProjectAffiliateSettlementFact("project/1", {
       contractLedgerId: "contract-ledger-1",
       counterpartyName: "材料供应商",
@@ -1588,6 +1593,7 @@ describe("core flow read API client", () => {
       "/api/projects/project%2F1/affiliate-business-facts",
       "/api/projects/project%2F1/affiliate-contract-facts",
       "/api/projects/project%2F1/affiliate-contract-facts/contract%2F1/confirmation",
+      "/api/projects/project%2F1/affiliate-contract-facts/contract%2F1/void",
       "/api/projects/project%2F1/affiliate-settlement-facts",
       "/api/projects/project%2F1/affiliate-settlement-facts/settlement%2F1/confirmation",
       "/api/projects/project%2F1/affiliate-payment-facts",
@@ -1598,10 +1604,10 @@ describe("core flow read API client", () => {
       "/api/projects/project%2F1/affiliate-company-contracts/affiliate-company-contract%2F1/confirmation"
     ]);
     expect(fetchMock.mock.calls[0][1]?.method).toBeUndefined();
-    expect(fetchMock.mock.calls[8][1]?.method).toBeUndefined();
+    expect(fetchMock.mock.calls[9][1]?.method).toBeUndefined();
     expect(
       fetchMock.mock.calls
-        .filter((_call, index) => index !== 0 && index !== 8)
+        .filter((_call, index) => index !== 0 && index !== 9)
         .every((call) => call[1]?.method === "POST")
     ).toBe(true);
   });

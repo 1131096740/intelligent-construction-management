@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
+import { fingerprint } from "../operating-takeover/operating-takeover.utils";
 import { independentPendingWorkItems } from "./independent-pending-work-items";
 
 const NOW = new Date("2026-12-14T10:00:00Z");
@@ -565,6 +566,19 @@ describe("independentPendingWorkItems", () => {
     expect(
       allItems.find((i) => i.businessType === "project_close_decision_submission")?.actionGroup
     ).toBe("approval");
+    for (const affiliateType of [
+      "project_affiliate_contract_fact",
+      "project_affiliate_settlement_fact",
+      "project_affiliate_payment_fact",
+      "project_affiliate_company_contract"
+    ]) {
+      expect(allItems.find((i) => i.businessType === affiliateType)?.targetPath).toBe(
+        "/项目经营?projectId=p-1&tab=affiliate-business"
+      );
+    }
+    expect(allItems.find((i) => i.businessType === "operating_takeover_batch")?.targetPath).toBe(
+      "/历史经营接管?projectId=p-1&batchId=otb-1"
+    );
 
     // 4. Started mode emits canHandle: false items for originator
     const startedItems = await independentPendingWorkItems({
@@ -578,5 +592,147 @@ describe("independentPendingWorkItems", () => {
     });
     expect(startedItems.length).toBeGreaterThan(10);
     expect(startedItems.every((i) => i.canHandle === false && i.applicantName === "经办人甲")).toBe(true);
+  });
+
+  it("tracks operating_takeover_batch confirmations by snapshot fingerprint, scene requirements, and activation readiness", async () => {
+    const ownerRow = {
+      id: "row-1",
+      rowNo: 1,
+      sceneKey: "owner_settlement",
+      revision: 1,
+      valuesSnapshot: { businessRef: "第1期", amountYuan: "5000.00" }
+    };
+    const snapV1 = fingerprint({
+      rows: [{ id: ownerRow.id, revision: ownerRow.revision, values: ownerRow.valuesSnapshot }]
+    });
+    const editedOwnerRow = { ...ownerRow, revision: 2 };
+
+    const runWithBatch = async (
+      batch: Record<string, unknown>,
+      roleKeys: Array<"contract_director" | "finance_director">
+    ) => {
+      const prisma = {
+        user: {
+          findMany: jest.fn().mockResolvedValue([{ id: "u-creator", name: "合同部创建人" }])
+        },
+        operatingTakeoverBatch: {
+          findMany: jest.fn().mockResolvedValue([batch])
+        }
+      } as unknown as PrismaService;
+      return independentPendingWorkItems({
+        prisma,
+        userId: "u-actor",
+        scopes: [{ projectId: "p-1", roleKeys }],
+        globalRoleKeys: [],
+        projectNameById: PROJECT_NAMES,
+        evaluatedAt: NOW,
+        mode: "pending"
+      });
+    };
+
+    // 1. After contract_director confirms (batch.revision incremented to 2, confirmation.revision is 1 with matching snapshot),
+    // batch disappears from contract_director pending list while staying on finance_director pending list.
+    const batchAfterContractConfirm = {
+      id: "otb-dual",
+      projectId: "p-1",
+      batchNo: "OP-DUAL-01",
+      sceneKeys: ["owner_settlement"],
+      status: "under_review",
+      revision: 2,
+      totalRows: 1,
+      createdByUserId: "u-creator",
+      updatedAt: T1,
+      rows: [ownerRow],
+      confirmations: [
+        { profession: "contract", revision: 1, snapshot: { fingerprint: snapV1, rowCount: 1 } }
+      ]
+    };
+    expect(await runWithBatch(batchAfterContractConfirm, ["contract_director"])).toEqual([]);
+    const financePending = await runWithBatch(batchAfterContractConfirm, ["finance_director"]);
+    expect(financePending).toHaveLength(1);
+    expect(financePending[0]).toMatchObject({
+      businessType: "operating_takeover_batch",
+      currentNode: "财务主管专业确认",
+      nextAction: "核对导入台账并完成专业确认",
+      targetPath: "/历史经营接管?projectId=p-1&batchId=otb-dual"
+    });
+
+    // 2. After a row edit increments row.revision (invalidating snapshot), confirmation resets and contract_director sees it again.
+    const batchAfterRowEdit = {
+      ...batchAfterContractConfirm,
+      revision: 3,
+      rows: [editedOwnerRow]
+    };
+    const contractAfterEdit = await runWithBatch(batchAfterRowEdit, ["contract_director"]);
+    expect(contractAfterEdit).toHaveLength(1);
+    expect(contractAfterEdit[0]).toMatchObject({
+      currentNode: "合同/财务双专业确认",
+      nextAction: "核对导入台账并完成专业确认"
+    });
+
+    // 3. After BOTH professions confirm the current snapshot (batch still under_review), both directors see activation todo.
+    const batchReadyToActivate = {
+      ...batchAfterContractConfirm,
+      revision: 3,
+      confirmations: [
+        { profession: "finance", revision: 2, snapshot: { fingerprint: snapV1, rowCount: 1 } },
+        { profession: "contract", revision: 1, snapshot: { fingerprint: snapV1, rowCount: 1 } }
+      ]
+    };
+    const contractActivateTodo = await runWithBatch(batchReadyToActivate, ["contract_director"]);
+    const financeActivateTodo = await runWithBatch(batchReadyToActivate, ["finance_director"]);
+    expect(contractActivateTodo[0]).toMatchObject({
+      currentNode: "待激活历史经营接管批次",
+      nextAction: "双专业已确认，去激活批次",
+      targetPath: "/历史经营接管?projectId=p-1&batchId=otb-dual"
+    });
+    expect(financeActivateTodo[0]).toMatchObject({
+      currentNode: "待激活历史经营接管批次",
+      nextAction: "双专业已确认，去激活批次"
+    });
+
+    // 4. Finance-only scene (historical_expense) does NOT appear for contract_director before confirmation,
+    // and moves straight to activation todo once finance_director confirms.
+    const expenseRow = {
+      id: "row-exp",
+      rowNo: 1,
+      sceneKey: "historical_expense",
+      revision: 1,
+      valuesSnapshot: { businessRef: "费用-01", amountYuan: "200.00" }
+    };
+    const expSnap = fingerprint({
+      rows: [{ id: expenseRow.id, revision: expenseRow.revision, values: expenseRow.valuesSnapshot }]
+    });
+    const expenseUnconfirmed = {
+      id: "otb-exp",
+      projectId: "p-1",
+      batchNo: "OP-EXP-01",
+      sceneKeys: ["historical_expense"],
+      status: "under_review",
+      revision: 1,
+      totalRows: 1,
+      createdByUserId: "u-creator",
+      updatedAt: T1,
+      rows: [expenseRow],
+      confirmations: []
+    };
+    expect(await runWithBatch(expenseUnconfirmed, ["contract_director"])).toEqual([]);
+    expect(await runWithBatch(expenseUnconfirmed, ["finance_director"])).toMatchObject([
+      { currentNode: "财务主管专业确认" }
+    ]);
+
+    const expenseConfirmed = {
+      ...expenseUnconfirmed,
+      revision: 2,
+      confirmations: [
+        { profession: "finance", revision: 1, snapshot: { fingerprint: expSnap, rowCount: 1 } }
+      ]
+    };
+    expect(await runWithBatch(expenseConfirmed, ["finance_director"])).toMatchObject([
+      {
+        currentNode: "待激活历史经营接管批次",
+        nextAction: "专业确认已完成，去激活批次"
+      }
+    ]);
   });
 });
