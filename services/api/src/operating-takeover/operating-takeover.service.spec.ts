@@ -1,4 +1,5 @@
 import { OperatingTakeoverService } from "./operating-takeover.service";
+import { fingerprint } from "./operating-takeover.utils";
 
 describe("OperatingTakeoverService", () => {
   it("precheck is read-only and rejects no valid historical expense row", async () => {
@@ -336,6 +337,199 @@ describe("OperatingTakeoverService", () => {
     }));
     expect(result.attachmentGroups).toEqual([batchGroup]);
     expect(result.rows[0]?.attachmentGroups).toEqual([rowGroup]);
+  });
+
+  it("exposes confirmation progress and activation readiness based on current rows snapshot", async () => {
+    const baseRow = {
+      id: "row-1",
+      rowNo: 1,
+      sceneKey: "owner_settlement",
+      definitionVersion: 1,
+      businessRef: "第5期",
+      occurredAt: new Date("2026-06-30T00:00:00.000Z"),
+      periodLabel: "第5期",
+      amountCents: 10000n,
+      valuesSnapshot: { businessRef: "第5期", amountYuan: "100.00" },
+      evidenceLevel: "A",
+      reviewStatus: "pending",
+      duplicateStatus: "none",
+      duplicateNote: null,
+      reviewConclusion: null,
+      revision: 1,
+      generatedFactId: null,
+      issues: [] as Array<{ id: string; severity: string; status: string; message: string }>,
+      attachmentGroups: []
+    };
+    const currentSnapshot = fingerprint({
+      rows: [{ id: baseRow.id, revision: baseRow.revision, values: baseRow.valuesSnapshot }]
+    });
+    const staleSnapshot = fingerprint({
+      rows: [{ id: baseRow.id, revision: 0, values: baseRow.valuesSnapshot }]
+    });
+
+    const buildService = (
+      batchOverrides: Record<string, unknown>,
+      roles: string[] = ["contract_director"],
+      effectiveDate: Date | null = new Date("2026-08-16T00:00:00.000Z")
+    ) => {
+      const findFirst = jest.fn().mockResolvedValue({
+        id: "batch-1",
+        projectId: "project-1",
+        batchNo: "OT-20261215-001",
+        sourceFileId: null,
+        sourceFileName: null,
+        sceneKeys: ["owner_settlement"],
+        status: "under_review",
+        revision: 2,
+        importFingerprint: "fp-1",
+        totalRows: 1,
+        readyRows: 1,
+        blockedRows: 0,
+        warningRows: 0,
+        createdByUserId: "user-creator",
+        activatedAt: null,
+        activatedByUserId: null,
+        createdAt: new Date("2026-12-15T08:00:00.000Z"),
+        rows: [baseRow],
+        attachmentGroups: [],
+        issues: [],
+        confirmations: [],
+        activation: null,
+        ...batchOverrides
+      });
+      const userFindMany = jest.fn().mockResolvedValue([
+        { id: "u-contract", name: "合同主管甲" },
+        { id: "u-finance", name: "财务主管乙" }
+      ]);
+      return new OperatingTakeoverService(
+        {
+          project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", operatingLedgerEffectiveDate: effectiveDate }) },
+          operatingTakeoverBatch: { findFirst },
+          user: { findMany: userFindMany }
+        } as never,
+        {} as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(roles) } as never,
+        {} as never,
+        {} as never,
+        {} as never
+      );
+    };
+
+    // 1. Neither profession confirmed yet
+    const noneConfirmed = await buildService({}).detail("project-1", "batch-1", "u-contract");
+    expect(noneConfirmed.requiredProfessions).toEqual(["contract", "finance"]);
+    expect(noneConfirmed.confirmedProfessions).toEqual([]);
+    expect(noneConfirmed.missingProfessions).toEqual(["contract", "finance"]);
+    expect(noneConfirmed.canActivateNow).toBe(false);
+    expect(noneConfirmed.activateBlockedReason).toBe("需先完成合同专业确认、财务专业确认后才能激活");
+
+    // 2. Contract confirmed on revision 1 while batch revision already incremented to 2
+    const contractOnly = await buildService({
+      revision: 2,
+      confirmations: [
+        {
+          idempotencyKey: "k-1",
+          profession: "contract",
+          revision: 1,
+          confirmedByUserId: "u-contract",
+          confirmedAt: new Date("2026-12-15T09:00:00.000Z"),
+          snapshot: { fingerprint: currentSnapshot, rowCount: 1 }
+        }
+      ]
+    }).detail("project-1", "batch-1", "u-contract");
+    expect(contractOnly.confirmedProfessions).toEqual([
+      {
+        profession: "contract",
+        confirmedByUserId: "u-contract",
+        confirmedByName: "合同主管甲",
+        confirmedAt: "2026-12-15T09:00:00.000Z",
+        revision: 1
+      }
+    ]);
+    expect(contractOnly.missingProfessions).toEqual(["finance"]);
+    expect(contractOnly.canActivateNow).toBe(false);
+    expect(contractOnly.activateBlockedReason).toBe("需先完成财务专业确认后才能激活");
+
+    // 3. Both professions confirmed current snapshot -> director can activate, staff cannot
+    const bothConfirmations = [
+      {
+        idempotencyKey: "k-2",
+        profession: "finance",
+        revision: 2,
+        confirmedByUserId: "u-finance",
+        confirmedAt: new Date("2026-12-15T10:00:00.000Z"),
+        snapshot: { fingerprint: currentSnapshot, rowCount: 1 }
+      },
+      {
+        idempotencyKey: "k-1",
+        profession: "contract",
+        revision: 1,
+        confirmedByUserId: "u-contract",
+        confirmedAt: new Date("2026-12-15T09:00:00.000Z"),
+        snapshot: { fingerprint: currentSnapshot, rowCount: 1 }
+      }
+    ];
+    const readyForDirector = await buildService({ revision: 3, confirmations: bothConfirmations }, ["finance_director"]).detail("project-1", "batch-1", "u-finance");
+    expect(readyForDirector.confirmedProfessions.map((c) => c.profession)).toEqual(["contract", "finance"]);
+    expect(readyForDirector.missingProfessions).toEqual([]);
+    expect(readyForDirector.canActivateNow).toBe(true);
+    expect(readyForDirector.activateBlockedReason).toBeNull();
+
+    const blockedForStaff = await buildService({ revision: 3, confirmations: bothConfirmations }, ["contract_staff"]).detail("project-1", "batch-1", "u-staff");
+    expect(blockedForStaff.missingProfessions).toEqual([]);
+    expect(blockedForStaff.canActivateNow).toBe(false);
+    expect(blockedForStaff.activateBlockedReason).toBe("当前岗位无权激活历史经营接管批次");
+
+    // 4. Stale snapshot confirmation (after row edit) is ignored
+    const afterRowEdit = await buildService({
+      revision: 4,
+      confirmations: [
+        {
+          idempotencyKey: "k-old",
+          profession: "contract",
+          revision: 1,
+          confirmedByUserId: "u-contract",
+          confirmedAt: new Date("2026-12-15T09:00:00.000Z"),
+          snapshot: { fingerprint: staleSnapshot, rowCount: 1 }
+        }
+      ]
+    }).detail("project-1", "batch-1", "u-contract");
+    expect(afterRowEdit.confirmedProfessions).toEqual([]);
+    expect(afterRowEdit.missingProfessions).toEqual(["contract", "finance"]);
+    expect(afterRowEdit.canActivateNow).toBe(false);
+
+    // 5. Open blocking issue blocks activation even when both professions confirmed
+    const withBlockingIssue = await buildService({
+      revision: 3,
+      rows: [{ ...baseRow, issues: [{ id: "iss-1", severity: "error", status: "open", message: "字段异常" }] }],
+      confirmations: bothConfirmations
+    }).detail("project-1", "batch-1", "u-contract");
+    expect(withBlockingIssue.canActivateNow).toBe(false);
+    expect(withBlockingIssue.activateBlockedReason).toBe("存在未解决的阻断问题或确定重复，不能激活");
+
+    // 6. Single-profession scene (historical_expense) only requires finance
+    const expenseRow = { ...baseRow, sceneKey: "historical_expense" };
+    const expenseSnapshot = fingerprint({
+      rows: [{ id: expenseRow.id, revision: expenseRow.revision, values: expenseRow.valuesSnapshot }]
+    });
+    const expenseReady = await buildService({
+      sceneKeys: ["historical_expense"],
+      rows: [expenseRow],
+      confirmations: [
+        {
+          idempotencyKey: "k-fin",
+          profession: "finance",
+          revision: 1,
+          confirmedByUserId: "u-finance",
+          confirmedAt: new Date("2026-12-15T10:00:00.000Z"),
+          snapshot: { fingerprint: expenseSnapshot, rowCount: 1 }
+        }
+      ]
+    }, ["finance_director"]).detail("project-1", "batch-1", "u-finance");
+    expect(expenseReady.requiredProfessions).toEqual(["finance"]);
+    expect(expenseReady.missingProfessions).toEqual([]);
+    expect(expenseReady.canActivateNow).toBe(true);
+    expect(expenseReady.activateBlockedReason).toBeNull();
   });
 
 });

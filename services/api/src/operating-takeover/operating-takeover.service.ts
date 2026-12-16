@@ -13,6 +13,7 @@ import {
   canPerform,
   chinaDateTimeInput,
   OPERATING_FACT_KINDS,
+  OPERATING_TAKEOVER_PROFESSIONS,
   OPERATING_TAKEOVER_SCENE_DEFINITIONS,
   type BusinessAction,
   type EvidenceLevel,
@@ -322,11 +323,11 @@ export class OperatingTakeoverService {
   }
 
   async detail(projectId: string, batchId: string, actorUserId: string) {
-    const roles = await this.assertProjectAction(projectId, actorUserId, "operating_takeover.manage");
+    const { project, roles } = await this.assertProjectActionWithProject(projectId, actorUserId, "operating_takeover.manage");
     const batch = await this.prisma.operatingTakeoverBatch.findFirst({
       where: { id: batchId, projectId },
       include: {
-        rows: { orderBy: { rowNo: "asc" }, include: { issues: true, attachmentGroups: { include: { links: true } } } },
+        rows: { orderBy: [{ rowNo: "asc" }, { id: "asc" }], include: { issues: true, attachmentGroups: { include: { links: true } } } },
         attachmentGroups: { where: { rowId: null }, orderBy: { createdAt: "asc" }, include: { links: true } },
         issues: { where: { rowId: null }, orderBy: { createdAt: "asc" } },
         confirmations: { orderBy: { confirmedAt: "desc" } },
@@ -334,12 +335,99 @@ export class OperatingTakeoverService {
       }
     });
     if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+    const requiredProfessions = requiredTakeoverProfessions(batch.rows);
+    const currentSnapshot = batchRowsSnapshot(batch.rows);
+    const matchedByProfession = new Map<
+      OperatingTakeoverProfession,
+      (typeof batch.confirmations)[number]
+    >();
+    for (const confirmation of batch.confirmations) {
+      if (!isOperatingTakeoverProfession(confirmation.profession)) continue;
+      if (snapshotFingerprint(confirmation.snapshot) !== currentSnapshot) continue;
+      if (!matchedByProfession.has(confirmation.profession)) {
+        matchedByProfession.set(confirmation.profession, confirmation);
+      }
+    }
+    const confirmerIds = [
+      ...new Set(
+        [...matchedByProfession.values()].map((confirmation) => confirmation.confirmedByUserId)
+      )
+    ];
+    const confirmerNameById = new Map<string, string>();
+    if (confirmerIds.length && typeof this.prisma.user?.findMany === "function") {
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: confirmerIds } },
+        select: { id: true, name: true }
+      });
+      for (const user of users) {
+        confirmerNameById.set(user.id, user.name);
+      }
+    }
+    const confirmedProfessions = OPERATING_TAKEOVER_PROFESSIONS
+      .map((profession) => matchedByProfession.get(profession))
+      .filter((item): item is (typeof batch.confirmations)[number] => Boolean(item))
+      .map((confirmation) => ({
+        profession: confirmation.profession as OperatingTakeoverProfession,
+        confirmedByUserId: confirmation.confirmedByUserId,
+        confirmedByName:
+          confirmerNameById.get(confirmation.confirmedByUserId) ?? confirmation.confirmedByUserId,
+        confirmedAt:
+          confirmation.confirmedAt instanceof Date
+            ? confirmation.confirmedAt.toISOString()
+            : String(confirmation.confirmedAt),
+        revision: confirmation.revision
+      }));
+    const confirmedProfessionSet = new Set(confirmedProfessions.map((item) => item.profession));
+    const missingProfessions = requiredProfessions.filter(
+      (profession) => !confirmedProfessionSet.has(profession)
+    );
+    const allIssues = [
+      ...batch.issues,
+      ...batch.rows.flatMap((row) => row.issues ?? [])
+    ];
+    const hasOpenBlockingIssue = allIssues.some(
+      (issue) =>
+        (issue.status ?? "open") === "open" &&
+        (issue.severity === "error" || issue.severity === "confirmed_duplicate")
+    );
+    const hasBlockedOrConfirmedDuplicateRow = batch.rows.some(
+      (row) => row.reviewStatus === "blocked" || row.duplicateStatus === "confirmed"
+    );
+    const hasUnresolvedSuspectedDuplicateRow = batch.rows.some(
+      (row) => row.duplicateStatus === "suspected" && !textValue(row.reviewConclusion)
+    );
+    const missingEffectiveDate =
+      project.operatingLedgerEffectiveDate === null &&
+      batch.rows.some((row) => row.evidenceLevel !== "C");
+    const hasActivatePermission = canPerform("operating_takeover.activate", roles);
+
+    let activateBlockedReason: string | null = null;
+    if (batch.status === "activated" || Boolean(batch.activation)) {
+      activateBlockedReason = "批次已完成激活";
+    } else if (missingProfessions.length > 0) {
+      activateBlockedReason = `需先完成${missingProfessions.map(professionConfirmLabel).join("、")}后才能激活`;
+    } else if (hasOpenBlockingIssue || hasBlockedOrConfirmedDuplicateRow) {
+      activateBlockedReason = "存在未解决的阻断问题或确定重复，不能激活";
+    } else if (hasUnresolvedSuspectedDuplicateRow) {
+      activateBlockedReason = "存在疑似重复行尚未填写复核结论，不能激活";
+    } else if (missingEffectiveDate) {
+      activateBlockedReason = "项目尚未设置经营账生效日期，不能激活";
+    } else if (!hasActivatePermission) {
+      activateBlockedReason = "当前岗位无权激活历史经营接管批次";
+    }
+    const canActivateNow = activateBlockedReason === null;
+
     const visibleRows = batch.rows.filter((row) =>
       sceneDefinition(row.sceneKey)?.permissions?.view?.some((role) => roles.includes(role))
     );
     return {
       ...this.serializeBatch(batch),
       canDeleteDraft: batch.createdByUserId === actorUserId && ["draft", "under_review"].includes(batch.status) && !batch.activatedAt && !batch.confirmations.length && !batch.activation && batch.rows.every(row => !row.generatedFactId),
+      requiredProfessions,
+      confirmedProfessions,
+      missingProfessions,
+      canActivateNow,
+      activateBlockedReason,
       rows: visibleRows.map((row) => ({
         id: row.id,
         rowNo: row.rowNo,
@@ -420,13 +508,13 @@ export class OperatingTakeoverService {
         if (idempotent.batchId !== batchId) throw new ConflictException("确认幂等键已用于其他接管批次");
         return idempotent;
       }
-      const batch = await tx.operatingTakeoverBatch.findFirst({ where: { id: batchId, projectId }, include: { rows: true } });
+      const batch = await tx.operatingTakeoverBatch.findFirst({ where: { id: batchId, projectId }, include: { rows: { orderBy: [{ rowNo: "asc" }, { id: "asc" }] } } });
       if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (batch.status === "activated") throw new ConflictException("批次已激活，不能重复确认");
       if (batch.revision !== input.expectedRevision) throw new ConflictException("批次版本已变化，请刷新后再确认");
       const blocked = batch.rows.some((row) => row.reviewStatus === "blocked" || row.duplicateStatus === "confirmed");
       if (blocked) throw new BadRequestException("存在未解决的阻断行或确定重复，不能完成专业确认");
-      const snapshot = fingerprint({ rows: batch.rows.map((row) => ({ id: row.id, revision: row.revision, values: row.valuesSnapshot })) });
+      const snapshot = batchRowsSnapshot(batch.rows);
       const sameRevision = await tx.operatingTakeoverConfirmation.findUnique({ where: { batchId_profession_revision: { batchId, profession: input.profession, revision: batch.revision } } });
       if (sameRevision) throw new ConflictException("该专业已经确认当前版本，请勿重复提交");
       const confirmation = await tx.operatingTakeoverConfirmation.create({
@@ -449,14 +537,13 @@ export class OperatingTakeoverService {
       }
       const batch = await tx.operatingTakeoverBatch.findFirst({
         where: { id: batchId, projectId },
-        include: { rows: { orderBy: { rowNo: "asc" } }, confirmations: { orderBy: { confirmedAt: "desc" } }, activation: true }
+        include: { rows: { orderBy: [{ rowNo: "asc" }, { id: "asc" }] }, confirmations: { orderBy: { confirmedAt: "desc" } }, activation: true }
       });
       if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (batch.activation) return batch.activation;
       if (batch.status === "activated") throw new ConflictException("批次已激活，请刷新后重试");
-      const requiredProfessions = new Set<OperatingTakeoverProfession>();
-      for (const row of batch.rows) for (const profession of sceneDefinition(row.sceneKey)?.requiredProfessions ?? []) requiredProfessions.add(profession);
-      const currentSnapshot = fingerprint({ rows: batch.rows.map((row) => ({ id: row.id, revision: row.revision, values: row.valuesSnapshot })) });
+      const requiredProfessions = requiredTakeoverProfessions(batch.rows);
+      const currentSnapshot = batchRowsSnapshot(batch.rows);
       for (const profession of requiredProfessions) {
         if (!batch.confirmations.some((confirmation) => confirmation.profession === profession && snapshotFingerprint(confirmation.snapshot) === currentSnapshot)) {
           throw new BadRequestException(`缺少${profession === "contract" ? "合同" : "财务"}专业确认，不能激活`);
@@ -860,10 +947,15 @@ export class OperatingTakeoverService {
   }
 
   private async assertProjectAction(projectId: string, actorUserId: string, action: BusinessAction) {
-    await this.project(projectId);
+    const { roles } = await this.assertProjectActionWithProject(projectId, actorUserId, action);
+    return roles;
+  }
+
+  private async assertProjectActionWithProject(projectId: string, actorUserId: string, action: BusinessAction) {
+    const project = await this.project(projectId);
     const roles = await this.visibility.effectiveRoleKeys(actorUserId, projectId);
     if (!canPerform(action, roles)) throw new ForbiddenException(`当前岗位无权执行${action}`);
-    return roles;
+    return { project, roles };
   }
 
   private serializeBatch(batch: {
@@ -905,6 +997,38 @@ export class OperatingTakeoverService {
       createdAt: batch.createdAt?.toISOString() ?? null
     };
   }
+}
+
+function batchRowsSnapshot(
+  rows: ReadonlyArray<{ id: string; rowNo?: number; revision: number; valuesSnapshot: Prisma.JsonValue }>
+): string {
+  const ordered = [...rows].sort((left, right) => {
+    const rowNoDiff = (left.rowNo ?? 0) - (right.rowNo ?? 0);
+    return rowNoDiff !== 0 ? rowNoDiff : left.id.localeCompare(right.id);
+  });
+  return fingerprint({
+    rows: ordered.map((row) => ({ id: row.id, revision: row.revision, values: row.valuesSnapshot }))
+  });
+}
+
+function requiredTakeoverProfessions(
+  rows: ReadonlyArray<{ sceneKey: string }>
+): OperatingTakeoverProfession[] {
+  const required = new Set<OperatingTakeoverProfession>();
+  for (const row of rows) {
+    for (const profession of sceneDefinition(row.sceneKey)?.requiredProfessions ?? []) {
+      required.add(profession);
+    }
+  }
+  return OPERATING_TAKEOVER_PROFESSIONS.filter((profession) => required.has(profession));
+}
+
+function isOperatingTakeoverProfession(value: string): value is OperatingTakeoverProfession {
+  return value === "contract" || value === "finance";
+}
+
+function professionConfirmLabel(profession: OperatingTakeoverProfession): string {
+  return profession === "contract" ? "合同专业确认" : "财务专业确认";
 }
 
 function snapshotFingerprint(value: Prisma.JsonValue): string | undefined {

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { IndependentApprovalProgressService } from "./independent-approval-progress.service";
 import type { PrismaService } from "../database/prisma.service";
 import type { ApprovalSmsService } from "./approval-sms.service";
+import { fingerprint } from "../operating-takeover/operating-takeover.utils";
 import { SOURCES, INDEPENDENT_REVIEW_LOCK_TABLES } from "./independent-approval-progress.sources";
 const at = new Date("2026-10-27T00:00:00Z");
 const row = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id: "item", projectId: "project", createdAt: at, updatedAt: at, ...extra });
@@ -595,5 +596,48 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     });
     histBatch.confirmedRevision = 2;
     expect((await load("company_history_expense_batch", { companyHistoryExpenseBatch: [histBatch] }))?.status).toBe("approved");
+  });
+
+  it("narrows operating_takeover_batch pending roles using current rows snapshot and requiredProfessions", async () => {
+    const ownerRow = {
+      id: "row-1",
+      batchId: "item",
+      rowNo: 1,
+      sceneKey: "owner_settlement",
+      revision: 1,
+      valuesSnapshot: { businessRef: "S-1", amountYuan: "100.00" }
+    };
+    const snap = fingerprint({
+      rows: [{ id: ownerRow.id, revision: ownerRow.revision, values: ownerRow.valuesSnapshot }]
+    });
+
+    // After contract confirms current snapshot (even though batch revision already bumped), only finance_director remains pending.
+    const afterContract = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "under_review", revision: 2, createdByUserId: "creator", batchNo: "OP-B2" })],
+      operatingTakeoverRow: [ownerRow],
+      operatingTakeoverConfirmation: [
+        { idempotencyKey: "k-1", batchId: "item", profession: "contract", revision: 1, confirmedByUserId: "u-c", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
+      ]
+    });
+    expect(afterContract?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
+    expect(afterContract?.targetPath).toBe("/历史经营接管?projectId=project&batchId=item");
+
+    // After row edit invalidating snapshot, both roles become pending again.
+    const afterEdit = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "under_review", revision: 3, createdByUserId: "creator", batchNo: "OP-B2" })],
+      operatingTakeoverRow: [{ ...ownerRow, revision: 2 }],
+      operatingTakeoverConfirmation: [
+        { idempotencyKey: "k-1", batchId: "item", profession: "contract", revision: 1, confirmedByUserId: "u-c", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
+      ]
+    });
+    expect(afterEdit?.nodes[0]).toMatchObject({ roleKeys: ["contract_director", "finance_director"], status: "处理中" });
+
+    // Finance-only scene only targets finance_director.
+    const financeOnly = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "under_review", revision: 1, createdByUserId: "creator", batchNo: "OP-B3" })],
+      operatingTakeoverRow: [{ ...ownerRow, sceneKey: "historical_expense" }],
+      operatingTakeoverConfirmation: []
+    });
+    expect(financeOnly?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
   });
 });
