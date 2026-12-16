@@ -5,10 +5,14 @@ import { getActivePinia } from "pinia";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import {
-  downloadPrivateFileByTicket,
   fetchProjects,
+  type CreatePrivateFileDownloadTicketPayload,
   type ProjectOptionReadModel
 } from "../../api/core-flow-read.api";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchOwnerSettlementPayments,
@@ -16,11 +20,13 @@ import {
   uploadOwnerPaymentVoucher,
   type OwnerPaymentLedgerItem,
   type OwnerSettlementLedgerItem,
-  type OwnerSettlementPaymentOverview
+  type OwnerSettlementPaymentOverview,
+  type RecordOwnerPaymentPayload
 } from "../../api/owner-ledger.api";
 import {
   recordProjectOwnerSettlement,
-  uploadProjectOwnerSettlementFile
+  uploadProjectOwnerSettlementFile,
+  type RecordProjectOwnerSettlementPayload
 } from "../../api/project-operating.api";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
@@ -283,8 +289,34 @@ function handleSettlementFilesChange(files: UploadFile[]) {
   settlementForm.file = nextFile;
 }
 
+async function uploadOwnerSettlementFileWithCapability(
+  projectId: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const latest = await fetchOwnerSettlementPayments(projectId);
+  const operationAllowed = latest.actions.canRecordSettlement;
+  if (!operationAllowed) {
+    throw new Error("当前岗位不能上传该项目的业主结算凭证");
+  }
+  return uploadProjectOwnerSettlementFile(projectId, file, idempotencyKey);
+}
+
+async function recordOwnerSettlementWithCapability(
+  projectId: string,
+  body: RecordProjectOwnerSettlementPayload
+) {
+  const latest = await fetchOwnerSettlementPayments(projectId);
+  const operationAllowed = latest.actions.canRecordSettlement;
+  if (!operationAllowed) {
+    throw new Error("当前岗位不能登记该项目的业主结算");
+  }
+  return recordProjectOwnerSettlement(projectId, body);
+}
+
 async function submitSettlement() {
   if (settlementSubmitting.value) return;
+  if (!overview.value?.actions.canRecordSettlement) return;
   const projectId = selectedProjectId.value;
   if (!projectId) {
     settlementError.value = "请先选择项目。";
@@ -358,7 +390,7 @@ async function submitSettlement() {
       idempotencyKey = settlementUploadedVoucher.value.idempotencyKey;
     } else {
       idempotencyKey = crypto.randomUUID();
-      const uploaded = await uploadProjectOwnerSettlementFile(
+      const uploaded = await uploadOwnerSettlementFileWithCapability(
         projectId,
         file,
         idempotencyKey
@@ -372,7 +404,7 @@ async function submitSettlement() {
       };
     }
 
-    await recordProjectOwnerSettlement(projectId, {
+    await recordOwnerSettlementWithCapability(projectId, {
       ownerName,
       settledAt,
       amountYuan: normalizedAmount,
@@ -467,8 +499,34 @@ function normalizePositivePaymentYuan(raw: string): string | null {
   return `${BigInt(whole).toString()}.${frac.padEnd(2, "0")}`;
 }
 
+async function uploadOwnerPaymentVoucherWithCapability(
+  projectId: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const latest = await fetchOwnerSettlementPayments(projectId);
+  const operationAllowed = latest.actions.canRecordPayment;
+  if (!operationAllowed) {
+    throw new Error("当前岗位不能上传该项目的业主付款凭证");
+  }
+  return uploadOwnerPaymentVoucher(projectId, file, idempotencyKey);
+}
+
+async function recordOwnerPaymentWithCapability(
+  projectId: string,
+  body: RecordOwnerPaymentPayload
+) {
+  const latest = await fetchOwnerSettlementPayments(projectId);
+  const operationAllowed = latest.actions.canRecordPayment;
+  if (!operationAllowed) {
+    throw new Error("当前岗位不能登记该项目的业主付款");
+  }
+  return recordOwnerPaymentEntry(projectId, body);
+}
+
 async function submitPayment() {
   if (paymentSubmitting.value) return;
+  if (!overview.value?.actions.canRecordPayment) return;
   const projectId = selectedProjectId.value;
   if (!projectId) {
     paymentError.value = "请先选择项目。";
@@ -526,7 +584,7 @@ async function submitPayment() {
       idempotencyKey = paymentUploadedVoucher.value.idempotencyKey;
     } else {
       idempotencyKey = crypto.randomUUID();
-      const uploaded = await uploadOwnerPaymentVoucher(
+      const uploaded = await uploadOwnerPaymentVoucherWithCapability(
         projectId,
         file,
         idempotencyKey
@@ -540,7 +598,7 @@ async function submitPayment() {
       };
     }
 
-    await recordOwnerPaymentEntry(projectId, {
+    await recordOwnerPaymentWithCapability(projectId, {
       ownerName,
       paidAt,
       amountYuan: normalizedAmount,
@@ -572,6 +630,21 @@ async function submitPayment() {
 // ---------------------------------------------------------------------------
 // Voucher Preview & Download
 // ---------------------------------------------------------------------------
+async function downloadOwnerVoucherWithCapability(
+  fileId: string,
+  body: CreatePrivateFileDownloadTicketPayload,
+  delivery?: "preview-blob"
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes(
+    "create_private_file_download_ticket"
+  );
+  if (!operationAllowed) {
+    throw new Error("当前账号无权查看或下载该凭证文件");
+  }
+  return downloadPrivateFileByTicket(fileId, body, delivery);
+}
+
 async function openVoucherFile(
   fileId: string,
   mode: "preview" | "download",
@@ -582,7 +655,7 @@ async function openVoucherFile(
   voucherBusyId.value = `${fileId}:${mode}`;
   try {
     if (mode === "preview") {
-      const result = await downloadPrivateFileByTicket(
+      const result = await downloadOwnerVoucherWithCapability(
         fileId,
         { accessMode: "preview", downloadReason: `${label}凭证在线预览` },
         "preview-blob"
@@ -591,7 +664,7 @@ async function openVoucherFile(
         openBlobInNewTab(result.blob, { fileName: result.fileName });
       }
     } else {
-      await downloadPrivateFileByTicket(fileId, {
+      await downloadOwnerVoucherWithCapability(fileId, {
         accessMode: "download",
         downloadReason: `${label}凭证下载`
       });
@@ -1163,6 +1236,7 @@ defineExpose({
     </template>
 
     <t-dialog
+      v-if="overview?.actions.canRecordSettlement"
       v-model:visible="settlementDialogVisible"
       header="登记业主结算"
       width="560px"
@@ -1291,6 +1365,7 @@ defineExpose({
     </t-dialog>
 
     <t-dialog
+      v-if="overview?.actions.canRecordPayment"
       v-model:visible="paymentDialogVisible"
       header="登记业主付款"
       width="560px"

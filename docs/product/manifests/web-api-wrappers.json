@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 79,
-    "exportedFunctionCount": 901,
-    "transportWrapperCount": 877,
+    "apiModuleCount": 80,
+    "exportedFunctionCount": 904,
+    "transportWrapperCount": 880,
     "pureExportCount": 24,
-    "mainRequestBindingCount": 962,
+    "mainRequestBindingCount": 965,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 903,
-    "productionConsumerCount": 763,
+    "requestEdgeCount": 906,
+    "productionConsumerCount": 766,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 560,
-    "reachableProductionModuleCount": 546
+    "productionModuleCount": 562,
+    "reachableProductionModuleCount": 548
   },
   "wrappers": [
     {
@@ -16089,6 +16089,93 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchOwnerSettlementPayments",
+      "apiFile": "apps/web-admin/src/api/owner-ledger.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 143,
+          "method": "GET",
+          "path": "/projects/:param/owner-settlement-payments",
+          "normalizedPath": "/projects/:param/owner-settlement-payments",
+          "normalizedKey": "GET /projects/:param/owner-settlement-payments",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchOwnerSettlementPayments"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/owner-ledger.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordOwnerPaymentEntry",
+      "apiFile": "apps/web-admin/src/api/owner-ledger.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 170,
+          "method": "POST",
+          "path": "/projects/:param/owner-payments",
+          "normalizedPath": "/projects/:param/owner-payments",
+          "normalizedKey": "POST /projects/:param/owner-payments",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordOwnerPaymentEntry"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/owner-ledger.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadOwnerPaymentVoucher",
+      "apiFile": "apps/web-admin/src/api/owner-ledger.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 155,
+          "method": "POST",
+          "path": "/projects/:param/owner-payments/file-uploads",
+          "normalizedPath": "/projects/:param/owner-payments/file-uploads",
+          "normalizedKey": "POST /projects/:param/owner-payments/file-uploads",
+          "bodyKind": "raw",
+          "localCallChains": [
+            [
+              "uploadOwnerPaymentVoucher"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/owner-ledger.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "abandonPaymentRequest",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -17484,6 +17571,7 @@
         "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
@@ -17629,6 +17717,7 @@
         "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
         "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
@@ -20515,6 +20604,7 @@
         "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
         "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
         "apps/web-admin/src/pages/projects/ProjectRosterPage.vue",
@@ -20747,10 +20837,13 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/owner-ledger.api.test.ts"
+      ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -21064,10 +21157,13 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/owner-ledger.api.test.ts"
+      ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {

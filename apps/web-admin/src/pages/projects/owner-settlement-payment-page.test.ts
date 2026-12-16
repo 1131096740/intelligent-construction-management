@@ -11,6 +11,7 @@ const runtime = vi.hoisted(() => ({
   recordProjectOwnerSettlement: vi.fn(),
   uploadOwnerPaymentVoucher: vi.fn(),
   recordOwnerPaymentEntry: vi.fn(),
+  getPrivateFileDownloadTicketCapability: vi.fn(),
   downloadPrivateFileByTicket: vi.fn(),
   openBlobInNewTab: vi.fn(),
   toastSuccess: vi.fn(),
@@ -47,7 +48,15 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../api/core-flow-read.api")>();
   return {
     ...original,
-    fetchProjects: runtime.fetchProjects,
+    fetchProjects: runtime.fetchProjects
+  };
+});
+
+vi.mock("../../api/private-file.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/private-file.api")>();
+  return {
+    ...original,
+    getPrivateFileDownloadTicketCapability: runtime.getPrivateFileDownloadTicketCapability,
     downloadPrivateFileByTicket: runtime.downloadPrivateFileByTicket
   };
 });
@@ -219,6 +228,10 @@ describe("OwnerSettlementPaymentPage", () => {
       status: "confirmed",
       isHistorical: true,
       recordedAt: "2026-12-16T10:00:00.000Z"
+    });
+    runtime.getPrivateFileDownloadTicketCapability.mockResolvedValue({
+      availableActions: ["create_private_file_download_ticket"],
+      action: { key: "create_private_file_download_ticket", enabled: true }
     });
     runtime.downloadPrivateFileByTicket.mockResolvedValue({
       blob: new Blob(["pdf"], { type: "application/pdf" }),
@@ -411,7 +424,8 @@ describe("OwnerSettlementPaymentPage", () => {
       expect(visibleRef.value).toBe(false);
       expect(form.confirmationPassword).toBe("");
       expect(successRef.value).toBe("已登记并计入项目经营账");
-      expect(runtime.fetchOwnerSettlementPayments).toHaveBeenCalledTimes(2);
+      expect(runtime.fetchOwnerSettlementPayments).toHaveBeenLastCalledWith("project-1");
+      expect(runtime.fetchOwnerSettlementPayments.mock.calls.length).toBeGreaterThanOrEqual(2);
     } finally {
       scope.stop();
     }
@@ -469,7 +483,8 @@ describe("OwnerSettlementPaymentPage", () => {
       expect(form.confirmationPassword).toBe("");
       expect(activeTab.value).toBe("payments");
       expect((state.successMessage as { value: string }).value).toBe("已登记并计入项目经营账");
-      expect(runtime.fetchOwnerSettlementPayments).toHaveBeenCalledTimes(2);
+      expect(runtime.fetchOwnerSettlementPayments).toHaveBeenLastCalledWith("project-1");
+      expect(runtime.fetchOwnerSettlementPayments.mock.calls.length).toBeGreaterThanOrEqual(2);
     } finally {
       scope.stop();
     }
