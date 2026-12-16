@@ -426,13 +426,9 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
       });
       expect(raisedRefund.netPaidCents).toBe("13000");
       expect(raisedRefund.receivedAt).toBe("2026-11-20");
-      const laterDate = await corrections.request(raisedPaymentId, raisedExecutionId, fixture.staffUserId, {
+      await expect(corrections.request(raisedPaymentId, raisedExecutionId, fixture.staffUserId, {
         correctedAmountCents: "15000", correctedPaidAt: "2026-11-21", correctionReason: "日期晚于退款", idempotencyKey: randomUUID()
-      });
-      await expect(corrections.confirm(laterDate.correctionId, fixture.directorUserId, {
-        confirmationPassword: "current-password", idempotencyKey: randomUUID()
       })).rejects.toThrow("付款日期不能晚于已收到退款的日期");
-      expect((await prisma.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: laterDate.correctionId } })).status).toBe("pending_confirm");
       expect((await prisma.paymentRequest.findUniqueOrThrow({ where: { id: raisedPaymentId } })).paidAmountCents).toBe(13000n);
       await verifyDirectRefundCorrectionRace(prisma, databaseUrl, fixture, corrections);
 
@@ -464,6 +460,178 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
         idempotencyKey: (await prisma.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: selfRequested.correctionId } })).confirmationKey!
       });
       expect(replayConfirmed.idempotent).toBe(true);
+
+      // 5) 驳回闭环 + 数据库触发器不可变校验（迁移 #404）
+      const toReject = await corrections.request(
+        fixture.selfReviewPaymentId,
+        fixture.selfReviewExecutionId,
+        fixture.staffUserId,
+        {
+          correctedAmountCents: "75000",
+          correctedPaidAt: "2026-11-02",
+          correctionReason: "误填金额待驳回",
+          idempotencyKey: randomUUID()
+        }
+      );
+      expect(toReject.status).toBe("pending_confirm");
+      const rejectKey = randomUUID();
+      const rejected = await corrections.reject(toReject.correctionId, fixture.directorUserId, {
+        rejectionReason: "与银行回单不一致，驳回重提",
+        idempotencyKey: rejectKey
+      });
+      expect(rejected).toMatchObject({ status: "rejected", rejectionReason: "与银行回单不一致，驳回重提", idempotent: false });
+      const rejectedReplay = await corrections.reject(toReject.correctionId, fixture.directorUserId, {
+        rejectionReason: "与银行回单不一致，驳回重提",
+        idempotencyKey: rejectKey
+      });
+      expect(rejectedReplay.idempotent).toBe(true);
+      // 终态防删改触发器验证：DELETE / rejected->confirmed / confirmed->rejected 全部由 DB 拒绝
+      await expect(prisma.paymentExecutionCorrection.delete({ where: { id: toReject.correctionId } })).rejects.toThrow();
+      await expect(prisma.paymentExecutionCorrection.update({
+        where: { id: toReject.correctionId },
+        data: { status: "confirmed", confirmedByUserId: fixture.directorUserId, confirmedAt: new Date(), confirmationKey: randomUUID() }
+      })).rejects.toThrow();
+      await expect(corrections.reject(selfRequested.correctionId, fixture.directorUserId, {
+        rejectionReason: "已确认单不可驳回",
+        idempotencyKey: randomUUID()
+      })).rejects.toThrow("不能驳回");
+      // 驳回后局部唯一索引释放，可重新发起并确认
+      const reRequested = await corrections.request(
+        fixture.selfReviewPaymentId,
+        fixture.selfReviewExecutionId,
+        fixture.staffUserId,
+        {
+          correctedAmountCents: "70000",
+          correctedPaidAt: "2026-11-02",
+          correctionReason: "按银行回单重新核正",
+          idempotencyKey: randomUUID()
+        }
+      );
+      const reConfirmed = await corrections.confirm(reRequested.correctionId, fixture.directorUserId, {
+        confirmationPassword: "current-password",
+        idempotencyKey: randomUUID()
+      });
+      expect(reConfirmed).toMatchObject({ status: "confirmed", netPaidCents: "70000" });
+
+      // 6) 期初已含（openingTreatment = 'included'）实付更正不动当前系统资金账户余额
+      const includedBalanceBefore = await readAvailableBalance(prisma, fixture.accountId);
+      const includedPaymentId = randomUUID();
+      const includedExecutionId = randomUUID();
+      await prisma.paymentRequest.create({
+        data: {
+          id: includedPaymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+          contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-INC-${fixture.prefix}`,
+          status: "paid", requestedAmountCents: 30000n, approvedAmountCents: 30000n, paidAmountCents: 30000n,
+          sourceType: "signed_settlement", signedSettlementId: null
+        }
+      });
+      await prisma.paymentExecution.create({
+        data: {
+          id: includedExecutionId, paymentRequestId: includedPaymentId, amountCents: 30000n,
+          idempotencyKey: randomUUID(), paymentSubjectType: "our_company", companyEntityIdSnapshot: fixture.companyId,
+          companyEntityNameSnapshot: "真库对公公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
+          paidAt: new Date("2026-10-30T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+        }
+      });
+      await prisma.registeredPaymentFunding.create({
+        data: {
+          executionId: includedExecutionId, accountId: fixture.accountId, balanceRegistrationId: fixture.openingId,
+          actualPayerKind: "participating_company", actualPayerId: fixture.companyId, actualPayerSnapshot: { name: "真库对公公司" },
+          openingTreatment: "included", openingReason: "已含期初", openingEvidence: "期初对账单",
+          payloadFingerprint: "c".repeat(64)
+        }
+      });
+      const incReq = await corrections.request(includedPaymentId, includedExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "25000", correctedPaidAt: "2026-10-30", correctionReason: "核对历史期初金额", idempotencyKey: randomUUID()
+      });
+      const incConf = await corrections.confirm(incReq.correctionId, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      });
+      expect(incConf).toMatchObject({ status: "confirmed", netPaidCents: "25000", fundRegistrationId: null });
+      expect(await readAvailableBalance(prisma, fixture.accountId)).toBe(includedBalanceBefore);
+
+      // 7) 公共现金实付更正：现任保管人（综合部主管）发起，财务主管确认不被保管人校验误拦 403
+      const publicCashBefore = await readAvailableBalance(prisma, fixture.publicCashAccountId);
+      const pcPaymentId = randomUUID();
+      const pcExecutionId = randomUUID();
+      await prisma.paymentRequest.create({
+        data: {
+          id: pcPaymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+          contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-PC-${fixture.prefix}`,
+          status: "paid", requestedAmountCents: 20000n, approvedAmountCents: 20000n, paidAmountCents: 20000n,
+          sourceType: "signed_settlement", signedSettlementId: null
+        }
+      });
+      await prisma.paymentExecution.create({
+        data: {
+          id: pcExecutionId, paymentRequestId: pcPaymentId, amountCents: 20000n,
+          idempotencyKey: randomUUID(), paymentSubjectType: "our_company", companyEntityIdSnapshot: fixture.companyId,
+          companyEntityNameSnapshot: "真库对公公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
+          paidAt: new Date("2026-11-02T00:00:00.000Z"), executedByUserId: fixture.keeperUserId
+        }
+      });
+      await prisma.registeredPaymentFunding.create({
+        data: {
+          executionId: pcExecutionId, accountId: fixture.publicCashAccountId, balanceRegistrationId: fixture.publicCashOpeningId,
+          actualPayerKind: "public_cash", actualPayerId: "public_cash", actualPayerSnapshot: { kind: "public_cash" },
+          openingTreatment: "not_included", openingReason: "公共现金实付", openingEvidence: "现金收据",
+          payloadFingerprint: "d".repeat(64)
+        }
+      });
+      // 出纳无权发起公共现金更正
+      await expect(corrections.request(pcPaymentId, pcExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "15000", correctedPaidAt: "2026-11-02", correctionReason: "越权公共现金", idempotencyKey: randomUUID()
+      })).rejects.toThrow("公共现金");
+      // 综合部主管现任保管人发起，财务主管确认成功并回补公共现金余额 5000 分
+      const pcReq = await corrections.request(pcPaymentId, pcExecutionId, fixture.keeperUserId, {
+        correctedAmountCents: "15000", correctedPaidAt: "2026-11-02", correctionReason: "现金多记 50 元", idempotencyKey: randomUUID()
+      });
+      const pcConf = await corrections.confirm(pcReq.correctionId, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      });
+      expect(pcConf).toMatchObject({ status: "confirmed", netPaidCents: "15000" });
+      assert.ok(pcConf.fundRegistrationId);
+      expect(await readAvailableBalance(prisma, fixture.publicCashAccountId)).toBe(publicCashBefore + 5000n);
+
+      // 8) 跨已确认余额盘点（kind='correction'）拦截旧非期初实付金额更正，但允许新退款到账
+      const latestAccountReg = await prisma.fundAccountBalanceRegistration.findFirstOrThrow({
+        where: { accountId: fixture.accountId },
+        orderBy: { version: "desc" }
+      });
+      const approvalId = randomUUID();
+      await prisma.approvalInstance.create({
+        data: {
+          id: approvalId, flowType: "fund_account_balance_correction", businessType: "fund_account_balance_registration",
+          businessId: randomUUID(), applicantUserId: fixture.staffUserId, status: "approved",
+          currentNodeIndex: 1, frozenNodes: []
+        }
+      });
+      const balCorrId = randomUUID();
+      await prisma.fundAccountBalanceRegistration.create({
+        data: {
+          id: balCorrId, accountId: fixture.accountId, version: latestAccountReg.version + 1,
+          kind: "correction", status: "confirmed", previousRegistrationId: latestAccountReg.id,
+          approvalInstanceId: approvalId, balanceYuan: 5000, asOfDate: "2026-11-15",
+          evidenceReference: "BANK-RECON-1", reconciliationNote: "盘点定锚", reason: "银行盘点更正",
+          idempotencyKey: `bal-corr-${fixture.prefix}`, payloadFingerprint: "e".repeat(64),
+          createdByUserId: fixture.staffUserId, confirmedByUserId: fixture.directorUserId,
+          confirmedAt: new Date("2026-11-15T00:00:00.000Z")
+        }
+      });
+      await prisma.fundAccountSourceBatch.create({
+        data: {
+          id: randomUUID(), registrationId: balCorrId, lineNo: 1, amountYuan: 5000,
+          sourceStatus: "known", sourceName: "盘点余额", projectStatus: "project", projectId: fixture.projectId
+        }
+      });
+      await expect(corrections.request(fixture.correctionPaymentId, fixture.correctionExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "75000", correctedPaidAt: "2026-11-02", correctionReason: "跨盘点调金额", idempotencyKey: randomUUID()
+      })).rejects.toThrow("已完成余额盘点更正");
+      // 同一盘点后的账户，今日实际收到退款仍可正常入账
+      const postReconRefund = await refunds.recordRefund(fixture.correctionPaymentId, fixture.correctionExecutionId, fixture.staffUserId, {
+        amountCents: "10000", receivedAt: "2026-11-20", reason: "盘点后新收到退回款", idempotencyKey: randomUUID()
+      });
+      expect(postReconRefund.amountCents).toBe("10000");
     } finally {
       await prisma.$disconnect();
     }
@@ -528,7 +696,7 @@ async function verifyDirectRefundCorrectionRace(
       const pid = await secondPid;
       let waiting = false;
       for (let i = 0; i < 100 && !waiting; i++) {
-        const rows = await observer.$queryRaw<Array<{ blocked: boolean }>>`SELECT cardinality(pg_blocking_pids(${pid})) > 0 AS blocked`;
+        const rows = await observer.$queryRaw<Array<{ blocked: boolean }>>`SELECT cardinality(pg_blocking_pids(${pid}::int)) > 0 AS blocked`;
         waiting = rows[0].blocked;
         if (!waiting) await new Promise(resolve => setTimeout(resolve, 20));
       }
@@ -538,7 +706,8 @@ async function verifyDirectRefundCorrectionRace(
       expect(waiting).toBe(true);
       expect(result[0].status).toBe("rejected");
       if (result[0].status === "rejected") {
-        expect(String(result[0].reason)).toMatch(/payment_correction_below_refunded|payment_execution_refund_cap_exceeded|P2034|40001|serialize/i);
+        const reason = result[0].reason as { code?: string } | undefined;
+        expect(`${reason?.code ?? ""} ${String(result[0].reason)}`).toMatch(/payment_correction_below_refunded|payment_execution_refund_cap_exceeded|P2034|40001|serialize|write conflict/i);
       }
       expect(await observer.paymentExecutionRefund.count({ where: { paymentExecutionId: executionId } })).toBe(first === "refund" ? 1 : 0);
       expect((await observer.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: pending.correctionId } })).status)
@@ -574,29 +743,46 @@ async function countCostImpacts(prisma: PrismaClient) {
 async function seedFixture(prisma: PrismaClient) {
   const prefix = randomUUID().slice(0, 8);
   const projectId = randomUUID();
+  const companyId = randomUUID();
   const staffUserId = randomUUID();
   const directorUserId = randomUUID();
+  const keeperUserId = randomUUID();
   const accountId = randomUUID();
   const openingId = randomUUID();
   const sourceBatchId = randomUUID();
+  const publicCashAccountId = randomUUID();
+  const publicCashOpeningId = randomUUID();
+  const publicCashSourceBatchId = randomUUID();
   const financeStaffPositionId = randomUUID();
   const financeDirectorPositionId = randomUUID();
+  const compDirectorPositionId = randomUUID();
   await prisma.project.create({ data: { id: projectId, code: `P400-${prefix}`, name: `#400 真库项目 ${prefix}` } });
-  await prisma.user.createMany({ data: [{ id: staffUserId, name: "财务经办" }, { id: directorUserId, name: "财务主管" }] });
+  await prisma.companyEntity.create({
+    data: { id: companyId, name: `真库对公公司 ${prefix}`, unifiedSocialCreditCode: `91350000${prefix.toUpperCase()}00`, isActive: true }
+  });
+  await prisma.user.createMany({
+    data: [
+      { id: staffUserId, name: "财务经办" },
+      { id: directorUserId, name: "财务主管" },
+      { id: keeperUserId, name: "综合部主管" }
+    ]
+  });
   await prisma.position.createMany({
     data: [
-      { id: financeStaffPositionId, key: `finance_staff`, name: "财务人员" },
-      { id: financeDirectorPositionId, key: `finance_director`, name: "财务主管" }
+      { id: financeStaffPositionId, key: "finance_staff", name: "财务人员" },
+      { id: financeDirectorPositionId, key: "finance_director", name: "财务主管" },
+      { id: compDirectorPositionId, key: "comprehensive_director", name: "综合部主管" }
     ]
   });
   await prisma.userPosition.createMany({
     data: [
       { userId: staffUserId, positionId: financeStaffPositionId },
-      { userId: directorUserId, positionId: financeDirectorPositionId }
+      { userId: directorUserId, positionId: financeDirectorPositionId },
+      { userId: keeperUserId, positionId: compDirectorPositionId }
     ]
   });
   await prisma.registeredFundAccount.create({
-    data: { id: accountId, scopeKey: "public_cash", kind: "public_cash" }
+    data: { id: accountId, scopeKey: `company:${companyId}`, kind: "company", companyEntityId: companyId }
   });
   await prisma.fundAccountBalanceRegistration.create({
     data: {
@@ -611,6 +797,33 @@ async function seedFixture(prisma: PrismaClient) {
     data: {
       id: sourceBatchId, registrationId: openingId, lineNo: 1, amountYuan: 5000,
       sourceStatus: "known", sourceName: "期初", projectStatus: "project", projectId
+    }
+  });
+  await prisma.registeredFundAccount.create({
+    data: { id: publicCashAccountId, scopeKey: "public_cash", kind: "public_cash" }
+  });
+  await prisma.publicCashCustody.create({
+    data: {
+      accountId: publicCashAccountId,
+      currentCustodianId: keeperUserId,
+      initialCustodianId: keeperUserId,
+      initialIdempotencyKey: `custody-${prefix}`,
+      initialRevision: 0
+    }
+  });
+  await prisma.fundAccountBalanceRegistration.create({
+    data: {
+      id: publicCashOpeningId, accountId: publicCashAccountId, version: 1, kind: "opening", status: "confirmed",
+      balanceYuan: 2000, asOfDate: "2026-11-01", evidenceReference: `OPEN-PC-${prefix}`,
+      reconciliationNote: "公共现金期初", reason: "公共现金期初", idempotencyKey: `opening-pc-${prefix}`,
+      payloadFingerprint: "b".repeat(64), createdByUserId: keeperUserId,
+      confirmedByUserId: keeperUserId, confirmedAt: new Date("2026-11-01T00:00:00.000Z")
+    }
+  });
+  await prisma.fundAccountSourceBatch.create({
+    data: {
+      id: publicCashSourceBatchId, registrationId: publicCashOpeningId, lineNo: 1, amountYuan: 2000,
+      sourceStatus: "known", sourceName: "公共现金期初", projectStatus: "project", projectId
     }
   });
   const refundContractId = randomUUID();
@@ -646,7 +859,7 @@ async function seedFixture(prisma: PrismaClient) {
       data: {
         ...execution,
         paymentSubjectType: "our_company",
-        companyEntityIdSnapshot: randomUUID(),
+        companyEntityIdSnapshot: companyId,
         companyEntityNameSnapshot: "我方公司",
         companyEntityCreditCodeSnapshot: "91350000TEST400000",
         paidAt: new Date("2026-11-01T00:00:00.000Z"),
@@ -656,8 +869,8 @@ async function seedFixture(prisma: PrismaClient) {
     await prisma.registeredPaymentFunding.create({
       data: {
         executionId: execution.id, accountId, balanceRegistrationId: openingId,
-        actualPayerKind: "public_cash", actualPayerId: "public_cash", actualPayerSnapshot: { kind: "public_cash" },
-        openingTreatment: "included", openingReason: "真库测试", openingEvidence: "真库测试",
+        actualPayerKind: "participating_company", actualPayerId: companyId, actualPayerSnapshot: { name: `真库对公公司 ${prefix}` },
+        openingTreatment: "not_included", openingReason: "真库测试", openingEvidence: "真库测试",
         payloadFingerprint: "b".repeat(64)
       }
     });
@@ -665,5 +878,11 @@ async function seedFixture(prisma: PrismaClient) {
       data: { id: randomUUID(), executionId: execution.id, accountId, sourceBatchId, amountCents: execution.amountCents }
     });
   }
-  return { prefix, projectId, staffUserId, directorUserId, accountId, refundContractId, correctionContractId, selfReviewContractId, refundPaymentId, correctionPaymentId, selfReviewPaymentId, refundExecutionId, correctionExecutionId, selfReviewExecutionId };
+  return {
+    prefix, projectId, companyId, staffUserId, directorUserId, keeperUserId,
+    accountId, openingId, publicCashAccountId, publicCashOpeningId,
+    refundContractId, correctionContractId, selfReviewContractId,
+    refundPaymentId, correctionPaymentId, selfReviewPaymentId,
+    refundExecutionId, correctionExecutionId, selfReviewExecutionId
+  };
 }

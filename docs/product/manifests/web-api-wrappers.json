@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 80,
-    "exportedFunctionCount": 904,
-    "transportWrapperCount": 880,
+    "exportedFunctionCount": 916,
+    "transportWrapperCount": 892,
     "pureExportCount": 24,
-    "mainRequestBindingCount": 965,
+    "mainRequestBindingCount": 977,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 906,
-    "productionConsumerCount": 766,
+    "requestEdgeCount": 918,
+    "productionConsumerCount": 778,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 562,
-    "reachableProductionModuleCount": 548
+    "productionModuleCount": 565,
+    "reachableProductionModuleCount": 551
   },
   "wrappers": [
     {
@@ -7476,6 +7476,7 @@
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
+        "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
@@ -16988,6 +16989,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "confirmPaymentCorrection",
+      "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 317,
+          "method": "POST",
+          "path": "/payment-financial/corrections/:param/confirmation",
+          "normalizedPath": "/payment-financial/corrections/:param/confirmation",
+          "normalizedKey": "POST /payment-financial/corrections/:param/confirmation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmPaymentCorrection"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchFinancialCorrectionCapability",
       "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
       "kind": "transport",
@@ -16995,7 +17023,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 34,
+          "sourceLine": 239,
           "method": "GET",
           "path": "/payment-financial/entry/capability?type=:param&id=:param",
           "normalizedPath": "/payment-financial/entry/capability",
@@ -17010,6 +17038,168 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/corrections/FinancialCorrectionEntryPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentCorrections",
+      "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 281,
+          "method": "GET",
+          "path": "/payment-financial/payments/:param/corrections",
+          "normalizedPath": "/payment-financial/payments/:param/corrections",
+          "normalizedKey": "GET /payment-financial/payments/:param/corrections",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentCorrections"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentRefundCapability",
+      "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 246,
+          "method": "GET",
+          "path": "/payment-financial/payments/:param/refunds/capability",
+          "normalizedPath": "/payment-financial/payments/:param/refunds/capability",
+          "normalizedKey": "GET /payment-financial/payments/:param/refunds/capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentRefundCapability"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPendingPaymentCorrections",
+      "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 340,
+          "method": "GET",
+          "path": "/payment-financial/corrections/pending",
+          "normalizedPath": "/payment-financial/corrections/pending",
+          "normalizedKey": "GET /payment-financial/corrections/pending",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPendingPaymentCorrections"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/corrections/FinancialCorrectionEntryPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordPaymentRefund",
+      "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 268,
+          "method": "POST",
+          "path": "/payment-financial/payments/:param/executions/:param/refunds",
+          "normalizedPath": "/payment-financial/payments/:param/executions/:param/refunds",
+          "normalizedKey": "POST /payment-financial/payments/:param/executions/:param/refunds",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordPaymentRefund"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "rejectPaymentCorrection",
+      "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 330,
+          "method": "POST",
+          "path": "/payment-financial/corrections/:param/rejection",
+          "normalizedPath": "/payment-financial/corrections/:param/rejection",
+          "normalizedKey": "POST /payment-financial/corrections/:param/rejection",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "rejectPaymentCorrection"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "requestPaymentCorrection",
+      "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 293,
+          "method": "POST",
+          "path": "/payment-financial/payments/:param/executions/:param/corrections",
+          "normalizedPath": "/payment-financial/payments/:param/executions/:param/corrections",
+          "normalizedKey": "POST /payment-financial/payments/:param/executions/:param/corrections",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "requestPaymentCorrection"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -23788,7 +23978,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 352,
+          "sourceLine": 499,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/abandonment",
           "normalizedPath": "/contract-takeovers/simple/:param/abandonment",
@@ -23815,7 +24005,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 328,
+          "sourceLine": 333,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/approve-review",
           "normalizedPath": "/contract-takeovers/simple/:param/approve-review",
@@ -23842,7 +24032,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 292,
+          "sourceLine": 297,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/finance-confirm",
           "normalizedPath": "/contract-takeovers/simple/:param/finance-confirm",
@@ -23869,7 +24059,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 178,
+          "sourceLine": 183,
           "method": "POST",
           "path": "/contract-takeovers/simple",
           "normalizedPath": "/contract-takeovers/simple",
@@ -23896,7 +24086,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 264,
+          "sourceLine": 269,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/bill/export-xlsx",
           "normalizedPath": "/contract-takeovers/simple/:param/bill/export-xlsx",
@@ -23923,7 +24113,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 189,
+          "sourceLine": 194,
           "method": "GET",
           "path": "/contract-takeovers/simple/:param",
           "normalizedPath": "/contract-takeovers/simple/:param",
@@ -23943,6 +24133,60 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchSimpleTakeoverOpeningPaidCorrectionAttachmentBlob",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 481,
+          "method": "GET",
+          "path": "/contract-takeovers/simple/:param/opening-paid-corrections/:param/attachment",
+          "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections/:param/attachment",
+          "normalizedKey": "GET /contract-takeovers/simple/:param/opening-paid-corrections/:param/attachment",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSimpleTakeoverOpeningPaidCorrectionAttachmentBlob"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSimpleTakeoverOpeningPaidCorrections",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 410,
+          "method": "GET",
+          "path": "/contract-takeovers/simple/:param/opening-paid-corrections",
+          "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections",
+          "normalizedKey": "GET /contract-takeovers/simple/:param/opening-paid-corrections",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSimpleTakeoverOpeningPaidCorrections"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchSimpleTakeoverProjectParties",
       "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
       "kind": "transport",
@@ -23950,7 +24194,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 154,
+          "sourceLine": 159,
           "method": "GET",
           "path": "/contract-takeovers/simple/project-parties?projectId=:param",
           "normalizedPath": "/contract-takeovers/simple/project-parties",
@@ -23977,7 +24221,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 243,
+          "sourceLine": 248,
           "method": "GET",
           "path": "/contract-takeovers/simple/:param/files/:param",
           "normalizedPath": "/contract-takeovers/simple/:param/files/:param",
@@ -24004,7 +24248,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 254,
+          "sourceLine": 259,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/bill/import-xlsx",
           "normalizedPath": "/contract-takeovers/simple/:param/bill/import-xlsx",
@@ -24031,7 +24275,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 165,
+          "sourceLine": 170,
           "method": "GET",
           "path": "/contract-takeovers/simple",
           "normalizedPath": "/contract-takeovers/simple",
@@ -24058,7 +24302,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 303,
+          "sourceLine": 308,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/finance-reject",
           "normalizedPath": "/contract-takeovers/simple/:param/finance-reject",
@@ -24085,7 +24329,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 314,
+          "sourceLine": 319,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/reject-review",
           "normalizedPath": "/contract-takeovers/simple/:param/reject-review",
@@ -24112,7 +24356,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 234,
+          "sourceLine": 239,
           "method": "DELETE",
           "path": "/contract-takeovers/simple/:param/files/:param",
           "normalizedPath": "/contract-takeovers/simple/:param/files/:param",
@@ -24132,6 +24376,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "reviewSimpleTakeoverOpeningPaidCorrection",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 463,
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/opening-paid-corrections/:param/review",
+          "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections/:param/review",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/opening-paid-corrections/:param/review",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviewSimpleTakeoverOpeningPaidCorrection"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "saveSimpleTakeover",
       "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
       "kind": "transport",
@@ -24139,7 +24410,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 204,
+          "sourceLine": 209,
           "method": "PUT",
           "path": "/contract-takeovers/simple/:param",
           "normalizedPath": "/contract-takeovers/simple/:param",
@@ -24159,6 +24430,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "submitSimpleTakeoverOpeningPaidCorrection",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 443,
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/opening-paid-corrections",
+          "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/opening-paid-corrections",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "submitSimpleTakeoverOpeningPaidCorrection"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "submitSimpleTakeoverReview",
       "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
       "kind": "transport",
@@ -24166,7 +24464,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 275,
+          "sourceLine": 280,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/submit-review",
           "normalizedPath": "/contract-takeovers/simple/:param/submit-review",
@@ -24186,6 +24484,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "uploadSimpleTakeoverOpeningPaidCorrectionFile",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 422,
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/opening-paid-corrections/files",
+          "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections/files",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/opening-paid-corrections/files",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadSimpleTakeoverOpeningPaidCorrectionFile"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "uploadSimpleTakeoverSignedScan",
       "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
       "kind": "transport",
@@ -24193,7 +24518,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 221,
+          "sourceLine": 226,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/files",
           "normalizedPath": "/contract-takeovers/simple/:param/files",

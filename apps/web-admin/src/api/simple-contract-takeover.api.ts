@@ -38,6 +38,8 @@ export interface SimpleTakeoverListItem {
   canAbandon?: boolean;
   canFinanceReview: boolean;
   canReview: boolean;
+  pendingOpeningPaidCorrectionCount?: number;
+  canReviewOpeningPaidCorrection?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -91,6 +93,9 @@ export interface SimpleTakeoverSnapshot {
   canAbandon?: boolean;
   canFinanceReview: boolean;
   canReview: boolean;
+  pendingOpeningPaidCorrectionCount?: number;
+  canSubmitOpeningPaidCorrection?: boolean;
+  canReviewOpeningPaidCorrection?: boolean;
   requiresFinanceSelfReview?: boolean;
   requiresReviewSelfReview?: boolean;
   readiness: {
@@ -335,6 +340,148 @@ export async function approveSimpleTakeoverReview(
         : {})
     }),
     "复核通过并归档历史合同失败"
+  );
+}
+
+export interface SimpleOpeningPaidCorrectionView {
+  id: string;
+  takeoverId: string;
+  projectId: string;
+  status: "submitted" | "confirmed" | "rejected";
+  targetRevision: number;
+  beforeTotalPaidCents: string;
+  beforeNormalPaidCents: string;
+  beforeAdvancePaidCents: string;
+  afterTotalPaidCents: string;
+  afterNormalPaidCents: string;
+  afterAdvancePaidCents: string;
+  deltaTotalCents: string;
+  deltaNormalCents: string;
+  deltaAdvanceCents: string;
+  reason: string;
+  attachmentFileId: string;
+  attachmentFileName: string | null;
+  createdByUserId: string;
+  createdByName: string;
+  submittedAt: string | null;
+  reviewedByUserId: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  reviewComment: string | null;
+  appliedAt: string | null;
+  requiresSelfReview: boolean;
+  canReview: boolean;
+  createdAt: string;
+  repeated?: boolean;
+}
+
+export interface SimpleOpeningPaidCorrectionListResult {
+  takeoverId: string;
+  contractId: string;
+  projectId: string;
+  contractRelationship: "in_ledger" | "affiliate" | "upward";
+  isSettlementContract: boolean;
+  currentHistoricalSettledCents: string;
+  currentHistoricalPaidCents: string;
+  currentHistoricalAdvancePaidCents: string;
+  currentHistoricalAdvanceDeductedCents: string;
+  currentHistoricalPaidTotalCents: string;
+  currentHistoricalPaidYuan: number;
+  contractAmountCents: string | null;
+  systemOccupiedCents: string;
+  maxAllowedHistoricalPaidCents: string | null;
+  minAllowedHistoricalPaidCents: string;
+  canSubmit: boolean;
+  canReview: boolean;
+  hasPendingCorrection: boolean;
+  items: SimpleOpeningPaidCorrectionView[];
+}
+
+export interface SimpleOpeningPaidUploadedFile {
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export async function fetchSimpleTakeoverOpeningPaidCorrections(takeoverId: string) {
+  return json<SimpleOpeningPaidCorrectionListResult>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/opening-paid-corrections`),
+    "读取历史合同期初已付更正记录失败"
+  );
+}
+
+export async function uploadSimpleTakeoverOpeningPaidCorrectionFile(
+  takeoverId: string,
+  file: File
+) {
+  const body = new FormData();
+  body.append("file", file);
+  return json<SimpleOpeningPaidUploadedFile>(
+    await apiFetch(
+      `/contract-takeovers/simple/${enc(takeoverId)}/opening-paid-corrections/files`,
+      {
+        method: "POST",
+        body
+      }
+    ),
+    "上传更正依据附件失败"
+  );
+}
+
+export async function submitSimpleTakeoverOpeningPaidCorrection(
+  takeoverId: string,
+  payload: {
+    correctedHistoricalPaidCents: string;
+    reason: string;
+    attachmentFileId: string;
+    applicationIdempotencyKey: string;
+  }
+) {
+  return json<SimpleOpeningPaidCorrectionView>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/opening-paid-corrections`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }),
+    "提交历史期初已付更正申请失败"
+  );
+}
+
+export async function reviewSimpleTakeoverOpeningPaidCorrection(
+  takeoverId: string,
+  correctionId: string,
+  payload: {
+    decision: "approve" | "reject";
+    reviewComment?: string;
+    confirmationPassword?: string;
+    selfReviewReason?: string;
+  }
+) {
+  return json<SimpleOpeningPaidCorrectionView>(
+    await apiFetch(
+      `/contract-takeovers/simple/${enc(takeoverId)}/opening-paid-corrections/${enc(correctionId)}/review`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }
+    ),
+    payload.decision === "approve" ? "复核通过历史期初已付更正失败" : "驳回历史期初已付更正失败"
+  );
+}
+
+export async function fetchSimpleTakeoverOpeningPaidCorrectionAttachmentBlob(
+  takeoverId: string,
+  correctionId: string,
+  download = false
+) {
+  return blob(
+    await apiFetch(
+      `/contract-takeovers/simple/${enc(takeoverId)}/opening-paid-corrections/${enc(correctionId)}/attachment${download ? "?download=1" : ""}`
+    ),
+    "读取更正依据附件失败"
   );
 }
 

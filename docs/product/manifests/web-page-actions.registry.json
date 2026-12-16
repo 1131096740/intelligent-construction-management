@@ -2080,6 +2080,102 @@
       ]
     },
     {
+      "id": "payment-financial.correction.request",
+      "usage": "page_action",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "submitCorrectionRequest"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCorrect"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+          "name": "requestPaymentCorrection"
+        }
+      ]
+    },
+    {
+      "id": "payment-financial.correction.confirm",
+      "usage": "page_action",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
+      "trigger": {
+        "element": "sensitive-action-dialog",
+        "event": "confirm",
+        "handler": "submitConfirmCorrection"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirmCorrection"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+          "name": "confirmPaymentCorrection"
+        }
+      ]
+    },
+    {
+      "id": "payment-financial.correction.reject",
+      "usage": "page_action",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "submitRejectCorrection"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirmCorrection"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+          "name": "rejectPaymentCorrection"
+        }
+      ]
+    },
+    {
+      "id": "payment-financial.refund.record",
+      "usage": "page_action",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "submitRefund"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRefund"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+          "name": "recordPaymentRefund"
+        }
+      ]
+    },
+    {
       "id": "payment-detail.revise-and-submit",
       "usage": "background",
       "routePaths": [
@@ -9932,6 +10028,78 @@
         {
           "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
           "name": "rejectSimpleTakeoverFinance"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.opening-paid-correction.upload-file",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "uploadSimpleTakeoverOpeningPaidCorrectionFile"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.opening-paid-correction.submit",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitCorrectionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "submitSimpleTakeoverOpeningPaidCorrection"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.opening-paid-correction.review",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reviewCorrectionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "reviewSimpleTakeoverOpeningPaidCorrection"
         }
       ]
     },

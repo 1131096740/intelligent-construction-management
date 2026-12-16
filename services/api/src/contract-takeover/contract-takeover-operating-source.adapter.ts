@@ -35,8 +35,19 @@ export const CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE =
 
 export const SIMPLE_TAKEOVER_OPENING_PAID_ID_PREFIX = "simple-opening-paid:";
 
+export const SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE = "simple_opening_paid";
+
+export const SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX =
+  "simple-opening-paid-correction:";
+
 export function simpleTakeoverOpeningPaidSourceBusinessId(takeoverId: string): string {
   return `${SIMPLE_TAKEOVER_OPENING_PAID_ID_PREFIX}${takeoverId}`;
+}
+
+export function simpleTakeoverOpeningPaidCorrectionSourceBusinessId(
+  correctionId: string
+): string {
+  return `${SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX}${correctionId}`;
 }
 
 const SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS = new Set([
@@ -111,13 +122,35 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       ["historical_payment", "historical_advance", "abnormal_overpay"],
       resolveHistoricalPaymentSourceBusinessId
     );
-    return [...originalSnapshots, ...simpleSnapshots, ...correctionSnapshots];
+    const simpleCorrectionSnapshots =
+      await this.readSimpleOpeningPaidCorrectionSnapshots(tx, projectId);
+    return [
+      ...originalSnapshots,
+      ...simpleSnapshots,
+      ...correctionSnapshots,
+      ...simpleCorrectionSnapshots
+    ];
   }
 
   async readSourceSnapshot(
     tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
     locator: OperatingSourceLocator
   ): Promise<OperatingSourceSnapshot | null> {
+    if (
+      locator.sourceBusinessId.startsWith(
+        SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX
+      )
+    ) {
+      const correctionId = locator.sourceBusinessId.slice(
+        SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_ID_PREFIX.length
+      );
+      if (!correctionId) return null;
+      return this.readSimpleOpeningPaidCorrectionSnapshot(
+        tx,
+        locator.projectId,
+        correctionId
+      );
+    }
     if (locator.sourceBusinessId.startsWith(SIMPLE_TAKEOVER_OPENING_PAID_ID_PREFIX)) {
       const takeoverId = locator.sourceBusinessId.slice(SIMPLE_TAKEOVER_OPENING_PAID_ID_PREFIX.length);
       if (!takeoverId) return null;
@@ -195,6 +228,9 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       snapshot.sourceSnapshot,
       "历史接管实付正式来源"
     );
+    if (typeof source.simpleOpeningPaidCorrectionMode === "string") {
+      return this.simpleOpeningPaidCorrectionToOperatingFactInput(snapshot, source);
+    }
     if (typeof source.simpleOpeningPaidMode === "string") {
       return this.simpleOpeningPaidToOperatingFactInput(snapshot, source);
     }
@@ -597,6 +633,572 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
     throw new BadRequestException("历史合同期初已付入账口径不受支持");
   }
 
+  private simpleOpeningPaidCorrectionToOperatingFactInput(
+    snapshot: OperatingSourceSnapshot,
+    source: Record<string, Prisma.InputJsonValue>
+  ): OperatingSourceFactInput {
+    const mode = requiredJsonText(
+      source,
+      "simpleOpeningPaidCorrectionMode",
+      "历史合同期初已付更正"
+    ) as SimpleOpeningPaidMode;
+    const entryKind =
+      source.entryKind === "original" ? ("original" as const) : ("correction" as const);
+    const bookingDeltaCents = requiredSignedJsonMoney(
+      source,
+      "bookingDeltaCents",
+      "历史合同期初已付更正差额"
+    );
+    if (bookingDeltaCents === 0n) {
+      throw new BadRequestException("历史合同期初已付更正差额不能为 0");
+    }
+    const positive = bookingDeltaCents > 0n;
+    if (entryKind === "original" && !positive) {
+      throw new BadRequestException("首次历史合同期初已付更正入账金额必须大于 0");
+    }
+    const amountCents = positive ? bookingDeltaCents : -bookingDeltaCents;
+    const affiliate = frozenAffiliateFromJson(source, "历史合同期初已付更正");
+    const occurredAt = requiredJsonDate(source, "paidAt", "历史合同期初已付更正");
+    const confirmedAt = requiredJsonDate(source, "confirmedAt", "历史合同期初已付更正");
+    const effectiveDate = requiredJsonDate(
+      source,
+      "operatingLedgerEffectiveDate",
+      "历史合同期初已付更正"
+    );
+    const confirmedByUserId = requiredJsonText(
+      source,
+      "confirmedByUserId",
+      "历史合同期初已付更正"
+    );
+    const approvedPayer = payerSubject(
+      requiredJsonText(source, "approvedPayerType", "历史合同期初已付更正"),
+      requiredJsonText(source, "approvedPayerId", "历史合同期初已付更正")
+    );
+    const adjustsFactId =
+      entryKind === "correction"
+        ? requiredJsonText(source, "adjustsFactId", "历史合同期初已付更正")
+        : undefined;
+    const baseCommon = {
+      projectId: snapshot.projectId,
+      sourceType: snapshot.sourceType,
+      sourceBusinessId: snapshot.sourceBusinessId,
+      sourceBusinessCode: snapshot.sourceBusinessCode,
+      sourceVersion: snapshot.sourceVersion,
+      idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}`,
+      occurredAt,
+      confirmedAt,
+      confirmedByUserId,
+      evidenceLevel: "A" as const,
+      amountCents,
+      currencyCode: "CNY" as const,
+      isBeforeOperatingLedgerEffectiveDate: occurredBeforeEffectiveDate(
+        occurredAt,
+        effectiveDate
+      ),
+      affiliateAssignmentId: affiliate.assignmentId,
+      affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
+      affiliateNameSnapshot: affiliate.name,
+      ...(affiliate.creditCode
+        ? { affiliateCreditCodeSnapshot: affiliate.creditCode }
+        : {}),
+      ...(optionalJsonText(source, "takeoverBatchId")
+        ? { historicalTakeoverBatchId: optionalJsonText(source, "takeoverBatchId") }
+        : {}),
+      sourceSnapshot: snapshot.sourceSnapshot,
+      basisSnapshot: sourceJson({
+        authority: "simple_takeover_opening_paid_correction_confirmed",
+        mode,
+        takeoverId: requiredJsonText(source, "takeoverId", "历史合同期初已付更正"),
+        correctionId: requiredJsonText(source, "correctionId", "历史合同期初已付更正")
+      }),
+      ...(adjustsFactId ? { adjustsFactId } : {})
+    };
+
+    if (mode === "settlement_payable_offset") {
+      const settlementId = requiredJsonText(
+        source,
+        "historicalInitialSettlementId",
+        "历史合同期初已付更正"
+      );
+      const payee: OperatingSubjectReference = {
+        kind: "downstream_counterparty",
+        id: requiredJsonText(source, "payeeVersionId", "历史合同期初已付更正")
+      };
+      return {
+        entryKind,
+        input: {
+          ...baseCommon,
+          factKind: "downstream_payment",
+          operatingLevel: "project",
+          direction: positive ? "outflow" : "inflow",
+          subjects: {
+            debtor: approvedPayer,
+            approvedPayer,
+            actualPayer: approvedPayer,
+            payee
+          },
+          impacts: [
+            {
+              idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable:${settlementId}`,
+              sourceImpactKey: `payable:${settlementId}`,
+              impactKind: positive ? "payable_decrease" : "payable_increase",
+              amountCents,
+              direction: positive ? "decrease" : "increase",
+              subjectRole: "payee",
+              subject: payee,
+              description: positive
+                ? "历史合同期初已付调增，补充核销期初应付，不扣减当前项目可用资金"
+                : "历史合同期初已付调减，冲回原核销并恢复期初应付，不影响当前项目可用资金"
+            }
+          ]
+        }
+      };
+    }
+
+    if (mode === "generic_historical_cost") {
+      const payee: OperatingSubjectReference = {
+        kind: "downstream_counterparty",
+        id: requiredJsonText(source, "payeeVersionId", "通用历史合同期初已付更正")
+      };
+      return {
+        entryKind,
+        input: {
+          ...baseCommon,
+          factKind: "expense",
+          operatingLevel: "project",
+          direction: "neutral",
+          subjects: {
+            debtor: approvedPayer,
+            costBearingCompany: approvedPayer,
+            creditor: payee
+          },
+          impacts: [
+            {
+              idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,
+              sourceImpactKey: "confirmed_cost",
+              impactKind: "confirmed_cost",
+              amountCents,
+              direction: positive ? "increase" : "decrease",
+              subjectRole: "debtor",
+              subject: approvedPayer,
+              costCategoryCode: "other_project_cost",
+              description: positive
+                ? "通用类历史合同期初已付调增，补计历史经营成本，不扣减当前项目可用资金"
+                : "通用类历史合同期初已付调减，冲减历史经营成本，不影响当前项目可用资金"
+            }
+          ]
+        }
+      };
+    }
+
+    if (mode === "upward_receivable_offset") {
+      const settlementId = requiredJsonText(
+        source,
+        "historicalInitialSettlementId",
+        "对上历史合同期初已收更正"
+      );
+      const payee: OperatingSubjectReference = {
+        kind: "participating_company",
+        id: requiredJsonText(source, "receiptCompanyEntityId", "对上历史合同期初已收更正")
+      };
+      return {
+        entryKind,
+        input: {
+          ...baseCommon,
+          factKind: "fund_movement",
+          operatingLevel: "participating_company",
+          direction: positive ? "inflow" : "outflow",
+          subjects: {
+            debtor: approvedPayer,
+            approvedPayer,
+            actualPayer: approvedPayer,
+            payee,
+            creditor: payee
+          },
+          impacts: [
+            {
+              idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable:${settlementId}`,
+              sourceImpactKey: `receivable:${settlementId}`,
+              impactKind: positive ? "receivable_decrease" : "receivable_increase",
+              amountCents,
+              direction: positive ? "decrease" : "increase",
+              subjectRole: "creditor",
+              subject: payee,
+              description: positive
+                ? "对上历史期初已收调增，补充核销期初内部应收，不重计当前启用资金"
+                : "对上历史期初已收调减，恢复期初内部应收，不影响当前启用资金",
+              impactSnapshot: sourceJson({
+                relationship: "upward",
+                projectConsolidation: "exclude_internal"
+              })
+            }
+          ]
+        }
+      };
+    }
+
+    throw new BadRequestException("历史合同期初已付更正入账口径不受支持");
+  }
+
+  private async simpleOpeningPaidAppliedDeltas(
+    tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+    takeoverId: string
+  ): Promise<{ normalDeltaCents: bigint; advanceDeltaCents: bigint }> {
+    const client = (
+      tx as unknown as {
+        contractTakeoverCorrection?: typeof tx.contractTakeoverCorrection;
+      }
+    ).contractTakeoverCorrection;
+    if (typeof client?.findMany !== "function") {
+      return { normalDeltaCents: 0n, advanceDeltaCents: 0n };
+    }
+    const corrections = await client.findMany({
+      where: {
+        takeoverId,
+        schemaVersion: 1,
+        correctionType: SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE,
+        status: "confirmed"
+      },
+      select: { deltaSnapshot: true }
+    });
+    let normalDeltaCents = 0n;
+    let advanceDeltaCents = 0n;
+    for (const row of corrections) {
+      const delta = requiredJsonRecord(
+        row.deltaSnapshot ?? {},
+        "简易历史期初已付更正差额"
+      );
+      normalDeltaCents += requiredSignedJsonMoney(
+        delta,
+        "normalDeltaCents",
+        "简易历史期初已付更正正常已付差额"
+      );
+      advanceDeltaCents += requiredSignedJsonMoney(
+        delta,
+        "advanceDeltaCents",
+        "简易历史期初已付更正预付差额"
+      );
+    }
+    return { normalDeltaCents, advanceDeltaCents };
+  }
+
+  private async readSimpleOpeningPaidCorrectionSnapshots(
+    tx: Parameters<OperatingSourceAdapter["readProjectSnapshots"]>[0],
+    projectId: string
+  ): Promise<readonly OperatingSourceSnapshot[]> {
+    const client = (
+      tx as unknown as {
+        contractTakeoverCorrection?: typeof tx.contractTakeoverCorrection;
+      }
+    ).contractTakeoverCorrection;
+    if (typeof client?.findMany !== "function") return [];
+    const rows = await client.findMany({
+      where: {
+        projectId,
+        schemaVersion: 1,
+        correctionType: SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE,
+        status: "confirmed",
+        appliedAt: { not: null },
+        appliedByUserId: { not: null }
+      },
+      orderBy: [{ appliedAt: "asc" }, { id: "asc" }]
+    });
+    const snapshots = await Promise.all(
+      rows.map((row) => this.simpleOpeningPaidCorrectionSnapshot(tx, row))
+    );
+    return snapshots.filter(
+      (snapshot): snapshot is OperatingSourceSnapshot => snapshot !== null
+    );
+  }
+
+  private async readSimpleOpeningPaidCorrectionSnapshot(
+    tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+    projectId: string,
+    correctionId: string
+  ): Promise<OperatingSourceSnapshot | null> {
+    const client = (
+      tx as unknown as {
+        contractTakeoverCorrection?: typeof tx.contractTakeoverCorrection;
+      }
+    ).contractTakeoverCorrection;
+    if (typeof client?.findUnique !== "function") return null;
+    const row = await client.findUnique({ where: { id: correctionId } });
+    if (
+      !row ||
+      row.projectId !== projectId ||
+      row.schemaVersion !== 1 ||
+      row.correctionType !== SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE ||
+      row.status !== "confirmed" ||
+      !row.appliedAt ||
+      !row.appliedByUserId
+    ) {
+      return null;
+    }
+    return this.simpleOpeningPaidCorrectionSnapshot(tx, row);
+  }
+
+  private async simpleOpeningPaidCorrectionSnapshot(
+    tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+    row: {
+      id: string;
+      projectId: string;
+      takeoverId: string;
+      deltaSnapshot: Prisma.JsonValue | null;
+      applicationIdempotencyKey: string | null;
+      appliedByUserId: string | null;
+      appliedAt: Date | null;
+    }
+  ): Promise<OperatingSourceSnapshot | null> {
+    if (!row.appliedAt || !row.appliedByUserId) return null;
+    const delta = requiredJsonRecord(
+      row.deltaSnapshot ?? {},
+      "简易历史期初已付更正差额"
+    );
+    const bookingDeltaCents = requiredSignedJsonMoney(
+      delta,
+      "bookingDeltaCents",
+      "简易历史期初已付更正经营差额"
+    );
+    if (bookingDeltaCents === 0n) return null;
+
+    const takeover = await tx.contractTakeover.findFirst({
+      where: {
+        id: row.takeoverId,
+        projectId: row.projectId,
+        takeoverStatus: "confirmed",
+        activatedAt: { not: null }
+      },
+      select: {
+        id: true,
+        projectId: true,
+        takeoverBatchId: true,
+        contractId: true,
+        contractVersionId: true,
+        paymentTermsVersionId: true,
+        takeoverLevel: true,
+        activatedAt: true,
+        activatedByUserId: true,
+        confirmedByUserId: true,
+        historicalInitialSettlementId: true,
+        historicalSettledCents: true,
+        historicalPaidCents: true,
+        historicalAdvancePaidCents: true,
+        historicalBalanceConfirmedAt: true
+      }
+    });
+    if (!takeover || !takeover.activatedAt) return null;
+
+    const [contract, version, counterparty, effectiveDate, appliedDeltas] =
+      await Promise.all([
+        tx.contract.findUnique({
+          where: { id: takeover.contractId },
+          select: { code: true, name: true, counterparty: true, contractTypeKey: true }
+        }),
+        tx.contractVersion.findUnique({
+          where: { id: takeover.contractVersionId },
+          select: {
+            signingSubjectType: true,
+            draftData: true,
+            companyEntityIdSnapshot: true,
+            companyEntityVersionId: true,
+            companyEntityNameSnapshot: true,
+            affiliateAssignmentId: true,
+            affiliateBusinessPartyVersionId: true,
+            affiliateNameSnapshot: true
+          }
+        }),
+        tx.contractPartySnapshot.findFirst({
+          where: {
+            contractVersionId: takeover.contractVersionId,
+            roleKey: "party_b"
+          },
+          select: { businessPartyVersionId: true, snapshot: true },
+          orderBy: { displayOrder: "asc" }
+        }),
+        readOperatingLedgerEffectiveDate(tx, takeover.projectId),
+        this.simpleOpeningPaidAppliedDeltas(tx, takeover.id)
+      ]);
+    if (!contract || !version || !isSimpleTakeoverDraft(version.draftData)) {
+      return null;
+    }
+
+    const upwardDraft = isHistoricalUpwardDraft(version.draftData)
+      ? version.draftData
+      : null;
+    const isUpward = upwardDraft !== null;
+    const isSettlementContract = SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS.has(
+      contract.contractTypeKey ?? ""
+    );
+
+    let mode: SimpleOpeningPaidMode;
+    if (isUpward) {
+      if (!isSettlementContract || !takeover.historicalInitialSettlementId) {
+        return null;
+      }
+      mode = "upward_receivable_offset";
+    } else if (isSettlementContract) {
+      if (!takeover.historicalInitialSettlementId) {
+        return null;
+      }
+      mode = "settlement_payable_offset";
+    } else {
+      mode = "generic_historical_cost";
+    }
+
+    const originalNormalCents =
+      BigInt(takeover.historicalPaidCents ?? 0n) - appliedDeltas.normalDeltaCents;
+    const originalAdvanceCents =
+      BigInt(takeover.historicalAdvancePaidCents ?? 0n) -
+      appliedDeltas.advanceDeltaCents;
+    const originalBookingCents =
+      mode === "generic_historical_cost"
+        ? originalNormalCents + originalAdvanceCents
+        : originalNormalCents;
+
+    let entryKind: "original" | "correction" = "correction";
+    let rootSourceBusinessId: string | null = null;
+    if (originalBookingCents > 0n) {
+      rootSourceBusinessId = simpleTakeoverOpeningPaidSourceBusinessId(takeover.id);
+    } else {
+      const priorCorrections = await tx.contractTakeoverCorrection.findMany({
+        where: {
+          takeoverId: takeover.id,
+          schemaVersion: 1,
+          correctionType: SIMPLE_TAKEOVER_OPENING_PAID_CORRECTION_TYPE,
+          status: "confirmed",
+          appliedAt: { not: null },
+          appliedByUserId: { not: null }
+        },
+        select: { id: true, deltaSnapshot: true },
+        orderBy: [{ appliedAt: "asc" }, { id: "asc" }]
+      });
+      const firstBookingCorrection = priorCorrections.find((item) => {
+        const itemDelta = requiredJsonRecord(
+          item.deltaSnapshot ?? {},
+          "简易历史期初已付更正差额"
+        );
+        return (
+          requiredSignedJsonMoney(
+            itemDelta,
+            "bookingDeltaCents",
+            "简易历史期初已付更正经营差额"
+          ) !== 0n
+        );
+      });
+      if (!firstBookingCorrection || firstBookingCorrection.id === row.id) {
+        entryKind = "original";
+      } else {
+        rootSourceBusinessId = simpleTakeoverOpeningPaidCorrectionSourceBusinessId(
+          firstBookingCorrection.id
+        );
+      }
+    }
+
+    let adjustsFactId: string | null = null;
+    if (entryKind === "correction" && rootSourceBusinessId) {
+      const rootFact = await tx.operatingFact.findUnique({
+        where: {
+          sourceType_sourceBusinessId: {
+            sourceType: this.sourceType,
+            sourceBusinessId: rootSourceBusinessId
+          }
+        },
+        select: { id: true, projectId: true, entryKind: true }
+      });
+      if (
+        !rootFact ||
+        rootFact.projectId !== takeover.projectId ||
+        rootFact.entryKind !== "original"
+      ) {
+        throw new BadRequestException("历史期初已付更正对应的原经营事实不存在");
+      }
+      adjustsFactId = rootFact.id;
+    }
+
+    const upwardAuthority = upwardDraft
+      ? requireHistoricalUpwardAuthority(upwardDraft)
+      : null;
+    if (!isUpward && !counterparty?.businessPartyVersionId) {
+      throw new BadRequestException("历史接管期初已付更正缺少下游相对方主数据快照");
+    }
+
+    const occurredAt = takeover.activatedAt;
+    const affiliate = await readAffiliateSnapshot(tx, {
+      projectId: takeover.projectId,
+      occurredAt,
+      assignmentId: upwardAuthority?.affiliate.assignmentId ?? version.affiliateAssignmentId,
+      businessPartyVersionId:
+        upwardAuthority?.affiliate.businessPartyVersionId ??
+        version.affiliateBusinessPartyVersionId
+    });
+    const approvedPayer = isUpward
+      ? {
+          type: "affiliate" as const,
+          id: affiliate.businessPartyVersionId,
+          displayName: affiliate.name
+        }
+      : approvedPayerIdentity(version);
+    const contractRelationship = isUpward
+      ? "upward"
+      : version.signingSubjectType === "affiliate"
+        ? "outside"
+        : "inside";
+    const businessCodeSuffix =
+      mode === "upward_receivable_offset"
+        ? "对上历史期初已收"
+        : mode === "generic_historical_cost"
+          ? "历史期初已付成本"
+          : "历史期初已付";
+
+    return {
+      projectId: takeover.projectId,
+      sourceType: this.sourceType,
+      sourceBusinessId: simpleTakeoverOpeningPaidCorrectionSourceBusinessId(row.id),
+      sourceBusinessCode: `${contract.code ?? contract.name}/${businessCodeSuffix}/更正/${row.id.slice(0, 8)}`,
+      sourceVersion: 1,
+      status: "confirmed",
+      sourceSnapshot: sourceJson({
+        formalStatus: "confirmed",
+        simpleOpeningPaidCorrectionMode: mode,
+        entryKind,
+        ...(adjustsFactId ? { adjustsFactId } : {}),
+        correctionId: row.id,
+        applicationIdempotencyKey: row.applicationIdempotencyKey,
+        takeoverId: takeover.id,
+        takeoverBatchId: takeover.takeoverBatchId ?? null,
+        takeoverLevel: takeover.takeoverLevel ?? "A",
+        contractId: takeover.contractId,
+        contractVersionId: takeover.contractVersionId,
+        contractTypeKey: contract.contractTypeKey,
+        signingSubjectType: version.signingSubjectType,
+        contractRelationship,
+        companyEntityIdSnapshot: version.companyEntityIdSnapshot,
+        companyEntityVersionId: version.companyEntityVersionId,
+        paymentTermsVersionId: takeover.paymentTermsVersionId ?? null,
+        contractCode: contract.code,
+        contractName: contract.name,
+        counterparty: contract.counterparty,
+        bookingDeltaCents: bookingDeltaCents.toString(),
+        paidAt: occurredAt.toISOString(),
+        confirmedByUserId: row.appliedByUserId,
+        confirmedAt: row.appliedAt.toISOString(),
+        approvedPayerType: approvedPayer.type,
+        approvedPayerId: approvedPayer.id,
+        ...(upwardAuthority
+          ? {
+              receiptCompanyEntityId: upwardAuthority.companyEntityId,
+              receiptCompanyEntityVersionId: upwardAuthority.companyEntityVersionId
+            }
+          : {
+              payeeVersionId: counterparty!.businessPartyVersionId
+            }),
+        historicalInitialSettlementId: takeover.historicalInitialSettlementId ?? null,
+        operatingLedgerEffectiveDate: effectiveDate.toISOString(),
+        affiliate
+      })
+    };
+  }
+
   private async simpleOpeningPaidSnapshot(
     tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
     takeover: {
@@ -620,8 +1222,15 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
     if (!takeover.activatedAt || !takeover.contractId || !takeover.contractVersionId) {
       return null;
     }
-    const normalPaidCents = BigInt(takeover.historicalPaidCents ?? 0n);
-    const advancePaidCents = BigInt(takeover.historicalAdvancePaidCents ?? 0n);
+    const appliedDeltas = await this.simpleOpeningPaidAppliedDeltas(tx, takeover.id);
+    const normalPaidCents =
+      BigInt(takeover.historicalPaidCents ?? 0n) - appliedDeltas.normalDeltaCents;
+    const advancePaidCents =
+      BigInt(takeover.historicalAdvancePaidCents ?? 0n) -
+      appliedDeltas.advanceDeltaCents;
+    if (normalPaidCents < 0n || advancePaidCents < 0n) {
+      throw new BadRequestException("历史合同期初已付更正累计差额异常");
+    }
     const totalPaidCents = normalPaidCents + advancePaidCents;
     if (totalPaidCents <= 0n) {
       return null;
@@ -1179,6 +1788,18 @@ function isSimpleTakeoverDraft(draftData: Prisma.JsonValue): boolean {
     !Array.isArray(simple) &&
     (simple as Record<string, unknown>).entry === "simple_takeover"
   );
+}
+
+function requiredSignedJsonMoney(
+  source: Record<string, Prisma.InputJsonValue>,
+  key: string,
+  label: string
+): bigint {
+  const value = source[key];
+  if (typeof value !== "string" || !/^-?(?:0|[1-9]\d*)$/u.test(value.trim())) {
+    throw new BadRequestException(`${label}格式不正确`);
+  }
+  return BigInt(value.trim());
 }
 
 function sameSubject(

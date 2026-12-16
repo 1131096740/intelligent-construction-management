@@ -14,7 +14,7 @@ import {
 import { PrismaService } from "../database/prisma.service";
 import { PaymentReadService } from "./payment-read.service";
 
-const FINANCE_ROLES = ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"] as const;
+const FINANCE_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
 const ACTUAL_PURCHASE_READ_ROLES = new Set<string>([
   "comprehensive_director",
   "comprehensive_staff",
@@ -170,7 +170,7 @@ export class FinancialCorrectionEntryService {
     } else if (["approval_pending", "in_approval"].includes(payment.status)) {
       actions.push({ key: "withdraw_approval", label: "撤回审批后修改", path, method: "page", enabled: true });
     } else if (["approved_pending_payment", "partially_paid", "paid"].includes(payment.status)) {
-      const financialPath = `/付款管理/${encodeURIComponent(payment.id)}`;
+      const financialPath = `/付款管理/${encodeURIComponent(payment.id)}?tab=execution`;
       if (type !== "payment_request" || finance) {
         actions.push({ key: "correct_payment_execution", label: "更正已确认实付", path: financialPath, method: "page", enabled: finance, ...(finance ? {} : { reason: "只有当前财务人员或综合部主管可以发起实付更正" }) });
       }

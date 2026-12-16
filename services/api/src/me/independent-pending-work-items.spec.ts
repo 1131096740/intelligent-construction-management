@@ -106,6 +106,7 @@ describe("independentPendingWorkItems", () => {
         findMany: jest.fn().mockResolvedValue([
           {
             id: "pec-1",
+            paymentRequestId: "pay-pec-1",
             projectId: "p-1",
             status: "pending_confirm",
             correctionReason: "金额录错",
@@ -115,6 +116,9 @@ describe("independentPendingWorkItems", () => {
             updatedAt: T1
           }
         ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pay-pec-1", code: "FK-PEC-01" }])
       },
       publicCashHandover: {
         findMany: jest.fn().mockResolvedValue([
@@ -231,8 +235,9 @@ describe("independentPendingWorkItems", () => {
     });
     expect(byId.get("payment-execution-correction:pec-1")).toMatchObject({
       businessType: "payment_execution_correction",
+      businessCode: "FK-PEC-01",
       actionGroup: "review",
-      targetPath: "/更正中心",
+      targetPath: "/付款管理/pay-pec-1?tab=execution&correctionId=pec-1",
       canHandle: true
     });
     expect(byId.get("public-cash-handover:pch-1")).toMatchObject({
