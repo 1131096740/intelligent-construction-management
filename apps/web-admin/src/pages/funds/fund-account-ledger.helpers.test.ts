@@ -1129,4 +1129,197 @@ describe("fund-account-ledger.helpers", () => {
       netSign: "positive"
     });
   });
+
+  it("完整支持业主直收三态（到账/更正/冲减）的中文标签、色标、分组与细分筛选、详情路由及回退推导", () => {
+    const optionValues = LEDGER_BUSINESS_KIND_OPTIONS.map((item) => item.value);
+    expect(optionValues).toContain("owner_direct");
+    expect(optionValues).toContain("owner_direct_receipt");
+    expect(optionValues).toContain("owner_direct_correction");
+    expect(optionValues).toContain("owner_direct_reversal");
+
+    const receiptEntry = makeEntry({
+      id: "reg:od-1",
+      entrySource: "owner_direct_receipt",
+      kind: "owner_direct_receipt",
+      businessKind: "owner_direct_receipt",
+      businessKindLabel: "",
+      direction: "inflow",
+      changeYuan: "+120000.0000",
+      originalAmountYuan: "120000.0000",
+      projectId: "proj-self-1",
+      detailPath: null,
+      detailActionLabel: null,
+      sequenceOrder: 10
+    });
+    const correctionEntry = makeEntry({
+      id: "reg:od-2",
+      entrySource: "owner_direct_receipt",
+      kind: "owner_direct_correction",
+      businessKind: "owner_direct_correction",
+      businessKindLabel: "owner_direct_correction",
+      direction: "inflow",
+      changeYuan: "+5000.0000",
+      originalAmountYuan: "5000.0000",
+      projectId: "proj-self-1",
+      detailPath: null,
+      detailActionLabel: null,
+      sequenceOrder: 11
+    });
+    const reversalEntry = makeEntry({
+      id: "reg:od-3",
+      entrySource: "owner_direct_receipt",
+      kind: "owner_direct_reversal",
+      businessKind: "owner_direct_reversal",
+      businessKindLabel: "业主直接收款冲减",
+      direction: "outflow",
+      changeYuan: "-20000.0000",
+      originalAmountYuan: "20000.0000",
+      projectId: "proj-self-1",
+      detailPath: null,
+      detailActionLabel: null,
+      sequenceOrder: 12
+    });
+    const histReversalEntry = makeEntry({
+      id: "od:hist-rev-1",
+      entrySource: "owner_direct_receipt",
+      kind: "owner_direct_reversal",
+      businessKind: "owner_direct_reversal",
+      businessKindLabel: "业主直接收款冲减",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "8000.0000",
+      balanceAfterYuan: null,
+      projectId: "proj-self-1",
+      detailPath: null,
+      detailActionLabel: null,
+      sequenceOrder: 13
+    });
+    const otherEntry = makeEntry({
+      id: "reg:other-1",
+      businessKind: "expense_reimbursement",
+      sequenceOrder: 14
+    });
+
+    expect(resolveLedgerBusinessKindLabel(receiptEntry)).toBe("业主直接工程款到账");
+    expect(resolveLedgerBusinessKindLabel(correctionEntry)).toBe("业主直接收款更正");
+    expect(resolveLedgerBusinessKindLabel(reversalEntry)).toBe("业主直接收款冲减");
+
+    expect(resolveLedgerKindTagTheme(receiptEntry)).toBe("success");
+    expect(resolveLedgerKindTagTheme(correctionEntry)).toBe("warning");
+    expect(resolveLedgerKindTagTheme(reversalEntry)).toBe("danger");
+
+    expect(resolveLedgerDetailPath(receiptEntry)).toBe("/项目经营?projectId=proj-self-1&tab=operations");
+    expect(resolveLedgerDetailActionLabel(receiptEntry)).toBe("查看项目收款");
+    expect(resolveLedgerDetailPath(reversalEntry)).toBe("/项目经营?projectId=proj-self-1&tab=operations");
+    expect(resolveLedgerDetailActionLabel(reversalEntry)).toBe("查看项目收款");
+
+    expect(isLedgerReceiptEntry(receiptEntry)).toBe(true);
+    expect(isLedgerReceiptEntry(correctionEntry)).toBe(true);
+    expect(isLedgerReceiptEntry(reversalEntry)).toBe(false);
+    expect(isLedgerReceiptEntry(histReversalEntry)).toBe(false);
+
+    const allEntries = [receiptEntry, correctionEntry, reversalEntry, histReversalEntry, otherEntry];
+    const groupDefault = filterLedgerEntries(allEntries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "owner_direct",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(groupDefault.map((row) => row.id)).toEqual(["reg:od-3", "reg:od-2", "reg:od-1"]);
+
+    const reversalWithHist = filterLedgerEntries(allEntries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "owner_direct_reversal",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(reversalWithHist.map((row) => row.id).sort()).toEqual(["od:hist-rev-1", "reg:od-3"]);
+
+    const legacyCollected = collectAccountLedgerEntries(
+      [
+        {
+          scopeKey: "company:gc-1",
+          name: "我方总包公司",
+          kind: "company",
+          active: true,
+          companyEntityId: "gc-1",
+          balanceYuan: "105000.0000",
+          currentRegistrationId: "r-3",
+          asOfDate: "2026-12-16",
+          custodianLabel: "出纳",
+          sources: [],
+          projectBalances: [],
+          canRegisterBalance: true,
+          canRegisterOpening: true,
+          canRequestCorrection: true,
+          canReview: true,
+          history: [
+            {
+              id: "r-1",
+              approvalInstanceId: null,
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              balanceYuan: "0.0000",
+              asOfDate: "2026-12-01",
+              evidenceReference: "期初",
+              reconciliationNote: "",
+              reason: "期初",
+              reviewNote: null,
+              sources: []
+            },
+            {
+              id: "r-2",
+              approvalInstanceId: null,
+              version: 2,
+              kind: "owner_direct_receipt",
+              status: "confirmed",
+              previousRegistrationId: "r-1",
+              balanceYuan: "120000.0000",
+              asOfDate: "2026-12-10",
+              evidenceReference: "回单1",
+              reconciliationNote: "",
+              reason: "业主进度款",
+              reviewNote: null,
+              sources: []
+            },
+            {
+              id: "r-3",
+              approvalInstanceId: null,
+              version: 3,
+              kind: "owner_direct_reversal",
+              status: "confirmed",
+              previousRegistrationId: "r-2",
+              balanceYuan: "105000.0000",
+              asOfDate: "2026-12-11",
+              evidenceReference: "冲减1",
+              reconciliationNote: "",
+              reason: "冲减错误收款",
+              reviewNote: null,
+              sources: []
+            }
+          ]
+        }
+      ],
+      [{ id: "proj-self-1", name: "自营示范项目" }]
+    );
+    expect(legacyCollected.map((row) => row.businessKind)).toEqual([
+      "opening",
+      "owner_direct_receipt",
+      "owner_direct_reversal"
+    ]);
+    expect(legacyCollected[1]?.businessKindLabel).toBe("业主直接工程款到账");
+    expect(legacyCollected[2]?.businessKindLabel).toBe("业主直接收款冲减");
+  });
 });

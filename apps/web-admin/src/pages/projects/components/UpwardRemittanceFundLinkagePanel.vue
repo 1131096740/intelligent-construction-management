@@ -24,10 +24,14 @@ const props = withDefaults(defineProps<{
   confirmationPassword?: string;
   showPassword?: boolean;
   disabled?: boolean;
+  receiptMode?: "affiliate_remittance" | "owner_direct";
+  incomingAmountYuan?: string;
 }>(), {
   confirmationPassword: "",
   showPassword: true,
-  disabled: false
+  disabled: false,
+  receiptMode: "affiliate_remittance",
+  incomingAmountYuan: ""
 });
 
 const emit = defineEmits<{
@@ -60,10 +64,65 @@ const showOpeningShortcut = computed(() => {
   return !props.context.hasOpening || !props.context.balanceKnown || props.context.pendingReview;
 });
 
+const isOwnerDirectMode = computed(() => props.receiptMode === "owner_direct");
+
+function parseDecimalToMicroUnits(raw: string | null | undefined): bigint | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/,/gu, "").trim();
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(cleaned);
+  if (!match) return null;
+  const [, sign, whole, frac = ""] = match;
+  const magnitude = BigInt(whole) * 10_000n + BigInt(frac.padEnd(4, "0").slice(0, 4));
+  return sign === "-" && magnitude !== 0n ? -magnitude : magnitude;
+}
+
+function formatMicroUnitsToYuanText(value: bigint): string {
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const whole = abs / 10_000n;
+  const frac4 = (abs % 10_000n).toString().padStart(4, "0");
+  const frac = frac4.endsWith("00") ? frac4.slice(0, 2) : frac4;
+  return `${negative ? "-" : ""}${whole.toString()}.${frac}`;
+}
+
+const projectedBalanceText = computed<string | null>(() => {
+  if (
+    props.openingTreatment !== "post_opening_add" ||
+    !props.context?.hasOpening ||
+    !props.context.balanceKnown ||
+    props.context.balanceYuan === null
+  ) {
+    return null;
+  }
+  const currentMicro = parseDecimalToMicroUnits(props.context.balanceYuan);
+  const incomingMicro = parseDecimalToMicroUnits(props.incomingAmountYuan);
+  if (currentMicro === null || incomingMicro === null || incomingMicro <= 0n) {
+    return null;
+  }
+  return formatBalanceText(formatMicroUnitsToYuanText(currentMicro + incomingMicro));
+});
+
+const emptyCompanyMessage = computed(() =>
+  isOwnerDirectMode.value
+    ? "当前项目尚未绑定我方自营总包公司，请先在「项目设置」完成总包公司绑定后，系统将自动核对该公司账户最近核对基准日与三态余额口径。"
+    : "请先选择我方合同（带出收款我方公司），系统将自动核对该公司账户最近核对基准日与三态余额口径。"
+);
+
+const missingOpeningFallbackMessage = computed(() =>
+  isOwnerDirectMode.value
+    ? "我方总包收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入业主直接付款。"
+    : "收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入施工企业转我方。"
+);
+
 const blockingMessage = computed(() => {
   if (props.datePolicyError) return props.datePolicyError;
   if (props.context && props.context.hasOpening && props.context.allowedTreatments.length === 0) {
-    return props.context.blockedReason || "当前状态暂不可办理该笔施工企业向我方转款";
+    return (
+      props.context.blockedReason ||
+      (isOwnerDirectMode.value
+        ? "当前状态暂不可办理该笔业主直接付款到我方对公账户"
+        : "当前状态暂不可办理该笔施工企业向我方转款")
+    );
   }
   return "";
 });
@@ -77,7 +136,7 @@ const blockingMessage = computed(() => {
     <t-alert
       v-if="!companyEntityId"
       theme="info"
-      message="请先选择我方合同（带出收款我方公司），系统将自动核对该公司账户最近核对基准日与三态余额口径。"
+      :message="emptyCompanyMessage"
     />
 
     <div
@@ -98,7 +157,7 @@ const blockingMessage = computed(() => {
       <t-alert
         theme="warning"
         title="收款公司尚未在资金账户登记期初"
-        :message="context.blockedReason || '收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入施工企业转我方。'"
+        :message="context.blockedReason || missingOpeningFallbackMessage"
       />
       <div class="upward-linkage-panel__shortcut">
         <JgBusinessRecordLink
@@ -117,11 +176,15 @@ const blockingMessage = computed(() => {
     <template v-else-if="context && context.hasOpening">
       <div class="upward-linkage-panel__anchor">
         <div class="upward-linkage-panel__anchor-items">
-          <span>收款公司账户：<strong>{{ context.companyName }}</strong></span>
+          <span>{{ isOwnerDirectMode ? "我方总包收款账户：" : "收款公司账户：" }}<strong>{{ context.companyName }}</strong></span>
           <span>最近余额核对日：<strong class="jg-mono-code">{{ context.asOfDate ?? "尚未登记" }}</strong></span>
           <span>
             当前系统登记余额：
             <strong class="jg-money">{{ formatBalanceText(context.balanceYuan) }}</strong>
+          </span>
+          <span v-if="projectedBalanceText">
+            入账后预计可用余额：
+            <strong class="jg-money">{{ projectedBalanceText }}</strong>
           </span>
           <t-tag
             v-if="context.pendingReview"

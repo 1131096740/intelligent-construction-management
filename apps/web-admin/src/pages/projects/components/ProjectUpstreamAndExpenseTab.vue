@@ -50,6 +50,8 @@ type ProjectExpenseRow = ProjectExpenseRequestListReadModel["rows"][number];
 const props = withDefaults(defineProps<{
   projectId: string;
   ownerId: string;
+  isSelfOperated?: boolean;
+  generalContractorCompanyName?: string;
   canRecordUpstreamFunds: boolean;
   canWriteUpstreamFunds?: boolean;
   isAccountantReadonly?: boolean;
@@ -112,6 +114,8 @@ const props = withDefaults(defineProps<{
   canRecordPurchaseExecution: (row: ProjectExpenseRow) => boolean;
   expenseStatusLabel: (status: string) => string;
 }>(), {
+  isSelfOperated: false,
+  generalContractorCompanyName: "",
   canWriteUpstreamFunds: true,
   isAccountantReadonly: false,
   upwardRemittanceLoading: false,
@@ -159,8 +163,13 @@ const runPickerMutation = async (task: () => Promise<void>) => {
 const receiptVoucherScope = computed(() =>
   props.projectId ? `project-operating:${props.projectId}:receipt-voucher` : ""
 );
+const isOwnerDirectReceiptSelected = computed(
+  () => props.isSelfOperated || props.receiptForm.factType === "owner_payment_to_company"
+);
 const isUpwardRemittanceSelected = computed(
-  () => props.receiptForm.factType === "affiliate_remittance_to_company"
+  () =>
+    props.receiptForm.factType === "affiliate_remittance_to_company" ||
+    props.receiptForm.factType === "owner_payment_to_company"
 );
 const receiptSubmitButtonLabel = computed(() => {
   if (props.receiptSubmitting) return "提交中";
@@ -175,6 +184,25 @@ const receiptSubmitDisabled = computed(
       !props.pendingReceiptAttempt &&
       props.upwardRemittanceBlocked)
 );
+const receiptPanelTitle = computed(() =>
+  props.isSelfOperated ? "业主直接收款" : "上游资金事实"
+);
+const receiptPanelDescription = computed(() =>
+  props.isSelfOperated
+    ? `业主直接付款到我方总包公司${props.generalContractorCompanyName ? `（${props.generalContractorCompanyName}）` : ""}对公账户，由出纳或财务主管核实到账后密码二次确认一步生效并联动资金账户；允许未结算先收预付款。`
+    : "业主付款不进入我方现金；施工企业转我方由出纳或财务主管核实到账后密码二次确认一步生效并联动收款公司资金账户。"
+);
+const receiptReadonlyAlertMessage = computed(() => {
+  if (props.isAccountantReadonly) {
+    return props.isSelfOperated
+      ? "当前为会计只读查账视图：可查阅项目业主直接收款与资金账户联动状态，不能新增、确认或修改到账记录。"
+      : "当前为会计只读查账视图：可查阅项目上游资金事实与联动状态，不能新增、确认或修改到账记录。";
+  }
+  if (props.isSelfOperated) {
+    return "自营总包项目业主直接收款须由出纳或财务主管核实到账并密码确认入账；当前岗位仅可查阅收款明细。";
+  }
+  return "当前为只读查账视图：可查阅项目上游资金事实与联动状态，不能新增、确认或修改到账记录。";
+});
 
 const expenseStatusFilterOptions = [
   { value: "approval_pending", label: "审批中" },
@@ -455,8 +483,8 @@ defineExpose({ clearReceiptVoucherPicker });
     >
       <div class="operations-panel__head">
         <div>
-          <h2>上游资金事实</h2>
-          <p>业主付款不进入我方现金；施工企业转我方由出纳或财务主管核实到账后密码二次确认一步生效并联动收款公司资金账户。</p>
+          <h2>{{ receiptPanelTitle }}</h2>
+          <p>{{ receiptPanelDescription }}</p>
         </div>
         <t-button
           v-if="canWriteUpstreamFunds"
@@ -473,7 +501,7 @@ defineExpose({ clearReceiptVoucherPicker });
       <t-alert
         v-if="isAccountantReadonly || !canWriteUpstreamFunds"
         theme="info"
-        message="当前为会计只读查账视图：可查阅项目上游资金事实与联动状态，不能新增、确认或修改到账记录。"
+        :message="receiptReadonlyAlertMessage"
       />
 
       <form
@@ -492,7 +520,7 @@ defineExpose({ clearReceiptVoucherPicker });
         <t-alert
           v-else
           theme="error"
-          title="施工企业资金事实字段读取失败"
+          :title="isSelfOperated ? '业主直接收款字段读取失败' : '施工企业资金事实字段读取失败'"
           :message="receiptEntryDefinitionError || '请稍后重试'"
         />
 
@@ -509,6 +537,8 @@ defineExpose({ clearReceiptVoucherPicker });
           :same-day-reminder="upwardRemittanceSameDayReminder"
           :date-policy-error="upwardRemittanceDatePolicyError"
           :evidence-reference="receiptForm.evidenceReference"
+          :receipt-mode="isOwnerDirectReceiptSelected ? 'owner_direct' : 'affiliate_remittance'"
+          :incoming-amount-yuan="receiptForm.amountYuan"
           :show-password="false"
           :disabled="receiptSubmitting"
           @update:opening-treatment="emit('update:receiptFundOpeningTreatment', $event)"
@@ -519,18 +549,20 @@ defineExpose({ clearReceiptVoucherPicker });
 
         <div class="receipt-form__voucher">
           <CompanyBankEventSelect
-            v-if="receiptForm.factType === 'affiliate_remittance_to_company'"
+            v-if="isUpwardRemittanceSelected"
             :model-value="receiptForm.bankObservationReference"
             :project-id="projectId"
             @update:model-value="emit('update:receiptBankObservationReference', $event)"
           />
           <span class="jg-field-label">
             {{
-              receiptForm.factType === "affiliate_remittance_to_company"
-                ? "回单附件（选填）"
-                : receiptForm.basisType === "written"
-                  ? "书面依据"
-                  : "补充文件（选填）"
+              isOwnerDirectReceiptSelected
+                ? "银行回单附件（选填）"
+                : receiptForm.factType === "affiliate_remittance_to_company"
+                  ? "回单附件（选填）"
+                  : receiptForm.basisType === "written"
+                    ? "书面依据"
+                    : "补充文件（选填）"
             }}
           </span>
           <DurableFilePicker
@@ -589,7 +621,7 @@ defineExpose({ clearReceiptVoucherPicker });
           size="small"
           :preferences="upstreamFundTablePrefs"
           :data="sortedUpstreamFundRows"
-          empty="暂无上游资金事实"
+          :empty="isSelfOperated ? '暂无业主直接收款记录' : '暂无上游资金事实'"
           @sort-change="handleUpstreamFundSortChange"
           @reset-preferences="handleResetUpstreamFundPreferences"
         >
@@ -674,7 +706,7 @@ defineExpose({ clearReceiptVoucherPicker });
           :disabled="upstreamFundFactsLoadingMore"
           @click="emit('load-more-upstream-fund-facts')"
         >
-          加载更多上游资金明细
+          {{ isSelfOperated ? "加载更多业主收款明细" : "加载更多上游资金明细" }}
         </t-button>
       </div>
     </section>

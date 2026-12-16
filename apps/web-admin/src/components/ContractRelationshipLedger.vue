@@ -12,7 +12,7 @@ import { useAuthStore } from "../auth/auth.store";
 import type { PersonalTableSort } from "../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../app/use-table-preferences";
 import { fetchContractClassificationPreflight, fetchContractRelationshipLedger, exportContractRelationshipLedger } from "../api/contract-relationship-ledger.api";
-import { fetchProjects } from "../api/core-flow-read.api";
+import { fetchProjects, type ProjectOptionReadModel } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText } from "../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../lib/date-display";
@@ -29,7 +29,15 @@ import ContractEconomicReviewPanel from "./ContractEconomicReviewPanel.vue";
 import AffiliateCompanyContractPanel from "../pages/projects/components/AffiliateCompanyContractPanel.vue";
 import AffiliateBusinessLedgerPanel from "../pages/projects/components/AffiliateBusinessLedgerPanel.vue";
 
-const props = withDefaults(defineProps<{ projectId?: string; initialSection?: ContractLedgerSection; embedded?: boolean }>(), { projectId: "", initialSection: "contracts", embedded: false });
+const props = withDefaults(
+  defineProps<{
+    projectId?: string;
+    initialSection?: ContractLedgerSection;
+    embedded?: boolean;
+    isSelfOperated?: boolean;
+  }>(),
+  { projectId: "", initialSection: "contracts", embedded: false, isSelfOperated: false }
+);
 const auth = useAuthStore();
 const route=useRoute();
 const routeSection=String(route.query.ledgerSection??"");
@@ -44,6 +52,7 @@ const asOf = ref(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shangh
 const page = ref(1);
 const relationship = ref<ContractRelationship | "">("");
 const projects = ref<Array<{ label: string; value: string }>>([]);
+const projectRecords = ref<ProjectOptionReadModel[]>([]);
 const data = ref<ContractRelationshipLedger | null>(null);
 const financialBalances = ref<{ refresh: () => Promise<void> } | null>(null);
 const busy = ref(false);
@@ -52,12 +61,33 @@ const showHandling = ref(false);
 const handling = ref<"outside" | "upward" | "upward_settlement">("outside");
 let generation = 0;
 let alive = true;
+const effectiveSelfOperated = computed(() => {
+  if (props.isSelfOperated) return true;
+  if (!selectedProject.value) return false;
+  return projectRecords.value.some(
+    (project) => project.id === selectedProject.value && project.contractingMode === "self_operated"
+  );
+});
 const canReadReceipts = computed(() => (auth.user?.roleKeys ?? []).some((role) => ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "super_admin"].includes(role)));
 const sections = computed(() => [
   { label: "合同承诺", value: "contracts" }, { label: "确认结算", value: "settlements" },
-  { label: "实际付款", value: "payments" }, ...(canReadReceipts.value ? [{ label: "收款与拨款", value: "receipts" }] : [])
+  { label: "实际付款", value: "payments" },
+  ...(canReadReceipts.value ? [{ label: effectiveSelfOperated.value ? "业主收款" : "收款与拨款", value: "receipts" }] : [])
 ]);
-const classes = [{ label: "全部分类（分别小计）", value: "" }, ...Object.entries(CONTRACT_RELATIONSHIP_LABELS).map(([value, label]) => ({ value, label }))];
+const classes = computed(() => {
+  const entries = Object.entries(CONTRACT_RELATIONSHIP_LABELS).filter(([value]) =>
+    effectiveSelfOperated.value ? value !== "outside" && value !== "upward" : true
+  );
+  return [{ label: "全部分类（分别小计）", value: "" }, ...entries.map(([value, label]) => ({ value, label }))];
+});
+
+function resolveRelationshipLabel(row: RelationshipLedgerTableRow): string {
+  const factType = typeof row.factType === "string" ? row.factType : "";
+  if (factType === "owner_payment_to_company") {
+    return CONTRACT_RELATIONSHIP_LABELS.owner;
+  }
+  return row.relationshipLabel;
+}
 
 type RelationshipLedgerTableRow = ContractRelationshipLedgerRow & Record<string, unknown>;
 
@@ -194,17 +224,32 @@ function onPageChange(info: unknown) {
     : 1;
   page.value = Number.isFinite(current) && current > 0 ? current : 1;
 }
-function handle(type: "outside" | "upward" | "upward_settlement") { handling.value = type; showHandling.value = true; }
+function handle(type: "outside" | "upward" | "upward_settlement") {
+  if (effectiveSelfOperated.value) return;
+  handling.value = type;
+  showHandling.value = true;
+}
 watch(() => props.projectId, (id) => { selectedProject.value = id; showHandling.value = false; });
+watch(effectiveSelfOperated, (selfOperated) => {
+  if (selfOperated) {
+    showHandling.value = false;
+    if (relationship.value === "outside" || relationship.value === "upward") {
+      relationship.value = "";
+    }
+  }
+});
 watch([selectedProject, section, relationship, selectedCompany, asOf], () => { inspection++; checking.value=false; preflight.value=null; showHandling.value = false; void load(); });
 onMounted(async () => {
   await load();
-  if (selectedProject.value && (route.query.contractHandling === "outside" || route.query.contractHandling === "upward")) {
+  if (!effectiveSelfOperated.value && selectedProject.value && (route.query.contractHandling === "outside" || route.query.contractHandling === "upward")) {
     handle(route.query.contractHandling);
   }
   if (!props.projectId) try {
     const result = await fetchProjects();
-    if (alive) projects.value = result.map((p) => ({ label: p.name, value: p.id }));
+    if (alive) {
+      projectRecords.value = result;
+      projects.value = result.map((p) => ({ label: p.name, value: p.id }));
+    }
   } catch (cause) { if (alive) error.value = formatUnknownApiError(cause, "项目范围读取失败，请刷新"); }
 });
 onBeforeUnmount(() => { alive = false; generation += 1; });
@@ -248,7 +293,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       <t-select
         v-model="selectedCompany"
         aria-label="我方公司分账筛选"
-        :options="[{ label: '全部我方公司及施工企业', value: '' }, ...(data?.companies ?? []).map((c) => ({ label: c.name, value: c.id }))]"
+        :options="[{ label: effectiveSelfOperated ? '全部我方公司' : '全部我方公司及施工企业', value: '' }, ...(data?.companies ?? []).map((c) => ({ label: c.name, value: c.id }))]"
       />
       <t-date-picker
         v-model="asOf"
@@ -268,7 +313,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       </div>
     </div>
     <UpwardReceiptMatchPanel
-      v-if="selectedProject && section==='receipts' && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_accountant','finance_director'].includes(r))"
+      v-if="selectedProject && !effectiveSelfOperated && section==='receipts' && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_accountant','finance_director'].includes(r))"
       :project-id="selectedProject"
       @changed="load"
     />
@@ -310,7 +355,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       </template>
     </section>
     <UpwardContractAmountPanel
-      v-if="selectedProject && section==='contracts'"
+      v-if="selectedProject && !effectiveSelfOperated && section==='contracts'"
       :project-id="selectedProject"
       @changed="load"
     />
@@ -324,18 +369,21 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       class="relationship-ledger__actions"
     >
       <t-button
+        v-if="!effectiveSelfOperated"
         variant="outline"
         @click="handle('outside')"
       >
         表外合同、结算及付款办理
       </t-button>
       <t-button
+        v-if="!effectiveSelfOperated"
         variant="outline"
         @click="handle('upward')"
       >
         对上合同登记与核对
       </t-button>
       <t-button
+        v-if="!effectiveSelfOperated"
         variant="outline"
         @click="handle('upward_settlement')"
       >
@@ -379,6 +427,9 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         @sort-change="handleRelationshipSortChange"
         @reset-preferences="handleRelationshipPreferencesReset"
       >
+        <template #relationshipLabel="{ row }">
+          {{ resolveRelationshipLabel(row) }}
+        </template>
         <template #reference="{ row }">
           <JgBusinessRecordLink
             :new-tab="true"
@@ -420,7 +471,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           v-for="row in data.rows.slice((page - 1) * 10, page * 10)"
           :key="row.id"
         >
-          <strong>{{ row.relationshipLabel }} · {{ row.statusLabel }}</strong>
+          <strong>{{ resolveRelationshipLabel(row as RelationshipLedgerTableRow) }} · {{ row.statusLabel }}</strong>
           <p>{{ row.projectName }} · {{ row.reference }}</p>
           <p v-if="row.name">
             业务名称：{{ row.name }}

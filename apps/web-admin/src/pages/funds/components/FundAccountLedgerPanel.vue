@@ -295,6 +295,7 @@ function changeAmountText(entry: FundAccountLedgerEntry): string {
 function originalAmountPrefix(entry: FundAccountLedgerEntry): string {
   if (
     entry.businessKind === "upward_remittance_reversal" ||
+    entry.businessKind === "owner_direct_reversal" ||
     entry.businessKind === "principal_repayment_backfill_reversal" ||
     entry.businessKind === "bank_fee_reversal" ||
     entry.businessKind === "outbound_loan_disbursement_reversal" ||

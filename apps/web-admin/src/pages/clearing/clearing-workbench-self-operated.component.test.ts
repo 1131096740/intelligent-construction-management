@@ -1,0 +1,175 @@
+import { readFileSync } from "node:fs";
+import { effectScope, nextTick, reactive, type Ref } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ClearingWorkbenchPage from "./ClearingWorkbenchPage.vue";
+
+const mountedHooks: Array<() => unknown> = [];
+
+const mocks = vi.hoisted(() => ({
+  fetchProjects: vi.fn(),
+  fetchProjectOperatingProfile: vi.fn(),
+  fetchClearingCapabilities: vi.fn(),
+  fetchClearingCases: vi.fn(),
+  fetchAuthorityOptions: vi.fn()
+}));
+
+const route = reactive<{ path: string; query: Record<string, string> }>({
+  path: "/清分对账",
+  query: {}
+});
+
+vi.mock("vue", async (original) => ({
+  ...(await original<typeof import("vue")>()),
+  onMounted: (fn: () => unknown) => {
+    mountedHooks.push(fn);
+  },
+  onBeforeUnmount: () => undefined,
+  useSSRContext: () => ({ modules: new Set<string>() })
+}));
+
+vi.mock("vue-router", () => ({
+  useRoute: () => route,
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() })
+}));
+
+vi.mock("tdesign-vue-next", () => ({
+  MessagePlugin: { success: vi.fn(), error: vi.fn() }
+}));
+
+vi.mock("../../api/core-flow-read.api", () => ({
+  fetchProjects: mocks.fetchProjects
+}));
+
+vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/project-operating-profile.api")>();
+  return {
+    ...actual,
+    fetchProjectOperatingProfile: mocks.fetchProjectOperatingProfile
+  };
+});
+
+vi.mock("../../api/clearing.api", () => ({
+  fetchClearingCapabilities: mocks.fetchClearingCapabilities,
+  fetchClearingCases: mocks.fetchClearingCases,
+  fetchAffiliateClearingAuthorityOptions: mocks.fetchAuthorityOptions,
+  fetchClearingAllocationOptions: vi.fn(),
+  fetchClearingCase: vi.fn(),
+  createClearingCase: vi.fn(),
+  createClearingEvent: vi.fn(),
+  reviseClearingEvent: vi.fn(),
+  submitClearingEvent: vi.fn(),
+  attestClearingEvent: vi.fn(),
+  confirmClearingEvent: vi.fn(),
+  returnClearingEvent: vi.fn(),
+  reopenClearingEvent: vi.fn(),
+  deleteClearingEventDraft: vi.fn()
+}));
+
+interface ClearingSetupBindings {
+  selectedProjectId: Ref<string>;
+  isSelfOperatedProject: Ref<boolean>;
+  caseDialogVisible: Ref<boolean>;
+  errorMessage: Ref<string>;
+  openCaseCreate: () => void;
+  changeProject: () => Promise<void>;
+}
+
+async function flush() {
+  for (let i = 0; i < 8; i += 1) {
+    await Promise.resolve();
+    await nextTick();
+  }
+}
+
+describe("ClearingWorkbenchPage self-operated project friendly guard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mountedHooks.length = 0;
+    route.query = {};
+    setActivePinia(createPinia());
+    mocks.fetchClearingCapabilities.mockResolvedValue({
+      availableActions: ["clearing.read", "clearing.prepare"],
+      read: true,
+      prepare: true,
+      submit: false,
+      attest: false,
+      confirm: false,
+      return: false,
+      reopen: false
+    });
+    mocks.fetchProjects.mockResolvedValue([
+      { id: "proj-self-1", code: "ZY-001", name: "自营示范项目" },
+      { id: "proj-ext-1", code: "WB-001", name: "外部施工项目" }
+    ]);
+    mocks.fetchClearingCases.mockResolvedValue([]);
+    mocks.fetchAuthorityOptions.mockResolvedValue({ options: [] });
+    mocks.fetchProjectOperatingProfile.mockImplementation(async (projectId: string) =>
+      projectId === "proj-self-1"
+        ? {
+            projectId,
+            contractingMode: "self_operated",
+            constructionEnterprise: null,
+            generalContractorCompany: {
+              companyEntityId: "co-gc-1",
+              companyEntityVersionId: "cov-1",
+              name: "我方总包建设有限公司",
+              creditCode: null,
+              effectiveFrom: "2026-01-01",
+              lockedAt: null,
+              isLocked: false
+            },
+            participatingCompanies: []
+          }
+        : {
+            projectId,
+            contractingMode: "external_construction_enterprise",
+            constructionEnterprise: {
+              assignmentId: "asg-1",
+              businessPartyId: "bp-1",
+              businessPartyVersionId: "bpv-1",
+              name: "外部施工企业",
+              creditCode: null,
+              effectiveFrom: "2026-01-01",
+              lockedAt: null,
+              isLocked: false
+            },
+            generalContractorCompany: null,
+            participatingCompanies: []
+          }
+    );
+  });
+
+  it("blocks case creation on self_operated project and restores on external project without technical error", async () => {
+    const source = readFileSync(new URL("./ClearingWorkbenchPage.vue", import.meta.url), "utf8");
+    expect(source).toContain('theme="info"');
+    expect(source).toContain("自营总包项目无外部施工企业，无需办理施工企业扣款对账与清分");
+    expect(source).toContain(":disabled=\"isSelfOperatedProject || loading || submitting\"");
+
+    const scope = effectScope();
+    const setupFn = (
+      ClearingWorkbenchPage as unknown as {
+        setup: (props: Record<string, never>, ctx: { expose: () => void }) => ClearingSetupBindings;
+      }
+    ).setup;
+    const vm = scope.run(() => setupFn({}, { expose: () => undefined }))!;
+    for (const hook of mountedHooks) await hook();
+    await flush();
+
+    expect(vm.isSelfOperatedProject.value).toBe(true);
+    expect(vm.errorMessage.value).toBe("");
+    vm.openCaseCreate();
+    expect(vm.caseDialogVisible.value).toBe(false);
+
+    // Switch to external project
+    vm.selectedProjectId.value = "proj-ext-1";
+    await vm.changeProject();
+    await flush();
+
+    expect(vm.isSelfOperatedProject.value).toBe(false);
+    vm.openCaseCreate();
+    expect(vm.caseDialogVisible.value).toBe(true);
+
+    scope.stop();
+  });
+});

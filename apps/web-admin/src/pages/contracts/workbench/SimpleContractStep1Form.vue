@@ -26,9 +26,13 @@
           <t-select
             :model-value="form.contractRelationship"
             :options="relationships"
-            :disabled="disabled"
+            :disabled="disabled || (mode === 'takeover' && Boolean(isSelfOperatedProject))"
             @change="(value: unknown) => $emit('scope-change', projectId, value as SimpleContractForm['contractRelationship'])"
           />
+          <span
+            v-if="mode === 'takeover' && isSelfOperatedProject"
+            class="supporting"
+          >自营总包项目仅办理表内合同，无表外/对上合同</span>
         </label>
         <label><span class="field-label">合同名称<span class="required-mark" aria-hidden="true">*</span></span>
           <t-input
@@ -461,6 +465,7 @@ const props = defineProps<{
   partyAOptions?: Array<{ companyId: string; name: string; creditCode?: string | null }>;
   originalContract?: SimpleOriginalContractSummary | null;
   mode?: "new_contract" | "takeover";
+  isSelfOperatedProject?: boolean;
 }>();
 defineEmits<{
   "scope-change": [project: string, relationship: SimpleContractForm["contractRelationship"]];
@@ -472,15 +477,19 @@ defineEmits<{
 const form = defineModel<SimpleContractForm>("form", { required: true });
 const bill = defineModel<NotionBillDocument>("bill", { required: true });
 const isUpward = computed(() => form.value.contractRelationship === "upward");
-const relationships = computed(() =>
-  props.mode === "takeover"
-    ? [
-        { label: "表内合同（我方 ↔ 下游）", value: "in_ledger" },
-        { label: "表外合同（施工企业 ↔ 下游）", value: "affiliate" },
-        { label: "对上合同（施工企业 ↔ 我方）", value: "upward" }
-      ]
-    : [{ label: "表内我方签约", value: "in_ledger" }]
-);
+const relationships = computed(() => {
+  if (props.mode !== "takeover") {
+    return [{ label: "表内我方签约", value: "in_ledger" }];
+  }
+  if (props.isSelfOperatedProject) {
+    return [{ label: "表内合同（我方 ↔ 下游）", value: "in_ledger" }];
+  }
+  return [
+    { label: "表内合同（我方 ↔ 下游）", value: "in_ledger" },
+    { label: "表外合同（施工企业 ↔ 下游）", value: "affiliate" },
+    { label: "对上合同（施工企业 ↔ 我方）", value: "upward" }
+  ];
+});
 const visibleContractTypeOptions = computed(() => {
   if (props.mode === "takeover") {
     return contractTypeOptions.filter(option => option.value !== "change_supplement");

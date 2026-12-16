@@ -399,6 +399,12 @@
         v-else-if="step === 1"
         class="takeover-step"
       >
+        <t-alert
+          v-if="isSelfOperatedProject && editable"
+          theme="info"
+          :close="false"
+          message="自营总包项目仅办理表内合同，无表外/对上合同"
+        />
         <SimpleContractStep1Form
           v-model:form="form"
           v-model:bill="notionBill"
@@ -410,6 +416,7 @@
           :contract-type-locked="false"
           :bill-export-disabled="false"
           :party-a-options="partyAOptions"
+          :is-self-operated-project="isSelfOperatedProject"
           :files="signedScans"
           :pending="pendingScans"
           :disabled="!editable || busy"
@@ -835,7 +842,11 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import { saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { fetchProjectOperatingProfile } from "../../api/project-operating-profile.api";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode,
+  type ProjectContractingMode
+} from "../../api/project-operating-profile.api";
 import {
   listSimpleContractProjects,
   type SimpleContractFile,
@@ -1232,6 +1243,8 @@ const canFinanceReview = computed(() => Boolean(snapshot.value?.canFinanceReview
 const canReview = computed(() => Boolean(snapshot.value?.canReview));
 const isGenericContract = computed(() => ["generic", "generic_contract", "other"].includes(form.value.contractTypeKey as string));
 const isUpwardContract = computed(() => form.value.contractRelationship === "upward");
+const projectContractingMode = ref<ProjectContractingMode>("unconfigured");
+const isSelfOperatedProject = computed(() => projectContractingMode.value === "self_operated");
 const canSave = computed(() => Boolean(projectId.value && form.value.contractName.trim()));
 const hasCore = computed(() => Boolean(
   projectId.value &&
@@ -1385,6 +1398,7 @@ async function loadProjectPartyAProfile(targetProjectId: string, resetPartyA: bo
   if (!targetProjectId) {
     partyAOptions.value = [];
     projectConstructionEnterprise.value = null;
+    projectContractingMode.value = "unconfigured";
     if (resetPartyA) {
       form.value.partyA = { name: "" };
       if (form.value.contractRelationship === "upward") form.value.partyB = { name: "" };
@@ -1392,22 +1406,17 @@ async function loadProjectPartyAProfile(targetProjectId: string, resetPartyA: bo
     return;
   }
   try {
-    let profile: {
-      constructionEnterprise: { businessPartyId: string; name: string; creditCode: string | null } | null;
-      participatingCompanies: Array<{
-        companyEntityId: string;
-        companyName: string;
-        companyCreditCode: string | null;
-        effectiveFrom: string;
-        status: string;
-      }>;
-    };
-    try {
-      profile = await fetchSimpleTakeoverProjectParties(targetProjectId);
-    } catch {
-      profile = await fetchProjectOperatingProfile(targetProjectId);
+    const [takeoverParties, operatingProfile] = await Promise.all([
+      fetchSimpleTakeoverProjectParties(targetProjectId).catch(() => null),
+      fetchProjectOperatingProfile(targetProjectId).catch(() => null)
+    ]);
+    const profile = takeoverParties ?? operatingProfile;
+    if (!profile) {
+      throw new Error("无法读取项目签约主体");
     }
     if (sequence !== profileLoadSequence || projectId.value !== targetProjectId) return;
+    const nextMode = resolveProjectContractingMode(operatingProfile);
+    projectContractingMode.value = nextMode;
     const activeCompanies = profile.participatingCompanies
       .filter(row => row.status === "active" || row.status === "scheduled_inactive")
       .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom))
@@ -1424,7 +1433,17 @@ async function loadProjectPartyAProfile(targetProjectId: string, resetPartyA: bo
           creditCode: profile.constructionEnterprise.creditCode
         }
       : null;
+    const coercedToInLedger =
+      nextMode === "self_operated" &&
+      editable.value &&
+      form.value.contractRelationship !== "in_ledger";
+    if (coercedToInLedger) {
+      const wasUpward = form.value.contractRelationship === "upward";
+      form.value.contractRelationship = "in_ledger";
+      if (wasUpward) form.value.partyB = { name: "" };
+    }
     if (
+      coercedToInLedger ||
       resetPartyA ||
       (editable.value && (!form.value.partyA.name.trim() || (form.value.contractRelationship === "upward" && !form.value.partyB.name.trim())))
     ) {
@@ -1434,6 +1453,7 @@ async function loadProjectPartyAProfile(targetProjectId: string, resetPartyA: bo
     if (sequence !== profileLoadSequence || projectId.value !== targetProjectId) return;
     partyAOptions.value = [];
     projectConstructionEnterprise.value = null;
+    projectContractingMode.value = "unconfigured";
   }
 }
 
@@ -1508,12 +1528,16 @@ async function backToList() {
 
 function handleScopeChange(nextProjectId: string, nextRelationship: SimpleContractForm["contractRelationship"]) {
   const previousRelationship = form.value.contractRelationship;
-  const scopeChanged = nextProjectId !== projectId.value || nextRelationship !== previousRelationship;
+  const effectiveRelationship =
+    nextProjectId === projectId.value && isSelfOperatedProject.value
+      ? "in_ledger"
+      : nextRelationship;
+  const scopeChanged = nextProjectId !== projectId.value || effectiveRelationship !== previousRelationship;
   projectId.value = nextProjectId;
-  form.value.contractRelationship = nextRelationship;
+  form.value.contractRelationship = effectiveRelationship;
   if (scopeChanged) {
     form.value.partyA = { name: "" };
-    if (nextRelationship === "upward" || previousRelationship === "upward") {
+    if (effectiveRelationship === "upward" || previousRelationship === "upward") {
       form.value.partyB = { name: "" };
     }
     void loadProjectPartyAProfile(nextProjectId, true);
@@ -1553,6 +1577,10 @@ watch(() => route.query.takeoverId, rawNext => {
 async function ensureSavedDraft(): Promise<string | null> {
   if (!canSave.value) {
     error.value = "请先选择所属项目并填写合同名称";
+    return null;
+  }
+  if (isSelfOperatedProject.value && form.value.contractRelationship !== "in_ledger") {
+    error.value = "自营总包项目仅办理表内合同，无表外/对上合同";
     return null;
   }
   error.value = "";

@@ -14,6 +14,10 @@ import {
 } from "@jiangkong/shared-domain";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode
+} from "../../api/project-operating-profile.api";
+import {
   fetchFundsWorkbench,
   type FundsWorkbenchItem,
   type FundsWorkbenchSort,
@@ -108,6 +112,8 @@ const initialSource = VALID_FUNDS_SOURCES.includes(route.query.source as FundsWo
 const view = ref<FundsWorkbenchView>(initialView);
 const source = ref<FundsWorkbenchSource>(initialSource);
 const selectedProjectId = ref(typeof route.query.project === "string" ? route.query.project : "");
+const selectedProjectSelfOperated = ref(false);
+let projectProfileLoadSeq = 0;
 const keyword = ref("");
 const page = ref(1);
 const pageSize = ref(20);
@@ -588,6 +594,27 @@ watch([view, source], () => {
   clearBatchSelection();
   void loadWorkbench();
 });
+watch(
+  selectedProjectId,
+  async (nextProjectId) => {
+    const seq = ++projectProfileLoadSeq;
+    if (!nextProjectId) {
+      selectedProjectSelfOperated.value = false;
+      return;
+    }
+    try {
+      const profile = await fetchProjectOperatingProfile(nextProjectId);
+      if (seq !== projectProfileLoadSeq) return;
+      selectedProjectSelfOperated.value =
+        resolveProjectContractingMode(profile) === "self_operated";
+    } catch {
+      if (seq !== projectProfileLoadSeq) return;
+      selectedProjectSelfOperated.value = false;
+    }
+  },
+  { immediate: true }
+);
+
 watch([selectedProjectId, keyword], () => {
   page.value = 1;
 });
@@ -622,15 +649,27 @@ onMounted(() => {
   >
     <template #actions>
       <JgBusinessRecordLink
-        v-if="canRegisterConstructionPayment"
-        :to="{ path: '/项目经营', query: { registerConstructionPayment: '1' } }"
+        v-if="canRegisterConstructionPayment && !selectedProjectSelfOperated"
+        :to="{
+          path: '/项目经营',
+          query: {
+            ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
+            registerConstructionPayment: '1'
+          }
+        }"
         appearance="button-outline"
         size="medium"
         label="登记施工企业付款"
       />
       <JgBusinessRecordLink
-        v-if="canRegisterConstructionPayment"
-        :to="{ path: '/项目经营', query: { registerConstructionDeduction: '1' } }"
+        v-if="canRegisterConstructionPayment && !selectedProjectSelfOperated"
+        :to="{
+          path: '/项目经营',
+          query: {
+            ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
+            registerConstructionDeduction: '1'
+          }
+        }"
         appearance="button-outline"
         size="medium"
         label="登记施工企业扣费"

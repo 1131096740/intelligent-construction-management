@@ -43,6 +43,7 @@ import {
 } from "../../api/core-flow-read.api";
 import {
   fetchProjectOperatingProfile,
+  resolveProjectContractingMode,
   type ProjectOperatingProfileReadModel
 } from "../../api/project-operating-profile.api";
 import {
@@ -117,9 +118,23 @@ const projectOptions = computed(() => projects.value.map((project) => ({
   value: project.id,
   label: `${project.code} · ${project.name}`
 })));
+const isSelfOperatedProject = computed(
+  () => resolveProjectContractingMode(profile.value) === "self_operated"
+);
+const disputeKindOptions = computed(() => {
+  const options = [
+    { value: "upstream", label: "上游已收项目资金争议" },
+    { value: "downstream", label: "下游已持有项目资金争议" },
+    { value: "inter_subject", label: "施工企业与参与公司资金归属争议" },
+    { value: "external_restriction", label: "司法、行政或其他外部限制" }
+  ];
+  return isSelfOperatedProject.value
+    ? options.filter((option) => option.value !== "inter_subject")
+    : options;
+});
 const holderOptions = computed(() => {
   if (!profile.value) return [];
-  const construction = profile.value.constructionEnterprise
+  const construction = !isSelfOperatedProject.value && profile.value.constructionEnterprise
     ? [{
         value: `construction_enterprise:${profile.value.constructionEnterprise.businessPartyVersionId}`,
         label: `施工企业 · ${profile.value.constructionEnterprise.name}`
@@ -351,7 +366,7 @@ function resetDraft() {
     basisKind: "written_evidence",
     basisBusinessIdOrEvidenceSha256: "",
     referenceCode: "",
-    fundHolderKind: "construction_enterprise",
+    fundHolderKind: isSelfOperatedProject.value ? "participating_company" : "construction_enterprise",
     fundHolderId: "",
     entryKind: "establish",
     adjustsEntryId: "",
@@ -446,8 +461,21 @@ async function persistProjectFundDisputeDraftWithCapability(
 
 async function saveDraft() {
   const projectProfile = profile.value;
-  if (!projectProfile?.constructionEnterprise?.assignmentId) {
-    throw new Error("项目尚未设置有效施工企业档案");
+  const selfOperated = resolveProjectContractingMode(projectProfile) === "self_operated";
+  const affiliateAssignmentId = selfOperated
+    ? undefined
+    : projectProfile?.constructionEnterprise?.assignmentId;
+  if (!selfOperated && !affiliateAssignmentId) {
+    errorMessage.value = "项目尚未设置有效施工企业档案";
+    return;
+  }
+  if (selfOperated && draft.disputeKind === "inter_subject") {
+    errorMessage.value = "自营总包项目无外部施工企业，不可选择施工企业与参与公司资金归属争议";
+    return;
+  }
+  if (selfOperated && (draft.fundHolderKind === "construction_enterprise" || !draft.fundHolderId)) {
+    errorMessage.value = "自营总包项目请选择我方参与公司作为资金当前持有主体";
+    return;
   }
   submitting.value = true;
   try {
@@ -468,7 +496,7 @@ async function saveDraft() {
       ...(draft.entryId ? { entryId: draft.entryId, expectedRevision: draft.revision } : {}),
       projectId: selectedProjectId.value,
       businessCode: draft.businessCode,
-      affiliateAssignmentId: projectProfile.constructionEnterprise.assignmentId,
+      ...(affiliateAssignmentId ? { affiliateAssignmentId } : {}),
       fundHolderKind: draft.fundHolderKind,
       fundHolderId: draft.fundHolderId,
       disputeKind: draft.disputeKind,
@@ -926,12 +954,7 @@ async function sha256File(file: File) {
         <t-form-item label="争议类型">
           <t-select
             v-model="draft.disputeKind"
-            :options="[
-              { value: 'upstream', label: '上游已收项目资金争议' },
-              { value: 'downstream', label: '下游已持有项目资金争议' },
-              { value: 'inter_subject', label: '施工企业与参与公司资金归属争议' },
-              { value: 'external_restriction', label: '司法、行政或其他外部限制' }
-            ]"
+            :options="disputeKindOptions"
           />
         </t-form-item>
         <t-form-item label="相对方类型">

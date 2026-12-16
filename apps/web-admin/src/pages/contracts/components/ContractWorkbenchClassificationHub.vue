@@ -8,6 +8,12 @@
     @tab-change="onCategoryChange"
   >
     <template #banners>
+      <t-alert
+        v-if="isSelectedProjectSelfOperated"
+        theme="info"
+        :close="false"
+        message="自营总包项目仅办理表内合同，无表外/对上合同"
+      />
       <div
         class="classification-hub__subtotals"
         aria-label="分口径独立小计（对上与业主主合同不并入下游总额）"
@@ -32,6 +38,7 @@
         </t-card>
 
         <t-card
+          v-if="!isSelectedProjectSelfOperated"
           :bordered="true"
           class="subtotal-card"
           :class="{ 'is-active': selectedCategory === 'outside' }"
@@ -51,6 +58,7 @@
         </t-card>
 
         <t-card
+          v-if="!isSelectedProjectSelfOperated"
           :bordered="true"
           class="subtotal-card"
           :class="{ 'is-active': selectedCategory === 'upward' }"
@@ -132,7 +140,7 @@
           表外合同汇总了新签送审、已签补录及历史接管的施工企业对下游合同；已生效合同可直接发起施工企业付款需求。
         </p>
         <div
-          v-if="canManageContracts"
+          v-if="canManageContracts && !isSelectedProjectSelfOperated"
           class="classification-hub__actions"
         >
           <JgBusinessRecordLink
@@ -165,7 +173,7 @@
           对上合同为施工企业（甲方）与我方参与公司（乙方）之间的内部往来依据，仅作本类单独小计，不计入项目合并下游合同额及项目成本。
         </p>
         <div
-          v-if="canManageContracts"
+          v-if="canManageContracts && !isSelectedProjectSelfOperated"
           class="classification-hub__actions"
         >
           <JgBusinessRecordLink
@@ -419,6 +427,9 @@
             mono
           />
         </template>
+        <template #affiliateNameSnapshot="{ row }">
+          {{ ownerContractorPartyName(row) }}
+        </template>
         <template #recordedByName="{ row }">
           {{ row.recordedByName || "—" }}
         </template>
@@ -517,6 +528,8 @@ const props = defineProps<{
   selectedCategory: ContractWorkbenchCategory;
   insideCount: number;
   canManageContracts: boolean;
+  selectedProjectId?: string;
+  isSelectedProjectSelfOperated?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -570,7 +583,7 @@ const ownerColumns: JgLedgerColumnDefinition<ProjectOwnerContractItemReadModel>[
   { key: "contractName", label: "合同名称", required: true, defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
   { key: "projectName", label: "项目", defaultWidth: 200, minWidth: 160, cellRole: "full-name", sortable: true },
   { key: "ownerName", label: "业主单位（甲方）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
-  { key: "affiliateNameSnapshot", label: "施工企业（乙方）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "affiliateNameSnapshot", label: "总包方（乙方）", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
   { key: "recordedByName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
   { key: "effectiveAmount", label: "当前有效总额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
   { key: "supplementsCount", label: "补充协议", defaultWidth: 96, minWidth: 88, cellRole: "short" },
@@ -762,13 +775,45 @@ const showMoreHubFilters = ref(false);
 const showHubTable = computed(
   () => props.selectedCategory === "outside" || props.selectedCategory === "upward" || props.selectedCategory === "owner"
 );
-const categoryTabs = computed<JgLedgerCardTab[]>(() => [
-  { value: "all", label: "全部合同", count: totalVisibleCount.value },
-  { value: "inside", label: "表内合同", count: props.insideCount },
-  { value: "outside", label: "表外合同", count: outsideRows.value.length },
-  { value: "upward", label: "对上合同", count: upwardRows.value.length },
-  { value: "owner", label: "业主主合同", count: ownerContracts.value.length }
-]);
+const categoryTabs = computed<JgLedgerCardTab[]>(() => {
+  const tabs: JgLedgerCardTab[] = [
+    { value: "all", label: "全部合同", count: totalVisibleCount.value },
+    { value: "inside", label: "表内合同", count: props.insideCount }
+  ];
+  if (!props.isSelectedProjectSelfOperated) {
+    tabs.push(
+      { value: "outside", label: "表外合同", count: outsideRows.value.length },
+      { value: "upward", label: "对上合同", count: upwardRows.value.length }
+    );
+  }
+  tabs.push({ value: "owner", label: "业主主合同", count: ownerContracts.value.length });
+  return tabs;
+});
+
+function ownerContractorPartyName(row: ProjectOwnerContractItemReadModel): string {
+  const extended = row as ProjectOwnerContractItemReadModel & {
+    contractorPartyName?: string | null;
+    generalContractorNameSnapshot?: string | null;
+  };
+  return (
+    extended.contractorPartyName?.trim() ||
+    extended.generalContractorNameSnapshot?.trim() ||
+    row.affiliateNameSnapshot?.trim() ||
+    "—"
+  );
+}
+
+watch(
+  () => props.isSelectedProjectSelfOperated,
+  (selfOperated) => {
+    if (
+      selfOperated &&
+      (props.selectedCategory === "outside" || props.selectedCategory === "upward")
+    ) {
+      emit("update:selectedCategory", "inside");
+    }
+  }
+);
 const hubSourceOptions = [
   { label: "全部来源", value: "" },
   { label: "新签送审", value: "approved_new_contract" },
@@ -927,7 +972,7 @@ const filteredOwnerContracts = computed(() => {
       row.contractName ?? "",
       row.projectName ?? "",
       row.ownerName ?? "",
-      row.affiliateNameSnapshot ?? "",
+      ownerContractorPartyName(row),
       row.recordedByName ?? "",
       statusText
     ].some((part) => part.toLocaleLowerCase().includes(keyword));

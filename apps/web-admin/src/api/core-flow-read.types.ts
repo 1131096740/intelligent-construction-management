@@ -4,7 +4,8 @@ import type {
   DetailActionReadModel,
   DraftLedgerView,
   LifecycleLedgerPageMeta,
-  LifecycleLedgerViewCount
+  LifecycleLedgerViewCount,
+  ProjectContractingMode
 } from "@jiangkong/shared-domain";
 import type { SettlementLineDraftPayload } from "./settlement-drafts.api";
 import type { ContractDetailResponse as ContractDetailReadModel } from "./contract-detail.api";
@@ -1304,6 +1305,7 @@ export interface ProjectOptionReadModel {
   id: string;
   code: string;
   name: string;
+  contractingMode?: ProjectContractingMode;
 }
 
 export interface ProjectRosterRowReadModel {
@@ -1510,6 +1512,26 @@ export interface ProjectContractDrilldownRowReadModel {
 }
 
 export interface ProjectOperatingOverviewReadModel {
+  contractingMode?: ProjectContractingMode;
+  constructionEnterprise?: {
+    assignmentId: string;
+    businessPartyId: string;
+    businessPartyVersionId: string;
+    name: string;
+    creditCode: string | null;
+    effectiveFrom: string;
+    lockedAt: string | null;
+    isLocked: boolean;
+  } | null;
+  generalContractorCompany?: {
+    companyEntityId: string;
+    companyEntityVersionId: string;
+    name: string;
+    creditCode: string | null;
+    effectiveFrom: string;
+    lockedAt: string | null;
+    isLocked: boolean;
+  } | null;
   ownerBalance?: { settlementYuan: string; receivedYuan: string; outstandingYuan: string; advanceYuan: string } | null;
   constructionEnterprisePaid?: ProjectConstructionEnterprisePaidSummaryReadModel;
   contractDrilldown?: ProjectContractDrilldownRowReadModel[];
@@ -1570,6 +1592,7 @@ export interface ProjectOperatingOverviewReadModel {
 export type ProjectUpstreamFundFactType =
   | "owner_payment_to_affiliate"
   | "affiliate_remittance_to_company"
+  | "owner_payment_to_company"
   | "affiliate_deduction"
   | "unreconciled_receipt_difference";
 export type ProjectUpstreamFundBasisType = "written" | "oral";

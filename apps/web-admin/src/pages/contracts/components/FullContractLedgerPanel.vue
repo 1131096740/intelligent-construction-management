@@ -7,6 +7,12 @@
       theme="info"
       message="全口径合同总台账汇集当前授权范围内全部已归档/已确认生效的 4 类合同（表内、表外、对上、业主主合同），不含草稿和审批中单据；对上合同与业主主合同均单独小计、绝不并入下游合同总额，无固定总价合同不计作 ¥0.00。"
     />
+    <t-alert
+      v-if="isSelectedProjectSelfOperated"
+      theme="info"
+      :close="false"
+      message="当前所选项目为我方自营总包项目，仅包含表内合同与业主主合同，无表外/对上合同。"
+    />
 
     <div
       class="full-contract-ledger__subtotals"
@@ -226,6 +232,9 @@
           <template #initiatorName="{ row }">
             {{ row.initiatorName || "—" }}
           </template>
+          <template #counterparty="{ row }">
+            {{ resolveCounterpartyName(row) }}
+          </template>
           <template #amount="{ row }">
             <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
           </template>
@@ -273,6 +282,10 @@ import {
   type RelationshipLedgerSourceMode
 } from "../../../api/contract-relationship-ledger.api";
 import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode
+} from "../../../api/project-operating-profile.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { useAuthStore } from "../../../auth/auth.store";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
@@ -300,6 +313,8 @@ const loadError = ref("");
 const showMoreFilters = ref(false);
 const ledger = ref<ContractRelationshipLedger | null>(null);
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
+const isSelectedProjectSelfOperated = ref(false);
+let projectProfileSeq = 0;
 
 const filters = reactive<{
   relationship: "" | ContractRelationship;
@@ -538,6 +553,40 @@ function formatRowAmount(row: ContractRelationshipLedgerRow): string {
   if (row.amountCents === null) return "无固定总价";
   return `¥${centsTextToYuanText(row.amountCents)}`;
 }
+
+function resolveCounterpartyName(row: ContractRelationshipLedgerRow): string {
+  const extended = row as ContractRelationshipLedgerRow & {
+    contractorPartyName?: string | null;
+    generalContractorNameSnapshot?: string | null;
+  };
+  return (
+    row.counterparty?.trim() ||
+    extended.contractorPartyName?.trim() ||
+    extended.generalContractorNameSnapshot?.trim() ||
+    "—"
+  );
+}
+
+watch(
+  () => filters.projectId,
+  async (nextProjectId) => {
+    const seq = ++projectProfileSeq;
+    if (!nextProjectId) {
+      isSelectedProjectSelfOperated.value = false;
+      return;
+    }
+    try {
+      const profile = await fetchProjectOperatingProfile(nextProjectId);
+      if (seq !== projectProfileSeq) return;
+      isSelectedProjectSelfOperated.value =
+        resolveProjectContractingMode(profile) === "self_operated";
+    } catch {
+      if (seq !== projectProfileSeq) return;
+      isSelectedProjectSelfOperated.value = false;
+    }
+  },
+  { immediate: true }
+);
 
 function toggleCategoryCard(key: MainCategory) {
   filters.relationship = filters.relationship === key ? "" : key;

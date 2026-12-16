@@ -7,6 +7,8 @@ import type { OwnerSettlementPaymentOverview } from "../../api/owner-ledger.api"
 const runtime = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
   fetchOwnerSettlementPayments: vi.fn(),
+  fetchProjectOperatingProfile: vi.fn(),
+  fetchUpwardRemittanceCompanyContext: vi.fn(),
   uploadProjectOwnerSettlementFile: vi.fn(),
   recordProjectOwnerSettlement: vi.fn(),
   uploadOwnerPaymentVoucher: vi.fn(),
@@ -77,6 +79,22 @@ vi.mock("../../api/project-operating.api", async (importOriginal) => {
     ...original,
     uploadProjectOwnerSettlementFile: runtime.uploadProjectOwnerSettlementFile,
     recordProjectOwnerSettlement: runtime.recordProjectOwnerSettlement
+  };
+});
+
+vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/project-operating-profile.api")>();
+  return {
+    ...original,
+    fetchProjectOperatingProfile: runtime.fetchProjectOperatingProfile
+  };
+});
+
+vi.mock("../../api/fund-account.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/fund-account.api")>();
+  return {
+    ...original,
+    fetchUpwardRemittanceCompanyContext: runtime.fetchUpwardRemittanceCompanyContext
   };
 });
 
@@ -200,6 +218,46 @@ describe("OwnerSettlementPaymentPage", () => {
       { id: "project-2", code: "PRJ-02", name: "曲靖二期项目" }
     ]);
     runtime.fetchOwnerSettlementPayments.mockResolvedValue(createOverview());
+    runtime.fetchProjectOperatingProfile.mockResolvedValue({
+      projectId: "project-1",
+      contractingMode: "external_construction_enterprise",
+      operatingLedgerEffectiveDate: "2026-06-01",
+      takeoverCompletedDate: null,
+      takeoverStatus: "operating_with_takeover",
+      canManage: true,
+      canManageMasterData: true,
+      constructionEnterprise: {
+        assignmentId: "assign-1",
+        businessPartyId: "bp-1",
+        businessPartyVersionId: "bpv-1",
+        name: "外部施工甲",
+        creditCode: null,
+        effectiveFrom: "2026-01-01",
+        lockedAt: null,
+        isLocked: true
+      },
+      generalContractorCompany: null,
+      participatingCompanies: []
+    });
+    runtime.fetchUpwardRemittanceCompanyContext.mockResolvedValue({
+      companyEntityId: "co-gc",
+      companyName: "云南自营总包有限公司",
+      companyActive: true,
+      accountId: "acc-gc",
+      scopeKey: "company:co-gc",
+      hasOpening: true,
+      currentRegistrationId: "reg-gc",
+      asOfDate: "2026-06-01",
+      balanceKnown: true,
+      balanceYuan: "500000.0000",
+      pendingReview: false,
+      occurredOn: "2026-08-01",
+      canRegisterPostOpening: true,
+      canRegisterHistorical: true,
+      allowedTreatments: ["post_opening_add", "included_in_opening"],
+      recommendedTreatment: "post_opening_add",
+      blockedReason: null
+    });
     runtime.uploadProjectOwnerSettlementFile.mockResolvedValue({
       id: "uploaded-s-1",
       fileName: "第5期结算单.pdf"
@@ -537,5 +595,93 @@ describe("OwnerSettlementPaymentPage", () => {
     expect(template).not.toMatch(/<(?:table|button|input|select|textarea|dialog|t-drawer)\b/i);
     expect(style).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(style).not.toMatch(/\brgba?\s*\(/i);
+  });
+
+  it("supports self-operated general contractor projects with fund-account 3-state linkage, evidenceReference, and clean in-book breakdown", async () => {
+    runtime.fetchProjectOperatingProfile.mockResolvedValue({
+      projectId: "project-1",
+      contractingMode: "self_operated",
+      operatingLedgerEffectiveDate: "2026-06-01",
+      takeoverCompletedDate: null,
+      takeoverStatus: "operating_with_takeover",
+      canManage: true,
+      canManageMasterData: true,
+      constructionEnterprise: null,
+      generalContractorCompany: {
+        companyEntityId: "co-gc",
+        companyEntityVersionId: "co-gc-v1",
+        name: "云南自营总包有限公司",
+        creditCode: null,
+        effectiveFrom: "2026-01-01",
+        lockedAt: null,
+        isLocked: true
+      },
+      participatingCompanies: []
+    });
+
+    const { scope, state } = setupPage();
+    try {
+      await (state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      expect((state.isSelfOperated as { value: boolean }).value).toBe(true);
+      const settlementCard = (
+        state.settlementControlCard as { value: { downstreamBreakdown: string } }
+      ).value;
+      expect(settlementCard.downstreamBreakdown).toBe("表内下游合同合计 ¥600,000.00");
+      expect(settlementCard.downstreamBreakdown).not.toContain("表外");
+
+      (state.openPaymentDialog as () => void)();
+      await nextTick();
+      await vi.waitFor(() => {
+        expect(runtime.fetchUpwardRemittanceCompanyContext).toHaveBeenCalledWith(
+          "co-gc",
+          expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
+        );
+      });
+
+      const form = state.paymentForm as {
+        ownerName: string;
+        paidAt: string;
+        amountYuan: string;
+        evidenceReference: string;
+        fundOpeningTreatment: "post_opening_add" | "included_in_opening";
+        confirmationPassword: string;
+      };
+      const errorRef = state.paymentError as { value: string };
+
+      form.paidAt = "2026-08-01";
+      form.amountYuan = "150000.00";
+      const file = new File(["png"], "银行回单.png", { type: "image/png" });
+      (state.handlePaymentFilesChange as (files: Array<{ raw: File }>) => void)([{ raw: file }]);
+      form.confirmationPassword = "secret-password";
+      await nextTick();
+
+      // Missing evidenceReference is blocked inline
+      await (state.submitPayment as () => Promise<void>)();
+      expect(errorRef.value).toContain("请填写实际到账核对文字依据");
+      expect(runtime.recordOwnerPaymentEntry).not.toHaveBeenCalled();
+
+      // Valid submission includes evidenceReference and fundOpeningTreatment
+      form.evidenceReference = "工行回单 20260801-001";
+      await (state.submitPayment as () => Promise<void>)();
+
+      expect(runtime.recordOwnerPaymentEntry).toHaveBeenCalledWith(
+        "project-1",
+        expect.objectContaining({
+          ownerName: "昆明市某建设投资有限公司",
+          paidAt: "2026-08-01",
+          amountYuan: "150000.00",
+          evidenceReference: "工行回单 20260801-001",
+          fundOpeningTreatment: "post_opening_add",
+          confirmationPassword: "secret-password"
+        })
+      );
+      expect((state.successMessage as { value: string }).value).toContain(
+        "我方总包公司资金账户余额已同步增加"
+      );
+    } finally {
+      scope.stop();
+    }
   });
 });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { ProjectContractDrilldownRowReadModel } from "../../../api/core-flow-read.api";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import {
@@ -11,10 +12,19 @@ import {
   isContractDrilldownUpward
 } from "../project-operating.config";
 
-defineProps<{
+const props = withDefaults(defineProps<{
   rows: ProjectContractDrilldownRowReadModel[];
   projectId: string;
-}>();
+  isSelfOperated?: boolean;
+}>(), {
+  isSelfOperated: false
+});
+
+const visibleRows = computed(() =>
+  props.isSelfOperated
+    ? props.rows.filter((row) => !isContractDrilldownUpward(row))
+    : props.rows
+);
 
 function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }): string {
   return isContractDrilldownUpward(row as unknown as ProjectContractDrilldownRowReadModel)
@@ -27,7 +37,7 @@ function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }
   <section class="drilldown-panel">
     <h2>按合同查看下游未付与全量在履约合同</h2>
     <p
-      v-if="rows.length === 0"
+      v-if="visibleRows.length === 0"
       class="drilldown-hint"
     >
       当前项目暂无在履约合同与下游结算付款记录。
@@ -42,7 +52,7 @@ function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }
         size="small"
         table-layout="auto"
         :columns="contractDrilldownTableColumns"
-        :data="rows"
+        :data="visibleRows"
         :row-class-name="contractDrilldownRowClassName"
       >
         <template #contract="{ row }">
@@ -154,7 +164,16 @@ function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }
         </template>
       </t-table>
     </div>
-    <p class="drilldown-hint">
+    <p
+      v-if="isSelfOperated"
+      class="drilldown-hint"
+    >
+      未付余额 = 本合同已结算 − 已付；审批中申请与已批准待付只是未付的构成说明，不额外相加；不同合同预付与欠款不自动抵扣。
+    </p>
+    <p
+      v-else
+      class="drilldown-hint"
+    >
       未付/未收余额 = 本合同已结算 − 已付（对上·内部往来按已结 − 已收展示，在项目合并时自动抵销不计入下游合同额、成本与未付）；审批中申请与已批准待付只是未付的构成说明，不额外相加；不同合同预付与欠款不自动抵扣。
     </p>
   </section>

@@ -8,6 +8,10 @@ import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { fetchFundAccounts } from "../../api/fund-account.api";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode
+} from "../../api/project-operating-profile.api";
 import type {
   FundReceiptEvidenceFile,
   FundReceiptOpeningTreatment
@@ -65,6 +69,7 @@ const editCode = ref("");
 const returnReasonBanner = ref("");
 const projects = ref<Array<{ id: string; name: string }>>([]);
 const options = ref<ProjectCashReturnOptions | null>(null);
+const isSelfOperatedProject = ref(false);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
 const draftRecheckWarnings = ref<string[]>([]);
 const applyingDraftState = ref(false);
@@ -117,11 +122,16 @@ const hasUnsavedChanges = computed(
 );
 const unsavedGuard = useUnsavedChangesGuard({ isDirty: hasUnsavedChanges });
 
-const sourceKindOptions = [
-  { label: "表内合同", value: "inside_contract" },
-  { label: "表外合同", value: "outside_contract" },
-  { label: "其他", value: "other" }
-];
+const sourceKindOptions = computed(() => {
+  const base = [
+    { label: "表内合同", value: "inside_contract" },
+    { label: "表外合同", value: "outside_contract" },
+    { label: "其他", value: "other" }
+  ];
+  return isSelfOperatedProject.value
+    ? base.filter(item => item.value !== "outside_contract")
+    : base;
+});
 
 const projectOptions = computed(() =>
   projects.value.map(project => ({ label: project.name, value: project.id }))
@@ -348,9 +358,15 @@ const formDraft = useServerFormDraft({
       }
 
       const rawSourceKind = readDraftString(data, "sourceKind", "inside_contract");
-      form.sourceKind = (["inside_contract", "outside_contract", "other"].includes(rawSourceKind)
+      const normalizedSourceKind = (["inside_contract", "outside_contract", "other"].includes(rawSourceKind)
         ? rawSourceKind
         : "inside_contract") as ProjectCashReturnSourceKind;
+      if (isSelfOperatedProject.value && normalizedSourceKind === "outside_contract") {
+        form.sourceKind = "inside_contract";
+        warnings.push("当前项目为自营总包项目，无表外合同，已自动切换为表内合同");
+      } else {
+        form.sourceKind = normalizedSourceKind;
+      }
 
       const savedContractId = readDraftString(data, "contractId");
       const savedOutsideKey = readDraftString(data, "outsideSelectionKey");
@@ -455,6 +471,7 @@ async function resetFormForNextEntry() {
     form.confirmationPassword = "";
     form.idempotencyKey = crypto.randomUUID();
     options.value = null;
+    isSelfOperatedProject.value = false;
     evidenceFile.value = null;
     stagedEvidenceFiles.value = [];
     draftRecheckWarnings.value = [];
@@ -476,12 +493,23 @@ async function handleSaveDraftAndStartNext() {
 async function loadProjectOptions(projectId: string, preserveLinkedFields = false) {
   if (!projectId) {
     options.value = null;
+    isSelfOperatedProject.value = false;
     return;
   }
   loadingOptions.value = true;
   submitError.value = "";
   try {
-    options.value = await fetchProjectCashReturnOptions(projectId);
+    const [nextOptions, operatingProfile] = await Promise.all([
+      fetchProjectCashReturnOptions(projectId),
+      fetchProjectOperatingProfile(projectId).catch(() => null)
+    ]);
+    options.value = nextOptions;
+    isSelfOperatedProject.value =
+      resolveProjectContractingMode(operatingProfile) === "self_operated";
+    if (isSelfOperatedProject.value && form.sourceKind === "outside_contract") {
+      form.sourceKind = "inside_contract";
+      form.outsideSelectionKey = "";
+    }
     if (!preserveLinkedFields) {
       form.contractId = "";
       form.outsideSelectionKey = "";
@@ -932,7 +960,7 @@ onMounted(initPage);
           </div>
 
           <div
-            v-if="form.sourceKind === 'outside_contract'"
+            v-if="form.sourceKind === 'outside_contract' && !isSelfOperatedProject"
             class="fund-receipt-form__field"
           >
             <label>关联表外合同（可选，含表外台账与历史接管表外合同）</label>

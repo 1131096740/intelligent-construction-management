@@ -1,3 +1,4 @@
+import type { ProjectContractingMode } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
 
@@ -73,6 +74,12 @@ export interface ProjectOwnerContractItemReadModel {
   affiliateBusinessPartyVersionId: string | null;
   affiliateNameSnapshot: string | null;
   affiliateCreditCodeSnapshot: string | null;
+  generalContractorCompanyEntityId?: string | null;
+  generalContractorCompanyEntityVersionId?: string | null;
+  generalContractorNameSnapshot?: string | null;
+  generalContractorCreditCodeSnapshot?: string | null;
+  contractorPartyKind?: "external_construction_enterprise" | "self_operated_company";
+  contractorPartyName?: string | null;
   fileId: string;
   documentVersion: number;
   fileContentSha256Snapshot: string | null;
@@ -104,10 +111,19 @@ export interface ProjectOwnerContractsListResponse {
     name: string;
     code: string;
     isActive: boolean;
+    contractingMode?: ProjectContractingMode;
   };
+  contractingMode?: ProjectContractingMode;
   constructionEnterprise: {
     assignmentId: string;
     name: string;
+    unifiedSocialCreditCode: string | null;
+  } | null;
+  generalContractorCompany?: {
+    companyEntityId: string;
+    companyEntityVersionId: string;
+    name: string;
+    creditCode: string | null;
     unifiedSocialCreditCode: string | null;
   } | null;
   availableActions: string[];

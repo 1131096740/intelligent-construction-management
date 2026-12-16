@@ -42,6 +42,7 @@ import {
 } from "../../api/core-flow-read.api";
 import {
   fetchProjectOperatingProfile,
+  resolveProjectContractingMode,
   type ProjectOperatingProfileReadModel
 } from "../../api/project-operating-profile.api";
 import {
@@ -149,9 +150,12 @@ const projectOptions = computed(() => projects.value.map((project) => ({
   value: project.id,
   label: `${project.code} · ${project.name}`
 })));
+const isSelfOperatedProject = computed(
+  () => resolveProjectContractingMode(profile.value) === "self_operated"
+);
 const holderOptions = computed(() => {
   if (!profile.value) return [];
-  const construction = profile.value.constructionEnterprise
+  const construction = !isSelfOperatedProject.value && profile.value.constructionEnterprise
     ? [{
         value: `construction_enterprise:${profile.value.constructionEnterprise.businessPartyVersionId}`,
         label: `施工企业 · ${profile.value.constructionEnterprise.name}`
@@ -398,7 +402,7 @@ function resetDraft() {
     basisKind: "written_evidence",
     basisBusinessIdOrEvidenceSha256: "",
     basisSummary: "",
-    fundHolderKind: "construction_enterprise",
+    fundHolderKind: isSelfOperatedProject.value ? "participating_company" : "construction_enterprise",
     fundHolderId: "",
     entryKind: "establish",
     adjustsEntryId: "",
@@ -487,8 +491,17 @@ async function persistNecessaryExpenseReserveDraftWithCapability(
 
 async function saveDraft() {
   const projectProfile = profile.value;
-  if (!projectProfile?.constructionEnterprise?.assignmentId) {
-    throw new Error("项目尚未设置有效施工企业档案");
+  const selfOperated = resolveProjectContractingMode(projectProfile) === "self_operated";
+  const affiliateAssignmentId = selfOperated
+    ? undefined
+    : projectProfile?.constructionEnterprise?.assignmentId;
+  if (!selfOperated && !affiliateAssignmentId) {
+    errorMessage.value = "项目尚未设置有效施工企业档案";
+    return;
+  }
+  if (selfOperated && (draft.fundHolderKind === "construction_enterprise" || !draft.fundHolderId)) {
+    errorMessage.value = "自营总包项目请选择我方参与公司作为资金当前持有主体";
+    return;
   }
   submitting.value = true;
   try {
@@ -509,7 +522,7 @@ async function saveDraft() {
       ...(draft.entryId ? { entryId: draft.entryId, expectedRevision: draft.revision } : {}),
       projectId: selectedProjectId.value,
       businessCode: draft.businessCode,
-      affiliateAssignmentId: projectProfile.constructionEnterprise.assignmentId,
+      ...(affiliateAssignmentId ? { affiliateAssignmentId } : {}),
       fundHolderKind: draft.fundHolderKind,
       fundHolderId: draft.fundHolderId,
       reasonKind: draft.reasonKind,

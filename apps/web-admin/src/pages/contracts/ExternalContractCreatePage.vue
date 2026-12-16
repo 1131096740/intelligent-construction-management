@@ -13,6 +13,10 @@ import {
 } from "../../api/external-contract-application.api";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
 import { fetchContractCreateProjects } from "../../api/project-operating.api";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode
+} from "../../api/project-operating-profile.api";
 import { fetchProjectOwnerContracts } from "../../api/project-owner-contract.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { fetchContractCounterparties } from "../../api/contract-economic-review.api";
@@ -85,6 +89,8 @@ const companyEntities = ref<CompanyEntityModel[]>([]);
 const counterparties = ref<Array<{ name: string; versionId?: string }>>([]);
 const constructionEnterpriseName = ref("");
 const constructionEnterpriseLoading = ref(false);
+const isSelfOperatedProject = ref(false);
+let projectScopeSeq = 0;
 const loading = ref(false);
 const saving = ref(false);
 const errorText = ref("");
@@ -149,24 +155,32 @@ watch(applicationType, (next) => {
 });
 
 watch(projectId, async (nextProjectId) => {
+  const seq = ++projectScopeSeq;
   constructionEnterpriseName.value = "";
   counterparties.value = [];
+  isSelfOperatedProject.value = false;
   if (!nextProjectId) return;
   constructionEnterpriseLoading.value = true;
   try {
-    const [ownerRes, partyRes] = await Promise.all([
+    const [ownerRes, partyRes, profileRes] = await Promise.all([
       fetchProjectOwnerContracts(nextProjectId).catch(() => null),
-      fetchContractCounterparties(nextProjectId).catch(() => [])
+      fetchContractCounterparties(nextProjectId).catch(() => []),
+      fetchProjectOperatingProfile(nextProjectId).catch(() => null)
     ]);
+    if (seq !== projectScopeSeq) return;
+    isSelfOperatedProject.value =
+      resolveProjectContractingMode(profileRes) === "self_operated";
     constructionEnterpriseName.value = ownerRes?.constructionEnterprise?.name ?? "";
     counterparties.value = (Array.isArray(partyRes) ? partyRes : []).map((p) => ({
       name: p.label,
       versionId: undefined
     }));
   } finally {
-    constructionEnterpriseLoading.value = false;
+    if (seq === projectScopeSeq) {
+      constructionEnterpriseLoading.value = false;
+    }
   }
-});
+}, { immediate: true });
 
 async function loadInitialData() {
   loading.value = true;
@@ -305,6 +319,9 @@ function removeDraftFile(fileId: string) {
 
 function buildPayload() {
   if (!projectId.value) throw new Error("请选择所属项目");
+  if (isSelfOperatedProject.value) {
+    throw new Error("自营总包项目仅办理表内合同，无表外/对上合同");
+  }
   if (!contractName.value.trim()) throw new Error("请填写合同名称");
   if (!summary.value.trim()) throw new Error("请填写合同主要内容与权利义务摘要");
 
@@ -448,6 +465,24 @@ onMounted(() => {
       />
 
       <t-alert
+        v-if="isSelfOperatedProject"
+        theme="warning"
+        title="自营总包项目仅办理表内合同，无表外/对上合同"
+        message="当前所选项目为我方自营总包项目，不设外部施工企业，请改由「新建表内合同（送审）」办理我方与下游合同。"
+        class="ext-alert"
+      >
+        <template #operation>
+          <t-button
+            size="small"
+            variant="outline"
+            @click="router.push('/合同工作台/新建')"
+          >
+            前往新建表内合同
+          </t-button>
+        </template>
+      </t-alert>
+
+      <t-alert
         theme="info"
         class="ext-alert"
         :message="
@@ -463,7 +498,7 @@ onMounted(() => {
             <t-radio-group
               v-model="applicationType"
               variant="default-filled"
-              :disabled="Boolean(editId)"
+              :disabled="Boolean(editId) || isSelfOperatedProject"
             >
               <t-radio-button value="outside">表外合同（施工企业 ↔ 下游）</t-radio-button>
               <t-radio-button value="upward">对上合同（施工企业 ↔ 我方公司）</t-radio-button>
@@ -493,7 +528,9 @@ onMounted(() => {
               :model-value="
                 constructionEnterpriseLoading
                   ? '正在读取项目绑定的施工企业...'
-                  : constructionEnterpriseName || '请先选择已绑定施工企业的项目'
+                  : isSelfOperatedProject
+                    ? '自营总包项目无外部施工企业，请改办表内合同'
+                    : constructionEnterpriseName || '请先选择已绑定施工企业的项目'
               "
               readonly
             />
@@ -696,10 +733,20 @@ onMounted(() => {
 
         <div class="ext-actions">
           <t-space>
-            <t-button variant="outline" :loading="saving" @click="handleSave(false)">
+            <t-button
+              variant="outline"
+              :loading="saving"
+              :disabled="loading || saving || isSelfOperatedProject"
+              @click="handleSave(false)"
+            >
               保存草稿
             </t-button>
-            <t-button theme="primary" :loading="saving" @click="handleSave(true)">
+            <t-button
+              theme="primary"
+              :loading="saving"
+              :disabled="loading || saving || isSelfOperatedProject"
+              @click="handleSave(true)"
+            >
               保存并提交审批
             </t-button>
           </t-space>
