@@ -1,3 +1,4 @@
+import type { FundReceiptOpeningTreatment } from "./fund-account-advance.api";
 import { apiFetch } from "./api-fetch";
 import { CoreFlowApiError } from "./core-flow-http.helpers";
 import type { PrivateFileReadModel } from "./core-flow-read.types";
@@ -76,6 +77,8 @@ export interface RecordOwnerPaymentPayload {
   periodLabel?: string;
   remark?: string;
   voucherFileId: string;
+  evidenceReference?: string;
+  fundOpeningTreatment?: FundReceiptOpeningTreatment;
   confirmationPassword: string;
   idempotencyKey: string;
 }

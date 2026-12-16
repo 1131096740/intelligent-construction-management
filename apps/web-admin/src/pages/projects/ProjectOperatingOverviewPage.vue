@@ -17,6 +17,14 @@
             />
           </label>
           <t-tag
+            v-if="isSelfOperatedProject"
+            size="small"
+            variant="light"
+            theme="primary"
+          >
+            我方自营总包 · {{ generalContractorCompany?.name || "总包公司" }}
+          </t-tag>
+          <t-tag
             v-if="overview?.operatingProjection.integrity.statusLabel"
             size="small"
             variant="light"
@@ -60,7 +68,7 @@
             size="medium"
             @click="activeTab = 'settings'"
           >
-            施工企业与参与公司
+            {{ isSelfOperatedProject ? "总包与参与公司" : "施工企业与参与公司" }}
           </t-button>
         </div>
       </div>
@@ -251,7 +259,7 @@
                 </div>
               </dl>
               <t-button
-                v-if="overview?.constructionEnterprisePaid"
+                v-if="overview?.constructionEnterprisePaid && !isSelfOperatedProject"
                 variant="text"
                 theme="primary"
                 size="medium"
@@ -308,18 +316,22 @@
                   </span>
                 </t-button>
                 <t-button
-                  v-if="canWriteUpstreamFunds && selectedProjectId"
+                  v-if="canWriteCurrentProjectUpstreamFunds && selectedProjectId"
                   variant="outline"
                   class="project-entry"
                   @click="openOwnerPayment"
                 >
                   <span class="project-entry__content">
-                    <span class="project-entry__title">登记业主付款</span>
-                    <small>按实际到账登记，未结算先收款可记为预付款</small>
+                    <span class="project-entry__title">{{ isSelfOperatedProject ? "登记业主直接收款" : "登记业主付款" }}</span>
+                    <small>{{
+                      isSelfOperatedProject
+                        ? "业主直接付款到我方总包对公账户，核实到账后密码确认一步入账并联动资金账户"
+                        : "按实际到账登记，未结算先收款可记为预付款"
+                    }}</small>
                   </span>
                 </t-button>
                 <t-button
-                  v-if="canRecordConstructionPayments && selectedProjectId"
+                  v-if="canRecordConstructionPayments && selectedProjectId && !isSelfOperatedProject"
                   variant="outline"
                   class="project-entry"
                   @click="constructionPaymentVisible = true"
@@ -334,7 +346,7 @@
                   </span>
                 </t-button>
                 <t-button
-                  v-if="canRecordConstructionDeductions && selectedProjectId"
+                  v-if="canRecordConstructionDeductions && selectedProjectId && !isSelfOperatedProject"
                   variant="outline"
                   class="project-entry"
                   @click="constructionDeductionVisible = true"
@@ -387,6 +399,7 @@
             <ProjectContractDrilldownTable
               :rows="overview.contractDrilldown ?? []"
               :project-id="selectedProjectId"
+              :is-self-operated="isSelfOperatedProject"
             >
               <template #actions="{ row }">
                 <div class="drilldown-actions">
@@ -432,6 +445,7 @@
           v-if="visitedTabs.has('contracts')"
           :project-id="selectedProjectId"
           :quick-action="routeContractsQuickAction"
+          :is-self-operated="isSelfOperatedProject"
           @changed="loadOverview"
         />
       </t-tab-panel>
@@ -472,15 +486,17 @@
           ref="operationsTabRef"
           :project-id="selectedProjectId"
           :owner-id="auth.user?.id ?? 'guest'"
+          :is-self-operated="isSelfOperatedProject"
+          :general-contractor-company-name="generalContractorCompany?.name ?? ''"
           :can-record-upstream-funds="canRecordUpstreamFunds"
-          :can-write-upstream-funds="canWriteUpstreamFunds"
+          :can-write-upstream-funds="canWriteCurrentProjectUpstreamFunds"
           :is-accountant-readonly="isAccountantReadonly"
           :can-read-project-expense-ledger="canReadProjectExpenseLedger"
           :can-create-project-expense="canCreateProjectExpense"
           :receipt-submitting="receiptSubmitting"
           :pending-receipt-attempt="Boolean(pendingReceiptAttempt)"
           :direct-upstream-receipt="directUpstreamReceipt"
-          :receipt-entry-definition="receiptEntryDefinition"
+          :receipt-entry-definition="effectiveReceiptEntryDefinition"
           :receipt-entry-definition-error="receiptEntryDefinitionError"
           :receipt-entry-payload="receiptEntryPayload"
           :receipt-entry-errors="receiptEntryErrors"
@@ -625,7 +641,7 @@
               message="当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账。"
             />
             <div
-              v-if="canWriteUpstreamFunds && (directUpstreamReceipt || pendingReceiptAttempt)"
+              v-if="canWriteCurrentProjectUpstreamFunds && (directUpstreamReceipt || pendingReceiptAttempt)"
               class="receipt-form__confirm"
             >
               <t-alert
@@ -757,7 +773,7 @@
       </t-tab-panel>
 
       <t-tab-panel
-        v-if="selectedProjectId"
+        v-if="selectedProjectId && !isSelfOperatedProject"
         value="affiliate-business"
         label="施工企业业务接管"
       >
@@ -786,6 +802,7 @@
       <ContractRelationshipLedger
         v-if="relationshipLedgerMounted && (typeof route.query.projectId !== 'string' || !route.query.projectId || selectedProjectId)"
         :project-id="selectedProjectId"
+        :is-self-operated="isSelfOperatedProject"
       />
     </div>
 
@@ -807,7 +824,7 @@
             <t-select
               v-model="operatingProjectionExportKind"
               aria-label="经营汇总导出类型"
-              :options="operatingProjectionExportOptions"
+              :options="visibleOperatingProjectionExportOptions"
               :disabled="operatingProjectionExportBusy"
             />
           </div>
@@ -954,14 +971,14 @@
     />
 
     <ConstructionEnterprisePaymentDialog
-      v-if="selectedProjectId"
+      v-if="selectedProjectId && !isSelfOperatedProject"
       v-model="constructionPaymentVisible"
       :project-id="selectedProjectId"
       @saved="loadOverview"
     />
 
     <ConstructionEnterprisePaidDrawer
-      v-if="selectedProjectId"
+      v-if="selectedProjectId && !isSelfOperatedProject"
       v-model="constructionPaidVisible"
       :project-id="selectedProjectId"
       :can-confirm="canConfirmConstructionPayment"
@@ -969,7 +986,7 @@
     />
 
     <ConstructionEnterpriseDeductionDrawer
-      v-if="selectedProjectId"
+      v-if="selectedProjectId && !isSelfOperatedProject"
       v-model="constructionDeductionVisible"
       :project-id="selectedProjectId"
       :can-confirm-written="canConfirmConstructionDeductionWritten"
@@ -1225,6 +1242,7 @@ import {
   buildEvidenceItems,
   buildExecutiveSummaryItems,
   buildExpenseSubmitConfirmFacts,
+  buildOperatingProjectionExportOptions,
   buildProfitAndLossItems,
   buildReceivablePayableItems,
   buildSubjectFundsItems,
@@ -1427,11 +1445,23 @@ const expenseLeaveGuard = useUnsavedChangesGuard({
 });
 
 const hasOverview = computed(() => Boolean(overview.value?.project.id));
+const isSelfOperatedProject = computed(
+  () => overview.value?.contractingMode === "self_operated"
+);
+const generalContractorCompany = computed(
+  () => overview.value?.generalContractorCompany ?? null
+);
+const visibleOperatingProjectionExportOptions = computed(() =>
+  buildOperatingProjectionExportOptions(isSelfOperatedProject.value)
+);
 
 const metricsOverview = computed(() => {
   const current = overview.value;
   if (!current) return null;
   return {
+    contractingMode: current.contractingMode,
+    generalContractorCompany: current.generalContractorCompany,
+    constructionEnterprise: current.constructionEnterprise,
     counts: current.counts,
     ownerBalance: current.ownerBalance,
     upstreamFunds: current.upstreamFunds,
@@ -1549,8 +1579,26 @@ const receiptEntryOptionsByField = computed(() => {
     actorRoleSet.value.has("finance_staff") &&
     !actorRoleSet.value.has("finance_director") &&
     !actorRoleSet.value.has("comprehensive_director");
+  if (isSelfOperatedProject.value) {
+    const gc = generalContractorCompany.value;
+    const lockedCompanyOptions = gc
+      ? [{ label: gc.name, value: gc.companyEntityId }]
+      : participatingCompanySelectOptions.value;
+    return {
+      factType: [{ value: "owner_payment_to_company", label: "业主直接付款到我方对公账户" }],
+      basisType: [{ value: "written", label: "书面依据（核实回单一步确认）" }],
+      companyEntityId: lockedCompanyOptions,
+      affiliateCompanyContractId: affiliateCompanyContractSelectOptions.value,
+      affiliateSettlementFactId: affiliateSettlementSelectOptions.value,
+      invoiceRecordId: invoiceRecordSelectOptions.value,
+      upstreamSettlementId: upstreamSettlementSelectOptions.value
+    };
+  }
   const filteredFactTypeOptions = factTypeField?.options
     ? factTypeField.options.filter((option) => {
+        if (option.value === "owner_payment_to_company") {
+          return false;
+        }
         if (!canRecordUpwardRemittance.value && option.value === "affiliate_remittance_to_company") {
           return false;
         }
@@ -1577,6 +1625,45 @@ const receiptEntryOptionsByField = computed(() => {
     affiliateSettlementFactId: affiliateSettlementSelectOptions.value,
     invoiceRecordId: invoiceRecordSelectOptions.value,
     upstreamSettlementId: upstreamSettlementSelectOptions.value
+  };
+});
+
+const effectiveReceiptEntryDefinition = computed<BusinessEntrySceneDefinition | null>(() => {
+  const def = receiptEntryDefinition.value;
+  if (!def || !isSelfOperatedProject.value) return def;
+  return {
+    ...def,
+    name: "业主直接收款",
+    description: "业主直接付款到我方总包公司对公账户，由出纳或财务主管核实到账后密码二次确认一步生效。",
+    fields: def.fields.map((field) => {
+      if (field.key === "factType") {
+        return {
+          ...field,
+          label: "收款类型",
+          options: [{ value: "owner_payment_to_company", label: "业主直接付款到我方对公账户" }]
+        };
+      }
+      if (field.key === "counterpartyName") {
+        return {
+          ...field,
+          label: "付款业主名称",
+          display: { ...field.display, placeholder: "请填写付款业主单位名称" }
+        };
+      }
+      if (field.key === "companyEntityId") {
+        return {
+          ...field,
+          label: "收款我方总包公司（自动锁定）"
+        };
+      }
+      if (field.key === "upstreamSettlementId") {
+        return {
+          ...field,
+          label: "关联业主结算（选填，未结算可先收预付款）"
+        };
+      }
+      return field;
+    })
   };
 });
 
@@ -1616,16 +1703,25 @@ const receiptEntryPayload = computed<BusinessEntryDraftPayload>({
         (receiptForm.value[key] as string) = value;
       }
     }
-    if (receiptForm.value.factType === "affiliate_remittance_to_company") {
+    if (isSelfOperatedProject.value) {
+      receiptForm.value.factType = "owner_payment_to_company";
+      receiptForm.value.basisType = "written";
+      if (generalContractorCompany.value?.companyEntityId) {
+        receiptForm.value.companyEntityId = generalContractorCompany.value.companyEntityId;
+      }
+      receiptForm.value.affiliateCompanyContractId = "";
+      receiptForm.value.affiliateSettlementFactId = "";
+      receiptForm.value.invoiceRecordId = "";
+    } else if (receiptForm.value.factType === "affiliate_remittance_to_company") {
       receiptForm.value.basisType = "written";
     }
     if (receiptForm.value.factType !== previousFactType) {
       upstreamReceiptPassword.value = "";
       receiptOpeningRequiredError.value = false;
     }
-    if (receiptForm.value.companyEntityId !== previousCompany) {
+    if (receiptForm.value.companyEntityId !== previousCompany && !isSelfOperatedProject.value) {
       handleRemittanceCompanyChange();
-    } else if (receiptForm.value.affiliateCompanyContractId !== previousContract) {
+    } else if (receiptForm.value.affiliateCompanyContractId !== previousContract && !isSelfOperatedProject.value) {
       handleAffiliateCompanyContractChange();
     }
     receiptEntryErrors.value = [];
@@ -1896,8 +1992,17 @@ async function uploadOwnerSettlementFileWithCapability(
 
 function openOwnerPayment() {
   if (!pendingReceiptAttempt.value) {
-    receiptForm.value.factType = "owner_payment_to_affiliate";
-    receiptForm.value.basisType = "written";
+    if (isSelfOperatedProject.value) {
+      receiptForm.value.factType = "owner_payment_to_company";
+      receiptForm.value.basisType = "written";
+      receiptForm.value.companyEntityId = generalContractorCompany.value?.companyEntityId ?? "";
+      receiptForm.value.affiliateCompanyContractId = "";
+      receiptForm.value.affiliateSettlementFactId = "";
+      receiptForm.value.invoiceRecordId = "";
+    } else {
+      receiptForm.value.factType = "owner_payment_to_affiliate";
+      receiptForm.value.basisType = "written";
+    }
   }
   activeTab.value = "operations";
 }
@@ -1989,6 +2094,9 @@ const canWriteUpstreamFunds = computed(
       actorRoleSet.value.has("finance_staff") ||
       actorRoleSet.value.has("comprehensive_director"))
 );
+const canWriteCurrentProjectUpstreamFunds = computed(() =>
+  isSelfOperatedProject.value ? canRecordUpwardRemittance.value : canWriteUpstreamFunds.value
+);
 const canRecordConstructionPayments = computed(
   () =>
     !isAccountantReadonly.value &&
@@ -2006,9 +2114,34 @@ const canConfirmConstructionPayment = computed(
 );
 
 watch(
-  canRecordUpwardRemittance,
-  (allowed) => {
-    if (!allowed && receiptForm.value.factType === "affiliate_remittance_to_company") {
+  [canRecordUpwardRemittance, isSelfOperatedProject, generalContractorCompany],
+  ([allowed, selfOperated, gc]) => {
+    if (selfOperated) {
+      if (activeTab.value === "affiliate-business") {
+        activeTab.value = "overview";
+      }
+      constructionPaymentVisible.value = false;
+      constructionPaidVisible.value = false;
+      constructionDeductionVisible.value = false;
+      if (operatingProjectionExportKind.value === "construction_enterprise_funds_reconciliation") {
+        operatingProjectionExportKind.value = "project_operating_ledger_detail";
+      }
+      if (!pendingReceiptAttempt.value) {
+        receiptForm.value.factType = "owner_payment_to_company";
+        receiptForm.value.basisType = "written";
+        receiptForm.value.companyEntityId = gc?.companyEntityId ?? "";
+        receiptForm.value.affiliateCompanyContractId = "";
+        receiptForm.value.affiliateSettlementFactId = "";
+        receiptForm.value.invoiceRecordId = "";
+      }
+      return;
+    }
+    if (receiptForm.value.factType === "owner_payment_to_company" && !pendingReceiptAttempt.value) {
+      receiptForm.value.factType = allowed
+        ? "affiliate_remittance_to_company"
+        : "owner_payment_to_affiliate";
+      receiptForm.value.companyEntityId = "";
+    } else if (!allowed && receiptForm.value.factType === "affiliate_remittance_to_company") {
       receiptForm.value.factType = "owner_payment_to_affiliate";
     }
   },
@@ -2023,11 +2156,17 @@ const upwardRemittanceTreatmentRef = computed({
     receiptForm.value.fundOpeningTreatment = value;
   }
 });
+const upwardRemittanceLinkageMode = computed<"affiliate_remittance" | "owner_direct">(() =>
+  isSelfOperatedProject.value || receiptForm.value.factType === "owner_payment_to_company"
+    ? "owner_direct"
+    : "affiliate_remittance"
+);
 const upwardRemittanceLinkageActive = computed(
   () =>
     activeTab.value === "operations" &&
     canRecordUpwardRemittance.value &&
-    receiptForm.value.factType === "affiliate_remittance_to_company"
+    (receiptForm.value.factType === "affiliate_remittance_to_company" ||
+      receiptForm.value.factType === "owner_payment_to_company")
 );
 const canFetchUpwardCompanyContext = computed(
   () =>
@@ -2040,7 +2179,8 @@ const upwardRemittanceLinkage = useUpwardRemittanceFundLinkage({
   occurredAt: upwardRemittanceOccurredAtRef,
   openingTreatment: upwardRemittanceTreatmentRef,
   active: upwardRemittanceLinkageActive,
-  canFetchContext: canFetchUpwardCompanyContext
+  canFetchContext: canFetchUpwardCompanyContext,
+  mode: upwardRemittanceLinkageMode
 });
 const canConfirmConstructionDeductionWritten = computed(
   () =>
@@ -3179,6 +3319,7 @@ function syncExpenseFormBaseline() {
 const directUpstreamReceipt = computed(
   () =>
     receiptForm.value.factType === "affiliate_remittance_to_company" ||
+    receiptForm.value.factType === "owner_payment_to_company" ||
     (receiptForm.value.basisType === "written" &&
       receiptForm.value.factType === "owner_payment_to_affiliate")
 );
@@ -3196,7 +3337,7 @@ const pendingReceiptAttempt = computed(() => {
 });
 
 async function submitReceipt() {
-  if (receiptSubmitting.value || !canWriteUpstreamFunds.value) return;
+  if (receiptSubmitting.value || !canWriteCurrentProjectUpstreamFunds.value) return;
   const projectId = selectedProjectId.value;
   if (!projectId) {
     setReceiptError("请先选择项目");
@@ -3216,8 +3357,14 @@ async function submitReceipt() {
   try {
     const form = receiptForm.value;
     const isUpwardRemittance = form.factType === "affiliate_remittance_to_company";
-    if (isUpwardRemittance && !canRecordUpwardRemittance.value) {
-      throw new Error("仅出纳或财务主管可核实办理施工企业向我方转款");
+    const isOwnerDirectReceipt = form.factType === "owner_payment_to_company";
+    const isFundLinkedReceipt = isUpwardRemittance || isOwnerDirectReceipt;
+    if (isFundLinkedReceipt && !canRecordUpwardRemittance.value) {
+      throw new Error(
+        isOwnerDirectReceipt
+          ? "仅出纳或财务主管可核实办理业主直接付款到我方对公账户"
+          : "仅出纳或财务主管可核实办理施工企业向我方转款"
+      );
     }
     const confirmActualReceipt = directUpstreamReceipt.value;
     const password =
@@ -3230,7 +3377,10 @@ async function submitReceipt() {
         confirmationPassword: password
       });
       upstreamReceiptAttempts.delete(attemptKey);
-      if (previousAttempt.factType === "affiliate_remittance_to_company") {
+      if (
+        previousAttempt.factType === "affiliate_remittance_to_company" ||
+        previousAttempt.factType === "owner_payment_to_company"
+      ) {
         await upwardRemittanceLinkage.refreshContext();
       }
       await loadOverview();
@@ -3242,7 +3392,10 @@ async function submitReceipt() {
       return;
     }
     if (!receiptEntryDefinition.value) {
-      throw new Error(receiptEntryDefinitionError.value || "施工企业资金事实字段尚未就绪");
+      throw new Error(
+        receiptEntryDefinitionError.value ||
+          (isSelfOperatedProject.value ? "业主直接收款字段尚未就绪" : "施工企业资金事实字段尚未就绪")
+      );
     }
     const validation = await validateProjectUpstreamFundDraftWithDefinition(
       projectId,
@@ -3251,9 +3404,13 @@ async function submitReceipt() {
     );
     receiptEntryErrors.value = validation.errors;
     if (!validation.valid) {
-      throw new Error("请先修正施工企业资金事实中的填写问题");
+      throw new Error(
+        isSelfOperatedProject.value
+          ? "请先修正业主直接收款表单中的填写问题"
+          : "请先修正施工企业资金事实中的填写问题"
+      );
     }
-    if (isUpwardRemittance) {
+    if (isFundLinkedReceipt) {
       if (!upwardRemittanceLinkage.canSubmit.value) {
         throw new Error(
           upwardRemittanceLinkage.blockingReason.value ||
@@ -3264,28 +3421,38 @@ async function submitReceipt() {
       throw new Error("书面依据的上游资金事实必须上传依据文件");
     }
     const occurredAt = requiredText(form.occurredAt, "发生日期");
-    const amountCents = parseYuanToCents(form.amountYuan, "上游资金金额");
-    const counterpartyName = requiredText(form.counterpartyName, "交易对方");
-    const evidenceReference = isUpwardRemittance
+    const amountCents = parseYuanToCents(form.amountYuan, isOwnerDirectReceipt ? "业主收款金额" : "上游资金金额");
+    const counterpartyName = requiredText(form.counterpartyName, isOwnerDirectReceipt ? "付款业主名称" : "交易对方");
+    const evidenceReference = isFundLinkedReceipt
       ? requiredText(form.evidenceReference, "实际到账核对文字依据")
       : undefined;
+    const resolvedCompanyEntityId = isOwnerDirectReceipt
+      ? (form.companyEntityId || generalContractorCompany.value?.companyEntityId || "")
+      : form.companyEntityId;
     const evidenceFileId = form.voucherFile
       ? (await uploadProjectUpstreamFundEvidenceWithCapability(projectId, form.voucherFile)).id
       : undefined;
     const body: ReceiptSubmissionBody = {
       factType: form.factType,
       bankObservationReference:
-        isUpwardRemittance && form.bankObservationReference.trim()
+        isFundLinkedReceipt && form.bankObservationReference.trim()
           ? form.bankObservationReference.trim()
           : undefined,
-      basisType: isUpwardRemittance ? "written" : form.basisType,
+      basisType: isFundLinkedReceipt ? "written" : form.basisType,
       occurredAt,
       amountCents,
       counterpartyName,
-      ...(form.factType === "owner_payment_to_affiliate" && form.upstreamSettlementId.trim()
+      ...((form.factType === "owner_payment_to_affiliate" || isOwnerDirectReceipt) &&
+      form.upstreamSettlementId.trim()
         ? { upstreamSettlementId: form.upstreamSettlementId.trim() }
         : {}),
-      ...(form.companyEntityId ? { companyEntityId: form.companyEntityId } : {}),
+      ...(resolvedCompanyEntityId ? { companyEntityId: resolvedCompanyEntityId } : {}),
+      ...(isFundLinkedReceipt
+        ? {
+            evidenceReference,
+            fundOpeningTreatment: form.fundOpeningTreatment
+          }
+        : {}),
       ...(isUpwardRemittance
         ? {
             affiliateCompanyContractId: requiredText(
@@ -3296,9 +3463,7 @@ async function submitReceipt() {
               form.affiliateSettlementFactId,
               "施工企业—我方结算"
             ),
-            invoiceRecordId: requiredText(form.invoiceRecordId, "我方开具发票"),
-            evidenceReference,
-            fundOpeningTreatment: form.fundOpeningTreatment
+            invoiceRecordId: requiredText(form.invoiceRecordId, "我方开具发票")
           }
         : {}),
       ...(form.factType === "affiliate_deduction"
@@ -3315,7 +3480,7 @@ async function submitReceipt() {
       ...(confirmActualReceipt ? { confirmationPassword: password } : {})
     });
     if (confirmActualReceipt) upstreamReceiptAttempts.delete(attemptKey);
-    if (isUpwardRemittance) {
+    if (isFundLinkedReceipt) {
       await upwardRemittanceLinkage.refreshContext();
     }
     await loadOverview();
@@ -3340,7 +3505,12 @@ async function submitReceipt() {
     ) {
       upstreamReceiptAttempts.delete(attemptKey);
     }
-    setReceiptError(formatUnknownApiError(error, "登记上游资金事实失败"));
+    setReceiptError(
+      formatUnknownApiError(
+        error,
+        isSelfOperatedProject.value ? "登记业主直接收款失败" : "登记上游资金事实失败"
+      )
+    );
   } finally {
     receiptSubmitting.value = false;
   }
@@ -3355,11 +3525,15 @@ function finishReceiptSubmission(
   receiptVoucherFiles.value = [];
   void operationsTabRef.value?.clearReceiptVoucherPicker(confirmedIds);
   upstreamReceiptPassword.value = "";
-  const nextDefaultFactType =
-    !canRecordUpwardRemittance.value && factType === "affiliate_remittance_to_company"
+  const nextDefaultFactType = isSelfOperatedProject.value
+    ? "owner_payment_to_company"
+    : !canRecordUpwardRemittance.value && factType === "affiliate_remittance_to_company"
       ? "owner_payment_to_affiliate"
       : factType;
   receiptForm.value = createReceiptForm(nextDefaultFactType);
+  if (isSelfOperatedProject.value && generalContractorCompany.value?.companyEntityId) {
+    receiptForm.value.companyEntityId = generalContractorCompany.value.companyEntityId;
+  }
   receiptMessageTone.value = "success";
   if (factType === "unreconciled_receipt_difference") {
     receiptMessage.value = "到账差额已进入待核对，不会自动生成扣款或成本。";
@@ -3367,6 +3541,11 @@ function finishReceiptSubmission(
     receiptMessage.value = "上游资金事实已保存待独立确认。";
   } else if (factType === "owner_payment_to_affiliate") {
     receiptMessage.value = "业主实际付款已登记。未结算部分计为预付款。";
+  } else if (factType === "owner_payment_to_company") {
+    receiptMessage.value =
+      openingTreatment === "included_in_opening"
+        ? "业主直接付款历史到账已一步确认生效（已含当前核对余额，不重复加余额）。"
+        : "业主直接付款已核实到账并一步生效，我方总包公司账户余额与项目可用资金已同步增加。";
   } else if (openingTreatment === "included_in_opening") {
     receiptMessage.value =
       "施工企业转我方历史到账已一步确认生效（已含当前核对余额，不重复加余额）。";
@@ -3380,10 +3559,12 @@ function handleRemittanceCompanyChange() {
   receiptForm.value.affiliateCompanyContractId = "";
   receiptForm.value.affiliateSettlementFactId = "";
   receiptForm.value.invoiceRecordId = "";
-  const company = participatingCompanyOptions.value.find(
-    (option) => option.id === receiptForm.value.companyEntityId
-  );
-  receiptForm.value.counterpartyName = company?.name ?? "";
+  if (receiptForm.value.factType === "affiliate_remittance_to_company") {
+    const company = participatingCompanyOptions.value.find(
+      (option) => option.id === receiptForm.value.companyEntityId
+    );
+    receiptForm.value.counterpartyName = company?.name ?? "";
+  }
 }
 
 function handleAffiliateCompanyContractChange() {
@@ -3499,7 +3680,10 @@ function canConfirmUpstreamFundFact(fact: ProjectUpstreamFundFactReadModel) {
   if (fact.status !== "pending_confirm") return false;
   if (isAccountantReadonly.value) return false;
   const roles = auth.user?.roleKeys ?? [];
-  if (fact.factType === "affiliate_remittance_to_company") {
+  if (
+    fact.factType === "affiliate_remittance_to_company" ||
+    fact.factType === "owner_payment_to_company"
+  ) {
     return roles.includes("finance_director");
   }
   return fact.basisType === "oral"

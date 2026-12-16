@@ -36,7 +36,19 @@ export type ProjectOperatingMetricsSource = Pick<
   | "cash"
   | "business"
   | "operatingProjection"
->;
+> &
+  Partial<
+    Pick<
+      ProjectOperatingOverviewReadModel,
+      "contractingMode" | "generalContractorCompany" | "constructionEnterprise"
+    >
+  >;
+
+export function isSelfOperatedOverview(
+  overview: Pick<ProjectOperatingMetricsSource, "contractingMode"> | null | undefined
+): boolean {
+  return overview?.contractingMode === "self_operated";
+}
 
 export interface CockpitHeroKpi {
   label: string;
@@ -131,6 +143,15 @@ export const operatingProjectionExportOptions: Array<{
   { label: "应收应付现金流明细", value: "receivable_payable_cashflow_detail" },
   { label: "历史接管覆盖与证据缺口", value: "takeover_coverage_evidence_gap" }
 ];
+
+export function buildOperatingProjectionExportOptions(
+  isSelfOperated: boolean
+): Array<{ label: string; value: OperatingProjectionExportKind }> {
+  if (!isSelfOperated) return operatingProjectionExportOptions;
+  return operatingProjectionExportOptions.filter(
+    (option) => option.value !== "construction_enterprise_funds_reconciliation"
+  );
+}
 
 export const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
   可用资金: "经营净现金流",
@@ -298,9 +319,12 @@ export function buildCashItems(
   overview: ProjectOperatingMetricsSource | null
 ): OperatingMetricItem[] {
   const cash = overview?.cash;
+  const selfOperated = isSelfOperatedOverview(overview);
   return [
     { label: "我方实际到账", value: formatOperatingCents(cash?.actualReceiptsCents ?? null) },
-    { label: "已确认施工企业拨款", value: formatOperatingCents(cash?.affiliateRemittanceCents ?? null) },
+    ...(selfOperated
+      ? []
+      : [{ label: "已确认施工企业拨款", value: formatOperatingCents(cash?.affiliateRemittanceCents ?? null) }]),
     { label: "历史收款口径", value: formatOperatingCents(cash?.legacyReceiptsCents ?? null) },
     { label: "供应商退款", value: formatOperatingCents(cash?.supplierRefundsCents ?? null) },
     { label: "可用资金", value: formatOperatingCents(cash?.availableFundsCents ?? null) },
@@ -317,7 +341,8 @@ export function buildBusinessItems(
   const business = overview?.business;
   const upstream = overview?.upstreamFunds;
   const owner = overview?.ownerBalance;
-  const showUpwardContractAmount = hasUpwardContractCommitment(business);
+  const selfOperated = isSelfOperatedOverview(overview);
+  const showUpwardContractAmount = !selfOperated && hasUpwardContractCommitment(business);
   return [
     {
       label: "生效合同额",
@@ -349,11 +374,15 @@ export function buildBusinessItems(
     },
     { label: "业主未付", value: owner ? `¥${owner.outstandingYuan}` : "暂无数据" },
     { label: "未结算业主预付款", value: owner ? `¥${owner.advanceYuan}` : "暂无数据" },
-    { label: "施工企业扣款", value: formatOperatingCents(upstream?.affiliateDeductionCents ?? null) },
-    {
-      label: "待核对到账差额",
-      value: formatOperatingCents(upstream?.unreconciledReceiptDifferenceCents ?? null)
-    },
+    ...(selfOperated
+      ? []
+      : [
+          { label: "施工企业扣款", value: formatOperatingCents(upstream?.affiliateDeductionCents ?? null) },
+          {
+            label: "待核对到账差额",
+            value: formatOperatingCents(upstream?.unreconciledReceiptDifferenceCents ?? null)
+          }
+        ]),
     {
       label: "经营收入",
       value: business?.operatingIncomeYuan
@@ -361,18 +390,27 @@ export function buildBusinessItems(
         : formatOperatingCents(business?.operatingIncomeCents ?? null)
     },
     { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(business) },
-    {
-      label: "施工企业已付金额（与项目对外支付不可相加）",
-      value: formatOperatingCents(overview?.constructionEnterprisePaid?.paidCents ?? null)
-    },
-    {
-      label: "项目对外支付（施工企业直接付下游 + 我方付下游）",
-      value: formatOperatingCents(business?.projectExternalPaidCents ?? null)
-    },
-    {
-      label: "施工企业超付提示",
-      value: formatOperatingCents(overview?.constructionEnterprisePaid?.overpaidCents ?? "0")
-    },
+    ...(selfOperated
+      ? [
+          {
+            label: "项目对外支付（我方直接付下游）",
+            value: formatOperatingCents(business?.projectExternalPaidCents ?? null)
+          }
+        ]
+      : [
+          {
+            label: "施工企业已付金额（与项目对外支付不可相加）",
+            value: formatOperatingCents(overview?.constructionEnterprisePaid?.paidCents ?? null)
+          },
+          {
+            label: "项目对外支付（施工企业直接付下游 + 我方付下游）",
+            value: formatOperatingCents(business?.projectExternalPaidCents ?? null)
+          },
+          {
+            label: "施工企业超付提示",
+            value: formatOperatingCents(overview?.constructionEnterprisePaid?.overpaidCents ?? "0")
+          }
+        ]),
     {
       label: "经营成本",
       value: business?.operatingCostYuan
@@ -393,6 +431,10 @@ export function buildReceivablePayableItems(
 ): OperatingMetricItem[] {
   const operating = overview?.operatingProjection.operating;
   const attribution = overview?.operatingProjection.costAttribution;
+  const selfOperated = isSelfOperatedOverview(overview);
+  const allowedRelationships = selfOperated
+    ? ["inside", "unclassified", "non_contract"]
+    : ["inside", "outside", "unclassified", "non_contract"];
   return [
     { label: "已确认收入", value: formatOperatingCents(operating?.confirmedIncomeCents ?? null) },
     { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(operating) },
@@ -403,7 +445,7 @@ export function buildReceivablePayableItems(
         : formatOperatingCents(operating?.confirmedCostCents ?? null)
     },
     ...(overview?.operatingProjection.relationshipTotals ?? [])
-      .filter((row) => ["inside", "outside", "unclassified", "non_contract"].includes(row.relationship))
+      .filter((row) => allowedRelationships.includes(row.relationship))
       .map((row) => ({
         label: `${row.label}确认成本`,
         value:
@@ -411,10 +453,14 @@ export function buildReceivablePayableItems(
             ? `¥${row.confirmedCostYuan}`
             : formatOperatingCents(row.confirmedCostCents)
       })),
-    {
-      label: "对上内部应收（项目合并抵销）",
-      value: formatReceivable(operating?.internalReceivableYuan, operating?.internalReceivableCents)
-    },
+    ...(selfOperated
+      ? []
+      : [
+          {
+            label: "对上内部应收（项目合并抵销）",
+            value: formatReceivable(operating?.internalReceivableYuan, operating?.internalReceivableCents)
+          }
+        ]),
     ...(overview?.operatingProjection.costAttribution?.byBearingCompany ?? []).map((row) => ({
       label: `${row.name ?? "成本承担公司"}确认成本`,
       value: row.costYuan != null ? `¥${row.costYuan}` : formatOperatingCents(row.costCents)
@@ -445,11 +491,16 @@ export function buildSubjectFundsItems(
 ): OperatingMetricItem[] {
   const funds = overview?.operatingProjection.actualFunds;
   const restrictions = overview?.operatingProjection.restrictions;
+  const selfOperated = isSelfOperatedOverview(overview);
   return [
-    {
-      label: "施工企业账上项目资金",
-      value: formatOperatingCents(funds?.constructionEnterpriseFundsCents ?? null)
-    },
+    ...(selfOperated
+      ? []
+      : [
+          {
+            label: "施工企业账上项目资金",
+            value: formatOperatingCents(funds?.constructionEnterpriseFundsCents ?? null)
+          }
+        ]),
     {
       label: "我方公司持有项目资金",
       value: formatOperatingCents(funds?.companyProjectFundsCents ?? null)
@@ -458,10 +509,14 @@ export function buildSubjectFundsItems(
       label: "我方公司为项目垫资",
       value: formatOperatingCents(funds?.companyAdvanceForProjectCents ?? null)
     },
-    {
-      label: "施工企业冻结资金",
-      value: formatOperatingCents(restrictions?.constructionEnterpriseFrozenFundsCents ?? null)
-    },
+    ...(selfOperated
+      ? []
+      : [
+          {
+            label: "施工企业冻结资金",
+            value: formatOperatingCents(restrictions?.constructionEnterpriseFrozenFundsCents ?? null)
+          }
+        ]),
     {
       label: "必要费用准备",
       value: formatOperatingCents(restrictions?.necessaryExpenseReserveCents ?? null)

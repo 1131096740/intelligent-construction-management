@@ -10,12 +10,15 @@ import {
   type FundAccountOpeningContext
 } from "../../../lib/use-fund-account-opening-treatment";
 
+export type FundLinkageReceiptMode = "affiliate_remittance" | "owner_direct";
+
 export interface UseUpwardRemittanceFundLinkageOptions {
   companyEntityId: Ref<string>;
   occurredAt: Ref<string>;
   openingTreatment: Ref<FundReceiptOpeningTreatment>;
   active: Ref<boolean>;
   canFetchContext: Ref<boolean>;
+  mode?: Ref<FundLinkageReceiptMode>;
 }
 
 export function useUpwardRemittanceFundLinkage(
@@ -109,12 +112,37 @@ export function useUpwardRemittanceFundLinkage(
     };
   });
 
-  const openingPolicy = useFundAccountOpeningTreatment({
+  const isOwnerDirect = computed(() => options.mode?.value === "owner_direct");
+
+  const rawOpeningPolicy = useFundAccountOpeningTreatment({
     account: accountContext,
     receivedOn: options.occurredAt,
     openingTreatment: options.openingTreatment,
     receiptLabel: "施工企业工程款"
   });
+
+  function adaptPolicyText(text: string | null): string | null {
+    if (!text || !isOwnerDirect.value) return text;
+    return text.replaceAll("施工企业工程款", "业主直接工程款");
+  }
+
+  const openingPolicy = {
+    ...rawOpeningPolicy,
+    postOpeningDisabledReason: computed(() =>
+      adaptPolicyText(rawOpeningPolicy.postOpeningDisabledReason.value)
+    ),
+    includedInOpeningDisabledReason: computed(() =>
+      adaptPolicyText(rawOpeningPolicy.includedInOpeningDisabledReason.value)
+    ),
+    sameDayReminder: computed(() => adaptPolicyText(rawOpeningPolicy.sameDayReminder.value)),
+    datePolicyError: computed(() => adaptPolicyText(rawOpeningPolicy.datePolicyError.value)),
+    openingTreatmentOptions: computed(() =>
+      rawOpeningPolicy.openingTreatmentOptions.value.map((option) => ({
+        ...option,
+        disabledReason: adaptPolicyText(option.disabledReason)
+      }))
+    )
+  };
 
   const blockingReason = computed(() => {
     if (loadError.value) return loadError.value;
@@ -122,14 +150,21 @@ export function useUpwardRemittanceFundLinkage(
     if (ctx && !ctx.hasOpening) {
       return (
         ctx.blockedReason ||
-        "收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入施工企业转我方"
+        (isOwnerDirect.value
+          ? "我方总包收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入业主直接付款"
+          : "收款公司尚未在「资金账户 → 各公司资金」登记期初，请先完成期初登记后再录入施工企业转我方")
       );
     }
     if (openingPolicy.datePolicyError.value) {
       return openingPolicy.datePolicyError.value;
     }
     if (ctx && ctx.allowedTreatments.length === 0) {
-      return ctx.blockedReason || "当前状态暂不可办理施工企业转我方";
+      return (
+        ctx.blockedReason ||
+        (isOwnerDirect.value
+          ? "当前状态暂不可办理业主直接付款到我方对公账户"
+          : "当前状态暂不可办理施工企业转我方")
+      );
     }
     return "";
   });

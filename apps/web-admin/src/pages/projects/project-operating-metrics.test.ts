@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 import type { ProjectOperatingOverviewReadModel } from "../../api/core-flow-read.api";
 import {
   buildBusinessItems,
+  buildCashItems,
   buildCashWaterfall,
   buildEvidenceItems,
   buildExecutiveSummaryItems,
   buildExpenseSubmitConfirmFacts,
+  buildOperatingProjectionExportOptions,
   buildProfitAndLossItems,
   buildReceivablePayableItems,
+  buildSubjectFundsItems,
   createProjectExpenseForm,
   isProfitIncomplete,
+  isSelfOperatedOverview,
   parseYuanToCents,
   upstreamFundStatusLabel
 } from "./project-operating-metrics";
@@ -233,5 +237,147 @@ describe("project-operating-metrics pure calculations", () => {
       projectLabel: "测试项目"
     });
     expect(facts).toContainEqual({ label: "申请金额", value: "¥1200.00", emphasis: true });
+  });
+
+  it("simplifies cash, business, receivable/payable, subject funds, and exports for self-operated general contractor projects while preserving external projects", () => {
+    const baseOverview = {
+      counts: { contracts: 3, settlements: 2, payments: 1 },
+      cash: {
+        actualReceiptsCents: "30000000",
+        legacyReceiptsCents: "0",
+        affiliateRemittanceCents: "0",
+        supplierRefundsCents: "0",
+        availableFundsCents: "18000000",
+        actualPaidCents: "12000000",
+        approvalPendingOccupancyCents: "0",
+        approvedPendingPaymentCents: "0",
+        financeRecordedOutflowCents: "12000000"
+      },
+      business: {
+        effectiveContractAmountYuan: "500000.00",
+        knownEffectiveContractAmountYuan: "500000.00",
+        unknownContractCount: 0,
+        effectiveContractAmountCents: "50000000",
+        upwardContractAmountYuan: "100000.00",
+        upwardKnownContractAmountYuan: "100000.00",
+        upwardUnknownContractCount: 0,
+        effectiveSettlementAmountCents: "20000000",
+        payableSettlementAmountCents: "8000000",
+        operatingIncomeYuan: "300000.00",
+        operatingIncomeCents: "30000000",
+        nonOperatingIncomeYuan: "0.00",
+        projectExternalPaidCents: "12000000",
+        operatingCostYuan: "200000.00",
+        operatingCostCents: "20000000",
+        grossProfitYuan: "100000.00",
+        grossProfitCents: "10000000"
+      },
+      ownerBalance: {
+        settlementYuan: "300000.00",
+        receivedYuan: "300000.00",
+        outstandingYuan: "0.00",
+        advanceYuan: "0.00"
+      },
+      constructionEnterprisePaid: {
+        paidCents: "0",
+        downstreamCents: "0",
+        remittanceCents: "0",
+        overpaidCents: "0"
+      },
+      upstreamFunds: {
+        ownerPaymentCents: "30000000",
+        affiliateRemittanceCents: "0",
+        affiliateDeductionCents: "0",
+        unreconciledReceiptDifferenceCents: "0",
+        writtenCount: 1,
+        oralCount: 0
+      },
+      operatingProjection: {
+        operating: {
+          confirmedIncomeCents: "30000000",
+          nonOperatingIncomeCents: "0",
+          confirmedCostCents: "20000000",
+          receivableCents: "0",
+          payableCents: "8000000",
+          internalReceivableCents: "0"
+        },
+        relationshipTotals: [
+          { relationship: "inside", label: "表内", confirmedCostCents: "20000000" },
+          { relationship: "outside", label: "表外", confirmedCostCents: "0" }
+        ],
+        costAttribution: {
+          byBearingCompany: [{ name: "云南自营总包有限公司", costCents: "20000000" }],
+          unattributedCostCents: "0",
+          publicCashCostCents: "0"
+        },
+        actualFunds: {
+          constructionEnterpriseFundsCents: "0",
+          companyProjectFundsCents: "18000000",
+          companyAdvanceForProjectCents: "0"
+        },
+        restrictions: {
+          constructionEnterpriseFrozenFundsCents: "0",
+          necessaryExpenseReserveCents: "1000000",
+          projectDisputedFundsCents: "0",
+          estimatedClearingExpenseCents: "0"
+        }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    const selfOperated = {
+      ...baseOverview,
+      contractingMode: "self_operated" as const,
+      generalContractorCompany: {
+        companyEntityId: "co-gc",
+        companyEntityVersionId: "co-gc-v1",
+        name: "云南自营总包有限公司",
+        creditCode: null,
+        effectiveFrom: "2026-01-01",
+        lockedAt: null,
+        isLocked: true
+      }
+    };
+
+    expect(isSelfOperatedOverview(selfOperated)).toBe(true);
+    expect(isSelfOperatedOverview(baseOverview)).toBe(false);
+
+    const selfCashLabels = buildCashItems(selfOperated).map((i) => i.label);
+    expect(selfCashLabels).not.toContain("已确认施工企业拨款");
+    expect(selfCashLabels).toContain("我方实际到账");
+    expect(selfCashLabels).toContain("可用资金");
+
+    const selfBusinessLabels = buildBusinessItems(selfOperated).map((i) => i.label);
+    expect(selfBusinessLabels).not.toContain("对上合同额（内部往来，不并入下游合同额）");
+    expect(selfBusinessLabels).not.toContain("施工企业扣款");
+    expect(selfBusinessLabels).not.toContain("待核对到账差额");
+    expect(selfBusinessLabels).not.toContain("施工企业已付金额（与项目对外支付不可相加）");
+    expect(selfBusinessLabels).not.toContain("施工企业超付提示");
+    expect(selfBusinessLabels).toContain("项目对外支付（我方直接付下游）");
+    expect(selfBusinessLabels).toContain("业主已结算");
+    expect(selfBusinessLabels).toContain("业主已付");
+    expect(selfBusinessLabels).toContain("毛利");
+
+    const selfRpLabels = buildReceivablePayableItems(selfOperated).map((i) => i.label);
+    expect(selfRpLabels).not.toContain("对上内部应收（项目合并抵销）");
+    expect(selfRpLabels).not.toContain("表外确认成本");
+    expect(selfRpLabels).toContain("表内确认成本");
+    expect(selfRpLabels).toContain("云南自营总包有限公司确认成本");
+
+    const selfFundLabels = buildSubjectFundsItems(selfOperated).map((i) => i.label);
+    expect(selfFundLabels).not.toContain("施工企业账上项目资金");
+    expect(selfFundLabels).not.toContain("施工企业冻结资金");
+    expect(selfFundLabels).toContain("我方公司持有项目资金");
+    expect(selfFundLabels).toContain("我方公司为项目垫资");
+
+    const selfExports = buildOperatingProjectionExportOptions(true).map((o) => o.value);
+    expect(selfExports).not.toContain("construction_enterprise_funds_reconciliation");
+    expect(selfExports).toContain("project_operating_ledger_detail");
+
+    // Legacy / external mode preserves all external items
+    expect(buildCashItems(baseOverview).map((i) => i.label)).toContain("已确认施工企业拨款");
+    expect(buildSubjectFundsItems(baseOverview).map((i) => i.label)).toContain("施工企业账上项目资金");
+    expect(buildOperatingProjectionExportOptions(false).map((o) => o.value)).toContain(
+      "construction_enterprise_funds_reconciliation"
+    );
   });
 });

@@ -6,11 +6,25 @@
     <section class="panel project-contracts-tab__bar">
       <div class="project-contracts-tab__intro">
         <h2>本项目合同办理入口</h2>
-        <p>所有入口已自动带入当前项目，无需重复选择项目；新签表外与对上合同支持先走审批再盖章归档。</p>
+        <p>
+          {{
+            isSelfOperated
+              ? "自营总包项目聚焦表内合同与业主主合同；所有入口已自动带入当前项目，无需重复选择项目。"
+              : "所有入口已自动带入当前项目，无需重复选择项目；新签表外与对上合同支持先走审批再盖章归档。"
+          }}
+        </p>
       </div>
       <div class="project-contracts-tab__actions">
+        <t-button
+          v-if="canManageContracts && isSelfOperated"
+          theme="primary"
+          size="small"
+          @click="openInsideContractCreate"
+        >
+          新建表内合同（送审）
+        </t-button>
         <t-dropdown
-          v-if="canManageContracts"
+          v-else-if="canManageContracts"
           :options="newContractDropdownOptions"
           trigger="click"
           @click="handleNewContractSelect"
@@ -23,7 +37,7 @@
           </t-button>
         </t-dropdown>
         <t-button
-          v-if="canManageContracts"
+          v-if="canManageContracts && !isSelfOperated"
           variant="outline"
           size="small"
           @click="activeQuickPanel = activeQuickPanel === 'outside' ? null : 'outside'"
@@ -31,7 +45,7 @@
           表外已签补录
         </t-button>
         <t-button
-          v-if="canManageContracts"
+          v-if="canManageContracts && !isSelfOperated"
           variant="outline"
           size="small"
           @click="activeQuickPanel = activeQuickPanel === 'upward' ? null : 'upward'"
@@ -54,7 +68,7 @@
     </section>
 
     <section
-      v-if="activeQuickPanel === 'outside'"
+      v-if="!isSelfOperated && activeQuickPanel === 'outside'"
       class="panel"
     >
       <div class="panel-head">
@@ -74,7 +88,7 @@
     </section>
 
     <section
-      v-if="activeQuickPanel === 'upward'"
+      v-if="!isSelfOperated && activeQuickPanel === 'upward'"
       class="panel"
     >
       <div class="panel-head">
@@ -99,7 +113,10 @@
       @changed="emit('changed')"
     />
 
-    <section class="panel">
+    <section
+      v-if="!isSelfOperated"
+      class="panel"
+    >
       <div class="panel-head">
         <div>
           <h2>本项目新签表外与对上合同审批</h2>
@@ -218,10 +235,14 @@ import AffiliateBusinessLedgerPanel from "./AffiliateBusinessLedgerPanel.vue";
 import AffiliateCompanyContractPanel from "./AffiliateCompanyContractPanel.vue";
 import OwnerContractPanel from "./OwnerContractPanel.vue";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   projectId: string;
   quickAction?: "owner" | "outside" | "upward" | "";
-}>();
+  isSelfOperated?: boolean;
+}>(), {
+  quickAction: "",
+  isSelfOperated: false
+});
 
 const emit = defineEmits<{
   changed: [];
@@ -311,10 +332,14 @@ const sortedApplications = computed(() => {
   });
 });
 
+function openInsideContractCreate() {
+  openRouteInNewTab(router, { path: "/合同工作台/新建", query: { projectId: props.projectId } });
+}
+
 function handleNewContractSelect(option: DropdownOption) {
   const value = String(option.value ?? "");
   if (value === "inside") {
-    openRouteInNewTab(router, { path: "/合同工作台/新建", query: { projectId: props.projectId } });
+    openInsideContractCreate();
   } else if (value === "outside" || value === "upward") {
     openRouteInNewTab(router, {
       path: "/合同工作台/表外对上新建",
@@ -347,7 +372,12 @@ function statusTheme(status: ExternalContractApplicationStatus): "default" | "pr
 }
 
 async function loadApplications() {
-  if (!props.projectId) return;
+  if (!props.projectId || props.isSelfOperated) {
+    applications.value = [];
+    appsError.value = "";
+    loadingApps.value = false;
+    return;
+  }
   loadingApps.value = true;
   appsError.value = "";
   try {
@@ -360,8 +390,11 @@ async function loadApplications() {
 }
 
 watch(
-  () => props.projectId,
-  () => {
+  [() => props.projectId, () => props.isSelfOperated],
+  ([, selfOperated]) => {
+    if (selfOperated) {
+      activeQuickPanel.value = null;
+    }
     void loadApplications();
   }
 );
@@ -369,7 +402,7 @@ watch(
 watch(
   () => props.quickAction,
   (next) => {
-    if (next === "outside" || next === "upward") {
+    if (!props.isSelfOperated && (next === "outside" || next === "upward")) {
       activeQuickPanel.value = next;
     }
   }

@@ -23,6 +23,12 @@ import {
   type OwnerSettlementPaymentOverview,
   type RecordOwnerPaymentPayload
 } from "../../api/owner-ledger.api";
+import type { FundReceiptOpeningTreatment } from "../../api/fund-account-advance.api";
+import {
+  fetchProjectOperatingProfile,
+  resolveProjectContractingMode,
+  type ProjectOperatingProfileReadModel
+} from "../../api/project-operating-profile.api";
 import {
   recordProjectOwnerSettlement,
   uploadProjectOwnerSettlementFile,
@@ -36,6 +42,8 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import UpwardRemittanceFundLinkagePanel from "./components/UpwardRemittanceFundLinkagePanel.vue";
+import { useUpwardRemittanceFundLinkage } from "./components/useUpwardRemittanceFundLinkage";
 import {
   formatBeijingDate,
   formatBeijingDateTime,
@@ -60,11 +68,19 @@ const loadingProjects = ref(false);
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 
 const overview = ref<OwnerSettlementPaymentOverview | null>(null);
+const projectProfile = ref<ProjectOperatingProfileReadModel | null>(null);
 const loadingOverview = ref(false);
 const loadError = ref("");
 const successMessage = ref("");
 const voucherActionError = ref("");
 const voucherBusyId = ref("");
+
+const isSelfOperated = computed(
+  () => resolveProjectContractingMode(projectProfile.value) === "self_operated"
+);
+const generalContractorCompany = computed(
+  () => projectProfile.value?.generalContractorCompany ?? null
+);
 
 const activeTab = ref<"settlements" | "payments">("settlements");
 let overviewRequestSeq = 0;
@@ -134,7 +150,9 @@ const settlementControlCard = computed(() => {
   return {
     ownerTotal: formatYuanDisplay(summary.ownerSettledTotalYuan),
     downstreamTotal: formatYuanDisplay(summary.downstreamTotalSettledYuan),
-    downstreamBreakdown: `含表内 ${formatYuanDisplay(summary.downstreamInBookSettledYuan)} + 表外 ${formatYuanDisplay(summary.downstreamOffBookSettledYuan)}`,
+    downstreamBreakdown: isSelfOperated.value
+      ? `表内下游合同合计 ${formatYuanDisplay(summary.downstreamInBookSettledYuan)}`
+      : `含表内 ${formatYuanDisplay(summary.downstreamInBookSettledYuan)} + 表外 ${formatYuanDisplay(summary.downstreamOffBookSettledYuan)}`,
     isOver,
     badgeTheme: isOver ? ("danger" as const) : ("success" as const),
     badgeVariant: isOver ? ("dark" as const) : ("light" as const),
@@ -150,7 +168,9 @@ const paymentControlCard = computed(() => {
   return {
     ownerTotal: formatYuanDisplay(summary.ownerPaidTotalYuan),
     downstreamTotal: formatYuanDisplay(summary.downstreamTotalPaidYuan),
-    downstreamBreakdown: `含表内 ${formatYuanDisplay(summary.downstreamInBookPaidYuan)} + 表外 ${formatYuanDisplay(summary.downstreamOffBookPaidYuan)}`,
+    downstreamBreakdown: isSelfOperated.value
+      ? `表内下游合同合计 ${formatYuanDisplay(summary.downstreamInBookPaidYuan)}`
+      : `含表内 ${formatYuanDisplay(summary.downstreamInBookPaidYuan)} + 表外 ${formatYuanDisplay(summary.downstreamOffBookPaidYuan)}`,
     isOver,
     badgeTheme: isOver ? ("danger" as const) : ("success" as const),
     badgeVariant: isOver ? ("dark" as const) : ("light" as const),
@@ -451,8 +471,35 @@ const paymentForm = reactive({
   paidAt: "",
   amountYuan: "",
   remark: "",
+  evidenceReference: "",
+  fundOpeningTreatment: "post_opening_add" as FundReceiptOpeningTreatment,
   confirmationPassword: "",
   file: null as File | null
+});
+const ownerDirectCompanyIdRef = computed(
+  () => generalContractorCompany.value?.companyEntityId ?? ""
+);
+const ownerDirectPaidAtRef = computed(() => paymentForm.paidAt);
+const ownerDirectOpeningTreatmentRef = computed({
+  get: () => paymentForm.fundOpeningTreatment,
+  set: (value: FundReceiptOpeningTreatment) => {
+    paymentForm.fundOpeningTreatment = value;
+  }
+});
+const ownerDirectLinkageActive = computed(
+  () => paymentDialogVisible.value && isSelfOperated.value
+);
+const ownerDirectCanFetchContext = computed(
+  () => isSelfOperated.value && Boolean(overview.value?.actions.canRecordPayment)
+);
+const ownerDirectLinkageMode = computed(() => "owner_direct" as const);
+const ownerDirectFundLinkage = useUpwardRemittanceFundLinkage({
+  companyEntityId: ownerDirectCompanyIdRef,
+  occurredAt: ownerDirectPaidAtRef,
+  openingTreatment: ownerDirectOpeningTreatmentRef,
+  active: ownerDirectLinkageActive,
+  canFetchContext: ownerDirectCanFetchContext,
+  mode: ownerDirectLinkageMode
 });
 const paymentUploadedVoucher = ref<{
   projectId: string;
@@ -468,6 +515,8 @@ function openPaymentDialog() {
   paymentForm.paidAt = todayBeijingDate();
   paymentForm.amountYuan = "";
   paymentForm.remark = "";
+  paymentForm.evidenceReference = "";
+  paymentForm.fundOpeningTreatment = "post_opening_add";
   paymentForm.confirmationPassword = "";
   paymentForm.file = null;
   paymentVoucherFiles.value = [];
@@ -563,6 +612,19 @@ async function submitPayment() {
     paymentError.value = "请上传到账凭证（PDF 或图片）。";
     return;
   }
+  const evidenceReference = paymentForm.evidenceReference.trim();
+  if (isSelfOperated.value) {
+    if (!ownerDirectFundLinkage.canSubmit.value) {
+      paymentError.value =
+        ownerDirectFundLinkage.blockingReason.value ||
+        "请先核对我方总包收款公司资金账户期初及到账口径。";
+      return;
+    }
+    if (!evidenceReference) {
+      paymentError.value = "请填写实际到账核对文字依据（如银行回单号或网银流水摘要）。";
+      return;
+    }
+  }
   if (!password) {
     paymentError.value = "请输入本人当前登录密码以确认入账。";
     return;
@@ -605,6 +667,12 @@ async function submitPayment() {
       ...(periodLabel ? { periodLabel } : {}),
       ...(remark ? { remark } : {}),
       voucherFileId,
+      ...(isSelfOperated.value
+        ? {
+            evidenceReference,
+            fundOpeningTreatment: paymentForm.fundOpeningTreatment
+          }
+        : {}),
       confirmationPassword: password,
       idempotencyKey
     });
@@ -612,13 +680,24 @@ async function submitPayment() {
     const confirmedIds = extractUploadRequestKeys(paymentVoucherFiles.value);
     paymentVoucherFiles.value = [];
     paymentUploadedVoucher.value = null;
+    paymentForm.evidenceReference = "";
     paymentForm.confirmationPassword = "";
     paymentForm.file = null;
     void paymentPickerRef.value?.removeConfirmed?.(confirmedIds);
     paymentDialogVisible.value = false;
     activeTab.value = "payments";
-    successMessage.value = "已登记并计入项目经营账";
-    toastSuccess("已登记并计入项目经营账");
+    if (isSelfOperated.value) {
+      await ownerDirectFundLinkage.refreshContext();
+      const msg =
+        paymentForm.fundOpeningTreatment === "included_in_opening"
+          ? "业主直接付款历史到账已登记并计入项目经营账（已含当前核对余额）"
+          : "业主直接付款已登记入账，我方总包公司资金账户余额已同步增加";
+      successMessage.value = msg;
+      toastSuccess(msg);
+    } else {
+      successMessage.value = "已登记并计入项目经营账";
+      toastSuccess("已登记并计入项目经营账");
+    }
     await loadOverview(projectId);
   } catch (error) {
     paymentError.value = formatUnknownApiError(error, "登记业主付款失败");
@@ -685,6 +764,7 @@ async function openVoucherFile(
 async function loadOverview(projectId = selectedProjectId.value) {
   if (!projectId) {
     overview.value = null;
+    projectProfile.value = null;
     return;
   }
   const requestId = ++overviewRequestSeq;
@@ -692,12 +772,17 @@ async function loadOverview(projectId = selectedProjectId.value) {
   loadError.value = "";
   voucherActionError.value = "";
   try {
-    const data = await fetchOwnerSettlementPayments(projectId);
+    const [data, profile] = await Promise.all([
+      fetchOwnerSettlementPayments(projectId),
+      fetchProjectOperatingProfile(projectId).catch(() => null)
+    ]);
     if (requestId !== overviewRequestSeq) return;
     overview.value = data;
+    projectProfile.value = profile;
   } catch (error) {
     if (requestId !== overviewRequestSeq) return;
     overview.value = null;
+    projectProfile.value = null;
     loadError.value = formatUnknownApiError(error, "加载业主结算与收款失败");
   } finally {
     if (requestId === overviewRequestSeq) {
@@ -769,6 +854,10 @@ defineExpose({
   projects,
   selectedProjectId,
   overview,
+  projectProfile,
+  isSelfOperated,
+  generalContractorCompany,
+  ownerDirectFundLinkage,
   loadingProjects,
   loadingOverview,
   loadError,
@@ -833,7 +922,7 @@ defineExpose({
           :disabled="!isOperatingLedgerEnabled"
           @click="openPaymentDialog"
         >
-          登记业主付款
+          {{ isSelfOperated ? "登记业主直接收款" : "登记业主付款" }}
         </t-button>
       </template>
     </JgPageHeader>
@@ -854,6 +943,14 @@ defineExpose({
           placeholder="请选择项目"
           @change="handleProjectChange"
         />
+        <t-tag
+          v-if="isSelfOperated"
+          size="small"
+          variant="light"
+          theme="primary"
+        >
+          我方自营总包 · {{ generalContractorCompany?.name || "总包公司" }}
+        </t-tag>
         <t-tag
           v-if="overview?.operatingLedgerEffectiveDate"
           size="small"
@@ -1367,14 +1464,14 @@ defineExpose({
     <t-dialog
       v-if="overview?.actions.canRecordPayment"
       v-model:visible="paymentDialogVisible"
-      header="登记业主付款"
-      width="560px"
+      :header="isSelfOperated ? '登记业主直接收款（入我方总包对公户）' : '登记业主付款'"
+      :width="isSelfOperated ? '640px' : '560px'"
       :close-on-overlay-click="false"
       :confirm-btn="{
         content: '确认登记并入账',
         theme: 'primary',
         loading: paymentSubmitting,
-        disabled: paymentSubmitting || paymentFileBusy
+        disabled: paymentSubmitting || paymentFileBusy || (isSelfOperated && !ownerDirectFundLinkage.canSubmit.value)
       }"
       :cancel-btn="{ content: '取消', disabled: paymentSubmitting }"
       @confirm="submitPayment"
@@ -1442,9 +1539,34 @@ defineExpose({
             :disabled="paymentSubmitting"
           />
           <small class="owner-entry-form__hint">
-            按业主实际到账金额登记；允许登记历史日期，确认后直接计入项目经营账。
+            {{
+              isSelfOperated
+                ? "按业主直接付入我方总包公司对公账户的实际金额登记，确认后一步入账并联动资金账户；允许未结算先收预付款。"
+                : "按业主实际到账金额登记；允许登记历史日期，确认后直接计入项目经营账。"
+            }}
           </small>
         </div>
+
+        <UpwardRemittanceFundLinkagePanel
+          v-if="isSelfOperated"
+          :company-entity-id="ownerDirectCompanyIdRef"
+          :loading="ownerDirectFundLinkage.loading.value"
+          :load-error="ownerDirectFundLinkage.loadError.value"
+          :context="ownerDirectFundLinkage.companyContext.value"
+          :opening-treatment="paymentForm.fundOpeningTreatment"
+          :opening-treatment-options="ownerDirectFundLinkage.openingPolicy.openingTreatmentOptions.value"
+          :post-opening-disabled-reason="ownerDirectFundLinkage.openingPolicy.postOpeningDisabledReason.value"
+          :included-in-opening-disabled-reason="ownerDirectFundLinkage.openingPolicy.includedInOpeningDisabledReason.value"
+          :same-day-reminder="ownerDirectFundLinkage.openingPolicy.sameDayReminder.value"
+          :date-policy-error="ownerDirectFundLinkage.openingPolicy.datePolicyError.value"
+          :evidence-reference="paymentForm.evidenceReference"
+          :incoming-amount-yuan="paymentForm.amountYuan"
+          receipt-mode="owner_direct"
+          :show-password="false"
+          :disabled="paymentSubmitting"
+          @update:opening-treatment="paymentForm.fundOpeningTreatment = $event"
+          @update:evidence-reference="paymentForm.evidenceReference = $event"
+        />
 
         <div class="owner-entry-form__field">
           <span class="jg-field-label">

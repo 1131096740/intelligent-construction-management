@@ -512,7 +512,11 @@ export function confirmProjectAffiliatePaymentFact(
 }
 
 export interface RequestConstructionPaymentCorrectionPayload {
-  sourceType: "downstream_payment" | "affiliate_remittance_to_company" | "affiliate_deduction";
+  sourceType:
+    | "downstream_payment"
+    | "affiliate_remittance_to_company"
+    | "owner_payment_to_company"
+    | "affiliate_deduction";
   originalFactId: string;
   correctionReason: string;
   idempotencyKey: string;
@@ -534,7 +538,11 @@ export interface RequestConstructionPaymentCorrectionPayload {
 }
 
 export interface ConstructionPaymentCorrectionReadModel {
-  sourceType: "downstream_payment" | "affiliate_remittance_to_company" | "affiliate_deduction";
+  sourceType:
+    | "downstream_payment"
+    | "affiliate_remittance_to_company"
+    | "owner_payment_to_company"
+    | "affiliate_deduction";
   originalFactId: string;
   reversalFactId: string;
   replacementFactId: string;

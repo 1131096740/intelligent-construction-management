@@ -1,0 +1,554 @@
+import { effectScope, nextTick, reactive } from "vue";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ProjectOperatingOverviewPage from "./ProjectOperatingOverviewPage.vue";
+
+const runtime = vi.hoisted(() => ({
+  fetchProjects: vi.fn(),
+  fetchProjectOperatingOverview: vi.fn(),
+  fetchProjectSetOperatingProjection: vi.fn(),
+  fetchProjectFinancingQuotaWorkbench: vi.fn(),
+  fetchProjectParticipatingCompanyOptions: vi.fn(),
+  fetchProjectUpstreamFundReferenceOptions: vi.fn(),
+  fetchProjectUpstreamFundFacts: vi.fn(),
+  fetchProjectExpenseRequests: vi.fn(),
+  fetchSpotProcurementCapabilities: vi.fn(),
+  fetchCostAttributions: vi.fn(),
+  fetchProjectCloseProfitWorkbench: vi.fn(),
+  fetchProjectUpstreamFundRecordCapability: vi.fn(),
+  fetchProjectUpstreamFundConfirmationCapability: vi.fn(),
+  recordProjectUpstreamFundFact: vi.fn(),
+  fetchBusinessEntryDefinition: vi.fn(),
+  validateBusinessEntryDraft: vi.fn(),
+  fetchUpwardRemittanceCompanyContext: vi.fn(),
+  routerReplace: vi.fn(),
+  routerPush: vi.fn(),
+  route: {
+    path: "/项目经营",
+    hash: "",
+    query: {} as Record<string, string>
+  },
+  authUser: {
+    id: "user-cashier",
+    roleKeys: ["finance_director"],
+    globalRoleKeys: ["finance_director"],
+    projectMemberships: [{ projectId: "proj-self", roleKeys: ["finance_director"] }]
+  }
+}));
+
+vi.mock("vue", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue")>();
+  return {
+    ...original,
+    onMounted: () => undefined,
+    onBeforeUnmount: () => undefined,
+    useSSRContext: () => ({ modules: new Set<string>() })
+  };
+});
+
+vi.mock("vue-router", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue-router")>();
+  return {
+    ...original,
+    useRoute: () => runtime.route,
+    useRouter: () => ({
+      replace: runtime.routerReplace,
+      push: runtime.routerPush
+    })
+  };
+});
+
+vi.mock("../../auth/auth.store", () => ({
+  useAuthStore: () => ({
+    user: runtime.authUser
+  })
+}));
+
+vi.mock("../../lib/use-page-title", () => ({
+  usePageTitle: () => undefined,
+  buildRecordPageTitle: ({ fallback }: { fallback: string }) => fallback
+}));
+
+vi.mock("../../lib/use-unsaved-changes-guard", () => ({
+  useUnsavedChangesGuard: () => ({
+    requestClose: vi.fn().mockResolvedValue(true),
+    markSubmitted: vi.fn(),
+    resetSubmitted: vi.fn()
+  })
+}));
+
+vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/core-flow-read.api")>();
+  return {
+    ...original,
+    fetchProjects: runtime.fetchProjects,
+    fetchProjectOperatingOverview: runtime.fetchProjectOperatingOverview,
+    fetchProjectSetOperatingProjection: runtime.fetchProjectSetOperatingProjection,
+    fetchProjectUpstreamFundReferenceOptions: runtime.fetchProjectUpstreamFundReferenceOptions,
+    fetchProjectUpstreamFundFacts: runtime.fetchProjectUpstreamFundFacts,
+    fetchProjectExpenseRequests: runtime.fetchProjectExpenseRequests,
+    fetchProjectUpstreamFundRecordCapability: runtime.fetchProjectUpstreamFundRecordCapability,
+    fetchProjectUpstreamFundConfirmationCapability: runtime.fetchProjectUpstreamFundConfirmationCapability,
+    recordProjectUpstreamFundFact: runtime.recordProjectUpstreamFundFact
+  };
+});
+
+vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/project-operating-profile.api")>();
+  return {
+    ...original,
+    fetchProjectParticipatingCompanyOptions: runtime.fetchProjectParticipatingCompanyOptions
+  };
+});
+
+vi.mock("../../api/project-financing-quota.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/project-financing-quota.api")>();
+  return {
+    ...original,
+    fetchProjectFinancingQuotaWorkbench: runtime.fetchProjectFinancingQuotaWorkbench
+  };
+});
+
+vi.mock("../../api/cost-attribution.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/cost-attribution.api")>();
+  return {
+    ...original,
+    fetchCostAttributions: runtime.fetchCostAttributions
+  };
+});
+
+vi.mock("../../api/project-close-profit.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/project-close-profit.api")>();
+  return {
+    ...original,
+    fetchProjectCloseProfitWorkbench: runtime.fetchProjectCloseProfitWorkbench
+  };
+});
+
+vi.mock("../../api/spot-procurement.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/spot-procurement.api")>();
+  return {
+    ...original,
+    fetchSpotProcurementCapabilities: runtime.fetchSpotProcurementCapabilities
+  };
+});
+
+vi.mock("../../api/business-entry.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/business-entry.api")>();
+  return {
+    ...original,
+    fetchBusinessEntryDefinition: runtime.fetchBusinessEntryDefinition,
+    validateBusinessEntryDraft: runtime.validateBusinessEntryDraft
+  };
+});
+
+vi.mock("../../api/fund-account.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/fund-account.api")>();
+  return {
+    ...original,
+    fetchUpwardRemittanceCompanyContext: runtime.fetchUpwardRemittanceCompanyContext
+  };
+});
+
+runtime.route = reactive(runtime.route);
+
+function makeOverview(mode: "self_operated" | "external_construction_enterprise") {
+  return {
+    project: {
+      id: mode === "self_operated" ? "proj-self" : "proj-ext",
+      code: mode === "self_operated" ? "PRJ-S1" : "PRJ-E1",
+      name: mode === "self_operated" ? "云南自营示范项目" : "外部总包示范项目",
+      contractingMode: mode
+    },
+    contractingMode: mode,
+    constructionEnterprise:
+      mode === "external_construction_enterprise"
+        ? {
+            assignmentId: "assign-1",
+            businessPartyId: "bp-1",
+            businessPartyVersionId: "bpv-1",
+            name: "外部施工甲",
+            creditCode: null,
+            effectiveFrom: "2026-01-01",
+            lockedAt: null,
+            isLocked: true
+          }
+        : null,
+    generalContractorCompany:
+      mode === "self_operated"
+        ? {
+            companyEntityId: "co-gc",
+            companyEntityVersionId: "co-gc-v1",
+            name: "云南自营总包有限公司",
+            creditCode: null,
+            effectiveFrom: "2026-01-01",
+            lockedAt: null,
+            isLocked: true
+          }
+        : null,
+    cash: {
+      actualReceiptsCents: "0",
+      legacyReceiptsCents: "0",
+      affiliateRemittanceCents: "0",
+      supplierRefundsCents: "0",
+      availableFundsCents: "0",
+      actualPaidCents: "0",
+      approvalPendingOccupancyCents: "0",
+      approvedPendingPaymentCents: "0",
+      financeRecordedOutflowCents: "0"
+    },
+    business: {
+      effectiveContractAmountCents: "0",
+      effectiveSettlementAmountCents: "0",
+      payableSettlementAmountCents: "0",
+      operatingIncomeCents: "0",
+      affiliateDownstreamPaymentCents: "0",
+      operatingCostCents: "0",
+      grossProfitCents: "0"
+    },
+    upstreamFunds: {
+      ownerPaymentCents: "0",
+      affiliateRemittanceCents: "0",
+      affiliateDeductionCents: "0",
+      unreconciledReceiptDifferenceCents: "0",
+      writtenCount: 0,
+      oralCount: 0
+    },
+    counts: { contracts: 0, settlements: 0, payments: 0 },
+    dataGaps: [],
+    operatingProjection: {
+      scope: { label: "单项目", projectCount: 1 },
+      asOf: { businessDate: "2026-12-16", readAt: "2026-12-16T00:00:00Z", retroactiveFactCount: 0 },
+      integrity: { statusLabel: "完整", moneyComplete: true, notices: [] },
+      commitments: { contractCommitmentCents: "0" },
+      operating: {
+        confirmedIncomeCents: "0",
+        confirmedCostCents: "0",
+        receivableCents: "0",
+        payableCents: "0"
+      },
+      actualFunds: {
+        constructionEnterpriseFundsCents: "0",
+        companyProjectFundsCents: "0",
+        netProjectCashPositionCents: "0",
+        nonNegativeUsableCashStartCents: "0",
+        confirmedProjectInflowsCents: "0",
+        confirmedProjectOutflowsCents: "0",
+        companyAdvanceForProjectCents: "0",
+        companyReturnableToProjectCents: "0",
+        interSubjectBalanceCents: "0"
+      },
+      restrictions: {
+        estimatedClearingExpenseCents: "0",
+        necessaryExpenseReserveCents: "0",
+        projectDisputedFundsCents: "0",
+        constructionEnterpriseFrozenFundsCents: "0",
+        openPendingReconciliationGrossCents: "0",
+        openCoveredReconciliationCents: "0",
+        openUncoveredReconciliationCents: "0",
+        continuedWithheldRetainedCents: "0",
+        temporaryProfitDistributionCents: "0",
+        relationshipCompletenessLabel: "已对齐"
+      },
+      profitAndLoss: {
+        currentOperatingProfitCents: "0",
+        estimatedClearingExpenseCents: "0",
+        currentEstimatedProfitCents: "0",
+        finalConfirmedProfitCents: "0",
+        finalConfirmable: true
+      },
+      distribution: {
+        cashCeilingCents: "0",
+        projectedProfitCeilingCents: "0",
+        currentDistributableProfitCents: "0"
+      },
+      evidence: {
+        A: { factCount: 0, amountCents: "0" },
+        B: { factCount: 0, amountCents: "0" },
+        C: { factCount: 0, amountCents: "0" },
+        gapFactCount: 0,
+        gapAmountCents: "0"
+      },
+      sources: []
+    },
+    canExportOperatingProjection: true
+  };
+}
+
+const upstreamEntryDefinition = {
+  key: "project_upstream_fund_fact",
+  entityType: "project_upstream_fund_fact",
+  name: "上游资金事实",
+  description: "统一填写定义",
+  version: 1,
+  fields: [
+    {
+      key: "factType",
+      label: "事实类型",
+      type: "single_select",
+      required: true,
+      options: [
+        { value: "owner_payment_to_affiliate", label: "业主向施工企业付款" },
+        { value: "affiliate_remittance_to_company", label: "施工企业向我方拨款" },
+        { value: "owner_payment_to_company", label: "业主向我方总包公司直接付款" },
+        { value: "affiliate_deduction", label: "施工企业扣款" }
+      ],
+      display: {},
+      permissions: { view: ["finance_director"], edit: ["finance_director"] }
+    },
+    {
+      key: "basisType",
+      label: "依据方式",
+      type: "single_select",
+      required: true,
+      options: [
+        { value: "written", label: "书面依据" },
+        { value: "oral", label: "口头通知" }
+      ],
+      display: {},
+      permissions: { view: ["finance_director"], edit: ["finance_director"] }
+    },
+    {
+      key: "occurredAt",
+      label: "发生日期",
+      type: "date",
+      required: true,
+      display: {},
+      permissions: { view: ["finance_director"], edit: ["finance_director"] }
+    },
+    {
+      key: "amountYuan",
+      label: "金额",
+      type: "money",
+      required: true,
+      display: {},
+      permissions: { view: ["finance_director"], edit: ["finance_director"] }
+    },
+    {
+      key: "counterpartyName",
+      label: "交易对方",
+      type: "text",
+      required: true,
+      display: {},
+      permissions: { view: ["finance_director"], edit: ["finance_director"] }
+    },
+    {
+      key: "companyEntityId",
+      label: "收款我方公司",
+      type: "company",
+      required: true,
+      display: {},
+      permissions: { view: ["finance_director"], edit: ["finance_director"] }
+    },
+    {
+      key: "upstreamSettlementId",
+      label: "对应业主结算",
+      type: "settlement",
+      required: false,
+      display: {},
+      permissions: { view: ["finance_director"], edit: ["finance_director"] }
+    }
+  ]
+};
+
+function setupOverviewPage() {
+  const scope = effectScope();
+  const state = scope.run(() => {
+    const setup = ProjectOperatingOverviewPage.setup as (
+      props: Record<string, never>,
+      ctx: {
+        expose: () => void;
+        attrs: Record<string, never>;
+        slots: Record<string, never>;
+        emit: () => void;
+      }
+    ) => Record<string, unknown>;
+    return setup({}, { expose: () => undefined, attrs: {}, slots: {}, emit: () => undefined });
+  }) as Record<string, { value: unknown } | ((...args: unknown[]) => unknown)>;
+  return { scope, state };
+}
+
+describe("ProjectOperatingOverviewPage self-operated general contractor flow", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    for (const key of Object.keys(runtime.route.query)) {
+      delete runtime.route.query[key];
+    }
+    runtime.fetchProjects.mockResolvedValue([
+      { id: "proj-self", code: "PRJ-S1", name: "云南自营示范项目", contractingMode: "self_operated" },
+      { id: "proj-ext", code: "PRJ-E1", name: "外部总包示范项目", contractingMode: "external_construction_enterprise" }
+    ]);
+    runtime.fetchProjectSetOperatingProjection.mockResolvedValue(null);
+    runtime.fetchProjectFinancingQuotaWorkbench.mockResolvedValue(null);
+    runtime.fetchProjectParticipatingCompanyOptions.mockResolvedValue([
+      { id: "co-gc", name: "云南自营总包有限公司", unifiedSocialCreditCode: null }
+    ]);
+    runtime.fetchProjectUpstreamFundReferenceOptions.mockResolvedValue({
+      projectId: "proj-self",
+      affiliateCompanyContracts: [],
+      affiliateSettlements: [],
+      invoices: [],
+      upstreamSettlements: []
+    });
+    runtime.fetchProjectUpstreamFundFacts.mockResolvedValue({
+      items: [],
+      page: { pageSize: 50, readAt: "2026-12-16T00:00:00Z", nextCursor: null }
+    });
+    runtime.fetchProjectExpenseRequests.mockResolvedValue({
+      rows: [],
+      summary: {
+        total: 0,
+        approvalPending: 0,
+        approvedPendingPayment: 0,
+        paid: 0,
+        paymentBlocked: 0,
+        totalRequestedCents: "0",
+        totalPaidCents: "0"
+      }
+    });
+    runtime.fetchSpotProcurementCapabilities.mockResolvedValue({ enabled: false });
+    runtime.fetchCostAttributions.mockResolvedValue(null);
+    runtime.fetchProjectCloseProfitWorkbench.mockResolvedValue(null);
+    runtime.fetchProjectUpstreamFundRecordCapability.mockResolvedValue({
+      projectId: "proj-self",
+      availableActions: ["record_upstream_fund_fact"]
+    });
+    runtime.recordProjectUpstreamFundFact.mockResolvedValue({ id: "fact-self-1" });
+    runtime.fetchBusinessEntryDefinition.mockResolvedValue(upstreamEntryDefinition);
+    runtime.validateBusinessEntryDraft.mockResolvedValue({ valid: true, errors: [] });
+    runtime.fetchUpwardRemittanceCompanyContext.mockResolvedValue({
+      companyEntityId: "co-gc",
+      companyName: "云南自营总包有限公司",
+      companyActive: true,
+      accountId: "acc-gc",
+      scopeKey: "company:co-gc",
+      hasOpening: true,
+      currentRegistrationId: "reg-gc",
+      asOfDate: "2026-08-01",
+      balanceKnown: true,
+      balanceYuan: "500000.0000",
+      pendingReview: false,
+      occurredOn: "2026-08-15",
+      canRegisterPostOpening: true,
+      canRegisterHistorical: true,
+      allowedTreatments: ["post_opening_add", "included_in_opening"],
+      recommendedTreatment: "post_opening_add",
+      blockedReason: null
+    });
+  });
+
+  it("locks owner_payment_to_company, redirects off affiliate-business tab, activates fund linkage, and submits direct owner receipt without affiliate contract/invoice", async () => {
+    runtime.route.query.projectId = "proj-self";
+    runtime.route.query.tab = "affiliate-business";
+    runtime.fetchProjectOperatingOverview.mockResolvedValue(makeOverview("self_operated"));
+
+    const { scope, state } = setupOverviewPage();
+    try {
+      await (state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      // Automatically redirects away from affiliate-business tab on self-operated project
+      expect((state.isSelfOperatedProject as { value: boolean }).value).toBe(true);
+      expect((state.activeTab as { value: string }).value).toBe("overview");
+
+      // Open owner payment entry -> locks owner_payment_to_company + co-gc and switches to operations
+      (state.openOwnerPayment as () => void)();
+      await nextTick();
+      await vi.waitFor(() => {
+        expect(runtime.fetchUpwardRemittanceCompanyContext).toHaveBeenCalledWith(
+          "co-gc",
+          expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
+        );
+      });
+
+      const receiptForm = state.receiptForm as {
+        value: {
+          factType: string;
+          basisType: string;
+          companyEntityId: string;
+          occurredAt: string;
+          amountYuan: string;
+          counterpartyName: string;
+          evidenceReference: string;
+          fundOpeningTreatment: string;
+        };
+      };
+      expect(receiptForm.value.factType).toBe("owner_payment_to_company");
+      expect(receiptForm.value.basisType).toBe("written");
+      expect(receiptForm.value.companyEntityId).toBe("co-gc");
+
+      const optionsByField = (
+        state.receiptEntryOptionsByField as {
+          value: { factType: Array<{ value: string; label: string }>; companyEntityId: Array<{ value: string; label: string }> };
+        }
+      ).value;
+      expect(optionsByField.factType).toEqual([
+        { value: "owner_payment_to_company", label: "业主直接付款到我方对公账户" }
+      ]);
+      expect(optionsByField.companyEntityId).toEqual([
+        { value: "co-gc", label: "云南自营总包有限公司" }
+      ]);
+
+      // Fill owner direct receipt (no voucher file, no upstreamSettlementId -> advance receipt allowed)
+      receiptForm.value.occurredAt = "2026-08-15";
+      receiptForm.value.amountYuan = "120000.00";
+      receiptForm.value.counterpartyName = "昆明市某建设投资有限公司";
+      receiptForm.value.evidenceReference = "工行电子回单 20260815-888";
+      (state.upstreamReceiptPassword as { value: string }).value = "cashier-secret";
+      await nextTick();
+
+      await (state.submitReceipt as () => Promise<void>)();
+
+      expect(runtime.recordProjectUpstreamFundFact).toHaveBeenCalledWith(
+        "proj-self",
+        expect.objectContaining({
+          factType: "owner_payment_to_company",
+          basisType: "written",
+          occurredAt: "2026-08-15",
+          amountCents: "12000000",
+          counterpartyName: "昆明市某建设投资有限公司",
+          companyEntityId: "co-gc",
+          evidenceReference: "工行电子回单 20260815-888",
+          fundOpeningTreatment: "post_opening_add",
+          confirmedReceipt: true,
+          confirmationPassword: "cashier-secret"
+        })
+      );
+      const sentPayload = runtime.recordProjectUpstreamFundFact.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(sentPayload.affiliateCompanyContractId).toBeUndefined();
+      expect(sentPayload.affiliateSettlementFactId).toBeUndefined();
+      expect(sentPayload.invoiceRecordId).toBeUndefined();
+      expect(sentPayload.upstreamSettlementId).toBeUndefined();
+      expect((state.receiptMessage as { value: string }).value).toContain(
+        "我方总包公司账户余额与项目可用资金已同步增加"
+      );
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("filters owner_payment_to_company out of factType options on external construction enterprise projects", async () => {
+    runtime.route.query.projectId = "proj-ext";
+    runtime.route.query.tab = "operations";
+    runtime.fetchProjectOperatingOverview.mockResolvedValue(
+      makeOverview("external_construction_enterprise")
+    );
+
+    const { scope, state } = setupOverviewPage();
+    try {
+      await (state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      expect((state.isSelfOperatedProject as { value: boolean }).value).toBe(false);
+      const optionsByField = (
+        state.receiptEntryOptionsByField as {
+          value: { factType?: Array<{ value: string; label: string }> };
+        }
+      ).value;
+      expect(optionsByField.factType?.map((o) => o.value)).not.toContain("owner_payment_to_company");
+      expect(optionsByField.factType?.map((o) => o.value)).toContain("affiliate_remittance_to_company");
+      expect(optionsByField.factType?.map((o) => o.value)).toContain("owner_payment_to_affiliate");
+    } finally {
+      scope.stop();
+    }
+  });
+});

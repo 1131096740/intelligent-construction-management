@@ -139,20 +139,47 @@ const canRecord = computed(() =>
   Boolean(data.value?.availableActions.includes("record_owner_contract"))
 );
 const canSelfConfirm = computed(() => Boolean(data.value?.canSelfConfirm));
-const hasConstructionEnterprise = computed(() => Boolean(data.value?.constructionEnterprise));
+const isSelfOperated = computed(
+  () =>
+    data.value?.contractingMode === "self_operated" ||
+    data.value?.project?.contractingMode === "self_operated" ||
+    Boolean(!data.value?.constructionEnterprise && data.value?.generalContractorCompany)
+);
+const hasContractor = computed(() =>
+  Boolean(data.value?.constructionEnterprise || data.value?.generalContractorCompany)
+);
+const contractorPartyDisplayName = computed(
+  () =>
+    (isSelfOperated.value
+      ? data.value?.generalContractorCompany?.name
+      : data.value?.constructionEnterprise?.name) || ""
+);
+
+function resolveContractContractorName(row: ProjectOwnerContractItemReadModel): string {
+  return (
+    row.contractorPartyName ||
+    row.generalContractorNameSnapshot ||
+    row.affiliateNameSnapshot ||
+    "—"
+  );
+}
 
 const pricingMethodOptions = CONTRACT_PRICING_MODE_OPTIONS;
 
-const columns: PrimaryTableCol[] = [
+const columns = computed<PrimaryTableCol[]>(() => [
   { colKey: "contractCode", title: "业主主合同编号", width: 170 },
   { colKey: "contractName", title: "合同名称", minWidth: 200 },
   { colKey: "ownerName", title: "业主单位（甲方）", minWidth: 180 },
-  { colKey: "affiliateNameSnapshot", title: "施工企业（乙方）", minWidth: 180 },
+  {
+    colKey: "contractorParty",
+    title: isSelfOperated.value ? "我方总包公司（乙方）" : "施工企业（乙方）",
+    minWidth: 180
+  },
   { colKey: "effectiveAmount", title: "当前有效总额（元）", width: 170, align: "right", className: "jg-money" },
   { colKey: "signedAt", title: "签订日期", width: 120 },
   { colKey: "status", title: "状态", width: 120 },
   { colKey: "operation", title: "操作", width: 250, fixed: "right" }
-];
+]);
 
 const actionDialogMeta = computed(() => {
   const modal = actionModal.value;
@@ -292,7 +319,7 @@ async function load() {
   loadError.value = "";
   try {
     data.value = await fetchProjectOwnerContracts(props.projectId);
-    if (props.autoOpenCreate && canRecord.value && hasConstructionEnterprise.value) {
+    if (props.autoOpenCreate && canRecord.value && hasContractor.value) {
       openRecord();
     }
   } catch (error) {
@@ -768,15 +795,25 @@ defineExpose({ openRecord, reload: load });
   <t-card class="owner-contract-panel" :bordered="true">
     <header class="owner-contract-panel__header">
       <div>
-        <h2>业主主合同（业主 — 施工企业总包主合同）</h2>
+        <h2>
+          {{
+            isSelfOperated
+              ? "业主主合同（业主 — 我方总包公司主合同）"
+              : "业主主合同（业主 — 施工企业总包主合同）"
+          }}
+        </h2>
         <p>
-          登记建设单位与本项目施工企业已签总包主合同及补充协议，作为项目收入来源依据与下游合同累计超额风控基线（不走我方审批或用章）。
+          {{
+            isSelfOperated
+              ? "登记建设单位与我方自营总包公司已签总包主合同及补充协议，作为项目收入来源依据与下游合同累计超额风控基线。"
+              : "登记建设单位与本项目施工企业已签总包主合同及补充协议，作为项目收入来源依据与下游合同累计超额风控基线（不走我方审批或用章）。"
+          }}
         </p>
       </div>
       <t-button
         v-if="canRecord"
         theme="primary"
-        :disabled="!hasConstructionEnterprise"
+        :disabled="!hasContractor"
         @click="openRecord"
       >
         登记业主主合同
@@ -784,18 +821,18 @@ defineExpose({ openRecord, reload: load });
     </header>
 
     <t-alert
-      v-if="data && !hasConstructionEnterprise"
+      v-if="data && !hasContractor"
       theme="warning"
-      title="当前项目尚未绑定唯一施工企业"
-      message="登记业主主合同前，请先在项目资料中绑定本项目的唯一施工企业。"
+      title="当前项目尚未配置总包方"
+      message="登记业主主合同前，请先在「项目设置」中绑定本项目的唯一施工企业或我方自营总包公司。"
     />
     <t-alert v-if="notice" theme="success" :message="notice" />
     <t-alert v-if="loadError" theme="error" title="读取业主主合同失败" :message="loadError" />
 
     <div v-if="data" class="owner-contract-panel__summary">
       <div class="owner-contract-panel__metric">
-        <span>当前施工企业</span>
-        <strong>{{ data.constructionEnterprise?.name || "未绑定" }}</strong>
+        <span>{{ isSelfOperated ? "当前我方总包公司" : "当前施工企业" }}</span>
+        <strong>{{ contractorPartyDisplayName || "未绑定" }}</strong>
       </div>
       <div class="owner-contract-panel__metric">
         <span>生效主合同数</span>
@@ -823,6 +860,9 @@ defineExpose({ openRecord, reload: load });
         :scroll="{ x: 1280 }"
         empty="当前项目暂未登记业主主合同"
       >
+        <template #contractorParty="{ row }">
+          {{ resolveContractContractorName(row) }}
+        </template>
         <template #effectiveAmount="{ row }">
           <div>
             <strong>{{ formatMoney(row.effectiveAmountCents) }}</strong>
@@ -981,15 +1021,19 @@ defineExpose({ openRecord, reload: load });
     <JgFullscreenActionPage
       :visible="recordVisible"
       title="登记业主主合同"
-      subtitle="登记业主与施工企业已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。"
+      :subtitle="
+        isSelfOperated
+          ? '登记业主与我方自营总包公司已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。'
+          : '登记业主与施工企业已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。'
+      "
       back-label="返回业主主合同"
       :busy="recordBusy"
       @update:visible="handleRecordVisibleChange"
     >
       <div class="owner-contract-panel__form jg-surface-panel">
         <t-input
-          :model-value="data?.constructionEnterprise?.name || '未绑定施工企业'"
-          label="乙方（本项目施工企业，系统自动带出）"
+          :model-value="contractorPartyDisplayName || (isSelfOperated ? '未绑定我方总包公司' : '未绑定施工企业')"
+          :label="isSelfOperated ? '我方总包公司（乙方，系统自动带出）' : '乙方（本项目施工企业，系统自动带出）'"
           readonly
         />
         <t-input v-model="contractForm.ownerName" label="业主单位名称（甲方）" placeholder="请填写建设单位全称" />
@@ -1051,7 +1095,11 @@ defineExpose({ openRecord, reload: load });
             <t-textarea
               v-model="contractForm.selfConfirmReason"
               label="主管自确认说明（必填）"
-              placeholder="请说明原件核对情况（例如：已核对业主与施工企业双签盖章原件）"
+              :placeholder="
+                isSelfOperated
+                  ? '请说明原件核对情况（例如：已核对业主与我方总包公司双签盖章原件）'
+                  : '请说明原件核对情况（例如：已核对业主与施工企业双签盖章原件）'
+              "
               :autosize="{ minRows: 2, maxRows: 4 }"
             />
           </template>
