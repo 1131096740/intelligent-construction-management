@@ -23,6 +23,7 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -454,12 +455,21 @@ async function submit() {
   }
 
   let sourceAllocations: Array<{ sourceBatchId: string; amountYuan: string }> | undefined;
+  let autoAllocateSources = false;
   if (form.channelMode === "system" && form.openingTreatment === "post_opening_deduct") {
-    try {
-      sourceAllocations = buildValidatedSourceAllocations(normalizedAmount);
-    } catch (failure) {
-      submitError.value = formatUnknownApiError(failure, "请核对资金来源批次分摊");
-      return;
+    if (!manualSourceMode.value) {
+      if (eligibleSources.value.length === 0) {
+        submitError.value = "所选资金账户当前没有可直接扣减的可用资金来源批次，请核对账户余额";
+        return;
+      }
+      autoAllocateSources = true;
+    } else {
+      try {
+        sourceAllocations = buildValidatedSourceAllocations(normalizedAmount);
+      } catch (failure) {
+        submitError.value = formatUnknownApiError(failure, "请核对资金来源批次分摊");
+        return;
+      }
     }
   }
 
@@ -508,7 +518,7 @@ async function submit() {
       ? { externalChannelLabel: form.externalChannelLabel.trim() }
       : {}),
     ...(expectedRegistrationId ? { expectedRegistrationId } : {}),
-    ...(sourceAllocations ? { sourceAllocations } : {}),
+    ...(autoAllocateSources ? { autoAllocateSources: true } : sourceAllocations ? { sourceAllocations } : {}),
     reason: form.reason.trim(),
     ...(form.interestNote.trim() ? { interestNote: form.interestNote.trim() } : {}),
     evidenceReference: form.evidenceReference.trim(),
@@ -613,6 +623,26 @@ async function initPage() {
     loading.value = false;
   }
 }
+
+const manualSourceMode = ref(false);
+watch(() => form.scopeKey, () => {
+  manualSourceMode.value = false;
+});
+const backfillAutoPoolSources = computed(() =>
+  eligibleSources.value.map((source) => ({
+    id: source.id,
+    label: source.sourceName || "待核对来源",
+    subLabel: sourceProjectTag(source),
+    amountYuan: source.amountYuan
+  }))
+);
+const backfillAllocationsModel = computed<Record<string, string>>({
+  get: () => allocationInputs,
+  set: (next) => {
+    for (const key of Object.keys(allocationInputs)) delete allocationInputs[key];
+    Object.assign(allocationInputs, next);
+  }
+});
 
 onMounted(initPage);
 </script>
@@ -814,70 +844,34 @@ onMounted(initPage);
           :message="openingPolicy.datePolicyError.value"
         />
 
-        <div
-          v-if="form.channelMode === 'system' && form.openingTreatment === 'post_opening_deduct' && selectedAccountMeta"
-          class="outbound-loan-backfill-form__allocations"
-        >
-          <div class="outbound-loan-backfill-form__allocations-head">
-            <div>
-              <strong>资金来源批次扣减分摊（必填，合计须严格等于补录金额）</strong>
+        <template v-if="form.channelMode === 'system' && form.openingTreatment === 'post_opening_deduct' && selectedAccountMeta">
+          <t-alert
+            v-if="pendingAllocatedSourceCount > 0"
+            theme="info"
+            :message="`该账户有 ${pendingAllocatedSourceCount} 个资金来源批次存在在途待核对占用，已自动隐藏以避免冲突。`"
+          />
+          <FundSourceAutoPoolFieldset
+            v-model:manual-mode="manualSourceMode"
+            v-model:allocations="backfillAllocationsModel"
+            :account-kind="selectedAccountMeta.kind"
+            :account-name="selectedAccountMeta.name"
+            :available-balance-yuan="selectedAccountMeta.balanceYuan"
+            :sources="backfillAutoPoolSources"
+            unit="yuan"
+            :disabled="submitting"
+            :show-auto-fill-button="Boolean(targetAmountUnits && eligibleSources.length > 0)"
+            @auto-fill="autoDistributeSources"
+          >
+            <template #manual-footer>
               <p class="outbound-loan-backfill-form__hint">
                 已分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(totalAllocatedUnits)) }}</span>
                 <template v-if="allocationRemainingUnits !== null">
                   · 剩余待分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(allocationRemainingUnits < 0n ? 0n : allocationRemainingUnits)) }}</span>
                 </template>
               </p>
-            </div>
-            <t-button
-              variant="outline"
-              size="small"
-              :disabled="submitting || !targetAmountUnits || eligibleSources.length === 0"
-              @click="autoDistributeSources"
-            >
-              按顺序自动分摊
-            </t-button>
-          </div>
-
-          <t-alert
-            v-if="pendingAllocatedSourceCount > 0"
-            theme="info"
-            :message="`该账户有 ${pendingAllocatedSourceCount} 个资金来源批次存在在途待核对占用，已自动隐藏以避免冲突。`"
-          />
-
-          <t-alert
-            v-if="eligibleSources.length === 0"
-            theme="warning"
-            message="所选资金账户当前没有可直接扣减的可用资金来源批次，请核对账户余额。"
-          />
-
-          <div
-            v-else
-            class="outbound-loan-backfill-form__source-list"
-          >
-            <div
-              v-for="(source, index) in eligibleSources"
-              :key="source.id"
-              class="outbound-loan-backfill-form__source-row"
-            >
-              <div class="outbound-loan-backfill-form__source-meta">
-                <span>来源 {{ index + 1 }}：<strong>{{ source.sourceName || "待核对来源" }}</strong></span>
-                <t-tag
-                  size="small"
-                  variant="light"
-                >
-                  {{ sourceProjectTag(source) }}
-                </t-tag>
-                <span class="outbound-loan-backfill-form__hint">可用 {{ formatLedgerMoney(source.amountYuan) }}</span>
-              </div>
-              <t-input
-                v-model="allocationInputs[source.id]"
-                v-input-mode="'decimal'"
-                placeholder="本次扣减金额（元）"
-                :disabled="submitting"
-              />
-            </div>
-          </div>
-        </div>
+            </template>
+          </FundSourceAutoPoolFieldset>
+        </template>
 
         <BankFeeOptionalField
           v-model="form.bankFeeYuan"

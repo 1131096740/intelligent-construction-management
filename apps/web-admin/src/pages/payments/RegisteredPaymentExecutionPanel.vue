@@ -3,7 +3,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
-import { chinaDateOnly, requiredPastChinaDate } from "@jiangkong/shared-domain";
+import {
+  chinaDateOnly,
+  planFundSourceAllocations,
+  requiredPastChinaDate,
+  resolveIsCrossCompanyProxy
+} from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import {
   fetchPaymentOutboundLoanOffsetOptions,
@@ -192,6 +197,21 @@ const projectAdvanceSourceIds = computed(() => new Set(accountOption.value?.proj
 const definiteAdvanceGap = ref<string | null>(null);
 const advanceEditable = computed(() => projectAdvanceSourceIds.value.size > 0 && form.treatment === "not_included");
 const showZeroBalanceSources = ref(false);
+const manualSourceMode = ref(false);
+const isCrossCompanyContractProxy = computed(() => {
+ if (!account.value || !selected.value) return false;
+ const debtorCompanyId =
+  (selected.value as { companyEntityIdSnapshot?: string | null; companyEntityId?: string | null })
+   .companyEntityIdSnapshot ??
+  (selected.value as { companyEntityId?: string | null }).companyEntityId ??
+  null;
+ return resolveIsCrossCompanyProxy({
+  accountKind: account.value.kind,
+  payerCompanyId: account.value.companyEntityId,
+  originalDebtorCompanyId: debtorCompanyId,
+  crossCompanyPolicy: "contract"
+ });
+});
 const visibleAllocationSources = computed(() => {
  const all = account.value?.sources ?? [];
  if (showZeroBalanceSources.value) return all;
@@ -238,6 +258,7 @@ function resetAdvanceSelection() {
  form.advanceReason = "";
  form.advanceEvidence = "";
  showZeroBalanceSources.value = false;
+ manualSourceMode.value = false;
  if (selectedAccountKind.value !== "company") {
   form.bankFeeYuan = "";
  }
@@ -833,6 +854,11 @@ function prepare() {
     return !text || text === "0" ? [] : [{sourceBatchId:source.id!,amountCents:yuanTextToCentsText(text)}];
   });
   const selectedAllocationCents = sourceAllocations.reduce((sum, line) => sum + BigInt(line.amountCents), 0n);
+  const useAutoAllocateSources =
+    form.treatment === "not_included" &&
+    !form.advanceConfirmed &&
+    !manualSourceMode.value &&
+    sourceAllocations.length === 0;
   let confirmedProjectAdvance: RegisteredPaymentCommand["confirmedProjectAdvance"];
   if (form.advanceConfirmed) {
     if (!advanceEditable.value) throw new Error("当前无已核实且可用于补差的同公司自有资金");
@@ -842,6 +868,38 @@ function prepare() {
     if (companyAmount <= 0n || selectedAllocationCents !== cashPaidCents) throw new Error("请分别填写实际项目资金及公司自有补差，合计应等于本次实际打款金额");
     confirmedProjectAdvance = { amountCents: companyAmount.toString(), reason: form.advanceReason.trim(),
       evidence: form.advanceEvidence.trim(), sourceAllocations: companyAllocations };
+  } else if (useAutoAllocateSources) {
+    const debtorCompanyId =
+      (selected.value as { companyEntityIdSnapshot?: string | null; companyEntityId?: string | null })
+        .companyEntityIdSnapshot ??
+      (selected.value as { companyEntityId?: string | null }).companyEntityId ??
+      null;
+    const projectId =
+      (selected.value as { projectId?: string | null }).projectId ?? null;
+    planFundSourceAllocations({
+      amountCents: cashPaidCents,
+      availableBalanceYuan: account.value.balanceYuan,
+      sources: account.value.sources
+        .filter(source => Boolean(source.id))
+        .map((source, index) => ({
+          id: source.id!,
+          lineNo: index + 1,
+          amountYuan: source.amountYuan,
+          sourceStatus: source.sourceStatus,
+          sourceName: source.sourceName,
+          projectStatus: source.projectStatus,
+          projectId: source.projectId,
+          pendingAllocation: source.pendingAllocation === true,
+          isCompanyOwnedUnadvanced: source.isCompanyOwnedUnadvanced === true
+        })),
+      context: {
+        accountKind: account.value.kind,
+        payerCompanyId: account.value.companyEntityId,
+        originalDebtorCompanyId: debtorCompanyId,
+        projectId,
+        crossCompanyPolicy: "contract"
+      }
+    });
   } else if (form.treatment === "not_included" && selectedAllocationCents !== cashPaidCents) {
     if (sourceAllocations.length && selectedAllocationCents < cashPaidCents) {
       const gap = (cashPaidCents - selectedAllocationCents).toString();
@@ -859,7 +917,7 @@ function prepare() {
   );
   preparedDraft.value = {amountYuan:form.amountYuan,...(bankFeeCents ? { bankFeeYuan: form.bankFeeYuan.trim() } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
   commandPaymentId.value = selected.value.paymentId;
-  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),...(bankFeeCents ? { bankFeeCents } : {}),...(outboundLoanOffsetCommand ? { outboundLoanOffset: outboundLoanOffsetCommand } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),sourceAllocations:confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations,confirmationPassword:effectiveConfirmationPassword};
+  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),...(bankFeeCents ? { bankFeeCents } : {}),...(outboundLoanOffsetCommand ? { outboundLoanOffset: outboundLoanOffsetCommand } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),...(useAutoAllocateSources ? { autoAllocateSources: true } : { sourceAllocations: confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations }),confirmationPassword:effectiveConfirmationPassword};
   definiteAdvanceGap.value = null;
   confirmation.value = true;
  } catch (failure) { error.value = formatUnknownApiError(failure,"请检查本次实付填写，金额最多保留两位小数"); }
@@ -1420,30 +1478,68 @@ onMounted(async () => {
       <section
         v-if="account && form.treatment === 'not_included'"
         aria-label="明确资金来源分摊"
+        class="registered-payment__auto-pool"
       >
-        <p v-if="form.offsetEnabled && offsetBreakdown.cashPaidCents !== null">
-          本次实际打款 ¥{{ centsTextToYuanText(offsetBreakdown.cashPaidCents.toString()) }}，下方资金来源分摊合计须等于实际打款金额（不含抵扣借款部分）。
-        </p>
-        <p v-else>逐项填写实际使用的资金来源，不自动分摊。项目归属不足须先核实，不自动记垫资或到账。</p>
-        <t-checkbox
-          v-if="hiddenZeroBalanceSourceCount > 0 || showZeroBalanceSources"
-          v-model="showZeroBalanceSources"
-          :disabled="locked"
-        >
-          显示余额为 0 的历史资金来源批次（{{ hiddenZeroBalanceSourceCount }} 项已隐藏）
-        </t-checkbox>
-        <div
-          v-for="(source,index) in visibleAllocationSources"
-          :key="source.id"
-          class="registered-payment__source"
-        >
-          <span>{{ source.sourceName || '出资来源待核对' }} · {{ source.id && projectAdvanceSourceIds.has(source.id) ? '已核实本公司自有资金' : projectLabel(source) }} · {{ source.amountYuan === null ? '可用分摊待核对（未知）' : `可用 ¥${source.amountYuan}` }}</span>
-          <label :aria-label="`来源分摊金额${index+1}`"><span>本次使用金额（元）</span><t-input
-            v-model="allocations[source.id!]"
-            inputmode="decimal"
-            :disabled="locked || source.pendingAllocation || source.amountYuan === null"
-          /></label>
+        <div class="registered-payment__auto-pool-head">
+          <div>
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="manualSourceMode || form.advanceConfirmed ? 'warning' : isCrossCompanyContractProxy ? 'primary' : 'success'"
+            >
+              {{ manualSourceMode || form.advanceConfirmed ? '手工微调来源' : '系统自动扣减' }}
+            </t-tag>
+            <strong v-if="account.kind === 'public_cash'">
+              公共现金当前可用余额 {{ account.balanceYuan === null ? '待核对' : `¥${account.balanceYuan}` }}
+            </strong>
+            <strong v-else>
+              {{ account.name }} · 可用余额 {{ account.balanceYuan === null ? '待核对' : `¥${account.balanceYuan}` }}
+            </strong>
+            <p v-if="form.offsetEnabled && offsetBreakdown.cashPaidCents !== null">
+              本次实际打款 ¥{{ centsTextToYuanText(offsetBreakdown.cashPaidCents.toString()) }}（不含抵扣借款），系统将自动按顺序扣减可用资金来源。
+            </p>
+            <p v-else-if="account.kind === 'public_cash'">
+              系统将自动按顺序扣减统一公共现金池，日常付款无需逐笔勾选来源批次。
+            </p>
+            <p v-else-if="isCrossCompanyContractProxy">
+              跨公司代付模式：系统仅自动扣减本项目专款或统筹池，严禁挪用其他项目专款，提交后自动生成公司间代付往来。
+            </p>
+            <p v-else>
+              系统默认自动按顺序扣减来源（优先本项目 → 统筹池 → 其余可用余额），无需手工逐笔勾选。
+            </p>
+          </div>
+          <t-button
+            size="small"
+            variant="text"
+            theme="primary"
+            :disabled="locked"
+            data-testid="registered-payment-manual-source-toggle"
+            @click="manualSourceMode = !manualSourceMode"
+          >
+            {{ manualSourceMode || form.advanceConfirmed ? '收起并恢复自动扣减' : account.kind === 'public_cash' ? '查看/微调来源明细' : '展开手工微调' }}
+          </t-button>
         </div>
+        <template v-if="manualSourceMode || form.advanceConfirmed">
+          <t-checkbox
+            v-if="hiddenZeroBalanceSourceCount > 0 || showZeroBalanceSources"
+            v-model="showZeroBalanceSources"
+            :disabled="locked"
+          >
+            显示余额为 0 的历史资金来源批次（{{ hiddenZeroBalanceSourceCount }} 项已隐藏）
+          </t-checkbox>
+          <div
+            v-for="(source,index) in visibleAllocationSources"
+            :key="source.id"
+            class="registered-payment__source"
+          >
+            <span>{{ source.sourceName || '出资来源待核对' }} · {{ source.id && projectAdvanceSourceIds.has(source.id) ? '已核实本公司自有资金' : projectLabel(source) }} · {{ source.amountYuan === null ? '可用分摊待核对（未知）' : `可用 ¥${source.amountYuan}` }}</span>
+            <label :aria-label="`来源分摊金额${index+1}`"><span>本次使用金额（元）</span><t-input
+              v-model="allocations[source.id!]"
+              inputmode="decimal"
+              :disabled="locked || source.pendingAllocation || source.amountYuan === null"
+            /></label>
+          </div>
+        </template>
       </section>
       <t-alert v-if="definiteAdvanceGap" theme="warning" :message="`项目资金差额 ¥${centsTextToYuanText(definiteAdvanceGap)} 待核对`" />
       <fieldset v-if="advanceEditable" class="registered-payment__basis">
@@ -1751,6 +1847,9 @@ onMounted(async () => {
 .registered-payment__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--jg-space-md); margin-block: var(--jg-space-md); }
 .registered-payment__fields label, .registered-payment__source label { display: grid; gap: var(--jg-space-xs); min-width: 0; }
 .registered-payment__source, .registered-payment__basis { padding: var(--jg-space-md); background: var(--jg-color-bg-muted); margin-block: var(--jg-space-sm); }
+.registered-payment__auto-pool { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); margin-block: var(--jg-space-sm); }
+.registered-payment__auto-pool-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); flex-wrap: wrap; }
+.registered-payment__auto-pool-head p { margin: var(--jg-space-xs) 0 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .registered-payment__treatment { border: 1px solid var(--jg-color-border); margin-block: var(--jg-space-md); min-width: 0; }
 .registered-payment__treatment :deep(.t-radio-group) { display: flex; flex-direction: column; gap: var(--jg-space-sm); }
 .registered-payment__voucher { display: grid; gap: var(--jg-space-md); flex-basis: 100%; min-width: 0; }

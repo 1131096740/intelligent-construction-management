@@ -2,6 +2,7 @@ import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsObject,
   IsOptional,
@@ -22,19 +23,29 @@ import { IsCanonicalMoneyText, IsMaxUnicodeTextLength } from "../../validation/s
 @ValidatorConstraint({ name: "loanSourceAllocationsMatchOpening", async: false })
 class LoanSourceAllocationsMatchOpening implements ValidatorConstraintInterface {
   validate(value: unknown, args: ValidationArguments) {
-    if (!Array.isArray(value)) return false;
-    const obj = args.object as { openingTreatment?: string };
+    const obj = args.object as { openingTreatment?: string; autoAllocateSources?: boolean };
     if (obj.openingTreatment === "included_in_opening") {
-      return value.length === 0;
+      return value === undefined || (Array.isArray(value) && value.length === 0);
     }
+    if (obj.autoAllocateSources === true) {
+      return value === undefined || (Array.isArray(value) && value.length === 0);
+    }
+    if (value === undefined) {
+      return true;
+    }
+    if (!Array.isArray(value)) return false;
     return value.length > 0;
   }
 
   defaultMessage(args: ValidationArguments) {
-    const obj = args.object as { openingTreatment?: string };
-    return obj.openingTreatment === "included_in_opening"
-      ? "已含在当前核对余额内的历史放款不能填写资金来源扣减分摊"
-      : "请至少选择一个放款资金来源";
+    const obj = args.object as { openingTreatment?: string; autoAllocateSources?: boolean };
+    if (obj.openingTreatment === "included_in_opening") {
+      return "已含在当前核对余额内的历史放款不能填写资金来源扣减分摊";
+    }
+    if (obj.autoAllocateSources === true) {
+      return "开启自动分配资金来源时不能同时手工指定来源分摊";
+    }
+    return "请至少选择一个放款资金来源";
   }
 }
 
@@ -88,12 +99,17 @@ class LoanDisbursementRegisteredFundingDto {
   @MaxLength(300, { message: "核对依据不能超过 300 个字符" })
   openingEvidence?: string;
 
-  @IsArray({ message: "请逐笔选择放款资金来源" })
   @Validate(LoanSourceAllocationsMatchOpening)
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsArray({ message: "请逐笔选择放款资金来源" })
   @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => LoanDisbursementSourceAllocationDto)
-  sourceAllocations!: LoanDisbursementSourceAllocationDto[];
+  sourceAllocations?: LoanDisbursementSourceAllocationDto[];
+
+  @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
 }
 
 export class RecordLoanDisbursementDto {

@@ -7,7 +7,9 @@ import { useAuthStore } from "../../auth/auth.store";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import {
   eligibleOperationalFundingSources,
-  operationalFundingSourceLabel
+  isCrossCompanyOperationalProxy,
+  operationalFundingSourceLabel,
+  planOperationalAutoAllocations
 } from "../../lib/registered-operational-funding";
 import {
   resolveOperationalPaymentOpeningPolicy,
@@ -369,6 +371,7 @@ const fundingOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_inc
 const fundingOpeningReason = ref("");
 const fundingOpeningEvidence = ref("");
 const fundingAllocations = ref<Record<string, string>>({});
+const fundingManualSourceMode = ref(false);
 const cashCostAllocations = ref<Record<string, string>>({});
 type FrozenPayment = Omit<ExpenseClaimPaymentInput, "confirmationPassword"> & { registeredFunding: ExpenseRegisteredFundingInput };
 const frozenPayment = ref<FrozenPayment | null>(null);
@@ -421,6 +424,12 @@ function eligibleFundingSources(account: FundAccount) {
     originalDebtorCompanyId: detail.value?.originalDebtorCompanyId
   });
 }
+const isCrossCompanyPaymentProxy = computed(() =>
+  Boolean(payer.value && isCrossCompanyOperationalProxy(payer.value, detail.value?.originalDebtorCompanyId))
+);
+watch(fundingScopeKey, () => {
+  fundingManualSourceMode.value = false;
+});
 function fundingSourceLabel(source: FundAccount["sources"][number]) {
   return operationalFundingSourceLabel(source, "原登记来源");
 }
@@ -1387,6 +1396,32 @@ function selectedFunding(): ExpenseRegisteredFundingInput | undefined {
       sourceAllocations: []
     };
   }
+  const paymentAmountCents = BigInt(paymentForm.value.amountCents);
+  const costAllocations = payer.value.kind === "public_cash" ? (detail.value?.cashCostAllocationOptions ?? []).flatMap(line => {
+    const amountCents = cashCostAllocations.value[line.costImpactId];
+    if (!amountCents || BigInt(amountCents) === 0n) return [];
+    if (BigInt(amountCents) > BigInt(line.availableAmountCents)) throw new Error("分摊金额超过原费用明细可分摊余额");
+    return [{ costImpactId: line.costImpactId, amountCents }];
+  }) : [];
+  if (costAllocations.reduce((sum, line) => sum + BigInt(line.amountCents), 0n) > paymentAmountCents) {
+    throw new Error("费用分摊合计不能超过本次公共现金实付");
+  }
+  if (!fundingManualSourceMode.value) {
+    // Validate auto-allocation feasibility against current account snapshot before opening confirmation
+    planOperationalAutoAllocations({
+      account: payer.value,
+      amountCents: paymentAmountCents,
+      projectId: detail.value?.projectId,
+      originalDebtorCompanyId: detail.value?.originalDebtorCompanyId
+    });
+    return {
+      scopeKey: payer.value.scopeKey,
+      expectedRegistrationId: payer.value.currentRegistrationId,
+      openingTreatment: "not_included",
+      autoAllocateSources: true,
+      ...(costAllocations.length ? { costAllocations } : {})
+    };
+  }
   const sourceAllocations = fundingSources.value.flatMap(source => {
     const input = fundingAllocations.value[source.id!] ?? "";
     if (!input || BigInt(input) === 0n) return [];
@@ -1396,16 +1431,7 @@ function selectedFunding(): ExpenseRegisteredFundingInput | undefined {
     return [{ sourceBatchId: source.id!, amountCents: input }];
   });
   const total = sourceAllocations.reduce((sum, allocation) => sum + BigInt(allocation.amountCents), 0n);
-  if (total <= 0n || total !== BigInt(paymentForm.value.amountCents)) throw new Error("各来源使用金额的合计必须等于本次实付款");
-  const costAllocations = payer.value.kind === "public_cash" ? (detail.value?.cashCostAllocationOptions ?? []).flatMap(line => {
-    const amountCents = cashCostAllocations.value[line.costImpactId];
-    if (!amountCents || BigInt(amountCents) === 0n) return [];
-    if (BigInt(amountCents) > BigInt(line.availableAmountCents)) throw new Error("分摊金额超过原费用明细可分摊余额");
-    return [{ costImpactId: line.costImpactId, amountCents }];
-  }) : [];
-  if (costAllocations.reduce((sum, line) => sum + BigInt(line.amountCents), 0n) > total) {
-    throw new Error("费用分摊合计不能超过本次公共现金实付");
-  }
+  if (total <= 0n || total !== paymentAmountCents) throw new Error("各来源使用金额的合计必须等于本次实付款");
   return {
     scopeKey: payer.value.scopeKey,
     expectedRegistrationId: payer.value.currentRegistrationId,
@@ -2164,7 +2190,9 @@ watch(
               v-model:funding-opening-reason="fundingOpeningReason"
               v-model:funding-opening-evidence="fundingOpeningEvidence"
               v-model:funding-allocations="fundingAllocations"
+              v-model:manual-source-mode="fundingManualSourceMode"
               v-model:cash-cost-allocations="cashCostAllocations"
+              :is-cross-company-proxy="isCrossCompanyPaymentProxy"
               v-model:director-proxy-reason="paymentDirectorProxyReason"
               v-model:bank-fee-yuan="paymentBankFeeYuan"
               :is-director-proxy="isDirectorProxyPayment"
@@ -2435,7 +2463,9 @@ watch(
               v-model:funding-opening-reason="fundingOpeningReason"
               v-model:funding-opening-evidence="fundingOpeningEvidence"
               v-model:funding-allocations="fundingAllocations"
+              v-model:manual-source-mode="fundingManualSourceMode"
               v-model:cash-cost-allocations="cashCostAllocations"
+              :is-cross-company-proxy="isCrossCompanyPaymentProxy"
               v-model:director-proxy-reason="paymentDirectorProxyReason"
               v-model:bank-fee-yuan="paymentBankFeeYuan"
               :is-director-proxy="isDirectorProxyPayment"

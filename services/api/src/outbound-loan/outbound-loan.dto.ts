@@ -306,6 +306,10 @@ export class DisburseOutboundLoanDto {
   sourceAllocations?: OutboundLoanSourceAllocationDto[];
 
   @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
+
+  @IsOptional()
   @IsString()
   @MaxLength(500)
   directorProxyReason?: string;
@@ -426,6 +430,10 @@ export class CreateOutboundLoanBackfillDto {
   @Type(() => OutboundLoanSourceAllocationDto)
   sourceAllocations?: OutboundLoanSourceAllocationDto[];
 
+  @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
+
   @IsString()
   @MinLength(1)
   @MaxLength(2000)
@@ -499,6 +507,10 @@ export class ConfirmOutboundLoanBackfillDto {
   @ValidateNested({ each: true })
   @Type(() => OutboundLoanSourceAllocationDto)
   sourceAllocations?: OutboundLoanSourceAllocationDto[];
+
+  @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
 
   @IsOptional()
   @IsString()
@@ -593,6 +605,10 @@ export class ResubmitOutboundLoanBackfillDto {
   @ValidateNested({ each: true })
   @Type(() => OutboundLoanSourceAllocationDto)
   sourceAllocations?: OutboundLoanSourceAllocationDto[];
+
+  @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
 
   @IsString()
   @MinLength(1)

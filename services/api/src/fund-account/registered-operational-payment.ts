@@ -1,4 +1,8 @@
 import { chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  planAccountSourceAllocations,
+  planAccountSourceAllocationsBatch
+} from "./fund-source-auto-allocation.helper";
 import { readRegisteredCompanyOwnedSources } from "./registered-company-owned-fund-source";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -16,7 +20,8 @@ export interface RegisteredOperationalFunding {
   openingTreatment?: OperationalOpeningTreatment;
   openingReason?: string;
   openingEvidence?: string;
-  sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  autoAllocateSources?: boolean;
   costAllocations?: Array<{ costImpactId: string; amountCents: string }>;
 }
 
@@ -47,7 +52,7 @@ function validateFunding(input: OperationalPayment, funding: RegisteredOperation
     throw new BadRequestException("期初核对口径不正确");
   }
   if (openingTreatment === "included_in_opening") {
-    if (funding.sourceAllocations.length > 0) {
+    if ((funding.sourceAllocations?.length ?? 0) > 0) {
       throw new BadRequestException("已含在当前核对余额内的历史付款不能填写资金来源扣减分摊");
     }
     if (funding.costAllocations?.length) {
@@ -67,17 +72,28 @@ function validateFunding(input: OperationalPayment, funding: RegisteredOperation
       openingTreatment,
       openingReason,
       openingEvidence,
+      autoAllocate: false,
       lines: [] as Array<{ sourceBatchId: string; amountCents: bigint }>,
       costLines: undefined,
       payloadFingerprint
     };
   }
-  const lines = funding.sourceAllocations.map(line => ({
-    sourceBatchId: line.sourceBatchId, amountCents: parseMoneyCentsInput(line.amountCents, "金额", "请填写有效的资金来源金额"),
-  })).sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId));
-  if (new Set(lines.map(line => line.sourceBatchId)).size !== lines.length ||
+  if (funding.autoAllocateSources === true && (funding.sourceAllocations?.length ?? 0) > 0) {
+    throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+  }
+  const autoAllocate =
+    funding.autoAllocateSources === true || funding.sourceAllocations === undefined;
+  const lines = autoAllocate
+    ? ([] as Array<{ sourceBatchId: string; amountCents: bigint }>)
+    : funding.sourceAllocations!.map(line => ({
+        sourceBatchId: line.sourceBatchId, amountCents: parseMoneyCentsInput(line.amountCents, "金额", "请填写有效的资金来源金额"),
+      })).sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId));
+  if (
+    !autoAllocate &&
+    (new Set(lines.map(line => line.sourceBatchId)).size !== lines.length ||
       lines.some(line => line.amountCents <= 0n) ||
-      lines.reduce((sum, line) => sum + line.amountCents, 0n) !== input.amountCents) {
+      lines.reduce((sum, line) => sum + line.amountCents, 0n) !== input.amountCents)
+  ) {
     throw new BadRequestException("资金来源必须逐笔明确，合计等于实际付款金额");
   }
   const costAllocations = funding.costAllocations;
@@ -96,10 +112,10 @@ function validateFunding(input: OperationalPayment, funding: RegisteredOperation
   const payloadFingerprint = createHash("sha256").update(JSON.stringify([
     input.sourceType, input.executionId, input.actorUserId, input.projectId, input.originalDebtorCompanyId,
     input.amountCents.toString(), input.paidAt.toISOString(), funding.scopeKey, funding.expectedRegistrationId,
-    lines.map(line => [line.sourceBatchId, line.amountCents.toString()]),
+    autoAllocate ? "auto_allocate_sources" : lines.map(line => [line.sourceBatchId, line.amountCents.toString()]),
     ...(costLines ? [costLines.map(line => [line.costImpactId, line.amountCents.toString()])] : []),
   ])).digest("hex");
-  return { openingTreatment, openingReason: null, openingEvidence: null, lines, costLines, payloadFingerprint };
+  return { openingTreatment, openingReason: null, openingEvidence: null, autoAllocate, lines, costLines, payloadFingerprint };
 }
 
 type StoredOperationalPayer = {
@@ -159,12 +175,14 @@ export interface OperationalPaymentSettledMeta {
   accountId: string;
   registrationId: string | null;
   sourceBatchIdMap: Map<string, string>;
+  allocatedSourceBatchIds: string[];
 }
 
 export interface OperationalPaymentBatchSettledMeta {
   accountId: string;
   finalRegistrationId: string | null;
   sourceBatchIdMap: Map<string, string>;
+  allocatedSourceBatchIds: string[];
 }
 
 export async function appendRegisteredOperationalPayment(
@@ -174,7 +192,7 @@ export async function appendRegisteredOperationalPayment(
   if (input.sourceType === "spot_procurement_payment_execution" && !projectId) {
     throw new ConflictException("零星采购项目尚未明确，请核对原单");
   }
-  const { openingTreatment, openingReason, openingEvidence, lines, costLines, payloadFingerprint } = validateFunding(input, funding);
+  const { openingTreatment, openingReason, openingEvidence, autoAllocate, lines: validatedLines, costLines, payloadFingerprint } = validateFunding(input, funding);
   const roles = await assertRegisteredPaymentActor(tx, actorUserId);
   const account = await tx.registeredFundAccount.findUnique({ where: { scopeKey: funding.scopeKey }, include: { company: true } });
   const isPublicCash = funding.scopeKey === "public_cash";
@@ -216,7 +234,8 @@ export async function appendRegisteredOperationalPayment(
       operationalPaymentId: row.id,
       accountId: account.id,
       registrationId: null,
-      sourceBatchIdMap: new Map()
+      sourceBatchIdMap: new Map(),
+      allocatedSourceBatchIds: []
     });
     return result(row);
   }
@@ -229,28 +248,57 @@ export async function appendRegisteredOperationalPayment(
       available.heldTransferAllocations.some(hold => hold.candidateSourceIds.length !== 1)) {
     throw new ConflictException("实际付款账户余额不足或待核对");
   }
-  const debit = new Map(lines.map(line => [line.sourceBatchId, new RegisteredBalanceDecimal(line.amountCents.toString()).div(100)]));
-  const unassigned = company && originalDebtorCompanyId && company.id !== originalDebtorCompanyId
-    ? available.sources.filter(source => debit.has(source.id) && source.projectStatus !== "project").map(source => source.id) : [];
-  const provenOwned = await readRegisteredCompanyOwnedSources(tx, unassigned);
-  for (const [sourceBatchId, amount] of debit) {
-    const source = available.sources.find(item => item.id === sourceBatchId);
-    const sameCompanyPool = Boolean(
-      !isPublicCash && company && (!originalDebtorCompanyId || company.id === originalDebtorCompanyId) &&
-      (source?.projectStatus === "pending" || source?.projectStatus === "company_daily")
-    );
-    const eligible = source && (
-      projectId !== null && source.projectStatus === "project"
-        ? source.projectId === projectId
-        : source.projectStatus === "project"
-          ? false
-          : isPublicCash
-            ? source.projectStatus === "pending" || source.projectStatus === "company_daily"
-            : sameCompanyPool || provenOwned.get(source.id) === company?.id
-    );
-    if (!source || !eligible || source.amountYuan.lt(amount) ||
-        available.pendingAllocations.some(pending => pending.candidateSourceIds.includes(sourceBatchId))) {
-      throw new ConflictException("所选项目资金来源余额不足或待核对");
+  const isCrossCompanyProxy = Boolean(
+    !isPublicCash && company && originalDebtorCompanyId && company.id !== originalDebtorCompanyId
+  );
+  let resolvedLines = validatedLines;
+  if (autoAllocate) {
+    const ownedCandidateIds = isCrossCompanyProxy
+      ? available.sources.filter(source => source.projectStatus !== "project").map(source => source.id)
+      : [];
+    const provenOwned = ownedCandidateIds.length
+      ? await readRegisteredCompanyOwnedSources(tx, ownedCandidateIds)
+      : new Map<string, string>();
+    const planned = planAccountSourceAllocations({
+      available,
+      amountCents: input.amountCents,
+      ownedByCompanyIdMap: provenOwned,
+      context: {
+        accountKind: isPublicCash ? "public_cash" : "company",
+        payerCompanyId: isPublicCash ? null : company!.id,
+        originalDebtorCompanyId,
+        isCrossCompanyProxy,
+        projectId,
+        crossCompanyPolicy: "operational"
+      }
+    });
+    resolvedLines = planned.allocations.map(line => ({
+      sourceBatchId: line.sourceBatchId,
+      amountCents: BigInt(line.amountCents!)
+    }));
+  }
+  const debit = new Map(resolvedLines.map(line => [line.sourceBatchId, new RegisteredBalanceDecimal(line.amountCents.toString()).div(100)]));
+  if (!autoAllocate) {
+    const unassigned = isCrossCompanyProxy
+      ? available.sources.filter(source => debit.has(source.id) && source.projectStatus !== "project").map(source => source.id) : [];
+    const provenOwned = unassigned.length
+      ? await readRegisteredCompanyOwnedSources(tx, unassigned)
+      : new Map<string, string>();
+    for (const [sourceBatchId, amount] of debit) {
+      const source = available.sources.find(item => item.id === sourceBatchId);
+      const eligible = Boolean(
+        source && (
+          !isCrossCompanyProxy
+            ? source.projectStatus === "project" || source.projectStatus === "pending" || source.projectStatus === "company_daily"
+            : (projectId !== null && source.projectStatus === "project"
+                ? source.projectId === projectId
+                : source.projectStatus !== "project" && provenOwned.get(source.id) === company?.id)
+        )
+      );
+      if (!source || !eligible || source.amountYuan.lt(amount) ||
+          available.pendingAllocations.some(pending => pending.candidateSourceIds.includes(sourceBatchId))) {
+        throw new ConflictException("所选项目资金来源余额不足或待核对");
+      }
     }
   }
   await tx.registeredFundAccount.update({ where: { id: account.id }, data: { writeRevision: { increment: 1 } } });
@@ -280,7 +328,7 @@ export async function appendRegisteredOperationalPayment(
     id, ...executionReference(input), accountId: account.id, registrationId: registration.id,
     previousRegistrationId: current.id, actualPayerCompanyId: isPublicCash ? null : company!.id, originalDebtorCompanyId,
     actualPayerName: isPublicCash ? "公共现金" : company!.name, projectId, actorUserId, amountCents: input.amountCents, paidAt, payloadFingerprint,
-    allocations: { create: lines },
+    allocations: { create: resolvedLines },
   } });
   if (costLines && projectId) await linkExpensePublicCashCost(tx, row.id, input.executionId, projectId, costLines);
   await tx.$executeRaw`SET CONSTRAINTS public."RegisteredOperationalPayment_conservation", public."FundAccountBalanceRegistration_operational_payment" IMMEDIATE`;
@@ -291,7 +339,8 @@ export async function appendRegisteredOperationalPayment(
     operationalPaymentId: row.id,
     accountId: account.id,
     registrationId: registration.id,
-    sourceBatchIdMap
+    sourceBatchIdMap,
+    allocatedSourceBatchIds: resolvedLines.map(line => line.sourceBatchId)
   });
   return result(row);
 }
@@ -301,7 +350,8 @@ export interface RegisteredOperationalBatchItem {
   projectId: string | null;
   originalDebtorCompanyId: string | null;
   amountCents: bigint;
-  sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  autoAllocateSources?: boolean;
   costAllocations?: Array<{ costImpactId: string; amountCents: string }>;
 }
 
@@ -313,6 +363,7 @@ export interface RegisteredOperationalBatchInput {
   openingTreatment?: OperationalOpeningTreatment;
   openingReason?: string;
   openingEvidence?: string;
+  autoAllocateSources?: boolean;
   directorProxyReason?: string;
   effectiveRoles?: readonly RoleKey[];
   items: readonly RegisteredOperationalBatchItem[];
@@ -344,7 +395,7 @@ export async function appendRegisteredOperationalPaymentBatch(
       throw new BadRequestException("请填写已含在当前核对余额内的核对说明");
     }
     for (const item of input.items) {
-      if (item.sourceAllocations.length > 0) {
+      if ((item.sourceAllocations?.length ?? 0) > 0) {
         throw new BadRequestException("已含在当前核对余额内的历史付款不能填写资金来源扣减分摊");
       }
       if (item.costAllocations?.length) {
@@ -374,6 +425,7 @@ export async function appendRegisteredOperationalPaymentBatch(
         openingReason: openingTreatment === "included_in_opening" ? openingReason : undefined,
         openingEvidence: openingTreatment === "included_in_opening" ? (openingEvidence ?? undefined) : undefined,
         sourceAllocations: item.sourceAllocations,
+        autoAllocateSources: item.autoAllocateSources ?? input.autoAllocateSources,
         ...(item.costAllocations ? { costAllocations: item.costAllocations } : {})
       }
     );
@@ -458,7 +510,8 @@ export async function appendRegisteredOperationalPaymentBatch(
     input.onSettled?.({
       accountId: account.id,
       finalRegistrationId: null,
-      sourceBatchIdMap: new Map()
+      sourceBatchIdMap: new Map(),
+      allocatedSourceBatchIds: []
     });
     return results;
   }
@@ -480,62 +533,92 @@ export async function appendRegisteredOperationalPaymentBatch(
     throw new ConflictException("实际付款账户余额不足或待核对");
   }
 
-  const unassignedIds = new Set<string>();
-  const totalDebitCentsBySource = new Map<string, bigint>();
-  for (const entry of validatedItems) {
-    for (const line of entry.lines) {
-      totalDebitCentsBySource.set(
-        line.sourceBatchId,
-        (totalDebitCentsBySource.get(line.sourceBatchId) ?? 0n) + line.amountCents
-      );
-      if (
-        company &&
-        entry.item.originalDebtorCompanyId &&
-        company.id !== entry.item.originalDebtorCompanyId
-      ) {
-        const source = available.sources.find((item) => item.id === line.sourceBatchId);
-        if (source && source.projectStatus !== "project") {
-          unassignedIds.add(source.id);
-        }
+  const anyAutoAllocate = validatedItems.some((entry) => entry.autoAllocate);
+  const anyCrossCompany = validatedItems.some(
+    (entry) =>
+      !isPublicCash &&
+      Boolean(company && entry.item.originalDebtorCompanyId && company.id !== entry.item.originalDebtorCompanyId)
+  );
+  const ownedCandidateIds = anyCrossCompany
+    ? available.sources.filter((source) => source.projectStatus !== "project").map((source) => source.id)
+    : [];
+  const provenOwned = ownedCandidateIds.length
+    ? await readRegisteredCompanyOwnedSources(tx, ownedCandidateIds)
+    : new Map<string, string>();
+
+  if (anyAutoAllocate) {
+    const batchPlanned = planAccountSourceAllocationsBatch({
+      available,
+      accountKind: isPublicCash ? "public_cash" : "company",
+      payerCompanyId: isPublicCash ? null : company!.id,
+      crossCompanyPolicy: "operational",
+      ownedByCompanyIdMap: provenOwned,
+      items: validatedItems.map((entry) => ({
+        itemKey: entry.item.executionId,
+        amountCents: entry.item.amountCents,
+        projectId: entry.item.projectId,
+        originalDebtorCompanyId: entry.item.originalDebtorCompanyId,
+        manualAllocations: entry.autoAllocate
+          ? null
+          : entry.lines.map((line) => ({
+              sourceBatchId: line.sourceBatchId,
+              amountCents: line.amountCents
+            }))
+      }))
+    });
+    batchPlanned.items.forEach((plannedItem, idx) => {
+      validatedItems[idx]!.lines = plannedItem.allocations.map((line) => ({
+        sourceBatchId: line.sourceBatchId,
+        amountCents: BigInt(line.amountCents!)
+      }));
+    });
+  } else {
+    const totalDebitCentsBySource = new Map<string, bigint>();
+    for (const entry of validatedItems) {
+      for (const line of entry.lines) {
+        totalDebitCentsBySource.set(
+          line.sourceBatchId,
+          (totalDebitCentsBySource.get(line.sourceBatchId) ?? 0n) + line.amountCents
+        );
       }
     }
-  }
 
-  const provenOwned = await readRegisteredCompanyOwnedSources(tx, [...unassignedIds]);
-  const availableSourceById = new Map(available.sources.map((s) => [s.id, s]));
+    const availableSourceById = new Map(available.sources.map((s) => [s.id, s]));
 
-  for (const [sourceBatchId, debitCents] of totalDebitCentsBySource) {
-    const source = availableSourceById.get(sourceBatchId);
-    const debitYuan = new RegisteredBalanceDecimal(debitCents.toString()).div(100);
-    if (
-      !source ||
-      source.amountYuan.lt(debitYuan) ||
-      available.pendingAllocations.some((pending) => pending.candidateSourceIds.includes(sourceBatchId))
-    ) {
-      throw new ConflictException("所选项目资金来源余额不足或待核对");
+    for (const [sourceBatchId, debitCents] of totalDebitCentsBySource) {
+      const source = availableSourceById.get(sourceBatchId);
+      const debitYuan = new RegisteredBalanceDecimal(debitCents.toString()).div(100);
+      if (
+        !source ||
+        source.amountYuan.lt(debitYuan) ||
+        available.pendingAllocations.some((pending) => pending.candidateSourceIds.includes(sourceBatchId))
+      ) {
+        throw new ConflictException("所选项目资金来源余额不足或待核对");
+      }
     }
-  }
 
-  for (const entry of validatedItems) {
-    for (const line of entry.lines) {
-      const source = availableSourceById.get(line.sourceBatchId);
-      const sameCompanyPool = Boolean(
+    for (const entry of validatedItems) {
+      const itemCrossCompany = Boolean(
         !isPublicCash &&
           company &&
-          (!entry.item.originalDebtorCompanyId || company.id === entry.item.originalDebtorCompanyId) &&
-          (source?.projectStatus === "pending" || source?.projectStatus === "company_daily")
+          entry.item.originalDebtorCompanyId &&
+          company.id !== entry.item.originalDebtorCompanyId
       );
-      const eligible =
-        source &&
-        (entry.item.projectId !== null && source.projectStatus === "project"
-          ? source.projectId === entry.item.projectId
-          : source.projectStatus === "project"
-            ? false
-            : isPublicCash
-              ? source.projectStatus === "pending" || source.projectStatus === "company_daily"
-              : sameCompanyPool || provenOwned.get(source.id) === company?.id);
-      if (!eligible) {
-        throw new ConflictException("所选项目资金来源余额不足或待核对");
+      for (const line of entry.lines) {
+        const source = availableSourceById.get(line.sourceBatchId);
+        const eligible = Boolean(
+          source &&
+            (!itemCrossCompany
+              ? source.projectStatus === "project" ||
+                source.projectStatus === "pending" ||
+                source.projectStatus === "company_daily"
+              : entry.item.projectId !== null && source.projectStatus === "project"
+                ? source.projectId === entry.item.projectId
+                : source.projectStatus !== "project" && provenOwned.get(source.id) === company?.id)
+        );
+        if (!eligible) {
+          throw new ConflictException("所选项目资金来源余额不足或待核对");
+        }
       }
     }
   }
@@ -676,10 +759,14 @@ export async function appendRegisteredOperationalPaymentBatch(
   for (const [originId, state] of currentSourceState) {
     sourceBatchIdMap.set(originId, state.currentBatchId);
   }
+  const allocatedSourceBatchIds = [
+    ...new Set(validatedItems.flatMap((entry) => entry.lines.map((line) => line.sourceBatchId)))
+  ];
   input.onSettled?.({
     accountId: account.id,
     finalRegistrationId: prevRegistrationId,
-    sourceBatchIdMap
+    sourceBatchIdMap,
+    allocatedSourceBatchIds
   });
   return results;
 }

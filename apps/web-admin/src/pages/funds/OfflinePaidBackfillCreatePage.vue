@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
+import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import {
@@ -158,14 +159,34 @@ const isBeforeOpeningDate = computed(() =>
 const eligibleSources = computed(() => {
   const account = selectedAccount.value;
   if (!account) return [];
-  const projectId = form.projectId || null;
   return account.sources.filter(source => {
     if (Number(source.amountYuan) <= 0) return false;
-    if (source.projectStatus === "project") {
-      return projectId !== null && source.projectId === projectId;
-    }
-    return source.projectStatus === "pending" || source.projectStatus === "company_daily";
+    return (
+      source.projectStatus === "project" ||
+      source.projectStatus === "pending" ||
+      source.projectStatus === "company_daily"
+    );
   });
+});
+
+const manualSourceMode = ref(false);
+watch(() => form.scopeKey, () => {
+  manualSourceMode.value = false;
+});
+const backfillAutoPoolSources = computed(() =>
+  eligibleSources.value.map(source => ({
+    id: source.id,
+    label: source.sourceStatus === "known" ? (source.sourceName || "已核来源") : "出资方待核对",
+    subLabel: sourceProjectLabel(source),
+    amountYuan: source.amountYuan
+  }))
+);
+const backfillAllocationsModel = computed<Record<string, string>>({
+  get: () => allocationInputs,
+  set: (next) => {
+    for (const key of Object.keys(allocationInputs)) delete allocationInputs[key];
+    Object.assign(allocationInputs, next);
+  }
 });
 
 function parseYuanToCentsString(raw: string): bigint | null {
@@ -666,14 +687,23 @@ async function submit() {
   }
 
   let sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }> | undefined;
+  let autoAllocateSources = false;
   if (form.openingTreatment === "post_opening_deduct") {
-    sourceAllocations = eligibleSources.value.flatMap(source => {
-      const cents = parseYuanToCentsString(allocationInputs[source.id] ?? "");
-      return cents && cents > 0n ? [{ sourceBatchId: source.id, amountCents: cents.toString() }] : [];
-    });
-    if (!sourceAllocations.length || totalAllocatedCents.value !== paidAmountCents.value) {
-      submitError.value = "请填写资金来源池扣减金额，且合计必须等于实际付款金额";
-      return;
+    if (!manualSourceMode.value) {
+      if (eligibleSources.value.length === 0) {
+        submitError.value = "当前账户下暂无可用资金来源，请先核对资金账户余额";
+        return;
+      }
+      autoAllocateSources = true;
+    } else {
+      sourceAllocations = eligibleSources.value.flatMap(source => {
+        const cents = parseYuanToCentsString(allocationInputs[source.id] ?? "");
+        return cents && cents > 0n ? [{ sourceBatchId: source.id, amountCents: cents.toString() }] : [];
+      });
+      if (!sourceAllocations.length || totalAllocatedCents.value !== paidAmountCents.value) {
+        submitError.value = "请填写资金来源池扣减金额，且合计必须等于实际付款金额";
+        return;
+      }
     }
   }
 
@@ -731,7 +761,7 @@ async function submit() {
       invoiceFileId: invoiceFile.value?.id ?? null,
       repaymentVoucherFileId: repaymentVoucherFile.value?.id ?? null,
       expectedRegistrationId: selectedAccount.value.currentRegistrationId,
-      sourceAllocations,
+      ...(autoAllocateSources ? { autoAllocateSources: true } : { sourceAllocations }),
       confirmationPassword: form.confirmationPassword.trim() || undefined,
       idempotencyKey: form.idempotencyKey
     };
@@ -1209,39 +1239,23 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
         v-if="form.openingTreatment === 'post_opening_deduct' && selectedAccount"
         class="jg-surface-panel backfill-section"
       >
-        <h3>3. 扣减资金来源池</h3>
-        <p class="backfill-hint">
-          系统仅展示符合当前项目/公司日常归属规则的可用资金来源池；唯一可用来源池已自动填满，多来源池请逐笔填写扣减金额。
-        </p>
-        <t-alert
-          v-if="eligibleSources.length === 0"
-          theme="warning"
-          message="当前账户下暂无符合该项目归属且有余额的资金来源池，请核对「资金账户」余额与来源归属。"
-        />
-        <div
-          v-else
-          class="backfill-sources"
+        <h3>3. 扣减资金来源</h3>
+        <FundSourceAutoPoolFieldset
+          v-model:manual-mode="manualSourceMode"
+          v-model:allocations="backfillAllocationsModel"
+          :account-kind="selectedAccount.kind"
+          :account-name="selectedAccount.name"
+          :available-balance-yuan="selectedAccount.balanceYuan"
+          :sources="backfillAutoPoolSources"
+          unit="yuan"
+          :disabled="submitting"
         >
-          <div
-            v-for="source in eligibleSources"
-            :key="source.id"
-            class="backfill-source-row"
-          >
-            <div class="backfill-source-info">
-              <strong>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }}</strong>
-              <span>{{ sourceProjectLabel(source) }} · 可用 {{ formatLedgerMoney(source.amountYuan) }}</span>
-            </div>
-            <t-input
-              v-model="allocationInputs[source.id]"
-              v-input-mode="'decimal'"
-              placeholder="本次扣减金额（元）"
-              class="backfill-source-input"
-            />
-          </div>
-          <p class="backfill-hint">
-            已分配合计：<strong>¥{{ centsTextToYuanText(totalAllocatedCents.toString()) }}</strong> / 实付金额：<strong>¥{{ centsTextToYuanText((paidAmountCents ?? 0n).toString()) }}</strong>
-          </p>
-        </div>
+          <template #manual-footer>
+            <p class="backfill-hint">
+              已分配合计：<strong>¥{{ centsTextToYuanText(totalAllocatedCents.toString()) }}</strong> / 实付金额：<strong>¥{{ centsTextToYuanText((paidAmountCents ?? 0n).toString()) }}</strong>
+            </p>
+          </template>
+        </FundSourceAutoPoolFieldset>
       </section>
 
       <section class="jg-surface-panel backfill-section">

@@ -3798,8 +3798,8 @@ export class ExpenseClaimService {
             input.feeSourceAllocations,
             settledMeta.sourceBatchIdMap
           ),
-          preferredSourceBatchIds: funding.sourceAllocations.map(
-            (line) => settledMeta.sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
+          preferredSourceBatchIds: settledMeta.allocatedSourceBatchIds.map(
+            (sourceBatchId) => settledMeta.sourceBatchIdMap.get(sourceBatchId) ?? sourceBatchId
           ),
           idempotencyKey: `expense-claim-payment-bank-fee:${voucherFileId}`
         });
@@ -4258,8 +4258,11 @@ export class ExpenseClaimService {
               input.feeSourceAllocations,
               debited.sourceBatchIdMap
             ),
-            preferredSourceBatchIds: input.registeredFunding.sourceAllocations.map(
-              (line) => debited.sourceBatchIdMap?.get(line.sourceBatchId) ?? line.sourceBatchId
+            preferredSourceBatchIds: (
+              debited.allocatedSourceBatchIds ??
+              (input.registeredFunding.sourceAllocations ?? []).map((line) => line.sourceBatchId)
+            ).map(
+              (sourceBatchId) => debited.sourceBatchIdMap?.get(sourceBatchId) ?? sourceBatchId
             ),
             idempotencyKey: `employee-loan-bank-fee:${voucherFileId}`
           });
