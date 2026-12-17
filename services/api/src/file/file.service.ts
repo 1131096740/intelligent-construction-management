@@ -3936,6 +3936,59 @@ export class FileService {
       return;
     }
 
+    const legacyDebtOffsetClient = tx as unknown as {
+      contractLegacyDebtOffset?: Prisma.TransactionClient["contractLegacyDebtOffset"];
+    };
+    const legacyDebtOffsetEvidence = typeof legacyDebtOffsetClient.contractLegacyDebtOffset?.findUnique === "function"
+      ? await legacyDebtOffsetClient.contractLegacyDebtOffset.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (legacyDebtOffsetEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "comprehensive_staff",
+        "contract_director",
+        "contract_staff",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取老项目旧欠抵扣核销佐证文件");
+      }
+      return;
+    }
+
+    const companyPoolReceiptClient = tx as unknown as {
+      companyPoolReceipt?: Prisma.TransactionClient["companyPoolReceipt"];
+    };
+    const companyPoolReceiptEvidence = typeof companyPoolReceiptClient.companyPoolReceipt?.findUnique === "function"
+      ? await companyPoolReceiptClient.companyPoolReceipt.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (companyPoolReceiptEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取统筹资金入账凭证");
+      }
+      return;
+    }
+
     const principalRepaymentBackfillClient = tx as unknown as {
       principalRepaymentBackfillRecord?: Prisma.TransactionClient["principalRepaymentBackfillRecord"];
     };

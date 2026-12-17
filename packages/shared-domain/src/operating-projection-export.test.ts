@@ -48,6 +48,9 @@ describe("operating projection export contract", () => {
     expect(operatingProjectionExportMatches("project_operating_ledger_detail", "history_expense_correction", "expense", "confirmed_cost", "A")).toBe(true);
     expect(operatingProjectionExportMatches("project_operating_ledger_detail", "offline_paid_backfill", "expense", "confirmed_cost", "A")).toBe(true);
     expect(operatingProjectionExportMatches("company_project_funds_subledger", "offline_paid_backfill", "expense", "company_project_funds_decrease", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("project_operating_ledger_detail", "contract_legacy_debt_offset", "expense", "confirmed_cost", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "contract_legacy_debt_offset", "expense", "confirmed_cost", "A")).toBe(false);
+    expect(operatingProjectionExportMatches("receivable_payable_cashflow_detail", "contract_legacy_debt_offset", "expense", "confirmed_cost", "A")).toBe(false);
   });
   it("does not silently accept unknown values or inherited property names", () => {
     for (const value of ["new_kind", "constructor", "__proto__"]) {

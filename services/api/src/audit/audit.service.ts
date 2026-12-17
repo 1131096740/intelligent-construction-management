@@ -412,6 +412,10 @@ export class AuditService {
         return `/资金账户/垫资借款/${encodeURIComponent(businessId)}`;
       case "non_operating_income":
         return `/资金账户/营业外收入/${encodeURIComponent(businessId)}`;
+      case "company_pool_receipt":
+        return `/资金账户/统筹资金入账/${encodeURIComponent(businessId)}`;
+      case "contract_legacy_debt_offset":
+        return `/合同管理/老项目旧欠抵扣/${encodeURIComponent(businessId)}`;
       case "project_cash_return":
         return `/资金账户/项目现金回流/${encodeURIComponent(businessId)}`;
       case "company_transfer":

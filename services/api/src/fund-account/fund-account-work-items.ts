@@ -17,7 +17,9 @@ export const FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES = [
   "bank_fee_registration",
   "outbound_loan_backfill",
   "outbound_loan_repayment",
-  "loan_bilateral_offset"
+  "loan_bilateral_offset",
+  "contract_legacy_debt_offset",
+  "company_pool_receipt"
 ] as const;
 
 async function loadApplicantNames(
@@ -120,20 +122,27 @@ export async function fundHistoricalReceiptWorkItems(
     prisma.bankFeeRegistration?.findMany ||
     prisma.outboundLoan?.findMany ||
     prisma.outboundLoanRepayment?.findMany ||
-    prisma.loanBilateralOffsetRecord?.findMany
+    prisma.loanBilateralOffsetRecord?.findMany ||
+    prisma.contractLegacyDebtOffset?.findMany ||
+    prisma.companyPoolReceipt?.findMany
   );
   if (!hasAnyModel) return [];
 
   return prisma.$transaction(async (tx) => {
     const roles = await currentFundCompanyRoles(tx, userId);
-    if (
-      !roles.some(
-        (role) =>
-          role === "finance_director" ||
-          role === "finance_staff" ||
-          role === "comprehensive_director"
-      )
-    ) {
+    const hasFundRole = roles.some(
+      (role) =>
+        role === "finance_director" ||
+        role === "finance_staff" ||
+        role === "comprehensive_director"
+    );
+    const hasLegacyOffsetSubmitRole = roles.some(
+      (role) =>
+        role === "comprehensive_staff" ||
+        role === "contract_director" ||
+        role === "contract_staff"
+    );
+    if (!hasFundRole && !hasLegacyOffsetSubmitRole) {
       return [];
     }
 
@@ -151,9 +160,11 @@ export async function fundHistoricalReceiptWorkItems(
       bankFees,
       outboundLoanBackfills,
       outboundLoanRepayments,
-      loanBilateralOffsets
+      loanBilateralOffsets,
+      legacyDebtOffsets,
+      companyPoolReceipts
     ] = await Promise.all([
-      tx.projectCashReturnRegistration?.findMany
+      hasFundRole && tx.projectCashReturnRegistration?.findMany
         ? tx.projectCashReturnRegistration.findMany({
             where: statusWhere,
             orderBy: [{ updatedAt: "desc" }],
@@ -163,6 +174,7 @@ export async function fundHistoricalReceiptWorkItems(
               code: true,
               status: true,
               revision: true,
+              attributionScope: true,
               netCashReceivedCents: true,
               receivedOn: true,
               createdByUserId: true,
@@ -174,7 +186,7 @@ export async function fundHistoricalReceiptWorkItems(
             }
           })
         : Promise.resolve([]),
-      tx.registeredFundAdvanceReceipt?.findMany
+      hasFundRole && tx.registeredFundAdvanceReceipt?.findMany
         ? tx.registeredFundAdvanceReceipt.findMany({
             where: statusWhere,
             orderBy: [{ updatedAt: "desc" }],
@@ -197,7 +209,7 @@ export async function fundHistoricalReceiptWorkItems(
             }
           })
         : Promise.resolve([]),
-      tx.nonOperatingIncomeRegistration?.findMany
+      hasFundRole && tx.nonOperatingIncomeRegistration?.findMany
         ? tx.nonOperatingIncomeRegistration.findMany({
             where: statusWhere,
             orderBy: [{ updatedAt: "desc" }],
@@ -221,7 +233,7 @@ export async function fundHistoricalReceiptWorkItems(
             }
           })
         : Promise.resolve([]),
-      tx.offlinePaidBackfillRecord?.findMany
+      hasFundRole && tx.offlinePaidBackfillRecord?.findMany
         ? tx.offlinePaidBackfillRecord.findMany({
             where: statusWhere,
             orderBy: [{ updatedAt: "desc" }],
@@ -245,7 +257,7 @@ export async function fundHistoricalReceiptWorkItems(
             }
           })
         : Promise.resolve([]),
-      tx.principalRepaymentBackfillRecord?.findMany
+      hasFundRole && tx.principalRepaymentBackfillRecord?.findMany
         ? tx.principalRepaymentBackfillRecord.findMany({
             where: statusWhere,
             orderBy: [{ updatedAt: "desc" }],
@@ -271,7 +283,7 @@ export async function fundHistoricalReceiptWorkItems(
             }
           })
         : Promise.resolve([]),
-      tx.bankFeeRegistration?.findMany
+      hasFundRole && tx.bankFeeRegistration?.findMany
         ? tx.bankFeeRegistration.findMany({
             where: statusWhere,
             orderBy: [{ updatedAt: "desc" }],
@@ -293,7 +305,7 @@ export async function fundHistoricalReceiptWorkItems(
             }
           })
         : Promise.resolve([]),
-      tx.outboundLoan?.findMany
+      hasFundRole && tx.outboundLoan?.findMany
         ? tx.outboundLoan.findMany({
             where: {
               entryMode: "backfill",
@@ -322,7 +334,7 @@ export async function fundHistoricalReceiptWorkItems(
             }
           })
         : Promise.resolve([]),
-      tx.outboundLoanRepayment?.findMany
+      hasFundRole && tx.outboundLoanRepayment?.findMany
         ? tx.outboundLoanRepayment.findMany({
             where: statusWhere,
             orderBy: [{ updatedAt: "desc" }],
@@ -350,7 +362,7 @@ export async function fundHistoricalReceiptWorkItems(
             }
           })
         : Promise.resolve([]),
-      tx.loanBilateralOffsetRecord?.findMany
+      hasFundRole && tx.loanBilateralOffsetRecord?.findMany
         ? tx.loanBilateralOffsetRecord.findMany({
             where: statusWhere,
             orderBy: [{ updatedAt: "desc" }],
@@ -370,6 +382,52 @@ export async function fundHistoricalReceiptWorkItems(
               createdBy: { select: { name: true } }
             }
           })
+        : Promise.resolve([]),
+      tx.contractLegacyDebtOffset?.findMany
+        ? tx.contractLegacyDebtOffset.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              supplierName: true,
+              legacyProjectName: true,
+              amountCents: true,
+              occurredOn: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              project: { select: { id: true, name: true } },
+              createdBy: { select: { name: true } }
+            }
+          })
+        : Promise.resolve([]),
+      hasFundRole && tx.companyPoolReceipt?.findMany
+        ? tx.companyPoolReceipt.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              accountNameSnapshot: true,
+              sourceLabel: true,
+              payerName: true,
+              amountCents: true,
+              receivedOn: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              createdBy: { select: { name: true } }
+            }
+          })
         : Promise.resolve([])
     ]);
 
@@ -377,6 +435,7 @@ export async function fundHistoricalReceiptWorkItems(
 
     for (const row of cashReturns) {
       const isPending = row.status === "pending_review";
+      const isPoolScope = row.attributionScope === "company_pool" || !row.project;
       items.push({
         [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
         id: `project-cash-return:${row.id}:${row.status}:${row.revision}`,
@@ -387,15 +446,68 @@ export async function fundHistoricalReceiptWorkItems(
         businessCode: row.code,
         businessStatus: row.status,
         title: isPending
-          ? `项目现金回流待复核（${row.code}）`
-          : `项目现金回流已退回待修改（${row.code}）`,
-        projectName: row.project?.name ?? "公共现金",
+          ? `${isPoolScope ? "多项目混池现金回流" : "项目现金回流"}待复核（${row.code}）`
+          : `${isPoolScope ? "多项目混池现金回流" : "项目现金回流"}已退回待修改（${row.code}）`,
+        projectName: row.project?.name ?? "多项目混池（公司统筹）",
         projectId: row.project?.id,
         amountText: `¥${formatMoneyCentsAsYuan(row.netCashReceivedCents)}`,
         currentNode: isPending ? "财务主管复核" : "已退回待修改",
         stayedText: "",
         nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
         targetPath: `/资金账户/项目现金回流/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of legacyDebtOffsets) {
+      const isPending = row.status === "pending_review";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `contract-legacy-debt-offset:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "contract_legacy_debt_offset",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `老项目旧欠抵扣核销待复核（${row.code} · ${row.legacyProjectName}）`
+          : `老项目旧欠抵扣核销已退回待修改（${row.code}）`,
+        projectName: row.project?.name ?? row.legacyProjectName,
+        projectId: row.project?.id,
+        amountText: `¥${formatMoneyCentsAsYuan(row.amountCents)}`,
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/合同管理/老项目旧欠抵扣/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of companyPoolReceipts) {
+      const isPending = row.status === "pending_review";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `company-pool-receipt:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "company_pool_receipt",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${row.accountNameSnapshot}统筹资金入账待复核（${row.code}）`
+          : `${row.accountNameSnapshot}统筹资金入账已退回待修改（${row.code}）`,
+        projectName: `公司统筹 · ${row.sourceLabel}`,
+        amountText: `¥${formatMoneyCentsAsYuan(row.amountCents)}`,
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/资金账户/统筹资金入账/${encodeURIComponent(row.id)}`,
         tone: isPending ? "warning" : "danger",
         applicantName: row.createdBy?.name,
         canHandle: true

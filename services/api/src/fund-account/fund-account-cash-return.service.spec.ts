@@ -627,4 +627,98 @@ describe("FundAccountCashReturnService validation & authorization", () => {
     });
     expect(reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
   });
+
+  it("supports Channel 3 multi-project pool (attributionScope=company_pool) without projectId, minting projectStatus=pending pool batch", async () => {
+    const { service, tx } = makeService(["comprehensive_director"], {
+      custodianId: "actor-1",
+      asOfDate: "2026-12-01",
+      balanceYuan: "50000.0000"
+    });
+    const createdBatches: Array<Record<string, unknown>> = [];
+    (tx as Record<string, unknown>).registeredFundAccount = {
+      ...tx.registeredFundAccount,
+      update: jest.fn().mockResolvedValue({})
+    };
+    (tx as Record<string, unknown>).publicCashCustody = {
+      findUnique: jest.fn().mockResolvedValue({ currentCustodianId: "actor-1" })
+    };
+    (tx.fundAccountBalanceRegistration as Record<string, unknown>).create = jest
+      .fn()
+      .mockResolvedValue({ id: "reg-2", version: 2, balanceYuan: { toFixed: () => "148000.0000" } });
+    (tx.fundAccountSourceBatch as Record<string, unknown>).createMany = jest
+      .fn()
+      .mockImplementation(async (args: { data: Array<Record<string, unknown>> }) => {
+        createdBatches.push(...args.data);
+        return { count: args.data.length };
+      });
+    (tx.fundAccountSourceBatch as Record<string, unknown>).create = jest
+      .fn()
+      .mockImplementation(async (args: { data: Record<string, unknown> }) => {
+        const row = { id: "batch-pool-cr", ...args.data };
+        createdBatches.push(row);
+        return row;
+      });
+    (tx.projectCashReturnRegistration as Record<string, unknown>).findFirst = jest
+      .fn()
+      .mockResolvedValue(null);
+    (tx.projectCashReturnRegistration as Record<string, unknown>).create = jest
+      .fn()
+      .mockImplementation(async (args: { data: Record<string, unknown> }) => ({
+        id: "cr-pool-1",
+        code: "XJHL-20261215-001",
+        status: "confirmed",
+        revision: 1,
+        ...args.data
+      }));
+    (tx as Record<string, unknown>).$executeRaw = jest.fn().mockResolvedValue(1);
+
+    // Rejects company_pool when reduceOriginalCost=true or projectId supplied
+    await expect(
+      service.register("actor-1", {
+        attributionScope: "company_pool",
+        projectId: "proj-1",
+        sourceKind: "other",
+        grossReturnedAmountYuan: "100000",
+        netCashReceivedYuan: "98000",
+        handlingFeeYuan: "2000",
+        receivedOn: "2026-12-15",
+        openingTreatment: "post_opening_add",
+        reduceOriginalCost: false,
+        evidenceReference: "多项目混池现金回流",
+        idempotencyKey: "cr-pool-bad-1"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // Valid company_pool registration without projectId
+    const res = await service.register("actor-1", {
+      attributionScope: "company_pool",
+      sourceKind: "other",
+      counterpartyName: "混合项目回流班组",
+      grossReturnedAmountYuan: "100000",
+      netCashReceivedYuan: "98000",
+      handlingFeeYuan: "2000",
+      receivedOn: "2026-12-15",
+      openingTreatment: "post_opening_add",
+      reduceOriginalCost: false,
+      evidenceReference: "多项目混池现金回流凭据",
+      expectedRegistrationId: "reg-1",
+      idempotencyKey: "cr-pool-ok-1"
+    });
+    expect(res.status).toBe("confirmed");
+    const newPoolBatch = createdBatches.find(b => b.projectStatus === "pending");
+    expect(newPoolBatch).toBeDefined();
+    expect(newPoolBatch!.projectId).toBeNull();
+  });
+
+  it("returns top-level canRegister in options() when called without projectId for company_pool mode", async () => {
+    const { service } = makeService(["comprehensive_director"], {
+      custodianId: "actor-1",
+      asOfDate: "2026-12-01",
+      balanceYuan: "50000.0000"
+    });
+    const opts = await service.options("actor-1", undefined);
+    expect(opts.canRegister).toBe(true);
+    expect(opts.project).toBeNull();
+    expect(opts.publicCash.canRegister).toBe(true);
+  });
 });

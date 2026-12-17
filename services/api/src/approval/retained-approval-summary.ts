@@ -302,6 +302,12 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "non_operating_income") {
     return `/资金账户/营业外收入/${encodeURIComponent(businessId)}`;
   }
+  if (businessType === "company_pool_receipt") {
+    return `/资金账户/统筹资金入账/${encodeURIComponent(businessId)}`;
+  }
+  if (businessType === "contract_legacy_debt_offset") {
+    return `/合同管理/老项目旧欠抵扣/${encodeURIComponent(businessId)}`;
+  }
   if (businessType === "offline_paid_backfill") {
     return `/线下已付补录/${encodeURIComponent(businessId)}`;
   }

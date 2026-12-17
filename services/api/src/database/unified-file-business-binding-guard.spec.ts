@@ -226,7 +226,9 @@ function schemaFileBindings(): string[] {
           binding === "OutboundLoanWriteOff.evidenceFileId" ||
           binding === "LoanBilateralOffsetRecord.evidenceFileId" ||
           binding === "ExpenseClaimPaymentBatch.voucherFileId" ||
-          binding === "UserFormDraftAttachment.fileId") continue;
+          binding === "UserFormDraftAttachment.fileId" ||
+          binding === "ContractLegacyDebtOffset.evidenceFileId" ||
+          binding === "CompanyPoolReceipt.evidenceFileId") continue;
       bindings.push(binding);
     }
   }

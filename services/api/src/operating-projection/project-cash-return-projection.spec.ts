@@ -552,4 +552,29 @@ describe("projectCashReturnProjectionFacts & OperatingProjection integration", (
     expect(companyOnly.actualFunds.confirmedProjectOutflowsCents).toBe("100000000");
     expect(companyOnly.actualFunds.netProjectCashPositionCents).toBe("0");
   });
+
+  it("excludes company_pool (projectId=null) cash returns from single-project operating ledger and keeps handling fee out of project costs", () => {
+    const poolReturn: ActiveProjectCashReturnRow = {
+      id: "cr-pool-1",
+      code: "XJHL-20261215-009",
+      projectId: null,
+      attributionScope: "company_pool",
+      sourceKind: "other",
+      linkedCompanyEntityId: null,
+      linkedCompanyNameSnapshot: null,
+      contractCodeSnapshot: null,
+      counterpartyName: "混池回流方",
+      grossReturnedAmountCents: 10_000_000n,
+      handlingFeeAmountCents: 300_000n,
+      netCashReceivedCents: 9_700_000n,
+      receivedOn: "2026-12-15",
+      reduceOriginalCost: false,
+      openingTreatment: "post_opening_add",
+      confirmedAt: new Date("2026-12-15T06:00:00.000Z")
+    };
+
+    expect(projectCashReturnProjectionFacts(poolReturn, project)).toEqual([]);
+    expect(summarizeProjectCashReturnPublicCashInflow([poolReturn], undefined)).toBe(0n);
+    expect(summarizeProjectCashReturnExternalPaidOffset([poolReturn], undefined)).toBe(0n);
+  });
 });

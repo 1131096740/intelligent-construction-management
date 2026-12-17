@@ -426,6 +426,7 @@ export type ProjectionTimelineSource =
   | "refund"
   | "correction"
   | "cash_return"
+  | "legacy_debt_offset"
   | "non_operating_income"
   | "offline_paid_backfill";
 
@@ -454,6 +455,7 @@ export function mergeProjectionTimeline<Fact extends ProjectionTimelineCoordinat
         row.source === "refund" ||
         row.source === "correction" ||
         row.source === "cash_return" ||
+        row.source === "legacy_debt_offset" ||
         row.source === "non_operating_income" ||
         row.source === "offline_paid_backfill") && Boolean(row.id);
   };
