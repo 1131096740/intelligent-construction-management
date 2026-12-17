@@ -924,3 +924,79 @@ function affiliateFactTx() {
     }
   };
 }
+
+describe("P0-7d: included_in_opening 对上收款与自营总包业主直收不虚增公司项目资金", () => {
+  it("affiliate_remittance_to_company 标为 included_in_opening 时不发 company_project_funds_increase，保留应收冲减与施工企业资金减少", async () => {
+    const adapter = new ProjectUpstreamFundFactOperatingSourceAdapter();
+    const tx = remittanceFundTx();
+    const baseRow = await tx.projectUpstreamFundFact.findFirst();
+    tx.projectUpstreamFundFact.findFirst = jest.fn().mockResolvedValue({
+      ...baseRow,
+      fundOpeningTreatment: "included_in_opening"
+    });
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "fund-fact-remittance-1"
+    });
+    expect(snapshot).not.toBeNull();
+    const { input } = adapter.toOperatingFactInput(snapshot!);
+    expect(input.impacts.map((imp) => imp.impactKind)).toEqual([
+      "receivable_decrease",
+      "construction_enterprise_funds_decrease"
+    ]);
+    expect(input.impacts.some((imp) => imp.impactKind === "company_project_funds_increase")).toBe(false);
+  });
+
+  it("owner_payment_to_company 标为 included_in_opening 时不发 company_project_funds_increase，保留业主应收冲减；post_opening_add 正常发资金增加", async () => {
+    const adapter = new ProjectUpstreamFundFactOperatingSourceAdapter();
+    const makeTx = (fundOpeningTreatment: "included_in_opening" | "post_opening_add") => {
+      const tx = upstreamFundTx();
+      tx.projectUpstreamFundFact.findFirst = jest.fn().mockResolvedValue({
+        id: `owner-direct-${fundOpeningTreatment}`,
+        projectId: "project-1",
+        factType: "owner_payment_to_company",
+        entryKind: "original",
+        adjustsFactId: null,
+        effectDirection: "increase",
+        occurredAt: new Date("2026-08-05T00:00:00.000Z"),
+        amountCents: 10_000_00n,
+        counterpartyName: "建设单位",
+        basisType: "written",
+        deductionCategory: null,
+        upstreamSettlementId: null,
+        companyEntityId: "company-gc-1",
+        fundOpeningTreatment,
+        affiliateAssignmentId: "affiliate-assignment-1",
+        affiliateBusinessPartyVersionId: "affiliate-version-1",
+        affiliateNameSnapshot: "自营总包锚点",
+        description: "业主直付我方",
+        evidenceFileId: "file-1",
+        documentVersion: 1,
+        recordedByUserId: "finance-1",
+        confirmedByUserId: "finance-director-1",
+        confirmedAt: new Date("2026-08-05T01:00:00.000Z")
+      });
+      return tx;
+    };
+
+    const openingSnapshot = await adapter.readSourceSnapshot(makeTx("included_in_opening") as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "owner-direct-included_in_opening"
+    });
+    const openingResult = adapter.toOperatingFactInput(openingSnapshot!);
+    expect(openingResult.input.impacts.map((imp) => imp.impactKind)).toEqual(["receivable_decrease"]);
+
+    const postSnapshot = await adapter.readSourceSnapshot(makeTx("post_opening_add") as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "owner-direct-post_opening_add"
+    });
+    const postResult = adapter.toOperatingFactInput(postSnapshot!);
+    expect(postResult.input.impacts.map((imp) => imp.impactKind)).toEqual([
+      "company_project_funds_increase",
+      "receivable_decrease"
+    ]);
+  });
+});

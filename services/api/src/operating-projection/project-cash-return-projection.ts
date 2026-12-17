@@ -243,3 +243,35 @@ export function summarizeProjectCashReturnPublicCashInflow(
   }
   return total;
 }
+
+/**
+ * Sums net cash returned to public cash on cost-reducing cash returns so
+ * `actualFunds.projectExternalPaidCents` does not double-count recycled cash
+ * when it is subsequently spent from public cash.
+ */
+export function summarizeProjectCashReturnExternalPaidOffset(
+  rows: readonly ActiveProjectCashReturnRow[],
+  filters: ProjectionFilters | undefined
+): bigint {
+  if (
+    filters?.companyEntityId ||
+    filters?.constructionEnterpriseId ||
+    filters?.costCategoryCode ||
+    filters?.counterpartyId
+  ) {
+    return 0n;
+  }
+  if (filters?.sourceType && filters.sourceType !== PROJECT_CASH_RETURN_SOURCE_TYPE) return 0n;
+  let total = 0n;
+  for (const row of rows) {
+    if (!row.reduceOriginalCost || row.netCashReceivedCents <= 0n) continue;
+    if (
+      filters?.contractRelationship &&
+      relationshipForSourceKind(row.sourceKind) !== filters.contractRelationship
+    ) {
+      continue;
+    }
+    total += row.netCashReceivedCents;
+  }
+  return total;
+}

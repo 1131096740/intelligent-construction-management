@@ -9,7 +9,8 @@ import {
   normalizeLoanLedgerTab,
   outboundStatusTagTheme,
   resolveCompanyTransferDetailRoute,
-  resolveLoanLedgerActionPermissions
+  resolveLoanLedgerActionPermissions,
+  sumLoanLedgerYuan
 } from "./loan-ledger.helpers";
 
 describe("loan-ledger.helpers", () => {
@@ -64,6 +65,8 @@ describe("loan-ledger.helpers", () => {
     expect(isPositiveYuan("0.0001")).toBe(true);
     expect(isPositiveYuan("0.0000")).toBe(false);
     expect(isPositiveYuan("-1.0000")).toBe(false);
+    expect(sumLoanLedgerYuan(["50000.0000", "15000.2500"])).toBe("65000.2500");
+    expect(sumLoanLedgerYuan(["50000.0000", undefined, null])).toBe("50000.0000");
   });
 
   it("规范化 Tab 参数、构建跳转深链与状态配色", () => {

@@ -34,7 +34,7 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   "spot_procurement_receipt_review", "spot_procurement_payment_approval", "spot_procurement_payment_execution",
   "spot_procurement_refund", "spot_procurement_invoice_record",
   "contract_takeover_historical_payment", "project_expense_execution",
-  "expense_claim", "expense_claim_execution", "wage_statement_version", "fund_movement", "fund_execution",
+  "expense_claim", "expense_claim_execution", "history_expense_batch", "history_expense_correction", "wage_statement_version", "fund_movement", "fund_execution",
   "clearing_event_version", "project_necessary_expense_reserve_entry",
   "project_fund_dispute_entry", "operating_takeover",
   "temporary_contract_advance_event"
@@ -74,7 +74,7 @@ export const OPERATING_EXPORT_SOURCE_KINDS = Object.freeze({
   spot_procurement_receipt_review: none, spot_procurement_payment_approval: none, spot_procurement_payment_execution: none,
   spot_procurement_refund: none, spot_procurement_invoice_record: none,
   contract_takeover_historical_payment: history, project_expense_execution: none,
-  expense_claim: none, expense_claim_execution: none, wage_statement_version: none,
+  expense_claim: none, expense_claim_execution: none, history_expense_batch: history, history_expense_correction: history, wage_statement_version: none,
   fund_movement: none, fund_execution: none, clearing_event_version: none, project_necessary_expense_reserve_entry: none,
   project_fund_dispute_entry: none, operating_takeover: history,
   temporary_contract_advance_event: none

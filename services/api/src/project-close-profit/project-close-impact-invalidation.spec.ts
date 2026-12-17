@@ -1,6 +1,7 @@
 import {
   createOperatingImpactInvalidator,
   invalidateProjectCloseForNonOperatingIncome,
+  invalidateProjectCloseForOfflinePaidBackfill,
   invalidateProjectCloseForOperatingImpact,
   invalidateProjectCloseForParticipationChange,
   invalidateProjectCloseForProjectCashReturn
@@ -159,6 +160,37 @@ describe("project close automatic impact invalidation", () => {
       data: expect.objectContaining({
         sourceType: "project_cash_return",
         sourceId: "cr-1:reversed",
+        affectedStages: [
+          "downstream_cost_confirmed",
+          "final_profit_confirmed",
+          "profit_distribution_completed",
+          "project_funds_cleared"
+        ]
+      })
+    });
+    expect(tx.projectCloseStageVersion.create).toHaveBeenCalledTimes(4);
+
+    tx.projectCloseImpact.create.mockClear();
+    tx.projectCloseStageVersion.create.mockClear();
+
+    await invalidateProjectCloseForOfflinePaidBackfill(tx as never, {
+      id: "bf-1",
+      projectId: "project-1",
+      businessType: "spot_procurement_payment",
+      openingTreatment: "post_opening_deduct",
+      accountKind: "company",
+      companyEntityId: "co-a",
+      paidAmountCents: 250_000n,
+      loanOffsetAmountCents: 0n,
+      event: "confirmed",
+      observedAt: new Date("2026-12-09T12:00:00.000Z"),
+      actorUserId: "finance-director"
+    });
+
+    expect(tx.projectCloseImpact.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        sourceType: "offline_paid_backfill",
+        sourceId: "bf-1:confirmed",
         affectedStages: [
           "downstream_cost_confirmed",
           "final_profit_confirmed",

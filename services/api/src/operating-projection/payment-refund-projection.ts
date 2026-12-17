@@ -426,7 +426,8 @@ export type ProjectionTimelineSource =
   | "refund"
   | "correction"
   | "cash_return"
-  | "non_operating_income";
+  | "non_operating_income"
+  | "offline_paid_backfill";
 
 export interface ProjectionTimelineCoordinate {
   occurredAt: string;
@@ -453,7 +454,8 @@ export function mergeProjectionTimeline<Fact extends ProjectionTimelineCoordinat
         row.source === "refund" ||
         row.source === "correction" ||
         row.source === "cash_return" ||
-        row.source === "non_operating_income") && Boolean(row.id);
+        row.source === "non_operating_income" ||
+        row.source === "offline_paid_backfill") && Boolean(row.id);
   };
   if (after && !valid(after)) throw new ConflictException("经营明细游标不正确，请刷新第一页");
   const compare = (a: ProjectionTimelineCoordinate, b: ProjectionTimelineCoordinate) => {

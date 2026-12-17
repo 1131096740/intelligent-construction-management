@@ -262,6 +262,17 @@ export class RecordTemporaryContractAdvanceExecutionDto {
   @IsString({ message: "财务主管代办原因必须是文字" })
   @IsMaxUnicodeTextLength({ max: 500, message: "财务主管代办原因不能超过 500 个字" })
   directorProxyReason?: string;
+
+  @IsOptional()
+  @IsString({ message: "实际付款资金账户必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 200, message: "实际付款资金账户格式不正确" })
+  scopeKey?: string;
+
+  @IsOptional()
+  @IsIn(["not_included", "included_in_opening"], {
+    message: "期初归属处理方式只能是未含期初或已含期初"
+  })
+  openingTreatment?: "not_included" | "included_in_opening";
 }
 
 export class BindTemporaryContractAdvanceContractDto {
@@ -348,6 +359,11 @@ export class RecordTemporaryContractAdvanceRefundDto {
     blankMessage: "登录密码不能为空白"
   })
   confirmationPassword!: string;
+
+  @IsOptional()
+  @IsString({ message: "实际收款资金账户必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 200, message: "实际收款资金账户格式不正确" })
+  scopeKey?: string;
 }
 
 export class RequestTemporaryContractAdvanceExpenseConversionDto {

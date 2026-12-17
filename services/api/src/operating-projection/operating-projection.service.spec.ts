@@ -380,6 +380,118 @@ describe("OperatingProjectionService", () => {
     expect(rows[1]).toContain('"-0.0100"');
   });
 
+  it("P0-7e: readProjectInTransaction handles V2 contract_version (known & null), contract_signed_change, contract_economic_review, and contract_work_completion without 400 crash", async () => {
+    const readAt = new Date("2026-11-26T02:00:00Z");
+    const occurredAt = new Date("2026-11-20T00:00:00Z");
+    const baseFact = {
+      projectId: project.id,
+      sourceVersion: 1,
+      occurredAt,
+      confirmedAt: occurredAt,
+      affiliateBusinessPartyVersionId: "enterprise-v1",
+      affiliateNameSnapshot: "施工单位",
+      operatingLevel: "project",
+      evidenceLevel: "A",
+      entryKind: "original",
+      numericProtocolVersion: 2,
+      amountCents: null,
+      subjectSnapshot: {}
+    };
+    const v2KnownContract = {
+      ...baseFact,
+      id: "fact-cv-known",
+      sourceType: "contract_version",
+      sourceBusinessId: "cv-1",
+      sourceBusinessCode: "HT-V2-001",
+      factKind: "downstream_contract",
+      direction: "neutral",
+      amountYuan: new Prisma.Decimal("1000.0050"),
+      sourceSnapshot: { contractRelationship: "inside" }
+    };
+    const v2UnknownContract = {
+      ...baseFact,
+      id: "fact-cv-null",
+      sourceType: "contract_version",
+      sourceBusinessId: "cv-2",
+      sourceBusinessCode: "HT-V2-002",
+      factKind: "downstream_contract",
+      direction: "neutral",
+      amountYuan: null,
+      sourceSnapshot: { contractRelationship: "inside" }
+    };
+    const v2SignedChange = {
+      ...baseFact,
+      id: "fact-csc",
+      sourceType: "contract_signed_change",
+      sourceBusinessId: "csc-1",
+      sourceBusinessCode: "BC-V2-001",
+      factKind: "downstream_contract",
+      direction: "neutral",
+      amountYuan: new Prisma.Decimal("200.0000"),
+      sourceSnapshot: { contractRelationship: "inside" }
+    };
+    const v2WorkCompletion = {
+      ...baseFact,
+      id: "fact-cwc",
+      sourceType: "contract_work_completion",
+      sourceBusinessId: "cwc-1",
+      sourceBusinessCode: "LY-V2-001",
+      factKind: "downstream_settlement",
+      direction: "outflow",
+      amountYuan: new Prisma.Decimal("500.0000"),
+      sourceSnapshot: { contractRelationship: "inside" }
+    };
+    const impacts = [
+      {
+        id: "imp-cv-known", factId: v2KnownContract.id, fact: v2KnownContract,
+        sourceType: v2KnownContract.sourceType, sourceBusinessId: v2KnownContract.sourceBusinessId,
+        sourceImpactKey: "commit", impactKind: "contract_commitment_reference", direction: "increase",
+        subjectRole: null, subjectKind: null, subjectId: null, costCategoryCode: null, fundPurpose: null,
+        numericProtocolVersion: 2, amountCents: null, amountYuan: new Prisma.Decimal("1000.0050"), impactSnapshot: {}
+      },
+      {
+        id: "imp-cv-null", factId: v2UnknownContract.id, fact: v2UnknownContract,
+        sourceType: v2UnknownContract.sourceType, sourceBusinessId: v2UnknownContract.sourceBusinessId,
+        sourceImpactKey: "commit", impactKind: "contract_commitment_reference", direction: "notice",
+        subjectRole: null, subjectKind: null, subjectId: null, costCategoryCode: null, fundPurpose: null,
+        numericProtocolVersion: 2, amountCents: null, amountYuan: null, impactSnapshot: {}
+      },
+      {
+        id: "imp-csc", factId: v2SignedChange.id, fact: v2SignedChange,
+        sourceType: v2SignedChange.sourceType, sourceBusinessId: v2SignedChange.sourceBusinessId,
+        sourceImpactKey: "commit", impactKind: "contract_commitment_reference", direction: "increase",
+        subjectRole: null, subjectKind: null, subjectId: null, costCategoryCode: null, fundPurpose: null,
+        numericProtocolVersion: 2, amountCents: null, amountYuan: new Prisma.Decimal("200.0000"), impactSnapshot: {}
+      },
+      {
+        id: "imp-cwc", factId: v2WorkCompletion.id, fact: v2WorkCompletion,
+        sourceType: v2WorkCompletion.sourceType, sourceBusinessId: v2WorkCompletion.sourceBusinessId,
+        sourceImpactKey: "cost", impactKind: "confirmed_cost", direction: "increase",
+        subjectRole: null, subjectKind: null, subjectId: null, costCategoryCode: "other_project_cost", fundPurpose: null,
+        numericProtocolVersion: 2, amountCents: null, amountYuan: new Prisma.Decimal("500.0000"), impactSnapshot: {}
+      }
+    ];
+    const tx = emptyProjectionTx(readAt, [project]);
+    tx.operatingFact.findMany.mockImplementation(async (query) =>
+      query.where.sourceType ? [] : [v2KnownContract, v2UnknownContract, v2SignedChange, v2WorkCompletion]
+    );
+    tx.operatingImpactEntry.findMany.mockResolvedValue(impacts);
+    const visibility = overviewVisibility([project.id]);
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never,
+      visibility as never,
+      zeroRiskReader() as never,
+      { record: jest.fn() } as never,
+      { confirmPassword: jest.fn() } as never
+    );
+
+    const closed = await service.readProjectInTransaction(tx as never, "finance", { projectId: project.id });
+    expect(closed.projection.integrity.moneyComplete).toBe(true);
+    expect(closed.projection.operating.confirmedCostCents).toBe("50000");
+    // 1000.0050 rounded half-up -> 100001 + 20000 + 0 = 120001
+    expect(closed.projection.commitments.contractCommitmentCents).toBe("120001");
+  });
+
   it.each([
     [20_000n, 100_000n, 67_108_864n, false],
     [20_001n, 1n, 1n, true],
@@ -2768,5 +2880,86 @@ describe("退款经营投影按实际账户收付", () => {
         })
       })
     );
+  });
+
+  it("P0-7c & P1-13: offline_paid_backfill appears in detail page and CSV export matching confirmedCost and company funds", async () => {
+    const readAt = new Date("2026-12-10T02:00:00Z");
+    const tx = {
+      ...emptyProjectionTx(readAt, [project]),
+      offlinePaidBackfillRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bf-export-1",
+            code: "BL-20261209-001",
+            projectId: project.id,
+            businessType: "spot_procurement_payment",
+            accountKind: "company",
+            accountNameSnapshot: "雄程建行基本户",
+            companyEntityId: "co-xiongcheng",
+            openingTreatment: "post_opening_deduct",
+            paidOn: "2026-12-09",
+            paidAmountCents: 150000n,
+            loanOffsetAmountCents: 0n,
+            costCategoryCode: "material",
+            payeeName: "建材商",
+            summary: "线下零星采购",
+            confirmedAt: new Date("2026-12-09T08:00:00Z")
+          }
+        ])
+      },
+      companyEntity: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "co-xiongcheng", name: "云南雄程商贸有限公司" }
+        ])
+      }
+    };
+    tx.projectParticipatingCompany.findMany.mockResolvedValue([
+      {
+        projectId: project.id,
+        companyEntityId: "co-xiongcheng",
+        companyEntityVersionId: "co-xiongcheng-v1",
+        companyNameSnapshot: "云南雄程商贸有限公司",
+        effectiveFrom: new Date("2026-01-01T00:00:00Z"),
+        endedAt: null
+      }
+    ]);
+    const visibility = overviewVisibility([project.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_director"]]]));
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never,
+      visibility as never,
+      zeroRiskReader() as never,
+      { record: jest.fn() } as never,
+      { confirmPassword: jest.fn() } as never
+    );
+
+    const detail = await service.getProjectDetailPage("finance", { projectId: project.id });
+    expect(detail.projection.operating.confirmedCostCents).toBe("150000");
+    expect(detail.projection.actualFunds.confirmedProjectOutflowsCents).toBe("150000");
+    expect(detail.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        sourceTypeLabel: "线下已付补录",
+        sourceBusinessCode: "BL-20261209-001",
+        impactKindLabel: "已确认成本",
+        signedImpactCents: "150000"
+      }),
+      expect.objectContaining({
+        sourceTypeLabel: "线下已付补录",
+        sourceBusinessCode: "BL-20261209-001",
+        impactKindLabel: "我方公司项目资金减少",
+        signedImpactCents: "-150000"
+      })
+    ]));
+
+    const exported = await service.exportView(
+      "finance",
+      { scopeKind: "project", projectId: project.id },
+      "password",
+      "project_operating_ledger_detail"
+    );
+    const csv = await readUtf8Stream(exported.stream);
+    expect(csv).toContain("BL-20261209-001");
+    expect(csv).toContain("线下已付补录");
+    expect(csv).toContain("云南雄程商贸有限公司");
   });
 });

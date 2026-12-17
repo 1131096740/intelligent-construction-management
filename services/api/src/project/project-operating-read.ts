@@ -1061,8 +1061,23 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           .toString()
       : null;
 
+  let approvalPendingOccupancyCents = 0n;
+  let approvedPendingPaymentCents = 0n;
+  for (const req of contractDrilldownPaymentRequests) {
+    if (req.status === "approval_pending") {
+      approvalPendingOccupancyCents += req.requestedAmountCents;
+    } else if (
+      req.status === "approved_pending_payment" ||
+      req.status === "partially_paid"
+    ) {
+      const approved = req.approvedAmountCents ?? req.requestedAmountCents;
+      const remaining = approved - req.paidAmountCents;
+      if (remaining > 0n) approvedPendingPaymentCents += remaining;
+    }
+  }
+
   const compatibilityGap =
-    "旧经营总览仅保留导航兼容；正式金额统一取自经营投影，待审批金额不再用业务表二次拼装。";
+    "旧经营总览仅保留导航兼容；正式金额统一取自经营投影，待审批金额按付款申请单汇总。";
   return {
     projectionAsOf: projection.asOf,
     projectionIntegrity: projection.integrity,
@@ -1071,15 +1086,15 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     constructionEnterprise,
     generalContractorCompany,
     cash: {
-      actualReceiptsCents: null,
+      actualReceiptsCents: projection.actualFunds.confirmedProjectInflowsCents,
       legacyReceiptsCents: null,
-      affiliateRemittanceCents: null,
+      affiliateRemittanceCents: constructionEnterprisePaidSummary.remittanceCents,
       supplierRefundsCents: null,
       availableFundsCents: projection.distribution.cashCeilingCents,
       actualPaidCents: projection.actualFunds.confirmedProjectOutflowsCents,
-      approvalPendingOccupancyCents: null,
-      approvedPendingPaymentCents: null,
-      financeRecordedOutflowCents: null
+      approvalPendingOccupancyCents: approvalPendingOccupancyCents.toString(),
+      approvedPendingPaymentCents: approvedPendingPaymentCents.toString(),
+      financeRecordedOutflowCents: projection.actualFunds.confirmedProjectOutflowsCents
     },
     business: {
       effectiveContractAmountCents:
@@ -1095,7 +1110,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
       upwardUnknownContractCount:
         contractCommitments.upwardUnknownContractCount,
       effectiveSettlementAmountCents,
-      payableSettlementAmountCents: null,
+      payableSettlementAmountCents: projection.operating.payableCents,
       operatingIncomeCents: projection.operating.confirmedIncomeCents,
       operatingIncomeYuan: projection.operating.confirmedIncomeYuan,
       nonOperatingIncomeCents: projection.operating.nonOperatingIncomeCents,
@@ -1116,8 +1131,9 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     contractDrilldown,
     upstreamFunds: {
       ownerPaymentCents: null,
-      affiliateRemittanceCents: null,
-      affiliateDeductionCents: null,
+      affiliateRemittanceCents: constructionEnterprisePaidSummary.remittanceCents,
+      affiliateDeductionCents:
+        projection.restrictions.estimatedClearingExpenseCents ?? null,
       unreconciledReceiptDifferenceCents:
         projection.restrictions.openUncoveredReconciliationCents,
       writtenCount,

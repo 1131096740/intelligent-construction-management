@@ -71,7 +71,8 @@ model User {
   loanBilateralOffsetsReturned         LoanBilateralOffsetRecord[]           @relation("LoanBilateralOffsetReturner")
   loanBilateralOffsetsCancelled        LoanBilateralOffsetRecord[]           @relation("LoanBilateralOffsetCanceller")
   loanBilateralOffsetsReversed         LoanBilateralOffsetRecord[]           @relation("LoanBilateralOffsetReverser")
-  registeredProjectPaymentAdvances   RegisteredPaymentProjectAdvance[]
+  registeredProjectPaymentAdvances            RegisteredPaymentProjectAdvance[]
+  registeredProjectPaymentAdvanceAdjustments  RegisteredPaymentProjectAdvanceAdjustment[]
   currentCashCustodies               PublicCashCustody[]                     @relation("CurrentPublicCashCustodian")
   initialCashCustodies               PublicCashCustody[]                     @relation("InitialPublicCashCustodian")
   outgoingCashHandovers              PublicCashHandover[]                    @relation("PreviousPublicCashCustodian")
@@ -264,6 +265,8 @@ model RegisteredFundAccount {
   publicCashCustody                PublicCashCustody?
   cashHandovers                    PublicCashHandover[]
   expenseClaimPaymentBatches       ExpenseClaimPaymentBatch[]
+  temporaryContractAdvanceExecutions TemporaryContractAdvanceExecution[]
+  temporaryContractAdvanceRefunds  TemporaryContractAdvanceRefund[]
   createdAt                        DateTime                          @default(now())
 }
 
@@ -317,6 +320,8 @@ model FundAccountBalanceRegistration {
   operationalPayment          RegisteredOperationalPayment?     @relation("OperationalPaymentRegistration")
   previousOperationalPayments RegisteredOperationalPayment[]    @relation("OperationalPaymentPreviousRegistration")
   principalReturnPayment      RegisteredPrincipalReturnPayment?
+  temporaryContractAdvanceExecutions TemporaryContractAdvanceExecution[]
+  temporaryContractAdvanceRefunds    TemporaryContractAdvanceRefund[]
 
   id                     String                        @id @default(uuid())
   accountId              String
@@ -1237,7 +1242,8 @@ model CompanyEntity {
   paymentExecLoanOffsetsAsDebtor      PaymentExecutionOutboundLoanOffset[]      @relation("PaymentExecLoanOffsetDebtorCompany")
   paymentExecLoanOffsetSlicesAsSource PaymentExecutionOutboundLoanOffsetSlice[] @relation("PaymentExecLoanOffsetSliceSourceCompany")
   outboundLoanWriteOffsAsSource       OutboundLoanWriteOff[]                    @relation("OutboundLoanWriteOffSourceCompany")
-  registeredProjectPaymentAdvances    RegisteredPaymentProjectAdvance[]
+  registeredProjectPaymentAdvances           RegisteredPaymentProjectAdvance[]
+  registeredProjectPaymentAdvanceAdjustments RegisteredPaymentProjectAdvanceAdjustment[]
   registeredFundAccount               RegisteredFundAccount?
   expenseClaimPaymentBatches          ExpenseClaimPaymentBatch[]          @relation("ExpenseClaimPaymentBatchActualPayer")
   id                                  String                              @id @default(uuid())
@@ -1368,7 +1374,8 @@ model Project {
   outboundLoanRepayments                 OutboundLoanRepayment[]
   paymentExecutionOutboundLoanOffsets    PaymentExecutionOutboundLoanOffset[]
   outboundLoanWriteOffs                  OutboundLoanWriteOff[]
-  registeredProjectPaymentAdvances       RegisteredPaymentProjectAdvance[]
+  registeredProjectPaymentAdvances           RegisteredPaymentProjectAdvance[]
+  registeredProjectPaymentAdvanceAdjustments RegisteredPaymentProjectAdvanceAdjustment[]
   id                                     String                            @id @default(uuid())
   code                                   String                            @unique
   name                                   String
@@ -9189,8 +9196,30 @@ model RegisteredPaymentProjectAdvance {
   project            Project               @relation(fields: [projectId], references: [id], onDelete: Restrict)
   account            RegisteredFundAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
   creditorCompany    CompanyEntity         @relation(fields: [creditorCompanyId], references: [id], onDelete: Restrict)
-  confirmedBy        User                  @relation(fields: [confirmedByUserId], references: [id], onDelete: Restrict)
-  execution          PaymentExecution      @relation(fields: [executionId], references: [id], onDelete: Restrict)
+  confirmedBy        User                                      @relation(fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  execution          PaymentExecution                          @relation(fields: [executionId], references: [id], onDelete: Restrict)
+  adjustments        RegisteredPaymentProjectAdvanceAdjustment[]
+}
+
+model RegisteredPaymentProjectAdvanceAdjustment {
+  id                String                          @id @default(uuid())
+  executionId       String
+  projectId         String
+  creditorCompanyId String
+  sourceType        String
+  sourceAggregateId String
+  amountCents       BigInt
+  reason            String
+  idempotencyKey    String                          @unique
+  createdByUserId   String
+  createdAt         DateTime                        @default(now())
+  advance           RegisteredPaymentProjectAdvance @relation(fields: [executionId], references: [executionId], onDelete: Restrict)
+  project           Project                         @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  creditorCompany   CompanyEntity                   @relation(fields: [creditorCompanyId], references: [id], onDelete: Restrict)
+  createdBy         User                            @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([executionId])
+  @@index([creditorCompanyId])
 }
 
 model RegisteredFundPaymentAllocation {
@@ -9526,12 +9555,19 @@ model TemporaryContractAdvanceExecution {
   companyEntityIdSnapshot         String
   companyEntityNameSnapshot       String
   companyEntityCreditCodeSnapshot String
+  accountId                       String?
+  fundRegistrationId              String?
+  openingTreatment                String?
   note                            String?
   createdAt                       DateTime                         @default(now())
   advance                         TemporaryContractAdvance         @relation(fields: [temporaryAdvanceId], references: [id], onDelete: Restrict)
+  account                         RegisteredFundAccount?           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  fundRegistration                FundAccountBalanceRegistration?  @relation(fields: [fundRegistrationId], references: [id], onDelete: Restrict)
   refunds                         TemporaryContractAdvanceRefund[]
 
   @@index([temporaryAdvanceId, paidAt])
+  @@index([accountId])
+  @@index([fundRegistrationId])
 }
 
 model TemporaryContractAdvanceContractConversion {
@@ -9564,12 +9600,18 @@ model TemporaryContractAdvanceRefund {
   voucherFileId      String                            @unique
   reason             String
   recordedByUserId   String
+  accountId          String?
+  fundRegistrationId String?
   createdAt          DateTime                          @default(now())
   advance            TemporaryContractAdvance          @relation(fields: [temporaryAdvanceId], references: [id], onDelete: Restrict)
   execution          TemporaryContractAdvanceExecution @relation(fields: [executionId], references: [id], onDelete: Restrict)
+  account            RegisteredFundAccount?            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  fundRegistration   FundAccountBalanceRegistration?   @relation(fields: [fundRegistrationId], references: [id], onDelete: Restrict)
 
   @@index([temporaryAdvanceId, receivedAt])
   @@index([executionId])
+  @@index([accountId])
+  @@index([fundRegistrationId])
 }
 
 model TemporaryContractAdvanceExpenseConversion {

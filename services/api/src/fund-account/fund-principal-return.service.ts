@@ -268,6 +268,9 @@ export class FundPrincipalReturnService {
         where:{accountId:account.id,status:"confirmed"},orderBy:{version:"desc"},include:{sources:true},
       });
       if (!current || current.id !== input.expectedRegistrationId) throw rejected("资金核对版本已变化，请刷新后重新选择来源");
+      if (current.asOfDate && input.paidOn < current.asOfDate) {
+        throw rejected(`实际归还日期（${input.paidOn}）不能早于该账户最近余额核对日期（${current.asOfDate}），该日期前的资金变动已包含在当前核对余额内，不可重复扣减当前余额`);
+      }
       const available = await availableRegisteredBalance(tx,current);
       if (available.balanceYuan === null || available.balanceYuan.lt(amountYuan) ||
           available.heldTransferAllocations.some(hold=>hold.candidateSourceIds.length !== 1)) throw rejected("实际付款账户余额不足或待核对");
@@ -357,7 +360,7 @@ export class FundPrincipalReturnService {
         return {items:delegated,payableScopeKeys:[]};
       }
       const scoped = global ? {} : {projectId:{in:projectIds}};
-      const [receipts,advances,proxies,applications,payableScopeSplit,rollingData] = await Promise.all([
+      const [receipts,advances,advanceAdjustments,proxies,applications,payableScopeSplit,rollingData] = await Promise.all([
         tx.registeredFundAdvanceReceipt.findMany({
           where: {
             ...scoped,
@@ -371,11 +374,49 @@ export class FundPrincipalReturnService {
           }
         }),
         tx.registeredPaymentProjectAdvance.findMany({where:scoped,include:{execution:{select:{registeredFunding:{select:{actualPayerSnapshot:true}}}}}}),
-        tx.interEntityRelationshipEntry.findMany({where:{...scoped,entryKind:"proxy_payment",direction:"increase",status:"confirmed",sourceType:"registered_payment_execution"}}),
+        typeof (tx as unknown as {
+          registeredPaymentProjectAdvanceAdjustment?: {
+            findMany?: (args: Record<string, unknown>) => Promise<Array<{ executionId: string; amountCents: bigint }>>;
+          };
+        }).registeredPaymentProjectAdvanceAdjustment?.findMany === "function"
+          ? (tx as unknown as {
+              registeredPaymentProjectAdvanceAdjustment: {
+                findMany: (args: Record<string, unknown>) => Promise<Array<{ executionId: string; amountCents: bigint }>>;
+              };
+            }).registeredPaymentProjectAdvanceAdjustment.findMany({
+              where: scoped,
+              select: { executionId: true, amountCents: true }
+            })
+          : Promise.resolve([]),
+        tx.interEntityRelationshipEntry.findMany({
+          where: {
+            ...scoped,
+            direction: "increase",
+            status: "confirmed",
+            adjustsEntryId: null,
+            OR: [
+              { entryKind: "proxy_payment", sourceType: "registered_payment_execution" },
+              { entryKind: "outbound_loan_offset", sourceType: "outbound_loan_offset" }
+            ]
+          },
+          include: {
+            adjustments: {
+              where: { status: "confirmed", direction: "decrease" },
+              select: { amountCents: true }
+            }
+          }
+        }),
         tx.registeredPrincipalReturnApplication.findMany({where:scoped,include:{payments:{include:{allocations:true}}},orderBy:{createdAt:"desc"}}),
         principalReturnPayableScopeSplit(tx,actor,globalRoles),
         loadInboundRollingDataWithBilateralOffsets(tx)
       ]);
+      const advanceAdjustmentCentsByExecutionId = new Map<string, bigint>();
+      for (const adj of advanceAdjustments) {
+        advanceAdjustmentCentsByExecutionId.set(
+          adj.executionId,
+          (advanceAdjustmentCentsByExecutionId.get(adj.executionId) ?? 0n) + adj.amountCents
+        );
+      }
       const { payableScopeKeys, primaryDutyScopeKeys, directorProxyScopeKeys } = payableScopeSplit;
       const companyCapability = resolveCompanyExecutionCapability(globalRoles);
       const origins = [
@@ -405,12 +446,27 @@ export class FundPrincipalReturnService {
           }];
         }),
         ...advances.flatMap(row=>{
+          const adjustedCents = advanceAdjustmentCentsByExecutionId.get(row.executionId) ?? 0n;
+          const netCents = row.amountCents > adjustedCents ? row.amountCents - adjustedCents : 0n;
+          if (netCents <= 0n) return [];
           const contributorName = this.companySnapshotName(row.execution.registeredFunding?.actualPayerSnapshot);
           return contributorName ? [{sourceKind:"payment_advance",sourceId:row.executionId,
-            principalYuan:new RegisteredBalanceDecimal(row.amountCents.toString()).div(100).toFixed(4),
+            principalYuan:new RegisteredBalanceDecimal(netCents.toString()).div(100).toFixed(4),
             projectId:row.projectId,contributorKey:buildPaymentAdvanceContributorKey(row.creditorCompanyId),contributorName}] : [];
         }),
-        ...proxies.map(row=>({sourceKind:"proxy_payment",sourceId:row.id,principalYuan:new RegisteredBalanceDecimal(row.amountCents.toString()).div(100).toFixed(4),projectId:row.projectId,contributorKey:null as string | null,contributorName:this.companySnapshotName(row.creditorSnapshot) ?? "原被代付公司"})),
+        ...proxies.flatMap(row => {
+          const decreasedCents = (row.adjustments ?? []).reduce((sum, adj) => sum + adj.amountCents, 0n);
+          const netCents = row.amountCents > decreasedCents ? row.amountCents - decreasedCents : 0n;
+          if (netCents <= 0n) return [];
+          return [{
+            sourceKind: "proxy_payment",
+            sourceId: row.id,
+            principalYuan: new RegisteredBalanceDecimal(netCents.toString()).div(100).toFixed(4),
+            projectId: row.projectId,
+            contributorKey: null as string | null,
+            contributorName: this.companySnapshotName(row.creditorSnapshot) ?? "原被代付公司"
+          }];
+        }),
       ];
       const originProjectIds = [...new Set(origins.flatMap(row=>row.projectId ? [row.projectId] : []))];
       const applicationRoundIds = [...new Set(applications.map(row=>row.approvalInstanceId))];
@@ -661,8 +717,19 @@ export class FundPrincipalReturnService {
     }
     const row = await tx.registeredPaymentProjectAdvance.findUnique({where:{executionId:sourceId},include:{execution:{select:{registeredFunding:{select:{actualPayerSnapshot:true}}}}}});
     if (!row) return null;
+    const adjClient = (tx as unknown as {
+      registeredPaymentProjectAdvanceAdjustment?: {
+        aggregate?: (args: Record<string, unknown>) => Promise<{ _sum?: { amountCents?: bigint | null } }>;
+      };
+    }).registeredPaymentProjectAdvanceAdjustment;
+    const adjustedCents =
+      typeof adjClient?.aggregate === "function"
+        ? (await adjClient.aggregate({ where: { executionId: sourceId }, _sum: { amountCents: true } }))._sum?.amountCents ?? 0n
+        : 0n;
+    const netCents = row.amountCents > adjustedCents ? row.amountCents - adjustedCents : 0n;
+    if (netCents <= 0n) return null;
     const contributorName = this.companySnapshotName(row.execution.registeredFunding?.actualPayerSnapshot);
-    return contributorName ? {principalYuan:new RegisteredBalanceDecimal(row.amountCents.toString()).div(100).toFixed(4),
+    return contributorName ? {principalYuan:new RegisteredBalanceDecimal(netCents.toString()).div(100).toFixed(4),
       projectId:row.projectId,contributorName} : null;
   }
 

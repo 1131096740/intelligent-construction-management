@@ -131,6 +131,23 @@ const summaryFixture: LoanLedgerSummaryResponse = {
     totalRecordCount: 1,
     outstandingLoanCount: 1
   },
+  internalCompanyAdvanceSummary: {
+    excludedFromExternalTotals: true,
+    contributorCount: 1,
+    outstandingContributorCount: 1,
+    totalPrincipalYuan: "15000.0000",
+    totalFormalPaidYuan: "0.0000",
+    totalFormalReservedYuan: "0.0000",
+    totalFormalOccupiedYuan: "0.0000",
+    totalBackfillRepaidYuan: "0.0000",
+    totalBilateralOffsetYuan: "0.0000",
+    totalBackfillAllocatedYuan: "0.0000",
+    pendingBackfillYuan: "0.0000",
+    pendingBilateralOffsetYuan: "0.0000",
+    excessRepaidYuan: "0.0000",
+    netRemainingPrincipalYuan: "15000.0000",
+    totalAvailableForFormalApplyYuan: "15000.0000"
+  },
   bilateralMatchCount: 1,
   bilateralMatches: [
     {
@@ -242,6 +259,7 @@ type PageBindings = {
     entryMode: string;
   };
   outboundCounterpartyLabel: ComputedRef<string>;
+  internalCombinedOutstandingYuan: ComputedRef<string>;
   summary: Ref<LoanLedgerSummaryResponse | null>;
   handleTabChange: (next: string) => void;
   focusOverdueOutbound: () => void;
@@ -287,6 +305,8 @@ describe("LoanLedgerPage", () => {
       expect.objectContaining({ view: "by_borrower" })
     );
     expect(page.summary.value?.bilateralMatchCount).toBe(1);
+    expect(page.summary.value?.payableTotalYuan).toBe("80000.0000");
+    expect(page.internalCombinedOutstandingYuan.value).toBe("65000.0000");
     expect(page.permissions.value.isReadOnly).toBe(false);
     expect(page.permissions.value.canCreateBilateralOffset).toBe(true);
 
@@ -368,6 +388,7 @@ describe("LoanLedgerPage", () => {
     expect(source).toContain("<JgResultState");
     expect(source).toContain("应收借款总额");
     expect(source).toContain("应付借入总额");
+    expect(source).toContain("我方内部公司垫资与代付");
     expect(source).toContain("双向往来提醒");
     expect(source).toContain("公司内部左右口袋往来，不计入上方对外应收/应付总额");
     expect(source).toContain("/借款总台账/对外出借/新建");

@@ -201,6 +201,7 @@ export interface ReduceOperatingProjectionInput {
   /** Restores payable / contract paid balance when a downstream payment execution is refunded. */
   refundPayableRestorations?: ReadonlyArray<{ contractKey: string | null; relationship?: ContractRelationship; amountCents: bigint }>;
   publicCashRefundInflowCents?: bigint;
+  cashReturnExternalPaidOffsetCents?: bigint;
   projectExternalPaymentBasisAdjustmentCents?: bigint;
   integrityFacts?: ProjectionFactInput[];
   restrictionCashContext?: {
@@ -246,6 +247,7 @@ export interface ProjectionAggregateSeed {
   projectExternalPaidCents: bigint;
   paymentExecutionOutflows?: Array<[string, { projectId: string; amountCents: bigint }]>;
   sourceReferenceOutflows: Array<[string, bigint]>;
+  frozenFundsCents?: bigint;
   retroactiveFactCount: number;
   crossSourceDedupedFactCount?: number;
   settlementUncertainty?: SettlementProjectionUncertainty;
@@ -886,6 +888,7 @@ const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
   project_upstream_settlement: "对上结算",
   project_owner_settlement_entry: "业主结算登记",
   project_upstream_fund_fact: "对上资金事实",
+  construction_enterprise_fee: "施工企业扣费",
   project_affiliate_contract_fact: "表外合同（施工企业签约）",
   project_affiliate_settlement_fact: "施工企业—我方结算事实",
   project_affiliate_payment_fact: "施工企业—我方付款事实",
@@ -912,6 +915,8 @@ const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
   project_expense_execution: "项目费用付款执行",
   expense_claim: "费用事实",
   expense_claim_execution: "费用付款执行",
+  history_expense_batch: "历史费用批次",
+  history_expense_correction: "历史费用更正",
   wage_statement_version: "工资承担事实",
   fund_movement: "项目资金调度",
   fund_execution: "资金执行",
@@ -960,6 +965,21 @@ type RestrictionSourceConfig = {
   replacementPairs: ReadonlySet<string>;
 };
 
+function signedFrozenFundsImpact(
+  sourceType: string,
+  impactKind: OperatingImpactKind,
+  amountCents: bigint,
+  projectionSigned: bigint
+): bigint {
+  if (impactKind === "construction_enterprise_funds_freeze") {
+    return sourceType === "clearing_event_version" ? -projectionSigned : amountCents;
+  }
+  if (impactKind === "construction_enterprise_funds_release") {
+    return sourceType === "clearing_event_version" ? -projectionSigned : -amountCents;
+  }
+  return 0n;
+}
+
 const RESTRICTION_SOURCE_CONFIG = new Map<string, RestrictionSourceConfig>([
   [NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE, {
     schema: "project_necessary_expense_reserve_entry/V1",
@@ -971,6 +991,7 @@ const RESTRICTION_SOURCE_CONFIG = new Map<string, RestrictionSourceConfig>([
       "payable_increase:increase",
       "estimated_clearing_expense:increase",
       "construction_enterprise_funds_freeze:increase",
+      "construction_enterprise_funds_freeze:decrease",
       "project_disputed_funds_increase:increase"
     ])
   }],
@@ -985,7 +1006,9 @@ const RESTRICTION_SOURCE_CONFIG = new Map<string, RestrictionSourceConfig>([
       "estimated_clearing_expense:increase",
       "necessary_expense_reserve_increase:increase",
       "construction_enterprise_funds_freeze:increase",
+      "construction_enterprise_funds_freeze:decrease",
       "construction_enterprise_funds_decrease:decrease",
+      "company_project_funds_decrease:decrease",
       "inter_subject_balance_increase:increase",
       "inter_subject_balance_decrease:decrease"
     ])
@@ -1458,6 +1481,12 @@ function matchesFilters(
   const ownershipImpact = ["payable_increase", "payable_decrease"].includes(impact.impactKind) && fact.debtorSubject
     ? { ...impact, subjectKind: fact.debtorSubject.kind, subjectId: fact.debtorSubject.id }
     : selectedCostCompany ? { ...impact, subjectKind: "participating_company", subjectId: selectedCostCompany } : impact;
+  if (
+    impact.impactKind === "public_cash_funds_decrease" &&
+    (filters.companyEntityId || filters.constructionEnterpriseId)
+  ) {
+    return false;
+  }
   if (filters.contractRelationship && operatingContractRelationship(fact.sourceType, fact.sourceSnapshot) !== filters.contractRelationship) return false;
   if (filters.sourceType && fact.sourceType !== filters.sourceType &&
       !(filters.sourceType === "payment_execution" && fact.sourceType === "payment_execution_refund")) return false;
@@ -1561,6 +1590,7 @@ type StreamingFactState = {
   matchingImpactCount: number;
   matchingSignedImpactCents: bigint;
   cashNetCents: bigint;
+  publicCashNetCents: bigint;
   constructionEnterpriseFundsNetCents: bigint;
   downstreamExternalCashNetCents: bigint;
   crossSourceDuplicate: boolean;
@@ -1793,6 +1823,7 @@ export class OperatingProjectionStreamAccumulator {
   private confirmedProjectOutflowsCents = 0n;
   private constructionEnterprisePaidCents = 0n;
   private projectExternalPaidCents = 0n;
+  private frozenFundsCents = 0n;
   private readonly paymentExecutionOutflows = new Map<string, { projectId: string; amountCents: bigint }>();
   private readonly costByBearingCompany = new Map<string, { kind: string; id: string; name: string | null; costCents: bigint }>();
   private unattributedCostCents = 0n;
@@ -1876,6 +1907,7 @@ export class OperatingProjectionStreamAccumulator {
         matchingImpactCount: 0,
         matchingSignedImpactCents: 0n,
         cashNetCents: 0n,
+        publicCashNetCents: 0n,
         constructionEnterpriseFundsNetCents: 0n,
         downstreamExternalCashNetCents: 0n,
         crossSourceDuplicate,
@@ -1954,6 +1986,7 @@ export class OperatingProjectionStreamAccumulator {
       const uncertainSettlement = this.context.settlementDeduplication?.uncertainFactIds.has(fact.id);
       if (uncertainSettlement) this.settlementUncertainty.addImpact(fact, kind);
       this.totals.set(kind, (this.totals.get(kind) ?? 0n) + projectionSigned);
+      this.frozenFundsCents += signedFrozenFundsImpact(fact.sourceType, kind, impact.amountCents, projectionSigned);
       foldRelationship(this.relationshipTotals, fact, kind, projectionSigned, this.context.scope.filters?.companyEntityId);
       state.matchingSignedImpactCents += projectionSigned;
       if (CASH_IMPACT_KINDS.has(kind)) {
@@ -1967,6 +2000,8 @@ export class OperatingProjectionStreamAccumulator {
             this.context.maxHolderCoordinates
           );
         }
+      } else if (kind === "public_cash_funds_decrease") {
+        state.publicCashNetCents += projectionSigned;
       }
       if (kind === "confirmed_cost") {
         const bearing = foldCostBearing(this.costByBearingCompany, fact, impact, projectionSigned,
@@ -2045,8 +2080,10 @@ export class OperatingProjectionStreamAccumulator {
           group.signedImpactCents += state.matchingSignedImpactCents;
           this.sourceGroups.set(fact.sourceType, group);
         }
-        this.confirmedProjectInflowsCents += nonNegative(state.cashNetCents);
-        this.confirmedProjectOutflowsCents += nonNegative(-state.cashNetCents);
+        this.confirmedProjectInflowsCents +=
+          nonNegative(state.cashNetCents) + nonNegative(state.publicCashNetCents);
+        this.confirmedProjectOutflowsCents +=
+          nonNegative(-state.cashNetCents) + nonNegative(-state.publicCashNetCents);
         if (fact.factKind !== "construction_enterprise_deduction") {
           this.constructionEnterprisePaidCents += nonNegative(-state.constructionEnterpriseFundsNetCents);
         }
@@ -2065,7 +2102,7 @@ export class OperatingProjectionStreamAccumulator {
             this.addBoundedCoordinate(
               this.sourceReferenceOutflows,
               sourceReferenceId,
-              nonNegative(-state.cashNetCents),
+              nonNegative(-state.cashNetCents) + nonNegative(-state.publicCashNetCents),
               this.context.maxSourceReferenceTotals
             );
           }
@@ -2112,6 +2149,7 @@ export class OperatingProjectionStreamAccumulator {
         projectExternalPaidCents: this.projectExternalPaidCents,
         ...(this.context.collectPaymentExecutionOutflows ? { paymentExecutionOutflows: [...this.paymentExecutionOutflows] } : {}),
         sourceReferenceOutflows: Array.from(this.sourceReferenceOutflows.entries()),
+        frozenFundsCents: this.frozenFundsCents,
         retroactiveFactCount: this.retroactiveFactCount,
         settlementUncertainty: this.settlementUncertainty,
         moneyComplete: this.moneyComplete,
@@ -2996,6 +3034,7 @@ function reduceLegacyOperatingProjection(
     });
   }
   const cashNetByFact = new Map<string, bigint>();
+  const publicCashNetByFact = new Map<string, bigint>();
   const settlements = new SettlementProjectionCandidates();
   if (!input.aggregateSeed) {
     for (const fact of input.facts) settlements.add(fact);
@@ -3014,6 +3053,7 @@ function reduceLegacyOperatingProjection(
     input.aggregateSeed?.selectedHolderCashBalances ?? []
   );
   const sourceReferencesByFact = new Map<string, string[]>();
+  let frozenFundsFromFacts = 0n;
   let retroactiveFactCount = input.aggregateSeed?.retroactiveFactCount ?? 0;
 
   for (const fact of input.aggregateSeed ? [] : input.facts) {
@@ -3086,6 +3126,7 @@ function reduceLegacyOperatingProjection(
         const uncertainSettlement = settlementDeduplication.uncertainFactIds.has(fact.id);
         if (uncertainSettlement) settlementUncertainty.addImpact(fact, kind);
         totals.set(kind, (totals.get(kind) ?? 0n) + projectionSigned);
+        frozenFundsFromFacts += signedFrozenFundsImpact(fact.sourceType, kind, impact.amountCents, projectionSigned);
         foldRelationship(relationshipTotals, fact, kind, projectionSigned, input.scope.filters?.companyEntityId);
         if (CASH_IMPACT_KINDS.has(kind)) {
           cashNetByFact.set(fact.id, (cashNetByFact.get(fact.id) ?? 0n) + projectionSigned);
@@ -3096,6 +3137,8 @@ function reduceLegacyOperatingProjection(
               (selectedHolderCashBalances.get(holder) ?? 0n) + projectionSigned
             );
           }
+        } else if (kind === "public_cash_funds_decrease") {
+          publicCashNetByFact.set(fact.id, (publicCashNetByFact.get(fact.id) ?? 0n) + projectionSigned);
         }
         if (kind === "confirmed_cost") {
           const bearing = foldCostBearing(costByBearingCompany, fact, impact, projectionSigned,
@@ -3231,10 +3274,12 @@ function reduceLegacyOperatingProjection(
     "project_disputed_funds_increase",
     "project_disputed_funds_decrease"
   );
-  const frozenFunds = sumKinds(
-    "construction_enterprise_funds_freeze",
-    "construction_enterprise_funds_release"
-  );
+  const frozenFunds = input.aggregateSeed
+    ? (input.aggregateSeed.frozenFundsCents ?? sumKinds(
+        "construction_enterprise_funds_freeze",
+        "construction_enterprise_funds_release"
+      ))
+    : frozenFundsFromFacts;
   const temporaryDistribution = total("temporary_profit_distribution");
   const riskBreakdownConsistent = input.riskByProject.every((risk) => {
     if (risk.breakdownConsistent !== undefined) return risk.breakdownConsistent;
@@ -3313,15 +3358,17 @@ function reduceLegacyOperatingProjection(
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([companyId, amount]) => [companyId, apiMoney(amount)])
   );
+  const publicCashNetFunds = (input.publicCashRefundInflowCents ?? 0n) + total("public_cash_funds_decrease");
   const nonNegativeUsableCashStart = Array.from(
     selectedHolderCashBalances.values()
-  ).reduce((sum, balance) => sum + nonNegative(balance), 0n);
+  ).reduce((sum, balance) => sum + nonNegative(balance), 0n) + nonNegative(publicCashNetFunds);
   const confirmedProjectInflows = (input.aggregateSeed?.confirmedProjectInflowsCents ??
-    Array.from(cashNetByFact.values())
-      .reduce((sum, value) => sum + nonNegative(value), 0n)) + (input.publicCashRefundInflowCents ?? 0n);
+    (Array.from(cashNetByFact.values()).reduce((sum, value) => sum + nonNegative(value), 0n) +
+      Array.from(publicCashNetByFact.values()).reduce((sum, value) => sum + nonNegative(value), 0n))) +
+    (input.publicCashRefundInflowCents ?? 0n);
   const confirmedProjectOutflows = input.aggregateSeed?.confirmedProjectOutflowsCents ??
-    Array.from(cashNetByFact.values())
-      .reduce((sum, value) => sum + nonNegative(-value), 0n);
+    (Array.from(cashNetByFact.values()).reduce((sum, value) => sum + nonNegative(-value), 0n) +
+      Array.from(publicCashNetByFact.values()).reduce((sum, value) => sum + nonNegative(-value), 0n));
   const constructionEnterprisePaid = input.aggregateSeed?.constructionEnterprisePaidCents ??
     Array.from(constructionEnterpriseFundsNetByFact.entries())
       .reduce((sum, [factId, value]) => {
@@ -3361,7 +3408,11 @@ function reduceLegacyOperatingProjection(
     refunded.set(refund.paymentExecutionId!, total);
   }
   const selectedRefunds = [...refunded.values()].reduce((sum, amount) => sum + amount, 0n);
-  const projectExternalPaid = grossProjectExternalPaid + (input.projectExternalPaymentBasisAdjustmentCents ?? 0n) - selectedRefunds;
+  const projectExternalPaid =
+    grossProjectExternalPaid +
+    (input.projectExternalPaymentBasisAdjustmentCents ?? 0n) -
+    selectedRefunds -
+    (input.cashReturnExternalPaidOffsetCents ?? 0n);
   if (input.scope.filters?.sourceType === "payment_execution_refund") {
     notices.push("当前仅筛选付款退款，对外支付为筛选结果的净变化，负数表示退款流入，不代表项目全部对外净支付。");
   }
@@ -3373,6 +3424,14 @@ function reduceLegacyOperatingProjection(
     input.aggregateSeed?.sourceReferenceOutflows ?? []
   );
   for (const [factId, netCash] of cashNetByFact) {
+    for (const sourceReferenceId of sourceReferencesByFact.get(factId) ?? []) {
+      sourceReferenceOutflows.set(
+        sourceReferenceId,
+        (sourceReferenceOutflows.get(sourceReferenceId) ?? 0n) + nonNegative(-netCash)
+      );
+    }
+  }
+  for (const [factId, netCash] of publicCashNetByFact) {
     for (const sourceReferenceId of sourceReferencesByFact.get(factId) ?? []) {
       sourceReferenceOutflows.set(
         sourceReferenceId,
@@ -3549,7 +3608,7 @@ function reduceLegacyOperatingProjection(
     actualFunds: {
       constructionEnterpriseFundsCents: apiMoney(constructionEnterpriseFunds),
       companyProjectFundsCents: apiMoney(companyProjectFunds),
-      netProjectCashPositionCents: apiMoney(constructionEnterpriseFunds + companyProjectFunds),
+      netProjectCashPositionCents: apiMoney(constructionEnterpriseFunds + companyProjectFunds + publicCashNetFunds),
       nonNegativeUsableCashStartCents: apiMoney(nonNegativeUsableCashStart),
       confirmedProjectInflowsCents: apiMoney(confirmedProjectInflows),
       confirmedProjectOutflowsCents: apiMoney(confirmedProjectOutflows),

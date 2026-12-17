@@ -4,6 +4,7 @@ import {
   buildBusinessItems,
   buildCashItems,
   buildCashWaterfall,
+  buildCockpitHeroKpis,
   buildEvidenceItems,
   buildExecutiveSummaryItems,
   buildExpenseSubmitConfirmFacts,
@@ -344,7 +345,7 @@ describe("project-operating-metrics pure calculations", () => {
     const selfCashLabels = buildCashItems(selfOperated).map((i) => i.label);
     expect(selfCashLabels).not.toContain("已确认施工企业拨款");
     expect(selfCashLabels).toContain("我方实际到账");
-    expect(selfCashLabels).toContain("可用资金");
+    expect(selfCashLabels).toContain("可分配利润现金上限");
 
     const selfBusinessLabels = buildBusinessItems(selfOperated).map((i) => i.label);
     expect(selfBusinessLabels).not.toContain("对上合同额（内部往来，不并入下游合同额）");
@@ -379,5 +380,77 @@ describe("project-operating-metrics pure calculations", () => {
     expect(buildOperatingProjectionExportOptions(false).map((o) => o.value)).toContain(
       "construction_enterprise_funds_reconciliation"
     );
+  });
+
+  it("P1-12: labels cashCeilingCents accurately as 可分配利润现金上限 and reads V2 Yuan metrics without showing 暂无数据", () => {
+    const v2Overview = {
+      counts: { contracts: 1, settlements: 1, payments: 1 },
+      cash: {
+        actualReceiptsCents: "500000",
+        legacyReceiptsCents: null,
+        affiliateRemittanceCents: "0",
+        supplierRefundsCents: null,
+        availableFundsCents: "200000",
+        actualPaidCents: "300000",
+        approvalPendingOccupancyCents: "50000",
+        approvedPendingPaymentCents: "25000",
+        financeRecordedOutflowCents: "300000"
+      },
+      business: {
+        operatingIncomeCents: null,
+        operatingIncomeYuan: "12345.6789",
+        operatingCostCents: null,
+        operatingCostYuan: "2345.6789",
+        grossProfitCents: null,
+        grossProfitYuan: "10000.0000"
+      },
+      operatingProjection: {
+        integrity: { moneyComplete: true },
+        operating: {
+          confirmedIncomeCents: null,
+          confirmedIncomeYuan: "12345.6789",
+          nonOperatingIncomeCents: "0",
+          confirmedCostCents: null,
+          confirmedCostYuan: "2345.6789",
+          receivableCents: "0",
+          payableCents: "100000",
+          internalReceivableCents: "0"
+        },
+        profitAndLoss: {
+          currentOperatingProfitCents: null,
+          currentOperatingProfitYuan: "10000.0000",
+          estimatedClearingExpenseCents: "0",
+          currentEstimatedProfitCents: null,
+          currentEstimatedProfitYuan: "9500.5000",
+          finalConfirmedProfitCents: null,
+          finalConfirmable: false
+        },
+        restrictions: {
+          necessaryExpenseReserveCents: "0",
+          projectDisputedFundsCents: "0",
+          estimatedClearingExpenseCents: "0"
+        },
+        distribution: {
+          currentDistributableProfitCents: "200000",
+          cashCeilingCents: "200000"
+        },
+        costAttribution: {
+          byBearingCompany: [],
+          unattributedCostCents: "0",
+          publicCashCostCents: "0"
+        },
+        relationshipTotals: []
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    const kpis = buildCockpitHeroKpis(v2Overview);
+    expect(kpis[0]?.label).toBe("可分配利润现金上限");
+    expect(kpis[0]?.value).toBe("¥2,000.00");
+
+    const rpItems = buildReceivablePayableItems(v2Overview);
+    expect(rpItems).toContainEqual({ label: "已确认收入", value: "¥12345.6789" });
+
+    const pnlItems = buildProfitAndLossItems(v2Overview);
+    expect(pnlItems).toContainEqual({ label: "当前预计盈亏", value: "¥9500.5000" });
   });
 });

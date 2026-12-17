@@ -49,7 +49,9 @@ export type FundAccountLedgerExportBusinessKind =
   | "outbound_loan_disbursement"
   | "outbound_loan_disbursement_reversal"
   | "outbound_loan_repayment"
-  | "outbound_loan_repayment_reversal";
+  | "outbound_loan_repayment_reversal"
+  | "temporary_contract_advance_payment"
+  | "temporary_contract_advance_refund";
 
 export const FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES = [
   "",
@@ -79,6 +81,9 @@ export const FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES = [
   "outbound_loan_disbursement_reversal",
   "outbound_loan_repayment",
   "outbound_loan_repayment_reversal",
+  "temporary_contract_advance",
+  "temporary_contract_advance_payment",
+  "temporary_contract_advance_refund",
   "non_operating_income",
   "refund_and_correction",
   "offline_backfill",
@@ -308,6 +313,12 @@ export function matchesFundLedgerBusinessKindGroup(
   }
   if (group === "outbound_loan_repayment") {
     return kind === "outbound_loan_repayment" || kind === "outbound_loan_repayment_reversal";
+  }
+  if (group === "temporary_contract_advance") {
+    return (
+      kind === "temporary_contract_advance_payment" ||
+      kind === "temporary_contract_advance_refund"
+    );
   }
   if (group === "non_operating_income") {
     return kind === "non_operating_income" || kind === "non_operating_income_reversal";

@@ -73,13 +73,33 @@ describe("FundMovementController", () => {
         })
       ])
     }));
-    expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.create)).toEqual([
+    expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.list)).toEqual([
+      "finance_staff",
       "finance_accountant",
+      "finance_director"
+    ]);
+    expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.get)).toEqual([
+      "finance_staff",
+      "finance_accountant",
+      "finance_director"
+    ]);
+    expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.create)).toEqual([
+      "finance_staff",
+      "finance_director"
+    ]);
+    expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.submit)).toEqual([
+      "finance_staff",
       "finance_director"
     ]);
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.confirm)).toEqual([
       "finance_director"
     ]);
+    expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.create)).not.toContain(
+      "finance_accountant"
+    );
+    expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.submit)).not.toContain(
+      "finance_accountant"
+    );
   });
 
   it("rejects malformed money before invoking the service", async () => {

@@ -27,6 +27,7 @@ import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
 import { resolveProjectCloseImpactPolicy } from "./project-close-impact-policy";
 import {
   nonOperatingIncomeCloseImpactDescriptor,
+  offlinePaidBackfillCloseImpactDescriptor,
   projectCashReturnCloseImpactDescriptor,
   projectParticipationChangeFingerprint
 } from "./project-close-impact-invalidation";
@@ -1349,13 +1350,15 @@ export class ProjectCloseProfitService {
       const txOptional = tx as unknown as {
         projectCashReturnRegistration?: Prisma.TransactionClient["projectCashReturnRegistration"];
         nonOperatingIncomeRegistration?: Prisma.TransactionClient["nonOperatingIncomeRegistration"];
+        offlinePaidBackfillRecord?: Prisma.TransactionClient["offlinePaidBackfillRecord"];
       };
       const [
         operatingImpacts,
         participantChanges,
         existingImpacts,
         cashReturnChanges,
-        nonOperatingIncomeChanges
+        nonOperatingIncomeChanges,
+        offlineBackfillChanges
       ] = await Promise.all([
         tx.operatingImpactEntry.findMany({
           where: { projectId, createdAt: { gt: oldestCutoff, lte: projection.cutoffAt } },
@@ -1365,7 +1368,9 @@ export class ProjectCloseProfitService {
             sourceBusinessId: true,
             sourceImpactKey: true,
             impactKind: true,
+            numericProtocolVersion: true,
             amountCents: true,
+            amountYuan: true,
             direction: true,
             subjectId: true,
             createdAt: true
@@ -1430,6 +1435,30 @@ export class ProjectCloseProfitService {
                 reversedAt: true
               }
             })
+          : Promise.resolve([]),
+        typeof txOptional.offlinePaidBackfillRecord?.findMany === "function"
+          ? txOptional.offlinePaidBackfillRecord.findMany({
+              where: {
+                projectId,
+                status: { in: ["confirmed", "reversed"] },
+                OR: [
+                  { confirmedAt: { gt: oldestCutoff, lte: projection.cutoffAt } },
+                  { reversedAt: { gt: oldestCutoff, lte: projection.cutoffAt } }
+                ]
+              },
+              select: {
+                id: true,
+                projectId: true,
+                businessType: true,
+                openingTreatment: true,
+                accountKind: true,
+                companyEntityId: true,
+                paidAmountCents: true,
+                loanOffsetAmountCents: true,
+                confirmedAt: true,
+                reversedAt: true
+              }
+            })
           : Promise.resolve([])
       ]);
       const seen = new Set(existingImpacts.map((row) =>
@@ -1449,7 +1478,17 @@ export class ProjectCloseProfitService {
         const sourceId = `${impact.sourceBusinessId}:${impact.sourceImpactKey}`;
         const sourceFingerprint = fingerprint({
           impactKind: impact.impactKind,
-          amountCents: impact.amountCents,
+          ...(impact.numericProtocolVersion === 2
+            ? {
+                numericProtocolVersion: 2,
+                amountYuan:
+                  impact.amountYuan === null || impact.amountYuan === undefined
+                    ? null
+                    : typeof impact.amountYuan === "string"
+                      ? impact.amountYuan
+                      : impact.amountYuan.toFixed(4)
+              }
+            : { amountCents: impact.amountCents }),
           direction: impact.direction,
           subjectId: impact.subjectId
         });
@@ -1523,6 +1562,48 @@ export class ProjectCloseProfitService {
           }
         }
       }
+      for (const backfill of offlineBackfillChanges) {
+        if (!backfill.projectId) continue;
+        const events: Array<{ event: "confirmed" | "reversed"; observedAt: Date }> = [];
+        if (
+          backfill.confirmedAt &&
+          backfill.confirmedAt > oldestCutoff &&
+          backfill.confirmedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "confirmed", observedAt: backfill.confirmedAt });
+        }
+        if (
+          backfill.reversedAt &&
+          backfill.reversedAt > oldestCutoff &&
+          backfill.reversedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "reversed", observedAt: backfill.reversedAt });
+        }
+        for (const item of events) {
+          const descriptor = offlinePaidBackfillCloseImpactDescriptor({
+            id: backfill.id,
+            projectId: backfill.projectId,
+            businessType: backfill.businessType,
+            openingTreatment: backfill.openingTreatment,
+            accountKind: backfill.accountKind,
+            companyEntityId: backfill.companyEntityId,
+            paidAmountCents: backfill.paidAmountCents,
+            loanOffsetAmountCents: backfill.loanOffsetAmountCents,
+            event: item.event,
+            observedAt: item.observedAt
+          });
+          if (!seen.has(`${descriptor.sourceType}:${descriptor.sourceId}:${descriptor.sourceFingerprint}`)) {
+            candidates.push({
+              sourceType: descriptor.sourceType,
+              sourceId: descriptor.sourceId,
+              sourceFingerprint: descriptor.sourceFingerprint,
+              reason: descriptor.reason,
+              affectedStages: [...descriptor.affectedStages],
+              observedAt: item.observedAt
+            });
+          }
+        }
+      }
       for (const income of nonOperatingIncomeChanges) {
         if (!income.projectId) continue;
         const events: Array<{ event: "confirmed" | "reversed"; observedAt: Date }> = [];
@@ -1548,6 +1629,48 @@ export class ProjectCloseProfitService {
             accountKind: income.accountKind,
             companyEntityId: income.companyEntityId,
             amountCents: income.amountCents,
+            event: item.event,
+            observedAt: item.observedAt
+          });
+          if (!seen.has(`${descriptor.sourceType}:${descriptor.sourceId}:${descriptor.sourceFingerprint}`)) {
+            candidates.push({
+              sourceType: descriptor.sourceType,
+              sourceId: descriptor.sourceId,
+              sourceFingerprint: descriptor.sourceFingerprint,
+              reason: descriptor.reason,
+              affectedStages: [...descriptor.affectedStages],
+              observedAt: item.observedAt
+            });
+          }
+        }
+      }
+      for (const backfill of offlineBackfillChanges) {
+        if (!backfill.projectId) continue;
+        const events: Array<{ event: "confirmed" | "reversed"; observedAt: Date }> = [];
+        if (
+          backfill.confirmedAt &&
+          backfill.confirmedAt > oldestCutoff &&
+          backfill.confirmedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "confirmed", observedAt: backfill.confirmedAt });
+        }
+        if (
+          backfill.reversedAt &&
+          backfill.reversedAt > oldestCutoff &&
+          backfill.reversedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "reversed", observedAt: backfill.reversedAt });
+        }
+        for (const item of events) {
+          const descriptor = offlinePaidBackfillCloseImpactDescriptor({
+            id: backfill.id,
+            projectId: backfill.projectId,
+            businessType: backfill.businessType,
+            openingTreatment: backfill.openingTreatment,
+            accountKind: backfill.accountKind,
+            companyEntityId: backfill.companyEntityId,
+            paidAmountCents: backfill.paidAmountCents,
+            loanOffsetAmountCents: backfill.loanOffsetAmountCents,
             event: item.event,
             observedAt: item.observedAt
           });

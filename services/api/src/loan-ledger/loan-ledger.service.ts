@@ -61,7 +61,7 @@ import type {
 type Tx = Prisma.TransactionClient;
 
 export const INTERNAL_TRANSFER_ISOLATION_NOTICE =
-  "我方旗下公司间内部借款调剂（左右口袋往来），独立隔离展示，绝不计入上方对外应收借款总额或对外应付借入总额。";
+  "我方旗下公司间内部借款调剂及我方公司内部垫资/代付（左右口袋往来），独立隔离展示，绝不计入上方对外应收借款总额或对外应付借入总额。";
 
 export type BilateralNetDiffDirection = "receivable" | "payable" | "balanced";
 
@@ -128,26 +128,36 @@ interface InboundContributorBreakdown {
   pendingBilateralOffsetCount: number;
 }
 
+export interface InboundTotalsSummary {
+  contributorCount: number;
+  outstandingContributorCount: number;
+  totalPrincipalYuan: string;
+  totalFormalPaidYuan: string;
+  totalFormalReservedYuan: string;
+  totalFormalOccupiedYuan: string;
+  totalBackfillRepaidYuan: string;
+  totalBilateralOffsetYuan: string;
+  totalBackfillAllocatedYuan: string;
+  pendingBackfillYuan: string;
+  pendingBilateralOffsetYuan: string;
+  excessRepaidYuan: string;
+  netRemainingPrincipalYuan: string;
+  totalAvailableForFormalApplyYuan: string;
+}
+
+export interface InternalCompanyAdvanceSummary extends InboundTotalsSummary {
+  excludedFromExternalTotals: true;
+}
+
 interface InboundSnapshot {
   ledgersByContributorKey: Map<string, ContributorRollingPrincipalLedger>;
   metaByContributorKey: Map<string, InboundContributorMeta>;
   breakdownByContributorKey: Map<string, InboundContributorBreakdown>;
-  totals: {
-    contributorCount: number;
-    outstandingContributorCount: number;
-    totalPrincipalYuan: string;
-    totalFormalPaidYuan: string;
-    totalFormalReservedYuan: string;
-    totalFormalOccupiedYuan: string;
-    totalBackfillRepaidYuan: string;
-    totalBilateralOffsetYuan: string;
-    totalBackfillAllocatedYuan: string;
-    pendingBackfillYuan: string;
-    pendingBilateralOffsetYuan: string;
-    excessRepaidYuan: string;
-    netRemainingPrincipalYuan: string;
-    totalAvailableForFormalApplyYuan: string;
-  };
+  totals: InboundTotalsSummary;
+  internalCompanyLedgersByContributorKey: Map<string, ContributorRollingPrincipalLedger>;
+  internalCompanyMetaByContributorKey: Map<string, InboundContributorMeta>;
+  internalCompanyBreakdownByContributorKey: Map<string, InboundContributorBreakdown>;
+  internalCompanyTotals: InternalCompanyAdvanceSummary;
 }
 
 export interface EmployeeLoanClaimBrief {
@@ -444,6 +454,7 @@ export class LoanLedgerService {
         },
 
         companyInternalTransferLoanSummary: companyTransfers.summary,
+        internalCompanyAdvanceSummary: inbound.internalCompanyTotals,
 
         bilateralMatchCount: bilateralMatches.length,
         bilateralMatches
@@ -922,156 +933,185 @@ export class LoanLedgerService {
     });
   }
 
+  private projectInboundBucketItems(
+    ledgersByContributorKey: Map<string, ContributorRollingPrincipalLedger>,
+    metaByContributorKey: Map<string, InboundContributorMeta>,
+    breakdownByContributorKey: Map<string, InboundContributorBreakdown>,
+    filters: {
+      keyword?: string;
+      contributorKey?: string | null;
+      companyId?: string | null;
+      onlyOutstanding?: boolean;
+    }
+  ) {
+    const keyword = filters.keyword?.trim().toLowerCase() ?? "";
+    const filterContributorKey = filters.contributorKey?.trim() || null;
+    const filterCompanyId = filters.companyId?.trim() || null;
+
+    let totalPrincipal = new RegisteredBalanceDecimal(0);
+    let totalFormalPaid = new RegisteredBalanceDecimal(0);
+    let totalFormalReserved = new RegisteredBalanceDecimal(0);
+    let totalFormalOccupied = new RegisteredBalanceDecimal(0);
+    let totalBackfillRepaid = new RegisteredBalanceDecimal(0);
+    let totalBilateralOffset = new RegisteredBalanceDecimal(0);
+    let totalBackfillAllocated = new RegisteredBalanceDecimal(0);
+    let pendingBackfill = new RegisteredBalanceDecimal(0);
+    let pendingBilateralOffset = new RegisteredBalanceDecimal(0);
+    let totalExcessRepaid = new RegisteredBalanceDecimal(0);
+    let totalNetRemaining = new RegisteredBalanceDecimal(0);
+    let totalAvailableForFormalApply = new RegisteredBalanceDecimal(0);
+
+    const items = [];
+    for (const [contributorKey, ledger] of ledgersByContributorKey.entries()) {
+      if (filterContributorKey && contributorKey !== filterContributorKey) continue;
+      const meta = metaByContributorKey.get(contributorKey);
+      const parsed = parseContributorKey(contributorKey);
+      const contributorName =
+        meta?.contributorName ??
+        (parsed.contributorKind === "person" || parsed.contributorKind === "other"
+          ? parsed.value
+          : contributorKey);
+      const contributorId =
+        meta?.contributorId ??
+        (parsed.contributorKind === "company" ||
+        parsed.contributorKind === "construction_enterprise"
+          ? parsed.value
+          : null);
+
+      if (filterCompanyId && contributorId !== filterCompanyId) continue;
+
+      if (keyword) {
+        const haystack = [
+          contributorName,
+          contributorKey,
+          ...ledger.origins.map((o) => `${o.code ?? ""} ${o.projectName ?? ""} ${o.accountName ?? ""}`)
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(keyword)) continue;
+      }
+
+      const netRemainingDecimal = new RegisteredBalanceDecimal(
+        ledger.summary.netRemainingPrincipalYuan
+      );
+      if (filters.onlyOutstanding && netRemainingDecimal.lte(0)) continue;
+
+      const breakdown = breakdownByContributorKey.get(contributorKey) ?? {
+        pureBackfillConfirmedYuan: "0.0000",
+        pureBackfillConfirmedCount: 0,
+        pureBilateralConfirmedYuan: "0.0000",
+        pureBilateralConfirmedCount: 0,
+        pendingBilateralOffsetYuan: "0.0000",
+        pendingBilateralOffsetCount: 0
+      };
+
+      totalPrincipal = totalPrincipal.plus(ledger.summary.totalPrincipalYuan);
+      totalFormalPaid = totalFormalPaid.plus(ledger.summary.totalFormalPaidYuan);
+      totalFormalReserved = totalFormalReserved.plus(ledger.summary.totalFormalReservedYuan);
+      totalFormalOccupied = totalFormalOccupied.plus(ledger.summary.totalFormalOccupiedYuan);
+      totalBackfillRepaid = totalBackfillRepaid.plus(breakdown.pureBackfillConfirmedYuan);
+      totalBilateralOffset = totalBilateralOffset.plus(breakdown.pureBilateralConfirmedYuan);
+      totalBackfillAllocated = totalBackfillAllocated.plus(
+        ledger.summary.totalBackfillAllocatedYuan
+      );
+      pendingBackfill = pendingBackfill.plus(ledger.summary.pendingBackfillYuan);
+      pendingBilateralOffset = pendingBilateralOffset.plus(
+        breakdown.pendingBilateralOffsetYuan
+      );
+      totalExcessRepaid = totalExcessRepaid.plus(ledger.summary.excessRepaidYuan);
+      totalNetRemaining = totalNetRemaining.plus(ledger.summary.netRemainingPrincipalYuan);
+      totalAvailableForFormalApply = totalAvailableForFormalApply.plus(
+        ledger.summary.totalAvailableForFormalApplyYuan
+      );
+
+      items.push({
+        contributorKey,
+        contributorKind: meta?.contributorKind ?? parsed.contributorKind,
+        contributorName,
+        contributorId,
+        totalPrincipalYuan: ledger.summary.totalPrincipalYuan,
+        totalFormalPaidYuan: ledger.summary.totalFormalPaidYuan,
+        totalFormalReservedYuan: ledger.summary.totalFormalReservedYuan,
+        totalFormalOccupiedYuan: ledger.summary.totalFormalOccupiedYuan,
+        totalBackfillRepaidYuan: breakdown.pureBackfillConfirmedYuan,
+        totalBilateralOffsetYuan: breakdown.pureBilateralConfirmedYuan,
+        totalCombinedBackfillAndBilateralYuan: ledger.summary.totalBackfillRepaidYuan,
+        totalBackfillAllocatedYuan: ledger.summary.totalBackfillAllocatedYuan,
+        pendingBackfillYuan: ledger.summary.pendingBackfillYuan,
+        pendingBilateralOffsetYuan: breakdown.pendingBilateralOffsetYuan,
+        excessRepaidYuan: ledger.summary.excessRepaidYuan,
+        netRemainingPrincipalYuan: ledger.summary.netRemainingPrincipalYuan,
+        totalAvailableForFormalApplyYuan: ledger.summary.totalAvailableForFormalApplyYuan,
+        availableForOffsetYuan: ledger.summary.totalAvailableForFormalApplyYuan,
+        originCount: ledger.summary.originCount,
+        confirmedBackfillCount: breakdown.pureBackfillConfirmedCount,
+        confirmedBilateralOffsetCount: breakdown.pureBilateralConfirmedCount,
+        pendingBackfillCount: ledger.summary.pendingBackfillCount,
+        pendingBilateralOffsetCount: breakdown.pendingBilateralOffsetCount,
+        detailRoute: "/资金账户",
+        origins: ledger.origins.map((origin) => ({
+          ...origin,
+          detailRoute:
+            origin.sourceKind === "advance_receipt"
+              ? `/资金账户/垫资借款/${encodeURIComponent(origin.sourceId)}`
+              : "/资金账户"
+        }))
+      });
+    }
+
+    items.sort((a, b) => {
+      const remDiff = new RegisteredBalanceDecimal(b.netRemainingPrincipalYuan)
+        .minus(a.netRemainingPrincipalYuan)
+        .toNumber();
+      if (remDiff !== 0) return remDiff;
+      return a.contributorName.localeCompare(b.contributorName, "zh");
+    });
+
+    return {
+      totals: {
+        contributorCount: items.length,
+        totalPrincipalYuan: totalPrincipal.toFixed(4),
+        totalFormalPaidYuan: totalFormalPaid.toFixed(4),
+        totalFormalReservedYuan: totalFormalReserved.toFixed(4),
+        totalFormalOccupiedYuan: totalFormalOccupied.toFixed(4),
+        totalBackfillRepaidYuan: totalBackfillRepaid.toFixed(4),
+        totalBilateralOffsetYuan: totalBilateralOffset.toFixed(4),
+        totalBackfillAllocatedYuan: totalBackfillAllocated.toFixed(4),
+        pendingBackfillYuan: pendingBackfill.toFixed(4),
+        pendingBilateralOffsetYuan: pendingBilateralOffset.toFixed(4),
+        excessRepaidYuan: totalExcessRepaid.toFixed(4),
+        netRemainingPrincipalYuan: totalNetRemaining.toFixed(4),
+        totalAvailableForFormalApplyYuan: totalAvailableForFormalApply.toFixed(4)
+      },
+      items
+    };
+  }
+
   async inbound(actorId: string, query: LoanLedgerInboundQueryDto = {}) {
     return runReadOnlyTransaction(this.prisma, async (tx) => {
       await this.assertLedgerReadAccess(tx, actorId);
       const snapshot = await this.loadInboundSnapshot(tx);
 
-      const keyword = query.keyword?.trim().toLowerCase() ?? "";
-      const filterContributorKey = query.contributorKey?.trim() || null;
-
-      let totalPrincipal = new RegisteredBalanceDecimal(0);
-      let totalFormalPaid = new RegisteredBalanceDecimal(0);
-      let totalFormalReserved = new RegisteredBalanceDecimal(0);
-      let totalFormalOccupied = new RegisteredBalanceDecimal(0);
-      let totalBackfillRepaid = new RegisteredBalanceDecimal(0);
-      let totalBilateralOffset = new RegisteredBalanceDecimal(0);
-      let totalBackfillAllocated = new RegisteredBalanceDecimal(0);
-      let pendingBackfill = new RegisteredBalanceDecimal(0);
-      let pendingBilateralOffset = new RegisteredBalanceDecimal(0);
-      let totalExcessRepaid = new RegisteredBalanceDecimal(0);
-      let totalNetRemaining = new RegisteredBalanceDecimal(0);
-      let totalAvailableForFormalApply = new RegisteredBalanceDecimal(0);
-
-      const items = [];
-      for (const [contributorKey, ledger] of snapshot.ledgersByContributorKey.entries()) {
-        if (filterContributorKey && contributorKey !== filterContributorKey) continue;
-        const meta = snapshot.metaByContributorKey.get(contributorKey);
-        const parsed = parseContributorKey(contributorKey);
-        const contributorName =
-          meta?.contributorName ??
-          (parsed.contributorKind === "person" || parsed.contributorKind === "other"
-            ? parsed.value
-            : contributorKey);
-        const contributorId =
-          meta?.contributorId ??
-          (parsed.contributorKind === "company" ||
-          parsed.contributorKind === "construction_enterprise"
-            ? parsed.value
-            : null);
-
-        if (keyword) {
-          const haystack = [
-            contributorName,
-            contributorKey,
-            ...ledger.origins.map((o) => `${o.code ?? ""} ${o.projectName ?? ""} ${o.accountName ?? ""}`)
-          ]
-            .join(" ")
-            .toLowerCase();
-          if (!haystack.includes(keyword)) continue;
+      return this.projectInboundBucketItems(
+        snapshot.ledgersByContributorKey,
+        snapshot.metaByContributorKey,
+        snapshot.breakdownByContributorKey,
+        {
+          keyword: query.keyword,
+          contributorKey: query.contributorKey,
+          onlyOutstanding: query.onlyOutstanding === "true"
         }
-
-        const netRemainingDecimal = new RegisteredBalanceDecimal(
-          ledger.summary.netRemainingPrincipalYuan
-        );
-        if (query.onlyOutstanding === "true" && netRemainingDecimal.lte(0)) continue;
-
-        const breakdown = snapshot.breakdownByContributorKey.get(contributorKey) ?? {
-          pureBackfillConfirmedYuan: "0.0000",
-          pureBackfillConfirmedCount: 0,
-          pureBilateralConfirmedYuan: "0.0000",
-          pureBilateralConfirmedCount: 0,
-          pendingBilateralOffsetYuan: "0.0000",
-          pendingBilateralOffsetCount: 0
-        };
-
-        totalPrincipal = totalPrincipal.plus(ledger.summary.totalPrincipalYuan);
-        totalFormalPaid = totalFormalPaid.plus(ledger.summary.totalFormalPaidYuan);
-        totalFormalReserved = totalFormalReserved.plus(ledger.summary.totalFormalReservedYuan);
-        totalFormalOccupied = totalFormalOccupied.plus(ledger.summary.totalFormalOccupiedYuan);
-        totalBackfillRepaid = totalBackfillRepaid.plus(breakdown.pureBackfillConfirmedYuan);
-        totalBilateralOffset = totalBilateralOffset.plus(breakdown.pureBilateralConfirmedYuan);
-        totalBackfillAllocated = totalBackfillAllocated.plus(
-          ledger.summary.totalBackfillAllocatedYuan
-        );
-        pendingBackfill = pendingBackfill.plus(ledger.summary.pendingBackfillYuan);
-        pendingBilateralOffset = pendingBilateralOffset.plus(
-          breakdown.pendingBilateralOffsetYuan
-        );
-        totalExcessRepaid = totalExcessRepaid.plus(ledger.summary.excessRepaidYuan);
-        totalNetRemaining = totalNetRemaining.plus(ledger.summary.netRemainingPrincipalYuan);
-        totalAvailableForFormalApply = totalAvailableForFormalApply.plus(
-          ledger.summary.totalAvailableForFormalApplyYuan
-        );
-
-        items.push({
-          contributorKey,
-          contributorKind: meta?.contributorKind ?? parsed.contributorKind,
-          contributorName,
-          contributorId,
-          totalPrincipalYuan: ledger.summary.totalPrincipalYuan,
-          totalFormalPaidYuan: ledger.summary.totalFormalPaidYuan,
-          totalFormalReservedYuan: ledger.summary.totalFormalReservedYuan,
-          totalFormalOccupiedYuan: ledger.summary.totalFormalOccupiedYuan,
-          totalBackfillRepaidYuan: breakdown.pureBackfillConfirmedYuan,
-          totalBilateralOffsetYuan: breakdown.pureBilateralConfirmedYuan,
-          totalCombinedBackfillAndBilateralYuan: ledger.summary.totalBackfillRepaidYuan,
-          totalBackfillAllocatedYuan: ledger.summary.totalBackfillAllocatedYuan,
-          pendingBackfillYuan: ledger.summary.pendingBackfillYuan,
-          pendingBilateralOffsetYuan: breakdown.pendingBilateralOffsetYuan,
-          excessRepaidYuan: ledger.summary.excessRepaidYuan,
-          netRemainingPrincipalYuan: ledger.summary.netRemainingPrincipalYuan,
-          totalAvailableForFormalApplyYuan: ledger.summary.totalAvailableForFormalApplyYuan,
-          availableForOffsetYuan: ledger.summary.totalAvailableForFormalApplyYuan,
-          originCount: ledger.summary.originCount,
-          confirmedBackfillCount: breakdown.pureBackfillConfirmedCount,
-          confirmedBilateralOffsetCount: breakdown.pureBilateralConfirmedCount,
-          pendingBackfillCount: ledger.summary.pendingBackfillCount,
-          pendingBilateralOffsetCount: breakdown.pendingBilateralOffsetCount,
-          detailRoute: "/资金账户",
-          origins: ledger.origins.map((origin) => ({
-            ...origin,
-            detailRoute:
-              origin.sourceKind === "advance_receipt"
-                ? `/资金账户/垫资借款/${encodeURIComponent(origin.sourceId)}`
-                : "/资金账户"
-          }))
-        });
-      }
-
-      items.sort((a, b) => {
-        const remDiff = new RegisteredBalanceDecimal(b.netRemainingPrincipalYuan)
-          .minus(a.netRemainingPrincipalYuan)
-          .toNumber();
-        if (remDiff !== 0) return remDiff;
-        return a.contributorName.localeCompare(b.contributorName, "zh");
-      });
-
-      return {
-        totals: {
-          contributorCount: items.length,
-          totalPrincipalYuan: totalPrincipal.toFixed(4),
-          totalFormalPaidYuan: totalFormalPaid.toFixed(4),
-          totalFormalReservedYuan: totalFormalReserved.toFixed(4),
-          totalFormalOccupiedYuan: totalFormalOccupied.toFixed(4),
-          totalBackfillRepaidYuan: totalBackfillRepaid.toFixed(4),
-          totalBilateralOffsetYuan: totalBilateralOffset.toFixed(4),
-          totalBackfillAllocatedYuan: totalBackfillAllocated.toFixed(4),
-          pendingBackfillYuan: pendingBackfill.toFixed(4),
-          pendingBilateralOffsetYuan: pendingBilateralOffset.toFixed(4),
-          excessRepaidYuan: totalExcessRepaid.toFixed(4),
-          netRemainingPrincipalYuan: totalNetRemaining.toFixed(4),
-          totalAvailableForFormalApplyYuan: totalAvailableForFormalApply.toFixed(4)
-        },
-        items
-      };
+      );
     });
   }
 
   async companyTransfers(actorId: string, query: LoanLedgerCompanyTransfersQueryDto = {}) {
     return runReadOnlyTransaction(this.prisma, async (tx) => {
       await this.assertLedgerReadAccess(tx, actorId);
-      const snapshot = await this.loadCompanyTransferLoanSnapshot(tx);
+      const [snapshot, inbound] = await Promise.all([
+        this.loadCompanyTransferLoanSnapshot(tx),
+        this.loadInboundSnapshot(tx)
+      ]);
 
       const keyword = query.keyword?.trim().toLowerCase() ?? "";
       const filterCompanyId = query.companyId?.trim() || null;
@@ -1114,12 +1154,25 @@ export class LoanLedgerService {
         ? snapshot.companyBalances.filter((b) => b.companyId === filterCompanyId)
         : snapshot.companyBalances;
 
+      const projectedInternalAdvances = this.projectInboundBucketItems(
+        inbound.internalCompanyLedgersByContributorKey,
+        inbound.internalCompanyMetaByContributorKey,
+        inbound.internalCompanyBreakdownByContributorKey,
+        {
+          keyword: query.keyword,
+          companyId: filterCompanyId,
+          onlyOutstanding: query.onlyOutstanding === "true"
+        }
+      );
+
       return {
         excludedFromExternalTotals: true as const,
         isolationNotice: INTERNAL_TRANSFER_ISOLATION_NOTICE,
         summary: snapshot.summary,
         companyBalances: filteredBalances,
-        items: filteredItems
+        items: filteredItems,
+        internalCompanyAdvanceSummary: inbound.internalCompanyTotals,
+        internalCompanyAdvances: projectedInternalAdvances.items
       };
     });
   }
@@ -1491,7 +1544,8 @@ export class LoanLedgerService {
       principalRepaymentBackfillRecord?: Prisma.TransactionClient["principalRepaymentBackfillRecord"];
     };
 
-    const [rawAdvances, rawPaymentAdvances, rawBackfills, rawBilateralOffsets] = await Promise.all([
+    const [rawAdvances, rawPaymentAdvances, rawPaymentAdvanceAdjustments, rawBackfills, rawBilateralOffsets, rawActiveCompanies] =
+      await Promise.all([
       typeof tx.registeredFundAdvanceReceipt?.findMany === "function"
         ? tx.registeredFundAdvanceReceipt.findMany({
             where: {
@@ -1535,6 +1589,19 @@ export class LoanLedgerService {
             }
           })
         : Promise.resolve([]),
+      typeof (tx as unknown as {
+        registeredPaymentProjectAdvanceAdjustment?: {
+          findMany?: (args: Record<string, unknown>) => Promise<Array<{ executionId: string; amountCents: bigint }>>;
+        };
+      }).registeredPaymentProjectAdvanceAdjustment?.findMany === "function"
+        ? (tx as unknown as {
+            registeredPaymentProjectAdvanceAdjustment: {
+              findMany: (args: Record<string, unknown>) => Promise<Array<{ executionId: string; amountCents: bigint }>>;
+            };
+          }).registeredPaymentProjectAdvanceAdjustment.findMany({
+            select: { executionId: true, amountCents: true }
+          })
+        : Promise.resolve([]),
       typeof backfillClient.principalRepaymentBackfillRecord?.findMany === "function"
         ? backfillClient.principalRepaymentBackfillRecord.findMany({
             where: {
@@ -1552,8 +1619,20 @@ export class LoanLedgerService {
             },
             orderBy: [{ offsetOn: "asc" }, { createdAt: "asc" }]
           })
+        : Promise.resolve([]),
+      typeof tx.companyEntity?.findMany === "function"
+        ? tx.companyEntity.findMany({
+            where: { isActive: true },
+            select: { id: true, isActive: true }
+          })
         : Promise.resolve([])
     ]);
+
+    const activeOwnCompanyIdSet = new Set(
+      rawActiveCompanies
+        .filter((company) => (company as { isActive?: boolean }).isActive !== false)
+        .map((company) => company.id)
+    );
 
     const originsByKey = new Map<string, RollingPrincipalOriginInput[]>();
     const metaByKey = new Map<string, InboundContributorMeta>();
@@ -1612,13 +1691,24 @@ export class LoanLedgerService {
       originsByKey.set(key, list);
     }
 
+    const paymentAdvanceAdjustmentCentsByExecutionId = new Map<string, bigint>();
+    for (const adj of rawPaymentAdvanceAdjustments) {
+      paymentAdvanceAdjustmentCentsByExecutionId.set(
+        adj.executionId,
+        (paymentAdvanceAdjustmentCentsByExecutionId.get(adj.executionId) ?? 0n) + adj.amountCents
+      );
+    }
+
     for (const row of rawPaymentAdvances) {
+      const adjustedCents = paymentAdvanceAdjustmentCentsByExecutionId.get(row.executionId) ?? 0n;
+      const netAmountCents = row.amountCents > adjustedCents ? row.amountCents - adjustedCents : 0n;
+      if (netAmountCents <= 0n) continue;
       const key = buildPaymentAdvanceContributorKey(row.creditorCompanyId);
       const contributorName =
         row.creditorCompany?.name ??
         readSnapshotName(row.execution?.registeredFunding?.actualPayerSnapshot) ??
         "垫付款公司";
-      const principalYuan = paymentAdvanceCentsToYuan(row.amountCents);
+      const principalYuan = paymentAdvanceCentsToYuan(netAmountCents);
       originSourceIds.push(row.executionId);
       if (!metaByKey.has(key)) {
         metaByKey.set(key, {
@@ -1774,22 +1864,27 @@ export class LoanLedgerService {
       ...breakdownMutByKey.keys()
     ]);
 
-    const ledgersByContributorKey = new Map<string, ContributorRollingPrincipalLedger>();
-    const breakdownByContributorKey = new Map<string, InboundContributorBreakdown>();
+    const createAccumulator = () => ({
+      ledgersByContributorKey: new Map<string, ContributorRollingPrincipalLedger>(),
+      metaByContributorKey: new Map<string, InboundContributorMeta>(),
+      breakdownByContributorKey: new Map<string, InboundContributorBreakdown>(),
+      outstandingContributorCount: 0,
+      totalPrincipal: new RegisteredBalanceDecimal(0),
+      totalFormalPaid: new RegisteredBalanceDecimal(0),
+      totalFormalReserved: new RegisteredBalanceDecimal(0),
+      totalFormalOccupied: new RegisteredBalanceDecimal(0),
+      totalBackfillRepaid: new RegisteredBalanceDecimal(0),
+      totalBilateralOffset: new RegisteredBalanceDecimal(0),
+      totalBackfillAllocated: new RegisteredBalanceDecimal(0),
+      pendingBackfill: new RegisteredBalanceDecimal(0),
+      pendingBilateralOffset: new RegisteredBalanceDecimal(0),
+      excessRepaid: new RegisteredBalanceDecimal(0),
+      netRemainingPrincipal: new RegisteredBalanceDecimal(0),
+      totalAvailableForFormalApply: new RegisteredBalanceDecimal(0)
+    });
 
-    let outstandingContributorCount = 0;
-    let totalPrincipal = new RegisteredBalanceDecimal(0);
-    let totalFormalPaid = new RegisteredBalanceDecimal(0);
-    let totalFormalReserved = new RegisteredBalanceDecimal(0);
-    let totalFormalOccupied = new RegisteredBalanceDecimal(0);
-    let totalBackfillRepaid = new RegisteredBalanceDecimal(0);
-    let totalBilateralOffset = new RegisteredBalanceDecimal(0);
-    let totalBackfillAllocated = new RegisteredBalanceDecimal(0);
-    let pendingBackfill = new RegisteredBalanceDecimal(0);
-    let pendingBilateralOffset = new RegisteredBalanceDecimal(0);
-    let excessRepaid = new RegisteredBalanceDecimal(0);
-    let netRemainingPrincipal = new RegisteredBalanceDecimal(0);
-    let totalAvailableForFormalApply = new RegisteredBalanceDecimal(0);
+    const externalAcc = createAccumulator();
+    const internalAcc = createAccumulator();
 
     for (const key of allKeys) {
       const origins = originsByKey.get(key) ?? [];
@@ -1806,7 +1901,6 @@ export class LoanLedgerService {
         applications,
         backfills
       });
-      ledgersByContributorKey.set(key, ledger);
 
       const mut = breakdownMutByKey.get(key);
       const breakdown: InboundContributorBreakdown = {
@@ -1817,48 +1911,88 @@ export class LoanLedgerService {
         pendingBilateralOffsetYuan: mut ? mut.pendingBilateralOffset.toFixed(4) : "0.0000",
         pendingBilateralOffsetCount: mut?.pendingBilateralOffsetCount ?? 0
       };
-      breakdownByContributorKey.set(key, breakdown);
 
-      totalPrincipal = totalPrincipal.plus(ledger.summary.totalPrincipalYuan);
-      totalFormalPaid = totalFormalPaid.plus(ledger.summary.totalFormalPaidYuan);
-      totalFormalReserved = totalFormalReserved.plus(ledger.summary.totalFormalReservedYuan);
-      totalFormalOccupied = totalFormalOccupied.plus(ledger.summary.totalFormalOccupiedYuan);
-      totalBackfillRepaid = totalBackfillRepaid.plus(breakdown.pureBackfillConfirmedYuan);
-      totalBilateralOffset = totalBilateralOffset.plus(breakdown.pureBilateralConfirmedYuan);
-      totalBackfillAllocated = totalBackfillAllocated.plus(
+      const meta = metaByKey.get(key);
+      const parsedKey = parseContributorKey(key);
+      const contributorKind = meta?.contributorKind ?? parsedKey.contributorKind;
+      const contributorId =
+        meta?.contributorId ??
+        (parsedKey.contributorKind === "company" ||
+        parsedKey.contributorKind === "construction_enterprise"
+          ? parsedKey.value
+          : null);
+      const isInternalCompanyAdvance =
+        origins.some((o) => o.sourceKind === "payment_advance") ||
+        (contributorKind === "company" &&
+          contributorId !== null &&
+          activeOwnCompanyIdSet.has(contributorId));
+
+      const target = isInternalCompanyAdvance ? internalAcc : externalAcc;
+      target.ledgersByContributorKey.set(key, ledger);
+      if (meta) target.metaByContributorKey.set(key, meta);
+      target.breakdownByContributorKey.set(key, breakdown);
+
+      target.totalPrincipal = target.totalPrincipal.plus(ledger.summary.totalPrincipalYuan);
+      target.totalFormalPaid = target.totalFormalPaid.plus(ledger.summary.totalFormalPaidYuan);
+      target.totalFormalReserved = target.totalFormalReserved.plus(
+        ledger.summary.totalFormalReservedYuan
+      );
+      target.totalFormalOccupied = target.totalFormalOccupied.plus(
+        ledger.summary.totalFormalOccupiedYuan
+      );
+      target.totalBackfillRepaid = target.totalBackfillRepaid.plus(
+        breakdown.pureBackfillConfirmedYuan
+      );
+      target.totalBilateralOffset = target.totalBilateralOffset.plus(
+        breakdown.pureBilateralConfirmedYuan
+      );
+      target.totalBackfillAllocated = target.totalBackfillAllocated.plus(
         ledger.summary.totalBackfillAllocatedYuan
       );
-      pendingBackfill = pendingBackfill.plus(ledger.summary.pendingBackfillYuan);
-      pendingBilateralOffset = pendingBilateralOffset.plus(breakdown.pendingBilateralOffsetYuan);
-      excessRepaid = excessRepaid.plus(ledger.summary.excessRepaidYuan);
-      netRemainingPrincipal = netRemainingPrincipal.plus(ledger.summary.netRemainingPrincipalYuan);
-      totalAvailableForFormalApply = totalAvailableForFormalApply.plus(
+      target.pendingBackfill = target.pendingBackfill.plus(ledger.summary.pendingBackfillYuan);
+      target.pendingBilateralOffset = target.pendingBilateralOffset.plus(
+        breakdown.pendingBilateralOffsetYuan
+      );
+      target.excessRepaid = target.excessRepaid.plus(ledger.summary.excessRepaidYuan);
+      target.netRemainingPrincipal = target.netRemainingPrincipal.plus(
+        ledger.summary.netRemainingPrincipalYuan
+      );
+      target.totalAvailableForFormalApply = target.totalAvailableForFormalApply.plus(
         ledger.summary.totalAvailableForFormalApplyYuan
       );
       if (new RegisteredBalanceDecimal(ledger.summary.netRemainingPrincipalYuan).gt(0)) {
-        outstandingContributorCount += 1;
+        target.outstandingContributorCount += 1;
       }
     }
 
+    const toTotals = (acc: ReturnType<typeof createAccumulator>): InboundTotalsSummary => ({
+      contributorCount: acc.ledgersByContributorKey.size,
+      outstandingContributorCount: acc.outstandingContributorCount,
+      totalPrincipalYuan: acc.totalPrincipal.toFixed(4),
+      totalFormalPaidYuan: acc.totalFormalPaid.toFixed(4),
+      totalFormalReservedYuan: acc.totalFormalReserved.toFixed(4),
+      totalFormalOccupiedYuan: acc.totalFormalOccupied.toFixed(4),
+      totalBackfillRepaidYuan: acc.totalBackfillRepaid.toFixed(4),
+      totalBilateralOffsetYuan: acc.totalBilateralOffset.toFixed(4),
+      totalBackfillAllocatedYuan: acc.totalBackfillAllocated.toFixed(4),
+      pendingBackfillYuan: acc.pendingBackfill.toFixed(4),
+      pendingBilateralOffsetYuan: acc.pendingBilateralOffset.toFixed(4),
+      excessRepaidYuan: acc.excessRepaid.toFixed(4),
+      netRemainingPrincipalYuan: acc.netRemainingPrincipal.toFixed(4),
+      totalAvailableForFormalApplyYuan: acc.totalAvailableForFormalApply.toFixed(4)
+    });
+
     return {
-      ledgersByContributorKey,
-      metaByContributorKey: metaByKey,
-      breakdownByContributorKey,
-      totals: {
-        contributorCount: ledgersByContributorKey.size,
-        outstandingContributorCount,
-        totalPrincipalYuan: totalPrincipal.toFixed(4),
-        totalFormalPaidYuan: totalFormalPaid.toFixed(4),
-        totalFormalReservedYuan: totalFormalReserved.toFixed(4),
-        totalFormalOccupiedYuan: totalFormalOccupied.toFixed(4),
-        totalBackfillRepaidYuan: totalBackfillRepaid.toFixed(4),
-        totalBilateralOffsetYuan: totalBilateralOffset.toFixed(4),
-        totalBackfillAllocatedYuan: totalBackfillAllocated.toFixed(4),
-        pendingBackfillYuan: pendingBackfill.toFixed(4),
-        pendingBilateralOffsetYuan: pendingBilateralOffset.toFixed(4),
-        excessRepaidYuan: excessRepaid.toFixed(4),
-        netRemainingPrincipalYuan: netRemainingPrincipal.toFixed(4),
-        totalAvailableForFormalApplyYuan: totalAvailableForFormalApply.toFixed(4)
+      ledgersByContributorKey: externalAcc.ledgersByContributorKey,
+      metaByContributorKey: externalAcc.metaByContributorKey,
+      breakdownByContributorKey: externalAcc.breakdownByContributorKey,
+      totals: toTotals(externalAcc),
+      internalCompanyLedgersByContributorKey: internalAcc.ledgersByContributorKey,
+      internalCompanyMetaByContributorKey: internalAcc.metaByContributorKey,
+      internalCompanyBreakdownByContributorKey: internalAcc.breakdownByContributorKey,
+      internalCompanyTotals: {
+        excludedFromExternalTotals: true as const,
+        ...toTotals(internalAcc)
       }
     };
   }

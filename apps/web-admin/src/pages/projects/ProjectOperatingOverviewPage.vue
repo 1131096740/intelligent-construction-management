@@ -190,7 +190,7 @@
             <div class="cash-waterfall__head">
               <span class="cash-waterfall__title">项目资金水位拆解</span>
               <span class="cash-waterfall__meta jg-money">
-                到账参考 {{ cashWaterfall.baseLabel }} · 可用资金 {{ cashWaterfall.freeLabel }}
+                到账参考 {{ cashWaterfall.baseLabel }} · 可分配利润现金上限 {{ cashWaterfall.freeLabel }}
               </span>
             </div>
             <div class="cash-waterfall__track">
@@ -210,7 +210,7 @@
             <div class="cash-waterfall__legend">
               <span><i class="cash-waterfall__dot cash-waterfall__dot--paid" />已实付 <strong class="jg-money">{{ cashWaterfall.paidLabel }}</strong>（{{ cashWaterfall.paidPct }}%）</span>
               <span><i class="cash-waterfall__dot cash-waterfall__dot--locked" />预留与争议锁定 <strong class="jg-money">{{ cashWaterfall.lockedLabel }}</strong>（{{ cashWaterfall.lockedPct }}%）</span>
-              <span><i class="cash-waterfall__dot cash-waterfall__dot--free" />可用资金 <strong class="jg-money">{{ cashWaterfall.freeLabel }}</strong>（{{ cashWaterfall.freePct }}%）</span>
+              <span><i class="cash-waterfall__dot cash-waterfall__dot--free" />可分配利润现金上限 <strong class="jg-money">{{ cashWaterfall.freeLabel }}</strong>（{{ cashWaterfall.freePct }}%）</span>
             </div>
           </section>
 

@@ -25,6 +25,7 @@ import { resolveWatermarkActorSafely } from "../common/pdf-watermark";
 import { CONTRACT_BALANCE_SETTLED_STATUSES } from "../contract/contract-balance-warning";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsPlainYuan, formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { resolveCorrectionState } from "../payment/payment-correction.service";
 import { renderCounterpartyStatementPdf } from "./counterparty-statement-pdf";
 import { formatRmbUppercaseFromCents } from "./rmb-uppercase";
 
@@ -61,8 +62,13 @@ export interface CounterpartyStatementPaymentItem {
   amountCents: string;
   amountYuan: string;
   amountDisplay: string;
-  voucherStatus: "已上传凭证" | "待补凭证";
+  voucherStatus: "已上传凭证" | "待补凭证" | "全额抵扣（免凭证）";
   source: "payment_execution" | "project_proxy_payment" | "historical_takeover";
+  cashPaidCents?: string;
+  cashPaidDisplay?: string;
+  offsetAmountCents?: string;
+  offsetAmountDisplay?: string;
+  isCorrected?: boolean;
 }
 
 export interface CounterpartyStatementReadModel {
@@ -366,15 +372,52 @@ export class CounterpartyStatementService {
     ]);
 
     const executionIds = executions.map((row) => row.id);
-    const [refunds, invoices] = await Promise.all([
+    const correctionClient = (this.prisma as unknown as {
+      paymentExecutionCorrection?: {
+        findMany?: PrismaService["paymentExecutionCorrection"]["findMany"];
+      };
+    }).paymentExecutionCorrection;
+    const offsetClient = (this.prisma as unknown as {
+      paymentExecutionOutboundLoanOffset?: {
+        findMany?: PrismaService["paymentExecutionOutboundLoanOffset"]["findMany"];
+      };
+    }).paymentExecutionOutboundLoanOffset;
+    const [refunds, confirmedCorrections, confirmedOffsets, invoices] = await Promise.all([
       executionIds.length && typeof this.prisma.paymentExecutionRefund?.findMany === "function"
         ? this.prisma.paymentExecutionRefund.findMany({
             where: { paymentExecutionId: { in: executionIds } },
             orderBy: { receivedAt: "asc" }
           })
         : Promise.resolve([]),
+      executionIds.length && typeof correctionClient?.findMany === "function"
+        ? correctionClient.findMany({
+            where: { paymentExecutionId: { in: executionIds }, status: "confirmed" },
+            orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }]
+          })
+        : Promise.resolve([]),
+      executionIds.length && typeof offsetClient?.findMany === "function"
+        ? offsetClient.findMany({
+            where: { paymentExecutionId: { in: executionIds }, status: "confirmed" },
+            select: {
+              paymentExecutionId: true,
+              cashPaidCents: true,
+              offsetAmountCents: true,
+              borrowerNameSnapshot: true,
+              status: true
+            }
+          })
+        : Promise.resolve([]),
       this.loadContractInvoices(contract.id, settlementIds, paymentRequestIds, executionIds, cutoffEnd)
     ]);
+    const correctionsByExecId = new Map<string, typeof confirmedCorrections>();
+    for (const corr of confirmedCorrections) {
+      const list = correctionsByExecId.get(corr.paymentExecutionId) ?? [];
+      list.push(corr);
+      correctionsByExecId.set(corr.paymentExecutionId, list);
+    }
+    const offsetByExecId = new Map(
+      confirmedOffsets.map((row) => [row.paymentExecutionId, row])
+    );
 
     const filteredChanges = signedChanges.filter((change) => {
       const effectiveTime = change.reviewedAt ?? change.createdAt;
@@ -485,18 +528,63 @@ export class CounterpartyStatementService {
     }
 
     for (const exec of executions) {
-      if (exec.paidAt > cutoffEnd) continue;
-      grossPaidCents += exec.amountCents;
+      const execCorrections = correctionsByExecId.get(exec.id) ?? [];
+      const effective = execCorrections.length
+        ? resolveCorrectionState(
+            { amountCents: exec.amountCents, paidAt: exec.paidAt },
+            execCorrections
+          )
+        : { amountCents: exec.amountCents, paidAt: exec.paidAt };
+      if (effective.paidAt > cutoffEnd) continue;
+      const isCorrected =
+        effective.amountCents !== exec.amountCents ||
+        shanghaiDateOnly(effective.paidAt) !== shanghaiDateOnly(exec.paidAt);
+      const offset = offsetByExecId.get(exec.id) ?? null;
+      const isZeroCashFullOffset = Boolean(offset && offset.cashPaidCents === 0n);
+      const basePayerName =
+        exec.companyEntityNameSnapshot || contract.companyEntityName || "我方公司";
+      const annotations: string[] = [];
+      if (offset && offset.offsetAmountCents > 0n) {
+        if (isZeroCashFullOffset) {
+          annotations.push(`全额抵扣借款 ¥${formatDisplayMoney(offset.offsetAmountCents)}`);
+        } else {
+          annotations.push(
+            `实打现金 ¥${formatDisplayMoney(offset.cashPaidCents)}，借款抵扣 ¥${formatDisplayMoney(offset.offsetAmountCents)}`
+          );
+        }
+      }
+      if (isCorrected) {
+        annotations.push("已财务更正");
+      }
+      const payerCompanyName = annotations.length
+        ? `${basePayerName}（${annotations.join("；")}）`
+        : basePayerName;
+      const voucherStatus: CounterpartyStatementPaymentItem["voucherStatus"] = isZeroCashFullOffset
+        ? "全额抵扣（免凭证）"
+        : exec.voucherFileId
+          ? "已上传凭证"
+          : "待补凭证";
+
+      grossPaidCents += effective.amountCents;
       paymentItems.push({
         id: exec.id,
-        paidDate: shanghaiDateOnly(exec.paidAt),
+        paidDate: shanghaiDateOnly(effective.paidAt),
         paymentRequestCode: paymentRequestCodeById.get(exec.paymentRequestId) ?? exec.paymentRequestId.slice(0, 8),
-        payerCompanyName: exec.companyEntityNameSnapshot || contract.companyEntityName || "我方公司",
-        amountCents: exec.amountCents.toString(),
-        amountYuan: formatMoneyCentsAsPlainYuan(exec.amountCents),
-        amountDisplay: formatDisplayMoney(exec.amountCents),
-        voucherStatus: exec.voucherFileId ? "已上传凭证" : "待补凭证",
-        source: "payment_execution"
+        payerCompanyName,
+        amountCents: effective.amountCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(effective.amountCents),
+        amountDisplay: formatDisplayMoney(effective.amountCents),
+        voucherStatus,
+        source: "payment_execution",
+        ...(offset && offset.offsetAmountCents > 0n
+          ? {
+              cashPaidCents: offset.cashPaidCents.toString(),
+              cashPaidDisplay: formatDisplayMoney(offset.cashPaidCents),
+              offsetAmountCents: offset.offsetAmountCents.toString(),
+              offsetAmountDisplay: formatDisplayMoney(offset.offsetAmountCents)
+            }
+          : {}),
+        ...(isCorrected ? { isCorrected: true } : {})
       });
     }
 
@@ -610,7 +698,7 @@ export class CounterpartyStatementService {
       settlements: settlementItems,
       payments: paymentItems,
       basisNote:
-        `本对账单基于系统截至 ${asOfDate} 已归档生效合同、已复核补充协议、已生效结算、已登记实付（已扣减实际退款）及已登记有效发票数据实时汇总生成；应付未付余额 = 累计已生效结算金额 - 累计已付工程款总额，欠票金额 = 累计已付工程款总额 - 累计已收发票金额（负值按 0.00 计）。`
+        `本对账单基于系统截至 ${asOfDate} 已归档生效合同、已复核补充协议、已生效结算、已登记实付（含已确认实付更正与借款抵扣，已扣减实际退款）及已登记有效发票数据实时汇总生成；应付未付余额 = 累计已生效结算金额 - 累计已付工程款总额，欠票金额 = 累计已付工程款总额 - 累计已收发票金额（负值按 0.00 计）。`
     };
 
     await this.audit.record(this.prisma, {

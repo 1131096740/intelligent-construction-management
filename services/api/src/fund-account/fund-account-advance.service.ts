@@ -33,6 +33,7 @@ import {
   acquireContributorLock,
   loadContributorAutocompleteSuggestions
 } from "./contributor-rolling-ledger";
+import { loadSingleInboundRollingSnapshotWithBilateralOffsets } from "../outbound-loan/inbound-bilateral-rolling-ledger";
 import { nextDailySequentialCode } from "./fund-account-code";
 import type {
   CancelFundAccountAdvanceDto,
@@ -836,6 +837,63 @@ export class FundAccountAdvanceService {
       });
       if (activeApplication) {
         throw rejectedFundAdvanceWithoutWrite("该笔垫资已发起有效本金归还申请，不能直接冲销");
+      }
+
+      const contributorKey =
+        lockContributorKey ??
+        existing.contributorKey ??
+        (existing.contributorKind !== "unknown"
+          ? tryBuildContributorKey({
+              contributorKind: existing.contributorKind as PrincipalContributorKind,
+              contributorId: existing.contributorId,
+              contributorName: existing.contributorNameSnapshot
+            })
+          : null);
+      const existingEffectivePrincipal =
+        existing.historicalRepaymentStatus === "full"
+          ? new RegisteredBalanceDecimal(0)
+          : RegisteredBalanceDecimal.max(
+              new RegisteredBalanceDecimal(0),
+              new RegisteredBalanceDecimal(existing.amountYuan.toFixed(4)).minus(
+                existing.historicalRepaidYuan.toFixed(4)
+              )
+            );
+      if (
+        contributorKey &&
+        existingEffectivePrincipal.gt(0) &&
+        typeof tx.loanBilateralOffsetRecord?.findMany === "function"
+      ) {
+        const activeBilateralOffsets = await tx.loanBilateralOffsetRecord.findMany({
+          where: {
+            counterpartyKey: contributorKey,
+            status: { in: ["confirmed", "pending_review"] },
+            reversedAt: null
+          },
+          select: { id: true, status: true, amountYuan: true }
+        });
+        if (activeBilateralOffsets.length > 0) {
+          const activeBilateralTotal = activeBilateralOffsets.reduce(
+            (sum, row) => sum.plus(row.amountYuan.toFixed(4)),
+            new RegisteredBalanceDecimal(0)
+          );
+          if (activeBilateralTotal.gt(0)) {
+            const snapshot = await loadSingleInboundRollingSnapshotWithBilateralOffsets(
+              tx,
+              contributorKey
+            );
+            const remainingPrincipalAfter = new RegisteredBalanceDecimal(
+              snapshot.ledger.summary.totalPrincipalYuan
+            ).minus(existingEffectivePrincipal);
+            const requiredCoverage = new RegisteredBalanceDecimal(
+              snapshot.ledger.summary.totalFormalOccupiedYuan
+            ).plus(activeBilateralTotal);
+            if (remainingPrincipalAfter.lt(requiredCoverage)) {
+              throw rejectedFundAdvanceWithoutWrite(
+                "该出资方存在已确认或待复核的同人双向显式互抵记录，冲销本笔垫资后剩余有效借入本金将不足以覆盖既有归还占用与双向互抵金额，请先冲销或退回对应双向互抵记录后再操作"
+              );
+            }
+          }
+        }
       }
 
       const reversedAt = new Date();

@@ -406,6 +406,117 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
     });
     expect(res.amountCents).toBe("10000");
     expect(allowed.createdRegs).toHaveLength(1);
+    expect(allowed.createdRegs[0].asOfDate).toBe("2026-11-10");
     expect(allowed.createdRefunds).toHaveLength(1);
+  });
+
+  it("reduces linked RegisteredPaymentProjectAdvance and reverses InterEntityRelationshipEntry proxy_payment on refund, and blocks negative advance balance (P0-3)", async () => {
+    const fixture = buildRefundFixture({
+      roles: ["finance_staff"],
+      executionAmountCents: 100_000n,
+      paymentPaidCents: 100_000n
+    });
+    const createdAdvanceAdj: Array<Record<string, unknown>> = [];
+    const createdProxyRev: Array<Record<string, unknown>> = [];
+
+    (fixture.tx as Record<string, unknown>).registeredPaymentProjectAdvance = {
+      findUnique: jest.fn().mockResolvedValue({
+        executionId: fixture.executionId,
+        projectId: "proj-1",
+        accountId: fixture.accountId,
+        creditorCompanyId: "comp-1",
+        amountCents: 40_000n
+      })
+    };
+    (fixture.tx as Record<string, unknown>).registeredPaymentProjectAdvanceAdjustment = {
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } }),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        createdAdvanceAdj.push(data);
+        return data;
+      })
+    };
+    (fixture.tx as Record<string, unknown>).registeredPrincipalReturnApplication = {
+      findMany: jest.fn().mockResolvedValue([])
+    };
+    (fixture.tx as Record<string, unknown>).interEntityRelationshipEntry = {
+      findFirst: jest.fn().mockResolvedValue({
+        id: "ier-refund-1",
+        entryKind: "proxy_payment",
+        direction: "increase",
+        status: "confirmed",
+        adjustsEntryId: null,
+        originalDebtorCompanyId: "comp-debtor",
+        creditorCompanyId: "comp-1",
+        approvedPayerCompanyId: "comp-debtor",
+        debtorSnapshot: { name: "债务公司" },
+        creditorSnapshot: { name: "代付公司" },
+        approvedPayerSnapshot: { name: "债务公司" },
+        projectId: "proj-1",
+        contractId: "con-1",
+        contractVersionId: "ver-1",
+        amountCents: 100_000n
+      }),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } }),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        createdProxyRev.push(data);
+        return data;
+      })
+    };
+    (fixture.tx as Record<string, unknown>).companyTransfer = {
+      findMany: jest.fn().mockResolvedValue([])
+    };
+
+    const res = await fixture.service.recordRefund("pay-1", fixture.executionId, "actor-1", {
+      amountCents: "30000",
+      receivedAt: "2026-11-15",
+      reason: "供应商部分退款",
+      idempotencyKey: "refund-linked-ok-1"
+    });
+    expect(res.amountCents).toBe("30000");
+    expect(createdAdvanceAdj).toHaveLength(1);
+    expect(createdAdvanceAdj[0]).toMatchObject({
+      executionId: fixture.executionId,
+      sourceType: "payment_refund",
+      amountCents: 30_000n
+    });
+    expect(createdProxyRev).toHaveLength(1);
+    expect(createdProxyRev[0]).toMatchObject({
+      entryKind: "proxy_payment_reversal",
+      direction: "decrease",
+      adjustsEntryId: "ier-refund-1",
+      amountCents: 30_000n
+    });
+
+    // Block refund if already-occupied principal return exceeds remaining net effective payment
+    const blocked = buildRefundFixture({
+      roles: ["finance_staff"],
+      executionAmountCents: 100_000n,
+      paymentPaidCents: 100_000n
+    });
+    (blocked.tx as Record<string, unknown>).registeredPaymentProjectAdvance = {
+      findUnique: jest.fn().mockResolvedValue({
+        executionId: blocked.executionId,
+        projectId: "proj-1",
+        accountId: blocked.accountId,
+        creditorCompanyId: "comp-1",
+        amountCents: 80_000n
+      })
+    };
+    (blocked.tx as Record<string, unknown>).registeredPaymentProjectAdvanceAdjustment = {
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } })
+    };
+    (blocked.tx as Record<string, unknown>).registeredPrincipalReturnApplication = {
+      findMany: jest.fn().mockResolvedValue([
+        { status: "paid", requestedYuan: new Prisma.Decimal("800.0000"), approvedYuan: new Prisma.Decimal("800.0000") }
+      ])
+    };
+    await expect(
+      blocked.service.recordRefund("pay-1", blocked.executionId, "actor-1", {
+        amountCents: "30000", // leaves 700.00 < 800.00 already repaid
+        receivedAt: "2026-11-15",
+        reason: "退款导致剩余实付低于已还垫资",
+        idempotencyKey: "refund-linked-blocked-1"
+      })
+    ).rejects.toThrow("低于已占用本金归还额度");
   });
 });

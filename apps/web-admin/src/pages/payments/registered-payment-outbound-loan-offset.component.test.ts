@@ -209,6 +209,10 @@ type PanelBindings = {
   isZeroCashFullOffset: Ref<boolean>;
   crossPartyBlockedForCurrentRole: Ref<boolean>;
   selectedCrossCompanySummary: Ref<{ hasCrossCompany: boolean; creditorNames: string[]; hasPublicCash: boolean }>;
+  openingTreatmentDateLock: Ref<"included" | "not_included" | null>;
+  showZeroBalanceSources: Ref<boolean>;
+  hiddenZeroBalanceSourceCount: Ref<number>;
+  visibleAllocationSources: Ref<Array<{ id: string }>>;
   allocations: Record<string, string>;
   form: {
     amountYuan: string;
@@ -666,6 +670,98 @@ describe("合同实付抵扣对外出借前端纯逻辑与组件交互", () => {
     expect(panelSource).toContain("PaymentOutboundLoanOffsetSection");
     expect(panelSource).toContain("PaymentExecutionOffsetSummary");
 
+    scope.stop();
+    vi.unstubAllGlobals();
+  });
+
+  it("P0-4 & P1: 三态日期自动锁定（晚于核对日免填期初原因/依据、早于核对日锁死已含期初）并默认隐藏 0 余额历史批次", async () => {
+    const store = stubStorage();
+    runtime.funds.mockResolvedValue({
+      accounts: [
+        {
+          scopeKey: "company:comp-b",
+          kind: "company",
+          name: "乙公司",
+          currentRegistrationId: "reg-b",
+          balanceYuan: "50000.00",
+          asOfDate: "2026-12-10",
+          sources: [
+            {
+              id: "batch-active",
+              sourceName: "工程回款",
+              projectStatus: "project",
+              projectId: "proj-1",
+              amountYuan: "50000.00",
+              pendingAllocation: false
+            },
+            {
+              id: "batch-zero",
+              sourceName: "已用尽历史批次",
+              projectStatus: "project",
+              projectId: "proj-1",
+              amountYuan: "0.0000",
+              pendingAllocation: false
+            }
+          ]
+        }
+      ],
+      projects: [{ id: "proj-1", name: "示范项目" }],
+      notice: ""
+    });
+
+    const { result: panel, scope } = setupPanel();
+    await panel.open({ paymentId: "pay-1" });
+    await flush();
+
+    panel.form.scopeKey = "company:comp-b";
+    panel.form.idempotencyKey = "99999999-9999-4999-8999-999999999999";
+    panel.form.amountYuan = "1000.00";
+    panel.allocations["batch-active"] = "1000.00";
+    panel.form.password = "cashier-secret";
+    await flush();
+
+    // 1. Default hides 0-balance historical batch
+    expect(panel.hiddenZeroBalanceSourceCount.value).toBe(1);
+    expect(panel.visibleAllocationSources.value.map((s) => s.id)).toEqual(["batch-active"]);
+    panel.showZeroBalanceSources.value = true;
+    await flush();
+    expect(panel.visibleAllocationSources.value.map((s) => s.id)).toEqual(["batch-active", "batch-zero"]);
+
+    // 2. paidAt > asOfDate (2026-12-15 > 2026-12-10) locks not_included and requires NO openingReason/openingEvidence
+    panel.form.paidAt = "2026-12-15";
+    panel.form.reason = "";
+    panel.form.evidence = "";
+    await flush();
+    expect(panel.openingTreatmentDateLock.value).toBe("not_included");
+    expect(panel.form.treatment).toBe("not_included");
+    panel.prepare();
+    expect(panel.error.value).toBe("");
+    expect(panel.confirmation.value).toBe(true);
+    expect(panel.frozenCommand.value?.openingReason ?? "").toBe("");
+    expect(panel.frozenCommand.value?.openingEvidence ?? "").toBe("");
+
+    // 3. paidAt < asOfDate (2026-12-09 < 2026-12-10) locks included and requires openingReason & openingEvidence
+    panel.confirmation.value = false;
+    panel.form.paidAt = "2026-12-09";
+    await flush();
+    expect(panel.openingTreatmentDateLock.value).toBe("included");
+    expect(panel.form.treatment).toBe("included");
+    panel.prepare();
+    expect(panel.error.value).toContain("期初核对原因和依据");
+
+    panel.form.reason = "历史已含在12月10日期初余额";
+    panel.form.evidence = "网银流水20261209";
+    panel.prepare();
+    expect(panel.error.value).toBe("");
+    expect(panel.confirmation.value).toBe(true);
+
+    // 4. paidAt === asOfDate (2026-12-10) allows choosing both
+    panel.confirmation.value = false;
+    panel.form.paidAt = "2026-12-10";
+    await flush();
+    expect(panel.openingTreatmentDateLock.value).toBeNull();
+
+    expect(JSON.stringify([...store.values()])).not.toContain("cashier-secret");
     scope.stop();
     vi.unstubAllGlobals();
   });

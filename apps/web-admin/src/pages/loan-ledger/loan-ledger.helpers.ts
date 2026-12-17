@@ -137,6 +137,19 @@ export function isPositiveYuan(value: string | null | undefined): boolean {
   return units !== null && units > 0n;
 }
 
+export function sumLoanLedgerYuan(values: readonly (string | null | undefined)[]): string {
+  let total = 0n;
+  for (const value of values) {
+    const units = parseYuanTenThousandths(value);
+    if (units !== null) total += units;
+  }
+  const negative = total < 0n;
+  const abs = negative ? -total : total;
+  const intPart = (abs / 10000n).toString();
+  const fracPart = (abs % 10000n).toString().padStart(4, "0");
+  return `${negative ? "-" : ""}${intPart}.${fracPart}`;
+}
+
 export function formatLoanLedgerYuan(
   value: string | null | undefined,
   options?: { signed?: boolean; fallback?: string }
@@ -254,7 +267,10 @@ export function buildLoanLedgerTabs(summary: LoanLedgerSummaryResponse | null): 
     {
       value: "company_transfers",
       label: LOAN_LEDGER_TAB_LABELS.company_transfers,
-      count: summary ? summary.companyInternalTransferLoanSummary.outstandingLoanCount : undefined
+      count: summary
+        ? summary.companyInternalTransferLoanSummary.outstandingLoanCount +
+          (summary.internalCompanyAdvanceSummary?.outstandingContributorCount ?? 0)
+        : undefined
     }
   ];
 }

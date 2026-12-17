@@ -2169,3 +2169,276 @@ describe("退款实际收款公司的现金投影", () => {
     expect(companyA.actualFunds.confirmedProjectOutflowsCents).toBe("12000");
   });
 });
+
+describe("P0-7a 施工企业冻结资金跨模块统一与争议/预留替代校验", () => {
+  it("统一累加 #275 清分暂扣（decrease）、新版历史接管暂扣（decrease）与旧历史接管暂扣（increase），且正确从可分配上限扣减", () => {
+    const facts = [
+      fact({
+        id: "cash-in",
+        sourceType: "project_receipt",
+        sourceBusinessId: "receipt-1",
+        impacts: [{
+          id: "cash-in-1",
+          impactKind: "construction_enterprise_funds_increase",
+          amountCents: 1_000n,
+          direction: "increase",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1"
+        }]
+      }),
+      fact({
+        id: "clearing-withheld",
+        sourceType: "clearing_event_version",
+        sourceBusinessId: "ev-withheld",
+        impacts: [{
+          id: "freeze-clearing",
+          impactKind: "construction_enterprise_funds_freeze",
+          amountCents: 300n,
+          direction: "decrease",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1"
+        }]
+      }),
+      fact({
+        id: "clearing-release",
+        sourceType: "clearing_event_version",
+        sourceBusinessId: "ev-release",
+        impacts: [{
+          id: "release-clearing",
+          impactKind: "construction_enterprise_funds_release",
+          amountCents: 100n,
+          direction: "increase",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1"
+        }]
+      }),
+      fact({
+        id: "clearing-tech-rev",
+        sourceType: "clearing_event_version",
+        sourceBusinessId: "ev-tech-rev",
+        impacts: [{
+          id: "release-clearing-rev",
+          impactKind: "construction_enterprise_funds_release",
+          amountCents: 40n,
+          direction: "decrease",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1"
+        }]
+      }),
+      fact({
+        id: "takeover-legacy-hold",
+        sourceType: "operating_takeover_row",
+        sourceBusinessId: "takeover-old",
+        impacts: [{
+          id: "freeze-takeover-old",
+          impactKind: "construction_enterprise_funds_freeze",
+          amountCents: 120n,
+          direction: "increase",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1"
+        }]
+      }),
+      fact({
+        id: "takeover-new-hold",
+        sourceType: "operating_takeover_row",
+        sourceBusinessId: "takeover-new",
+        impacts: [{
+          id: "freeze-takeover-new",
+          impactKind: "construction_enterprise_funds_freeze",
+          amountCents: 80n,
+          direction: "decrease",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1"
+        }]
+      }),
+      fact({
+        id: "takeover-return",
+        sourceType: "operating_takeover_row",
+        sourceBusinessId: "takeover-return",
+        impacts: [{
+          id: "release-takeover",
+          impactKind: "construction_enterprise_funds_release",
+          amountCents: 50n,
+          direction: "increase",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1"
+        }]
+      })
+    ];
+    // Frozen = 300 - 100 + 40 (clearing) + 120 (legacy takeover) + 80 (new takeover) - 50 (return) = 390
+    const context = {
+      scope: { kind: "project" as const, projectIds: ["project-1"], projectId: "project-1" },
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z"
+    };
+    const direct = reduceOperatingProjection({ ...context, facts, riskByProject: [] });
+    expect(direct.restrictions.constructionEnterpriseFrozenFundsCents).toBe("390");
+    expect(direct.distribution.cashCeilingCents).toBe("610");
+
+    const stream = new OperatingProjectionStreamAccumulator(context);
+    for (const row of facts) {
+      stream.startFacts([{ ...row, impacts: [] }]);
+      stream.addImpacts(row.impacts.map((impact) => ({ ...impact, factId: row.id })));
+      stream.finishFacts();
+    }
+    const streamed = reduceOperatingProjection({
+      ...context,
+      facts: [],
+      riskByProject: [],
+      aggregateSeed: stream.result().aggregateSeed
+    });
+    expect(streamed.restrictions.constructionEnterpriseFrozenFundsCents).toBe("390");
+    expect(streamed.distribution.cashCeilingCents).toBe("610");
+  });
+
+  it("#280 争议释放引用 #275 暂扣（freeze:decrease）及公司项目流出（company_project_funds_decrease:decrease）不再触发 integrity_conflict", () => {
+    const facts = [
+      fact({
+        id: "cash-in",
+        sourceType: "project_receipt",
+        sourceBusinessId: "receipt-1",
+        impacts: [
+          {
+            id: "ce-cash",
+            impactKind: "construction_enterprise_funds_increase",
+            amountCents: 1_000n,
+            direction: "increase",
+            subjectKind: "construction_enterprise",
+            subjectId: "enterprise-v1"
+          },
+          {
+            id: "co-cash",
+            impactKind: "company_project_funds_increase",
+            amountCents: 500n,
+            direction: "increase",
+            subjectKind: "participating_company",
+            subjectId: "company-1"
+          }
+        ]
+      }),
+      fact({
+        id: "clearing-freeze",
+        sourceType: "clearing_event_version",
+        sourceBusinessId: "ev-1",
+        impacts: [{
+          id: "imp-freeze",
+          impactKind: "construction_enterprise_funds_freeze",
+          amountCents: 200n,
+          direction: "decrease",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1"
+        }]
+      }),
+      fact({
+        id: "company-outflow",
+        sourceType: "payment_execution",
+        sourceBusinessId: "pay-1",
+        factKind: "downstream_payment",
+        impacts: [{
+          id: "imp-co-out",
+          impactKind: "company_project_funds_decrease",
+          amountCents: 100n,
+          direction: "decrease",
+          subjectKind: "participating_company",
+          subjectId: "company-1"
+        }]
+      }),
+      fact({
+        id: "dispute-est",
+        sourceType: "project_fund_dispute_entry",
+        sourceBusinessId: "disp-entry-1",
+        sourceBusinessCode: "ZY-001",
+        sourceVersion: 1,
+        entryKind: "original",
+        evidenceLevel: "A",
+        amountCents: 300n,
+        sourceSnapshot: {
+          schema: "project_fund_dispute_entry/V1",
+          disputeId: "disp-1",
+          entryId: "disp-entry-1",
+          businessCode: "ZY-001",
+          sourceVersion: "1",
+          entryKind: "establish",
+          amountCents: "300",
+          evidenceLevel: "A",
+          fingerprint: "fp-est",
+          economicIdentityKey: "econ-1",
+          sourceIdentityKey: "src-1",
+          fundHolder: { kind: "construction_enterprise", id: "enterprise-v1" },
+          replacementImpacts: []
+        },
+        impacts: [{
+          id: "imp-disp-est",
+          impactKind: "project_disputed_funds_increase",
+          amountCents: 300n,
+          direction: "increase",
+          subjectRole: "fund_holder",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1",
+          impactSnapshot: {
+            entryId: "disp-entry-1",
+            fingerprint: "fp-est",
+            economicIdentityKey: "econ-1",
+            sourceIdentityKey: "src-1"
+          }
+        }]
+      }),
+      fact({
+        id: "dispute-rel",
+        sourceType: "project_fund_dispute_entry",
+        sourceBusinessId: "disp-entry-2",
+        sourceBusinessCode: "ZY-002",
+        sourceVersion: 1,
+        entryKind: "original",
+        evidenceLevel: "A",
+        amountCents: 300n,
+        sourceSnapshot: {
+          schema: "project_fund_dispute_entry/V1",
+          disputeId: "disp-1",
+          entryId: "disp-entry-2",
+          businessCode: "ZY-002",
+          sourceVersion: "1",
+          entryKind: "release",
+          amountCents: "300",
+          evidenceLevel: "A",
+          adjustsEntryId: "disp-entry-1",
+          adjustsEntryFingerprint: "fp-est",
+          fingerprint: "fp-rel",
+          economicIdentityKey: "econ-1",
+          sourceIdentityKey: "src-2",
+          fundHolder: { kind: "construction_enterprise", id: "enterprise-v1" },
+          replacementImpacts: [
+            { operatingImpactEntryId: "imp-freeze", amountCents: "200" },
+            { operatingImpactEntryId: "imp-co-out", amountCents: "100" }
+          ]
+        },
+        impacts: [{
+          id: "imp-disp-rel",
+          impactKind: "project_disputed_funds_decrease",
+          amountCents: 300n,
+          direction: "decrease",
+          subjectRole: "fund_holder",
+          subjectKind: "construction_enterprise",
+          subjectId: "enterprise-v1",
+          impactSnapshot: {
+            entryId: "disp-entry-2",
+            fingerprint: "fp-rel",
+            economicIdentityKey: "econ-1",
+            sourceIdentityKey: "src-2"
+          }
+        }]
+      })
+    ];
+    const result = reduceOperatingProjection({
+      scope: { kind: "project", projectIds: ["project-1"], projectId: "project-1" },
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z",
+      facts,
+      riskByProject: []
+    });
+    expect(result.restrictions.relationshipCompleteness).toBe("complete");
+    expect(result.restrictions.projectDisputedFundsCents).toBe("0");
+    expect(result.restrictions.constructionEnterpriseFrozenFundsCents).toBe("200");
+    expect(result.distribution.cashCeilingCents).toBe("1200");
+  });
+});

@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { TemporaryContractAdvanceService } from "./temporary-contract-advance.service";
 
 describe("TemporaryContractAdvanceService RBAC & pagination (P1-9)", () => {
@@ -326,5 +327,426 @@ describe("TemporaryContractAdvanceService RBAC & pagination (P1-9)", () => {
 
     expect(auth.preparePasswordConfirmation).not.toHaveBeenCalled();
     expect(auth.confirmPassword).not.toHaveBeenCalled();
+  });
+});
+
+describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)", () => {
+  const dec = (value: string) => new Prisma.Decimal(value);
+
+  function createFundLinkageFixture(options?: {
+    accountKind?: "company" | "public_cash";
+    scopeKey?: string;
+    asOfDate?: string;
+    balanceYuan?: string;
+    sources?: Array<{
+      id: string;
+      lineNo: number;
+      sourceStatus: string;
+      sourceName: string | null;
+      projectStatus: string;
+      projectId: string | null;
+      amountYuan: string;
+    }>;
+    globalRoleKeys?: string[];
+    custodianUserId?: string;
+    advanceStatus?: string;
+    paidAmountCents?: bigint;
+    existingExecution?: {
+      id: string;
+      temporaryAdvanceId: string;
+      amountCents: bigint;
+      paidAt: Date;
+      accountId: string | null;
+    };
+  }) {
+    const now = new Date("2026-12-10T00:00:00.000Z");
+    const accountKind = options?.accountKind ?? "company";
+    const scopeKey = options?.scopeKey ?? (accountKind === "public_cash" ? "public_cash" : "company:comp-1");
+    const accountRow = {
+      id: accountKind === "public_cash" ? "acc-cash" : "acc-comp-1",
+      scopeKey,
+      kind: accountKind,
+      companyEntityId: accountKind === "public_cash" ? null : "comp-1",
+      writeRevision: 3,
+      company: accountKind === "public_cash" ? null : { id: "comp-1", isActive: true }
+    };
+    const sources = (options?.sources ?? [
+      {
+        id: "src-proj-1",
+        lineNo: 1,
+        sourceStatus: "known",
+        sourceName: "项目自有回款",
+        projectStatus: "project",
+        projectId: "proj-1",
+        amountYuan: "600.0000"
+      },
+      {
+        id: "src-pending-1",
+        lineNo: 2,
+        sourceStatus: "pending",
+        sourceName: null,
+        projectStatus: "pending",
+        projectId: null,
+        amountYuan: "400.0000"
+      }
+    ]).map((source) => ({
+      ...source,
+      registrationId: "reg-v1",
+      previousSourceBatchId: null,
+      receivedTransferLineId: null,
+      amountYuan: dec(source.amountYuan)
+    }));
+    const currentReg = {
+      id: "reg-v1",
+      accountId: accountRow.id,
+      version: 1,
+      kind: "opening",
+      status: "confirmed",
+      previousRegistrationId: null,
+      approvalInstanceId: null,
+      balanceYuan: dec(options?.balanceYuan ?? "1000.0000"),
+      coveredExecutionIds: [],
+      asOfDate: options?.asOfDate ?? "2026-12-10",
+      sources
+    };
+    const advanceRow = {
+      id: "adv-1",
+      code: "ZF-20261210-001",
+      projectId: "proj-1",
+      payerCompanyEntityId: "comp-1",
+      payeeNameSnapshot: "顺达机械租赁部",
+      status: options?.advanceStatus ?? "approved_pending_payment",
+      requestedAmountCents: 100000n,
+      approvedAmountCents: 100000n,
+      paidAmountCents: options?.paidAmountCents ?? 0n,
+      convertedAmountCents: 0n,
+      refundedAmountCents: 0n,
+      expenseConvertedAmountCents: 0n,
+      expectedSignDate: new Date("2026-12-30T00:00:00.000Z"),
+      updatedAt: now
+    };
+
+    const createdRegistrations: Array<Record<string, unknown> & { id: string; balanceYuan: Prisma.Decimal }> = [];
+    const createdSourceBatches: Array<{ previousSourceBatchId: string | null; amountYuan: Prisma.Decimal }> = [];
+    const createdExecutions: Array<Record<string, unknown>> = [];
+    const createdRefunds: Array<Record<string, unknown>> = [];
+
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: advanceRow.id }]),
+      temporaryContractAdvance: {
+        findUnique: jest.fn().mockResolvedValue(advanceRow),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(advanceRow),
+        update: jest.fn().mockResolvedValue(advanceRow)
+      },
+      temporaryContractAdvanceExecution: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(
+          options?.existingExecution ?? {
+            id: "exec-1",
+            temporaryAdvanceId: "adv-1",
+            amountCents: 80000n,
+            paidAt: new Date("2026-12-11T00:00:00.000Z"),
+            accountId: accountRow.id
+          }
+        ),
+        create: jest.fn().mockImplementation(async ({ data }) => {
+          createdExecutions.push(data);
+          return data;
+        })
+      },
+      temporaryContractAdvanceRefund: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockImplementation(async ({ data }) => {
+          createdRefunds.push(data);
+          return data;
+        })
+      },
+      temporaryContractAdvanceExpenseConversion: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      fileObject: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "file-voucher-1",
+          uploadedByUserId: "actor-1",
+          businessType: "temporary_contract_advance_voucher",
+          deletedAt: null
+        })
+      },
+      registeredFundAccount: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { scopeKey?: string; id?: string } }) => {
+          if (where.scopeKey === accountRow.scopeKey || where.id === accountRow.id) {
+            return accountRow;
+          }
+          return null;
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 })
+      },
+      publicCashCustody: {
+        findUnique: jest.fn().mockResolvedValue({
+          currentCustodianId: options?.custodianUserId ?? "keeper-1"
+        })
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn().mockImplementation(async ({ where }: { where?: { status?: string } }) => {
+          if (where?.status === "pending_review") return null;
+          return currentReg;
+        }),
+        findFirstOrThrow: jest.fn().mockResolvedValue(currentReg),
+        findMany: jest.fn().mockResolvedValue([currentReg]),
+        create: jest.fn().mockImplementation(async ({ data }) => {
+          createdRegistrations.push(data);
+          return data;
+        })
+      },
+      fundAccountSourceBatch: {
+        findMany: jest.fn().mockResolvedValue(sources),
+        createMany: jest.fn().mockImplementation(async ({ data }) => {
+          createdSourceBatches.push(...data);
+          return { count: data.length };
+        })
+      },
+      registeredPaymentFunding: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      registeredFundPaymentAllocation: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      registeredFundTransfer: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      registeredFundTransferLine: {
+        findMany: jest.fn().mockResolvedValue([])
+      }
+    };
+
+    const prisma = {
+      ...tx,
+      $transaction: jest.fn().mockImplementation(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx))
+    };
+    const projectVisibility = {
+      effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
+        globalRoleKeys: options?.globalRoleKeys ?? ["finance_staff"],
+        projectRoleKeys: []
+      })
+    };
+    const projectFunding = {
+      lockFundingContext: jest.fn().mockResolvedValue(undefined),
+      allocateExecution: jest.fn().mockResolvedValue(undefined),
+      reverseExecution: jest.fn().mockResolvedValue(undefined)
+    };
+    const operatingSources = {
+      appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined)
+    };
+    const auth = {
+      preparePasswordConfirmation: jest.fn().mockResolvedValue({ ok: true }),
+      assertConfirmedPasswordInTransaction: jest.fn().mockResolvedValue(undefined),
+      confirmPassword: jest.fn().mockResolvedValue(undefined)
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+
+    const service = new TemporaryContractAdvanceService(
+      prisma as never,
+      audit as never,
+      {} as never,
+      {} as never,
+      projectVisibility as never,
+      projectFunding as never,
+      operatingSources as never,
+      auth as never
+    );
+
+    return {
+      service,
+      now,
+      tx,
+      createdRegistrations,
+      createdSourceBatches,
+      createdExecutions,
+      createdRefunds
+    };
+  }
+
+  it("扣减登记公司资金账户（优先项目专款再统筹池），保留 asOfDate，并写入 temporary_contract_advance_payment 登记", async () => {
+    const fixture = createFundLinkageFixture({
+      asOfDate: "2026-12-10",
+      balanceYuan: "1000.0000"
+    });
+
+    const result = await fixture.service.recordExecution("adv-1", "actor-1", {
+      idempotencyKey: "11111111-1111-4111-8111-111111111111",
+      amountCents: "80000",
+      paidAt: "2026-12-11",
+      voucherFileId: "file-voucher-1",
+      expectedUpdatedAt: fixture.now.toISOString(),
+      confirmationPassword: "Password123!"
+    } as never);
+
+    expect(result.idempotent).toBe(false);
+    expect(fixture.createdRegistrations).toHaveLength(1);
+    expect(fixture.createdRegistrations[0]).toMatchObject({
+      kind: "temporary_contract_advance_payment",
+      status: "confirmed",
+      accountId: "acc-comp-1",
+      previousRegistrationId: "reg-v1",
+      version: 2,
+      asOfDate: "2026-12-10"
+    });
+    expect(fixture.createdRegistrations[0].balanceYuan.toFixed(4)).toBe("200.0000");
+
+    // 600 from project batch (reduced to 0) + 200 from pending pool (reduced from 400 to 200)
+    expect(fixture.createdSourceBatches.map((b) => [b.previousSourceBatchId, b.amountYuan.toFixed(4)])).toEqual([
+      ["src-proj-1", "0.0000"],
+      ["src-pending-1", "200.0000"]
+    ]);
+
+    expect(fixture.createdExecutions).toHaveLength(1);
+    expect(fixture.createdExecutions[0]).toMatchObject({
+      accountId: "acc-comp-1",
+      fundRegistrationId: fixture.createdRegistrations[0].id,
+      openingTreatment: "not_included"
+    });
+  });
+
+  it("三态日期防错：晚于核对日拦截 included_in_opening，早于核对日拦截 not_included 且 included_in_opening 不扣实时余额", async () => {
+    const afterFixture = createFundLinkageFixture({ asOfDate: "2026-12-10" });
+    await expect(
+      afterFixture.service.recordExecution("adv-1", "actor-1", {
+        idempotencyKey: "22222222-2222-4222-8222-222222222222",
+        amountCents: "50000",
+        paidAt: "2026-12-11",
+        openingTreatment: "included_in_opening",
+        voucherFileId: "file-voucher-1",
+        expectedUpdatedAt: afterFixture.now.toISOString(),
+        confirmationPassword: "Password123!"
+      } as never)
+    ).rejects.toThrow("晚于该资金账户最近核对日期");
+    expect(afterFixture.createdRegistrations).toHaveLength(0);
+
+    const beforeBlocked = createFundLinkageFixture({ asOfDate: "2026-12-10" });
+    await expect(
+      beforeBlocked.service.recordExecution("adv-1", "actor-1", {
+        idempotencyKey: "33333333-3333-4333-8333-333333333333",
+        amountCents: "50000",
+        paidAt: "2026-12-09",
+        openingTreatment: "not_included",
+        voucherFileId: "file-voucher-1",
+        expectedUpdatedAt: beforeBlocked.now.toISOString(),
+        confirmationPassword: "Password123!"
+      } as never)
+    ).rejects.toThrow("早于该资金账户最近核对日期");
+
+    const beforeAllowed = createFundLinkageFixture({ asOfDate: "2026-12-10" });
+    await beforeAllowed.service.recordExecution("adv-1", "actor-1", {
+      idempotencyKey: "44444444-4444-4444-8444-444444444444",
+      amountCents: "50000",
+      paidAt: "2026-12-09",
+      voucherFileId: "file-voucher-1",
+      expectedUpdatedAt: beforeAllowed.now.toISOString(),
+      confirmationPassword: "Password123!"
+    } as never);
+    expect(beforeAllowed.createdRegistrations).toHaveLength(0);
+    expect(beforeAllowed.createdExecutions[0]).toMatchObject({
+      accountId: "acc-comp-1",
+      openingTreatment: "included_in_opening"
+    });
+    expect(beforeAllowed.createdExecutions[0].fundRegistrationId ?? null).toBeNull();
+  });
+
+  it("公共现金暂付款：允许当前公共现金保管人办理并扣减公共现金账户，拦截财务人员操作公共现金", async () => {
+    const financeBlocked = createFundLinkageFixture({
+      accountKind: "public_cash",
+      scopeKey: "public_cash",
+      globalRoleKeys: ["finance_staff"],
+      custodianUserId: "keeper-1"
+    });
+    await expect(
+      financeBlocked.service.recordExecution("adv-1", "finance-1", {
+        idempotencyKey: "55555555-5555-4555-8555-555555555555",
+        scopeKey: "public_cash",
+        amountCents: "30000",
+        paidAt: "2026-12-11",
+        voucherFileId: "file-voucher-1",
+        expectedUpdatedAt: financeBlocked.now.toISOString(),
+        confirmationPassword: "Password123!"
+      } as never)
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    const keeperAllowed = createFundLinkageFixture({
+      accountKind: "public_cash",
+      scopeKey: "public_cash",
+      globalRoleKeys: ["comprehensive_director"],
+      custodianUserId: "actor-1"
+    });
+    await keeperAllowed.service.recordExecution("adv-1", "actor-1", {
+      idempotencyKey: "66666666-6666-4666-8666-666666666666",
+      scopeKey: "public_cash",
+      amountCents: "30000",
+      paidAt: "2026-12-11",
+      voucherFileId: "file-voucher-1",
+      expectedUpdatedAt: keeperAllowed.now.toISOString(),
+      confirmationPassword: "Password123!"
+    } as never);
+    expect(keeperAllowed.createdRegistrations).toHaveLength(1);
+    expect(keeperAllowed.createdRegistrations[0]).toMatchObject({
+      kind: "temporary_contract_advance_payment",
+      accountId: "acc-cash"
+    });
+    expect(keeperAllowed.createdRegistrations[0].balanceYuan.toFixed(4)).toBe("700.0000");
+  });
+
+  it("暂付款退款回补资金账户余额（保留 asOfDate），并拦截早于核对日的退款防重", async () => {
+    const blocked = createFundLinkageFixture({
+      asOfDate: "2026-12-12",
+      advanceStatus: "paid_pending_closure",
+      paidAmountCents: 80000n,
+      existingExecution: {
+        id: "exec-1",
+        temporaryAdvanceId: "adv-1",
+        amountCents: 80000n,
+        paidAt: new Date("2026-12-09T00:00:00.000Z"),
+        accountId: "acc-comp-1"
+      }
+    });
+    await expect(
+      blocked.service.recordRefund("adv-1", "actor-1", {
+        idempotencyKey: "77777777-7777-4777-8777-777777777777",
+        executionId: "exec-1",
+        amountCents: "30000",
+        receivedAt: "2026-12-11",
+        voucherFileId: "file-voucher-1",
+        reason: "未签合同退回",
+        expectedUpdatedAt: blocked.now.toISOString(),
+        confirmationPassword: "Password123!"
+      } as never)
+    ).rejects.toThrow("早于该资金账户最近余额核对日期");
+
+    const allowed = createFundLinkageFixture({
+      asOfDate: "2026-12-10",
+      balanceYuan: "200.0000",
+      advanceStatus: "paid_pending_closure",
+      paidAmountCents: 80000n
+    });
+    await allowed.service.recordRefund("adv-1", "actor-1", {
+      idempotencyKey: "88888888-8888-4888-8888-888888888888",
+      executionId: "exec-1",
+      amountCents: "30000",
+      receivedAt: "2026-12-12",
+      voucherFileId: "file-voucher-1",
+      reason: "对方协商取消退款",
+      expectedUpdatedAt: allowed.now.toISOString(),
+      confirmationPassword: "Password123!"
+    } as never);
+    expect(allowed.createdRegistrations).toHaveLength(1);
+    expect(allowed.createdRegistrations[0]).toMatchObject({
+      kind: "temporary_contract_advance_refund",
+      accountId: "acc-comp-1",
+      asOfDate: "2026-12-10"
+    });
+    expect(allowed.createdRegistrations[0].balanceYuan.toFixed(4)).toBe("500.0000");
+    expect(allowed.createdRefunds[0]).toMatchObject({
+      accountId: "acc-comp-1",
+      fundRegistrationId: allowed.createdRegistrations[0].id
+    });
   });
 });

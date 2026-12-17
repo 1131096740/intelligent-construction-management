@@ -45,6 +45,7 @@ import {
   outboundStatusTagTheme,
   resolveCompanyTransferDetailRoute,
   resolveLoanLedgerActionPermissions,
+  sumLoanLedgerYuan,
   type LoanLedgerTabKey
 } from "./loan-ledger.helpers";
 
@@ -124,6 +125,7 @@ const companyTransferFilters = reactive<{
 const companyTransferData = ref<LoanLedgerCompanyTransfersResponse | null>(null);
 const companyTransferLoading = ref(false);
 const companyTransferError = ref("");
+const expandedInternalAdvanceKeys = ref<string[]>([]);
 
 const bilateralListExpanded = ref(false);
 
@@ -229,6 +231,28 @@ const companyTransferColumns = [
   { colKey: "actions", title: "操作", width: 120, fixed: "right" as const }
 ];
 
+const internalCompanyAdvanceColumns = [
+  { colKey: "contributor", title: "我方出资公司", minWidth: 210 },
+  { colKey: "totalPrincipalYuan", title: "累计垫资", width: 136, align: "right" as const },
+  { colKey: "formal", title: "正式已还 / 占额", minWidth: 180 },
+  { colKey: "backfill", title: "补录已还", width: 136, align: "right" as const },
+  { colKey: "netRemainingPrincipalYuan", title: "当前净待还", width: 156, align: "right" as const },
+  { colKey: "actions", title: "操作", width: 150 }
+];
+
+const internalCombinedOutstandingYuan = computed(() =>
+  sumLoanLedgerYuan([
+    summary.value?.companyInternalTransferLoanSummary.netOutstandingBalanceYuan,
+    summary.value?.internalCompanyAdvanceSummary?.netRemainingPrincipalYuan
+  ])
+);
+
+const companyTransferHasResults = computed(
+  () =>
+    (companyTransferData.value?.items.length ?? 0) > 0 ||
+    (companyTransferData.value?.internalCompanyAdvances?.length ?? 0) > 0
+);
+
 const outboundCurrentCountText = computed(() => {
   if (outboundView.value === "by_loan") {
     return `${outboundLoanData.value?.items.length ?? 0} 笔出借单`;
@@ -240,7 +264,11 @@ const currentTabCountText = computed(() => {
   if (activeTab.value === "outbound") return outboundCurrentCountText.value;
   if (activeTab.value === "employee") return `${employeeData.value?.items.length ?? 0} 个暂支账户`;
   if (activeTab.value === "inbound") return `${inboundData.value?.items.length ?? 0} 位出资方`;
-  return `${companyTransferData.value?.items.length ?? 0} 笔内部互转`;
+  const transferCount = companyTransferData.value?.items.length ?? 0;
+  const internalAdvanceCount = companyTransferData.value?.internalCompanyAdvances?.length ?? 0;
+  return internalAdvanceCount > 0
+    ? `${transferCount} 笔内部互转 · ${internalAdvanceCount} 家内部公司垫资`
+    : `${transferCount} 笔内部互转`;
 });
 
 const outboundHasResults = computed(() =>
@@ -459,6 +487,16 @@ function toggleInboundExpand(contributorKey: string) {
     expandedInboundKeys.value = expandedInboundKeys.value.filter((k) => k !== contributorKey);
   } else {
     expandedInboundKeys.value = [...expandedInboundKeys.value, contributorKey];
+  }
+}
+
+function toggleInternalAdvanceExpand(contributorKey: string) {
+  if (expandedInternalAdvanceKeys.value.includes(contributorKey)) {
+    expandedInternalAdvanceKeys.value = expandedInternalAdvanceKeys.value.filter(
+      (k) => k !== contributorKey
+    );
+  } else {
+    expandedInternalAdvanceKeys.value = [...expandedInternalAdvanceKeys.value, contributorKey];
   }
 }
 
@@ -683,7 +721,7 @@ onMounted(() => {
             aria-label="公司内部互转借款隔离统计"
           >
             <div class="loan-ledger__kpi-head">
-              <span class="loan-ledger__kpi-label">公司内部互转未还余额</span>
+              <span class="loan-ledger__kpi-label">公司内部互转与垫资未还余额</span>
               <t-tag
                 theme="default"
                 variant="light"
@@ -696,17 +734,25 @@ onMounted(() => {
               {{
                 summaryLoading && !summary
                   ? "读取中…"
-                  : formatLoanLedgerYuan(summary?.companyInternalTransferLoanSummary.netOutstandingBalanceYuan)
+                  : formatLoanLedgerYuan(internalCombinedOutstandingYuan)
               }}
             </strong>
             <div class="loan-ledger__kpi-breakdown">
               <div class="loan-ledger__kpi-sub-item">
-                <span>未还清内部借款单</span>
-                <strong>{{ summary?.companyInternalTransferLoanSummary.outstandingLoanCount ?? 0 }} 笔</strong>
+                <span>
+                  内部互转未还（{{ summary?.companyInternalTransferLoanSummary.outstandingLoanCount ?? 0 }} 笔 · 在途 {{ formatLoanLedgerYuan(summary?.companyInternalTransferLoanSummary.inTransitYuan) }}）
+                </span>
+                <strong class="jg-money">
+                  {{ formatLoanLedgerYuan(summary?.companyInternalTransferLoanSummary.netOutstandingBalanceYuan) }}
+                </strong>
               </div>
               <div class="loan-ledger__kpi-sub-item">
-                <span>在途调剂金额</span>
-                <strong class="jg-money">{{ formatLoanLedgerYuan(summary?.companyInternalTransferLoanSummary.inTransitYuan) }}</strong>
+                <span>
+                  内部公司垫资未还（{{ summary?.internalCompanyAdvanceSummary?.outstandingContributorCount ?? 0 }} 家）
+                </span>
+                <strong class="jg-money">
+                  {{ formatLoanLedgerYuan(summary?.internalCompanyAdvanceSummary?.netRemainingPrincipalYuan) }}
+                </strong>
               </div>
             </div>
             <p class="loan-ledger__kpi-note">
@@ -1032,7 +1078,13 @@ onMounted(() => {
           <span>内部累计借出 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.totalLoanedYuan) }}</strong></span>
           <span>内部累计归还 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.totalRepaidYuan) }}</strong></span>
           <span>在途调剂 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.inTransitYuan) }}</strong></span>
-          <span>内部净未还余额 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.netOutstandingBalanceYuan) }}</strong></span>
+          <span>内部互转净未还 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.netOutstandingBalanceYuan) }}</strong></span>
+          <span v-if="companyTransferData.internalCompanyAdvanceSummary">
+            内部公司垫资净待还
+            <strong class="jg-money">
+              {{ formatLoanLedgerYuan(companyTransferData.internalCompanyAdvanceSummary.netRemainingPrincipalYuan) }}
+            </strong>
+          </span>
         </div>
       </template>
 
@@ -1467,98 +1519,209 @@ onMounted(() => {
           </JgLedgerTable>
         </JgResultState>
 
-        <!-- Tab 4 Desktop: 公司内部互转借款 -->
+        <!-- Tab 4 Desktop: 公司内部互转借款与内部公司垫资 -->
         <JgResultState
           v-else
           :loading="companyTransferLoading"
-          :has-results="(companyTransferData?.items.length ?? 0) > 0"
+          :has-results="companyTransferHasResults"
           :error="companyTransferError"
-          empty-title="暂无符合条件的公司内部互转借款记录"
-          empty-description="我方旗下公司主体间的内部资金借调请在「公司互转台账」办理。"
+          empty-title="暂无符合条件的公司内部互转与内部垫资记录"
+          empty-description="我方旗下公司主体间的内部资金借调请在「公司互转台账」办理，内部公司垫资请在「资金账户」查看。"
           @retry="loadCompanyTransfers"
         >
-          <JgLedgerTable
-            scroll-mode="viewport"
-            table-width-mode="wide"
-            row-key="id"
-            :data="companyTransferData?.items ?? []"
-            :columns="companyTransferColumns"
-            size="medium"
-            bordered
-            hover
-          >
-            <template #code="{ row }">
-              <div class="loan-ledger__cell-stack">
-                <strong class="jg-mono-code">{{ row.code }}</strong>
-                <div class="loan-ledger__inline-tags">
-                  <t-tag
-                    size="small"
-                    theme="default"
-                    variant="light"
-                  >
-                    {{ row.kindLabel }}
-                  </t-tag>
-                  <t-tag
-                    size="small"
-                    :theme="companyTransferStatusTagTheme(row.status)"
-                    variant="light"
-                  >
-                    {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
-                  </t-tag>
+          <div class="loan-ledger__internal-sections">
+            <JgLedgerTable
+              v-if="(companyTransferData?.items.length ?? 0) > 0"
+              scroll-mode="viewport"
+              table-width-mode="wide"
+              row-key="id"
+              :data="companyTransferData?.items ?? []"
+              :columns="companyTransferColumns"
+              size="medium"
+              bordered
+              hover
+            >
+              <template #code="{ row }">
+                <div class="loan-ledger__cell-stack">
+                  <strong class="jg-mono-code">{{ row.code }}</strong>
+                  <div class="loan-ledger__inline-tags">
+                    <t-tag
+                      size="small"
+                      theme="default"
+                      variant="light"
+                    >
+                      {{ row.kindLabel }}
+                    </t-tag>
+                    <t-tag
+                      size="small"
+                      :theme="companyTransferStatusTagTheme(row.status)"
+                      variant="light"
+                    >
+                      {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
+                    </t-tag>
+                  </div>
                 </div>
-              </div>
-            </template>
+              </template>
 
-            <template #companies="{ row }">
-              <div class="loan-ledger__cell-stack">
-                <strong>{{ row.sourceCompanyName }} → {{ row.destinationCompanyName }}</strong>
+              <template #companies="{ row }">
+                <div class="loan-ledger__cell-stack">
+                  <strong>{{ row.sourceCompanyName }} → {{ row.destinationCompanyName }}</strong>
+                  <span class="loan-ledger__sub">
+                    {{ row.sourceProjectName }} → {{ row.destinationProjectName }}
+                    <template v-if="row.originalTransferCode"> · 归还原单 {{ row.originalTransferCode }}</template>
+                  </span>
+                </div>
+              </template>
+
+              <template #amountYuan="{ row }">
+                <strong class="jg-money">{{ formatLoanLedgerYuan(row.amountYuan) }}</strong>
+              </template>
+
+              <template #progress="{ row }">
+                <div class="loan-ledger__cell-stack">
+                  <span class="loan-ledger__sub">
+                    实收净额 {{ formatLoanLedgerYuan(row.netReceivedYuan) }}
+                    <template v-if="isPositiveYuan(row.inTransitYuan)">
+                      · 在途 {{ formatLoanLedgerYuan(row.inTransitYuan) }}
+                    </template>
+                  </span>
+                  <span
+                    v-if="row.kind === 'loan' && row.remainingLoanYuan !== null"
+                    class="loan-ledger__sub"
+                  >
+                    已还 {{ formatLoanLedgerYuan(row.repaidAgainstLoanYuan) }} · 剩余未还 {{ formatLoanLedgerYuan(row.remainingLoanYuan) }}
+                  </span>
+                </div>
+              </template>
+
+              <template #currentHandler="{ row }">
+                <JgPendingHandlerCell
+                  :names="row.currentHandlerNames"
+                  :mode="row.currentHandlerMode"
+                  :subtitle="row.currentHandlerSubtitle"
+                />
+              </template>
+
+              <template #reason="{ row }">
+                <span class="loan-ledger__sub">{{ row.reason || "—" }}</span>
+              </template>
+
+              <template #actions="{ row }">
+                <JgBusinessRecordLink
+                  :to="resolveCompanyTransferDetailRoute(row)"
+                  label="查看互转单"
+                />
+              </template>
+            </JgLedgerTable>
+
+            <section
+              v-if="(companyTransferData?.internalCompanyAdvances?.length ?? 0) > 0"
+              class="loan-ledger__internal-advance-section"
+              aria-label="我方内部公司垫资与代付明细"
+            >
+              <div class="loan-ledger__internal-section-head">
+                <strong>我方内部公司垫资与代付（内部隔离，不计入对外应付借入总额）</strong>
                 <span class="loan-ledger__sub">
-                  {{ row.sourceProjectName }} → {{ row.destinationProjectName }}
-                  <template v-if="row.originalTransferCode"> · 归还原单 {{ row.originalTransferCode }}</template>
+                  共 {{ companyTransferData?.internalCompanyAdvances?.length ?? 0 }} 家我方公司主体
                 </span>
               </div>
-            </template>
+              <JgLedgerTable
+                scroll-mode="viewport"
+                table-width-mode="wide"
+                row-key="contributorKey"
+                :data="companyTransferData?.internalCompanyAdvances ?? []"
+                :columns="internalCompanyAdvanceColumns"
+                :expanded-row-keys="expandedInternalAdvanceKeys"
+                :expand-icon="false"
+                size="medium"
+                bordered
+                hover
+              >
+                <template #contributor="{ row }">
+                  <div class="loan-ledger__cell-stack">
+                    <div class="loan-ledger__inline-tags">
+                      <strong>{{ row.contributorName }}</strong>
+                      <t-tag
+                        size="small"
+                        theme="default"
+                        variant="light"
+                      >
+                        我方内部公司
+                      </t-tag>
+                    </div>
+                    <span class="loan-ledger__sub">共 {{ row.originCount }} 笔内部垫资来源</span>
+                  </div>
+                </template>
 
-            <template #amountYuan="{ row }">
-              <strong class="jg-money">{{ formatLoanLedgerYuan(row.amountYuan) }}</strong>
-            </template>
+                <template #totalPrincipalYuan="{ row }">
+                  <span class="jg-money">{{ formatLoanLedgerYuan(row.totalPrincipalYuan) }}</span>
+                </template>
 
-            <template #progress="{ row }">
-              <div class="loan-ledger__cell-stack">
-                <span class="loan-ledger__sub">
-                  实收净额 {{ formatLoanLedgerYuan(row.netReceivedYuan) }}
-                  <template v-if="isPositiveYuan(row.inTransitYuan)">
-                    · 在途 {{ formatLoanLedgerYuan(row.inTransitYuan) }}
-                  </template>
-                </span>
-                <span
-                  v-if="row.kind === 'loan' && row.remainingLoanYuan !== null"
-                  class="loan-ledger__sub"
-                >
-                  已还 {{ formatLoanLedgerYuan(row.repaidAgainstLoanYuan) }} · 剩余未还 {{ formatLoanLedgerYuan(row.remainingLoanYuan) }}
-                </span>
-              </div>
-            </template>
+                <template #formal="{ row }">
+                  <div class="loan-ledger__cell-stack">
+                    <span class="loan-ledger__sub">正式已还 {{ formatLoanLedgerYuan(row.totalFormalPaidYuan) }}</span>
+                    <span class="loan-ledger__sub">在途占额 {{ formatLoanLedgerYuan(row.totalFormalReservedYuan) }}</span>
+                  </div>
+                </template>
 
-            <template #currentHandler="{ row }">
-              <JgPendingHandlerCell
-                :names="row.currentHandlerNames"
-                :mode="row.currentHandlerMode"
-                :subtitle="row.currentHandlerSubtitle"
-              />
-            </template>
+                <template #backfill="{ row }">
+                  <span class="jg-money">{{ formatLoanLedgerYuan(row.totalBackfillRepaidYuan) }}</span>
+                </template>
 
-            <template #reason="{ row }">
-              <span class="loan-ledger__sub">{{ row.reason || "—" }}</span>
-            </template>
+                <template #netRemainingPrincipalYuan="{ row }">
+                  <strong class="jg-money">{{ formatLoanLedgerYuan(row.netRemainingPrincipalYuan) }}</strong>
+                </template>
 
-            <template #actions="{ row }">
-              <JgBusinessRecordLink
-                :to="resolveCompanyTransferDetailRoute(row)"
-                label="查看互转单"
-              />
-            </template>
-          </JgLedgerTable>
+                <template #actions="{ row }">
+                  <t-space size="small">
+                    <t-button
+                      variant="text"
+                      theme="primary"
+                      size="small"
+                      @click="toggleInternalAdvanceExpand(row.contributorKey)"
+                    >
+                      {{ expandedInternalAdvanceKeys.includes(row.contributorKey) ? "收起来源" : "查看明细" }}
+                    </t-button>
+                    <JgBusinessRecordLink
+                      v-if="permissions.canOpenFundAccounts"
+                      :to="row.detailRoute"
+                      label="资金账户"
+                    />
+                  </t-space>
+                </template>
+
+                <template #expandedRow="{ row }">
+                  <div class="loan-ledger__expanded-list">
+                    <div
+                      v-for="origin in row.origins"
+                      :key="`${origin.sourceKind}:${origin.sourceId}`"
+                      class="loan-ledger__expanded-item"
+                    >
+                      <div class="loan-ledger__expanded-meta">
+                        <span class="jg-mono-code">{{ origin.code || origin.sourceId }}</span>
+                        <t-tag
+                          size="small"
+                          theme="default"
+                          variant="light"
+                        >
+                          {{ origin.sourceKind === "payment_advance" ? "付款垫资" : "账户垫资" }}
+                        </t-tag>
+                        <span>{{ origin.occurredOn }} · {{ origin.projectName || "公司层面" }} · {{ origin.accountName || "资金账户" }}</span>
+                      </div>
+                      <div class="loan-ledger__expanded-numbers">
+                        <span class="jg-money">原垫资 {{ formatLoanLedgerYuan(origin.principalYuan) }}</span>
+                        <span class="jg-money">剩余 {{ formatLoanLedgerYuan(origin.remainingPrincipalYuan) }}</span>
+                        <JgBusinessRecordLink
+                          :to="origin.detailRoute"
+                          label="查看原单"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </template>
+              </JgLedgerTable>
+            </section>
+          </div>
         </JgResultState>
       </template>
 
@@ -1756,9 +1919,9 @@ onMounted(() => {
         <JgResultState
           v-else
           :loading="companyTransferLoading"
-          :has-results="(companyTransferData?.items.length ?? 0) > 0"
+          :has-results="companyTransferHasResults"
           :error="companyTransferError"
-          empty-title="暂无符合条件的公司内部互转借款记录"
+          empty-title="暂无符合条件的公司内部互转与内部垫资记录"
           @retry="loadCompanyTransfers"
         >
           <div class="loan-ledger__mobile-list">
@@ -1784,6 +1947,34 @@ onMounted(() => {
                 <JgBusinessRecordLink
                   :to="resolveCompanyTransferDetailRoute(row)"
                   label="查看互转单"
+                />
+              </div>
+            </article>
+            <article
+              v-for="row in companyTransferData?.internalCompanyAdvances ?? []"
+              :key="row.contributorKey"
+              class="loan-ledger__mobile-card"
+            >
+              <div class="loan-ledger__mobile-head">
+                <strong>{{ row.contributorName }}</strong>
+                <t-tag
+                  size="small"
+                  theme="default"
+                  variant="light"
+                >
+                  我方内部公司垫资
+                </t-tag>
+              </div>
+              <p class="loan-ledger__sub">
+                累计垫资 {{ formatLoanLedgerYuan(row.totalPrincipalYuan) }} · 当前净待还 {{ formatLoanLedgerYuan(row.netRemainingPrincipalYuan) }}
+              </p>
+              <div
+                v-if="permissions.canOpenFundAccounts"
+                class="loan-ledger__mobile-actions"
+              >
+                <JgBusinessRecordLink
+                  :to="row.detailRoute"
+                  label="资金账户"
                 />
               </div>
             </article>
@@ -1918,6 +2109,26 @@ onMounted(() => {
   gap: var(--jg-space-sm) var(--jg-space-lg);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+}
+
+.loan-ledger__internal-sections {
+  display: grid;
+  gap: var(--jg-space-lg);
+}
+
+.loan-ledger__internal-advance-section {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.loan-ledger__internal-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
 }
 
 .loan-ledger__cell-stack {

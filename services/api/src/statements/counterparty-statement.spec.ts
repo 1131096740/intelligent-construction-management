@@ -520,4 +520,77 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     expect(insideStatement.partyA).not.toBe("成都高新示范项目");
     expect(insideStatement.partyB).toBe("四川建材公司");
   });
+
+  it("reflects confirmed PaymentExecutionCorrection totals, annotates mixed outbound-loan offset, and marks 0-cash full offset without 待补凭证 (P0-5)", async () => {
+    const { prisma, service } = buildFixture("finance_director");
+    (prisma as Record<string, unknown>).paymentExecutionCorrection = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "corr-1",
+          paymentExecutionId: "exec-1",
+          status: "confirmed",
+          originalAmountCents: 60_000_00n,
+          correctedAmountCents: 55_000_00n,
+          amountDeltaCents: -5_000_00n,
+          originalPaidAt: new Date("2026-09-15T02:00:00.000Z"),
+          correctedPaidAt: new Date("2026-09-16T00:00:00.000Z"),
+          confirmedAt: new Date("2026-09-18T00:00:00.000Z")
+        }
+      ])
+    };
+    (prisma as Record<string, unknown>).paymentExecutionOutboundLoanOffset = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          paymentExecutionId: "exec-1",
+          cashPaidCents: 35_000_00n,
+          offsetAmountCents: 20_000_00n,
+          borrowerNameSnapshot: "四川华兴建材有限公司",
+          status: "confirmed"
+        },
+        {
+          paymentExecutionId: "exec-2",
+          cashPaidCents: 0n,
+          offsetAmountCents: 10_000_00n,
+          borrowerNameSnapshot: "四川华兴建材有限公司",
+          status: "confirmed"
+        }
+      ])
+    };
+
+    const statement = await service.getStatement("HT-2026-018", actor, {
+      asOfDate: "2026-12-10"
+    });
+
+    // Effective executions: 55,000 (corrected from 60,000) + 10,000 - 5,000 refund = 60,000.00
+    expect(statement.summary.cumulativePaidCents).toBe("6000000");
+    // Settlements 100,000.25 - Paid 60,000.00 = 40,000.25
+    expect(statement.summary.payableUnpaidCents).toBe("4000025");
+    // Contract 125,000.50 - Paid 60,000.00 = 65,000.50
+    expect(statement.summary.remainingContractAmountCents).toBe("6500050");
+
+    expect(statement.payments[0]).toMatchObject({
+      id: "exec-1",
+      paidDate: "2026-09-16",
+      amountCents: "5500000",
+      voucherStatus: "已上传凭证",
+      offsetAmountCents: "2000000",
+      isCorrected: true
+    });
+    expect(statement.payments[0].payerCompanyName).toContain("借款抵扣 ¥20,000.00");
+    expect(statement.payments[0].payerCompanyName).toContain("已财务更正");
+
+    // 0-cash full offset must NOT be mislabeled as "待补凭证"
+    expect(statement.payments[1]).toMatchObject({
+      id: "exec-2",
+      amountCents: "1000000",
+      voucherStatus: "全额抵扣（免凭证）",
+      cashPaidCents: "0",
+      offsetAmountCents: "1000000"
+    });
+    expect(statement.payments[1].payerCompanyName).toContain("全额抵扣借款 ¥10,000.00");
+
+    const html = buildCounterpartyStatementHtml(statement);
+    expect(html).toContain("全额抵扣（免凭证）");
+    expect(html).toContain("借款抵扣 ¥20,000.00");
+  });
 });

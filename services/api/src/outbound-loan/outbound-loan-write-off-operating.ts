@@ -1,3 +1,4 @@
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
@@ -89,7 +90,7 @@ export async function appendOutboundLoanWriteOffOperatingFactInTransaction(
     throw new ConflictException("挂项目坏账核销入账经营成本金额必须至少为 0.01 元");
   }
 
-  const occurredDayStr = approvedAt.toISOString().slice(0, 10);
+  const occurredDayStr = chinaDateOnly(approvedAt);
   const occurredDayUtc = new Date(`${occurredDayStr}T00:00:00.000Z`);
   const effectiveDateStr = project.operatingLedgerEffectiveDate.toISOString().slice(0, 10);
   const isBeforeOperatingLedgerEffectiveDate = occurredDayStr < effectiveDateStr;

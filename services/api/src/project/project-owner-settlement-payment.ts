@@ -132,6 +132,7 @@ export interface OperatingControlImpactRow {
   contractKind: string | null;
   relationship: string | null;
   projectConsolidation: string | null;
+  fundOpeningTreatment?: string | null;
 }
 
 export interface OwnerSettlementPaymentDeps
@@ -228,6 +229,15 @@ export function summarizeOwnerControlFromOperatingImpacts(
         row.impactKind === "company_project_funds_increase")
     ) {
       ownerPaidUnits += signedUnits;
+      continue;
+    }
+
+    if (
+      row.factKind === "owner_payment" &&
+      row.impactKind === "receivable_decrease" &&
+      row.fundOpeningTreatment === "included_in_opening"
+    ) {
+      ownerPaidUnits += -signedUnits;
       continue;
     }
 
@@ -1230,7 +1240,8 @@ export async function getOwnerSettlementPaymentOverview(
           i."amountYuan"::text AS "amountYuan",
           f."sourceSnapshot" ->> 'contractKind' AS "contractKind",
           f."sourceSnapshot" ->> 'relationship' AS "relationship",
-          i."impactSnapshot" ->> 'projectConsolidation' AS "projectConsolidation"
+          i."impactSnapshot" ->> 'projectConsolidation' AS "projectConsolidation",
+          f."sourceSnapshot" ->> 'fundOpeningTreatment' AS "fundOpeningTreatment"
         FROM "OperatingFact" f
         JOIN "OperatingImpactEntry" i
           ON i."factId" = f."id"

@@ -19,7 +19,9 @@ import {
 } from "./payment-financial-facts";
 import {
   appendPaymentFinancialFunding,
+  applyExecutionLinkedLiabilityReduction,
   inspectBlockingFundAccountCorrection,
+  isOpeningIncludedPaymentTreatment,
   readPaymentExecutionFundingAccount
 } from "./payment-financial-funding";
 
@@ -342,7 +344,7 @@ export class PaymentRefundService {
 
         // Check blocking fund account corrections (for non-opening executions)
         const fundBlock =
-          funding && funding.openingTreatment !== "included"
+          funding && !isOpeningIncludedPaymentTreatment(funding.openingTreatment)
             ? await inspectBlockingFundAccountCorrection(tx, {
                 accountId: funding.accountId,
                 checkCrossConfirmedCorrectionSinceRegistrationId: funding.balanceRegistrationId,
@@ -566,6 +568,19 @@ export class PaymentRefundService {
         }
 
         const refundId = randomUUID();
+        const linkedLiabilityReduction = await applyExecutionLinkedLiabilityReduction(tx, {
+          executionId: execution.id,
+          sourceType: "payment_refund",
+          sourceAggregateId: refundId,
+          reductionCents: amountCents,
+          newNetEffectiveCashCents:
+            cashCapCents > capacity.refunded + amountCents
+              ? cashCapCents - (capacity.refunded + amountCents)
+              : 0n,
+          reason,
+          actorUserId,
+          confirmedAt: new Date()
+        });
         const fundingResult = await appendPaymentFinancialFunding(tx, {
           kind: "payment_refund",
           direction: "credit",
@@ -627,6 +642,21 @@ export class PaymentRefundService {
             originalPaidCents: moneyCentsToApi(execution.amountCents),
             netPaidCents: moneyCentsToApi(newPaidCents),
             refundedCents: moneyCentsToApi(capacity.refunded + amountCents),
+            ...(linkedLiabilityReduction.projectAdvanceAdjustmentId ||
+            linkedLiabilityReduction.proxyPaymentReversalId
+              ? {
+                  linkedLiabilityReduction: {
+                    projectAdvanceAdjustmentId: linkedLiabilityReduction.projectAdvanceAdjustmentId,
+                    projectAdvanceAdjustmentCents: moneyCentsToApi(
+                      linkedLiabilityReduction.projectAdvanceAdjustmentCents
+                    ),
+                    proxyPaymentReversalId: linkedLiabilityReduction.proxyPaymentReversalId,
+                    proxyPaymentReversalCents: moneyCentsToApi(
+                      linkedLiabilityReduction.proxyPaymentReversalCents
+                    )
+                  }
+                }
+              : {}),
             idempotencyKey
           }
         });

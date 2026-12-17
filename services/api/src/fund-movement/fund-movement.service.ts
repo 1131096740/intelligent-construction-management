@@ -298,7 +298,7 @@ export class FundMovementService {
   ) {}
 
   async list(actorUserId: string) {
-    await this.assertGlobalFinanceWriter(actorUserId);
+    await this.assertGlobalFinanceReader(actorUserId);
     const rows = await this.prisma.fundMovement.findMany({
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 100,
@@ -351,7 +351,7 @@ export class FundMovementService {
   }
 
   async get(actorUserId: string, movementId: string) {
-    await this.assertGlobalFinanceWriter(actorUserId);
+    await this.assertGlobalFinanceReader(actorUserId);
     const row = await this.prisma.fundMovement.findUnique({
       where: { id: requiredText(movementId, "资金移动标识不能为空") },
       include: {
@@ -3173,6 +3173,24 @@ export class FundMovementService {
     );
   }
 
+  private async assertGlobalFinanceReader(actorUserId: string): Promise<string[]> {
+    let roleKeys: readonly string[];
+    try {
+      roleKeys = await this.roles.resolveActiveRoleScopes(actorUserId);
+    } catch {
+      throw new ForbiddenException("当前账号不具备全系统财务资金移动权限");
+    }
+    if (
+      roleKeys.includes("super_admin") ||
+      !roleKeys.some(
+        (role) => role === "finance_staff" || role === "finance_accountant" || role === "finance_director"
+      )
+    ) {
+      throw new ForbiddenException("只有全系统财务人员可以查看资金移动");
+    }
+    return [...roleKeys];
+  }
+
   private async assertGlobalFinanceWriter(actorUserId: string): Promise<string[]> {
     let roleKeys: readonly string[];
     try {
@@ -3180,7 +3198,7 @@ export class FundMovementService {
     } catch {
       throw new ForbiddenException("当前账号不具备全系统财务资金移动权限");
     }
-    if (roleKeys.includes("super_admin") || !roleKeys.some((role) => role === "finance_accountant" || role === "finance_director")) {
+    if (roleKeys.includes("super_admin") || !roleKeys.some((role) => role === "finance_staff" || role === "finance_director")) {
       throw new ForbiddenException("只有全系统财务人员可以办理资金移动");
     }
     return [...roleKeys];
@@ -3230,7 +3248,7 @@ export class FundMovementService {
     const resolved = [...new Set(roleKeys as RoleKey[])].sort();
     if (
       resolved.includes("super_admin") ||
-      !resolved.some((role) => role === "finance_accountant" || role === "finance_director")
+      !resolved.some((role) => role === "finance_staff" || role === "finance_director")
     ) {
       throw new ForbiddenException("只有全系统财务人员可以办理资金移动");
     }

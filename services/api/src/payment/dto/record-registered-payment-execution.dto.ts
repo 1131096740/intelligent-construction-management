@@ -46,10 +46,10 @@ export class RegisteredPaymentRecoveryProofDto {
   @IsUUID("4", { message: "请重新选择有效的余额核对版本" }) expectedRegistrationId?: string;
   @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
   @IsIn(["included", "not_included"], { message: "请先确认此次实付已含或未含期初；无法确认可保留填写" }) openingTreatment?: "included" | "not_included";
-  @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
-  @IsString() @MinLength(1) @MaxLength(500) openingReason?: string;
-  @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
-  @IsString() @MinLength(1) @MaxLength(1000) openingEvidence?: string;
+  @IsOptional()
+  @IsString() @MaxLength(500) openingReason?: string;
+  @IsOptional()
+  @IsString() @MaxLength(1000) openingEvidence?: string;
   @ValidateIf((obj: RegisteredPaymentRecoveryProofDto, value: unknown) => !obj.outboundLoanOffset || value !== undefined)
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RegisteredPaymentSourceAllocationDto) sourceAllocations?: RegisteredPaymentSourceAllocationDto[];
   @IsOptional() @IsString({ message: "随单银行手续费金额（分）格式不正确" }) @MaxLength(40, { message: "随单银行手续费金额（分）长度异常" }) bankFeeCents?: string;

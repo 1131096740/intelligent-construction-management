@@ -53,7 +53,9 @@ export type FundAccountLedgerBusinessKind =
   | "outbound_loan_disbursement"
   | "outbound_loan_disbursement_reversal"
   | "outbound_loan_repayment"
-  | "outbound_loan_repayment_reversal";
+  | "outbound_loan_repayment_reversal"
+  | "temporary_contract_advance_payment"
+  | "temporary_contract_advance_refund";
 
 export interface FundAccountLedgerSourceChange {
   sourceStatus: "pending" | "known";
@@ -91,7 +93,8 @@ export interface FundAccountLedgerEntry {
     | "principal_repayment_backfill"
     | "bank_fee"
     | "outbound_loan"
-    | "outbound_loan_repayment";
+    | "outbound_loan_repayment"
+    | "temporary_contract_advance";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -238,7 +241,9 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   outbound_loan_disbursement: "对外出借放款",
   outbound_loan_disbursement_reversal: "对外出借冲销回补",
   outbound_loan_repayment: "对外出借收回本金",
-  outbound_loan_repayment_reversal: "对外出借收回本金冲销"
+  outbound_loan_repayment_reversal: "对外出借收回本金冲销",
+  temporary_contract_advance_payment: "待补合同暂付款实付",
+  temporary_contract_advance_refund: "待补合同暂付款退款"
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -696,6 +701,12 @@ export async function buildFundAccountHistoryDetails(
       "owner_direct_reversal"
     ].includes(reg.kind))
     .map(reg => reg.id);
+  const tempAdvancePaymentRegIds = allRegs
+    .filter(reg => reg.kind === "temporary_contract_advance_payment")
+    .map(reg => reg.id);
+  const tempAdvanceRefundRegIds = allRegs
+    .filter(reg => reg.kind === "temporary_contract_advance_refund")
+    .map(reg => reg.id);
   const accountCompanyIds = uniq(persisted.map(account => account.companyEntityId));
 
   const [
@@ -717,7 +728,9 @@ export async function buildFundAccountHistoryDetails(
     bankFees,
     outboundLoanDisbursements,
     outboundLoanBackfills,
-    outboundLoanRepayments
+    outboundLoanRepayments,
+    tempAdvanceExecutions,
+    tempAdvanceRefunds
   ] = await Promise.all([
     accountIds.length || operationalRegIds.length
       ? safeFindMany<{
@@ -1137,6 +1150,41 @@ export async function buildFundAccountHistoryDetails(
           reversedByUserId: true, reversedAt: true, reversalReason: true
         }
       })
+      : Promise.resolve([]),
+    accountIds.length || tempAdvancePaymentRegIds.length
+      ? safeFindMany<{
+        id: string; temporaryAdvanceId: string; amountCents: bigint; paidAt: Date;
+        executedByUserId: string; accountId: string | null; fundRegistrationId: string | null;
+        openingTreatment: string | null; note: string | null; createdAt: Date;
+      }>((tx as unknown as { temporaryContractAdvanceExecution?: unknown }).temporaryContractAdvanceExecution as never, {
+        where: accountIds.length
+          ? {
+              OR: [
+                ...(tempAdvancePaymentRegIds.length ? [{ fundRegistrationId: { in: tempAdvancePaymentRegIds } }] : []),
+                { accountId: { in: accountIds }, openingTreatment: "included_in_opening" }
+              ]
+            }
+          : { fundRegistrationId: { in: tempAdvancePaymentRegIds } },
+        select: {
+          id: true, temporaryAdvanceId: true, amountCents: true, paidAt: true,
+          executedByUserId: true, accountId: true, fundRegistrationId: true,
+          openingTreatment: true, note: true, createdAt: true
+        }
+      })
+      : Promise.resolve([]),
+    tempAdvanceRefundRegIds.length
+      ? safeFindMany<{
+        id: string; temporaryAdvanceId: string; executionId: string; amountCents: bigint;
+        receivedAt: Date; reason: string; recordedByUserId: string;
+        accountId: string | null; fundRegistrationId: string | null; createdAt: Date;
+      }>((tx as unknown as { temporaryContractAdvanceRefund?: unknown }).temporaryContractAdvanceRefund as never, {
+        where: { fundRegistrationId: { in: tempAdvanceRefundRegIds } },
+        select: {
+          id: true, temporaryAdvanceId: true, executionId: true, amountCents: true,
+          receivedAt: true, reason: true, recordedByUserId: true,
+          accountId: true, fundRegistrationId: true, createdAt: true
+        }
+      })
       : Promise.resolve([])
   ]);
 
@@ -1164,17 +1212,23 @@ export async function buildFundAccountHistoryDetails(
   const principalReturnAppIds = uniq(principalReturnPayments.map(row => row.applicationId));
   const companyTransferIds = uniq(companyTransferExecutions.map(row => row.transferId));
   const outboundLoanParentIds = uniq(outboundLoanDisbursements.map(row => row.outboundLoanId));
+  const tempAdvanceParentIds = uniq([
+    ...tempAdvanceExecutions.map(row => row.temporaryAdvanceId),
+    ...tempAdvanceRefunds.map(row => row.temporaryAdvanceId)
+  ]);
 
   const [
     expenseExecutions,
     spotExecutions,
     contractExecutions,
     contractAllocations,
+    contractOutboundLoanOffsets,
     loanAccounts,
     companyOwnedReceipts,
     principalReturnApps,
     companyTransfers,
-    outboundLoanParents
+    outboundLoanParents,
+    tempAdvanceParents
   ] = await Promise.all([
     expenseExecutionIds.length
       ? safeFindMany<{
@@ -1210,6 +1264,18 @@ export async function buildFundAccountHistoryDetails(
       }>(tx.registeredFundPaymentAllocation as never, {
         where: { executionId: { in: contractExecutionIds } },
         select: { executionId: true, accountId: true, sourceBatchId: true, amountCents: true }
+      })
+      : Promise.resolve([]),
+    contractExecutionIds.length
+      ? safeFindMany<{
+        paymentExecutionId: string; cashPaidCents: bigint; offsetAmountCents: bigint;
+        borrowerNameSnapshot: string; status: string;
+      }>((tx as unknown as { paymentExecutionOutboundLoanOffset?: unknown }).paymentExecutionOutboundLoanOffset as never, {
+        where: { paymentExecutionId: { in: contractExecutionIds } },
+        select: {
+          paymentExecutionId: true, cashPaidCents: true, offsetAmountCents: true,
+          borrowerNameSnapshot: true, status: true
+        }
       })
       : Promise.resolve([]),
     loanAccountIds.length
@@ -1277,6 +1343,18 @@ export async function buildFundAccountHistoryDetails(
           borrowerKind: true, borrowerNameSnapshot: true,
           projectId: true, projectNameSnapshot: true,
           reason: true, note: true
+        }
+      })
+      : Promise.resolve([]),
+    tempAdvanceParentIds.length
+      ? safeFindMany<{
+        id: string; code: string; projectId: string; payeeNameSnapshot: string;
+        payerCompanyEntityId: string; expectedContractSummary: string;
+      }>((tx as unknown as { temporaryContractAdvance?: unknown }).temporaryContractAdvance as never, {
+        where: { id: { in: tempAdvanceParentIds } },
+        select: {
+          id: true, code: true, projectId: true, payeeNameSnapshot: true,
+          payerCompanyEntityId: true, expectedContractSummary: true
         }
       })
       : Promise.resolve([])
@@ -1374,7 +1452,9 @@ export async function buildFundAccountHistoryDetails(
     ...bankFees.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId]),
     ...outboundLoanDisbursements.flatMap(row => [row.executedByUserId, row.reversedByUserId]),
     ...outboundLoanBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId]),
-    ...outboundLoanRepayments.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId])
+    ...outboundLoanRepayments.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId]),
+    ...tempAdvanceExecutions.map(row => row.executedByUserId),
+    ...tempAdvanceRefunds.map(row => row.recordedByUserId)
   ]);
 
   const allProjectIds = uniq([
@@ -1395,7 +1475,8 @@ export async function buildFundAccountHistoryDetails(
     ...upwardRemittances.map(row => row.projectId),
     ...outboundLoanBackfills.map(row => row.projectId),
     ...outboundLoanParents.map(row => row.projectId),
-    ...outboundLoanRepayments.map(row => row.projectId)
+    ...outboundLoanRepayments.map(row => row.projectId),
+    ...tempAdvanceParents.map(row => row.projectId)
   ]);
 
   const [
@@ -1725,6 +1806,40 @@ export async function buildFundAccountHistoryDetails(
     list.push(alloc);
     allocationsByExecId.set(alloc.executionId, list);
   }
+  const outboundLoanOffsetByExecId = new Map(
+    contractOutboundLoanOffsets.map(row => [row.paymentExecutionId, row])
+  );
+  const tempAdvanceExecByRegId = new Map<string, (typeof tempAdvanceExecutions)[number]>();
+  for (const row of tempAdvanceExecutions) {
+    if (row.fundRegistrationId) tempAdvanceExecByRegId.set(row.fundRegistrationId, row);
+  }
+  const tempAdvanceRefundByRegId = new Map<string, (typeof tempAdvanceRefunds)[number]>();
+  for (const row of tempAdvanceRefunds) {
+    if (row.fundRegistrationId) tempAdvanceRefundByRegId.set(row.fundRegistrationId, row);
+  }
+  const tempAdvanceParentById = new Map(tempAdvanceParents.map(row => [row.id, row]));
+  const isOpeningIncludedTreatment = (treatment: string | null | undefined) =>
+    treatment === "included" || treatment === "included_in_opening";
+  const resolveContractPaymentAmounts = (
+    executionId: string,
+    execAmountCents: bigint,
+    affectsBalance: boolean
+  ) => {
+    const allocations = allocationsByExecId.get(executionId) ?? [];
+    const offset = outboundLoanOffsetByExecId.get(executionId);
+    const allocatedCents = allocations.reduce((sum, alloc) => sum + alloc.amountCents, 0n);
+    const cashCents = offset
+      ? offset.cashPaidCents
+      : affectsBalance && allocations.length > 0
+        ? allocatedCents
+        : execAmountCents;
+    const offsetCents = offset
+      ? offset.offsetAmountCents
+      : affectsBalance && allocations.length > 0 && execAmountCents > allocatedCents
+        ? execAmountCents - allocatedCents
+        : 0n;
+    return { allocations, offset, cashCents, offsetCents };
+  };
 
   const projectNameById = new Map(allProjects.map(row => [row.id, row.name]));
   const extraUserNameById = new Map(extraUsers.map(row => [row.id, row.name]));
@@ -2631,6 +2746,57 @@ export async function buildFundAccountHistoryDetails(
       };
     }
 
+    if (row.kind === "temporary_contract_advance_payment") {
+      const exec = tempAdvanceExecByRegId.get(row.id);
+      const parent = exec ? tempAdvanceParentById.get(exec.temporaryAdvanceId) : undefined;
+      const projectId = parent?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const payee = parent?.payeeNameSnapshot?.trim() || "暂付款收款方";
+      const code = parent?.code ?? cleanEvidenceReference(row.evidenceReference, null);
+      return {
+        businessKind: "temporary_contract_advance_payment",
+        occurredDate: formatDateOnly(exec?.paidAt, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `待补合同暂付款实付${code ? ` · ${code}` : ""}${parent?.expectedContractSummary ? ` · ${parent.expectedContractSummary}` : ""}`,
+        payerName: formatPayerWithDebtor(
+          accountName,
+          scope.companyEntityId,
+          parent?.payerCompanyEntityId ?? null,
+          companyNameById
+        ),
+        payeeName: payee,
+        reason: exec?.note?.trim() || row.reason || "待补合同暂付款实付",
+        evidenceReference: cleanEvidenceReference(row.evidenceReference, code),
+        detailPath: parent ? `/待补合同暂付款/${encodeURIComponent(parent.id)}` : "/待补合同暂付款",
+        detailActionLabel: "查看原单"
+      };
+    }
+
+    if (row.kind === "temporary_contract_advance_refund") {
+      const refRec = tempAdvanceRefundByRegId.get(row.id);
+      const parent = refRec ? tempAdvanceParentById.get(refRec.temporaryAdvanceId) : undefined;
+      const projectId = parent?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const payer = parent?.payeeNameSnapshot?.trim() || "退款退回方";
+      const code = parent?.code ?? cleanEvidenceReference(row.evidenceReference, null);
+      return {
+        businessKind: "temporary_contract_advance_refund",
+        occurredDate: formatDateOnly(refRec?.receivedAt, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `待补合同暂付款退款回补${code ? ` · ${code}` : ""}`,
+        payerName: payer,
+        payeeName: accountName,
+        reason: refRec?.reason?.trim() || row.reason || "待补合同暂付款退款回补",
+        evidenceReference: cleanEvidenceReference(row.evidenceReference, code),
+        detailPath: parent ? `/待补合同暂付款/${encodeURIComponent(parent.id)}` : "/待补合同暂付款",
+        detailActionLabel: "查看原单"
+      };
+    }
+
     return {
       businessKind: "correction",
       occurredDate: defaultDate,
@@ -2671,7 +2837,7 @@ export async function buildFundAccountHistoryDetails(
     const includedInOpeningFundings: Array<(typeof accountFundings)[number]> = [];
 
     for (const funding of accountFundings) {
-      if (funding.openingTreatment === "included_in_opening") {
+      if (isOpeningIncludedTreatment(funding.openingTreatment)) {
         includedInOpeningFundings.push(funding);
       } else {
         const list = notIncludedByBaseRegId.get(funding.balanceRegistrationId) ?? [];
@@ -2702,8 +2868,14 @@ export async function buildFundAccountHistoryDetails(
       const affiliate = req?.affiliateContractFactId ? affiliateById.get(req.affiliateContractFactId) : undefined;
       const projectId = req?.projectId ?? null;
       const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
-      const amountDecimal = centsToDecimal(exec.amountCents);
-      const negAmount = amountDecimal.neg();
+      const totalAmountDecimal = centsToDecimal(exec.amountCents);
+      const { allocations, cashCents, offsetCents } = resolveContractPaymentAmounts(
+        funding.executionId,
+        exec.amountCents,
+        affectsBalance
+      );
+      const cashDecimal = centsToDecimal(cashCents);
+      const negCashAmount = cashDecimal.neg();
       const code = req?.code ?? null;
       const contractTitle = contract?.name || affiliate?.externalContractReference || null;
       const counterparty = contract?.counterparty || affiliate?.counterpartyName || "合同相对方";
@@ -2717,7 +2889,9 @@ export async function buildFundAccountHistoryDetails(
         || req?.amountCalculationExplanation?.trim()
         || funding.openingReason?.trim()
         || "合同结算实际付款";
-      const allocations = allocationsByExecId.get(funding.executionId) ?? [];
+      const offsetSummaryNote = offsetCents > 0n
+        ? `（实打现金 ¥${cashDecimal.toFixed(2)}，抵扣对外出借 ¥${centsToDecimal(offsetCents).toFixed(2)}）`
+        : "";
       const sourceChanges: FundAccountLedgerSourceChange[] = allocations.map(alloc => {
         const batch = sourceBatchById.get(alloc.sourceBatchId);
         return {
@@ -2745,9 +2919,9 @@ export async function buildFundAccountHistoryDetails(
         statusLabel: affectsBalance ? "已生效" : "已含期初（不扣余额）",
         affectsBalance,
         includedInOpening: !affectsBalance,
-        direction: affectsBalance ? "outflow" : "none",
-        changeYuan: affectsBalance ? signedYuan(negAmount) : null,
-        originalAmountYuan: amountDecimal.toFixed(4),
+        direction: !affectsBalance || cashDecimal.isZero() ? "none" : "outflow",
+        changeYuan: affectsBalance ? signedYuan(negCashAmount) : null,
+        originalAmountYuan: totalAmountDecimal.toFixed(4),
         balanceAfterYuan: affectsBalance && runningBalance !== null ? runningBalance.toFixed(4) : null,
         occurredDate: formatDateOnly(exec.paidAt, chinaDateOnly(exec.createdAt)),
         recordedAt: toIso(exec.createdAt),
@@ -2755,12 +2929,16 @@ export async function buildFundAccountHistoryDetails(
         businessCode: code,
         projectId,
         projectName,
-        summary: `合同付款${contractTitle ? ` · ${contractTitle}` : code ? ` · ${code}` : ""}`,
+        summary: `合同付款${contractTitle ? ` · ${contractTitle}` : code ? ` · ${code}` : ""}${offsetSummaryNote}`,
         payerName: payer,
         payeeName: counterparty,
         reason,
         evidenceReference: cleanEvidenceReference(funding.openingEvidence, code),
-        reconciliationNote: affectsBalance ? null : `已含在期初余额内：${funding.openingReason}`,
+        reconciliationNote: affectsBalance
+          ? null
+          : (funding.openingReason?.trim()
+              ? `已含在期初余额内：${funding.openingReason.trim()}`
+              : "已含在期初余额内（不扣余额）"),
         actorName: resolveUserName(exec.executedByUserId),
         confirmedByName: resolveUserName(exec.executedByUserId),
         confirmedAt: toIso(exec.createdAt),
@@ -2878,7 +3056,8 @@ export async function buildFundAccountHistoryDetails(
         consumedFundingExecIds.add(funding.executionId);
         const exec = contractExecById.get(funding.executionId);
         if (!exec) continue;
-        const amountDecimal = centsToDecimal(exec.amountCents);
+        const { cashCents } = resolveContractPaymentAmounts(funding.executionId, exec.amountCents, true);
+        const amountDecimal = centsToDecimal(cashCents);
         activeUncoveredPayments.set(funding.executionId, amountDecimal);
         if (runningBalance !== null) {
           runningBalance = runningBalance.minus(amountDecimal);
@@ -2890,12 +3069,13 @@ export async function buildFundAccountHistoryDetails(
 
     // Any remaining not_included contract payments whose base registration wasn't matched (defensive fallback)
     const orphanFundings = sortFundingsAsc(
-      accountFundings.filter(row => row.openingTreatment !== "included_in_opening" && !consumedFundingExecIds.has(row.executionId))
+      accountFundings.filter(row => !isOpeningIncludedTreatment(row.openingTreatment) && !consumedFundingExecIds.has(row.executionId))
     );
     for (const funding of orphanFundings) {
       const exec = contractExecById.get(funding.executionId);
       if (!exec) continue;
-      const amountDecimal = centsToDecimal(exec.amountCents);
+      const { cashCents } = resolveContractPaymentAmounts(funding.executionId, exec.amountCents, true);
+      const amountDecimal = centsToDecimal(cashCents);
       activeUncoveredPayments.set(funding.executionId, amountDecimal);
       if (runningBalance !== null) {
         runningBalance = runningBalance.minus(amountDecimal);
@@ -3941,6 +4121,78 @@ export async function buildFundAccountHistoryDetails(
         closeReason: null,
         closedByName: null,
         detailPath: `/借款总台账/收回本金/${encodeURIComponent(rec.id)}`,
+        detailActionLabel: "查看原单",
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+    }
+
+    // Add included_in_opening historical temporary contract advance executions (opt-in toggle, affectsBalance = false)
+    const includedTempAdvances = tempAdvanceExecutions
+      .filter(
+        exec =>
+          exec.accountId === account.id &&
+          exec.openingTreatment === "included_in_opening" &&
+          !exec.fundRegistrationId
+      )
+      .sort((a, b) => {
+        const paidDiff = a.paidAt.getTime() - b.paidAt.getTime();
+        return paidDiff !== 0 ? paidDiff : a.id.localeCompare(b.id);
+      });
+    for (const exec of includedTempAdvances) {
+      const parent = tempAdvanceParentById.get(exec.temporaryAdvanceId);
+      const projectId = parent?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const code = parent?.code ?? null;
+      const payee = parent?.payeeNameSnapshot?.trim() || "暂付款收款方";
+      const amountDecimal = centsToDecimal(exec.amountCents);
+      entriesAsc.push({
+        id: `temp-advance-opening:${exec.id}`,
+        entrySource: "temporary_contract_advance",
+        registrationId: null,
+        executionId: exec.id,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "temporary_contract_advance_payment",
+        businessKind: "temporary_contract_advance_payment",
+        businessKindLabel: BUSINESS_KIND_LABELS.temporary_contract_advance_payment,
+        status: "confirmed",
+        statusLabel: "已含期初（不扣余额）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: formatDateOnly(exec.paidAt, chinaDateOnly(exec.createdAt)),
+        recordedAt: toIso(exec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `待补合同暂付款实付${code ? ` · ${code}` : ""}${parent?.expectedContractSummary ? ` · ${parent.expectedContractSummary}` : ""}`,
+        payerName: formatPayerWithDebtor(
+          scope.name,
+          scope.companyEntityId,
+          parent?.payerCompanyEntityId ?? null,
+          companyNameById
+        ),
+        payeeName: payee,
+        reason: exec.note?.trim() || "核对日前已含期初待补合同暂付款",
+        evidenceReference: code,
+        reconciliationNote: "已含在当前核对余额内（仅记录暂付款实付，不重复扣减账户余额）",
+        actorName: resolveUserName(exec.executedByUserId),
+        confirmedByName: resolveUserName(exec.executedByUserId),
+        confirmedAt: toIso(exec.createdAt),
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: parent ? `/待补合同暂付款/${encodeURIComponent(parent.id)}` : "/待补合同暂付款",
         detailActionLabel: "查看原单",
         sourceChanges: [],
         coveredPaymentCount: 0,

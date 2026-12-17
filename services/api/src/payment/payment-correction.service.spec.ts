@@ -762,4 +762,128 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
       })
     ).rejects.toThrow("综合部主管仅限操作公共现金");
   });
+
+  it("synchronizes RegisteredPaymentProjectAdvance adjustment and InterEntityRelationshipEntry proxy_payment reversal on downward correction, and blocks negative balances (P0-3)", async () => {
+    const f = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    const createdAdjustments: Array<Record<string, unknown>> = [];
+    const createdReversals: Array<Record<string, unknown>> = [];
+
+    (f.tx as Record<string, unknown>).registeredPaymentProjectAdvance = {
+      findUnique: jest.fn().mockResolvedValue({
+        executionId: "exec-1",
+        projectId: "proj-1",
+        accountId: "acc-1",
+        creditorCompanyId: "comp-1",
+        amountCents: 3_000_000n
+      })
+    };
+    (f.tx as Record<string, unknown>).registeredPaymentProjectAdvanceAdjustment = {
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } }),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        createdAdjustments.push(data);
+        return data;
+      })
+    };
+    (f.tx as Record<string, unknown>).registeredPrincipalReturnApplication = {
+      findMany: jest.fn().mockResolvedValue([])
+    };
+    (f.tx as Record<string, unknown>).interEntityRelationshipEntry = {
+      findFirst: jest.fn().mockResolvedValue({
+        id: "ier-root-1",
+        entryKind: "proxy_payment",
+        direction: "increase",
+        status: "confirmed",
+        adjustsEntryId: null,
+        originalDebtorCompanyId: "comp-debtor",
+        creditorCompanyId: "comp-creditor",
+        approvedPayerCompanyId: "comp-debtor",
+        debtorSnapshot: { name: "债务公司" },
+        creditorSnapshot: { name: "代付公司" },
+        approvedPayerSnapshot: { name: "债务公司" },
+        projectId: "proj-1",
+        contractId: "con-1",
+        contractVersionId: "ver-1",
+        amountCents: 6_000_000n
+      }),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } }),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        createdReversals.push(data);
+        return data;
+      })
+    };
+    (f.tx as Record<string, unknown>).companyTransfer = {
+      findMany: jest.fn().mockResolvedValue([])
+    };
+
+    // Downward correction from 6,000,000 -> 4,000,000 (-2,000,000)
+    const req = await f.service.request("pay-1", "exec-1", "staff-1", {
+      correctedAmountCents: "4000000",
+      correctedPaidAt: "2026-11-02",
+      correctionReason: "多录两万元更正",
+      idempotencyKey: "req-down-linkage-1"
+    });
+    const confirmed = await f.service.confirm(req.correctionId, "dir-1", {
+      confirmationPassword: "ok",
+      idempotencyKey: "conf-down-linkage-1"
+    });
+    expect(confirmed.status).toBe("confirmed");
+    expect(createdAdjustments).toHaveLength(1);
+    expect(createdAdjustments[0]).toMatchObject({
+      executionId: "exec-1",
+      sourceType: "payment_correction",
+      amountCents: 2_000_000n
+    });
+    expect(createdReversals).toHaveLength(1);
+    expect(createdReversals[0]).toMatchObject({
+      entryKind: "proxy_payment_reversal",
+      direction: "decrease",
+      status: "confirmed",
+      adjustsEntryId: "ier-root-1",
+      amountCents: 2_000_000n
+    });
+
+    // Block when active CompanyTransfer has already reserved 5,000,000 on the 6,000,000 proxy_payment
+    const blocked = createFixture({
+      payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 6_000_000n },
+      execution: { amountCents: 6_000_000n }
+    });
+    (blocked.tx as Record<string, unknown>).interEntityRelationshipEntry = {
+      findFirst: jest.fn().mockResolvedValue({
+        id: "ier-root-2",
+        entryKind: "proxy_payment",
+        direction: "increase",
+        status: "confirmed",
+        adjustsEntryId: null,
+        originalDebtorCompanyId: "comp-debtor",
+        creditorCompanyId: "comp-creditor",
+        approvedPayerCompanyId: "comp-debtor",
+        debtorSnapshot: {},
+        creditorSnapshot: {},
+        approvedPayerSnapshot: {},
+        projectId: "proj-1",
+        contractId: "con-1",
+        contractVersionId: "ver-1",
+        amountCents: 6_000_000n
+      }),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } })
+    };
+    (blocked.tx as Record<string, unknown>).companyTransfer = {
+      findMany: jest.fn().mockResolvedValue([{ id: "ct-1", amountCents: 5_000_000n }])
+    };
+    (blocked.tx as Record<string, unknown>).companyTransferEvent = {
+      findMany: jest.fn().mockResolvedValue([])
+    };
+
+    await expect(
+      blocked.service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: "4000000",
+        correctedPaidAt: "2026-11-02",
+        correctionReason: "已归还5万后尝试调减至4万",
+        idempotencyKey: "req-down-blocked-1"
+      })
+    ).rejects.toThrow("已存在在途或已完成的公司间归还互转");
+  });
 });

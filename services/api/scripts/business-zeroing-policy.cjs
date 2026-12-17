@@ -126,6 +126,7 @@ const protectedTables = Object.freeze({
   OfflinePaidBackfillAllocation: "无合同线下已付补录资金来源分摊",
   RegisteredFundCompanyOwnedReceipt: "公司自有本金到账及银行证据",
   RegisteredPaymentProjectAdvance: "实际付款垫资差额事实",
+  RegisteredPaymentProjectAdvanceAdjustment: "实际付款垫资差额调减事实",
   RegisteredFundTransfer: "已登记资金转款",
   RegisteredFundTransferAction: "资金转款操作事实",
   RegisteredFundTransferLine: "资金转款分摊明细",
