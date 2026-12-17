@@ -860,7 +860,8 @@ export interface ExpenseRegisteredFundingInput {
   openingTreatment?: OperationalOpeningTreatment;
   openingReason?: string;
   openingEvidence?: string;
-  sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  autoAllocateSources?: boolean;
   costAllocations?: Array<{ costImpactId: string; amountCents: string }>;
 }
 export interface ExpenseClaimPaymentInput {
@@ -971,7 +972,8 @@ export interface LoanDisbursementInput {
     openingTreatment?: OperationalOpeningTreatment;
     openingReason?: string;
     openingEvidence?: string;
-    sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+    sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+    autoAllocateSources?: boolean;
   };
 }
 
@@ -1185,7 +1187,8 @@ export interface RecordExpenseClaimPaymentBatchItemInput {
   expenseClaimId: string;
   amountCents: string;
   expectedRemainingCents?: string;
-  sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  autoAllocateSources?: boolean;
   costAllocations?: Array<{ costImpactId: string; amountCents: string }>;
 }
 
@@ -1204,6 +1207,7 @@ export interface RecordExpenseClaimPaymentBatchInput {
     openingTreatment?: OperationalOpeningTreatment;
     openingReason?: string;
     openingEvidence?: string;
+    autoAllocateSources?: boolean;
   };
   items: RecordExpenseClaimPaymentBatchItemInput[];
 }

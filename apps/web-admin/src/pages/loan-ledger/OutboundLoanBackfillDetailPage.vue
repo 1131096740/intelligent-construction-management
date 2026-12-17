@@ -26,13 +26,13 @@ import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-dow
 import { useAuthStore } from "../../auth/auth.store";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { vInputMode } from "../../lib/input-mode";
 import { formatCentsDisplay } from "../../lib/money";
 import {
   formatAccountBalanceYuan as formatLedgerMoney,
@@ -257,6 +257,7 @@ async function openConfirmDialog() {
   confirmForm.bankFeeYuan = "";
   confirmForm.confirmationPassword = "";
   confirmAccountOption.value = null;
+  confirmManualSourceMode.value = false;
   for (const key of Object.keys(confirmAllocationInputs)) delete confirmAllocationInputs[key];
   confirmDialogVisible.value = true;
 
@@ -303,6 +304,22 @@ function autoDistributeConfirmSources() {
   }
 }
 
+const confirmManualSourceMode = ref(false);
+const confirmAutoPoolSources = computed(() =>
+  confirmEligibleSources.value.map((source) => ({
+    id: source.id,
+    label: source.sourceName || "待核对来源",
+    amountYuan: source.amountYuan
+  }))
+);
+const confirmAllocationsModel = computed<Record<string, string>>({
+  get: () => confirmAllocationInputs,
+  set: (next) => {
+    for (const key of Object.keys(confirmAllocationInputs)) delete confirmAllocationInputs[key];
+    Object.assign(confirmAllocationInputs, next);
+  }
+});
+
 async function submitConfirm() {
   if (!detail.value) return;
   actionError.value = "";
@@ -312,6 +329,7 @@ async function submitConfirm() {
   }
 
   let sourceAllocations: Array<{ sourceBatchId: string; amountYuan: string }> | undefined;
+  let autoAllocateSources = false;
   let expectedRegistrationId: string | undefined;
   let bankFeeCents: string | undefined;
 
@@ -324,30 +342,34 @@ async function submitConfirm() {
       actionError.value = "核对后扣减账户余额复核确认必须输入本人当前登录密码";
       return;
     }
-    const lines: Array<{ sourceBatchId: string; amountYuan: string }> = [];
-    for (const source of confirmEligibleSources.value) {
-      const raw = (confirmAllocationInputs[source.id] ?? "").trim();
-      if (!raw) continue;
-      let normalized: string | null = null;
-      try {
-        normalized = normalizeBusinessAmount(raw);
-      } catch {
-        normalized = null;
+    if (!confirmManualSourceMode.value) {
+      autoAllocateSources = true;
+    } else {
+      const lines: Array<{ sourceBatchId: string; amountYuan: string }> = [];
+      for (const source of confirmEligibleSources.value) {
+        const raw = (confirmAllocationInputs[source.id] ?? "").trim();
+        if (!raw) continue;
+        let normalized: string | null = null;
+        try {
+          normalized = normalizeBusinessAmount(raw);
+        } catch {
+          normalized = null;
+        }
+        if (!normalized || normalized === "0.0000") {
+          actionError.value = `资金来源批次「${source.sourceName || "未命名来源"}」的分摊金额无效`;
+          return;
+        }
+        lines.push({ sourceBatchId: source.id, amountYuan: normalized });
       }
-      if (!normalized || normalized === "0.0000") {
-        actionError.value = `资金来源批次「${source.sourceName || "未命名来源"}」的分摊金额无效`;
+      if (
+        !lines.length ||
+        sumBusinessAmounts(lines.map((line) => line.amountYuan)) !== detail.value.amountYuan
+      ) {
+        actionError.value = "资金来源批次分摊合计必须严格等于本单补录金额";
         return;
       }
-      lines.push({ sourceBatchId: source.id, amountYuan: normalized });
+      sourceAllocations = lines;
     }
-    if (
-      !lines.length ||
-      sumBusinessAmounts(lines.map((line) => line.amountYuan)) !== detail.value.amountYuan
-    ) {
-      actionError.value = "资金来源批次分摊合计必须严格等于本单补录金额";
-      return;
-    }
-    sourceAllocations = lines;
     expectedRegistrationId = confirmAccountOption.value.currentRegistrationId;
 
     try {
@@ -372,7 +394,7 @@ async function submitConfirm() {
       expectedRevision: detail.value.revision,
       reviewNote: confirmForm.reviewNote.trim(),
       ...(expectedRegistrationId ? { expectedRegistrationId } : {}),
-      ...(sourceAllocations ? { sourceAllocations } : {}),
+      ...(autoAllocateSources ? { autoAllocateSources: true } : sourceAllocations ? { sourceAllocations } : {}),
       ...(passwordToSubmit ? { confirmationPassword: passwordToSubmit } : {}),
       ...(bankFeeCents ? { bankFeeCents } : {})
     });
@@ -847,39 +869,26 @@ onMounted(load);
           >
             正在加载出款账户最新可用资金来源批次…
           </p>
-          <div
+          <FundSourceAutoPoolFieldset
             v-else-if="confirmAccountOption"
-            class="outbound-loan-backfill-detail__confirm-sources"
+            v-model:manual-mode="confirmManualSourceMode"
+            v-model:allocations="confirmAllocationsModel"
+            :account-kind="confirmAccountOption.kind"
+            :account-name="confirmAccountOption.name"
+            :available-balance-yuan="confirmAccountOption.balanceYuan"
+            :sources="confirmAutoPoolSources"
+            unit="yuan"
+            :disabled="busy"
+            :show-auto-fill-button="confirmEligibleSources.length > 0"
+            @auto-fill="autoDistributeConfirmSources"
           >
-            <div class="outbound-loan-backfill-detail__confirm-sources-head">
-              <span>
-                账户可用余额：<strong class="jg-amount">{{ formatLedgerMoney(confirmAccountOption.balanceYuan) }}</strong>
-                · 已分摊：<strong class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(confirmAllocatedUnits)) }}</strong>
+            <template #manual-footer>
+              <span class="outbound-loan-backfill-detail__hint">
+                已分摊：<strong class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(confirmAllocatedUnits)) }}</strong>
                 / {{ formatLedgerMoney(detail?.amountYuan ?? null) }}
               </span>
-              <t-button
-                variant="outline"
-                size="small"
-                :disabled="busy || confirmEligibleSources.length === 0"
-                @click="autoDistributeConfirmSources"
-              >
-                按顺序自动分摊
-              </t-button>
-            </div>
-            <div
-              v-for="(source, index) in confirmEligibleSources"
-              :key="source.id"
-              class="outbound-loan-backfill-detail__source-row"
-            >
-              <span>来源 {{ index + 1 }} · {{ source.sourceName || "待核对来源" }}（可用 {{ formatLedgerMoney(source.amountYuan) }}）</span>
-              <t-input
-                v-model="confirmAllocationInputs[source.id]"
-                v-input-mode="'decimal'"
-                placeholder="扣减金额（元）"
-                :disabled="busy"
-              />
-            </div>
-          </div>
+            </template>
+          </FundSourceAutoPoolFieldset>
 
           <BankFeeOptionalField
             v-model="confirmForm.bankFeeYuan"

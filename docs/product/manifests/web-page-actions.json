@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 564,
+    "registeredActionCount": 580,
     "pageActionCount": 102,
-    "backgroundActionCount": 462,
-    "reachableVueFileCount": 304,
-    "routeRootCount": 117,
-    "totalVueFileCount": 307,
-    "parsedVueFileCount": 307,
-    "reachableProductionModuleCount": 551,
-    "templateEventDirectiveCount": 2320,
+    "backgroundActionCount": 478,
+    "reachableVueFileCount": 312,
+    "routeRootCount": 125,
+    "totalVueFileCount": 315,
+    "parsedVueFileCount": 315,
+    "reachableProductionModuleCount": 563,
+    "templateEventDirectiveCount": 2370,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 557,
-    "candidateProductionMutationConsumerCount": 557,
-    "acceptedProductionMutationConsumerCount": 557,
-    "productionMutationConsumerPairCount": 557,
+    "coveredProductionMutationConsumerCount": 573,
+    "candidateProductionMutationConsumerCount": 573,
+    "acceptedProductionMutationConsumerCount": 573,
+    "productionMutationConsumerPairCount": 573,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 565,
-    "reachableProductionModuleCount": 551,
-    "totalVueFileCount": 307,
-    "parsedVueFileCount": 307
+    "totalProductionModuleCount": 577,
+    "reachableProductionModuleCount": 563,
+    "totalVueFileCount": 315,
+    "parsedVueFileCount": 315
   },
   "actions": [
     {
@@ -2753,6 +2753,604 @@
       ]
     },
     {
+      "id": "company-pool-receipt.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelCompanyPoolReceiptWithCapability",
+        "kind": "background_call",
+        "sourceLine": 122,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "wrapper": "cancelCompanyPoolReceipt",
+          "method": "POST",
+          "path": "/company-pool-receipts/:param/cancel",
+          "normalizedKey": "POST /company-pool-receipts/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-pool-receipts/:id/cancel",
+            "normalizedKey": "POST /company-pool-receipts/:param/cancel",
+            "controller": "CompanyPoolReceiptController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/fund-account/company-pool-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelCompanyPoolReceiptWithCapability",
+              "cancelCompanyPoolReceipt"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmCompanyPoolReceiptWithCapability",
+        "kind": "background_call",
+        "sourceLine": 102,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "wrapper": "confirmCompanyPoolReceipt",
+          "method": "POST",
+          "path": "/company-pool-receipts/:param/confirm",
+          "normalizedKey": "POST /company-pool-receipts/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-pool-receipts/:id/confirm",
+            "normalizedKey": "POST /company-pool-receipts/:param/confirm",
+            "controller": "CompanyPoolReceiptController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/fund-account/company-pool-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmCompanyPoolReceiptWithCapability",
+              "confirmCompanyPoolReceipt"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadCompanyPoolReceiptFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 92,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadCompanyPoolReceiptFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadCompanyPoolReceiptFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id/修改",
+        "/资金账户/统筹资金入账/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/统筹资金入账/:id/修改",
+        "/资金账户/统筹资金入账/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCompanyPoolReceiptEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 171,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "wrapper": "uploadCompanyPoolReceiptEvidence",
+          "method": "POST",
+          "path": "/company-pool-receipts/evidence-file-uploads",
+          "normalizedKey": "POST /company-pool-receipts/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-pool-receipts/evidence-file-uploads",
+            "normalizedKey": "POST /company-pool-receipts/evidence-file-uploads",
+            "controller": "CompanyPoolReceiptController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/fund-account/company-pool-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadCompanyPoolReceiptEvidenceWithCapability",
+              "uploadCompanyPoolReceiptEvidence"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id/修改",
+        "/资金账户/统筹资金入账/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/统筹资金入账/:id/修改",
+        "/资金账户/统筹资金入账/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerCompanyPoolReceiptWithCapability",
+        "kind": "background_call",
+        "sourceLine": 181,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "wrapper": "registerCompanyPoolReceipt",
+          "method": "POST",
+          "path": "/company-pool-receipts",
+          "normalizedKey": "POST /company-pool-receipts",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-pool-receipts",
+            "normalizedKey": "POST /company-pool-receipts",
+            "controller": "CompanyPoolReceiptController",
+            "handler": "register",
+            "sourceFile": "services/api/src/fund-account/company-pool-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "registerCompanyPoolReceiptWithCapability",
+              "registerCompanyPoolReceipt"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id/修改",
+        "/资金账户/统筹资金入账/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/统筹资金入账/:id/修改",
+        "/资金账户/统筹资金入账/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitCompanyPoolReceiptWithCapability",
+        "kind": "background_call",
+        "sourceLine": 190,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "wrapper": "resubmitCompanyPoolReceipt",
+          "method": "POST",
+          "path": "/company-pool-receipts/:param/resubmit",
+          "normalizedKey": "POST /company-pool-receipts/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-pool-receipts/:id/resubmit",
+            "normalizedKey": "POST /company-pool-receipts/:param/resubmit",
+            "controller": "CompanyPoolReceiptController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/fund-account/company-pool-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitCompanyPoolReceiptWithCapability",
+              "resubmitCompanyPoolReceipt"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnCompanyPoolReceiptWithCapability",
+        "kind": "background_call",
+        "sourceLine": 112,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "wrapper": "returnCompanyPoolReceipt",
+          "method": "POST",
+          "path": "/company-pool-receipts/:param/return",
+          "normalizedKey": "POST /company-pool-receipts/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-pool-receipts/:id/return",
+            "normalizedKey": "POST /company-pool-receipts/:param/return",
+            "controller": "CompanyPoolReceiptController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/fund-account/company-pool-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnCompanyPoolReceiptWithCapability",
+              "returnCompanyPoolReceipt"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseCompanyPoolReceiptWithCapability",
+        "kind": "background_call",
+        "sourceLine": 132,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "wrapper": "reverseCompanyPoolReceipt",
+          "method": "POST",
+          "path": "/company-pool-receipts/:param/reversals",
+          "normalizedKey": "POST /company-pool-receipts/:param/reversals",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-pool-receipts/:id/reversals",
+            "normalizedKey": "POST /company-pool-receipts/:param/reversals",
+            "controller": "CompanyPoolReceiptController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/fund-account/company-pool-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseCompanyPoolReceiptWithCapability",
+              "reverseCompanyPoolReceipt"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "company-transfer.confirm-original-debt-correction",
       "usage": "background",
       "routePaths": [
@@ -3483,7 +4081,7 @@
         "event": "call",
         "handler": "delegateContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1066,
+        "sourceLine": 1116,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3548,7 +4146,7 @@
         "event": "call",
         "handler": "downloadContractApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1035,
+        "sourceLine": 1085,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3615,7 +4213,7 @@
         "event": "approve",
         "handler": "confirmContractReviewApprove",
         "kind": "event",
-        "sourceLine": 329,
+        "sourceLine": 371,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -3683,7 +4281,7 @@
         "event": "reject",
         "handler": "confirmContractReviewReject",
         "kind": "event",
-        "sourceLine": 330,
+        "sourceLine": 372,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -3751,7 +4349,7 @@
         "event": "call",
         "handler": "transferContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1051,
+        "sourceLine": 1101,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3816,7 +4414,7 @@
         "event": "confirm",
         "handler": "confirmContractWithdrawal",
         "kind": "event",
-        "sourceLine": 796,
+        "sourceLine": 838,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -3883,7 +4481,7 @@
         "event": "call",
         "handler": "associateContractArchiveFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1097,
+        "sourceLine": 1147,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3948,7 +4546,7 @@
         "event": "call",
         "handler": "confirmContractArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1112,
+        "sourceLine": 1162,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4013,7 +4611,7 @@
         "event": "call",
         "handler": "generateContractPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1127,
+        "sourceLine": 1177,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4078,7 +4676,7 @@
         "event": "call",
         "handler": "uploadContractArchivePrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1081,
+        "sourceLine": 1131,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4487,7 +5085,7 @@
         "event": "call",
         "handler": "downloadArchiveBundleWithCapability",
         "kind": "background_call",
-        "sourceLine": 2134,
+        "sourceLine": 2222,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5704,7 +6302,7 @@
         "event": "call",
         "handler": "downloadContractPrivateFileByTicket",
         "kind": "background_call",
-        "sourceLine": 1234,
+        "sourceLine": 1284,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5829,7 +6427,7 @@
         "event": "call",
         "handler": "associateContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1169,
+        "sourceLine": 1219,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5894,7 +6492,7 @@
         "event": "call",
         "handler": "confirmContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1218,
+        "sourceLine": 1268,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5959,7 +6557,7 @@
         "event": "call",
         "handler": "returnContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1203,
+        "sourceLine": 1253,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6024,7 +6622,7 @@
         "event": "call",
         "handler": "uploadContractFinalPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1141,
+        "sourceLine": 1191,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6478,6 +7076,615 @@
             "localCallChain": [
               "confirmSubmitForDirector",
               "uploadPrivateFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelContractLegacyDebtOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 129,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "wrapper": "cancelContractLegacyDebtOffset",
+          "method": "POST",
+          "path": "/contract-legacy-debt-offsets/:param/cancel",
+          "normalizedKey": "POST /contract-legacy-debt-offsets/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-legacy-debt-offsets/:id/cancel",
+            "normalizedKey": "POST /contract-legacy-debt-offsets/:param/cancel",
+            "controller": "ContractLegacyDebtOffsetController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/fund-account/contract-legacy-debt-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "comprehensive_staff",
+              "contract_director",
+              "contract_staff",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelContractLegacyDebtOffsetWithCapability",
+              "cancelContractLegacyDebtOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmContractLegacyDebtOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 109,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "wrapper": "confirmContractLegacyDebtOffset",
+          "method": "POST",
+          "path": "/contract-legacy-debt-offsets/:param/confirm",
+          "normalizedKey": "POST /contract-legacy-debt-offsets/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-legacy-debt-offsets/:id/confirm",
+            "normalizedKey": "POST /contract-legacy-debt-offsets/:param/confirm",
+            "controller": "ContractLegacyDebtOffsetController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/fund-account/contract-legacy-debt-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmContractLegacyDebtOffsetWithCapability",
+              "confirmContractLegacyDebtOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.create",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id/修改",
+        "/合同管理/老项目旧欠抵扣/新建"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/老项目旧欠抵扣/:id/修改",
+        "/合同管理/老项目旧欠抵扣/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createContractLegacyDebtOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 218,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "wrapper": "createContractLegacyDebtOffset",
+          "method": "POST",
+          "path": "/contract-legacy-debt-offsets",
+          "normalizedKey": "POST /contract-legacy-debt-offsets",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-legacy-debt-offsets",
+            "normalizedKey": "POST /contract-legacy-debt-offsets",
+            "controller": "ContractLegacyDebtOffsetController",
+            "handler": "create",
+            "sourceFile": "services/api/src/fund-account/contract-legacy-debt-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "comprehensive_staff",
+              "contract_director",
+              "contract_staff",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createContractLegacyDebtOffsetWithCapability",
+              "createContractLegacyDebtOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadContractLegacyDebtOffsetFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 99,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadContractLegacyDebtOffsetFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadContractLegacyDebtOffsetFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 171,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id/修改",
+        "/合同管理/老项目旧欠抵扣/新建"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/老项目旧欠抵扣/:id/修改",
+        "/合同管理/老项目旧欠抵扣/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadContractLegacyDebtOffsetEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 207,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "wrapper": "uploadContractLegacyDebtOffsetEvidence",
+          "method": "POST",
+          "path": "/contract-legacy-debt-offsets/evidence-file-uploads",
+          "normalizedKey": "POST /contract-legacy-debt-offsets/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-legacy-debt-offsets/evidence-file-uploads",
+            "normalizedKey": "POST /contract-legacy-debt-offsets/evidence-file-uploads",
+            "controller": "ContractLegacyDebtOffsetController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/fund-account/contract-legacy-debt-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "comprehensive_staff",
+              "contract_director",
+              "contract_staff",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadContractLegacyDebtOffsetEvidenceWithCapability",
+              "uploadContractLegacyDebtOffsetEvidence"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id/修改",
+        "/合同管理/老项目旧欠抵扣/新建"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/老项目旧欠抵扣/:id/修改",
+        "/合同管理/老项目旧欠抵扣/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitContractLegacyDebtOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 227,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "wrapper": "resubmitContractLegacyDebtOffset",
+          "method": "POST",
+          "path": "/contract-legacy-debt-offsets/:param/resubmit",
+          "normalizedKey": "POST /contract-legacy-debt-offsets/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-legacy-debt-offsets/:id/resubmit",
+            "normalizedKey": "POST /contract-legacy-debt-offsets/:param/resubmit",
+            "controller": "ContractLegacyDebtOffsetController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/fund-account/contract-legacy-debt-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "comprehensive_staff",
+              "contract_director",
+              "contract_staff",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitContractLegacyDebtOffsetWithCapability",
+              "resubmitContractLegacyDebtOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.return",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnContractLegacyDebtOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 119,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "wrapper": "returnContractLegacyDebtOffset",
+          "method": "POST",
+          "path": "/contract-legacy-debt-offsets/:param/return",
+          "normalizedKey": "POST /contract-legacy-debt-offsets/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-legacy-debt-offsets/:id/return",
+            "normalizedKey": "POST /contract-legacy-debt-offsets/:param/return",
+            "controller": "ContractLegacyDebtOffsetController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/fund-account/contract-legacy-debt-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnContractLegacyDebtOffsetWithCapability",
+              "returnContractLegacyDebtOffset"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseContractLegacyDebtOffsetWithCapability",
+        "kind": "background_call",
+        "sourceLine": 139,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "wrapper": "reverseContractLegacyDebtOffset",
+          "method": "POST",
+          "path": "/contract-legacy-debt-offsets/:param/reversals",
+          "normalizedKey": "POST /contract-legacy-debt-offsets/:param/reversals",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-legacy-debt-offsets/:id/reversals",
+            "normalizedKey": "POST /contract-legacy-debt-offsets/:param/reversals",
+            "controller": "ContractLegacyDebtOffsetController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/fund-account/contract-legacy-debt-offset.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseContractLegacyDebtOffsetWithCapability",
+              "reverseContractLegacyDebtOffset"
             ]
           },
           "ticketFollowups": []
@@ -8893,7 +10100,7 @@
         "event": "confirm",
         "handler": "confirmSigningMaterialChange",
         "kind": "event",
-        "sourceLine": 885,
+        "sourceLine": 927,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -10658,7 +11865,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 862,
+        "sourceLine": 871,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10763,7 +11970,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 774,
+        "sourceLine": 783,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10832,7 +12039,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 838,
+        "sourceLine": 847,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10901,7 +12108,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 763,
+        "sourceLine": 772,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10970,7 +12177,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 830,
+        "sourceLine": 839,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11160,7 +12367,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 785,
+        "sourceLine": 794,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11424,7 +12631,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 854,
+        "sourceLine": 863,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11530,7 +12737,7 @@
         "event": "call",
         "handler": "downloadExpenseFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 600,
+        "sourceLine": 609,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11663,7 +12870,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 822,
+        "sourceLine": 831,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11732,7 +12939,7 @@
         "event": "call",
         "handler": "uploadLoanDisbursementVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 378,
+        "sourceLine": 390,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11801,7 +13008,7 @@
         "event": "call",
         "handler": "recordLoanDisbursementWithCapability",
         "kind": "background_call",
-        "sourceLine": 391,
+        "sourceLine": 403,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11870,7 +13077,7 @@
         "event": "call",
         "handler": "generateLoanFinalDisbursementPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 443,
+        "sourceLine": 455,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11943,7 +13150,7 @@
         "event": "call",
         "handler": "adjustLoanFundingChannelWithCapability",
         "kind": "background_call",
-        "sourceLine": 366,
+        "sourceLine": 378,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12015,7 +13222,7 @@
         "event": "call",
         "handler": "uploadLoanRepaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 403,
+        "sourceLine": 415,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12084,7 +13291,7 @@
         "event": "call",
         "handler": "recordLoanRepaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 416,
+        "sourceLine": 428,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12153,7 +13360,7 @@
         "event": "call",
         "handler": "reverseLoanRepaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 428,
+        "sourceLine": 440,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12417,7 +13624,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 800,
+        "sourceLine": 809,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12490,7 +13697,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 846,
+        "sourceLine": 855,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12559,7 +13766,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 811,
+        "sourceLine": 820,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12628,7 +13835,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 717,
+        "sourceLine": 726,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12697,7 +13904,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 741,
+        "sourceLine": 750,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12766,7 +13973,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 677,
+        "sourceLine": 686,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12835,7 +14042,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 694,
+        "sourceLine": 703,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13841,7 +15048,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 1734,
+        "sourceLine": 1876,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13906,7 +15113,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 1625,
+        "sourceLine": 1767,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13975,7 +15182,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 1632,
+        "sourceLine": 1774,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -14044,7 +15251,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1727,
+        "sourceLine": 1869,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -14110,7 +15317,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1748,
+        "sourceLine": 1890,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -15490,7 +16697,7 @@
         "event": "call",
         "handler": "uploadCashReturnEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 548,
+        "sourceLine": 551,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15560,7 +16767,7 @@
         "event": "call",
         "handler": "registerCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 555,
+        "sourceLine": 558,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15630,7 +16837,7 @@
         "event": "call",
         "handler": "resubmitCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 564,
+        "sourceLine": 567,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22308,7 +23515,7 @@
         "event": "call",
         "handler": "confirmOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 143,
+        "sourceLine": 161,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22376,7 +23583,7 @@
         "event": "call",
         "handler": "createOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 584,
+        "sourceLine": 605,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22444,7 +23651,7 @@
         "event": "call",
         "handler": "downloadOfflineBackfillFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 133,
+        "sourceLine": 151,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22567,7 +23774,7 @@
         "event": "call",
         "handler": "uploadOfflineBackfillProofWithCapability",
         "kind": "background_call",
-        "sourceLine": 577,
+        "sourceLine": 598,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22637,7 +23844,7 @@
         "event": "call",
         "handler": "resubmitOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 593,
+        "sourceLine": 614,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22705,7 +23912,7 @@
         "event": "call",
         "handler": "returnOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 153,
+        "sourceLine": 171,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22771,7 +23978,7 @@
         "event": "call",
         "handler": "reverseOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 163,
+        "sourceLine": 181,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24194,7 +25401,7 @@
         "event": "call",
         "handler": "createBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 342,
+        "sourceLine": 343,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24264,7 +25471,7 @@
         "event": "call",
         "handler": "uploadCreateBackfillEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 324,
+        "sourceLine": 325,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24330,7 +25537,7 @@
         "event": "call",
         "handler": "uploadResubmitBackfillEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 331,
+        "sourceLine": 332,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24396,7 +25603,7 @@
         "event": "call",
         "handler": "resubmitBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 351,
+        "sourceLine": 352,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25186,7 +26393,7 @@
         "event": "call",
         "handler": "disburseOutboundLoanWithCapability",
         "kind": "background_call",
-        "sourceLine": 292,
+        "sourceLine": 312,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25254,7 +26461,7 @@
         "event": "call",
         "handler": "uploadDisbursementVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 281,
+        "sourceLine": 301,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35798,7 +37005,7 @@
         "event": "click",
         "handler": "queryOriginal",
         "kind": "event",
-        "sourceLine": 1155,
+        "sourceLine": 1213,
         "sourceColumn": 6
       },
       "semantic": "read_only",
@@ -35898,7 +37105,7 @@
         "event": "call",
         "handler": "downloadCrossPartyOffsetEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 571,
+        "sourceLine": 592,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36021,7 +37228,7 @@
         "event": "call",
         "handler": "uploadCrossPartyOffsetEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 561,
+        "sourceLine": 582,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36091,7 +37298,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 1684,
+        "sourceLine": 1780,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -36157,7 +37364,7 @@
         "event": "click",
         "handler": "saveVoucher",
         "kind": "event",
-        "sourceLine": 1610,
+        "sourceLine": 1706,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -37598,7 +38805,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 420,
+        "sourceLine": 424,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37719,7 +38926,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementPaymentDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1983,
+        "sourceLine": 2024,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37784,7 +38991,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1899,
+        "sourceLine": 1940,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37849,7 +39056,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1871,
+        "sourceLine": 1912,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37914,7 +39121,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementExecutionVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 2002,
+        "sourceLine": 2043,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37979,7 +39186,7 @@
         "event": "call",
         "handler": "recordSpotProcurementPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1926,
+        "sourceLine": 1967,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38044,7 +39251,7 @@
         "event": "call",
         "handler": "uploadSpotPaymentInvoiceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 358,
+        "sourceLine": 362,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38108,7 +39315,7 @@
         "event": "approve",
         "handler": "confirmLegacyPaymentApprove",
         "kind": "event",
-        "sourceLine": 2963,
+        "sourceLine": 3010,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -38174,7 +39381,7 @@
         "event": "return",
         "handler": "confirmLegacyPaymentReturn",
         "kind": "event",
-        "sourceLine": 2964,
+        "sourceLine": 3011,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -38240,7 +39447,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentPayerWithCapability",
         "kind": "background_call",
-        "sourceLine": 1885,
+        "sourceLine": 1926,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38305,7 +39512,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1967,
+        "sourceLine": 2008,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38372,7 +39579,7 @@
         "event": "confirm",
         "handler": "submitRefund",
         "kind": "event",
-        "sourceLine": 3000,
+        "sourceLine": 3047,
         "sourceColumn": 59
       },
       "semantic": "business_write",
@@ -38545,7 +39752,7 @@
         "event": "approve",
         "handler": "confirmA5PaymentApprove",
         "kind": "event",
-        "sourceLine": 2940,
+        "sourceLine": 2987,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -38611,7 +39818,7 @@
         "event": "return",
         "handler": "confirmA5PaymentReturn",
         "kind": "event",
-        "sourceLine": 2941,
+        "sourceLine": 2988,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -38677,7 +39884,7 @@
         "event": "call",
         "handler": "submitSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1940,
+        "sourceLine": 1981,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38742,7 +39949,7 @@
         "event": "call",
         "handler": "voidSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1953,
+        "sourceLine": 1994,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38807,7 +40014,7 @@
         "event": "call",
         "handler": "withdrawSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1913,
+        "sourceLine": 1954,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -39723,7 +40930,7 @@
         "event": "call",
         "handler": "appendSpotPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 372,
+        "sourceLine": 376,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -39859,7 +41066,7 @@
         "event": "call",
         "handler": "invalidateSpotProcurementPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 432,
+        "sourceLine": 436,
         "sourceColumn": 0
       },
       "semantic": "business_write",

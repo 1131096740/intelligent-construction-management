@@ -56,9 +56,9 @@ import {
 } from "../payment/payment-execution-authority";
 import {
   assertNoBlockingFundAccountCorrection,
-  assertPaymentFinancialAccountAuthority,
-  computeAvailableProjectDebitYuan
+  assertPaymentFinancialAccountAuthority
 } from "../payment/payment-financial-funding";
+import { planAccountSourceAllocations } from "../fund-account/fund-source-auto-allocation.helper";
 import {
   availableRegisteredBalance,
   RegisteredBalanceDecimal
@@ -2200,12 +2200,23 @@ export class TemporaryContractAdvanceService {
             if (available.balanceYuan === null || available.balanceYuan.lt(amountYuan)) {
               throw new ConflictException("资金账户可用余额不足，请先核对实际资金");
             }
-            const projectEligibleAvailable = computeAvailableProjectDebitYuan(available, current.projectId);
-            if (projectEligibleAvailable.lt(amountYuan)) {
-              throw new ConflictException(
-                "本项目及公司统筹可用资金来源不足以支付本次待补合同暂付款（严禁挪用其他项目专款或公司日常资金），请先核对资金登记"
-              );
-            }
+            const planned = planAccountSourceAllocations({
+              available,
+              amountCents,
+              context: {
+                accountKind: fundAccount.kind === "public_cash" ? "public_cash" : "company",
+                payerCompanyId: fundAccount.kind === "company" ? fundAccount.companyEntityId : null,
+                originalDebtorCompanyId: current.payerCompanyEntityId,
+                projectId: current.projectId,
+                crossCompanyPolicy: "contract"
+              }
+            });
+            const debitBySourceId = new Map(
+              planned.allocations.map((line) => [
+                line.sourceBatchId,
+                new RegisteredBalanceDecimal(line.amountYuan)
+              ])
+            );
             const nextBalanceYuan = new RegisteredBalanceDecimal(currentReg.balanceYuan.toFixed(4)).minus(amountYuan);
             if (nextBalanceYuan.lt(0)) {
               throw new ConflictException("付款后资金账户余额不能为负数");
@@ -2257,46 +2268,21 @@ export class TemporaryContractAdvanceService {
                 confirmedAt: new Date()
               }
             });
-            const lines = currentReg.sources.map((source) => ({
-              registrationId: regId,
-              lineNo: source.lineNo,
-              previousSourceBatchId: source.id,
-              sourceStatus: source.sourceStatus,
-              sourceName: source.sourceName,
-              projectStatus: source.projectStatus,
-              projectId: source.projectId,
-              amountYuan: source.amountYuan
-            }));
-            const availableById = new Map(available.sources.map((s) => [s.id, s.amountYuan]));
-            let remaining = amountYuan;
-            const orderedCandidates = [
-              ...lines.filter((line) => line.projectStatus === "project" && line.projectId === current.projectId),
-              ...lines.filter((line) => line.projectStatus === "pending")
-            ];
-            for (const line of orderedCandidates) {
-              if (remaining.lte(0)) break;
-              const sourceId = line.previousSourceBatchId!;
-              if (
-                available.pendingAllocations.some((allocation) => allocation.candidateSourceIds.includes(sourceId)) ||
-                available.heldTransferAllocations.some(
-                  (hold) =>
-                    hold.candidateSourceIds.length !== 1 &&
-                    (hold.candidateSourceIds.length === 0 || hold.candidateSourceIds.includes(sourceId))
-                )
-              ) {
-                continue;
-              }
-              const availYuan = availableById.get(sourceId);
-              if (!availYuan || availYuan.lte(0)) continue;
-              const take = availYuan.lt(remaining) ? availYuan : remaining;
-              line.amountYuan = new RegisteredBalanceDecimal(line.amountYuan.toFixed(4)).minus(take);
-              remaining = remaining.minus(take);
-            }
-            if (remaining.gt(0)) {
-              throw new ConflictException(
-                "本项目及公司统筹可用资金来源不足以支付本次待补合同暂付款，请先核对资金登记"
-              );
-            }
+            const lines = currentReg.sources.map((source) => {
+              const debit = debitBySourceId.get(source.id);
+              return {
+                registrationId: regId,
+                lineNo: source.lineNo,
+                previousSourceBatchId: source.id,
+                sourceStatus: source.sourceStatus,
+                sourceName: source.sourceName,
+                projectStatus: source.projectStatus,
+                projectId: source.projectId,
+                amountYuan: debit
+                  ? new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debit)
+                  : source.amountYuan
+              };
+            });
             await tx.fundAccountSourceBatch.createMany({ data: lines });
             linkedFundRegistrationId = regId;
           }

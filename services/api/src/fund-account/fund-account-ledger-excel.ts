@@ -34,6 +34,8 @@ export type FundAccountLedgerExportBusinessKind =
   | "principal_return"
   | "non_operating_income"
   | "non_operating_income_reversal"
+  | "company_pool_receipt"
+  | "company_pool_receipt_reversal"
   | "payment_refund"
   | "payment_correction"
   | "offline_backfill_payment"
@@ -85,6 +87,7 @@ export const FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES = [
   "temporary_contract_advance_payment",
   "temporary_contract_advance_refund",
   "non_operating_income",
+  "company_pool_receipt",
   "refund_and_correction",
   "offline_backfill",
   "opening_and_correction"
@@ -322,6 +325,9 @@ export function matchesFundLedgerBusinessKindGroup(
   }
   if (group === "non_operating_income") {
     return kind === "non_operating_income" || kind === "non_operating_income_reversal";
+  }
+  if (group === "company_pool_receipt") {
+    return kind === "company_pool_receipt" || kind === "company_pool_receipt_reversal";
   }
   if (group === "refund_and_correction") {
     return kind === "payment_refund" || kind === "payment_correction";

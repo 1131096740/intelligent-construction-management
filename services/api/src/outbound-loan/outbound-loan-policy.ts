@@ -348,6 +348,7 @@ export function validateDisbursementDateAndTreatment(params: {
   hasPendingCorrection: boolean;
   expectedRegistrationId?: string | null;
   sourceAllocations?: readonly OutboundLoanSourceAllocationDto[];
+  autoAllocateSources?: boolean;
   amountYuan: string;
   now?: Date;
 }): {
@@ -381,12 +382,19 @@ export function validateDisbursementDateAndTreatment(params: {
     if (!expectedRegistrationId) {
       throw new BadRequestException("核对后实付放款必须核对最新余额登记版本");
     }
+    if (params.autoAllocateSources === true && (params.sourceAllocations?.length ?? 0) > 0) {
+      throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+    }
+    const useAuto =
+      params.autoAllocateSources === true || !(params.sourceAllocations?.length ?? 0);
     return {
       expectedRegistrationId,
-      normalizedAllocations: normalizeOutboundLoanSourceAllocations(
-        params.sourceAllocations,
-        params.amountYuan
-      )
+      normalizedAllocations: useAuto
+        ? []
+        : normalizeOutboundLoanSourceAllocations(
+            params.sourceAllocations,
+            params.amountYuan
+          )
     };
   }
 

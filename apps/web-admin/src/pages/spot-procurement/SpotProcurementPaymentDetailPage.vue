@@ -22,7 +22,9 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDate } from "../../lib/date-display";
 import {
   eligibleOperationalFundingSources,
-  operationalFundingSourceLabel
+  isCrossCompanyOperationalProxy,
+  operationalFundingSourceLabel,
+  planOperationalAutoAllocations
 } from "../../lib/registered-operational-funding";
 import {
   resolveOperationalPaymentOpeningPolicy,
@@ -111,6 +113,7 @@ import {
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import {
   canActorExecuteCompanyAccount,
@@ -202,6 +205,7 @@ const canChooseRegisteredFunding = computed(() => Boolean(
   (canRecordPublicCashPayment.value || canRecordCompanyPayment.value)
 ));
 const fundingAmounts = ref<Record<string, string>>({});
+const fundingManualSourceMode = ref(false);
 const fundingOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
 const fundingOpeningReason = ref("");
 const fundingOpeningEvidence = ref("");
@@ -1610,7 +1614,29 @@ function displayFundingScopeKey() {
 
 function handleFundingScopeChange(value: unknown) {
   fundingScopeKey.value = String(value ?? "");
+  fundingManualSourceMode.value = false;
 }
+
+const isCrossCompanySpotProxy = computed(() =>
+  Boolean(
+    fundingAccount.value &&
+      isCrossCompanyOperationalProxy(
+        fundingAccount.value,
+        detail.value?.originalDebtorCompanyId ?? detail.value?.payment.payerCompanyEntityId
+      )
+  )
+);
+
+const spotAutoPoolSources = computed(() => {
+  if (!fundingAccount.value) return [];
+  return eligibleFundingSources(fundingAccount.value)
+    .filter((source): source is FundAccount["sources"][number] & { id: string } => Boolean(source.id))
+    .map((source) => ({
+      id: source.id,
+      label: fundingSourceLabel(source),
+      amountYuan: source.amountYuan ?? "0.00"
+    }));
+});
 
 function emptyFundingAccountsHint() {
   const scoped = fundingAccounts.value.filter(account =>
@@ -1688,6 +1714,21 @@ function selectedRegisteredFunding(payload: PaymentExecutionSubmitPayload): Spot
       openingReason: fundingOpeningReason.value.trim(),
       ...(fundingOpeningEvidence.value.trim() ? { openingEvidence: fundingOpeningEvidence.value.trim() } : {}),
       sourceAllocations: []
+    };
+  }
+  if (!fundingManualSourceMode.value) {
+    const targetCents = BigInt(yuanTextToCentsText(payload.amountYuan));
+    planOperationalAutoAllocations({
+      account,
+      amountCents: targetCents,
+      projectId: payment.value?.project.id,
+      originalDebtorCompanyId: detail.value?.originalDebtorCompanyId
+    });
+    return {
+      scopeKey: account.scopeKey,
+      expectedRegistrationId: account.currentRegistrationId,
+      openingTreatment: "not_included",
+      autoAllocateSources: true
     };
   }
   const sourceAllocations = eligibleSources.flatMap(source => {
@@ -2508,12 +2549,18 @@ function canInvalidateInvoiceRow(row: {
               />
               <t-alert v-if="fundingError" theme="warning" :message="fundingError" />
               <t-alert v-if="!fundingLoading && !fundingError && !payerAccountOptions().length" theme="warning" :message="emptyFundingAccountsHint()" />
-              <template v-if="fundingAccount && fundingOpeningTreatment === 'not_included'">
-                <label v-for="source in eligibleFundingSources(fundingAccount)" :key="source.id">
-                  <span>{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
-                  <t-input v-model="fundingAmounts[source.id!]" placeholder="本次使用金额（元）" />
-                </label>
-              </template>
+              <FundSourceAutoPoolFieldset
+                v-if="fundingAccount && fundingOpeningTreatment === 'not_included'"
+                v-model:manual-mode="fundingManualSourceMode"
+                v-model:allocations="fundingAmounts"
+                :account-kind="fundingAccount.kind"
+                :account-name="fundingAccount.name"
+                :available-balance-yuan="fundingAccount.balanceYuan"
+                :sources="spotAutoPoolSources"
+                unit="yuan"
+                :is-cross-company-proxy="isCrossCompanySpotProxy"
+                :disabled="actionBusy"
+              />
             </template>
           </template>
           <DirectorProxyPaymentField

@@ -6,6 +6,7 @@ import type { FundAccount } from "../../../api/fund-account.api";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
+import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
 import { centsTextToYuanText } from "../../../lib/money";
@@ -25,6 +26,8 @@ const props = withDefaults(defineProps<{
   fundingOpeningReason: string;
   fundingOpeningEvidence: string;
   fundingAllocations: Record<string, string>;
+  manualSourceMode?: boolean;
+  isCrossCompanyProxy?: boolean;
   cashCostAllocations: Record<string, string>;
   frozenPayment: boolean;
   actionError: string;
@@ -47,6 +50,8 @@ const props = withDefaults(defineProps<{
   fundingSourceLabel: (source: FundAccount["sources"][number]) => string;
 }>(), {
   remainingHint: "",
+  manualSourceMode: false,
+  isCrossCompanyProxy: false,
   directorProxyReason: "",
   isDirectorProxy: false,
   bankFeeYuan: "",
@@ -68,7 +73,8 @@ const emit = defineEmits<{
   "update:fundingOpeningReason": [value: string];
   "update:fundingOpeningEvidence": [value: string];
   "update:fundingAllocations": [value: Record<string, string>];
-  "update:cashCostAllocations": [value: Record<string, string>];
+  "update:manualSourceMode": [value: boolean];
+  "update:cashCostAllocations": [value: string extends never ? never : Record<string, string>];
   "update:directorProxyReason": [value: string];
   "update:bankFeeYuan": [value: string];
   "clear-action-error": [];
@@ -156,12 +162,25 @@ const payerAccountOptions = computed(() =>
   }))
 );
 
-function updateFundingAllocation(sourceId: string, value: string) {
-  emit("update:fundingAllocations", {
-    ...props.fundingAllocations,
-    [sourceId]: value
-  });
-}
+const manualSourceModeModel = computed({
+  get: () => props.manualSourceMode,
+  set: (value: boolean) => emit("update:manualSourceMode", value)
+});
+
+const fundingAllocationsModel = computed({
+  get: () => props.fundingAllocations,
+  set: (value: Record<string, string>) => emit("update:fundingAllocations", value)
+});
+
+const autoPoolSources = computed(() =>
+  props.fundingSources
+    .filter((source): source is FundAccount["sources"][number] & { id: string } => Boolean(source.id))
+    .map((source) => ({
+      id: source.id,
+      label: props.fundingSourceLabel(source),
+      amountYuan: source.amountYuan ?? "0.00"
+    }))
+);
 
 function updateCashCostAllocation(costImpactId: string, value: string) {
   emit("update:cashCostAllocations", {
@@ -298,21 +317,19 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
             aria-label="实际付款账户"
           />
         </t-form-item>
-        <template v-if="payer && fundingOpeningTreatment === 'not_included'">
-          <t-form-item
-            v-for="source in fundingSources"
-            :key="source.id"
-            :label="`${fundingSourceLabel(source)} · 可用 ¥${source.amountYuan}`"
-          >
-            <JgMoneyInput
-              :model-value="fundingAllocations[source.id!] ?? ''"
-              unit="cents"
-              align="right"
-              @update:model-value="updateFundingAllocation(source.id!, $event)"
-            />
-          </t-form-item>
-        </template>
       </div>
+      <FundSourceAutoPoolFieldset
+        v-if="payer && fundingOpeningTreatment === 'not_included'"
+        v-model:manual-mode="manualSourceModeModel"
+        v-model:allocations="fundingAllocationsModel"
+        :account-kind="payer.kind"
+        :account-name="payer.name"
+        :available-balance-yuan="payer.balanceYuan"
+        :sources="autoPoolSources"
+        unit="cents"
+        :is-cross-company-proxy="isCrossCompanyProxy"
+        :disabled="frozenPayment"
+      />
       <OperationalPaymentOpeningFieldset
         v-if="payer"
         v-model:opening-treatment="fundingOpeningTreatmentModel"

@@ -50,6 +50,8 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   FundAccountCashReturnController: "finance",
   FundAccountController: "finance",
   NonOperatingIncomeController: "finance",
+  CompanyPoolReceiptController: "finance",
+  ContractLegacyDebtOffsetController: "finance",
   FundAccountTransferController: "finance",
   FundPrincipalReturnController: "finance",
   BankFeeController: "finance",

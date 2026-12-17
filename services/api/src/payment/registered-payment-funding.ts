@@ -2,6 +2,7 @@ import {
   assertAttachedBankFeeAccountEligible,
   parseOptionalAttachedBankFeeCents
 } from "../fund-account/bank-fee-attached-helpers";
+import { planAccountSourceAllocations } from "../fund-account/fund-source-auto-allocation.helper";
 import { assertPaymentExecutionAuthority } from "./payment-execution-authority";
 import { confirmedProjectAdvancePayload, planRegisteredProjectAdvance, registeredProjectAdvanceReceiptStatus, type ConfirmedProjectAdvance } from "./registered-payment-project-advance";
 import { readRegisteredCompanyOwnedSources } from "../fund-account/registered-company-owned-fund-source";
@@ -56,6 +57,7 @@ export function registeredPaymentFingerprint(paymentId: string, actorUserId: str
     scopeKey: input.scopeKey ?? "", registrationId: input.expectedRegistrationId ?? "", openingTreatment: input.openingTreatment ?? "",
     reason: (input.openingReason ?? "").trim(), evidence: (input.openingEvidence ?? "").trim(),
     allocations: [...(input.sourceAllocations ?? [])].sort((a,b) => a.sourceBatchId.localeCompare(b.sourceBatchId)),
+    ...(input.autoAllocateSources ? { autoAllocateSources: true } : {}),
     ...(input.contractHistoryConfirmation ? {contractHistoryConfirmation:{
       treatment:input.contractHistoryConfirmation.treatment,expectedFingerprint:input.contractHistoryConfirmation.expectedFingerprint,
       reason:input.contractHistoryConfirmation.reason.trim(),evidence:input.contractHistoryConfirmation.evidence.trim()
@@ -231,6 +233,11 @@ export async function prepareRegisteredFunding(
   let allocations = projectAllocations;
   let projectAdvance: ReturnType<typeof planRegisteredProjectAdvance> = null;
   let needsMixedFundingFence = false;
+  const isCrossCompanyProxy =
+    account.kind === "company" &&
+    Boolean(account.companyEntityId) &&
+    Boolean(payment.companyEntityIdSnapshot) &&
+    account.companyEntityId !== payment.companyEntityIdSnapshot;
   if (input.confirmedProjectAdvance) {
     const companyOwnership = await readRegisteredCompanyOwnedSources(tx, input.confirmedProjectAdvance.sourceAllocations.map(line => line.sourceBatchId));
     projectAdvance = planRegisteredProjectAdvance({
@@ -248,78 +255,107 @@ export async function prepareRegisteredFunding(
     if (bankFeeCents > 0n && available.balanceYuan.lt(new Prisma.Decimal((amountCents + bankFeeCents).toString()).div(100))) {
       throw new ConflictException("登记资金可用余额不足以覆盖本次实付金额与随单银行手续费，请核对实际资金");
     }
-    const selectedAmount = allocations.reduce((sum, line) => sum + line.amount, 0n);
-    const uniqueLineage = new Set(allocations.map(line => line.sourceBatchId)).size === allocations.length;
-    const sources = new Map(available.sources.map(source => [source.id, source]));
-    const awaitingReconciliation = (sourceBatchId: string) =>
-      available.pendingAllocations.some(row => row.candidateSourceIds.includes(sourceBatchId)) ||
-      available.heldTransferAllocations.some(row => row.candidateSourceIds.length !== 1 &&
-        (row.candidateSourceIds.length === 0 || row.candidateSourceIds.includes(sourceBatchId)));
-    const currentProjectAllocations = allocations.filter(line => {
-      const source = sources.get(line.sourceBatchId);
-      return source?.projectStatus === "project" && source.projectId === payment.projectId;
-    });
-    const pendingAllocationsInRequest = allocations.filter(
-      line => sources.get(line.sourceBatchId)?.projectStatus === "pending"
-    );
-    const rawMixesUnassignedSource = selectedAmount === amountCents && currentProjectAllocations.length > 0 &&
-      pendingAllocationsInRequest.length > 0 &&
-      allocations.every(line => {
-        const source = sources.get(line.sourceBatchId);
-        return source?.projectStatus === "pending" || (source?.projectStatus === "project" && source.projectId === payment.projectId);
-      });
-    // 解除「1% 本项目 + 99% 普通统筹池 pending」奇异死锁：
-    // 仅当混用的 pending 来源中存在已核实的公司自有资金（RegisteredFundCompanyOwnedReceipt）时，
-    // 才要求走公司垫资确认与混用围栏；普通未归属统筹池资金允许与本项目资金顺畅合并使用。
-    let mixesVerifiedCompanyOwnedSource = false;
-    if (
-      rawMixesUnassignedSource &&
+    if (input.autoAllocateSources === true && sourceAllocationsInput.length > 0) {
+      throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+    }
+    const useAutoAllocate =
       !projectAdvance &&
-      account.kind === "company" &&
-      account.companyEntityId &&
-      account.companyEntityId === payment.companyEntityIdSnapshot
-    ) {
-      const ownedReceiptClient = (tx as unknown as {
-        registeredFundCompanyOwnedReceipt?: {
-          count?: Prisma.TransactionClient["registeredFundCompanyOwnedReceipt"]["count"];
-        };
-      }).registeredFundCompanyOwnedReceipt;
-      const hasCompanyOwnedReceipts =
-        typeof ownedReceiptClient?.count === "function"
-          ? (await ownedReceiptClient.count({ where: { companyId: account.companyEntityId } })) > 0
-          : false;
-      if (hasCompanyOwnedReceipts) {
-        const pendingOwnership = await readRegisteredCompanyOwnedSources(
-          tx,
-          pendingAllocationsInRequest.map(line => line.sourceBatchId)
-        );
-        mixesVerifiedCompanyOwnedSource = pendingAllocationsInRequest.some(
-          line => pendingOwnership.get(line.sourceBatchId) === account.companyEntityId
-        );
-      }
-    }
-    needsMixedFundingFence = mixesVerifiedCompanyOwnedSource && account.kind === "company" &&
-      account.companyEntityId === payment.companyEntityIdSnapshot;
-    if (!projectAdvance && uniqueLineage && account.kind === "company" &&
-        (selectedAmount < amountCents || mixesVerifiedCompanyOwnedSource) && allocations.every(line => {
-          const source = sources.get(line.sourceBatchId);
-          return source && !awaitingReconciliation(source.id) &&
-            !source.amountYuan.lt(new RegisteredBalanceDecimal(line.amount.toString()).div(100));
-        })) {
-      planRegisteredProjectAdvance({
-        projectId: payment.projectId, payerCompanyId: account.companyEntityId, debtorCompanyId: payment.companyEntityIdSnapshot,
-        paidCents: amountCents, openingTreatment,
-        projectAllocations: mixesVerifiedCompanyOwnedSource ? currentProjectAllocations : allocations,
-        sources: available.sources.map(source => ({ ...source, ownedByCompanyId: null }))
+      !input.confirmedProjectAdvance &&
+      (input.autoAllocateSources === true || input.sourceAllocations === undefined);
+    if (useAutoAllocate) {
+      const planned = planAccountSourceAllocations({
+        available,
+        amountCents,
+        context: {
+          accountKind: account.kind === "public_cash" ? "public_cash" : "company",
+          payerCompanyId: account.kind === "company" ? account.companyEntityId : null,
+          originalDebtorCompanyId: payment.companyEntityIdSnapshot,
+          isCrossCompanyProxy,
+          projectId: payment.projectId,
+          crossCompanyPolicy: "contract"
+        }
       });
-    }
-    if (!uniqueLineage || selectedAmount !== amountCents) throw new BadRequestException("来源分摊必须逐笔明确且合计等于实付金额，不能自动分配来源");
-    for (const line of allocations) {
-      if (awaitingReconciliation(line.sourceBatchId)) throw new ConflictException("所选来源可用分摊待核对，不能用核对原值或0代替可用余额");
-      const source = sources.get(line.sourceBatchId);
-      if (!source || source.amountYuan.lt(new Prisma.Decimal(line.amount.toString()).div(100))) throw new ConflictException("所选来源可用余额不足，请重新核对来源");
-      if (source.projectStatus === "project" && source.projectId !== payment.projectId) throw new ConflictException("所选来源的项目归属不足，差额须先由业务确认，不能自动形成垫资到账");
-      if (source.projectStatus === "company_daily") throw new ConflictException("所选来源属于公司日常，请先明确此次项目付款的资金归属");
+      allocations = planned.allocations.map(line => ({
+        sourceBatchId: line.sourceBatchId,
+        amountCents: line.amountCents!,
+        amount: BigInt(line.amountCents!)
+      }));
+    } else {
+      const selectedAmount = allocations.reduce((sum, line) => sum + line.amount, 0n);
+      const uniqueLineage = new Set(allocations.map(line => line.sourceBatchId)).size === allocations.length;
+      const sources = new Map(available.sources.map(source => [source.id, source]));
+      const awaitingReconciliation = (sourceBatchId: string) =>
+        available.pendingAllocations.some(row => row.candidateSourceIds.includes(sourceBatchId)) ||
+        available.heldTransferAllocations.some(row => row.candidateSourceIds.length !== 1 &&
+          (row.candidateSourceIds.length === 0 || row.candidateSourceIds.includes(sourceBatchId)));
+      const currentProjectAllocations = allocations.filter(line => {
+        const source = sources.get(line.sourceBatchId);
+        return source?.projectStatus === "project" && source.projectId === payment.projectId;
+      });
+      const pendingAllocationsInRequest = allocations.filter(
+        line => sources.get(line.sourceBatchId)?.projectStatus === "pending"
+      );
+      const rawMixesUnassignedSource = selectedAmount === amountCents && currentProjectAllocations.length > 0 &&
+        pendingAllocationsInRequest.length > 0 &&
+        allocations.every(line => {
+          const source = sources.get(line.sourceBatchId);
+          return source?.projectStatus === "pending" || (source?.projectStatus === "project" && source.projectId === payment.projectId);
+        });
+      // 解除「1% 本项目 + 99% 普通统筹池 pending」奇异死锁：
+      // 仅当混用的 pending 来源中存在已核实的公司自有资金（RegisteredFundCompanyOwnedReceipt）时，
+      // 才要求走公司垫资确认与混用围栏；普通未归属统筹池资金允许与本项目资金顺畅合并使用。
+      let mixesVerifiedCompanyOwnedSource = false;
+      if (
+        rawMixesUnassignedSource &&
+        !projectAdvance &&
+        account.kind === "company" &&
+        account.companyEntityId &&
+        account.companyEntityId === payment.companyEntityIdSnapshot
+      ) {
+        const ownedReceiptClient = (tx as unknown as {
+          registeredFundCompanyOwnedReceipt?: {
+            count?: Prisma.TransactionClient["registeredFundCompanyOwnedReceipt"]["count"];
+          };
+        }).registeredFundCompanyOwnedReceipt;
+        const hasCompanyOwnedReceipts =
+          typeof ownedReceiptClient?.count === "function"
+            ? (await ownedReceiptClient.count({ where: { companyId: account.companyEntityId } })) > 0
+            : false;
+        if (hasCompanyOwnedReceipts) {
+          const pendingOwnership = await readRegisteredCompanyOwnedSources(
+            tx,
+            pendingAllocationsInRequest.map(line => line.sourceBatchId)
+          );
+          mixesVerifiedCompanyOwnedSource = pendingAllocationsInRequest.some(
+            line => pendingOwnership.get(line.sourceBatchId) === account.companyEntityId
+          );
+        }
+      }
+      needsMixedFundingFence = mixesVerifiedCompanyOwnedSource && account.kind === "company" &&
+        account.companyEntityId === payment.companyEntityIdSnapshot;
+      if (!projectAdvance && uniqueLineage && account.kind === "company" &&
+          (selectedAmount < amountCents || mixesVerifiedCompanyOwnedSource) && allocations.every(line => {
+            const source = sources.get(line.sourceBatchId);
+            return source && !awaitingReconciliation(source.id) &&
+              !source.amountYuan.lt(new RegisteredBalanceDecimal(line.amount.toString()).div(100));
+          })) {
+        planRegisteredProjectAdvance({
+          projectId: payment.projectId, payerCompanyId: account.companyEntityId, debtorCompanyId: payment.companyEntityIdSnapshot,
+          paidCents: amountCents, openingTreatment,
+          projectAllocations: mixesVerifiedCompanyOwnedSource ? currentProjectAllocations : allocations,
+          sources: available.sources.map(source => ({ ...source, ownedByCompanyId: null }))
+        });
+      }
+      if (!uniqueLineage || selectedAmount !== amountCents) throw new BadRequestException("来源分摊必须逐笔明确且合计等于实付金额，不能自动分配来源");
+      for (const line of allocations) {
+        if (awaitingReconciliation(line.sourceBatchId)) throw new ConflictException("所选来源可用分摊待核对，不能用核对原值或0代替可用余额");
+        const source = sources.get(line.sourceBatchId);
+        if (!source || source.amountYuan.lt(new Prisma.Decimal(line.amount.toString()).div(100))) throw new ConflictException("所选来源可用余额不足，请重新核对来源");
+        if (isCrossCompanyProxy) {
+          if (source.projectStatus === "project" && source.projectId !== payment.projectId) throw new ConflictException("跨公司代付严禁挪用其他项目专款，差额须先由业务确认");
+          if (source.projectStatus === "company_daily") throw new ConflictException("跨公司代付不能直接扣减公司日常批次，请先明确代付资金归属");
+        }
+      }
     }
   } else if (allocations.length) throw new BadRequestException("已含期初的历史实付不再分摊扣减当前资金来源");
   if (openingTreatment === "included" && bankFeeCents > 0n && input.feeSourceAllocations?.length) {

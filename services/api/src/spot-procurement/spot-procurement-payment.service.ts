@@ -883,8 +883,8 @@ export class SpotProcurementPaymentService {
               input.feeSourceAllocations,
               settledMeta.sourceBatchIdMap
             ),
-            preferredSourceBatchIds: input.registeredFunding.sourceAllocations.map(
-              (line) => settledMeta.sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
+            preferredSourceBatchIds: settledMeta.allocatedSourceBatchIds.map(
+              (sourceBatchId) => settledMeta.sourceBatchIdMap.get(sourceBatchId) ?? sourceBatchId
             ),
             idempotencyKey: `spot-payment-bank-fee:${idempotencyKey}`
           });

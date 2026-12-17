@@ -328,7 +328,9 @@ export async function assertFundVoucherFileBindable(params: {
       | "OutboundLoanRepayment"
       | "PaymentExecutionOutboundLoanOffset"
       | "OutboundLoanWriteOff"
-      | "LoanBilateralOffsetRecord";
+      | "LoanBilateralOffsetRecord"
+      | "ContractLegacyDebtOffset"
+      | "CompanyPoolReceipt";
     id: string;
   };
 }): Promise<void> {
@@ -382,6 +384,8 @@ export async function assertFundVoucherFileBindable(params: {
     paymentExecutionOutboundLoanOffset?: Prisma.TransactionClient["paymentExecutionOutboundLoanOffset"];
     outboundLoanWriteOff?: Prisma.TransactionClient["outboundLoanWriteOff"];
     loanBilateralOffsetRecord?: Prisma.TransactionClient["loanBilateralOffsetRecord"];
+    contractLegacyDebtOffset?: Prisma.TransactionClient["contractLegacyDebtOffset"];
+    companyPoolReceipt?: Prisma.TransactionClient["companyPoolReceipt"];
   };
 
   const [
@@ -396,7 +400,9 @@ export async function assertFundVoucherFileBindable(params: {
     outboundLoanRepayHit,
     paymentExecLoanOffsetHit,
     outboundLoanWriteOffHit,
-    loanBilateralOffsetHit
+    loanBilateralOffsetHit,
+    legacyDebtOffsetHit,
+    companyPoolReceiptHit
   ] = await Promise.all([
     typeof txAny.projectCashReturnRegistration?.findFirst === "function"
       ? txAny.projectCashReturnRegistration.findFirst({
@@ -534,6 +540,28 @@ export async function assertFundVoucherFileBindable(params: {
           },
           select: { id: true }
         })
+      : Promise.resolve(null),
+    typeof txAny.contractLegacyDebtOffset?.findFirst === "function"
+      ? txAny.contractLegacyDebtOffset.findFirst({
+          where: {
+            evidenceFileId: fileId,
+            ...(selfTable === "ContractLegacyDebtOffset" && selfId
+              ? { id: { not: selfId } }
+              : {})
+          },
+          select: { id: true }
+        })
+      : Promise.resolve(null),
+    typeof txAny.companyPoolReceipt?.findFirst === "function"
+      ? txAny.companyPoolReceipt.findFirst({
+          where: {
+            evidenceFileId: fileId,
+            ...(selfTable === "CompanyPoolReceipt" && selfId
+              ? { id: { not: selfId } }
+              : {})
+          },
+          select: { id: true }
+        })
       : Promise.resolve(null)
   ]);
 
@@ -549,7 +577,9 @@ export async function assertFundVoucherFileBindable(params: {
     outboundLoanRepayHit ||
     paymentExecLoanOffsetHit ||
     outboundLoanWriteOffHit ||
-    loanBilateralOffsetHit
+    loanBilateralOffsetHit ||
+    legacyDebtOffsetHit ||
+    companyPoolReceiptHit
   ) {
     throw new ConflictException("该凭证附件已绑定其他资金凭证记录，不能重复使用");
   }

@@ -20,7 +20,7 @@ export type OperatingProjectionCursorPosition =
       phase: "facts";
       occurredAt: string;
       impactId: string;
-      source?: "fact" | "refund" | "correction" | "cash_return" | "non_operating_income" | "offline_paid_backfill";
+      source?: "fact" | "refund" | "correction" | "cash_return" | "legacy_debt_offset" | "non_operating_income" | "offline_paid_backfill";
     }
   | { phase: "risks"; projectId?: string; clearingCaseId?: string; itemOffset?: number }
   | { phase: "done" };
@@ -156,7 +156,7 @@ function validateClaims(value: unknown): asserts value is OperatingProjectionCur
       (!validDate(claims.position.occurredAt) ||
         !validBoundedText(claims.position.impactId) ||
         (claims.position.source !== undefined &&
-          !["fact", "refund", "correction", "cash_return", "non_operating_income", "offline_paid_backfill"].includes(claims.position.source)))) {
+          !["fact", "refund", "correction", "cash_return", "legacy_debt_offset", "non_operating_income", "offline_paid_backfill"].includes(claims.position.source)))) {
     throw new Error("游标事实位置错误");
   }
   if (claims.position.phase === "risks" &&

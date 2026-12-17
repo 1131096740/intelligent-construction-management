@@ -155,6 +155,8 @@ const protectedTables = Object.freeze({
   PaymentExecutionOutboundLoanOffsetSlice: "合同实付抵扣对外出借FIFO切片快照",
   OutboundLoanWriteOff: "对外出借坏账核销申请与结果",
   LoanBilateralOffsetRecord: "同人借入借出双向显式互抵记录",
+  ContractLegacyDebtOffset: "合同冲抵系统外老项目旧欠核销记录",
+  CompanyPoolReceipt: "系统外老项目回款与公司统筹自有资金入账记录",
   FundExecutionCase: "资金执行案件",
   FundExecutionEntrySnapshot: "资金执行录入快照",
   FundExecutionCaseAxisSelection: "资金执行案件轴选择",

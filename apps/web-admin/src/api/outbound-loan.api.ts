@@ -416,6 +416,7 @@ export interface DisburseOutboundLoanInput {
   voucherFileId?: string;
   note?: string;
   sourceAllocations?: OutboundLoanSourceAllocationInput[];
+  autoAllocateSources?: boolean;
   directorProxyReason?: string;
   confirmationPassword?: string;
   bankFeeCents?: string;
@@ -449,6 +450,7 @@ export interface CreateOutboundLoanBackfillInput {
   externalChannelLabel?: string;
   expectedRegistrationId?: string;
   sourceAllocations?: OutboundLoanSourceAllocationInput[];
+  autoAllocateSources?: boolean;
   reason: string;
   interestNote?: string;
   evidenceReference: string;
@@ -466,6 +468,7 @@ export interface ConfirmOutboundLoanBackfillInput {
   confirmationPassword?: string;
   expectedRegistrationId?: string;
   sourceAllocations?: OutboundLoanSourceAllocationInput[];
+  autoAllocateSources?: boolean;
   bankFeeCents?: string;
   feeSourceAllocations?: OutboundLoanAttachedBankFeeAllocationInput[];
 }
@@ -491,6 +494,7 @@ export interface ResubmitOutboundLoanBackfillInput {
   externalChannelLabel?: string;
   expectedRegistrationId?: string;
   sourceAllocations?: OutboundLoanSourceAllocationInput[];
+  autoAllocateSources?: boolean;
   reason: string;
   interestNote?: string;
   evidenceReference: string;

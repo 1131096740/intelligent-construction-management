@@ -318,7 +318,7 @@ function applyAutoAllocations() {
   });
   sourceAllocationsByClaim.value = computedAuto.sourceAllocationsByClaim;
   costAllocationsByClaim.value = computedAuto.costAllocationsByClaim;
-  expandedManualAllocation.value = !computedAuto.isSimpleAutoBalanced;
+  expandedManualAllocation.value = false;
 }
 
 watch(payerAccounts, (accounts) => {
@@ -765,13 +765,26 @@ async function executeBatchPayment() {
         activePayer.scopeKey,
         batchIdempotencyKey.value
       );
-      const items = buildBatchPaymentItemsPayload({
+      const useBatchAutoAllocate =
+        effectiveOpeningTreatment.value === "not_included" && !expandedManualAllocation.value;
+      const rawItems = buildBatchPaymentItemsPayload({
         claims: previewClaimsAsAllocationInputs.value,
         accountKind: activePayer.kind,
         openingTreatment: effectiveOpeningTreatment.value,
         sourceAllocationsByClaim: sourceAllocationsByClaim.value,
         costAllocationsByClaim: costAllocationsByClaim.value
       });
+      const items = useBatchAutoAllocate
+        ? rawItems.map((item) => ({
+            expenseClaimId: item.expenseClaimId,
+            amountCents: item.amountCents,
+            ...(item.expectedRemainingCents !== undefined
+              ? { expectedRemainingCents: item.expectedRemainingCents }
+              : {}),
+            autoAllocateSources: true,
+            ...(item.costAllocations ? { costAllocations: item.costAllocations } : {})
+          }))
+        : rawItems;
       const normalizedProxyReason = normalizeDirectorProxyReason(
         directorProxyReason.value,
         isDirectorProxy.value
@@ -792,6 +805,7 @@ async function executeBatchPayment() {
           scopeKey: activePayer.scopeKey,
           expectedRegistrationId: activePayer.currentRegistrationId!,
           openingTreatment: effectiveOpeningTreatment.value,
+          ...(useBatchAutoAllocate ? { autoAllocateSources: true } : {}),
           ...(effectiveOpeningTreatment.value === "included_in_opening"
             ? {
                 openingReason: openingReason.value.trim(),
@@ -1126,23 +1140,39 @@ function goBack() {
 
           <template v-else-if="payer && effectiveOpeningTreatment === 'not_included' && !frozenBatchDraft">
             <div
-              v-if="autoAllocationPreview.isSimpleAutoBalanced && !expandedManualAllocation"
+              v-if="autoAllocationPreview.totalDeficitCents === '0' && !expandedManualAllocation"
               class="batch-payment__simple-summary"
             >
               <div class="batch-payment__simple-head">
                 <div>
-                  <strong>已自动完成 100% 资金来源配平</strong>
-                  <span>每张报销单已自动匹配单一优先资金来源，无需手动拆分。</span>
+                  <strong>
+                    {{
+                      payer.kind === "public_cash"
+                        ? `公共现金当前可用余额 ¥${payer.balanceYuan ?? "0.00"}（系统自动扣减）`
+                        : `${payer.name} · 可用余额 ¥${payer.balanceYuan ?? "0.00"}（系统自动按顺序扣减）`
+                    }}
+                  </strong>
+                  <span>
+                    {{
+                      payer.kind === "public_cash"
+                        ? "系统已按公共现金统一资金池自动完成全额配平，日常批量付款无需逐笔勾选来源批次。"
+                        : "系统默认按优先级自动扣减（优先本项目 → 统筹池 → 其余可用余额），无需逐笔手工拆分。"
+                    }}
+                  </span>
                 </div>
                 <t-button
                   size="small"
-                  variant="outline"
+                  variant="text"
+                  theme="primary"
                   @click="expandedManualAllocation = true"
                 >
-                  展开微调
+                  {{ payer.kind === "public_cash" ? "查看/微调来源明细" : "展开手工微调" }}
                 </t-button>
               </div>
-              <div class="batch-payment__simple-list">
+              <div
+                v-if="payer.kind !== 'public_cash'"
+                class="batch-payment__simple-list"
+              >
                 <div
                   v-for="claim in preview.claims"
                   :key="claim.id"
@@ -1177,12 +1207,12 @@ function goBack() {
                     重新自动配平
                   </t-button>
                   <t-button
-                    v-if="autoAllocationPreview.isSimpleAutoBalanced"
+                    v-if="autoAllocationPreview.totalDeficitCents === '0'"
                     size="small"
                     variant="text"
                     @click="expandedManualAllocation = false"
                   >
-                    收起微调
+                    收起并恢复自动扣减
                   </t-button>
                 </div>
               </div>

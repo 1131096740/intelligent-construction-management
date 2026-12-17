@@ -44,3 +44,35 @@ it("accepts included_in_opening registered funding with empty sourceAllocations 
     })
   ).toEqual([]);
 });
+
+it("accepts omitted sourceAllocations or autoAllocateSources=true for automatic pool allocation", () => {
+  expect(
+    validate({
+      ...legacy,
+      registeredFunding: {
+        scopeKey: "public_cash",
+        expectedRegistrationId: "aaaa1111-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      }
+    })
+  ).toEqual([]);
+  expect(
+    validate({
+      ...legacy,
+      registeredFunding: {
+        scopeKey: "company:example",
+        expectedRegistrationId: "aaaa1111-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        autoAllocateSources: true
+      }
+    })
+  ).toEqual([]);
+  // Conflicting autoAllocateSources=true + non-empty sourceAllocations is rejected
+  expect(
+    validate({
+      ...legacy,
+      registeredFunding: {
+        ...registeredFunding,
+        autoAllocateSources: true
+      }
+    })
+  ).not.toEqual([]);
+});

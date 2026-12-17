@@ -17,6 +17,7 @@ import {
 } from "../../api/offline-paid-backfill.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -42,6 +43,7 @@ const confirmForm = reactive({
   idempotencyKey: ""
 });
 const confirmAllocationInputs = reactive<Record<string, string>>({});
+const confirmManualSourceMode = ref(false);
 
 const returnDialogVisible = ref(false);
 const returnForm = reactive({
@@ -69,11 +71,27 @@ const eligibleConfirmSources = computed(() => {
   if (!d) return [];
   return d.currentAccountSources.filter(source => {
     if (Number(source.amountYuan) <= 0) return false;
-    if (source.projectStatus === "project") {
-      return d.projectId !== null && source.projectId === d.projectId;
-    }
-    return source.projectStatus === "pending" || source.projectStatus === "company_daily";
+    return (
+      source.projectStatus === "project" ||
+      source.projectStatus === "pending" ||
+      source.projectStatus === "company_daily"
+    );
   });
+});
+
+const confirmAutoPoolSources = computed(() =>
+  eligibleConfirmSources.value.map(source => ({
+    id: source.id,
+    label: source.sourceStatus === "known" ? (source.sourceName || "已核来源") : "出资方待核对",
+    amountYuan: source.amountYuan
+  }))
+);
+const confirmAllocationsModel = computed<Record<string, string>>({
+  get: () => confirmAllocationInputs,
+  set: (next) => {
+    for (const key of Object.keys(confirmAllocationInputs)) delete confirmAllocationInputs[key];
+    Object.assign(confirmAllocationInputs, next);
+  }
 });
 
 const proofGalleryItems = computed<InlineFileGalleryItem[]>(() => {
@@ -199,6 +217,7 @@ function openConfirmDialog() {
   if (!matchedAny && eligibleConfirmSources.value.length === 1) {
     confirmAllocationInputs[eligibleConfirmSources.value[0]!.id] = detail.value.paidAmountYuan;
   }
+  confirmManualSourceMode.value = false;
   confirmDialogVisible.value = true;
 }
 
@@ -206,11 +225,16 @@ async function submitConfirm() {
   if (!detail.value) return;
   actionError.value = "";
   let sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }> | undefined;
+  let autoAllocateSources = false;
   if (detail.value.openingTreatment === "post_opening_deduct") {
-    sourceAllocations = eligibleConfirmSources.value.flatMap(source => {
-      const cents = parseYuanToCents(confirmAllocationInputs[source.id] ?? "");
-      return cents && cents > 0n ? [{ sourceBatchId: source.id, amountCents: cents.toString() }] : [];
-    });
+    if (!confirmManualSourceMode.value) {
+      autoAllocateSources = true;
+    } else {
+      sourceAllocations = eligibleConfirmSources.value.flatMap(source => {
+        const cents = parseYuanToCents(confirmAllocationInputs[source.id] ?? "");
+        return cents && cents > 0n ? [{ sourceBatchId: source.id, amountCents: cents.toString() }] : [];
+      });
+    }
   }
   busy.value = true;
   try {
@@ -218,7 +242,7 @@ async function submitConfirm() {
       expectedRevision: detail.value.revision,
       reviewNote: confirmForm.reviewNote.trim(),
       expectedRegistrationId: detail.value.currentAccountRegistrationId,
-      sourceAllocations,
+      ...(autoAllocateSources ? { autoAllocateSources: true } : { sourceAllocations }),
       selfReviewReason: detail.value.requiresSelfReview ? confirmForm.selfReviewReason.trim() : undefined,
       confirmationPassword: detail.value.requiresSelfReview ? confirmForm.confirmationPassword : undefined,
       idempotencyKey: confirmForm.idempotencyKey
@@ -534,19 +558,18 @@ onMounted(load);
           class="backfill-dialog-sources"
         >
           <p class="backfill-dialog-hint">
-            本次确认将从「{{ detail.accountName }}」扣减 {{ formatLedgerMoney(detail.paidAmountYuan) }}，请核对扣减来源池：
+            本次确认将从「{{ detail.accountName }}」扣减 {{ formatLedgerMoney(detail.paidAmountYuan) }}：
           </p>
-          <div
-            v-for="source in eligibleConfirmSources"
-            :key="source.id"
-            class="backfill-dialog-source-row"
-          >
-            <span>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }}（可用 {{ formatLedgerMoney(source.amountYuan) }}）</span>
-            <t-input
-              v-model="confirmAllocationInputs[source.id]"
-              placeholder="扣减金额（元）"
-            />
-          </div>
+          <FundSourceAutoPoolFieldset
+            v-model:manual-mode="confirmManualSourceMode"
+            v-model:allocations="confirmAllocationsModel"
+            :account-kind="detail.accountKind === 'public_cash' ? 'public_cash' : 'company'"
+            :account-name="detail.accountName"
+            :available-balance-yuan="detail.currentAccountBalanceYuan"
+            :sources="confirmAutoPoolSources"
+            unit="yuan"
+            :disabled="busy"
+          />
         </div>
         <t-form-item
           label="复核意见"

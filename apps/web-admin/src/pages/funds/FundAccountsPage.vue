@@ -6,6 +6,8 @@ import { fetchFundReview, fetchFundAccount, fetchFundBalanceRegistration, fetchF
 import { fetchFundAdvances, type FundAdvanceRecord } from "../../api/fund-account-advance.api";
 import { fetchProjectCashReturns, type ProjectCashReturnRecord } from "../../api/fund-account-cash-return.api";
 import { fetchNonOperatingIncomes, type NonOperatingIncomeRecord } from "../../api/non-operating-income.api";
+import { fetchCompanyPoolReceipts, type CompanyPoolReceiptRecord } from "../../api/company-pool-receipt.api";
+import { fetchContractLegacyDebtOffsets, type ContractLegacyDebtOffsetRecord } from "../../api/contract-legacy-debt-offset.api";
 import { fetchOfflinePaidBackfills, type OfflineBackfillListItem } from "../../api/offline-paid-backfill.api";
 import {
   fetchBankFees,
@@ -28,6 +30,7 @@ import FundAccountAdvanceReceipt from "./FundAccountAdvanceReceipt.vue";
 import FundAdvanceReceiptsPanel from "./FundAdvanceReceiptsPanel.vue";
 import FundProjectCashReturns from "./FundProjectCashReturns.vue";
 import NonOperatingIncomesPanel from "./NonOperatingIncomesPanel.vue";
+import CompanyPoolReceiptsPanel from "./CompanyPoolReceiptsPanel.vue";
 import FundPrincipalReturns from "./FundPrincipalReturns.vue";
 import FundAccountTransfers from "./FundAccountTransfers.vue";
 import PublicCashHandoverPanel from "./PublicCashHandoverPanel.vue";
@@ -48,6 +51,9 @@ const pendingAdvances = ref<FundAdvanceRecord[]>([]);
 const returnedAdvances = ref<FundAdvanceRecord[]>([]);
 const pendingNonOpIncomes = ref<NonOperatingIncomeRecord[]>([]);
 const returnedNonOpIncomes = ref<NonOperatingIncomeRecord[]>([]);
+const pendingCompanyPoolReceipts = ref<CompanyPoolReceiptRecord[]>([]);
+const returnedCompanyPoolReceipts = ref<CompanyPoolReceiptRecord[]>([]);
+const pendingLegacyDebtOffsets = ref<ContractLegacyDebtOffsetRecord[]>([]);
 const pendingPrincipalBackfills = ref<PrincipalRepaymentBackfillRecord[]>([]);
 const returnedPrincipalBackfills = ref<PrincipalRepaymentBackfillRecord[]>([]);
 const pendingBankFees = ref<BankFeeRecord[]>([]);
@@ -69,12 +75,24 @@ const isAccountantReadonly = computed(() =>
 const canRegisterNonOperatingIncome = computed(() =>
   data.value.accounts.some(account => account.canRegisterAdvance)
 );
-const VALID_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company", "transfers", "principal-returns", "handover", "history"]);
-const READONLY_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company", "principal-returns", "history"]);
+const canViewInternalBank = computed(() =>
+  ([
+    "finance_director",
+    "finance_staff",
+    "finance_accountant",
+    "comprehensive_director",
+    "chairman",
+    "general_manager",
+    "deputy_general_manager",
+    "super_admin"
+  ] as const).some((role) => userRoleSet.value.has(role))
+);
+const VALID_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company-pool-receipts", "company", "transfers", "principal-returns", "handover", "history"]);
+const READONLY_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company-pool-receipts", "company", "principal-returns", "history"]);
 type FundAccountGroup = "accounts" | "receipts" | "transfers-custody" | "principal-returns" | "history";
 function tabToGroup(tab: string): FundAccountGroup {
   if (tab === "cash" || tab === "company") return "accounts";
-  if (tab === "cash-returns" || tab === "advance-receipts" || tab === "non-operating-income") return "receipts";
+  if (tab === "cash-returns" || tab === "advance-receipts" || tab === "non-operating-income" || tab === "company-pool-receipts") return "receipts";
   if (tab === "transfers" || tab === "handover") return "transfers-custody";
   if (tab === "principal-returns") return "principal-returns";
   return "history";
@@ -87,7 +105,7 @@ function normalizeAllowedTab(tab: unknown): string {
 const activeView = ref(normalizeAllowedTab(route.query.tab));
 const lastSubTabByGroup = reactive<Record<FundAccountGroup, string>>({
   accounts: activeView.value === "company" ? "company" : "cash",
-  receipts: ["cash-returns", "advance-receipts", "non-operating-income"].includes(activeView.value) ? activeView.value : "cash-returns",
+  receipts: ["cash-returns", "advance-receipts", "non-operating-income", "company-pool-receipts"].includes(activeView.value) ? activeView.value : "cash-returns",
   "transfers-custody": activeView.value === "handover" ? "handover" : "transfers",
   "principal-returns": "principal-returns",
   history: "history"
@@ -151,11 +169,17 @@ const totalPendingBannerCount = computed(() =>
   + pendingCashReturns.value.length
   + pendingAdvances.value.length
   + pendingNonOpIncomes.value.length
+  + pendingCompanyPoolReceipts.value.length
+  + pendingLegacyDebtOffsets.value.length
   + pendingPrincipalBackfills.value.length
   + pendingBankFees.value.length
 );
 const pendingReceiptsCount = computed(
-  () => pendingCashReturns.value.length + pendingAdvances.value.length + pendingNonOpIncomes.value.length
+  () =>
+    pendingCashReturns.value.length
+    + pendingAdvances.value.length
+    + pendingNonOpIncomes.value.length
+    + pendingCompanyPoolReceipts.value.length
 );
 const totalTodoBannerCount = computed(
   () => totalPendingBannerCount.value + myReturnedItems.value.length
@@ -177,6 +201,8 @@ const pendingBannerSummary = computed(() => {
   if (pendingCashReturns.value.length > 0) parts.push(`${pendingCashReturns.value.length} 条项目现金回流`);
   if (pendingAdvances.value.length > 0) parts.push(`${pendingAdvances.value.length} 条垫资/借款`);
   if (pendingNonOpIncomes.value.length > 0) parts.push(`${pendingNonOpIncomes.value.length} 条营业外收入`);
+  if (pendingCompanyPoolReceipts.value.length > 0) parts.push(`${pendingCompanyPoolReceipts.value.length} 条统筹资金入账`);
+  if (pendingLegacyDebtOffsets.value.length > 0) parts.push(`${pendingLegacyDebtOffsets.value.length} 条老项目旧欠抵扣`);
   if (pendingPrincipalBackfills.value.length > 0) parts.push(`${pendingPrincipalBackfills.value.length} 条已归还本金补录`);
   if (pendingBankFees.value.length > 0) parts.push(`${pendingBankFees.value.length} 条历史银行扣费`);
   const detail = parts.length > 0 ? `（含 ${parts.join("、")}）` : "";
@@ -204,7 +230,7 @@ const myReturnedItems = computed(() => {
     if (!item.canResubmit) continue;
     items.push({
       key: `ret-cr:${item.id}`,
-      title: `${item.project.name} · 项目现金回流（${item.code}）`,
+      title: `${item.project?.name || "多项目混池（公司统筹）"} · 项目现金回流（${item.code}）`,
       subtitle: `实收 ¥${formatYuanWithCommas(item.netCashReceivedYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/项目现金回流/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/项目现金回流/${encodeURIComponent(item.id)}/修改`
@@ -228,6 +254,16 @@ const myReturnedItems = computed(() => {
       subtitle: `${item.incomeCategoryLabel} · ¥${formatYuanWithCommas(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/营业外收入/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/营业外收入/${encodeURIComponent(item.id)}/修改`
+    });
+  }
+  for (const item of returnedCompanyPoolReceipts.value) {
+    if (!item.canResubmit) continue;
+    items.push({
+      key: `ret-pool:${item.id}`,
+      title: `${item.accountName} · 统筹资金入账（${item.code}）`,
+      subtitle: `${item.receiptCategoryLabel} · ¥${formatYuanWithCommas(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      detailPath: `/资金账户/统筹资金入账/${encodeURIComponent(item.id)}`,
+      editPath: `/资金账户/统筹资金入账/${encodeURIComponent(item.id)}/修改`
     });
   }
   for (const item of returnedPrincipalBackfills.value) {
@@ -321,6 +357,17 @@ async function load() {
             items: [] as NonOperatingIncomeRecord[]
           }))
         : Promise.resolve({ items: [] as NonOperatingIncomeRecord[] });
+      const pendingCompanyPoolPromise = fetchCompanyPoolReceipts({ status: "pending_review", includeReversed: false }).catch(() => ({
+        items: [] as CompanyPoolReceiptRecord[]
+      }));
+      const returnedCompanyPoolPromise = canOperateFundTabs.value
+        ? fetchCompanyPoolReceipts({ status: "returned", includeReversed: false }).catch(() => ({
+            items: [] as CompanyPoolReceiptRecord[]
+          }))
+        : Promise.resolve({ items: [] as CompanyPoolReceiptRecord[] });
+      const pendingLegacyOffsetPromise = fetchContractLegacyDebtOffsets({ status: "pending_review", includeReversed: false }).catch(() => ({
+        items: [] as ContractLegacyDebtOffsetRecord[]
+      }));
       const pendingPrincipalBackfillPromise = fetchPrincipalRepaymentBackfills({
         status: "pending_review",
         includeReversed: false
@@ -362,6 +409,9 @@ async function load() {
         returnedAdvRes,
         pendingNoiRes,
         returnedNoiRes,
+        pendingPoolRes,
+        returnedPoolRes,
+        pendingLegacyOffsetRes,
         pendingPrbRes,
         returnedPrbRes,
         pendingBfRes,
@@ -375,6 +425,9 @@ async function load() {
         returnedAdvancePromise,
         pendingNonOpPromise,
         returnedNonOpPromise,
+        pendingCompanyPoolPromise,
+        returnedCompanyPoolPromise,
+        pendingLegacyOffsetPromise,
         pendingPrincipalBackfillPromise,
         returnedPrincipalBackfillPromise,
         pendingBankFeePromise,
@@ -389,6 +442,9 @@ async function load() {
         returnedAdvances.value = Array.isArray(returnedAdvRes?.items) ? returnedAdvRes.items : [];
         pendingNonOpIncomes.value = Array.isArray(pendingNoiRes?.items) ? pendingNoiRes.items : [];
         returnedNonOpIncomes.value = Array.isArray(returnedNoiRes?.items) ? returnedNoiRes.items : [];
+        pendingCompanyPoolReceipts.value = Array.isArray(pendingPoolRes?.items) ? pendingPoolRes.items : [];
+        returnedCompanyPoolReceipts.value = Array.isArray(returnedPoolRes?.items) ? returnedPoolRes.items : [];
+        pendingLegacyDebtOffsets.value = Array.isArray(pendingLegacyOffsetRes?.items) ? pendingLegacyOffsetRes.items : [];
         pendingPrincipalBackfills.value = Array.isArray(pendingPrbRes?.items) ? pendingPrbRes.items : [];
         returnedPrincipalBackfills.value = Array.isArray(returnedPrbRes?.items) ? returnedPrbRes.items : [];
         pendingBankFees.value = Array.isArray(pendingBfRes?.items) ? pendingBfRes.items : [];
@@ -571,6 +627,12 @@ function openOfflineBackfillDetail(id: string) {
 function openNonOperatingIncomeCreate() {
   openRouteInNewTab(router, "/资金账户/营业外收入/新建");
 }
+function openCompanyPoolReceiptCreate() {
+  openRouteInNewTab(router, "/资金账户/统筹资金入账/新建");
+}
+function openInternalBankLedger() {
+  openRouteInNewTab(router, "/资金账户/内部银行总表");
+}
 function openFundReceiptRoute(path: string) {
   openRouteInNewTab(router, path);
 }
@@ -684,6 +746,23 @@ onMounted(load);
         @click="openNonOperatingIncomeCreate"
       >
         登记营业外收入（含历史收款补录）
+      </t-button>
+      <t-button
+        v-if="!isTargetReview && canRegisterNonOperatingIncome"
+        variant="outline"
+        data-testid="fund-accounts-pool-receipt-btn"
+        @click="openCompanyPoolReceiptCreate"
+      >
+        老项目回款 / 统筹资金入账
+      </t-button>
+      <t-button
+        v-if="!isTargetReview && canViewInternalBank"
+        theme="primary"
+        variant="outline"
+        data-testid="fund-accounts-internal-bank-btn"
+        @click="openInternalBankLedger"
+      >
+        集团资金池与项目内部银行总表
       </t-button>
     </div>
     <p
@@ -807,7 +886,7 @@ onMounted(load);
             class="fund-accounts__pending-item"
           >
             <div class="fund-accounts__pending-meta">
-              <strong>{{ item.project.name }} · 项目现金回流（{{ item.code }}）</strong>
+              <strong>{{ item.project?.name || '多项目混池（公司统筹）' }} · 项目现金回流（{{ item.code }}）</strong>
               <span>实收现金 ¥{{ formatYuanWithCommas(item.netCashReceivedYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
             </div>
             <div class="fund-accounts__actions">
@@ -858,6 +937,46 @@ onMounted(load);
                 @click="openFundReceiptRoute(`/资金账户/营业外收入/${encodeURIComponent(item.id)}`)"
               >
                 {{ item.canConfirm ? '去复核收入单' : '查看收入详情' }}
+              </t-button>
+            </div>
+          </li>
+          <li
+            v-for="item in pendingCompanyPoolReceipts"
+            :key="`pool:${item.id}`"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.accountName }} · 统筹资金入账（{{ item.code }}）</strong>
+              <span>{{ item.receiptCategoryLabel }} · ¥{{ formatYuanWithCommas(item.amountYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                :theme="item.canConfirm ? 'primary' : 'default'"
+                :variant="item.canConfirm ? 'base' : 'outline'"
+                size="small"
+                @click="openFundReceiptRoute(`/资金账户/统筹资金入账/${encodeURIComponent(item.id)}`)"
+              >
+                {{ item.canConfirm ? '去复核统筹单' : '查看统筹详情' }}
+              </t-button>
+            </div>
+          </li>
+          <li
+            v-for="item in pendingLegacyDebtOffsets"
+            :key="`ldo:${item.id}`"
+            class="fund-accounts__pending-item"
+          >
+            <div class="fund-accounts__pending-meta">
+              <strong>{{ item.project.name }} · 老项目旧欠抵扣（{{ item.code }}）</strong>
+              <span>所抵老项目：{{ item.legacyProjectName }} · 供应商：{{ item.supplierName }} · ¥{{ formatYuanWithCommas(item.amountYuan) }}</span>
+            </div>
+            <div class="fund-accounts__actions">
+              <t-button
+                :theme="item.canConfirm ? 'primary' : 'default'"
+                :variant="item.canConfirm ? 'base' : 'outline'"
+                size="small"
+                @click="openFundReceiptRoute(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(item.id)}`)"
+              >
+                {{ item.canConfirm ? '去复核抵扣单' : '查看抵扣详情' }}
               </t-button>
             </div>
           </li>
@@ -1109,6 +1228,25 @@ onMounted(load);
               {{ pendingNonOpIncomes.length }}
             </t-tag>
           </t-button>
+          <t-button
+            :theme="activeView === 'company-pool-receipts' ? 'primary' : 'default'"
+            :variant="activeView === 'company-pool-receipts' ? 'base' : 'outline'"
+            size="small"
+            role="tab"
+            :aria-selected="activeView === 'company-pool-receipts'"
+            data-testid="fund-tab-company-pool-receipts"
+            @click="activeView = 'company-pool-receipts'"
+          >
+            统筹资金入账
+            <t-tag
+              v-if="pendingCompanyPoolReceipts.length > 0"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              {{ pendingCompanyPoolReceipts.length }}
+            </t-tag>
+          </t-button>
         </template>
         <template v-else-if="canOperateFundTabs && activeGroup === 'transfers-custody'">
           <t-button
@@ -1154,6 +1292,10 @@ onMounted(load);
           v-if="activeView === 'non-operating-income'"
           :accounts="data.accounts"
           :projects="data.projects"
+        />
+        <CompanyPoolReceiptsPanel
+          v-if="activeView === 'company-pool-receipts'"
+          :accounts="data.accounts"
         />
         <FundAccountTransfers
           v-if="canOperateFundTabs && activeView === 'transfers'"
@@ -1443,7 +1585,7 @@ onMounted(load);
         :key="entry.row.id"
         :title="entry.account.name"
       >
-        <p>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记', advance_reversal: '垫资/借款冲销', principal_return: '本金归还扣减', operational_payment: '业务实付扣减', payment_refund: '退款回补入账', payment_correction: '付款更正变动', employee_loan_disbursement: '暂支放款扣减', employee_loan_repayment: '暂支退回入账', employee_loan_repayment_reversal: '暂支退回冲销', cash_return_receipt: '项目现金回流登记', cash_return_reversal: '项目现金回流冲销', non_operating_income: '营业外收入登记', non_operating_income_reversal: '营业外收入冲销', upward_remittance_receipt: '对上合同工程款到账', upward_remittance_correction: '对上合同工程款更正', upward_remittance_reversal: '对上合同工程款冲减', owner_direct_receipt: '业主直接工程款到账', owner_direct_correction: '业主直接收款更正', owner_direct_reversal: '业主直接收款冲减' } as Record<string, string>)[entry.row.kind] ?? entry.row.kind }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</p>
+        <p>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记', advance_reversal: '垫资/借款冲销', principal_return: '本金归还扣减', operational_payment: '业务实付扣减', payment_refund: '退款回补入账', payment_correction: '付款更正变动', employee_loan_disbursement: '暂支放款扣减', employee_loan_repayment: '暂支退回入账', employee_loan_repayment_reversal: '暂支退回冲销', cash_return_receipt: '项目现金回流登记', cash_return_reversal: '项目现金回流冲销', non_operating_income: '营业外收入登记', non_operating_income_reversal: '营业外收入冲销', company_pool_receipt: '统筹资金入账登记', company_pool_receipt_reversal: '统筹资金入账冲销', upward_remittance_receipt: '对上合同工程款到账', upward_remittance_correction: '对上合同工程款更正', upward_remittance_reversal: '对上合同工程款冲减', owner_direct_receipt: '业主直接工程款到账', owner_direct_correction: '业主直接收款更正', owner_direct_reversal: '业主直接收款冲减' } as Record<string, string>)[entry.row.kind] ?? entry.row.kind }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</p>
         <p>{{ amount(entry.row.balanceYuan) }} · 核对日期 {{ entry.row.asOfDate }}</p>
         <p>依据：{{ entry.row.evidenceReference }}</p>
       </t-card>

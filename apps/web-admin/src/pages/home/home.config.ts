@@ -811,6 +811,8 @@ export function workItemBusinessTypeLabel(
     outbound_loan_repayment: "收回出借本金",
     loan_bilateral_offset: "双向显式互抵",
     non_operating_income: "营业外收入",
+    company_pool_receipt: "统筹资金入账",
+    contract_legacy_debt_offset: "老项目旧欠抵扣",
     offline_paid_backfill: "线下已付补录",
     temporary_contract_advance: "待补合同暂付款",
     temporary_contract_advance_expense_conversion: "暂付款转费用",

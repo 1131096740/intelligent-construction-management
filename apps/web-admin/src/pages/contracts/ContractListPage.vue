@@ -45,9 +45,30 @@
               历史合同接管
             </t-button>
           </t-dropdown>
+          <t-button
+            variant="outline"
+            size="medium"
+            data-testid="contract-list-legacy-deduct-btn"
+            @click="router.push('/合同管理/老项目旧欠抵扣')"
+          >
+            老项目旧欠抵扣台账
+          </t-button>
         </div>
       </template>
     </JgPageHeader>
+
+    <t-alert
+      v-if="pendingLegacyDebtCount > 0"
+      theme="warning"
+      class="legacy-deduct-reminder"
+      :message="`当前有 ${pendingLegacyDebtCount} 笔老项目旧欠抵扣核销待财务主管复核。`"
+    >
+      <template #operation>
+        <t-button size="small" variant="text" theme="primary" @click="router.push('/合同管理/老项目旧欠抵扣')">
+          前往处理
+        </t-button>
+      </template>
+    </t-alert>
 
     <FullContractLedgerPanel
       v-if="showFullFormalLedger"
@@ -500,6 +521,7 @@ import ContractWorkbenchClassificationHub, {
   type ContractWorkbenchCategory
 } from "./components/ContractWorkbenchClassificationHub.vue";
 import { formatContractVersionLabel } from "./contract-labels";
+import { fetchContractLegacyDebtOffsets } from "../../api/core-flow-read.api";
 import {
   canExportContractSettlementLedger,
   canManageContractRecords,
@@ -1243,7 +1265,16 @@ const relationshipLedgerMounted = ref(
 );
 let relationshipLedgerObserver: IntersectionObserver | null = null;
 
+const pendingLegacyDebtCount = ref(0);
+
 onMounted(() => {
+  void fetchContractLegacyDebtOffsets({ status: "pending_review", includeReversed: false })
+    .then((res) => {
+      pendingLegacyDebtCount.value = res?.summary?.pendingCount ?? res?.items?.length ?? 0;
+    })
+    .catch(() => {
+      pendingLegacyDebtCount.value = 0;
+    });
   if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
     contractUrlSync.flush();
   }

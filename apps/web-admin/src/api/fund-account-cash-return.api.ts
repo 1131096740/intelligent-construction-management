@@ -7,6 +7,7 @@ import type {
 } from "./fund-account-advance.api";
 
 export type ProjectCashReturnSourceKind = "inside_contract" | "outside_contract" | "other";
+export type ProjectCashReturnAttributionScope = "project" | "company_pool";
 
 export interface ProjectCashReturnInsideContractOption {
   id: string;
@@ -34,7 +35,7 @@ export interface ProjectCashReturnOutsideContractOption {
 
 export interface ProjectCashReturnOptions {
   canRegister: boolean;
-  project: { id: string; code: string; name: string };
+  project: { id: string; code: string; name: string } | null;
   publicCash: {
     accountId: string | null;
     currentRegistrationId: string | null;
@@ -66,7 +67,10 @@ export interface ProjectCashReturnRecord {
   revision: number;
   registrationId: string | null;
   sourceBatchId: string | null;
-  project: { id: string; code: string; name: string };
+  attributionScope?: ProjectCashReturnAttributionScope;
+  attributionScopeLabel?: string;
+  handlingFeeScopeLabel?: string;
+  project: { id: string; code: string; name: string } | null;
   sourceKind: ProjectCashReturnSourceKind;
   sourceKindLabel: string;
   contractId: string | null;
@@ -136,7 +140,8 @@ export interface RegisterProjectCashReturnInput {
   expectedRegistrationId?: string | null;
   openingTreatment?: FundReceiptOpeningTreatment;
   idempotencyKey: string;
-  projectId: string;
+  attributionScope?: ProjectCashReturnAttributionScope;
+  projectId?: string | null;
   sourceKind: ProjectCashReturnSourceKind;
   contractId?: string | null;
   affiliateContractFactId?: string | null;
@@ -156,7 +161,8 @@ export interface RegisterProjectCashReturnInput {
 export interface ResubmitProjectCashReturnInput {
   expectedRevision: number;
   openingTreatment?: FundReceiptOpeningTreatment;
-  projectId: string;
+  attributionScope?: ProjectCashReturnAttributionScope;
+  projectId?: string | null;
   sourceKind: ProjectCashReturnSourceKind;
   contractId?: string | null;
   affiliateContractFactId?: string | null;
@@ -230,21 +236,23 @@ async function parseJsonOrThrow<T>(response: Response, fallback: string): Promis
   );
 }
 
-export async function fetchProjectCashReturnOptions(projectId: string) {
-  const qs = new URLSearchParams({ projectId });
+export async function fetchProjectCashReturnOptions(projectId?: string | null) {
+  const qs = projectId ? `?${new URLSearchParams({ projectId })}` : "";
   return parseJsonOrThrow<ProjectCashReturnOptions>(
-    await apiFetch(`/project-cash-returns/options?${qs}`),
+    await apiFetch(`/project-cash-returns/options${qs}`),
     "项目现金回流选项读取失败，请刷新后重试"
   );
 }
 
 export async function fetchProjectCashReturns(query?: {
+  attributionScope?: ProjectCashReturnAttributionScope;
   projectId?: string;
   status?: FundReceiptStatus;
   openingTreatment?: FundReceiptOpeningTreatment;
   includeReversed?: boolean;
 }) {
   const params = new URLSearchParams();
+  if (query?.attributionScope) params.set("attributionScope", query.attributionScope);
   if (query?.projectId) params.set("projectId", query.projectId);
   if (query?.status) params.set("status", query.status);
   if (query?.openingTreatment) params.set("openingTreatment", query.openingTreatment);

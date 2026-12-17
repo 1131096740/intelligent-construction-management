@@ -1300,7 +1300,8 @@ export interface SpotRegisteredFundingInput {
   openingTreatment?: "not_included" | "included_in_opening";
   openingReason?: string;
   openingEvidence?: string;
-  sourceAllocations: Array<{sourceBatchId: string; amountCents: string}>;
+  sourceAllocations?: Array<{sourceBatchId: string; amountCents: string}>;
+  autoAllocateSources?: boolean;
 }
 
 export interface RecordSpotProcurementPaymentExecutionPayload {
