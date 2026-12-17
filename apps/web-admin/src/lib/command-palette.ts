@@ -55,7 +55,11 @@ const PATH_KEYWORDS: Record<string, string> = {
   "/零星采购工作台": "lxcg spot 零星 材料 采购",
   "/综合采购申请": "zhcg general 综合 采购",
   "/费用与报销工作台": "fybx expense 费用 报销 借款",
+  "/财务报表中心": "cwbbzx boss report 老板 财务报表 总表 供应商 对账 盈亏 矩阵 费用",
+  "/资金账户/内部银行总表": "nbyh internal bank 内部银行 资金池 净头寸 总表",
   "/资金账户": "zjzh fund account 资金 账户 余额",
+  "/借款总台账": "jkztz loan 借款 总台账 对外出借 垫资",
+  "/合同管理/老项目旧欠抵扣": "lxmjqdk legacy debt 老项目 旧欠 抵扣 核销",
   "/资金流水": "zjls flow 流水 明细",
   "/付款工作台": "fkgzt payment 付款 申请 出纳",
   "/待补合同暂付款": "zfk advance 暂付款 待补合同",
@@ -89,7 +93,7 @@ export function iconForCommandPath(path: string): JgNavIconName {
   if (path.startsWith("/费用与报销") || path.startsWith("/历史费用") || path.startsWith("/线下已付")) return "expense";
   if (path.startsWith("/付款") || path.startsWith("/待补合同暂付款")) return "payment";
   if (path.startsWith("/资金账户") || path.startsWith("/统一资金") || path.startsWith("/必要费用") || path.startsWith("/一般争议")) return "fund";
-  if (path.startsWith("/资金流水") || path.startsWith("/清分")) return "flow";
+  if (path.startsWith("/财务报表中心") || path.startsWith("/资金流水") || path.startsWith("/清分")) return "flow";
   if (path.startsWith("/公司互转") || path.startsWith("/资金移动") || path.startsWith("/资金执行")) return "transfer";
   if (path.startsWith("/更正")) return "correction";
   if (path.startsWith("/审计")) return "audit";

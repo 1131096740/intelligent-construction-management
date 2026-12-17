@@ -206,9 +206,13 @@ describe("project-operating-metrics pure calculations", () => {
       summary: {
         projectCount: 4,
         contractAmountCents: "100000",
+        confirmedIncomeCents: "200000",
+        confirmedCostCents: "120000",
+        currentOperatingProfitCents: "80000",
+        netProjectCashPositionCents: "55000",
         settlementAmountCents: null,
-        payableAmountCents: null,
-        actualReceiptsCents: null,
+        payableAmountCents: "10000",
+        actualReceiptsCents: "80000",
         supplierRefundsCents: null,
         actualPaidCents: "25000",
         approvedPendingPaymentCents: null,
@@ -217,6 +221,9 @@ describe("project-operating-metrics pure calculations", () => {
       }
     });
     expect(execItems).toContainEqual({ label: "项目数", value: "4" });
+    expect(execItems).toContainEqual({ label: "已确认收入", value: "¥2,000.00" });
+    expect(execItems).toContainEqual({ label: "当前经营盈亏", value: "¥800.00" });
+    expect(execItems).toContainEqual({ label: "项目净现金头寸", value: "¥550.00" });
     expect(execItems).toContainEqual({ label: "数据缺口", value: "1 项" });
   });
 

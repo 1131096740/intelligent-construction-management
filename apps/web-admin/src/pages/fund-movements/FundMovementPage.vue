@@ -343,7 +343,34 @@ onMounted(() => void load());
 
 <template>
   <section class="fund-movement-page jg-responsive-ledger">
-    <JgPageHeader title="跨项目挪用与垫资" />
+    <JgPageHeader title="跨项目挪用与垫资（历史只读归档）" />
+
+    <t-alert
+      theme="warning"
+      title="本页面为历史资金移动只读归档台账"
+    >
+      <template #message>
+        <div class="movement-archive-banner">
+          <span>
+            日常公司间资金调拨请改走「公司互转台账」，各项目资金池占用与结余核算请前往「集团资金池与项目内部银行总表」。本页仅保留历史记录供只读核查。
+          </span>
+          <div class="movement-archive-banner__links">
+            <JgBusinessRecordLink
+              to="/公司互转台账"
+              appearance="button-outline"
+              size="small"
+              label="前往公司互转台账"
+            />
+            <JgBusinessRecordLink
+              to="/资金账户/内部银行总表"
+              appearance="button-outline"
+              size="small"
+              label="前往内部银行总表"
+            />
+          </div>
+        </div>
+      </template>
+    </t-alert>
 
     <section class="jg-ledger-card movement-ledger">
       <div class="jg-ledger-card__tabs movement-ledger__head">
@@ -595,6 +622,21 @@ onMounted(() => void load());
 
 <style scoped>
 .fund-movement-page { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.movement-archive-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.movement-archive-banner__links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
 .movement-ledger__head { justify-content: space-between; flex-wrap: wrap; min-height: 44px; gap: var(--jg-space-sm); }
 .movement-ledger__head h2 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .movement-ledger__toolbar { padding: var(--jg-space-sm) var(--jg-space-lg); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }

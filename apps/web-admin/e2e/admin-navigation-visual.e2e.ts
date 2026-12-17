@@ -131,7 +131,11 @@ test("keeps the active navigation inside the sidebar and strengthens group headi
     "合同岗",
     "物资岗",
     "综合岗",
-    "财务岗",
+    "老板财务总表",
+    "资金与内部银行",
+    "统一付款办理",
+    "往来与借款总账",
+    "更正与历史归档",
     "独立台账",
     "资料与治理",
     "系统管理"

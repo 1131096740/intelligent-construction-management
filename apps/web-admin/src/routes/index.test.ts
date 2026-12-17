@@ -790,16 +790,19 @@ describe("web admin routes", () => {
       { label: "建材进销存", path: "#external/jxc-sso" },
       { label: "综合采购申请", path: "/综合采购申请" },
       { label: "费用与报销工作台", path: "/费用与报销工作台" },
+      { label: "老板财务报表中心", path: "/财务报表中心" },
+      { label: "内部银行总表", path: "/资金账户/内部银行总表" },
       { label: "资金账户", path: "/资金账户" },
-      { label: "借款总台账", path: "/借款总台账" },
-      { label: "资金流水", path: "/资金流水" },
-      { label: "付款工作台", path: "/付款工作台" },
-      { label: "待补合同暂付款", path: "/待补合同暂付款" },
-      { label: "资金办理工作台", path: "/统一资金办理工作台" },
-      { label: "资金执行案件", path: "/资金执行案件" },
+      { label: "资金流水明细账", path: "/资金流水" },
       { label: "公司互转台账", path: "/公司互转台账" },
-      { label: "资金移动工作台", path: "/资金移动工作台" },
-      { label: "统一更正", path: "/更正中心" },
+      { label: "付款工作台", path: "/付款工作台" },
+      { label: "资金办理工作台", path: "/统一资金办理工作台" },
+      { label: "待补合同暂付款", path: "/待补合同暂付款" },
+      { label: "统一借款总台账", path: "/借款总台账" },
+      { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
+      { label: "统一财务更正", path: "/更正中心" },
+      { label: "资金执行案件", path: "/资金执行案件" },
+      { label: "资金移动（历史只读归档）", path: "/资金移动工作台" },
       { label: "合同台账", path: "/合同台账" },
       { label: "结算台账", path: "/结算台账" },
       { label: "付款台账", path: "/付款管理" },
@@ -844,7 +847,7 @@ describe("web admin routes", () => {
     }
   });
 
-  it("groups navigation by position workbench and independent ledgers", () => {
+  it("groups navigation by position workbench, 5 finance main domains, and independent ledgers", () => {
     expect(adminNavigationGroups.map((group) => group.label)).toEqual([
       "工作入口",
       "项目",
@@ -852,7 +855,11 @@ describe("web admin routes", () => {
       "物资岗",
       "物资与进销存",
       "综合岗",
-      "财务岗",
+      "老板财务总表",
+      "资金与内部银行",
+      "统一付款办理",
+      "往来与借款总账",
+      "更正与历史归档",
       "独立台账",
       "资料与治理",
       "系统管理"
@@ -879,48 +886,100 @@ describe("web admin routes", () => {
       "物资岗",
       "物资与进销存",
       "综合岗",
-      "财务岗",
+      "老板财务总表",
+      "资金与内部银行",
+      "统一付款办理",
+      "往来与借款总账",
+      "更正与历史归档",
       "独立台账",
       "资料与治理",
       "系统管理"
     ]);
+    const financeDomainLabels = new Set([
+      "老板财务总表",
+      "资金与内部银行",
+      "统一付款办理",
+      "往来与借款总账",
+      "更正与历史归档"
+    ]);
     expect(
       visibleAdminNavigationGroups(["contract_staff"])
-        .find((group) => group.label === "财务岗")
-        ?.items.map((item) => item.label)
-    ).toEqual(["付款工作台", "待补合同暂付款", "公司互转台账", "统一更正"]);
+        .filter((group) => financeDomainLabels.has(group.label))
+        .flatMap((group) => group.items.map((item) => item.label))
+    ).toEqual(["公司互转台账", "付款工作台", "待补合同暂付款", "统一财务更正"]);
     expect(
       visibleAdminNavigationGroups(["finance_staff"])
-        .find((group) => group.label === "财务岗")
-        ?.items.map((item) => item.label)
+        .filter((group) => financeDomainLabels.has(group.label))
+        .flatMap((group) => group.items.map((item) => item.label))
     ).toEqual([
+      "老板财务报表中心",
+      "内部银行总表",
       "资金账户",
-      "借款总台账",
-      "资金流水",
-      "付款工作台",
-      "待补合同暂付款",
-      "资金办理工作台",
-      "资金执行案件",
+      "资金流水明细账",
       "公司互转台账",
-      "统一更正"
+      "付款工作台",
+      "资金办理工作台",
+      "待补合同暂付款",
+      "统一借款总台账",
+      "老项目旧欠抵扣台账",
+      "统一财务更正",
+      "资金执行案件"
     ]);
     expect(
       visibleAdminNavigationGroups(["finance_accountant"])
-        .find((group) => group.label === "财务岗")
-        ?.items.map((item) => item.label)
+        .filter((group) => financeDomainLabels.has(group.label))
+        .flatMap((group) => group.items.map((item) => item.label))
     ).toEqual([
+      "老板财务报表中心",
+      "内部银行总表",
       "资金账户",
-      "借款总台账",
-      "资金流水",
+      "资金流水明细账",
+      "公司互转台账",
       "付款工作台",
       "待补合同暂付款",
-      "公司互转台账",
-      "资金移动工作台",
-      "统一更正"
+      "统一借款总台账",
+      "老项目旧欠抵扣台账",
+      "统一财务更正",
+      "资金移动（历史只读归档）"
     ]);
     const shellChildren = webAdminRoutes.find((route) => route.path === "/")?.children ?? [];
     expect(shellChildren.some((route) => route.path === "工资承担工作台")).toBe(false);
     expect(shellChildren.some((route) => route.path === "工资应付核销工作台")).toBe(false);
+  });
+
+  it("mounts /财务报表中心 with exact backend role guards and keeps /合同台账/老项目旧欠抵扣 redirectable", () => {
+    const reportsRoute = childRoute("财务报表中心");
+    expect(String(reportsRoute?.component)).toContain("FinanceReportsHubPage.vue");
+    expect(reportsRoute?.meta?.title).toBe("老板财务报表中心");
+    const allowedRoles = [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_director",
+      "finance_staff",
+      "finance_accountant",
+      "comprehensive_director",
+      "super_admin"
+    ] as const;
+    for (const role of allowedRoles) {
+      expect(
+        resolveRouteAccess(
+          { meta: reportsRoute?.meta ?? {}, fullPath: "/财务报表中心?tab=projects" },
+          { isAuthenticated: true, roleKeys: [role], globalRoleKeys: [role] }
+        ),
+        `${role} 应能访问 /财务报表中心`
+      ).toBe(true);
+    }
+    for (const denied of ["employee", "project_manager", "contract_staff", "material_director"] as const) {
+      expect(
+        resolveRouteAccess(
+          { meta: reportsRoute?.meta ?? {}, fullPath: "/财务报表中心" },
+          { isAuthenticated: true, roleKeys: [denied], globalRoleKeys: [denied] }
+        ),
+        `${denied} 不应访问 /财务报表中心`
+      ).toEqual({ path: "/首页" });
+    }
+    expect(redirectOf("合同台账/老项目旧欠抵扣")).toBe("/合同管理/老项目旧欠抵扣");
   });
 
   it("derives each fixed entry from backend capabilities instead of a per-entry role list", () => {

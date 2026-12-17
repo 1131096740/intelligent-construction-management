@@ -147,7 +147,7 @@ test("home todo groups, projects and position entries hold from 320 to 1920", as
   await page.setViewportSize({ width: 1440, height: 900 });
   const aside = page.locator(".aside");
   await expect(aside).toBeVisible();
-  for (const label of ["合同岗", "财务岗", "独立台账", "资金账户", "资料库", "合同台账", "付款台账"]) {
+  for (const label of ["合同岗", "老板财务总表", "资金与内部银行", "统一付款办理", "独立台账", "资金账户", "资料库", "合同台账", "付款台账"]) {
     await expect(aside.getByText(label, { exact: true }).first()).toBeVisible();
   }
   await expect(aside.getByText("审计日志", { exact: true })).toHaveCount(0);
@@ -158,7 +158,7 @@ test("home todo groups, projects and position entries hold from 320 to 1920", as
   await page.getByRole("button", { name: "打开导航" }).click();
   const drawer = page.locator(".navigation-drawer");
   await expect(drawer).toBeVisible();
-  for (const label of ["合同岗", "财务岗", "独立台账", "资金账户", "资料库"]) {
+  for (const label of ["合同岗", "老板财务总表", "资金与内部银行", "统一付款办理", "独立台账", "资金账户", "资料库"]) {
     await expect(drawer.getByText(label, { exact: true }).first()).toBeVisible();
   }
   await expect(drawer.getByText("审计日志", { exact: true })).toHaveCount(0);
