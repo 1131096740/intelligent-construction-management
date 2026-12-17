@@ -78,7 +78,7 @@ export class ExpenseClaimPaymentRefundService {
     extraRefundCents: bigint
   ) {
     const executions = await tx.expenseClaimPaymentExecution.findMany({
-      where: { expenseClaimId: claim.id },
+      where: { expenseClaimId: claim.id, status: "confirmed" },
       select: { id: true, amountCents: true }
     });
     const executionIds = executions.map((row) => row.id);

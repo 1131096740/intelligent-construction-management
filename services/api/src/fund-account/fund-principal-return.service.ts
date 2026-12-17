@@ -34,7 +34,8 @@ import {
   loadSingleInboundRollingSnapshotWithBilateralOffsets
 } from "../outbound-loan/inbound-bilateral-rolling-ledger";
 import { currentFundCompanyRoles } from "./fund-account-duty";
-import { ActPrincipalReturnDto, ApplyPrincipalReturnDto, PayPrincipalReturnDto } from "./fund-principal-return.dto";
+import { ActPrincipalReturnDto, ApplyPrincipalReturnDto, PayPrincipalReturnDto, ReversePrincipalReturnPaymentDto } from "./fund-principal-return.dto";
+import { findDescendantSourceBatchIds, hasSubsequentConfirmedCorrection } from "./fund-source-batch-occupancy";
 import { FundPrincipalReturnNotificationService } from "./fund-principal-return-notification.service";
 import { BankFeeService } from "./bank-fee.service";
 import {
@@ -345,6 +346,226 @@ export class FundPrincipalReturnService {
     });
   }
 
+  async reversePayment(actor: string, id: string, paymentId: string, input: ReversePrincipalReturnPaymentDto) {
+    const reason = text(input.reason);
+    const expectedRegistrationId = input.expectedRegistrationId?.trim() || null;
+    return this.command(
+      actor,
+      "reverse_payment",
+      input.idempotencyKey,
+      [id, paymentId, input.expectedRevision, expectedRegistrationId, reason],
+      async (tx) => {
+        const roles = await currentFundCompanyRoles(tx, actor);
+        if (!roles.includes("finance_director") && !roles.includes("comprehensive_director")) {
+          throw new ForbiddenException("仅财务主管或在任综合部主管可冲销本金归还实付记录");
+        }
+        await this.auth.confirmPassword(actor, input.confirmationPassword, tx);
+        const row = await this.lockApplication(tx, id, input.expectedRevision);
+        const payment = await tx.registeredPrincipalReturnPayment.findFirst({
+          where: { id: paymentId, applicationId: id },
+          include: { allocations: true, registration: true }
+        });
+        if (!payment) {
+          throw new NotFoundException("找不到待冲销的本金归还实付记录");
+        }
+        if (payment.status !== "confirmed") {
+          throw rejected("该笔本金归还实付记录已冲销，无需重复操作");
+        }
+        const account = await tx.registeredFundAccount.findUnique({
+          where: { id: payment.accountId },
+          include: { company: true, publicCashCustody: true }
+        });
+        if (!account) {
+          throw rejected("原付款资金账户不存在，无法办理冲销");
+        }
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${account.id} FOR UPDATE`);
+
+        const isFinanceDirector = roles.includes("finance_director");
+        const isActivePublicCashCustodian =
+          roles.includes("comprehensive_director") &&
+          account.publicCashCustody?.currentCustodianId === actor;
+        if (account.kind === "public_cash") {
+          if (!isFinanceDirector && !isActivePublicCashCustodian) {
+            throw new ForbiddenException("公共现金本金归还冲销仅限在任综合部主管或财务主管办理");
+          }
+        } else if (!isFinanceDirector) {
+          throw new ForbiddenException("对公账户本金归还冲销仅限财务主管办理");
+        }
+
+        const pendingReview = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: account.id, status: "pending_review" },
+          select: { id: true }
+        });
+        if (pendingReview) {
+          throw rejected("该资金账户存在待复核的余额核对更正，暂不可冲销本金归还实付");
+        }
+
+        const current = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: account.id, status: "confirmed" },
+          orderBy: { version: "desc" },
+          include: { sources: true }
+        });
+        if (!current || current.balanceYuan === null) {
+          throw rejected("资金账户余额未核对，暂不可冲销本金归还实付");
+        }
+        if (expectedRegistrationId && current.id !== expectedRegistrationId) {
+          throw rejected("资金账户余额核对版本已变化，请刷新后重试");
+        }
+
+        const originReg = payment.registration ?? await tx.fundAccountBalanceRegistration.findUnique({
+          where: { id: payment.registrationId },
+          select: { id: true, version: true }
+        });
+        if (!originReg) {
+          throw rejected("原归还实付缺少资金登记记录，无法自动冲销");
+        }
+        if (await hasSubsequentConfirmedCorrection(tx, account.id, originReg.version)) {
+          throw rejected("该笔本金归还实付之后账户已完成新的余额核对更正，为避免破坏最新核对余额，禁止直接冲销，请通过余额核对更正处理");
+        }
+
+        if (!payment.allocations.length) {
+          throw rejected("该笔本金归还实付缺少资金来源扣减明细，无法自动冲销回补");
+        }
+
+        const [originRegSources, lineageBatches] = await Promise.all([
+          tx.fundAccountSourceBatch.findMany({
+            where: { registrationId: payment.registrationId },
+            select: { id: true, previousSourceBatchId: true }
+          }),
+          tx.fundAccountSourceBatch.findMany({
+            where: {
+              registration: {
+                accountId: account.id,
+                status: "confirmed",
+                version: { gte: originReg.version }
+              }
+            },
+            select: { id: true, previousSourceBatchId: true }
+          })
+        ]);
+
+        const originChildByPrev = new Map<string, string>();
+        for (const batch of originRegSources) {
+          if (batch.previousSourceBatchId) {
+            originChildByPrev.set(batch.previousSourceBatchId, batch.id);
+          }
+        }
+        const currentSourceIds = current.sources.map((s) => s.id);
+        const restoreByBatchId = new Map<string, Prisma.Decimal>();
+        let restoreSum = new RegisteredBalanceDecimal(0);
+
+        for (const alloc of payment.allocations) {
+          const originChildId = originChildByPrev.get(alloc.sourceBatchId);
+          if (!originChildId) {
+            throw rejected("原归还实付扣减的来源批次记录不完整，无法自动冲销回补");
+          }
+          const descendants = findDescendantSourceBatchIds(originChildId, currentSourceIds, lineageBatches);
+          if (descendants.length !== 1) {
+            throw rejected("原归还实付扣减的来源批次已拆分或已核对调整，无法自动冲销回补");
+          }
+          const targetId = descendants[0]!;
+          const amount = new RegisteredBalanceDecimal(alloc.amountYuan.toFixed(4));
+          restoreByBatchId.set(
+            targetId,
+            (restoreByBatchId.get(targetId) ?? new RegisteredBalanceDecimal(0)).plus(amount)
+          );
+          restoreSum = restoreSum.plus(amount);
+        }
+
+        const paymentAmount = new RegisteredBalanceDecimal(payment.amountYuan.toFixed(4));
+        if (!restoreSum.eq(paymentAmount)) {
+          throw rejected("冲销回补来源合计与原实付金额不一致，无法办理冲销");
+        }
+
+        const nextPaidYuan = new RegisteredBalanceDecimal(row.paidYuan.toFixed(4)).minus(paymentAmount);
+        if (nextPaidYuan.lt(0) || !row.approvedYuan || !["partially_paid", "paid"].includes(row.status)) {
+          throw rejected("当前归还申请状态不支持冲销该笔实付");
+        }
+        const nextStatus: PrincipalReturnStatus = nextPaidYuan.eq(0) ? "approved" : "partially_paid";
+
+        await tx.registeredFundAccount.update({
+          where: { id: account.id },
+          data: { writeRevision: { increment: 1 } }
+        });
+        const latest = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
+          where: { accountId: account.id },
+          orderBy: { version: "desc" }
+        });
+        const now = new Date();
+        const reversalRegistration = await tx.fundAccountBalanceRegistration.create({
+          data: {
+            kind: "principal_return_reversal",
+            status: "confirmed",
+            accountId: account.id,
+            previousRegistrationId: current.id,
+            version: latest.version + 1,
+            balanceYuan: new RegisteredBalanceDecimal(current.balanceYuan.toFixed(4)).plus(paymentAmount),
+            coveredExecutionIds: current.coveredExecutionIds,
+            asOfDate: current.asOfDate,
+            evidenceReference: payment.evidenceReference,
+            reconciliationNote: "本金归还实付冲销回补",
+            reason: `本金归还实付冲销回补：${reason}`,
+            idempotencyKey: `principal-return-reversal:${input.idempotencyKey}`,
+            payloadFingerprint: fingerprint([payment.id, account.id, paymentAmount.toFixed(4), reason]),
+            createdByUserId: actor,
+            confirmedByUserId: actor,
+            confirmedAt: now
+          }
+        });
+        await tx.fundAccountSourceBatch.createMany({
+          data: current.sources.map((source) => ({
+            id: randomUUID(),
+            registrationId: reversalRegistration.id,
+            lineNo: source.lineNo,
+            previousSourceBatchId: source.id,
+            sourceStatus: source.sourceStatus,
+            sourceName: source.sourceName,
+            projectStatus: source.projectStatus,
+            projectId: source.projectId,
+            amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).plus(
+              restoreByBatchId.get(source.id) ?? 0
+            )
+          }))
+        });
+
+        await tx.registeredPrincipalReturnPayment.update({
+          where: { id: payment.id },
+          data: {
+            status: "reversed",
+            reversedAt: now,
+            reversedByUserId: actor,
+            reversalReason: reason,
+            reversalRegistrationId: reversalRegistration.id,
+            reversalIdempotencyKey: input.idempotencyKey
+          }
+        });
+
+        const application = await tx.registeredPrincipalReturnApplication.update({
+          where: { id },
+          data: {
+            paidYuan: nextPaidYuan,
+            status: nextStatus,
+            revision: { increment: 1 }
+          }
+        });
+
+        return {
+          application,
+          paymentId: payment.id,
+          auditMetadata: {
+            reversedPaymentId: payment.id,
+            reversalRegistrationId: reversalRegistration.id,
+            scopeKey: account.scopeKey,
+            amountYuan: paymentAmount.toFixed(4),
+            reason,
+            previousStatus: row.status,
+            nextStatus
+          }
+        };
+      }
+    );
+  }
+
   async list(actor: string) {
     return this.prisma.$transaction(async tx => {
       const globalRoles = await currentFundCompanyRoles(tx,actor);
@@ -406,7 +627,7 @@ export class FundPrincipalReturnService {
             }
           }
         }),
-        tx.registeredPrincipalReturnApplication.findMany({where:scoped,include:{payments:{include:{allocations:true}}},orderBy:{createdAt:"desc"}}),
+        tx.registeredPrincipalReturnApplication.findMany({where:scoped,include:{payments:{include:{allocations:true,registration:{select:{version:true}}}}},orderBy:{createdAt:"desc"}}),
         principalReturnPayableScopeSplit(tx,actor,globalRoles),
         loadInboundRollingDataWithBilateralOffsets(tx)
       ]);
@@ -471,11 +692,47 @@ export class FundPrincipalReturnService {
       const originProjectIds = [...new Set(origins.flatMap(row=>row.projectId ? [row.projectId] : []))];
       const applicationRoundIds = [...new Set(applications.map(row=>row.approvalInstanceId))];
       const allocationBatchIds = [...new Set(applications.flatMap(app=>app.payments.flatMap(pay=>pay.allocations.map(line=>line.sourceBatchId))))];
-      const [projects, rounds, batches] = await Promise.all([
+      const paymentAccountIds = [...new Set(applications.flatMap(app=>app.payments.map(pay=>pay.accountId).filter(Boolean)))];
+      const [projects, rounds, batches, paymentAccountRegs, publicCashCustody] = await Promise.all([
         originProjectIds.length ? tx.project.findMany({where:{id:{in:originProjectIds}},select:{id:true,name:true}}) : Promise.resolve([]),
         applicationRoundIds.length ? tx.approvalInstance.findMany({where:{id:{in:applicationRoundIds},status:"approval_pending"}}) : Promise.resolve([]),
-        allocationBatchIds.length ? tx.fundAccountSourceBatch.findMany({where:{id:{in:allocationBatchIds}}}) : Promise.resolve([])
+        allocationBatchIds.length ? tx.fundAccountSourceBatch.findMany({where:{id:{in:allocationBatchIds}}}) : Promise.resolve([]),
+        paymentAccountIds.length && typeof (tx as { fundAccountBalanceRegistration?: { findMany?: unknown } }).fundAccountBalanceRegistration?.findMany === "function"
+          ? tx.fundAccountBalanceRegistration.findMany({
+              where: { accountId: { in: paymentAccountIds }, status: { in: ["confirmed", "pending_review"] } },
+              select: { id: true, accountId: true, version: true, kind: true, status: true }
+            })
+          : Promise.resolve([]),
+        paymentAccountIds.length && globalRoles.includes("comprehensive_director") && typeof (tx as { publicCashCustody?: { findFirst?: unknown } }).publicCashCustody?.findFirst === "function"
+          ? tx.publicCashCustody.findFirst({ select: { currentCustodianId: true } })
+          : Promise.resolve(null)
       ]);
+      const latestConfirmedRegByAccountId = new Map<string, { id: string; version: number }>();
+      const maxCorrectionVersionByAccountId = new Map<string, number>();
+      const pendingReviewAccountIds = new Set<string>();
+      for (const reg of paymentAccountRegs) {
+        if (reg.status === "pending_review") {
+          pendingReviewAccountIds.add(reg.accountId);
+          continue;
+        }
+        if (reg.status === "confirmed") {
+          const prev = latestConfirmedRegByAccountId.get(reg.accountId);
+          if (!prev || reg.version > prev.version) {
+            latestConfirmedRegByAccountId.set(reg.accountId, { id: reg.id, version: reg.version });
+          }
+          if (reg.kind === "correction") {
+            const prevMax = maxCorrectionVersionByAccountId.get(reg.accountId) ?? 0;
+            if (reg.version > prevMax) {
+              maxCorrectionVersionByAccountId.set(reg.accountId, reg.version);
+            }
+          }
+        }
+      }
+      const actorIsFinanceDirector = globalRoles.includes("finance_director");
+      const actorIsPublicCashCustodian = Boolean(
+        globalRoles.includes("comprehensive_director") &&
+        publicCashCustody?.currentCustodianId === actor
+      );
       const projectNameById = new Map(projects.map(project => [project.id, project.name]));
       const roundById = new Map(rounds.map(round => [round.id, round]));
       const batchNameById = new Map(batches.map(batch => [batch.id, batch.sourceName]));
@@ -567,10 +824,38 @@ export class FundPrincipalReturnService {
                 canReduce:approved && globalRoles.includes("finance_director"),
                 canPay:approved && payableScopeKeys.length>0,
                 requiresDirectorProxyReason:approved && primaryDutyScopeKeys.length === 0 && directorProxyScopeKeys.length > 0,
-                payments:row.payments.map(pay=>({id:pay.id,amountYuan:pay.amountYuan.toFixed(4),paidOn:pay.paidOn,scopeKey:pay.scopeKey,evidenceReference:pay.evidenceReference,
-                  sourceAllocations:pay.allocations.map(line=>({sourceBatchId:line.sourceBatchId,
-                    sourceLabel:batchNameById.get(line.sourceBatchId) ?? "原资金来源待核对",amountYuan:line.amountYuan.toFixed(4)})),
-                })),
+                payments:row.payments.map(pay=>{
+                  const payStatus = (pay as { status?: string }).status ?? "confirmed";
+                  const payReversedAt = (pay as { reversedAt?: Date | null }).reversedAt ?? null;
+                  const payReversalReason = (pay as { reversalReason?: string | null }).reversalReason ?? null;
+                  const hasRoleAuthority =
+                    pay.scopeKey === "public_cash"
+                      ? actorIsFinanceDirector || actorIsPublicCashCustodian
+                      : actorIsFinanceDirector;
+                  const payRegVersion = (pay as { registration?: { version?: number } | null }).registration?.version ?? null;
+                  const maxCorr = maxCorrectionVersionByAccountId.get(pay.accountId) ?? null;
+                  const hasPendingReview = pendingReviewAccountIds.has(pay.accountId);
+                  let reverseBlockedReason: string | null = null;
+                  if (payStatus === "confirmed" && hasRoleAuthority) {
+                    if (hasPendingReview) {
+                      reverseBlockedReason = "该资金账户存在待复核的余额核对更正，暂不可冲销";
+                    } else if (payRegVersion !== null && maxCorr !== null && maxCorr > payRegVersion) {
+                      reverseBlockedReason = "该笔实付之后账户已完成新的余额核对更正，禁止直接冲销";
+                    }
+                  }
+                  const canReverse = payStatus === "confirmed" && hasRoleAuthority && !reverseBlockedReason;
+                  return {
+                    id:pay.id,amountYuan:pay.amountYuan.toFixed(4),paidOn:pay.paidOn,scopeKey:pay.scopeKey,evidenceReference:pay.evidenceReference,
+                    status: payStatus as "confirmed" | "reversed",
+                    reversedAt: payReversedAt ? payReversedAt.toISOString() : null,
+                    reversalReason: payReversalReason,
+                    canReverse,
+                    reverseBlockedReason,
+                    currentAccountRegistrationId: latestConfirmedRegByAccountId.get(pay.accountId)?.id ?? null,
+                    sourceAllocations:pay.allocations.map(line=>({sourceBatchId:line.sourceBatchId,
+                      sourceLabel:batchNameById.get(line.sourceBatchId) ?? "原资金来源待核对",amountYuan:line.amountYuan.toFixed(4)})),
+                  };
+                }),
               };
             })),
           };
@@ -660,6 +945,10 @@ export class FundPrincipalReturnService {
           public."RegisteredPrincipalReturnPayment_conservation", public."FundAccountBalanceRegistration_principal_return" IMMEDIATE`);
         if (action === "apply") {
           await tx.$executeRaw(Prisma.sql`SET CONSTRAINTS public."RegisteredPrincipalReturnApproval_binding" IMMEDIATE`);
+        }
+        if (action === "reverse_payment") {
+          await tx.$executeRaw(Prisma.sql`SET CONSTRAINTS public."FundAccountBalanceRegistration_principal_return_reversal",
+            public."RegisteredPrincipalReturnPayment_reversal_check" IMMEDIATE`);
         }
         if (paymentId) {
           await tx.$executeRaw(Prisma.sql`SET CONSTRAINTS public."FundAccountBalanceRegistration_conserve",

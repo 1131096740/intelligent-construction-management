@@ -1,6 +1,6 @@
 # 项目经营总账、历史接管、资金往来与付款执行活文档（Living Spec）
 
-> **本文档状态**：现行权威活文档（Living Spec）。整合自 [`2026-08-12` 正式规格](2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md)（其中第 28–29 节受门禁硬解析保持原位不变）、`2026-11-05` 简化规格（`PAY-01`–`PAY-17`、`HIS-01`–`HIS-12`、`FND-01`–`FND-23`、`OPS-01`–`OPS-16`）、`#279` 必要支出预留、`#275` 清分对账、`#280` 资金争议、`#108` 只读导出与工作预算、`2026-10-19` 公司互转、`2026-12-08` 公共现金支付与现金回流、`2026-12-10` 历史收款三态防错与营业外收入（Epic `#687`）、[`2026-12-14` 对上合同收款与收款公司资金账户实时联动](2026-12-14-upward-remittance-fund-account-linkage.md)（Epic `#779`）、`2026-12-14` 公司间互转 V2 联动资金账户与全站实付权限硬边界收口、[`2026-12-14` 垫资/借款全额录借入与出资方滚动归还补录](2026-12-14-principal-repayment-backfill-and-contributor-rolling-ledger.md)（Epic `#783`）、[`2026-12-15` 对外出借资金与统一借款总台账](2026-12-15-outbound-loans-and-unified-loan-ledger.md)（Epic `#813` / `#814`–`#817`，迁移 `#399` & `#401`）、`2026-12-16` 我方公司自营总包项目模式（`#842`/`#843` 及 PR 3，迁移 `#406`）、`2026-12-18` 财务与资金深度优化 Phase 1/2（`#846` 迁移 `#407`；内部银行净头寸、公共现金统一池自动扣减与同账户跨项目放行、老项目旧欠抵扣与公司统筹资金三通道，迁移 `#408` & `#409`），以及 `#559`/`#560`/`#578`/`#616`–`#618`/`#634`–`#635`/`#665`–`#669`/`#682`/`#704`/`#707` 等主线演进。旧日期规格已归档至 [`../archive/specs/`](../archive/specs/)。
+> **本文档状态**：现行权威活文档（Living Spec）。整合自 [`2026-08-12` 正式规格](2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md)（其中第 28–29 节受门禁硬解析保持原位不变）、`2026-11-05` 简化规格（`PAY-01`–`PAY-17`、`HIS-01`–`HIS-12`、`FND-01`–`FND-23`、`OPS-01`–`OPS-16`）、`#279` 必要支出预留、`#275` 清分对账、`#280` 资金争议、`#108` 只读导出与工作预算、`2026-10-19` 公司互转、`2026-12-08` 公共现金支付与现金回流、`2026-12-10` 历史收款三态防错与营业外收入（Epic `#687`）、[`2026-12-14` 对上合同收款与收款公司资金账户实时联动](2026-12-14-upward-remittance-fund-account-linkage.md)（Epic `#779`）、`2026-12-14` 公司间互转 V2 联动资金账户与全站实付权限硬边界收口、[`2026-12-14` 垫资/借款全额录借入与出资方滚动归还补录](2026-12-14-principal-repayment-backfill-and-contributor-rolling-ledger.md)（Epic `#783`）、[`2026-12-15` 对外出借资金与统一借款总台账](2026-12-15-outbound-loans-and-unified-loan-ledger.md)（Epic `#813` / `#814`–`#817`，迁移 `#399` & `#401`）、`2026-12-16` 我方公司自营总包项目模式（`#842`/`#843` 及 PR 3，迁移 `#406`）、`2026-12-18` 财务与资金深度优化 Phase 1–3（Phase 1 `#846` 迁移 `#407` P0 账表修平基线；Phase 2 `#847` 迁移 `#408` & `#409` 内部银行净头寸、公共现金统一池自动扣减与同账户跨项目放行、老项目旧欠抵扣与公司统筹资金三通道；Phase 3 迁移 `#410` 老板 4 张决策总表、正式本金归还实付冲销与常规报销实付冲销闭环），以及 `#559`/`#560`/`#578`/`#616`–`#618`/`#634`–`#635`/`#665`–`#669`/`#682`/`#704`/`#707` 等主线演进。旧日期规格已归档至 [`../archive/specs/`](../archive/specs/)。
 
 ---
 
@@ -153,3 +153,26 @@
    - **通道 1 · 合同冲抵系统外老项目旧欠核销（`ContractLegacyDebtOffset`，`/合同管理/老项目旧欠抵扣/*`）**：严守「三不改一精准」——绝不修改原合同纸面已结/已付总额与应付余额、绝不动任何银行或公共现金余额、生效后精准投影扣减该新项目经营总账 `confirmed_cost`（表内合同同步扣减 `linkedCompanyEntityId` 公司分账成本）并触发项目收口失效重算；事务锁内执行防负成本硬护栏（累计核销 + 冲减原成本类现金回流 ≤ 合同累计有效已确认结算成本）；5 态状态机，综合部/合同部/财务可提交，**`finance_director`（财务主管）复核通过即生效**（自审及冲销须本人登录密码二次确认），会计与高管只读，合同详情页显式展示「纸面已结 − 抵扣老项目旧欠 = 本项目真实成本」。
    - **通道 2 · 系统外老项目回款 / 公司统筹自有资金入账（`CompanyPoolReceipt`，`/资金账户/统筹资金入账/*`）**：5 态状态机，覆盖老项目回款、公司自有统筹注入与其他统筹资金，执行动态 `latestConfirmed.asOfDate` 三态防错与双轨把关；`post_opening_add` 生效时实时增加目标账户余额并建 `projectStatus = 'pending', projectId = null` 统筹池批次（全站出款可用），**绝不生成外部借款/待还本金、绝不写入任何系统新项目利润**；支持跨 `correction` / 批次占用防线密码确认冲销，完整接入资金明细账（`company_pool_receipt` / `company_pool_receipt_reversal`）与内部银行总表桶 ④。
    - **通道 3 · 多项目混池现金回流升级（`ProjectCashReturnRegistration.attributionScope`）**：扩展 `attributionScope: 'project' | 'company_pool'` 与可空 `projectId`（数据库 CHECK 保证 `company_pool => projectId IS NULL AND sourceKind = 'other' AND reduceOriginalCost = false`）；混池回流无需绑定单一项目，实收现金进入公共现金 `projectStatus = 'pending'` 统筹池、手续费记公司日常资金费用（不强挂任何单一项目经营成本），同步接入内部银行总表桶 ④ 保证账实勾稽 `0.00`。
+
+---
+
+## 七、P0 账表修平基线、老板 4 张决策总表与实付冲销闭环（`2026-12-18` Phase 1 & Phase 3，迁移 `#407` & `#410`）
+
+1. **Phase 1 P0 账表修平基线（`#846`，迁移 `#407`）**：
+   - **公司替项目垫资调减防虚增（`RegisteredPaymentProjectAdvanceAdjustment`）**：合同实付发生向下更正（`payment_correction`）或退款（`payment_refund`）时，同事务追加只增调减事实并由升级后的 `jg_registered_principal_return_application_check()` 在数据库层扣除，防止待归还本金虚高或超额发起归还；
+   - **跨公司代付反向冲减（`InterEntityRelationshipEntry.entryKind = 'proxy_payment_reversal'`）**：合同实付向下更正或退款同步冲减原 `proxy_payment` 跨公司代付债，数据库触发器硬锁「累计冲减 + 已还/在途 `CompanyTransfer` 占用 ≤ 原代付额」；
+   - **待补合同暂付款资金账户实时联动**：`TemporaryContractAdvanceExecution` 与 `TemporaryContractAdvanceRefund` 补充资金账户关联与 `temporary_contract_advance_payment` / `temporary_contract_advance_refund` 明细流水口径（完整支持 `not_included` 扣减/回补与 `included_in_opening` 不动余额）；
+   - **跨公司对外出借抵扣债纳入公司互转归还闭环**：升级 `company_transfer_debt_limit()` 与 `jg_company_repayment_ownership_date()`，使 `outbound_loan_offset` 跨公司债与 `proxy_payment` 同等支持通过公司互转 V2 归还并受归属日期护栏保护。
+2. **老板 4 张核心财务决策总表（Phase 3，`/财务报表中心`，`/finance-reports/*`，与 `/资金账户/内部银行总表` 构成五表闭环）**：
+   - 面向老板、管理层及财务/综合部的只读经营决策总表中心（全部支持多维筛选与标准 `.xlsx` 导出，零业务写入）：
+     1. **往来方全局对账总表（`counterparties`）**：跨项目统一汇总各供应商/施工企业/合作方与个人往来的应收、应付、已付、对外出借抵扣、老项目旧欠核销及净余额，支持点击下钻逐项目明细与原单；
+     2. **项目汇总对比总表（`projects`）**：跨项目横向对比业主确认收入、项目营业外收入、扣除老项目旧欠抵扣后的真实已确认成本、当前经营盈亏与内部银行净头寸；
+     3. **公司资金矩阵总表（`companies`）**：N×N 矩阵全景展示我方各参与公司间互转借款、代付及对外出借跨公司抵扣形成的双边债权债务与净欠款结算建议；
+     4. **公司统筹费用与日常支出总表（`overhead`）**：集中归集公司日常报销、银行手续费、非项目营业外收支、统筹资金入账与混池现金回流等 6 项核心指标及月度/近期明细，严禁与项目经营成本混淆。
+3. **正式本金归还实付冲销闭环（Phase 3，迁移 `#410`，`POST /fund-accounts/principal-returns/applications/:id/payments/:paymentId/reverse`）**：
+   - **权限与二次确认**：对公户归还实付冲销仅限活跃全局 `finance_director`；公共现金归还实付冲销仅限在任 `comprehensive_director`（公共现金保管人）或 `finance_director`；均须填写冲销作废原因并经本人登录密码二次确认，前端采用 `*WithCapability` 能力二次核验；
+   - **跨更正防线与原子回补**：服务层（复用 `hasSubsequentConfirmedCorrection`）与数据库 `DEFERRABLE` 约束触发器（`jg_principal_return_reversal_check`）双层拦截该笔实付后存在已确认 `correction` 余额更正或存在 `pending_review` 更正的冲销请求；通过校验后在 `Serializable` 事务内原子标记 `RegisteredPrincipalReturnPayment.status = 'reversed'`、写入 `RegisteredPrincipalReturnCommand(action = 'reverse_payment')`、新建 `principal_return_reversal`（本金归还冲销回补）资金登记并按递归血缘精准回补原扣减后代来源批次与账户余额、同步回退原归还申请 `paidYuan` 与状态（恢复为 `approved` 或 `partially_paid`）及出资方滚动待归还本金，写审计日志并同步映射至资金明细账与内部银行总表（外部借入归还侧净抵扣，保持账实勾稽 `0.00`）。
+4. **常规费用报销实付冲销闭环（Phase 3，迁移 `#410`，`POST /expense-claims/:claimId/payment-executions/:executionId/reverse`）**：
+   - **适用范围与账户权限硬边界**：专用于常规费用报销（`claimType = 'reimbursement'`，涵盖单笔实付与合并批量实付生成的单张实付记录；`incidental_expense` 继续使用既有退款/金额更正闭环）；对公户报销实付冲销**严格仅限** `finance_director` 密码二次确认，公共现金报销实付冲销**严格仅限**在任 `comprehensive_director`（公共现金保管人）密码二次确认；
+   - **防破坏硬拦截**：严禁对已存在生效 `PaymentExecutionRefund` 退款、已关联活跃 `CompanyTransfer` 代付归还、已关联生效公共现金成本归属确认、或核对日后实扣且已跨后续已确认 `correction` 余额更正的实付执行冲销；数据库触发器同时禁止向已冲销实付追加退款，并在采购批次付款容量核算中自动剔除已冲销实付；
+   - **原子回补与可重付**：核对日后实扣（`not_included`）同事务新建 `expense_payment_reversal`（报销实付冲销回补）资金登记并精准回补原账户余额与原来源后代批次；核对日前已含期初（`included_in_opening`）冲销严格不改动账户余额；均同步回退 `ExpenseClaim.fundedAmountCents` 与单据状态（恢复至 `approved_pending_payment` 或 `partially_paid` 以便重新办理实付）、按需追加经营总账红冲分录、写审计日志并同步映射至资金明细账与内部银行总表（出款侧净抵扣，保持账实勾稽 `0.00`）。

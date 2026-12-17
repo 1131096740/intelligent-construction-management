@@ -14,6 +14,12 @@ export interface PrincipalReturnPayment {
   paidOn: string;
   scopeKey: string;
   evidenceReference: string;
+  status?: "confirmed" | "reversed";
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+  canReverse?: boolean;
+  reverseBlockedReason?: string | null;
+  currentAccountRegistrationId?: string | null;
   sourceAllocations: Array<{ sourceBatchId: string; sourceLabel: string; amountYuan: string }>;
 }
 export interface PrincipalReturnApplication {
@@ -149,4 +155,31 @@ export async function payPrincipalReturn(command: Extract<PrincipalReturnCommand
     responseIsCurrent, method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...command.input, idempotencyKey: command.idempotencyKey, confirmationPassword: password || undefined }),
   }));
+}
+
+export interface ReversePrincipalReturnPaymentInput {
+  expectedRevision: number;
+  expectedRegistrationId?: string;
+  reason: string;
+  confirmationPassword: string;
+  idempotencyKey: string;
+}
+
+export async function reversePrincipalReturnPayment(
+  applicationId: string,
+  paymentId: string,
+  input: ReversePrincipalReturnPaymentInput,
+  responseIsCurrent: () => boolean
+) {
+  return result<ReturnResult>(
+    await apiFetch(
+      `/fund-accounts/principal-returns/applications/${encodeURIComponent(applicationId)}/payments/${encodeURIComponent(paymentId)}/reverse`,
+      {
+        responseIsCurrent,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input)
+      }
+    )
+  );
 }

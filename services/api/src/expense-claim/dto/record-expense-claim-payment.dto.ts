@@ -185,3 +185,23 @@ export class ReverseEmployeeLoanRepaymentDto {
   @IsMaxUnicodeTextLength({ max: 256, message: "当前密码格式不正确" })
   confirmationPassword!: string;
 }
+
+export class ReverseExpenseClaimPaymentExecutionDto {
+  @IsString({ message: "冲销原因必须是文字" })
+  @MinLength(1, { message: "请填写冲销原因" })
+  @IsMaxUnicodeTextLength({ max: 500, message: "冲销原因不能超过 500 个字符" })
+  reason!: string;
+
+  @IsString({ message: "当前密码必须是文字" })
+  @MinLength(1, { message: "请输入当前登录密码确认冲销" })
+  @IsMaxUnicodeTextLength({ max: 256, message: "当前密码格式不正确" })
+  confirmationPassword!: string;
+
+  @IsOptional()
+  @IsUUID("4", { message: "余额核对版本格式不正确" })
+  expectedRegistrationId?: string;
+
+  @IsOptional()
+  @IsUUID("4", { message: "请求标识格式不正确，请刷新后重试" })
+  idempotencyKey?: string;
+}

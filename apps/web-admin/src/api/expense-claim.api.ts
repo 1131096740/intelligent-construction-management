@@ -170,6 +170,7 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     canRecordLoanPublicCashRepayment?: boolean;
     canConfirmLoanRepayment: boolean;
     canReverseLoanRepayment: boolean;
+    canReversePaymentExecution?: boolean;
   };
   paymentExecutions: Array<{
     id: string;
@@ -182,6 +183,12 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     recordedByUserId: string;
     note: string | null;
     createdAt: string;
+    status?: "confirmed" | "reversed";
+    reversedAt?: string | null;
+    reversalReason?: string | null;
+    canReverse?: boolean;
+    reverseBlockedReason?: string | null;
+    currentAccountRegistrationId?: string | null;
     paymentBatch?: {
       id: string;
       code: string;
@@ -1077,6 +1084,35 @@ export async function reverseExpenseClaimLoanRepayment(
     reversalEntryId: string;
     status: string;
     balanceAmountCents: string;
+  }>;
+}
+
+export async function reverseExpenseClaimPaymentExecution(
+  claimId: string,
+  executionId: string,
+  body: {
+    reason: string;
+    confirmationPassword: string;
+    expectedRegistrationId?: string;
+    idempotencyKey?: string;
+  }
+) {
+  const response = await apiFetch(
+    `/expense-claims/${encodeURIComponent(claimId)}/payment-executions/${encodeURIComponent(executionId)}/reverse`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  await ensureOk(response);
+  return response.json() as Promise<{
+    executionId: string;
+    expenseClaimId: string;
+    paidAmountCents: string;
+    status: string;
+    reversalRegistrationId: string | null;
+    replayed: boolean;
   }>;
 }
 
