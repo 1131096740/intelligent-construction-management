@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import type { ExecutiveProjectOverview, ExecutiveProjectOverviewRow } from "../project-operating.config";
 import { glossaryTermForOperatingLabel, type OperatingMetricItem } from "../project-operating-metrics";
 
-defineProps<{
-  executiveOverview: ExecutiveProjectOverview | null;
-  summaryItems: OperatingMetricItem[];
-  loading: boolean;
-  error: string;
-  projectSwitching: boolean;
-}>();
+withDefaults(
+  defineProps<{
+    executiveOverview: ExecutiveProjectOverview | null;
+    summaryItems: OperatingMetricItem[];
+    loading: boolean;
+    error: string;
+    projectSwitching: boolean;
+    canOpenFinanceReports?: boolean;
+  }>(),
+  {
+    canOpenFinanceReports: true
+  }
+);
 
 const emit = defineEmits<{
   "select-project": [projectId: string];
@@ -25,16 +32,48 @@ const executiveTableColumns: PrimaryTableCol<ExecutiveProjectOverviewRow>[] = [
 <template>
   <section class="executive-panel">
     <div class="executive-panel__head">
-      <div>
-        <h2>跨项目经营总览</h2>
-        <p>按当前可见项目汇总合同、结算、付款、实收和数据缺口</p>
+      <div class="executive-panel__copy">
+        <div class="executive-panel__title-row">
+          <h2>跨项目经营总览</h2>
+          <t-tag
+            v-if="executiveOverview?.summary.integrityStatusLabel"
+            size="small"
+            variant="light"
+            :theme="(executiveOverview?.summary.dataGapCount ?? 0) > 0 ? 'warning' : 'success'"
+          >
+            {{ executiveOverview.summary.integrityStatusLabel }}
+          </t-tag>
+          <span
+            v-if="executiveOverview?.summary.asOfDate"
+            class="executive-panel__date"
+          >
+            基准日 {{ executiveOverview.summary.asOfDate }}
+          </span>
+        </div>
+        <p>按当前可见项目汇总合同、已确认收支、经营盈亏、现金头寸和数据缺口</p>
       </div>
-      <span
-        v-if="loading"
-        class="executive-panel__loading"
-      >
-        正在汇总
-      </span>
+      <div class="executive-panel__actions">
+        <span
+          v-if="loading"
+          class="executive-panel__loading"
+        >
+          正在汇总
+        </span>
+        <JgBusinessRecordLink
+          v-if="canOpenFinanceReports"
+          :to="{ path: '/财务报表中心', query: { tab: 'projects' } }"
+          appearance="button-outline"
+          size="small"
+          label="多项目经营对比总表"
+        />
+        <JgBusinessRecordLink
+          v-if="canOpenFinanceReports"
+          to="/资金账户/内部银行总表"
+          appearance="button-outline"
+          size="small"
+          label="项目内部银行总表"
+        />
+      </div>
     </div>
 
     <t-alert
@@ -108,6 +147,31 @@ const executiveTableColumns: PrimaryTableCol<ExecutiveProjectOverviewRow>[] = [
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-md);
+}
+
+.executive-panel__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+}
+
+.executive-panel__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.executive-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.executive-panel__date {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
 }
 
 .executive-panel__head h2 {

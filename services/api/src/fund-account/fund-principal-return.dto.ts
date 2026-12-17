@@ -110,3 +110,22 @@ export class PayPrincipalReturnDto {
   @MaxLength(500, {message:"财务主管代办原因不能超过500字"})
   directorProxyReason?: string;
 }
+
+export class ReversePrincipalReturnPaymentDto {
+  @IsInt({message:"归还申请版本不正确"})
+  @Min(1, {message:"归还申请版本不正确"})
+  expectedRevision!: number;
+
+  @IsOptional()
+  @IsUUID("4", {message:"余额核对版本不正确"})
+  expectedRegistrationId?: string;
+
+  @Length(1, 1000, {message:"请填写冲销作废原因"})
+  reason!: string;
+
+  @Length(1, 128, {message:"请输入本人密码"})
+  confirmationPassword!: string;
+
+  @IsUUID("4", {message:"请求标识不正确，请刷新后重试"})
+  idempotencyKey!: string;
+}

@@ -4,7 +4,7 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { ActPrincipalReturnDto, ApplyPrincipalReturnDto, PayPrincipalReturnDto } from "./fund-principal-return.dto";
+import { ActPrincipalReturnDto, ApplyPrincipalReturnDto, PayPrincipalReturnDto, ReversePrincipalReturnPaymentDto } from "./fund-principal-return.dto";
 import { FundPrincipalReturnNotificationService } from "./fund-principal-return-notification.service";
 import { FundPrincipalReturnService } from "./fund-principal-return.service";
 
@@ -32,6 +32,17 @@ export class FundPrincipalReturnController {
   @Post("applications/:id/payments")
   pay(@CurrentUser() actor: AuthenticatedUser, @Param("id",new ParseUUIDPipe({version:"4"})) id: string, @Body() input: PayPrincipalReturnDto) {
     return this.returns.pay(actor.id,id,input);
+  }
+
+  @RequireGlobalPositions("finance_director", "comprehensive_director")
+  @Post("applications/:id/payments/:paymentId/reverse")
+  reversePayment(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
+    @Param("paymentId", new ParseUUIDPipe({ version: "4" })) paymentId: string,
+    @Body() input: ReversePrincipalReturnPaymentDto
+  ) {
+    return this.returns.reversePayment(actor.id, id, paymentId, input);
   }
 
   @ServiceScopedAuth("服务层按当前待办/经办责任身份校验本金归还短信状态查询权限")

@@ -42,6 +42,18 @@
         </div>
         <div class="cockpit-header__actions">
           <JgBusinessRecordLink
+            v-if="canOpenFinanceReports"
+            :to="{ path: '/财务报表中心', query: { tab: 'projects' } }"
+            appearance="button-outline"
+            label="多项目经营对比总表"
+          />
+          <JgBusinessRecordLink
+            v-if="canOpenFinanceReports"
+            to="/资金账户/内部银行总表"
+            appearance="button-outline"
+            label="项目内部银行总表"
+          />
+          <JgBusinessRecordLink
             v-if="selectedProjectId"
             :to="{ path: '/业主结算与收款', query: { projectId: selectedProjectId } }"
             appearance="button-outline"
@@ -277,6 +289,7 @@
             :loading="loadingExecutiveOverview"
             :error="executiveMessage"
             :project-switching="projectSwitching"
+            :can-open-finance-reports="canOpenFinanceReports"
             @select-project="selectExecutiveProject"
           />
 
@@ -1832,6 +1845,21 @@ const canManageProjectEntities = computed(
 
 const canViewExecutiveOverview = computed(
   () => auth.user?.globalRoleKeys.some((role) => GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS.has(role)) ?? false
+);
+
+const FINANCE_REPORTS_ROLE_KEYS = new Set([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "comprehensive_director",
+  "super_admin"
+]);
+
+const canOpenFinanceReports = computed(
+  () => auth.user?.globalRoleKeys.some((role) => FINANCE_REPORTS_ROLE_KEYS.has(role)) ?? false
 );
 
 const ownerSettlementVisible = ref(false);

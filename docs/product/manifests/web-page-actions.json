@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 580,
+    "registeredActionCount": 582,
     "pageActionCount": 102,
-    "backgroundActionCount": 478,
-    "reachableVueFileCount": 312,
-    "routeRootCount": 125,
-    "totalVueFileCount": 315,
-    "parsedVueFileCount": 315,
-    "reachableProductionModuleCount": 563,
-    "templateEventDirectiveCount": 2370,
+    "backgroundActionCount": 480,
+    "reachableVueFileCount": 317,
+    "routeRootCount": 126,
+    "totalVueFileCount": 320,
+    "parsedVueFileCount": 320,
+    "reachableProductionModuleCount": 570,
+    "templateEventDirectiveCount": 2400,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 573,
-    "candidateProductionMutationConsumerCount": 573,
-    "acceptedProductionMutationConsumerCount": 573,
-    "productionMutationConsumerPairCount": 573,
+    "coveredProductionMutationConsumerCount": 575,
+    "candidateProductionMutationConsumerCount": 575,
+    "acceptedProductionMutationConsumerCount": 575,
+    "productionMutationConsumerPairCount": 575,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 577,
-    "reachableProductionModuleCount": 563,
-    "totalVueFileCount": 315,
-    "parsedVueFileCount": 315
+    "totalProductionModuleCount": 584,
+    "reachableProductionModuleCount": 570,
+    "totalVueFileCount": 320,
+    "parsedVueFileCount": 320
   },
   "actions": [
     {
@@ -10205,7 +10205,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 2804,
+        "sourceLine": 2832,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10273,7 +10273,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 2847,
+        "sourceLine": 2875,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11865,7 +11865,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 871,
+        "sourceLine": 872,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11970,7 +11970,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 783,
+        "sourceLine": 784,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12039,7 +12039,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 847,
+        "sourceLine": 848,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12108,7 +12108,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 772,
+        "sourceLine": 773,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12177,7 +12177,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 839,
+        "sourceLine": 840,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12367,7 +12367,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 794,
+        "sourceLine": 795,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12631,7 +12631,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 863,
+        "sourceLine": 864,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12737,7 +12737,7 @@
         "event": "call",
         "handler": "downloadExpenseFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 609,
+        "sourceLine": 610,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12852,6 +12852,78 @@
       ]
     },
     {
+      "id": "expense-claim.detail.reversePaymentExecution",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/登记付款"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseExpenseClaimPaymentExecutionWithCapability",
+        "kind": "background_call",
+        "sourceLine": 893,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.fundsPermissions.canReversePaymentExecution",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "reverseExpenseClaimPaymentExecution",
+          "method": "POST",
+          "path": "/expense-claims/:param/payment-executions/:param/reverse",
+          "normalizedKey": "POST /expense-claims/:param/payment-executions/:param/reverse",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/payment-executions/:executionId/reverse",
+            "normalizedKey": "POST /expense-claims/:param/payment-executions/:param/reverse",
+            "controller": "ExpenseClaimController",
+            "handler": "reversePaymentExecution",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseExpenseClaimPaymentExecutionWithCapability",
+              "reverseExpenseClaimPaymentExecution"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "expense-claim.final-payment-pdf.generate",
       "usage": "background",
       "routePaths": [
@@ -12870,7 +12942,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 831,
+        "sourceLine": 832,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13624,7 +13696,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 809,
+        "sourceLine": 810,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13697,7 +13769,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 855,
+        "sourceLine": 856,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13766,7 +13838,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 820,
+        "sourceLine": 821,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13835,7 +13907,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 726,
+        "sourceLine": 727,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13904,7 +13976,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 750,
+        "sourceLine": 751,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13973,7 +14045,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 686,
+        "sourceLine": 687,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14042,7 +14114,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 703,
+        "sourceLine": 704,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17710,7 +17782,7 @@
         "event": "click",
         "handler": "checkOriginal",
         "kind": "event",
-        "sourceLine": 565,
+        "sourceLine": 661,
         "sourceColumn": 10
       },
       "semantic": "read_only",
@@ -17775,7 +17847,7 @@
         "event": "click",
         "handler": "retryOriginal",
         "kind": "event",
-        "sourceLine": 571,
+        "sourceLine": 667,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -17903,6 +17975,76 @@
       ]
     },
     {
+      "id": "fund-principal-return.reversePayment",
+      "usage": "background",
+      "routePaths": [
+        "/垫资本金归还/:applicationId",
+        "/资金账户"
+      ],
+      "ownerRoutePaths": [
+        "/垫资本金归还/:applicationId",
+        "/资金余额复核/:registrationId",
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reversePrincipalReturnPaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 526,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReversePayment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-principal-return.api.ts",
+          "wrapper": "reversePrincipalReturnPayment",
+          "method": "POST",
+          "path": "/fund-accounts/principal-returns/applications/:param/payments/:param/reverse",
+          "normalizedKey": "POST /fund-accounts/principal-returns/applications/:param/payments/:param/reverse",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-accounts/principal-returns/applications/:id/payments/:paymentId/reverse",
+            "normalizedKey": "POST /fund-accounts/principal-returns/applications/:param/payments/:param/reverse",
+            "controller": "FundPrincipalReturnController",
+            "handler": "reversePayment",
+            "sourceFile": "services/api/src/fund-account/fund-principal-return.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reversePrincipalReturnPaymentWithCapability",
+              "reversePrincipalReturnPayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "fund-principal-return.submit",
       "usage": "page_action",
       "routePaths": [
@@ -17920,7 +18062,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 977,
+        "sourceLine": 1141,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31343,7 +31485,7 @@
         "event": "call",
         "handler": "reconcileProjectCloseImpactsWithCapability",
         "kind": "background_call",
-        "sourceLine": 2569,
+        "sourceLine": 2597,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -31610,7 +31752,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 3922,
+        "sourceLine": 3950,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31675,7 +31817,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3898,
+        "sourceLine": 3926,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31740,7 +31882,7 @@
         "event": "call",
         "handler": "uploadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3255,
+        "sourceLine": 3283,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31805,7 +31947,7 @@
         "event": "call",
         "handler": "createProjectExpenseRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 3243,
+        "sourceLine": 3271,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32108,7 +32250,7 @@
         "event": "call",
         "handler": "recordProjectExpensePurchaseExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 3871,
+        "sourceLine": 3899,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33907,7 +34049,7 @@
         "event": "confirm",
         "handler": "submitOperatingProjectionExport",
         "kind": "event",
-        "sourceLine": 881,
+        "sourceLine": 894,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -35377,7 +35519,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2482,
+        "sourceLine": 2510,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35819,7 +35961,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1980,
+        "sourceLine": 2008,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35884,7 +36026,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1968,
+        "sourceLine": 1996,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36297,7 +36439,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2489,
+        "sourceLine": 2517,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36362,7 +36504,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3730,
+        "sourceLine": 3758,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36429,7 +36571,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3670,
+        "sourceLine": 3698,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36498,7 +36640,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3622,
+        "sourceLine": 3650,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36565,7 +36707,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3634,
+        "sourceLine": 3662,
         "sourceColumn": 0
       },
       "semantic": "business_write",

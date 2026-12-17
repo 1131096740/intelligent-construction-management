@@ -2,6 +2,7 @@ import type { WorkItemReadModel, WorkItemsReadModel } from "../api/core-flow-rea
 
 const TARGET_PATH_PREFIX_TO_NAV_PATH: ReadonlyArray<readonly [prefix: string, navPath: string]> = [
   ["/合同工作台/已签补录", "/合同工作台/已签补录"],
+  ["/合同管理/老项目旧欠抵扣", "/合同管理/老项目旧欠抵扣"],
   ["/合同工作台", "/合同工作台"],
   ["/合同管理", "/合同工作台"],
   ["/合同台账", "/合同工作台"],

@@ -24,6 +24,7 @@ export type FundAccountLedgerBusinessKind =
   | "owner_direct_correction"
   | "owner_direct_reversal"
   | "expense_reimbursement"
+  | "expense_payment_reversal"
   | "incidental_expense"
   | "spot_procurement_payment"
   | "contract_payment"
@@ -37,6 +38,7 @@ export type FundAccountLedgerBusinessKind =
   | "advance_receipt"
   | "advance_reversal"
   | "principal_return"
+  | "principal_return_reversal"
   | "non_operating_income"
   | "non_operating_income_reversal"
   | "company_pool_receipt"
@@ -215,6 +217,7 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   owner_direct_correction: "业主直接收款更正",
   owner_direct_reversal: "业主直接收款冲减",
   expense_reimbursement: "费用报销",
+  expense_payment_reversal: "报销实付冲销回补",
   incidental_expense: "无合同直接付款",
   spot_procurement_payment: "零星材料付款",
   contract_payment: "合同付款",
@@ -228,6 +231,7 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   advance_receipt: "垫资/本金到账",
   advance_reversal: "垫资/借款冲销",
   principal_return: "本金归还",
+  principal_return_reversal: "本金归还冲销回补",
   non_operating_income: "营业外收入",
   non_operating_income_reversal: "营业外收入冲销",
   company_pool_receipt: "统筹资金入账",
@@ -682,11 +686,13 @@ export async function buildFundAccountHistoryDetails(
   const sourceBatchById = new Map(allRegs.flatMap(reg => reg.sources.map(source => [source.id, source])));
 
   const operationalRegIds = allRegs.filter(reg => reg.kind === "operational_payment").map(reg => reg.id);
+  const expensePaymentReversalRegIds = allRegs.filter(reg => reg.kind === "expense_payment_reversal").map(reg => reg.id);
   const employeeLoanRegIds = allRegs
     .filter(reg => ["employee_loan_disbursement", "employee_loan_repayment", "employee_loan_repayment_reversal"].includes(reg.kind))
     .map(reg => reg.id);
   const transferIds = uniq(allRegs.map(reg => reg.transferId));
   const principalReturnRegIds = allRegs.filter(reg => reg.kind === "principal_return").map(reg => reg.id);
+  const principalReturnReversalRegIds = allRegs.filter(reg => reg.kind === "principal_return_reversal").map(reg => reg.id);
   const refundRegIds = allRegs.filter(reg => reg.kind === "payment_refund").map(reg => reg.id);
   const paymentCorrectionRegIds = allRegs.filter(reg => reg.kind === "payment_correction").map(reg => reg.id);
   const companyTransferRegIds = allRegs
@@ -880,14 +886,22 @@ export async function buildFundAccountHistoryDetails(
         }
       })
       : Promise.resolve([]),
-    principalReturnRegIds.length
+    principalReturnRegIds.length || principalReturnReversalRegIds.length
       ? safeFindMany<{
-        id: string; applicationId: string; registrationId: string; amountYuan: Prisma.Decimal;
+        id: string; applicationId: string; registrationId: string; reversalRegistrationId?: string | null;
+        reversalReason?: string | null; reversedAt?: Date | null;
+        amountYuan: Prisma.Decimal;
         paidOn: string; evidenceReference: string; paidByUserId: string;
       }>(tx.registeredPrincipalReturnPayment as never, {
-        where: { registrationId: { in: principalReturnRegIds } },
+        where: {
+          OR: [
+            ...(principalReturnRegIds.length ? [{ registrationId: { in: principalReturnRegIds } }] : []),
+            ...(principalReturnReversalRegIds.length ? [{ reversalRegistrationId: { in: principalReturnReversalRegIds } }] : [])
+          ]
+        },
         select: {
-          id: true, applicationId: true, registrationId: true, amountYuan: true,
+          id: true, applicationId: true, registrationId: true, reversalRegistrationId: true,
+          reversalReason: true, reversedAt: true, amountYuan: true,
           paidOn: true, evidenceReference: true, paidByUserId: true
         }
       })
@@ -1257,12 +1271,21 @@ export async function buildFundAccountHistoryDetails(
     outboundLoanParents,
     tempAdvanceParents
   ] = await Promise.all([
-    expenseExecutionIds.length
+    expenseExecutionIds.length || expensePaymentReversalRegIds.length
       ? safeFindMany<{
         id: string; expenseClaimId: string; paymentBatchId: string | null; amountCents: bigint; paidAt: Date; note: string | null; recordedByUserId: string;
+        reversalRegistrationId?: string | null; reversalReason?: string | null; reversedAt?: Date | null;
       }>(tx.expenseClaimPaymentExecution as never, {
-        where: { id: { in: expenseExecutionIds } },
-        select: { id: true, expenseClaimId: true, paymentBatchId: true, amountCents: true, paidAt: true, note: true, recordedByUserId: true }
+        where: {
+          OR: [
+            ...(expenseExecutionIds.length ? [{ id: { in: expenseExecutionIds } }] : []),
+            ...(expensePaymentReversalRegIds.length ? [{ reversalRegistrationId: { in: expensePaymentReversalRegIds } }] : [])
+          ]
+        },
+        select: {
+          id: true, expenseClaimId: true, paymentBatchId: true, amountCents: true, paidAt: true, note: true, recordedByUserId: true,
+          reversalRegistrationId: true, reversalReason: true, reversedAt: true
+        }
       })
       : Promise.resolve([]),
     spotExecutionIds.length
@@ -1648,6 +1671,16 @@ export async function buildFundAccountHistoryDetails(
       .map(row => [row.registrationId, row])
   );
   const expExecById = new Map(expenseExecutions.map(row => [row.id, row]));
+  const expExecByReversalRegId = new Map(
+    expenseExecutions
+      .filter((row): row is (typeof expenseExecutions)[number] & { reversalRegistrationId: string } => Boolean(row.reversalRegistrationId))
+      .map(row => [row.reversalRegistrationId, row])
+  );
+  const opByExpenseExecId = new Map(
+    operationalPayments
+      .filter((row): row is (typeof operationalPayments)[number] & { expenseExecutionId: string } => Boolean(row.expenseExecutionId))
+      .map(row => [row.expenseExecutionId, row])
+  );
   const expClaimById = new Map(expenseClaims.map(row => [row.id, row]));
   const expBatchById = new Map(expenseBatches.map(row => [row.id, row]));
   const spotExecById = new Map(spotExecutions.map(row => [row.id, row]));
@@ -1688,7 +1721,11 @@ export async function buildFundAccountHistoryDetails(
   }
   const companyOwnedByReceiptId = new Map(companyOwnedReceipts.map(row => [row.receiptId, row]));
   const principalPayById = new Map(principalReturnPayments.map(row => [row.id, row]));
-  const principalPayByRegId = new Map(principalReturnPayments.map(row => [row.registrationId, row]));
+  const principalPayByRegId = new Map<string, (typeof principalReturnPayments)[number]>();
+  for (const row of principalReturnPayments) {
+    principalPayByRegId.set(row.registrationId, row);
+    if (row.reversalRegistrationId) principalPayByRegId.set(row.reversalRegistrationId, row);
+  }
   const principalAppById = new Map(principalReturnApps.map(row => [row.id, row]));
   const refundByRegId = new Map(refunds.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
   const paymentCorrByRegId = new Map(paymentCorrections.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
@@ -2081,6 +2118,30 @@ export async function buildFundAccountHistoryDetails(
       };
     }
 
+    if (row.kind === "expense_payment_reversal") {
+      const exec = expExecByReversalRegId.get(row.id);
+      const op = exec ? opByExpenseExecId.get(exec.id) : undefined;
+      const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
+      const projectId = claim?.projectId ?? op?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+      const code = claim?.code ?? null;
+      const payee = resolveExpensePayeeName(claim) || "原收款人";
+      return {
+        businessKind: "expense_payment_reversal",
+        occurredDate: formatDateOnly(exec?.reversedAt ?? row.confirmedAt ?? row.createdAt, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `报销实付冲销回补${code ? ` · ${code}` : ""}`,
+        payerName: payee,
+        payeeName: accountName,
+        reason: exec?.reversalReason?.trim() || row.reason,
+        evidenceReference: cleanEvidenceReference(row.evidenceReference, code),
+        detailPath: claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null,
+        detailActionLabel: claim ? "查看原单" : null
+      };
+    }
+
     if (row.kind === "employee_loan_disbursement") {
       const entry = loanEntryByRegId.get(row.id);
       const loanAccount = entry ? loanAccountById.get(entry.loanAccountId) : undefined;
@@ -2287,22 +2348,27 @@ export async function buildFundAccountHistoryDetails(
       };
     }
 
-    if (row.kind === "principal_return") {
+    if (row.kind === "principal_return" || row.kind === "principal_return_reversal") {
+      const isReversal = row.kind === "principal_return_reversal";
       const returnPay = principalPayByRegId.get(row.id);
       const app = returnPay ? principalAppById.get(returnPay.applicationId) : undefined;
       const projectId = app?.projectId ?? null;
       const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
       const contributor = app?.contributorName?.trim() || "原出资方";
       return {
-        businessKind: "principal_return",
-        occurredDate: formatDateOnly(returnPay?.paidOn, defaultDate),
+        businessKind: isReversal ? "principal_return_reversal" : "principal_return",
+        occurredDate: isReversal
+          ? formatDateOnly(returnPay?.reversedAt ?? row.confirmedAt ?? row.createdAt, defaultDate)
+          : formatDateOnly(returnPay?.paidOn, defaultDate),
         businessCode: null,
         projectId,
         projectName,
-        summary: `本金归还 · ${contributor}`,
-        payerName: accountName,
-        payeeName: contributor,
-        reason: app?.reason?.trim() || returnPay?.evidenceReference?.trim() || row.reason,
+        summary: isReversal ? `本金归还冲销回补 · ${contributor}` : `本金归还 · ${contributor}`,
+        payerName: isReversal ? contributor : accountName,
+        payeeName: isReversal ? accountName : contributor,
+        reason: isReversal
+          ? (returnPay?.reversalReason?.trim() || row.reason)
+          : (app?.reason?.trim() || returnPay?.evidenceReference?.trim() || row.reason),
         evidenceReference: returnPay?.evidenceReference ?? row.evidenceReference,
         detailPath: app ? `/垫资本金归还/${encodeURIComponent(app.id)}` : "/资金账户?tab=principal-returns",
         detailActionLabel: "查看归还申请"

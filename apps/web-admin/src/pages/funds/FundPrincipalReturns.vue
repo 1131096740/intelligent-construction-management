@@ -5,10 +5,12 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
   fetchPrincipalReturns,
+  reversePrincipalReturnPayment,
   type PrincipalContributorSummary,
   type PrincipalReturnAction,
   type PrincipalReturnApplication,
   type PrincipalReturnCommand,
+  type PrincipalReturnPayment,
   type PrincipalReturnSource
 } from "../../api/fund-principal-return.api";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
@@ -105,6 +107,18 @@ const error = ref("");
 const notice = ref("");
 const pending = ref<PrincipalReturnCommand | null>(null);
 const recoveryPassword = ref("");
+
+const reverseTarget = ref<{
+  application: PrincipalReturnApplication;
+  payment: PrincipalReturnPayment;
+} | null>(null);
+const reverseBusy = ref(false);
+const reverseError = ref("");
+const reverseForm = reactive({
+  reason: "",
+  confirmationPassword: "",
+  idempotencyKey: ""
+});
 const statusNames = {
   pending: "审批中",
   approved: "已批准待付",
@@ -508,6 +522,88 @@ function dutyName(keys: string[]) {
     "本次审批职责"
   );
 }
+
+async function reversePrincipalReturnPaymentWithCapability(
+  applicationId: string,
+  paymentId: string,
+  input: Parameters<typeof reversePrincipalReturnPayment>[2],
+  isCurrent: () => boolean
+) {
+  const capability = await fetchPrincipalReturns(isCurrent);
+  const operationAllowed = capability.canReversePayment;
+  if (!operationAllowed) {
+    throw new Error("当前账号或资金状态不允许冲销该笔归还实付，请刷新后核对");
+  }
+  return reversePrincipalReturnPayment(applicationId, paymentId, input, isCurrent);
+}
+
+function openReversePayment(
+  application: PrincipalReturnApplication,
+  payment: PrincipalReturnPayment
+) {
+  if (busy.value || reverseBusy.value || pending.value) return;
+  reverseError.value = "";
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = crypto.randomUUID();
+  reverseTarget.value = { application, payment };
+}
+
+function closeReversePayment() {
+  if (reverseBusy.value) return;
+  reverseTarget.value = null;
+  reverseForm.confirmationPassword = "";
+  reverseError.value = "";
+}
+
+async function submitReversePayment() {
+  if (!reverseTarget.value || reverseBusy.value) return;
+  const reason = reverseForm.reason.trim();
+  const password = reverseForm.confirmationPassword.trim();
+  if (!reason) {
+    reverseError.value = "请填写冲销作废原因";
+    return;
+  }
+  if (!password) {
+    reverseError.value = "请输入本人登录密码进行二次确认";
+    return;
+  }
+  const { application, payment } = reverseTarget.value;
+  const scopeVersion = actorVersion;
+  const isCurrent = () => scopeVersion === actorVersion;
+  reverseBusy.value = true;
+  reverseError.value = "";
+  error.value = "";
+  notice.value = "";
+  try {
+    await reversePrincipalReturnPaymentWithCapability(
+      application.id,
+      payment.id,
+      {
+        expectedRevision: application.revision,
+        ...(payment.currentAccountRegistrationId
+          ? { expectedRegistrationId: payment.currentAccountRegistrationId }
+          : {}),
+        reason,
+        confirmationPassword: password,
+        idempotencyKey: reverseForm.idempotencyKey
+      },
+      isCurrent
+    );
+    if (!isCurrent()) return;
+    reverseTarget.value = null;
+    reverseForm.confirmationPassword = "";
+    notice.value = "已冲销该笔本金归还实付，资金账户余额与待归还本金已同步恢复";
+    emit("refreshAccounts");
+    await load();
+  } catch (failure) {
+    if (isCurrent()) {
+      reverseError.value = formatUnknownApiError(failure, "冲销作废本金归还实付失败，请刷新核对");
+    }
+  } finally {
+    if (isCurrent()) reverseBusy.value = false;
+  }
+}
 </script>
 
 <template>
@@ -721,7 +817,41 @@ function dutyName(keys: string[]) {
                     v-for="payment in application.payments"
                     :key="payment.id"
                   >
-                    {{ payment.paidOn }} · {{ accountName(payment.scopeKey) }} · {{ formatLedgerMoney(payment.amountYuan) }} · {{ payment.evidenceReference }}
+                    <div class="principal-returns__payment-line">
+                      <span>
+                        {{ payment.paidOn }} · {{ accountName(payment.scopeKey) }} · {{ formatLedgerMoney(payment.amountYuan) }} · {{ payment.evidenceReference }}
+                      </span>
+                      <t-tag
+                        v-if="payment.status === 'reversed'"
+                        size="small"
+                        theme="danger"
+                        variant="light"
+                      >
+                        已冲销
+                      </t-tag>
+                      <span
+                        v-if="payment.status === 'reversed' && payment.reversalReason"
+                        class="principal-returns__muted"
+                      >
+                        （原因：{{ payment.reversalReason }}）
+                      </span>
+                      <t-button
+                        v-if="payment.canReverse"
+                        size="small"
+                        theme="danger"
+                        variant="outline"
+                        :disabled="busy || reverseBusy || !!pending"
+                        @click="openReversePayment(application, payment)"
+                      >
+                        冲销作废
+                      </t-button>
+                      <span
+                        v-else-if="payment.reverseBlockedReason"
+                        class="principal-returns__muted"
+                      >
+                        {{ payment.reverseBlockedReason }}
+                      </span>
+                    </div>
                     <ul v-if="payment.sourceAllocations?.length">
                       <li
                         v-for="line in payment.sourceAllocations"
@@ -897,7 +1027,41 @@ function dutyName(keys: string[]) {
             v-for="payment in application.payments"
             :key="payment.id"
           >
-            {{ payment.paidOn }} · {{ accountName(payment.scopeKey) }} · ¥{{ payment.amountYuan }} · {{ payment.evidenceReference }}
+            <div class="principal-returns__payment-line">
+              <span>
+                {{ payment.paidOn }} · {{ accountName(payment.scopeKey) }} · ¥{{ payment.amountYuan }} · {{ payment.evidenceReference }}
+              </span>
+              <t-tag
+                v-if="payment.status === 'reversed'"
+                size="small"
+                theme="danger"
+                variant="light"
+              >
+                已冲销
+              </t-tag>
+              <span
+                v-if="payment.status === 'reversed' && payment.reversalReason"
+                class="principal-returns__muted"
+              >
+                （原因：{{ payment.reversalReason }}）
+              </span>
+              <t-button
+                v-if="payment.canReverse"
+                size="small"
+                theme="danger"
+                variant="outline"
+                :disabled="busy || reverseBusy || !!pending"
+                @click="openReversePayment(application, payment)"
+              >
+                冲销作废
+              </t-button>
+              <span
+                v-else-if="payment.reverseBlockedReason"
+                class="principal-returns__muted"
+              >
+                {{ payment.reverseBlockedReason }}
+              </span>
+            </div>
             <ul v-if="payment.sourceAllocations?.length">
               <li
                 v-for="line in payment.sourceAllocations"
@@ -1047,6 +1211,55 @@ function dutyName(keys: string[]) {
           <t-input
             v-model="form.password"
             type="password"
+            autocomplete="off"
+          />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+
+    <t-dialog
+      :visible="!!reverseTarget"
+      header="冲销作废本金归还实付"
+      :confirm-btn="{ content: '确认冲销并回补余额', theme: 'danger', loading: reverseBusy }"
+      cancel-btn="取消"
+      :close-on-overlay-click="false"
+      @confirm="submitReversePayment"
+      @close="closeReversePayment"
+    >
+      <t-alert
+        v-if="reverseError"
+        theme="error"
+        :message="reverseError"
+      />
+      <p
+        v-if="reverseTarget"
+        class="principal-returns__muted"
+      >
+        将冲销 {{ reverseTarget.payment.paidOn }} · {{ accountName(reverseTarget.payment.scopeKey) }} · {{ formatLedgerMoney(reverseTarget.payment.amountYuan) }} 的归还实付记录，同步回补原资金账户余额与来源批次，并恢复对应待归还本金。
+      </p>
+      <t-form
+        v-if="reverseTarget"
+        label-align="top"
+        @submit.prevent="submitReversePayment"
+      >
+        <t-form-item
+          label="冲销原因"
+          required-mark
+        >
+          <t-textarea
+            v-model="reverseForm.reason"
+            placeholder="请填写冲销作废原因（如录错账户、银行退票重付等）"
+            :maxlength="1000"
+          />
+        </t-form-item>
+        <t-form-item
+          label="本人登录密码二次确认"
+          required-mark
+        >
+          <t-input
+            v-model="reverseForm.confirmationPassword"
+            type="password"
+            placeholder="请输入本人当前登录密码"
             autocomplete="off"
           />
         </t-form-item>
@@ -1208,5 +1421,12 @@ function dutyName(keys: string[]) {
   overflow-wrap: anywhere;
   padding-block: var(--jg-space-sm);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.principal-returns__payment-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 </style>

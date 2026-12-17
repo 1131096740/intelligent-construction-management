@@ -24,6 +24,7 @@ import { ContractHtmlDocumentModule } from "./contract-html-document/contract-ht
 import { ContractWorkbenchModule } from "./contract-workbench/contract-workbench.module";
 import { DatabaseModule } from "./database/database.module";
 import { FileModule } from "./file/file.module";
+import { FinanceReportsModule } from "./finance-reports/finance-reports.module";
 import { DraftRetentionModule } from "./draft-retention/draft-retention.module";
 import { ContractEndedApplicationRetentionModule } from "./contract-ended-retention/contract-ended-retention.module";
 import { ContractEndedApplicationPurgeModule } from "./contract-ended-purge/contract-ended-application-purge.module";
@@ -110,6 +111,7 @@ import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
     ApprovalModule,
     ApprovalInsightsModule,
     FileModule,
+    FinanceReportsModule,
     DraftRetentionModule,
     ContractEndedApplicationRetentionModule,
     ContractEndedApplicationPurgeModule,

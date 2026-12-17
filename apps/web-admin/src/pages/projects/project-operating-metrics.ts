@@ -647,16 +647,19 @@ export function buildExecutiveSummaryItems(
         emptyText: "—"
       })
     },
-    { label: "生效结算额", value: formatExecutiveMoneyCents(summary?.settlementAmountCents ?? null) },
-    { label: "结算可付额", value: formatExecutiveMoneyCents(summary?.payableAmountCents ?? null) },
+    { label: "已确认收入", value: formatExecutiveMoneyCents(summary?.confirmedIncomeCents ?? null) },
+    { label: "已确认成本", value: formatExecutiveMoneyCents(summary?.confirmedCostCents ?? null) },
+    {
+      label: "当前经营盈亏",
+      value: formatExecutiveMoneyCents(summary?.currentOperatingProfitCents ?? null)
+    },
+    { label: "应付余额", value: formatExecutiveMoneyCents(summary?.payableAmountCents ?? null) },
     { label: "实际收款", value: formatExecutiveMoneyCents(summary?.actualReceiptsCents ?? null) },
-    { label: "供应商退款", value: formatExecutiveMoneyCents(summary?.supplierRefundsCents ?? null) },
     { label: "已实付", value: formatExecutiveMoneyCents(summary?.actualPaidCents ?? null) },
     {
-      label: "已批待付",
-      value: formatExecutiveMoneyCents(summary?.approvedPendingPaymentCents ?? null)
+      label: "项目净现金头寸",
+      value: formatExecutiveMoneyCents(summary?.netProjectCashPositionCents ?? null)
     },
-    { label: "可分配利润现金上限", value: formatExecutiveMoneyCents(summary?.availableFundsCents ?? null) },
     { label: "数据缺口", value: `${summary?.dataGapCount ?? 0} 项` }
   ];
 }

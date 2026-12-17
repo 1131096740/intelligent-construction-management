@@ -422,7 +422,7 @@ export class ActualPurchaseBatchService {
         ? tx.spotProcurementPaymentExecution.findMany({ where: { paymentId: { in: allSpotPaymentIds } }, select: { id: true, paymentId: true, amountCents: true, paidAt: true, voidedAt: true } })
         : Promise.resolve([] as Array<{ id: string; paymentId: string; amountCents: bigint; paidAt: Date; voidedAt: Date | null }>),
       allClaimIds.length
-        ? tx.expenseClaimPaymentExecution.findMany({ where: { expenseClaimId: { in: allClaimIds } }, select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true } })
+        ? tx.expenseClaimPaymentExecution.findMany({ where: { expenseClaimId: { in: allClaimIds }, status: "confirmed" }, select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true } })
         : Promise.resolve([] as Array<{ id: string; expenseClaimId: string; amountCents: bigint; paidAt: Date }>)
     ]);
     const [allSpotRefunds, allClaimRefunds] = await Promise.all([
@@ -1305,8 +1305,14 @@ export class ActualPurchaseBatchService {
 
       const execution = input.executionType === "spot_procurement_payment_execution"
         ? await tx.spotProcurementPaymentExecution.findFirst({ where: { id: input.executionId, voidedAt: null }, select: { id: true, paymentId: true, amountCents: true, paidAt: true } })
-        : await tx.expenseClaimPaymentExecution.findFirst({ where: { id: input.executionId }, select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true } });
+        : await tx.expenseClaimPaymentExecution.findFirst({ where: { id: input.executionId }, select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true, status: true } });
       if (!execution) throw new NotFoundException("待退款的实付记录不存在");
+      if (
+        input.executionType === "expense_claim_payment_execution" &&
+        (execution as { status?: string }).status === "reversed"
+      ) {
+        throw new ConflictException("该笔实付已冲销作废，不能登记退款");
+      }
       if (parentPaymentId !== null && (execution as { paymentId: string }).paymentId !== parentPaymentId) {
         throw new ConflictException("待退款实付记录关联的付款单已变化，请刷新后重试");
       }

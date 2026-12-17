@@ -1,0 +1,187 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  buildCompanyMatrixGridRows,
+  buildOverheadYearOptions,
+  findPairDirectedBreakdown,
+  formatNetPairHeadline,
+  formatReportYuan,
+  internalBankPositionTag,
+  normalizeFinanceReportTab,
+  reportAmountToneClass
+} from "./finance-reports.helpers";
+
+function readLocal(relativePath: string): string {
+  return readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+}
+
+describe("finance-reports helpers", () => {
+  it("normalizes tab query parameter with safe fallback", () => {
+    expect(normalizeFinanceReportTab("counterparties")).toBe("counterparties");
+    expect(normalizeFinanceReportTab("projects")).toBe("projects");
+    expect(normalizeFinanceReportTab("companies")).toBe("companies");
+    expect(normalizeFinanceReportTab("overhead")).toBe("overhead");
+    expect(normalizeFinanceReportTab("  projects  ")).toBe("projects");
+    expect(normalizeFinanceReportTab("unknown")).toBe("counterparties");
+    expect(normalizeFinanceReportTab(undefined)).toBe("counterparties");
+  });
+
+  it("formats yuan amounts, signs, and tone classes accurately", () => {
+    expect(formatReportYuan("123456.7")).toBe("¥123,456.70");
+    expect(formatReportYuan("-9800.5")).toBe("-¥9,800.50");
+    expect(formatReportYuan("500", { signed: true })).toBe("+¥500.00");
+    expect(formatReportYuan("0.00", { signed: true })).toBe("¥0.00");
+    expect(formatReportYuan(null)).toBe("—");
+
+    expect(reportAmountToneClass("100.00")).toBe("fr-amount--positive");
+    expect(reportAmountToneClass("-100.00")).toBe("fr-amount--negative");
+    expect(reportAmountToneClass("100.00", { invert: true })).toBe("fr-amount--negative");
+    expect(reportAmountToneClass("0.00")).toBe("fr-amount--neutral");
+
+    expect(internalBankPositionTag("25000.00")).toEqual({ label: "存池结余", theme: "success" });
+    expect(internalBankPositionTag("-12000.00")).toEqual({ label: "占用资金池", theme: "danger" });
+    expect(internalBankPositionTag("0.00")).toEqual({ label: "资金持平", theme: "default" });
+  });
+
+  it("builds N×N inter-company matrix grid and net settlement suggestions", () => {
+    const companies = [
+      {
+        companyId: "c-a",
+        companyName: "甲公司",
+        registeredBalanceYuan: "500000.00",
+        asOfDate: "2026-12-18",
+        confirmedRevenueYuan: "1000000.00",
+        confirmedCostYuan: "800000.00",
+        operatingProfitYuan: "200000.00",
+        unpaidPayableYuan: "50000.00",
+        invoicedYuan: "750000.00",
+        uninvoicedYuan: "50000.00",
+        netInterCompanyReceivableYuan: "120000.00"
+      },
+      {
+        companyId: "c-b",
+        companyName: "乙公司",
+        registeredBalanceYuan: "200000.00",
+        asOfDate: "2026-12-18",
+        confirmedRevenueYuan: "600000.00",
+        confirmedCostYuan: "500000.00",
+        operatingProfitYuan: "100000.00",
+        unpaidPayableYuan: "20000.00",
+        invoicedYuan: "480000.00",
+        uninvoicedYuan: "20000.00",
+        netInterCompanyReceivableYuan: "-120000.00"
+      }
+    ];
+    const matrix = [
+      {
+        debtorCompanyId: "c-b",
+        debtorCompanyName: "乙公司",
+        creditorCompanyId: "c-a",
+        creditorCompanyName: "甲公司",
+        transferLoanYuan: "100000.00",
+        proxyPaymentYuan: "30000.00",
+        outboundLoanOffsetYuan: "20000.00",
+        totalDebtYuan: "150000.00"
+      },
+      {
+        debtorCompanyId: "c-a",
+        debtorCompanyName: "甲公司",
+        creditorCompanyId: "c-b",
+        creditorCompanyName: "乙公司",
+        transferLoanYuan: "30000.00",
+        proxyPaymentYuan: "0.00",
+        outboundLoanOffsetYuan: "0.00",
+        totalDebtYuan: "30000.00"
+      }
+    ];
+    const pair = {
+      companyAId: "c-a",
+      companyAName: "甲公司",
+      companyBId: "c-b",
+      companyBName: "乙公司",
+      aOwesBYuan: "30000.00",
+      bOwesAYuan: "150000.00",
+      netDebtorCompanyId: "c-b",
+      netDebtorCompanyName: "乙公司",
+      netCreditorCompanyId: "c-a",
+      netCreditorCompanyName: "甲公司",
+      netAmountYuan: "120000.00"
+    };
+
+    const grid = buildCompanyMatrixGridRows(companies, matrix);
+    expect(grid).toHaveLength(2);
+    expect(grid[0].cells["c-a"]).toBeNull();
+    expect(grid[0].cells["c-b"]?.totalDebtYuan).toBe("30000.00");
+    expect(grid[1].cells["c-a"]?.totalDebtYuan).toBe("150000.00");
+    expect(grid[1].cells["c-b"]).toBeNull();
+
+    expect(formatNetPairHeadline(pair)).toBe("乙公司 净欠 甲公司 ¥120,000.00");
+    expect(
+      formatNetPairHeadline({
+        ...pair,
+        netDebtorCompanyId: null,
+        netDebtorCompanyName: null,
+        netCreditorCompanyId: null,
+        netCreditorCompanyName: null,
+        netAmountYuan: "0.00"
+      })
+    ).toBe("甲公司 与 乙公司 往来已结清");
+
+    const breakdown = findPairDirectedBreakdown(pair, matrix);
+    expect(breakdown.aToB?.transferLoanYuan).toBe("30000.00");
+    expect(breakdown.bToA?.proxyPaymentYuan).toBe("30000.00");
+    expect(buildOverheadYearOptions(2026)[0]).toEqual({ label: "2027 年", value: 2027 });
+  });
+});
+
+describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", () => {
+  const hubSource = readLocal("./FinanceReportsHubPage.vue");
+  const counterpartiesSource = readLocal("./components/CounterpartyGlobalLedgerTab.vue");
+  const projectsSource = readLocal("./components/ProjectsOverviewComparisonTab.vue");
+  const companiesSource = readLocal("./components/CompaniesMatrixTab.vue");
+  const overheadSource = readLocal("./components/CompanyOverheadTab.vue");
+
+  const allSources = [
+    ["FinanceReportsHubPage.vue", hubSource],
+    ["CounterpartyGlobalLedgerTab.vue", counterpartiesSource],
+    ["ProjectsOverviewComparisonTab.vue", projectsSource],
+    ["CompaniesMatrixTab.vue", companiesSource],
+    ["CompanyOverheadTab.vue", overheadSource]
+  ] as const;
+
+  it("enforces TDesign-only controls, no drawers, and token-only styling across all report components", () => {
+    for (const [name, source] of allSources) {
+      expect(source, `${name} must not use native button`).not.toMatch(/<button\b/i);
+      expect(source, `${name} must not use native select`).not.toMatch(/<select\b/i);
+      expect(source, `${name} must not use native table`).not.toMatch(/<table\b/i);
+      expect(source, `${name} must not use forbidden t-drawer`).not.toMatch(/<t-drawer\b/i);
+      expect(source, `${name} must not hardcode hex colors`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      expect(source, `${name} must not hardcode rgb colors`).not.toMatch(/\brgba?\s*\(/i);
+    }
+  });
+
+  it("wires all 4 tabs, URL query sync, and the 5th internal-bank shortcut card", () => {
+    expect(hubSource).toContain("<JgWorkbenchShell");
+    expect(hubSource).toContain("/资金账户/内部银行总表");
+    expect(hubSource).toContain("route.query.tab");
+    expect(hubSource).toContain("router.replace");
+    expect(hubSource).toContain("<CounterpartyGlobalLedgerTab");
+    expect(hubSource).toContain("<ProjectsOverviewComparisonTab");
+    expect(hubSource).toContain("<CompaniesMatrixTab");
+    expect(hubSource).toContain("<CompanyOverheadTab");
+  });
+
+  it("exposes Excel export, drill-down dialog, project jump links, and original document links", () => {
+    expect(counterpartiesSource).toContain("exportCounterpartyGlobalLedgerExcel");
+    expect(counterpartiesSource).toContain("fetchCounterpartyGlobalDetail");
+    expect(counterpartiesSource).toContain("<t-dialog");
+    expect(projectsSource).toContain("exportProjectsOverviewComparisonExcel");
+    expect(projectsSource).toContain("path: '/项目经营'");
+    expect(projectsSource).toContain("数据待补充");
+    expect(companiesSource).toContain("exportCompaniesMatrixExcel");
+    expect(companiesSource).toContain("法人间净欠款结算建议");
+    expect(overheadSource).toContain("exportCompanyOverheadExcel");
+    expect(overheadSource).toContain("safeDetailPath");
+  });
+});

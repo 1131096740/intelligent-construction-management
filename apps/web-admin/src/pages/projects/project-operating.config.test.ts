@@ -89,6 +89,10 @@ describe("project-operating proxy payment helpers", () => {
     expect(overview.summary).toEqual({
       projectCount: 2,
       contractAmountCents: "30000000",
+      confirmedIncomeCents: "0",
+      confirmedCostCents: "0",
+      currentOperatingProfitCents: "0",
+      netProjectCashPositionCents: "0",
       settlementAmountCents: null,
       payableAmountCents: "0",
       actualReceiptsCents: "0",
@@ -96,7 +100,9 @@ describe("project-operating proxy payment helpers", () => {
       actualPaidCents: "5000000",
       approvedPendingPaymentCents: null,
       availableFundsCents: null,
-      dataGapCount: 2
+      dataGapCount: 2,
+      asOfDate: "2026-09-11",
+      integrityStatusLabel: "金额完整"
     });
   });
 

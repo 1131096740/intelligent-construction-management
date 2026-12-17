@@ -49,6 +49,7 @@ import {
   generateExpenseClaimFinalPaymentPdf,
   recordExpenseClaimPayment,
   removeExpenseClaimAttachment,
+  reverseExpenseClaimPaymentExecution,
   reviewExpenseClaim,
   submitExpenseClaim,
   deleteExpenseClaimDraft,
@@ -878,6 +879,85 @@ async function abandonExpenseClaimWithCapability(
   const operationAllowed = capability.availableActions.includes("abandon_expense_claim");
   if (!operationAllowed) throw new Error("当前费用申请不可放弃，请刷新后核对");
   return abandonExpenseClaim(claimId, body);
+}
+
+const reversePaymentTarget = ref<ExpenseClaimDetailReadModel["paymentExecutions"][number] | null>(null);
+const reversePaymentSubmitting = ref(false);
+const reversePaymentError = ref("");
+const reversePaymentForm = ref({
+  reason: "",
+  confirmationPassword: "",
+  idempotencyKey: ""
+});
+
+async function reverseExpenseClaimPaymentExecutionWithCapability(
+  claimId: string,
+  executionId: string,
+  body: Parameters<typeof reverseExpenseClaimPaymentExecution>[2]
+) {
+  const capability = await fetchExpenseClaimDetail(claimId);
+  const operationAllowed = capability.fundsPermissions.canReversePaymentExecution;
+  if (!operationAllowed) {
+    throw new Error("当前账号或报销实付状态不支持冲销，请刷新后核对");
+  }
+  return reverseExpenseClaimPaymentExecution(claimId, executionId, body);
+}
+
+function openReversePaymentExecutionDialog(
+  payment: ExpenseClaimDetailReadModel["paymentExecutions"][number]
+) {
+  reversePaymentError.value = "";
+  reversePaymentForm.value = {
+    reason: "",
+    confirmationPassword: "",
+    idempotencyKey: crypto.randomUUID()
+  };
+  reversePaymentTarget.value = payment;
+}
+
+function closeReversePaymentExecutionDialog() {
+  if (reversePaymentSubmitting.value) return;
+  reversePaymentTarget.value = null;
+  reversePaymentForm.value.confirmationPassword = "";
+  reversePaymentError.value = "";
+}
+
+async function submitReversePaymentExecution() {
+  if (!detail.value || !reversePaymentTarget.value || reversePaymentSubmitting.value) return;
+  const reason = reversePaymentForm.value.reason.trim();
+  const confirmationPassword = reversePaymentForm.value.confirmationPassword.trim();
+  if (!reason) {
+    reversePaymentError.value = "请填写冲销实付原因";
+    return;
+  }
+  if (!confirmationPassword) {
+    reversePaymentError.value = "请输入当前登录密码确认冲销";
+    return;
+  }
+  reversePaymentSubmitting.value = true;
+  reversePaymentError.value = "";
+  try {
+    await reverseExpenseClaimPaymentExecutionWithCapability(
+      detail.value.id,
+      reversePaymentTarget.value.id,
+      {
+        reason,
+        confirmationPassword,
+        ...(reversePaymentTarget.value.currentAccountRegistrationId
+          ? { expectedRegistrationId: reversePaymentTarget.value.currentAccountRegistrationId }
+          : {}),
+        idempotencyKey: reversePaymentForm.value.idempotencyKey
+      }
+    );
+    reversePaymentTarget.value = null;
+    reversePaymentForm.value.confirmationPassword = "";
+    MessagePlugin.success("已冲销该笔报销实付记录，报销单可重新办理实付");
+    await loadDetail();
+  } catch (failure) {
+    reversePaymentError.value = formatUnknownApiError(failure, "冲销报销实付失败，请刷新核对");
+  } finally {
+    reversePaymentSubmitting.value = false;
+  }
 }
 const abandonConfirmFacts = computed<SensitiveActionFact[]>(() => {
   const row = detail.value;
@@ -3102,6 +3182,7 @@ watch(
             v-else
             :detail="detail"
             @download-file="downloadExpenseFile"
+            @reverse-payment="openReversePaymentExecutionDialog"
           />
         </t-card>
       </template>
@@ -3133,6 +3214,61 @@ watch(
       @cancel="cancelLeaveActionPage"
       @close="cancelLeaveActionPage"
     />
+    <t-dialog
+      :visible="Boolean(reversePaymentTarget)"
+      header="冲销报销实付记录"
+      :confirm-btn="{ content: '确认冲销实付', theme: 'danger', loading: reversePaymentSubmitting }"
+      cancel-btn="取消"
+      :close-on-overlay-click="false"
+      @confirm="submitReversePaymentExecution"
+      @cancel="closeReversePaymentExecutionDialog"
+      @close="closeReversePaymentExecutionDialog"
+    >
+      <t-alert
+        v-if="reversePaymentError"
+        theme="error"
+        :message="reversePaymentError"
+      />
+      <p
+        v-if="reversePaymentTarget"
+        class="expense-claim-detail__reverse-hint"
+      >
+        将冲销金额 {{ displayExpenseAmount(null, reversePaymentTarget.amountCents) }} 的报销实付记录。
+        <template v-if="reversePaymentTarget.registeredFunding?.openingTreatment === 'included_in_opening'">
+          该笔为已含在核对余额内的历史实付，冲销仅回退报销单已付额与状态，不改动资金账户实时余额。
+        </template>
+        <template v-else>
+          冲销后将同步回补原付款资金账户余额与来源批次，并恢复报销单待付金额以便重新办理实付。
+        </template>
+      </p>
+      <t-form
+        v-if="reversePaymentTarget"
+        label-align="top"
+        @submit.prevent="submitReversePaymentExecution"
+      >
+        <t-form-item
+          label="冲销原因"
+          required-mark
+        >
+          <t-textarea
+            v-model="reversePaymentForm.reason"
+            placeholder="请填写冲销实付的原因（如录错付款账户、金额录错等）"
+            :maxlength="500"
+          />
+        </t-form-item>
+        <t-form-item
+          label="本人登录密码二次确认"
+          required-mark
+        >
+          <t-input
+            v-model="reversePaymentForm.confirmationPassword"
+            type="password"
+            placeholder="请输入本人当前登录密码"
+            autocomplete="off"
+          />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
     <template #mobile-sticky>
       <JgMobileStickyActionBar
         :visible="Boolean(detail?.approval?.canReview && !workbenchAction && !actionPage)"
@@ -3150,6 +3286,12 @@ watch(
   display: grid;
   gap: var(--jg-space-md);
   min-width: 0;
+}
+
+.expense-claim-detail__reverse-hint {
+  margin: 0 0 var(--jg-space-sm);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
 }
 
 .expense-payment-workbench__banner {

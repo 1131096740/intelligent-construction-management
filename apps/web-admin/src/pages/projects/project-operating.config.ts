@@ -40,6 +40,10 @@ export interface ExecutiveProjectOverviewSummary {
   contractAmountYuan?: string | null;
   knownContractAmountYuan?: string;
   unknownContractCount?: number;
+  confirmedIncomeCents?: MoneyCents | null;
+  confirmedCostCents?: MoneyCents | null;
+  currentOperatingProfitCents?: MoneyCents | null;
+  netProjectCashPositionCents?: MoneyCents | null;
   settlementAmountCents: MoneyCents | null;
   payableAmountCents: MoneyCents | null;
   actualReceiptsCents: MoneyCents | null;
@@ -48,6 +52,8 @@ export interface ExecutiveProjectOverviewSummary {
   approvedPendingPaymentCents: MoneyCents | null;
   availableFundsCents: MoneyCents | null;
   dataGapCount: number;
+  asOfDate?: string | null;
+  integrityStatusLabel?: string | null;
 }
 
 export interface ExecutiveProjectOverview {
@@ -451,16 +457,23 @@ export function buildExecutiveProjectOverview(
     );
 
   const commitmentSummary = summarizeExecutiveContractCommitments(projection);
-  const payableAmountCents =
-    "operating" in projection && projection.operating
-      ? projection.operating.payableCents
-      : null;
+  const operating = "operating" in projection ? projection.operating : undefined;
+  const profitAndLoss = "profitAndLoss" in projection ? projection.profitAndLoss : undefined;
+  const payableAmountCents = operating ? operating.payableCents : null;
+  const confirmedIncomeCents = operating ? operating.confirmedIncomeCents : null;
+  const confirmedCostCents = operating ? operating.confirmedCostCents : null;
+  const currentOperatingProfitCents = profitAndLoss ? profitAndLoss.currentOperatingProfitCents : null;
+  const netProjectCashPositionCents = projection.actualFunds.netProjectCashPositionCents ?? null;
 
   return {
     rows,
     summary: {
       projectCount: projection.scope.projectCount,
       ...commitmentSummary,
+      confirmedIncomeCents,
+      confirmedCostCents,
+      currentOperatingProfitCents,
+      netProjectCashPositionCents,
       settlementAmountCents: null,
       payableAmountCents,
       actualReceiptsCents: projection.actualFunds.confirmedProjectInflowsCents,
@@ -468,7 +481,9 @@ export function buildExecutiveProjectOverview(
       actualPaidCents: projection.actualFunds.confirmedProjectOutflowsCents,
       approvedPendingPaymentCents: null,
       availableFundsCents: projection.distribution.cashCeilingCents,
-      dataGapCount: projection.evidence.gapFactCount + projection.integrity.notices.length
+      dataGapCount: projection.evidence.gapFactCount + projection.integrity.notices.length,
+      asOfDate: "asOf" in projection ? projection.asOf.businessDate : null,
+      integrityStatusLabel: projection.integrity.statusLabel ?? null
     }
   };
 }

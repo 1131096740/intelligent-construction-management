@@ -1,0 +1,212 @@
+import type {
+  CompanySubledgerSummaryRow,
+  InterCompanyMatrixRow,
+  InterCompanyNetPairRow,
+  ProjectsOverviewModeFilter
+} from "../../api/finance-reports.api";
+
+export type FinanceReportTabKey = "counterparties" | "projects" | "companies" | "overhead";
+
+export interface FinanceReportTabOption {
+  value: FinanceReportTabKey;
+  label: string;
+  description: string;
+}
+
+export const FINANCE_REPORT_TAB_OPTIONS: readonly FinanceReportTabOption[] = [
+  {
+    value: "counterparties",
+    label: "供应商全局对账总账",
+    description: "按往来单位跨项目汇总签约、结算、实付、老项目旧欠抵扣、零星与借贷往来"
+  },
+  {
+    value: "projects",
+    label: "多项目经营与现金流对比",
+    description: "一屏横排对比全部项目的收入、成本、毛利率、施工企业留存与内部银行净头寸"
+  },
+  {
+    value: "companies",
+    label: "三家公司分账与法人往来",
+    description: "核对各我方公司独立分账经营与法人间互转、跨公司代付及抵扣净欠款"
+  },
+  {
+    value: "overhead",
+    label: "公司日常费用与财务费用",
+    description: "汇总非项目公司级日常报销、综合采购、银行手续费、回流费用与营业外收支"
+  }
+];
+
+const VALID_TABS = new Set<FinanceReportTabKey>([
+  "counterparties",
+  "projects",
+  "companies",
+  "overhead"
+]);
+
+export function normalizeFinanceReportTab(raw: unknown): FinanceReportTabKey {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim() as FinanceReportTabKey;
+    if (VALID_TABS.has(trimmed)) {
+      return trimmed;
+    }
+  }
+  return "counterparties";
+}
+
+export const PROJECT_MODE_FILTER_OPTIONS: ReadonlyArray<{
+  label: string;
+  value: ProjectsOverviewModeFilter;
+}> = [
+  { label: "全部工程模式", value: "all" },
+  { label: "施工企业合作模式", value: "external_construction_enterprise" },
+  { label: "我方自营总包模式", value: "self_operated_general_contractor" }
+];
+
+export const OVERHEAD_MONTH_OPTIONS: ReadonlyArray<{
+  label: string;
+  value: number | "";
+}> = [
+  { label: "全年合计", value: "" },
+  ...Array.from({ length: 12 }, (_, idx) => ({
+    label: `${idx + 1} 月`,
+    value: idx + 1
+  }))
+];
+
+export function buildOverheadYearOptions(baseYear = new Date().getFullYear()): Array<{
+  label: string;
+  value: number;
+}> {
+  const years: Array<{ label: string; value: number }> = [];
+  for (let year = baseYear + 1; year >= baseYear - 5; year -= 1) {
+    years.push({ label: `${year} 年`, value: year });
+  }
+  return years;
+}
+
+export function parseReportAmountNumber(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = raw.trim().replace(/[¥￥,\s]/gu, "");
+  if (!cleaned) return null;
+  const numeric = Number(cleaned);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+export function formatReportYuan(
+  raw: string | null | undefined,
+  options?: { signed?: boolean; emptyText?: string }
+): string {
+  const emptyText = options?.emptyText ?? "—";
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return emptyText;
+  }
+  const numeric = parseReportAmountNumber(raw);
+  if (numeric === null) {
+    return raw;
+  }
+  const absFormatted = Math.abs(numeric).toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  if (numeric < 0) {
+    return `-¥${absFormatted}`;
+  }
+  if (numeric > 0 && options?.signed) {
+    return `+¥${absFormatted}`;
+  }
+  return `¥${absFormatted}`;
+}
+
+export function reportAmountToneClass(
+  raw: string | null | undefined,
+  options?: { invert?: boolean }
+): "fr-amount--positive" | "fr-amount--negative" | "fr-amount--neutral" {
+  const numeric = parseReportAmountNumber(raw);
+  if (numeric === null || numeric === 0) {
+    return "fr-amount--neutral";
+  }
+  const positive = options?.invert ? numeric < 0 : numeric > 0;
+  return positive ? "fr-amount--positive" : "fr-amount--negative";
+}
+
+export function internalBankPositionTag(raw: string | null | undefined): {
+  label: string;
+  theme: "success" | "danger" | "default";
+} {
+  const numeric = parseReportAmountNumber(raw);
+  if (numeric === null || numeric === 0) {
+    return { label: "资金持平", theme: "default" };
+  }
+  if (numeric > 0) {
+    return { label: "存池结余", theme: "success" };
+  }
+  return { label: "占用资金池", theme: "danger" };
+}
+
+export function isNonZeroYuan(raw: string | null | undefined): boolean {
+  const numeric = parseReportAmountNumber(raw);
+  return numeric !== null && Math.abs(numeric) >= 0.005;
+}
+
+export interface CompanyMatrixGridRow {
+  debtorCompanyId: string;
+  debtorCompanyName: string;
+  cells: Record<string, InterCompanyMatrixRow | null>;
+}
+
+export function buildCompanyMatrixGridRows(
+  companies: readonly CompanySubledgerSummaryRow[],
+  matrix: readonly InterCompanyMatrixRow[]
+): CompanyMatrixGridRow[] {
+  const lookup = new Map<string, InterCompanyMatrixRow>();
+  for (const row of matrix) {
+    lookup.set(`${row.debtorCompanyId}::${row.creditorCompanyId}`, row);
+  }
+  return companies.map((debtor) => {
+    const cells: Record<string, InterCompanyMatrixRow | null> = {};
+    for (const creditor of companies) {
+      if (debtor.companyId === creditor.companyId) {
+        cells[creditor.companyId] = null;
+      } else {
+        cells[creditor.companyId] =
+          lookup.get(`${debtor.companyId}::${creditor.companyId}`) ?? null;
+      }
+    }
+    return {
+      debtorCompanyId: debtor.companyId,
+      debtorCompanyName: debtor.companyName,
+      cells
+    };
+  });
+}
+
+export function formatNetPairHeadline(pair: InterCompanyNetPairRow): string {
+  if (
+    pair.netDebtorCompanyName &&
+    pair.netCreditorCompanyName &&
+    isNonZeroYuan(pair.netAmountYuan)
+  ) {
+    return `${pair.netDebtorCompanyName} 净欠 ${pair.netCreditorCompanyName} ${formatReportYuan(pair.netAmountYuan)}`;
+  }
+  return `${pair.companyAName} 与 ${pair.companyBName} 往来已结清`;
+}
+
+export function findPairDirectedBreakdown(
+  pair: InterCompanyNetPairRow,
+  matrix: readonly InterCompanyMatrixRow[]
+): {
+  aToB: InterCompanyMatrixRow | null;
+  bToA: InterCompanyMatrixRow | null;
+} {
+  const aToB =
+    matrix.find(
+      (row) =>
+        row.debtorCompanyId === pair.companyAId && row.creditorCompanyId === pair.companyBId
+    ) ?? null;
+  const bToA =
+    matrix.find(
+      (row) =>
+        row.debtorCompanyId === pair.companyBId && row.creditorCompanyId === pair.companyAId
+    ) ?? null;
+  return { aToB, bToA };
+}

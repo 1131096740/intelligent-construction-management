@@ -384,4 +384,12 @@ describe("project operating overview structure", () => {
     expect(metricsSource).toContain("formatNonOperatingIncome(operating)");
     expect(metricsSource).toContain("formatNonOperatingIncome(business)");
   });
+
+  it("exposes direct navigation shortcuts to multi-project comparison and internal bank reports", () => {
+    expect(executivePanelSource).toContain("多项目经营对比总表");
+    expect(executivePanelSource).toContain("/财务报表中心");
+    expect(executivePanelSource).toContain("/资金账户/内部银行总表");
+    expect(source).toContain("多项目经营对比总表");
+    expect(source).toContain("/资金账户/内部银行总表");
+  });
 });

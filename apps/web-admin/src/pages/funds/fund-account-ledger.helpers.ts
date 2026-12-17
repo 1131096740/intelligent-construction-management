@@ -83,11 +83,13 @@ const LEGACY_KIND_LABELS: Record<string, string> = {
   advance_receipt: "垫资/本金到账",
   advance_reversal: "垫资/借款冲销",
   principal_return: "本金归还",
+  principal_return_reversal: "本金归还冲销回补",
   non_operating_income: "营业外收入",
   non_operating_income_reversal: "营业外收入冲销",
   company_pool_receipt: "统筹资金入账",
   company_pool_receipt_reversal: "统筹资金入账冲销",
   operational_payment: "业务实付扣减",
+  expense_payment_reversal: "报销实付冲销回补",
   payment_refund: "付款退款回补",
   payment_correction: "付款更正变动",
   employee_loan_disbursement: "员工暂支放款",
@@ -134,7 +136,9 @@ export function resolveLedgerKindTagTheme(
     entry.businessKind === "upward_remittance_correction" ||
     entry.businessKind === "owner_direct_correction" ||
     entry.businessKind === "outbound_loan_disbursement_reversal" ||
-    entry.businessKind === "outbound_loan_repayment_reversal"
+    entry.businessKind === "outbound_loan_repayment_reversal" ||
+    entry.businessKind === "principal_return_reversal" ||
+    entry.businessKind === "expense_payment_reversal"
   ) {
     return "warning";
   }
@@ -283,6 +287,8 @@ function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): 
   if (kind === "advance_receipt") return "advance_receipt";
   if (kind === "advance_reversal") return "advance_reversal";
   if (kind === "principal_return") return "principal_return";
+  if (kind === "principal_return_reversal") return "principal_return_reversal";
+  if (kind === "expense_payment_reversal") return "expense_payment_reversal";
   if (kind === "non_operating_income") return "non_operating_income";
   if (kind === "non_operating_income_reversal") return "non_operating_income_reversal";
   if (kind === "company_pool_receipt") return "company_pool_receipt";
@@ -445,8 +451,16 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
       kind === "company_transfer_in_reversal"
     );
   }
+  if (group === "expense_reimbursement") {
+    return kind === "expense_reimbursement" || kind === "expense_payment_reversal";
+  }
   if (group === "advance_and_return") {
-    return kind === "advance_receipt" || kind === "advance_reversal" || kind === "principal_return";
+    return (
+      kind === "advance_receipt" ||
+      kind === "advance_reversal" ||
+      kind === "principal_return" ||
+      kind === "principal_return_reversal"
+    );
   }
   if (group === "principal_repayment_backfill") {
     return (
