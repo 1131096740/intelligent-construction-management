@@ -6,6 +6,8 @@ const tasks = [
   { path: "/综合采购申请", label: "综合采购", description: "办公、设备等采购申请" },
   { path: "/合同工作台", label: "合同与用章", description: "起草、审批、签署与归档" },
   { path: "/结算工作台", label: "办理结算", description: "核对工程量、金额和依据" },
+  { path: "/财务报表中心", label: "老板财务报表中心", description: "供应商全局对账、多项目经营对比、三家公司分账矩阵与公司日常费用总表" },
+  { path: "/资金账户/内部银行总表", label: "内部银行总表", description: "核对集团物理资金实盘余额与各项目存池结余/占用净头寸" },
   { path: "/资金账户", label: "资金账户", description: "核对公司登记余额与公共现金、查看来源和核对记录" },
   { path: "/借款总台账", label: "借款总台账", description: "统一汇总对外出借、员工暂支、外部垫资借入与公司内部互转借款" },
   { path: "/统一资金办理工作台", label: "办理付款", description: "登记实付、凭证与核对" },

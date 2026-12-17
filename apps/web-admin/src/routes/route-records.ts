@@ -54,6 +54,16 @@ export const contractScenarioAdminRoleKeys = [
   "contract_director",
   "super_admin"
 ] as const satisfies readonly RoleKey[];
+export const financeReportsRoleKeys = [
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "comprehensive_director",
+  "super_admin"
+] as const satisfies readonly RoleKey[];
 
 export interface AdminNavigationItem {
   label: string;
@@ -131,18 +141,41 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     ]
   },
   {
-    label: "财务岗",
+    label: "老板财务总表",
+    items: [
+      { label: "老板财务报表中心", path: "/财务报表中心", access: "loan_ledger" },
+      { label: "内部银行总表", path: "/资金账户/内部银行总表", access: "loan_ledger" }
+    ]
+  },
+  {
+    label: "资金与内部银行",
     items: [
       { label: "资金账户", path: "/资金账户", access: "fund_account" },
-      { label: "借款总台账", path: "/借款总台账", access: "loan_ledger" },
-      { label: "资金流水", path: "/资金流水", access: "fund_flow" },
+      { label: "资金流水明细账", path: "/资金流水", access: "fund_flow" },
+      { label: "公司互转台账", path: "/公司互转台账", access: "company_transfer_ledger" }
+    ]
+  },
+  {
+    label: "统一付款办理",
+    items: [
       { label: "付款工作台", path: "/付款工作台", access: "payment_workbench" },
-      { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance" },
       { label: "资金办理工作台", path: "/统一资金办理工作台", access: "fund_handling_workbench" },
+      { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance" }
+    ]
+  },
+  {
+    label: "往来与借款总账",
+    items: [
+      { label: "统一借款总台账", path: "/借款总台账", access: "loan_ledger" },
+      { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣", access: "loan_ledger" }
+    ]
+  },
+  {
+    label: "更正与历史归档",
+    items: [
+      { label: "统一财务更正", path: "/更正中心", access: "correction_center" },
       { label: "资金执行案件", path: "/资金执行案件", access: "fund_execution_cases" },
-      { label: "公司互转台账", path: "/公司互转台账", access: "company_transfer_ledger" },
-      { label: "资金移动工作台", path: "/资金移动工作台", access: "fund_movement_workbench" },
-      { label: "统一更正", path: "/更正中心", access: "correction_center" }
+      { label: "资金移动（历史只读归档）", path: "/资金移动工作台", access: "fund_movement_workbench" }
     ]
   },
   {
@@ -522,21 +555,20 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { requiredGlobalRoleKeys: fundAccountRoleKeys, title: "资金账户" }
       },
       {
+        path: "财务报表中心",
+        component: () => import("../pages/finance-reports/FinanceReportsHubPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: financeReportsRoleKeys,
+          title: "老板财务报表中心"
+        }
+      },
+      {
         path: "资金账户/内部银行总表",
         component: () => import("../pages/funds/InternalBankLedgerPage.vue"),
         meta: {
-          requiredGlobalRoleKeys: [
-            "finance_director",
-            "finance_staff",
-            "finance_accountant",
-            "comprehensive_director",
-            "chairman",
-            "general_manager",
-            "deputy_general_manager",
-            "super_admin"
-          ],
+          requiredGlobalRoleKeys: financeReportsRoleKeys,
           title: "集团资金池与项目内部银行总表",
-          activeNavigationPath: "/资金账户"
+          activeNavigationPath: "/资金账户/内部银行总表"
         }
       },
       {
@@ -812,6 +844,10 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         }
       },
       {
+        path: "合同台账/老项目旧欠抵扣",
+        redirect: "/合同管理/老项目旧欠抵扣"
+      },
+      {
         path: "合同管理/老项目旧欠抵扣",
         component: () => import("../pages/contracts/ContractLegacyDebtOffsetListPage.vue"),
         meta: {
@@ -828,7 +864,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
             "deputy_general_manager"
           ],
           title: "老项目旧欠抵扣台账",
-          activeNavigationPath: "/合同管理"
+          activeNavigationPath: "/合同管理/老项目旧欠抵扣"
         }
       },
       {
@@ -844,7 +880,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
             "finance_director"
           ],
           title: "发起老项目旧欠抵扣核销",
-          activeNavigationPath: "/合同管理"
+          activeNavigationPath: "/合同管理/老项目旧欠抵扣"
         }
       },
       {
@@ -860,7 +896,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
             "finance_director"
           ],
           title: "修改老项目旧欠抵扣核销",
-          activeNavigationPath: "/合同管理"
+          activeNavigationPath: "/合同管理/老项目旧欠抵扣"
         }
       },
       {
@@ -880,7 +916,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
             "deputy_general_manager"
           ],
           title: "老项目旧欠抵扣核销详情",
-          activeNavigationPath: "/合同管理"
+          activeNavigationPath: "/合同管理/老项目旧欠抵扣"
         }
       },
       {

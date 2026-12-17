@@ -61,14 +61,20 @@ function iconForPath(path: string): JgNavIconName {
   if (path === "/审批单留存" || path === "/资料库") return "archive";
   if (path === "/项目经营" || path === "/历史经营接管" || path === "/项目花名册") return "project";
   if (path === "/业主结算与收款") return "settlement";
-  if (path === "/合同工作台" || path === "/历史合同接管") return "contract";
+  if (path === "/合同工作台" || path === "/历史合同接管" || path === "/合同管理/老项目旧欠抵扣") return "contract";
   if (path === "/结算工作台") return "settlement";
   if (path === "/合同模板库") return "template";
   if (path === "/零星采购工作台" || path === "/综合采购申请") return "procurement";
   if (path === "/费用与报销工作台" || path === "/历史费用核实入账") return "expense";
-  if (path === "/付款工作台" || path === "/其他项目付款") return "payment";
-  if (path === "/资金账户" || path === "/统一资金办理工作台" || path === "/必要费用准备" || path === "/一般争议资金") return "fund";
-  if (path === "/资金流水" || path === "/清分工作台") return "flow";
+  if (path === "/付款工作台" || path === "/其他项目付款" || path === "/待补合同暂付款") return "payment";
+  if (
+    path === "/资金账户" ||
+    path === "/资金账户/内部银行总表" ||
+    path === "/统一资金办理工作台" ||
+    path === "/必要费用准备" ||
+    path === "/一般争议资金"
+  ) return "fund";
+  if (path === "/财务报表中心" || path === "/资金流水" || path === "/清分工作台") return "flow";
   if (path === "/公司互转台账" || path === "/资金移动工作台" || path === "/资金执行案件") return "transfer";
   if (path === "/更正中心") return "correction";
   if (path === "/合同台账" || path === "/结算台账" || path === "/付款管理") return "ledger";
