@@ -46,6 +46,7 @@ import {
 import { currentPublicCashCustodian } from "./public-cash-custodian";
 import { nextDailySequentialCode } from "./fund-account-code";
 import { BankFeeService } from "./bank-fee.service";
+import { planAccountSourceAllocations } from "./fund-source-auto-allocation.helper";
 import {
   assertAttachedBankFeeAccountEligible,
   mapBankFeeAllocationsAcrossBatchLineage,
@@ -249,12 +250,13 @@ function resolveCostCategoryCode(
 
 function isBatchEligibleForProject(
   batch: { projectStatus: string; projectId: string | null },
-  projectId: string | null
+  _projectId: string | null
 ): boolean {
-  if (batch.projectStatus === "project") {
-    return projectId !== null && batch.projectId === projectId;
-  }
-  return batch.projectStatus === "pending" || batch.projectStatus === "company_daily";
+  return (
+    batch.projectStatus === "project" ||
+    batch.projectStatus === "pending" ||
+    batch.projectStatus === "company_daily"
+  );
 }
 
 function occurredAtDate(dateOnly: string): Date {
@@ -832,12 +834,14 @@ export class OfflinePaidBackfillService {
     tx: Prisma.TransactionClient,
     params: {
       accountId: string;
+      accountKind: "public_cash" | "company";
+      companyEntityId: string | null;
       code: string;
       paidOn: string;
       paidAmountCents: bigint;
       projectId: string | null;
       expectedRegistrationId: string | null;
-      allocations: NormalizedAllocation[];
+      allocations: NormalizedAllocation[] | null;
       actorUserId: string;
       fingerprint: string;
     }
@@ -872,8 +876,28 @@ export class OfflinePaidBackfillService {
       throw new ConflictException("所选资金账户可用余额不足或存在待核对占用");
     }
 
+    let resolvedAllocations: NormalizedAllocation[];
+    if (params.allocations === null) {
+      const planned = planAccountSourceAllocations({
+        available,
+        amountCents: params.paidAmountCents,
+        context: {
+          accountKind: params.accountKind,
+          payerCompanyId: params.companyEntityId,
+          isCrossCompanyProxy: false,
+          projectId: params.projectId
+        }
+      });
+      resolvedAllocations = planned.allocations.map(line => ({
+        sourceBatchId: line.sourceBatchId,
+        amountCents: BigInt(line.amountCents!)
+      }));
+    } else {
+      resolvedAllocations = params.allocations;
+    }
+
     const debitByBatch = new Map<string, Prisma.Decimal>();
-    for (const line of params.allocations) {
+    for (const line of resolvedAllocations) {
       const source = available.sources.find(item => item.id === line.sourceBatchId);
       const lineYuan = new RegisteredBalanceDecimal(line.amountCents.toString()).div(100);
       if (
@@ -882,7 +906,7 @@ export class OfflinePaidBackfillService {
         source.amountYuan.lt(lineYuan) ||
         available.pendingAllocations.some(pending => pending.candidateSourceIds.includes(line.sourceBatchId))
       ) {
-        throw new ConflictException("所选资金来源池余额不足、存在待核对分摊，或不允许跨项目挪用");
+        throw new ConflictException("所选资金来源池余额不足或存在待核对分摊");
       }
       debitByBatch.set(line.sourceBatchId, lineYuan);
     }
@@ -932,7 +956,7 @@ export class OfflinePaidBackfillService {
       })
     });
 
-    return { registrationId: registration.id, allocations: params.allocations, sourceBatchIdMap };
+    return { registrationId: registration.id, allocations: resolvedAllocations, sourceBatchIdMap };
   }
 
   private async postEmployeeLoanDisbursement(
@@ -1161,12 +1185,26 @@ export class OfflinePaidBackfillService {
         await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
       }
 
-      const normalizedAllocations = normalized.openingTreatment === "post_opening_deduct"
-        ? normalizeAllocations(input.sourceAllocations, normalized.paidAmountCents)
-        : [];
+      if (
+        normalized.openingTreatment === "post_opening_deduct" &&
+        input.autoAllocateSources === true &&
+        (input.sourceAllocations?.length ?? 0) > 0
+      ) {
+        throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+      }
+      const hasManualAllocations =
+        normalized.openingTreatment === "post_opening_deduct" &&
+        input.autoAllocateSources !== true &&
+        (input.sourceAllocations?.length ?? 0) > 0;
+      const normalizedAllocations: NormalizedAllocation[] | null =
+        normalized.openingTreatment === "post_opening_deduct"
+          ? hasManualAllocations
+            ? normalizeAllocations(input.sourceAllocations, normalized.paidAmountCents)
+            : null
+          : [];
       const plannedSourceAllocations: StoredPlannedAllocation[] | null =
         normalized.openingTreatment === "post_opening_deduct"
-          ? normalizedAllocations.map(item => ({ sourceBatchId: item.sourceBatchId, amountCents: item.amountCents.toString() }))
+          ? (normalizedAllocations ?? []).map(item => ({ sourceBatchId: item.sourceBatchId, amountCents: item.amountCents.toString() }))
           : null;
 
       const actorUser = await tx.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
@@ -1183,9 +1221,12 @@ export class OfflinePaidBackfillService {
       const now = new Date();
 
       let paymentRegistrationId: string | null = null;
+      let directConfirmAllocations: NormalizedAllocation[] = normalizedAllocations ?? [];
       if (directConfirm && normalized.openingTreatment === "post_opening_deduct") {
         const debitResult = await this.debitFundAccountForBackfill(tx, {
           accountId: account.id,
+          accountKind: isPublicCash ? "public_cash" : "company",
+          companyEntityId: account.companyEntityId,
           code,
           paidOn: normalized.paidOn,
           paidAmountCents: normalized.paidAmountCents,
@@ -1196,6 +1237,7 @@ export class OfflinePaidBackfillService {
           fingerprint
         });
         paymentRegistrationId = debitResult.registrationId;
+        directConfirmAllocations = debitResult.allocations;
       }
 
       const hasLoanBorrower = Boolean(
@@ -1295,7 +1337,7 @@ export class OfflinePaidBackfillService {
 
       if (directConfirm && paymentRegistrationId) {
         await tx.offlinePaidBackfillAllocation.createMany({
-          data: normalizedAllocations.map(line => ({
+          data: directConfirmAllocations.map(line => ({
             id: randomUUID(),
             recordId,
             sourceBatchId: line.sourceBatchId,
@@ -1404,7 +1446,18 @@ export class OfflinePaidBackfillService {
         throw new BadRequestException(`付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），不能按核对日前已含期初补录随单银行手续费`);
       }
 
-      const normalizedAllocations = normalized.openingTreatment === "post_opening_deduct"
+      if (
+        normalized.openingTreatment === "post_opening_deduct" &&
+        input.autoAllocateSources === true &&
+        (input.sourceAllocations?.length ?? 0) > 0
+      ) {
+        throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+      }
+      const hasManualResubmitAllocations =
+        normalized.openingTreatment === "post_opening_deduct" &&
+        input.autoAllocateSources !== true &&
+        (input.sourceAllocations?.length ?? 0) > 0;
+      const normalizedAllocations = hasManualResubmitAllocations
         ? normalizeAllocations(input.sourceAllocations, normalized.paidAmountCents)
         : [];
       const plannedSourceAllocations: StoredPlannedAllocation[] | null =
@@ -1567,13 +1620,22 @@ export class OfflinePaidBackfillService {
       let effectiveAllocations: NormalizedAllocation[] = [];
       let debitSourceBatchIdMap = new Map<string, string>();
       if (record.openingTreatment === "post_opening_deduct") {
+        if (input.autoAllocateSources === true && (input.sourceAllocations?.length ?? 0) > 0) {
+          throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+        }
         const rawAllocations: OfflineBackfillSourceAllocationDto[] =
-          input.sourceAllocations?.length
-            ? input.sourceAllocations
-            : plannedFunding.allocations;
-        const normalizedAllocations = normalizeAllocations(rawAllocations, record.paidAmountCents);
+          input.autoAllocateSources === true
+            ? []
+            : input.sourceAllocations?.length
+              ? input.sourceAllocations
+              : plannedFunding.allocations;
+        const normalizedAllocations = rawAllocations.length > 0
+          ? normalizeAllocations(rawAllocations, record.paidAmountCents)
+          : null;
         const debitResult = await this.debitFundAccountForBackfill(tx, {
           accountId: record.accountId,
+          accountKind: record.accountKind === "public_cash" ? "public_cash" : "company",
+          companyEntityId: record.companyEntityId,
           code: record.code,
           paidOn: record.paidOn,
           paidAmountCents: record.paidAmountCents,

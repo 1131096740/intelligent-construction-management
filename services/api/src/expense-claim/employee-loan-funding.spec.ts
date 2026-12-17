@@ -173,7 +173,7 @@ describe("employee-loan-funding atomic fund account linkage", () => {
     });
   });
 
-  it("blocks non-project loan disbursement from drawing project-earmarked funds", async () => {
+  it("Phase 2: allows same-account intra-pool and auto-allocated loan disbursement across project/pool batches", async () => {
     const { tx } = makeAccountTx({
       kind: "company",
       sources: [
@@ -198,48 +198,31 @@ describe("employee-loan-funding atomic fund account linkage", () => {
       ]
     });
 
-    await expect(
-      debitFundAccountForLoanDisbursement(tx as never, {
-        claimId: "loan-non-proj",
-        claimCode: "JK-20261208-002",
-        projectId: null,
-        expectedChannel: "company",
-        amountCents: 100000n,
-        paidAt: new Date("2026-12-08T00:00:00Z"),
-        actorUserId: "finance-1",
-        actorRoles: ["finance_staff"],
-        funding: {
-          scopeKey: "company:company-1",
-          expectedRegistrationId: "reg-1",
-          sourceAllocations: [{ sourceBatchId: "batch-proj-a", amountCents: "100000" }]
-        }
-      })
-    ).rejects.toThrow("无项目暂支不能挪用项目专款");
-
-    // Project loan on project-b also cannot draw project-a earmarked batch
-    await expect(
-      debitFundAccountForLoanDisbursement(tx as never, {
-        claimId: "loan-proj-b",
-        claimCode: "JK-20261208-003",
-        projectId: "project-b",
-        expectedChannel: "company",
-        amountCents: 100000n,
-        paidAt: new Date("2026-12-08T00:00:00Z"),
-        actorUserId: "finance-1",
-        actorRoles: ["finance_staff"],
-        funding: {
-          scopeKey: "company:company-1",
-          expectedRegistrationId: "reg-1",
-          sourceAllocations: [{ sourceBatchId: "batch-proj-a", amountCents: "100000" }]
-        }
-      })
-    ).rejects.toBeInstanceOf(ConflictException);
-
-    // Non-project loan succeeds using company_daily pool
-    const ok = await debitFundAccountForLoanDisbursement(tx as never, {
-      claimId: "loan-non-proj",
+    // Non-project loan auto-allocates company_daily (2000) first, then overflows into project-a batch (1000)
+    const autoOverflow = await debitFundAccountForLoanDisbursement(tx as never, {
+      claimId: "loan-non-proj-auto",
       claimCode: "JK-20261208-002",
       projectId: null,
+      expectedChannel: "company",
+      amountCents: 300000n,
+      paidAt: new Date("2026-12-08T00:00:00Z"),
+      actorUserId: "finance-1",
+      actorRoles: ["finance_staff"],
+      funding: {
+        scopeKey: "company:company-1",
+        expectedRegistrationId: "reg-1",
+        autoAllocateSources: true
+      }
+    });
+    expect(autoOverflow.fundingChannel).toBe("company");
+    expect(autoOverflow.companyEntityId).toBe("company-1");
+    expect(autoOverflow.allocatedSourceBatchIds).toEqual(["batch-daily", "batch-proj-a"]);
+
+    // Manual override selecting same-account project-a batch also succeeds under Phase 2 unified pool
+    const manualCrossProj = await debitFundAccountForLoanDisbursement(tx as never, {
+      claimId: "loan-proj-b",
+      claimCode: "JK-20261208-003",
+      projectId: "project-b",
       expectedChannel: "company",
       amountCents: 100000n,
       paidAt: new Date("2026-12-08T00:00:00Z"),
@@ -248,11 +231,11 @@ describe("employee-loan-funding atomic fund account linkage", () => {
       funding: {
         scopeKey: "company:company-1",
         expectedRegistrationId: "reg-1",
-        sourceAllocations: [{ sourceBatchId: "batch-daily", amountCents: "100000" }]
+        sourceAllocations: [{ sourceBatchId: "batch-proj-a", amountCents: "100000" }]
       }
     });
-    expect(ok.fundingChannel).toBe("company");
-    expect(ok.companyEntityId).toBe("company-1");
+    expect(manualCrossProj.fundingChannel).toBe("company");
+    expect(manualCrossProj.allocatedSourceBatchIds).toEqual(["batch-proj-a"]);
   });
 
   it("rejects mismatched channel scopeKey and non-later paidAt dates", async () => {

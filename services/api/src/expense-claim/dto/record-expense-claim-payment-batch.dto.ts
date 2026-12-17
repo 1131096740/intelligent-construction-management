@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsIn,
   IsObject,
   IsOptional,
@@ -80,11 +81,16 @@ export class RecordExpenseClaimPaymentBatchItemDto {
   })
   expectedRemainingCents?: string;
 
+  @IsOptional()
   @IsArray({ message: "请逐笔选择资金来源" })
   @ArrayMaxSize(100, { message: "单张报销单资金来源不能超过 100 笔" })
   @ValidateNested({ each: true })
   @Type(() => ExpenseClaimBatchSourceAllocationDto)
-  sourceAllocations!: ExpenseClaimBatchSourceAllocationDto[];
+  sourceAllocations?: ExpenseClaimBatchSourceAllocationDto[];
+
+  @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsArray({ message: "请逐笔填写现金支付的原确认费用明细" })
@@ -121,6 +127,10 @@ export class ExpenseClaimBatchRegisteredFundingDto {
   @IsString({ message: "核对依据必须是文字" })
   @MaxLength(300, { message: "核对依据不能超过 300 个字符" })
   openingEvidence?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
 }
 
 export class RecordExpenseClaimPaymentBatchDto {

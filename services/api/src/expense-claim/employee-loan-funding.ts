@@ -7,6 +7,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { currentPublicCashCustodian } from "../fund-account/public-cash-custodian";
+import { planAccountSourceAllocations } from "../fund-account/fund-source-auto-allocation.helper";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import {
   assertPaymentExecutionAuthority,
@@ -26,7 +27,8 @@ export interface LoanDisbursementFundingInput {
   openingTreatment?: LoanOpeningTreatment;
   openingReason?: string;
   openingEvidence?: string;
-  sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  autoAllocateSources?: boolean;
 }
 
 export interface DebitLoanDisbursementResult {
@@ -41,6 +43,7 @@ export interface DebitLoanDisbursementResult {
   openingEvidence: string | null;
   authority: PaymentExecutionAuthorityResult;
   sourceBatchIdMap?: Map<string, string>;
+  allocatedSourceBatchIds?: string[];
 }
 
 export interface CreditLoanRepaymentResult {
@@ -121,8 +124,9 @@ export async function debitFundAccountForLoanDisbursement(
   let openingReason: string | null = null;
   let openingEvidence: string | null = null;
   let lines: Array<{ sourceBatchId: string; amountCents: bigint }> = [];
+  let autoAllocate = false;
   if (openingTreatment === "included_in_opening") {
-    if (input.funding.sourceAllocations.length > 0) {
+    if ((input.funding.sourceAllocations?.length ?? 0) > 0) {
       throw new BadRequestException("已含在当前核对余额内的历史放款不能填写资金来源扣减分摊");
     }
     openingReason = input.funding.openingReason?.trim() ?? "";
@@ -131,7 +135,14 @@ export async function debitFundAccountForLoanDisbursement(
     }
     openingEvidence = input.funding.openingEvidence?.trim() || null;
   } else {
-    lines = normalizeSourceAllocations(input.amountCents, input.funding.sourceAllocations);
+    if (input.funding.autoAllocateSources === true && (input.funding.sourceAllocations?.length ?? 0) > 0) {
+      throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+    }
+    autoAllocate =
+      input.funding.autoAllocateSources === true || input.funding.sourceAllocations === undefined;
+    if (!autoAllocate) {
+      lines = normalizeSourceAllocations(input.amountCents, input.funding.sourceAllocations!);
+    }
   }
 
   const account = await tx.registeredFundAccount.findUnique({
@@ -217,35 +228,50 @@ export async function debitFundAccountForLoanDisbursement(
     throw new ConflictException("所选资金账户可用余额不足或存在待核对占用");
   }
 
+  if (autoAllocate) {
+    const planned = planAccountSourceAllocations({
+      available,
+      amountCents: input.amountCents,
+      context: {
+        accountKind: isPublicCash ? "public_cash" : "company",
+        payerCompanyId: isPublicCash ? null : company!.id,
+        isCrossCompanyProxy: false,
+        projectId: input.projectId
+      }
+    });
+    lines = planned.allocations.map((line) => ({
+      sourceBatchId: line.sourceBatchId,
+      amountCents: BigInt(line.amountCents!)
+    }));
+  }
+
   const debitBySource = new Map(
     lines.map((line) => [
       line.sourceBatchId,
       new RegisteredBalanceDecimal(line.amountCents.toString()).div(100)
     ])
   );
-  for (const [sourceBatchId, debitAmount] of debitBySource) {
-    const source = available.sources.find((item) => item.id === sourceBatchId);
-    const eligible = Boolean(
-      source &&
-        (input.projectId
-          ? (source.projectStatus === "project" && source.projectId === input.projectId) ||
+  if (!autoAllocate) {
+    for (const [sourceBatchId, debitAmount] of debitBySource) {
+      const source = available.sources.find((item) => item.id === sourceBatchId);
+      const eligible = Boolean(
+        source &&
+          (source.projectStatus === "project" ||
             source.projectStatus === "pending" ||
-            source.projectStatus === "company_daily"
-          : source.projectStatus === "pending" || source.projectStatus === "company_daily")
-    );
-    if (
-      !source ||
-      !eligible ||
-      source.amountYuan.lt(debitAmount) ||
-      available.pendingAllocations.some((pending) =>
-        pending.candidateSourceIds.includes(sourceBatchId)
-      )
-    ) {
-      throw new ConflictException(
-        input.projectId
-          ? "所选资金来源余额不足、已被占用，或属于其他项目专款，不能用于本次放款"
-          : "无项目暂支不能挪用项目专款，请选择余额充足的公司日常/公共资金来源"
+            source.projectStatus === "company_daily")
       );
+      if (
+        !source ||
+        !eligible ||
+        source.amountYuan.lt(debitAmount) ||
+        available.pendingAllocations.some((pending) =>
+          pending.candidateSourceIds.includes(sourceBatchId)
+        )
+      ) {
+        throw new ConflictException(
+          "所选资金来源余额不足或存在待核对占用，请刷新资金来源后重试"
+        );
+      }
     }
   }
 
@@ -325,7 +351,8 @@ export async function debitFundAccountForLoanDisbursement(
     openingReason: null,
     openingEvidence: null,
     authority,
-    sourceBatchIdMap
+    sourceBatchIdMap,
+    allocatedSourceBatchIds: lines.map((line) => line.sourceBatchId)
   };
 }
 

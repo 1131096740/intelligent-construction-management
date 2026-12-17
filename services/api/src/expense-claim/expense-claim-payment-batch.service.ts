@@ -520,15 +520,25 @@ export class ExpenseClaimPaymentBatchService {
             throw new BadRequestException("实付金额与待付余额不一致，合并实付须全额结清");
           }
         }
+        const itemAutoAllocate =
+          item.autoAllocateSources === true ||
+          funding.autoAllocateSources === true ||
+          item.sourceAllocations === undefined;
         if (openingTreatment === "included_in_opening") {
-          if (item.sourceAllocations.length > 0) {
+          if ((item.sourceAllocations?.length ?? 0) > 0) {
             throw new BadRequestException("已含在当前核对余额内的历史付款不能填写资金来源扣减分摊");
           }
           if (item.costAllocations?.length) {
             throw new BadRequestException("已含在当前核对余额内的历史付款不能填写公共现金费用分摊");
           }
         } else {
-          if (!item.sourceAllocations.length) {
+          if (
+            (item.autoAllocateSources === true || funding.autoAllocateSources === true) &&
+            (item.sourceAllocations?.length ?? 0) > 0
+          ) {
+            throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+          }
+          if (!itemAutoAllocate && !(item.sourceAllocations?.length ?? 0)) {
             throw new BadRequestException("请为每张报销单选择资金来源");
           }
           if (item.costAllocations?.length && scopeKey !== "public_cash") {
@@ -538,9 +548,12 @@ export class ExpenseClaimPaymentBatchService {
         return {
           expenseClaimId: claimId,
           amountCents,
-          sourceAllocations: [...item.sourceAllocations].sort((a, b) =>
-            a.sourceBatchId.localeCompare(b.sourceBatchId)
-          ),
+          autoAllocateSources: openingTreatment === "included_in_opening" ? false : itemAutoAllocate,
+          sourceAllocations: item.sourceAllocations
+            ? [...item.sourceAllocations].sort((a, b) =>
+                a.sourceBatchId.localeCompare(b.sourceBatchId)
+              )
+            : undefined,
           costAllocations: item.costAllocations
             ? [...item.costAllocations].sort((a, b) => a.costImpactId.localeCompare(b.costImpactId))
             : undefined
@@ -585,7 +598,9 @@ export class ExpenseClaimPaymentBatchService {
           items: parsedItems.map((item) => ({
             expenseClaimId: item.expenseClaimId,
             amountCents: item.amountCents.toString(),
-            sourceAllocations: item.sourceAllocations.map((s) => [s.sourceBatchId, s.amountCents]),
+            sourceAllocations: item.autoAllocateSources
+              ? "auto_allocate_sources"
+              : (item.sourceAllocations ?? []).map((s) => [s.sourceBatchId, s.amountCents]),
             ...(item.costAllocations
               ? { costAllocations: item.costAllocations.map((c) => [c.costImpactId, c.amountCents]) }
               : {})
@@ -943,6 +958,7 @@ export class ExpenseClaimPaymentBatchService {
             openingTreatment,
             openingReason: openingTreatment === "included_in_opening" ? openingReason : undefined,
             openingEvidence: openingTreatment === "included_in_opening" ? (openingEvidence ?? undefined) : undefined,
+            ...(funding.autoAllocateSources ? { autoAllocateSources: true } : {}),
             directorProxyReason: input.directorProxyReason,
             ...(bankFeeCents > 0n ? { onSettled: (meta: OperationalPaymentBatchSettledMeta) => { batchSettledMeta = meta; } } : {}),
             items: parsedItems.map((item) => {
@@ -954,6 +970,7 @@ export class ExpenseClaimPaymentBatchService {
                 originalDebtorCompanyId: claim.companyEntityId,
                 amountCents: item.amountCents,
                 sourceAllocations: item.sourceAllocations,
+                autoAllocateSources: item.autoAllocateSources,
                 ...(item.costAllocations ? { costAllocations: item.costAllocations } : {})
               };
             })
@@ -967,10 +984,8 @@ export class ExpenseClaimPaymentBatchService {
           const settledMeta: OperationalPaymentBatchSettledMeta = batchSettledMeta;
           const batchPreferredBatchIds = [
             ...new Set(
-              parsedItems.flatMap((item) =>
-                item.sourceAllocations.map(
-                  (line) => settledMeta.sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
-                )
+              settledMeta.allocatedSourceBatchIds.map(
+                (sourceBatchId) => settledMeta.sourceBatchIdMap.get(sourceBatchId) ?? sourceBatchId
               )
             )
           ];

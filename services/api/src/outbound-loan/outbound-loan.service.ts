@@ -51,6 +51,7 @@ import {
   type DiskOrMemoryUploadedFile
 } from "../file/uploaded-file";
 import { BankFeeService } from "../fund-account/bank-fee.service";
+import { planAccountSourceAllocations } from "../fund-account/fund-source-auto-allocation.helper";
 import {
   assertAttachedBankFeeAccountEligible,
   mapBankFeeAllocationsAcrossBatchLineage,
@@ -1780,6 +1781,7 @@ export class OutboundLoanService {
             hasPendingCorrection: snapshot.hasPendingCorrection,
             expectedRegistrationId: input.expectedRegistrationId,
             sourceAllocations: input.sourceAllocations,
+            autoAllocateSources: input.autoAllocateSources,
             amountYuan
           });
 
@@ -1806,17 +1808,36 @@ export class OutboundLoanService {
               : (accountLookup.company?.name ?? accountLookup.scopeKey);
 
           let registrationId: string | null = null;
+          let resolvedDisbAllocations: NormalizedOutboundLoanAllocationLine[] =
+            dateCheck.normalizedAllocations;
           const sourceBatchIdMap = new Map<string, string>();
 
           if (input.openingTreatment === "post_opening_deduct") {
             if (snapshot.current.id !== dateCheck.expectedRegistrationId) {
               throw new ConflictException("所选资金账户余额登记版本已变化，请刷新后重新放款");
             }
+            if (resolvedDisbAllocations.length === 0) {
+              const available = await availableRegisteredBalance(tx, snapshot.current);
+              const planned = planAccountSourceAllocations({
+                available,
+                amountYuan,
+                context: {
+                  accountKind,
+                  payerCompanyId: accountKind === "company" ? accountLookup.companyEntityId : null,
+                  isCrossCompanyProxy: false,
+                  projectId: loan.projectId
+                }
+              });
+              resolvedDisbAllocations = planned.allocations.map((line) => ({
+                sourceBatchId: line.sourceBatchId,
+                amountYuan: line.amountYuan
+              }));
+            }
             await this.assertSourceAllocationsAvailable(
               tx,
               snapshot.current,
               amountYuan,
-              dateCheck.normalizedAllocations
+              resolvedDisbAllocations
             );
             const deduction = await this.createPostOpeningDeductionRegistration(tx, {
               recordId: disbursementId,
@@ -1825,7 +1846,7 @@ export class OutboundLoanService {
               currentRegistration: snapshot.current,
               latestVersion: snapshot.latestVersion,
               amountYuan,
-              allocations: dateCheck.normalizedAllocations,
+              allocations: resolvedDisbAllocations,
               evidenceReference,
               reason: `对外出借放款（${loan.code} · ${disbCode}）`,
               reconciliationNote: `对外出借放款（${loan.borrowerNameSnapshot}）`,
@@ -1870,7 +1891,7 @@ export class OutboundLoanService {
 
           if (input.openingTreatment === "post_opening_deduct") {
             await tx.outboundLoanDisbursementSourceAllocation.createMany({
-              data: dateCheck.normalizedAllocations.map((line) => ({
+              data: resolvedDisbAllocations.map((line) => ({
                 id: randomUUID(),
                 disbursementId,
                 sourceBatchId: line.sourceBatchId,
@@ -1922,7 +1943,7 @@ export class OutboundLoanService {
                 input.feeSourceAllocations,
                 sourceBatchIdMap
               ),
-              preferredSourceBatchIds: dateCheck.normalizedAllocations.map(
+              preferredSourceBatchIds: resolvedDisbAllocations.map(
                 (line) => sourceBatchIdMap.get(line.sourceBatchId) ?? line.sourceBatchId
               ),
               idempotencyKey: `outbound-loan-disb-bank-fee:${idempotencyKey}`,
@@ -2628,10 +2649,31 @@ export class OutboundLoanService {
               if (!currentRegistration || currentRegistration.id !== expectedRegistrationId) {
                 throw new ConflictException("所选资金账户余额登记版本已变化，请刷新后重试");
               }
-              normalizedAllocations = normalizeOutboundLoanSourceAllocations(
-                input.sourceAllocations,
-                amountYuan
-              );
+              if (input.autoAllocateSources === true && (input.sourceAllocations?.length ?? 0) > 0) {
+                throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+              }
+              if (input.autoAllocateSources !== true && (input.sourceAllocations?.length ?? 0) > 0) {
+                normalizedAllocations = normalizeOutboundLoanSourceAllocations(
+                  input.sourceAllocations,
+                  amountYuan
+                );
+              } else {
+                const available = await availableRegisteredBalance(tx, currentRegistration);
+                const planned = planAccountSourceAllocations({
+                  available,
+                  amountYuan,
+                  context: {
+                    accountKind: account.kind,
+                    payerCompanyId: account.kind === "company" ? account.companyEntityId : null,
+                    isCrossCompanyProxy: false,
+                    projectId
+                  }
+                });
+                normalizedAllocations = planned.allocations.map((line) => ({
+                  sourceBatchId: line.sourceBatchId,
+                  amountYuan: line.amountYuan
+                }));
+              }
               await this.assertSourceAllocationsAvailable(
                 tx,
                 currentRegistration,
@@ -2951,10 +2993,9 @@ export class OutboundLoanService {
           if (!expectedRegistrationId) {
             throw new BadRequestException("确认核对后扣减余额时必须核对最新余额登记版本");
           }
-          normalizedAllocations = normalizeOutboundLoanSourceAllocations(
-            input.sourceAllocations,
-            existing.amountYuan.toFixed(4)
-          );
+          if (input.autoAllocateSources === true && (input.sourceAllocations?.length ?? 0) > 0) {
+            throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");
+          }
 
           const snapshot = await this.loadAccountSnapshot(tx, existing.accountId);
           if (snapshot.hasPendingCorrection) {
@@ -2973,6 +3014,29 @@ export class OutboundLoanService {
           }
           if (existing.anchorAsOfDate !== snapshot.current.asOfDate) {
             throw new ConflictException("该资金账户最新核对基准日已更新，请退回由制单人重新核对并重提");
+          }
+
+          if (input.autoAllocateSources !== true && (input.sourceAllocations?.length ?? 0) > 0) {
+            normalizedAllocations = normalizeOutboundLoanSourceAllocations(
+              input.sourceAllocations,
+              existing.amountYuan.toFixed(4)
+            );
+          } else {
+            const available = await availableRegisteredBalance(tx, snapshot.current);
+            const planned = planAccountSourceAllocations({
+              available,
+              amountYuan: existing.amountYuan.toFixed(4),
+              context: {
+                accountKind: existing.fundingChannel === "public_cash" ? "public_cash" : "company",
+                payerCompanyId: existing.companyEntityId,
+                isCrossCompanyProxy: false,
+                projectId: existing.projectId
+              }
+            });
+            normalizedAllocations = planned.allocations.map((line) => ({
+              sourceBatchId: line.sourceBatchId,
+              amountYuan: line.amountYuan
+            }));
           }
 
           await this.assertSourceAllocationsAvailable(

@@ -178,6 +178,10 @@ export class CreateOfflinePaidBackfillDto {
   sourceAllocations?: OfflineBackfillSourceAllocationDto[];
 
   @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
+
+  @IsOptional()
   @IsString({ message: "随单银行手续费金额（分）格式不正确" })
   @MaxLength(40, { message: "随单银行手续费金额（分）长度异常" })
   bankFeeCents?: string;
@@ -226,6 +230,10 @@ export class ConfirmOfflinePaidBackfillDto {
   @ValidateNested({ each: true })
   @Type(() => OfflineBackfillSourceAllocationDto)
   sourceAllocations?: OfflineBackfillSourceAllocationDto[];
+
+  @IsOptional()
+  @IsBoolean({ message: "自动分配资金来源开关格式不正确" })
+  autoAllocateSources?: boolean;
 
   @IsOptional()
   @IsString({ message: "随单银行手续费金额（分）格式不正确" })

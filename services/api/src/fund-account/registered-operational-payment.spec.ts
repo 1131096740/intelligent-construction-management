@@ -193,7 +193,7 @@ describe("appendRegisteredOperationalPayment same-company basic pool rules", () 
     });
   });
 
-  it("still blocks same-company debit from another project's earmarked source", async () => {
+  it("Phase 2: allows same-company intra-account cross-project debit and auto-allocation while still blocking cross-company cross-project debit", async () => {
     const { tx } = buildTx({
       companyId: "co-shushun",
       companyName: "云南署舜建筑有限公司",
@@ -210,19 +210,59 @@ describe("appendRegisteredOperationalPayment same-company basic pool rules", () 
       ]
     });
 
+    const settled: string[][] = [];
+    const sameCoAuto = await appendRegisteredOperationalPayment(tx as never, {
+      sourceType: "expense_claim_payment_execution",
+      executionId: "exec-3",
+      actorUserId: "finance-1",
+      projectId: "proj-caohai-1",
+      originalDebtorCompanyId: "co-shushun",
+      amountCents: 100000n,
+      paidAt: new Date("2026-12-08T04:00:00.000Z"),
+      funding: {
+        scopeKey: "company:co-shushun",
+        expectedRegistrationId: "reg-1",
+        autoAllocateSources: true
+      },
+      onSettled: (meta) => {
+        settled.push(meta.allocatedSourceBatchIds);
+      }
+    });
+    expect(sameCoAuto).toEqual({
+      actualPayerCompanyId: "co-shushun",
+      relationshipEntryId: null
+    });
+    expect(settled).toEqual([["batch-other-proj"]]);
+
+    // Cross-company proxy MUST still block another project's earmarked source
+    const { tx: proxyTx } = buildTx({
+      companyId: "co-xiongcheng",
+      companyName: "云南雄程商贸有限公司",
+      sources: [
+        {
+          id: "batch-other-proj-xiong",
+          lineNo: 1,
+          amountYuan: "4000.0000",
+          sourceStatus: "known",
+          sourceName: "二标段专款",
+          projectStatus: "project",
+          projectId: "proj-caohai-2"
+        }
+      ]
+    });
     await expect(
-      appendRegisteredOperationalPayment(tx as never, {
+      appendRegisteredOperationalPayment(proxyTx as never, {
         sourceType: "expense_claim_payment_execution",
-        executionId: "exec-3",
+        executionId: "exec-3-proxy-blocked",
         actorUserId: "finance-1",
         projectId: "proj-caohai-1",
         originalDebtorCompanyId: "co-shushun",
         amountCents: 100000n,
         paidAt: new Date("2026-12-08T04:00:00.000Z"),
         funding: {
-          scopeKey: "company:co-shushun",
+          scopeKey: "company:co-xiongcheng",
           expectedRegistrationId: "reg-1",
-          sourceAllocations: [{ sourceBatchId: "batch-other-proj", amountCents: "100000" }]
+          autoAllocateSources: true
         }
       })
     ).rejects.toThrow(ConflictException);
@@ -472,7 +512,7 @@ describe("appendRegisteredOperationalPayment public cash & project-borne batch 1
     );
   });
 
-  it("blocks non-project daily expense (projectId = null) from debiting project-earmarked batch", async () => {
+  it("Phase 2: allows non-project daily expense (projectId = null) in public_cash unified pool to auto-allocate from project-earmarked batch", async () => {
     jest.mocked(assertRegisteredPaymentActor).mockResolvedValue(["comprehensive_director"] as never);
     const { tx } = buildPublicCashTx({
       custodianId: "director-yang",
@@ -489,25 +529,32 @@ describe("appendRegisteredOperationalPayment public cash & project-borne batch 1
       ]
     });
 
-    await expect(
-      appendRegisteredOperationalPayment(tx as never, {
-        sourceType: "expense_claim_payment_execution",
-        executionId: "exec-daily-1",
-        actorUserId: "director-yang",
-        projectId: null,
-        originalDebtorCompanyId: null,
-        amountCents: 50000n,
-        paidAt: new Date("2026-12-08T04:00:00.000Z"),
-        funding: {
-          scopeKey: "public_cash",
-          expectedRegistrationId: "reg-cash-1",
-          sourceAllocations: [{ sourceBatchId: "cash-batch-proj-only", amountCents: "50000" }]
-        }
-      })
-    ).rejects.toThrow(ConflictException);
+    const settled: string[][] = [];
+    const res = await appendRegisteredOperationalPayment(tx as never, {
+      sourceType: "expense_claim_payment_execution",
+      executionId: "exec-daily-1",
+      actorUserId: "director-yang",
+      projectId: null,
+      originalDebtorCompanyId: null,
+      amountCents: 50000n,
+      paidAt: new Date("2026-12-08T04:00:00.000Z"),
+      funding: {
+        scopeKey: "public_cash",
+        expectedRegistrationId: "reg-cash-1"
+      },
+      onSettled: (meta) => {
+        settled.push(meta.allocatedSourceBatchIds);
+      }
+    });
+    expect(res).toEqual({
+      actualPayerKind: "public_cash",
+      actualPayerCompanyId: null,
+      relationshipEntryId: null
+    });
+    expect(settled).toEqual([["cash-batch-proj-only"]]);
   });
 
-  it("allows public_cash project and non-project operational payments from company_daily pool while still blocking other-project earmarks", async () => {
+  it("allows public_cash project and non-project operational payments from company_daily and unified pool", async () => {
     jest.mocked(assertRegisteredPaymentActor).mockResolvedValue(["comprehensive_director"] as never);
     const { tx: projTx } = buildPublicCashTx({
       custodianId: "director-yang",
@@ -623,21 +670,38 @@ describe("appendRegisteredOperationalPayment public cash & project-borne batch 1
       relationshipEntryId: null
     });
 
-    await expect(
-      appendRegisteredOperationalPayment(projTx as never, {
-        sourceType: "expense_claim_payment_execution",
-        executionId: "exec-cash-other-proj-blocked",
-        actorUserId: "director-yang",
-        projectId: "proj-caohai-1",
-        originalDebtorCompanyId: null,
-        amountCents: 50000n,
-        paidAt: new Date("2026-12-09T04:00:00.000Z"),
-        funding: {
-          scopeKey: "public_cash",
-          expectedRegistrationId: "reg-cash-1",
-          sourceAllocations: [{ sourceBatchId: "cash-batch-other-proj", amountCents: "50000" }]
+    const { tx: crossProjCashTx } = buildPublicCashTx({
+      custodianId: "director-yang",
+      sources: [
+        {
+          id: "cash-batch-other-proj",
+          lineNo: 2,
+          amountYuan: "3000.0000",
+          sourceStatus: "known",
+          sourceName: "二标段专款现金",
+          projectStatus: "project",
+          projectId: "proj-caohai-2"
         }
-      })
-    ).rejects.toThrow(ConflictException);
+      ]
+    });
+    const crossProjRes = await appendRegisteredOperationalPayment(crossProjCashTx as never, {
+      sourceType: "expense_claim_payment_execution",
+      executionId: "exec-cash-other-proj-allowed",
+      actorUserId: "director-yang",
+      projectId: "proj-caohai-1",
+      originalDebtorCompanyId: null,
+      amountCents: 50000n,
+      paidAt: new Date("2026-12-09T04:00:00.000Z"),
+      funding: {
+        scopeKey: "public_cash",
+        expectedRegistrationId: "reg-cash-1",
+        sourceAllocations: [{ sourceBatchId: "cash-batch-other-proj", amountCents: "50000" }]
+      }
+    });
+    expect(crossProjRes).toEqual({
+      actualPayerKind: "public_cash",
+      actualPayerCompanyId: null,
+      relationshipEntryId: null
+    });
   });
 });
