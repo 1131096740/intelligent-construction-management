@@ -895,16 +895,12 @@ async function reverseExpenseClaimPaymentExecutionWithCapability(
   executionId: string,
   body: Parameters<typeof reverseExpenseClaimPaymentExecution>[2]
 ) {
-  const latest = await fetchExpenseClaimDetail(claimId);
-  const matched = latest.paymentExecutions.find((item) => item.id === executionId);
-  const operationAllowed = Boolean(matched?.canReverse);
+  const capability = await fetchExpenseClaimDetail(claimId);
+  const operationAllowed = capability.fundsPermissions.canReversePaymentExecution;
   if (!operationAllowed) {
-    throw new Error(matched?.reverseBlockedReason || "当前账号或报销实付状态不支持冲销，请刷新后核对");
+    throw new Error("当前账号或报销实付状态不支持冲销，请刷新后核对");
   }
-  return reverseExpenseClaimPaymentExecution(claimId, executionId, {
-    ...body,
-    expectedRegistrationId: matched?.currentAccountRegistrationId ?? body.expectedRegistrationId
-  });
+  return reverseExpenseClaimPaymentExecution(claimId, executionId, body);
 }
 
 function openReversePaymentExecutionDialog(

@@ -1842,3 +1842,139 @@ test("enterprise UI geometry sentinels enforce filter width, header alignment, z
     await assertEnterpriseUiGeometry(page, `/合同工作台 @ ${vp.label}`);
   }
 });
+
+test("Phase 3 boss finance reports hub and slimmed 5-domain finance navigation render cleanly", async ({ page }) => {
+  await routeCoreDetailMocks(page);
+  await mockRead(page, "/api/finance-reports/counterparties", {
+    generatedAt: "2026-12-18T00:00:00.000Z",
+    summary: {
+      counterpartyCount: 1,
+      totalContractAmountYuan: "1000000.00",
+      totalSettledYuan: "600000.00",
+      totalPaidYuan: "450000.00",
+      totalUnpaidPayableYuan: "150000.00",
+      totalLegacyDebtOffsetYuan: "0.00",
+      totalSpotBalanceYuan: "0.00",
+      totalOutboundLoanReceivableYuan: "0.00",
+      totalInboundAdvancePayableYuan: "0.00",
+      totalUninvoicedYuan: "100000.00"
+    },
+    rows: [
+      {
+        counterpartyKey: "party:e2e-supplier",
+        counterpartyName: "E2E 核心钢材供应商",
+        projectCount: 2,
+        contractCount: 2,
+        contractAmountYuan: "1000000.00",
+        settledYuan: "600000.00",
+        paidCashYuan: "450000.00",
+        paidLoanOffsetYuan: "0.00",
+        paidTotalYuan: "450000.00",
+        unpaidPayableYuan: "150000.00",
+        legacyDebtOffsetYuan: "0.00",
+        spotSupplierBalanceYuan: "0.00",
+        outboundLoanReceivableYuan: "0.00",
+        inboundAdvancePayableYuan: "0.00",
+        invoicedYuan: "500000.00",
+        uninvoicedYuan: "100000.00",
+        hasBilateralActivity: false
+      }
+    ]
+  });
+  await mockRead(page, "/api/finance-reports/projects-overview", {
+    generatedAt: "2026-12-18T00:00:00.000Z",
+    summary: {
+      projectCount: 1,
+      totalOwnerIncomeYuan: "2000000.00",
+      totalNonOperatingIncomeYuan: "0.00",
+      totalConfirmedCostYuan: "1400000.00",
+      totalOperatingProfitYuan: "600000.00",
+      totalOwnerReceivedYuan: "1500000.00",
+      totalAffiliateRetainedYuan: "0.00",
+      totalExternalPaidYuan: "1200000.00",
+      totalUnpaidPayableYuan: "200000.00",
+      totalInternalBankNetPositionYuan: "300000.00"
+    },
+    rows: [
+      {
+        projectId: "proj-e2e-1",
+        projectCode: "XM-2026-001",
+        projectName: "E2E 市政总包示范项目",
+        executionMode: "self_operated_general_contractor",
+        executionModeLabel: "自营总包",
+        ownerContractAmountYuan: "5000000.00",
+        ownerSettledIncomeYuan: "2000000.00",
+        nonOperatingIncomeYuan: "0.00",
+        confirmedCostYuan: "1400000.00",
+        legacyDebtOffsetYuan: "0.00",
+        operatingProfitYuan: "600000.00",
+        grossMarginPercent: "30.00",
+        ownerReceivedYuan: "1500000.00",
+        affiliateRetainedYuan: "0.00",
+        externalPaidYuan: "1200000.00",
+        unpaidPayableYuan: "200000.00",
+        internalBankInflowYuan: "1500000.00",
+        internalBankOutflowYuan: "1200000.00",
+        internalBankNetPositionYuan: "300000.00",
+        dataIncomplete: false
+      }
+    ]
+  });
+  await mockRead(page, "/api/finance-reports/companies-matrix", {
+    generatedAt: "2026-12-18T00:00:00.000Z",
+    companies: [
+      {
+        companyId: "co-a",
+        companyName: "甲建设有限公司",
+        registeredBalanceYuan: "800000.00",
+        asOfDate: "2026-12-18",
+        confirmedRevenueYuan: "2000000.00",
+        confirmedCostYuan: "1400000.00",
+        operatingProfitYuan: "600000.00",
+        unpaidPayableYuan: "200000.00",
+        invoicedYuan: "1200000.00",
+        uninvoicedYuan: "200000.00",
+        netInterCompanyReceivableYuan: "100000.00"
+      }
+    ],
+    matrix: [],
+    netPairs: []
+  });
+  await mockRead(page, "/api/finance-reports/company-overhead", {
+    generatedAt: "2026-12-18T00:00:00.000Z",
+    year: 2026,
+    month: null,
+    summary: {
+      reimbursementExpenseYuan: "12000.00",
+      generalProcurementYuan: "8000.00",
+      bankFeeYuan: "350.00",
+      cashReturnFeeYuan: "0.00",
+      badDebtLossYuan: "0.00",
+      totalOverheadExpenseYuan: "20350.00",
+      nonOperatingIncomeYuan: "1000.00",
+      netCompanyOverheadYuan: "19350.00"
+    },
+    monthlyRows: [],
+    recentItems: []
+  });
+
+  await loginWithMockedAuth(page, ["chairman", "finance_director"], ["chairman", "finance_director"]);
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+
+  const nav = page.getByRole("navigation", { name: "业务导航", exact: true });
+  await expect(nav.getByRole("link", { name: "老板财务报表中心", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "内部银行总表", exact: true })).toBeVisible();
+
+  await nav.getByRole("link", { name: "老板财务报表中心", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "老板财务报表中心" })).toBeVisible();
+  await expect(page.getByText("E2E 核心钢材供应商")).toBeVisible();
+
+  await page.goto("/财务报表中心?tab=projects");
+  await expect(page.getByText("E2E 市政总包示范项目")).toBeVisible();
+
+  await page.goto("/财务报表中心?tab=companies");
+  await expect(page.getByText("甲建设有限公司").first()).toBeVisible();
+
+  await page.goto("/财务报表中心?tab=overhead");
+  await expect(page.getByText("19,350.00").first()).toBeVisible();
+});

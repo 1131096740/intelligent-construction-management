@@ -112,6 +112,7 @@ export type PrincipalReturnReadModel = {
   items: PrincipalReturnSource[];
   payableScopeKeys: string[];
   directorProxyPayableScopeKeys?: string[];
+  canReversePayment?: boolean;
   contributorSummaries?: PrincipalContributorSummary[];
 };
 type ReturnResult = { idempotencyKey: string } & ({ status: "recorded"; applicationId: string; paymentId?: string } | { status: "unconfirmed" });

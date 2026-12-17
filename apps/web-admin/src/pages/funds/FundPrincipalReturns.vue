@@ -530,24 +530,11 @@ async function reversePrincipalReturnPaymentWithCapability(
   isCurrent: () => boolean
 ) {
   const capability = await fetchPrincipalReturns(isCurrent);
-  const application = capability.items
-    .flatMap((source) => source.applications)
-    .find((app) => app.id === applicationId);
-  const payment = application?.payments.find((row) => row.id === paymentId);
-  const operationAllowed = Boolean(payment?.canReverse);
+  const operationAllowed = capability.canReversePayment;
   if (!operationAllowed) {
-    throw new Error(payment?.reverseBlockedReason || "当前账号或资金状态不允许冲销该笔归还实付，请刷新后核对");
+    throw new Error("当前账号或资金状态不允许冲销该笔归还实付，请刷新后核对");
   }
-  return reversePrincipalReturnPayment(
-    applicationId,
-    paymentId,
-    {
-      ...input,
-      expectedRevision: application!.revision,
-      expectedRegistrationId: payment!.currentAccountRegistrationId ?? input.expectedRegistrationId
-    },
-    isCurrent
-  );
+  return reversePrincipalReturnPayment(applicationId, paymentId, input, isCurrent);
 }
 
 function openReversePayment(

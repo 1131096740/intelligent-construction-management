@@ -159,9 +159,12 @@ export class ExpenseClaimPaymentRefundService {
       }
       const execution = await tx.expenseClaimPaymentExecution.findFirst({
         where: { id: executionId, expenseClaimId: claim.id },
-        select: { id: true, amountCents: true, paidAt: true }
+        select: { id: true, amountCents: true, paidAt: true, status: true }
       });
       if (!execution) throw new NotFoundException("待退款的实付记录不存在，请刷新费用详情");
+      if (execution.status === "reversed") {
+        throw new ConflictException("该笔实付已冲销作废，不能登记退款");
+      }
       try {
         assertRefundNotBeforePaymentChinaDate(`${receivedAtDay}T00:00:00.000Z`, execution.paidAt);
       } catch (error) {

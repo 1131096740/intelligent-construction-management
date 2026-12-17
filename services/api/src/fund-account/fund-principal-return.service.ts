@@ -578,7 +578,7 @@ export class FundPrincipalReturnService {
       const delegated = global ? [] : await this.delegatedApplications(tx,actor,projectIds);
       if (!global && !projectIds.length) {
         if (!delegated.length) throw new ForbiddenException("当前账号不可查看垫资本金归还");
-        return {items:delegated,payableScopeKeys:[]};
+        return {items:delegated,payableScopeKeys:[],canReversePayment:false};
       }
       const scoped = global ? {} : {projectId:{in:projectIds}};
       const [receipts,advances,advanceAdjustments,proxies,applications,payableScopeSplit,rollingData] = await Promise.all([
@@ -783,15 +783,7 @@ export class FundPrincipalReturnService {
         })
         .sort((a, b) => a.contributorName.localeCompare(b.contributorName, "zh"));
 
-      return {
-        payableScopeKeys,
-        primaryDutyScopeKeys,
-        directorProxyScopeKeys,
-        directorProxyPayableScopeKeys: directorProxyScopeKeys,
-        executionMode: companyCapability.executionMode ?? (primaryDutyScopeKeys.includes("public_cash") ? "public_cash_custodian" : null),
-        requiresDirectorProxyReason: companyCapability.requiresDirectorProxyReason,
-        contributorSummaries,
-        items:[...delegated,...await Promise.all(origins.map(async origin=>{
+      const items = [...delegated,...await Promise.all(origins.map(async origin=>{
           const rows = applicationsByOrigin.get(`${origin.sourceKind}\u0000${origin.sourceId}`) ?? [];
           const balance = this.amounts(origin.principalYuan,rows);
           const rolled = rolledOriginByKey.get(`${origin.sourceKind}\u0000${origin.sourceId}`);
@@ -859,7 +851,22 @@ export class FundPrincipalReturnService {
               };
             })),
           };
-        }))],
+        }))];
+      const canReversePayment = items.some((source) =>
+        source.applications.some((application) =>
+          application.payments.some((payment) => Boolean((payment as { canReverse?: boolean }).canReverse))
+        )
+      );
+      return {
+        payableScopeKeys,
+        primaryDutyScopeKeys,
+        directorProxyScopeKeys,
+        directorProxyPayableScopeKeys: directorProxyScopeKeys,
+        executionMode: companyCapability.executionMode ?? (primaryDutyScopeKeys.includes("public_cash") ? "public_cash_custodian" : null),
+        requiresDirectorProxyReason: companyCapability.requiresDirectorProxyReason,
+        canReversePayment,
+        contributorSummaries,
+        items,
       };
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }

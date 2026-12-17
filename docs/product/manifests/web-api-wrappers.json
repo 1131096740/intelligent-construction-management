@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 83,
-    "exportedFunctionCount": 942,
-    "transportWrapperCount": 917,
+    "apiModuleCount": 84,
+    "exportedFunctionCount": 953,
+    "transportWrapperCount": 928,
     "pureExportCount": 25,
-    "mainRequestBindingCount": 1002,
+    "mainRequestBindingCount": 1013,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 943,
-    "productionConsumerCount": 803,
+    "requestEdgeCount": 954,
+    "productionConsumerCount": 814,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 577,
-    "reachableProductionModuleCount": 563
+    "productionModuleCount": 584,
+    "reachableProductionModuleCount": 570
   },
   "wrappers": [
     {
@@ -9173,7 +9173,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 744,
+          "sourceLine": 751,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -9188,7 +9188,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 915,
+          "sourceLine": 922,
           "method": "POST",
           "path": "/expense-claims/:param/abandonment",
           "normalizedPath": "/expense-claims/:param/abandonment",
@@ -9215,7 +9215,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 928,
+          "sourceLine": 935,
           "method": "POST",
           "path": "/expense-claims/:param/loan-funding-channel",
           "normalizedPath": "/expense-claims/:param/loan-funding-channel",
@@ -9242,7 +9242,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 835,
+          "sourceLine": 842,
           "method": "POST",
           "path": "/expense-claims/:param/payment-subject",
           "normalizedPath": "/expense-claims/:param/payment-subject",
@@ -9271,7 +9271,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 717,
+          "sourceLine": 724,
           "method": "POST",
           "path": "/expense-claims/:param/attachments/append",
           "normalizedPath": "/expense-claims/:param/attachments/append",
@@ -9300,7 +9300,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 704,
+          "sourceLine": 711,
           "method": "POST",
           "path": "/expense-claims/:param/attachments",
           "normalizedPath": "/expense-claims/:param/attachments",
@@ -9330,7 +9330,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 628,
+          "sourceLine": 635,
           "method": "POST",
           "path": "/expense-claims",
           "normalizedPath": "/expense-claims",
@@ -9360,7 +9360,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 744,
+          "sourceLine": 751,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -9375,7 +9375,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 900,
+          "sourceLine": 907,
           "method": "POST",
           "path": "/expense-claims/:param/draft-deletion",
           "normalizedPath": "/expense-claims/:param/draft-deletion",
@@ -9402,7 +9402,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 543,
+          "sourceLine": 550,
           "method": "GET",
           "path": "/expense-claims/ledger-export",
           "normalizedPath": "/expense-claims/ledger-export",
@@ -9429,7 +9429,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 674,
+          "sourceLine": 681,
           "method": "PATCH",
           "path": "/expense-claims/:param/draft",
           "normalizedPath": "/expense-claims/:param/draft",
@@ -9458,7 +9458,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 744,
+          "sourceLine": 751,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -9491,7 +9491,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 593,
+          "sourceLine": 600,
           "method": "GET",
           "path": "/expense-claims/create-options",
           "normalizedPath": "/expense-claims/create-options",
@@ -9520,7 +9520,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 737,
+          "sourceLine": 744,
           "method": "GET",
           "path": "/expense-claims/:param",
           "normalizedPath": "/expense-claims/:param",
@@ -9550,7 +9550,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 572,
+          "sourceLine": 579,
           "method": "GET",
           "path": "/expense-claims/expense-categories",
           "normalizedPath": "/expense-claims/expense-categories",
@@ -9579,7 +9579,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 524,
+          "sourceLine": 531,
           "method": "GET",
           "path": "/expense-claims/ledger",
           "normalizedPath": "/expense-claims/ledger",
@@ -9606,7 +9606,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1054,
+          "sourceLine": 1061,
           "method": "GET",
           "path": "/expense-claims/:param/repayments/:param/capability",
           "normalizedPath": "/expense-claims/:param/repayments/:param/capability",
@@ -9633,7 +9633,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 622,
+          "sourceLine": 629,
           "method": "GET",
           "path": "/expense-claims/selectable-procurements",
           "normalizedPath": "/expense-claims/selectable-procurements",
@@ -9661,7 +9661,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 585,
+          "sourceLine": 592,
           "method": "GET",
           "path": "/expense-claims/selectable-purchase-batches",
           "normalizedPath": "/expense-claims/selectable-purchase-batches",
@@ -9690,7 +9690,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 892,
+          "sourceLine": 899,
           "method": "POST",
           "path": "/expense-claims/:param/final-payment-pdf",
           "normalizedPath": "/expense-claims/:param/final-payment-pdf",
@@ -9719,7 +9719,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1000,
+          "sourceLine": 1007,
           "method": "POST",
           "path": "/expense-claims/:param/final-disbursement-pdf",
           "normalizedPath": "/expense-claims/:param/final-disbursement-pdf",
@@ -9746,7 +9746,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1153,
+          "sourceLine": 1189,
           "method": "POST",
           "path": "/expense-claims/payment-batches/preview",
           "normalizedPath": "/expense-claims/payment-batches/preview",
@@ -9773,7 +9773,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 981,
+          "sourceLine": 988,
           "method": "POST",
           "path": "/expense-claims/:param/disbursements",
           "normalizedPath": "/expense-claims/:param/disbursements",
@@ -9800,7 +9800,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1035,
+          "sourceLine": 1042,
           "method": "POST",
           "path": "/expense-claims/:param/repayments",
           "normalizedPath": "/expense-claims/:param/repayments",
@@ -9827,7 +9827,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 880,
+          "sourceLine": 887,
           "method": "POST",
           "path": "/expense-claims/:param/payments",
           "normalizedPath": "/expense-claims/:param/payments",
@@ -9856,7 +9856,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1245,
+          "sourceLine": 1281,
           "method": "POST",
           "path": "/expense-claims/payment-batches",
           "normalizedPath": "/expense-claims/payment-batches",
@@ -9883,7 +9883,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 727,
+          "sourceLine": 734,
           "method": "POST",
           "path": "/expense-claims/:param/attachments/:param/removal",
           "normalizedPath": "/expense-claims/:param/attachments/:param/removal",
@@ -9912,7 +9912,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1066,
+          "sourceLine": 1073,
           "method": "POST",
           "path": "/expense-claims/:param/repayments/:param/reversal",
           "normalizedPath": "/expense-claims/:param/repayments/:param/reversal",
@@ -9932,6 +9932,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "reverseExpenseClaimPaymentExecution",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1100,
+          "method": "POST",
+          "path": "/expense-claims/:param/payment-executions/:param/reverse",
+          "normalizedPath": "/expense-claims/:param/payment-executions/:param/reverse",
+          "normalizedKey": "POST /expense-claims/:param/payment-executions/:param/reverse",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseExpenseClaimPaymentExecution"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "reviewExpenseClaim",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -9939,7 +9966,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 691,
+          "sourceLine": 698,
           "method": "POST",
           "path": "/expense-claims/:param/approval",
           "normalizedPath": "/expense-claims/:param/approval",
@@ -9968,7 +9995,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 638,
+          "sourceLine": 645,
           "method": "POST",
           "path": "/expense-claims/:param/submission",
           "normalizedPath": "/expense-claims/:param/submission",
@@ -9999,7 +10026,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 762,
+          "sourceLine": 769,
           "method": "POST",
           "path": "/expense-claims/:param/append-attachment-file-uploads",
           "normalizedPath": "/expense-claims/:param/append-attachment-file-uploads",
@@ -10027,7 +10054,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 762,
+          "sourceLine": 769,
           "method": "POST",
           "path": "/expense-claims/:param/disbursement-voucher-file-uploads",
           "normalizedPath": "/expense-claims/:param/disbursement-voucher-file-uploads",
@@ -10055,7 +10082,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 762,
+          "sourceLine": 769,
           "method": "POST",
           "path": "/expense-claims/:param/draft-attachment-file-uploads",
           "normalizedPath": "/expense-claims/:param/draft-attachment-file-uploads",
@@ -10084,7 +10111,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1177,
+          "sourceLine": 1213,
           "method": "POST",
           "path": "/expense-claims/payment-batches/voucher-file-uploads",
           "normalizedPath": "/expense-claims/payment-batches/voucher-file-uploads",
@@ -10111,7 +10138,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 762,
+          "sourceLine": 769,
           "method": "POST",
           "path": "/expense-claims/:param/payment-voucher-file-uploads",
           "normalizedPath": "/expense-claims/:param/payment-voucher-file-uploads",
@@ -10139,7 +10166,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 777,
+          "sourceLine": 784,
           "method": "POST",
           "path": "/expense-claims/draft-attachment-file-uploads",
           "normalizedPath": "/expense-claims/draft-attachment-file-uploads",
@@ -10166,7 +10193,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 762,
+          "sourceLine": 769,
           "method": "POST",
           "path": "/expense-claims/:param/repayment-voucher-file-uploads",
           "normalizedPath": "/expense-claims/:param/repayment-voucher-file-uploads",
@@ -10194,7 +10221,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 664,
+          "sourceLine": 671,
           "method": "POST",
           "path": "/expense-claims/:param/withdrawal",
           "normalizedPath": "/expense-claims/:param/withdrawal",
@@ -10547,6 +10574,271 @@
         "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
       ],
       "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "exportCompaniesMatrixExcel",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 304,
+          "method": "GET",
+          "path": "/finance-reports/companies-matrix/export.xlsx",
+          "normalizedPath": "/finance-reports/companies-matrix/export.xlsx",
+          "normalizedKey": "GET /finance-reports/companies-matrix/export.xlsx",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "exportCompaniesMatrixExcel",
+              "downloadReportExcel"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/CompaniesMatrixTab.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "exportCompanyOverheadExcel",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 304,
+          "method": "GET",
+          "path": "/finance-reports/company-overhead/export.xlsx",
+          "normalizedPath": "/finance-reports/company-overhead/export.xlsx",
+          "normalizedKey": "GET /finance-reports/company-overhead/export.xlsx",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "exportCompanyOverheadExcel",
+              "downloadReportExcel"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/CompanyOverheadTab.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "exportCounterpartyGlobalLedgerExcel",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 304,
+          "method": "GET",
+          "path": "/finance-reports/counterparties/export.xlsx",
+          "normalizedPath": "/finance-reports/counterparties/export.xlsx",
+          "normalizedKey": "GET /finance-reports/counterparties/export.xlsx",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "exportCounterpartyGlobalLedgerExcel",
+              "downloadReportExcel"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/CounterpartyGlobalLedgerTab.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "exportProjectsOverviewComparisonExcel",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 304,
+          "method": "GET",
+          "path": "/finance-reports/projects-overview/export.xlsx",
+          "normalizedPath": "/finance-reports/projects-overview/export.xlsx",
+          "normalizedKey": "GET /finance-reports/projects-overview/export.xlsx",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "exportProjectsOverviewComparisonExcel",
+              "downloadReportExcel"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/ProjectsOverviewComparisonTab.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchCompaniesMatrixReport",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 411,
+          "method": "GET",
+          "path": "/finance-reports/companies-matrix",
+          "normalizedPath": "/finance-reports/companies-matrix",
+          "normalizedKey": "GET /finance-reports/companies-matrix",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchCompaniesMatrixReport"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/CompaniesMatrixTab.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchCompanyOverheadReport",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 432,
+          "method": "GET",
+          "path": "/finance-reports/company-overhead",
+          "normalizedPath": "/finance-reports/company-overhead",
+          "normalizedKey": "GET /finance-reports/company-overhead",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchCompanyOverheadReport"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/CompanyOverheadTab.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchCounterpartyGlobalDetail",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 366,
+          "method": "GET",
+          "path": "/finance-reports/counterparties/detail?:param",
+          "normalizedPath": "/finance-reports/counterparties/detail",
+          "normalizedKey": "GET /finance-reports/counterparties/detail",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchCounterpartyGlobalDetail"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/CounterpartyGlobalLedgerTab.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchCounterpartyGlobalLedger",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 353,
+          "method": "GET",
+          "path": "/finance-reports/counterparties",
+          "normalizedPath": "/finance-reports/counterparties",
+          "normalizedKey": "GET /finance-reports/counterparties",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchCounterpartyGlobalLedger"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/CounterpartyGlobalLedgerTab.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchProjectsOverviewComparison",
+      "apiFile": "apps/web-admin/src/api/finance-reports.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 390,
+          "method": "GET",
+          "path": "/finance-reports/projects-overview",
+          "normalizedPath": "/finance-reports/projects-overview",
+          "normalizedKey": "GET /finance-reports/projects-overview",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchProjectsOverviewComparison"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/finance-reports.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/finance-reports/components/ProjectsOverviewComparisonTab.vue"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -11246,7 +11538,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 393,
+          "sourceLine": 398,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/confirm",
           "normalizedPath": "/fund-accounts/registrations/:param/confirm",
@@ -11273,7 +11565,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 374,
+          "sourceLine": 379,
           "method": "GET",
           "path": "/fund-account-ledger/export.xlsx",
           "normalizedPath": "/fund-account-ledger/export.xlsx",
@@ -11302,7 +11594,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 394,
+          "sourceLine": 399,
           "method": "GET",
           "path": "/fund-accounts/:param",
           "normalizedPath": "/fund-accounts/:param",
@@ -11334,7 +11626,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 389,
+          "sourceLine": 394,
           "method": "GET",
           "path": "/fund-accounts",
           "normalizedPath": "/fund-accounts",
@@ -11368,7 +11660,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 395,
+          "sourceLine": 400,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param",
           "normalizedPath": "/fund-accounts/registrations/:param",
@@ -11395,7 +11687,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 398,
+          "sourceLine": 403,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param/review",
           "normalizedPath": "/fund-accounts/registrations/:param/review",
@@ -11422,7 +11714,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 338,
+          "sourceLine": 343,
           "method": "GET",
           "path": "/fund-accounts/upward-remittance/company-context?:param",
           "normalizedPath": "/fund-accounts/upward-remittance/company-context",
@@ -11452,7 +11744,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 391,
+          "sourceLine": 396,
           "method": "POST",
           "path": "/fund-accounts/openings",
           "normalizedPath": "/fund-accounts/openings",
@@ -11479,7 +11771,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 392,
+          "sourceLine": 397,
           "method": "POST",
           "path": "/fund-accounts/corrections",
           "normalizedPath": "/fund-accounts/corrections",
@@ -11506,7 +11798,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 396,
+          "sourceLine": 401,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/return",
           "normalizedPath": "/fund-accounts/registrations/:param/return",
@@ -11533,7 +11825,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 397,
+          "sourceLine": 402,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/withdraw",
           "normalizedPath": "/fund-accounts/registrations/:param/withdraw",
@@ -12131,7 +12423,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 141,
+          "sourceLine": 148,
           "method": "POST",
           "path": "/fund-accounts/principal-returns/applications/:param/actions",
           "normalizedPath": "/fund-accounts/principal-returns/applications/:param/actions",
@@ -12158,7 +12450,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 134,
+          "sourceLine": 141,
           "method": "POST",
           "path": "/fund-accounts/principal-returns/applications",
           "normalizedPath": "/fund-accounts/principal-returns/applications",
@@ -12185,7 +12477,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 130,
+          "sourceLine": 137,
           "method": "GET",
           "path": "/fund-accounts/principal-returns/results/:param",
           "normalizedPath": "/fund-accounts/principal-returns/results/:param",
@@ -12212,7 +12504,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 126,
+          "sourceLine": 133,
           "method": "GET",
           "path": "/fund-accounts/principal-returns",
           "normalizedPath": "/fund-accounts/principal-returns",
@@ -12240,7 +12532,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 148,
+          "sourceLine": 155,
           "method": "POST",
           "path": "/fund-accounts/principal-returns/applications/:param/payments",
           "normalizedPath": "/fund-accounts/principal-returns/applications/:param/payments",
@@ -12255,6 +12547,33 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/funds/principal-return-command.ts"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reversePrincipalReturnPayment",
+      "apiFile": "apps/web-admin/src/api/fund-principal-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 176,
+          "method": "POST",
+          "path": "/fund-accounts/principal-returns/applications/:param/payments/:param/reverse",
+          "normalizedPath": "/fund-accounts/principal-returns/applications/:param/payments/:param/reverse",
+          "normalizedKey": "POST /fund-accounts/principal-returns/applications/:param/payments/:param/reverse",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reversePrincipalReturnPayment"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []

@@ -2260,7 +2260,7 @@ export class FinanceReportsService {
           : Promise.resolve([]),
         claimIds.length && typeof tx.expenseClaimPaymentExecution?.findMany === "function"
           ? tx.expenseClaimPaymentExecution.findMany({
-              where: { expenseClaimId: { in: claimIds } },
+              where: { expenseClaimId: { in: claimIds }, status: "confirmed" },
               select: { id: true, expenseClaimId: true }
             })
           : Promise.resolve([]),
