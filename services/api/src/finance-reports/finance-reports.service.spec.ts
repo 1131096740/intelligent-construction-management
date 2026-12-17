@@ -1,0 +1,1337 @@
+import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import type { InternalBankLedgerResponse } from "../fund-account/internal-bank-ledger.service";
+import type { OperatingProjectionV2AggregateView } from "../operating-projection/operating-projection.reducer";
+import {
+  decimalOrStringToCents,
+  FINANCE_REPORTS_READ_ROLE_KEYS,
+  FinanceReportsService
+} from "./finance-reports.service";
+
+type MockTx = Record<string, Record<string, jest.Mock> | jest.Mock>;
+
+function makeBaseTx(actorRoles: readonly string[]): MockTx {
+  return {
+    $executeRawUnsafe: jest.fn().mockResolvedValue(undefined),
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ id: "u-actor", name: "测试人", isActive: true }),
+      findMany: jest.fn().mockResolvedValue([])
+    },
+    userPosition: {
+      findMany: jest.fn().mockResolvedValue(
+        actorRoles.map((_, i) => ({
+          positionId: `pos-${i}`,
+          projectId: null,
+          position: { key: actorRoles[i] }
+        }))
+      )
+    },
+    position: {
+      findMany: jest.fn().mockResolvedValue(
+        actorRoles.map((key, i) => ({ id: `pos-${i}`, key }))
+      )
+    },
+    project: { findMany: jest.fn().mockResolvedValue([]) },
+    businessParty: { findMany: jest.fn().mockResolvedValue([]) },
+    contract: { findMany: jest.fn().mockResolvedValue([]) },
+    contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+    contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+    settlement: { findMany: jest.fn().mockResolvedValue([]) },
+    signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+    paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+    contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+    paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+    projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+    paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+    paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+    paymentExecutionOutboundLoanOffset: { findMany: jest.fn().mockResolvedValue([]) },
+    invoiceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+    contractLegacyDebtOffset: { findMany: jest.fn().mockResolvedValue([]) },
+    supplierBalanceAccount: { findMany: jest.fn().mockResolvedValue([]) },
+    supplierBalanceEntry: { findMany: jest.fn().mockResolvedValue([]) },
+    outboundLoanDisbursement: { findMany: jest.fn().mockResolvedValue([]) },
+    outboundLoan: { findMany: jest.fn().mockResolvedValue([]) },
+    outboundLoanRepayment: { findMany: jest.fn().mockResolvedValue([]) },
+    loanBilateralOffsetRecord: { findMany: jest.fn().mockResolvedValue([]) },
+    outboundLoanWriteOff: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredFundAdvanceReceipt: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredPrincipalReturnApplication: { findMany: jest.fn().mockResolvedValue([]) },
+    principalRepaymentBackfillRecord: { findMany: jest.fn().mockResolvedValue([]) },
+    projectOwnerContract: { findMany: jest.fn().mockResolvedValue([]) },
+    projectOwnerContractSupplement: { findMany: jest.fn().mockResolvedValue([]) },
+    companyEntity: { findMany: jest.fn().mockResolvedValue([]) },
+    companyTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+    companyTransferEvent: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredCompanyTransferExecution: { findMany: jest.fn().mockResolvedValue([]) },
+    interEntityRelationshipEntry: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredOperationalPayment: { findMany: jest.fn().mockResolvedValue([]) },
+    contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+    fundMovementRelationshipEntry: { findMany: jest.fn().mockResolvedValue([]) },
+    expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+    expenseClaimProcurementLink: { findMany: jest.fn().mockResolvedValue([]) },
+    expenseClaimPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+    generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+    actualPurchaseBatch: { findMany: jest.fn().mockResolvedValue([]) },
+    bankFeeRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+    projectCashReturnRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+    nonOperatingIncomeRegistration: { findMany: jest.fn().mockResolvedValue([]) }
+  };
+}
+
+function makePrisma(tx: MockTx) {
+  return {
+    $transaction: jest.fn(async (work: (client: MockTx) => Promise<unknown>) => work(tx)),
+    ...tx
+  };
+}
+
+function makeProjectionView(overrides: {
+  confirmedIncomeYuan?: string;
+  nonOperatingIncomeYuan?: string;
+  confirmedCostYuan?: string | null;
+  currentOperatingProfitYuan?: string | null;
+  confirmedProjectInflowsCents?: string;
+  constructionEnterpriseFundsCents?: string;
+  projectExternalPaidCents?: string;
+  payableCents?: string | null;
+  moneyComplete?: boolean;
+}): OperatingProjectionV2AggregateView {
+  return {
+    schema: "operating_projection/V2",
+    numericProtocolVersion: 2,
+    integrity: {
+      statusLabel: overrides.moneyComplete === false ? "存在未明口径" : "完整",
+      moneyComplete: overrides.moneyComplete ?? true,
+      notices: []
+    },
+    operating: {
+      confirmedIncomeYuan: overrides.confirmedIncomeYuan ?? "0.0000",
+      nonOperatingIncomeYuan: overrides.nonOperatingIncomeYuan ?? "0.0000",
+      confirmedCostYuan:
+        overrides.confirmedCostYuan === undefined ? "0.0000" : overrides.confirmedCostYuan,
+      payableCents: overrides.payableCents === undefined ? "0" : overrides.payableCents
+    },
+    profitAndLoss: {
+      currentOperatingProfitYuan:
+        overrides.currentOperatingProfitYuan === undefined
+          ? "0.0000"
+          : overrides.currentOperatingProfitYuan
+    },
+    actualFunds: {
+      confirmedProjectInflowsCents: overrides.confirmedProjectInflowsCents ?? "0",
+      constructionEnterpriseFundsCents: overrides.constructionEnterpriseFundsCents ?? "0",
+      projectExternalPaidCents: overrides.projectExternalPaidCents ?? "0"
+    }
+  } as unknown as OperatingProjectionV2AggregateView;
+}
+
+describe("FinanceReportsService", () => {
+  const fixedNow = new Date("2026-12-18T02:00:00.000Z");
+  const prevWatermarkFlag = process.env.EXCEL_DYNAMIC_WATERMARK_ENABLED;
+
+  beforeEach(() => {
+    process.env.EXCEL_DYNAMIC_WATERMARK_ENABLED = "false";
+  });
+
+  afterAll(() => {
+    if (prevWatermarkFlag === undefined) {
+      delete process.env.EXCEL_DYNAMIC_WATERMARK_ENABLED;
+    } else {
+      process.env.EXCEL_DYNAMIC_WATERMARK_ENABLED = prevWatermarkFlag;
+    }
+  });
+
+  describe("RBAC authorization", () => {
+    it.each([
+      "project_manager",
+      "contract_staff",
+      "contract_director",
+      "budget_director",
+      "material_director",
+      "employee"
+    ])("rejects unauthorized role %s with 403 across all 4 reports", async (role) => {
+      const tx = makeBaseTx([role]);
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+
+      await expect(service.getCounterpartiesReport("u-denied")).rejects.toThrow(
+        ForbiddenException
+      );
+      await expect(
+        service.getCounterpartyDetail("u-denied", { counterpartyKey: "party:bp-1" })
+      ).rejects.toThrow(ForbiddenException);
+      await expect(service.getProjectsOverviewReport("u-denied")).rejects.toThrow(
+        ForbiddenException
+      );
+      await expect(service.getCompaniesMatrixReport("u-denied")).rejects.toThrow(
+        ForbiddenException
+      );
+      await expect(service.getCompanyOverheadReport("u-denied")).rejects.toThrow(
+        ForbiddenException
+      );
+    });
+
+    it.each([...FINANCE_REPORTS_READ_ROLE_KEYS])(
+      "allows authorized role %s to read reports",
+      async (role) => {
+        const tx = makeBaseTx([role]);
+        const service = new FinanceReportsService(
+          makePrisma(tx) as never,
+          { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+          {
+            getSummary: jest.fn().mockResolvedValue({
+              physicalAccounts: [],
+              projects: []
+            })
+          } as never
+        );
+        const res = await service.getCompanyOverheadReport("u-ok", { year: "2026" }, fixedNow);
+        expect(res.year).toBe(2026);
+        expect(res.monthlyRows).toHaveLength(12);
+      }
+    );
+  });
+
+  describe("1. Counterparties global reconciliation report", () => {
+    it("accurately aggregates contracts, signed changes, takeover, corrections, loan offsets, refunds, legacy offsets, spot balances, outbound loans, and inbound advances", async () => {
+      const tx = makeBaseTx(["chairman"]);
+      (tx.project as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "p-1", code: "XM-01", name: "一号路桥项目" },
+        { id: "p-2", code: "XM-02", name: "二号管网项目" }
+      ]);
+      (tx.businessParty as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "bp-huaxin", name: "华新水泥有限公司" },
+        { id: "bp-zero", name: "已结清零余额供应商" }
+      ]);
+      (tx.contract as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "c-1",
+          projectId: "p-1",
+          code: "HT-001",
+          temporaryCode: null,
+          name: "水泥采购合同",
+          counterparty: "华新水泥有限公司",
+          companyEntityId: "co-a",
+          companyEntityName: "甲建工公司",
+          contractTypeKey: "material_purchase",
+          voidedAt: null
+        },
+        {
+          id: "c-2",
+          projectId: "p-2",
+          code: "HT-002",
+          temporaryCode: null,
+          name: "管网水泥合同",
+          counterparty: "华新水泥有限公司",
+          companyEntityId: "co-b",
+          companyEntityName: "乙装饰公司",
+          contractTypeKey: "material_purchase",
+          voidedAt: null
+        },
+        {
+          id: "c-zero",
+          projectId: "p-1",
+          code: "HT-003",
+          temporaryCode: null,
+          name: "已结清合同",
+          counterparty: "已结清零余额供应商",
+          companyEntityId: "co-a",
+          companyEntityName: "甲建工公司",
+          contractTypeKey: "other",
+          voidedAt: null
+        }
+      ]);
+      (tx.contractVersion as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "cv-1",
+          contractId: "c-1",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 100000_00n,
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: "co-a",
+          companyEntityNameSnapshot: "甲建工公司",
+          draftData: {}
+        },
+        {
+          id: "cv-2",
+          contractId: "c-2",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 50000_00n,
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: "co-b",
+          companyEntityNameSnapshot: "乙装饰公司",
+          draftData: {}
+        },
+        {
+          id: "cv-zero",
+          contractId: "c-zero",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 10000_00n,
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: "co-a",
+          companyEntityNameSnapshot: "甲建工公司",
+          draftData: {}
+        }
+      ]);
+      // +10,000.50 supplemental agreement on c-1 => c-1 effective amount = 110,000.50
+      (tx.contractSignedChange as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "chg-1",
+          contractId: "c-1",
+          baseVersionId: "cv-1",
+          status: "approved",
+          sequenceNo: 1,
+          amountDeltaYuan: new Prisma.Decimal("10000.5000")
+        }
+      ]);
+      // Takeover on c-1 (takeoverLevel = NONE => historicalAdvancePaidCents is NOT added again)
+      (tx.contractTakeover as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "tk-1",
+          contractId: "c-1",
+          takeoverLevel: "NONE",
+          historicalInitialSettlementId: "st-init-1",
+          historicalSettledCents: 20000_00n,
+          historicalPaidCents: 15000_00n,
+          historicalAdvancePaidCents: 5000_00n,
+          historicalProxyPaidCents: 1000_00n
+        }
+      ]);
+      // System settlements: c-1 += 60,000.00; c-2 += 30,000.00; c-zero += 10,000.00
+      (tx.settlement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "st-1", contractId: "c-1", code: "JS-001", amountCents: 60000_00n, sourceType: "system", sourceTakeoverId: null },
+        { id: "st-2", contractId: "c-2", code: "JS-002", amountCents: 30000_00n, sourceType: "system", sourceTakeoverId: null },
+        { id: "st-zero", contractId: "c-zero", code: "JS-003", amountCents: 10000_00n, sourceType: "system", sourceTakeoverId: null }
+      ]);
+      // Signed contract settlement: JS-001 duplicated (must dedup!), JS-SIGNED-2 adds 5,000.25 to c-1
+      (tx.signedContractSettlement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "ss-dup", contractId: "c-1", number: "JS-001", confirmationNo: 1, amountYuan: new Prisma.Decimal("60000.0000") },
+        { id: "ss-2", contractId: "c-1", number: "JS-SIGNED-2", confirmationNo: 2, amountYuan: new Prisma.Decimal("5000.2500") }
+      ]);
+      (tx.paymentRequest as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "pr-1", contractId: "c-1", code: "FK-001" },
+        { id: "pr-2", contractId: "c-2", code: "FK-002" },
+        { id: "pr-zero", contractId: "c-zero", code: "FK-003" }
+      ]);
+      (tx.paymentExecution as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        // exec-1: original 40,000, corrected to 42,000, loan offset 12,000 => cash 30,000, offset 12,000; minus refund 2,000 => net cash 28,000
+        { id: "exec-1", paymentRequestId: "pr-1", amountCents: 40000_00n, paidAt: new Date("2026-06-01T00:00:00Z") },
+        // exec-2 on c-2: 35,000 (overpaid c-2 by 5,000!)
+        { id: "exec-2", paymentRequestId: "pr-2", amountCents: 35000_00n, paidAt: new Date("2026-06-05T00:00:00Z") },
+        // exec-zero on c-zero: 10,000 exact
+        { id: "exec-zero", paymentRequestId: "pr-zero", amountCents: 10000_00n, paidAt: new Date("2026-06-06T00:00:00Z") }
+      ]);
+      (tx.paymentExecutionCorrection as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "corr-1",
+          paymentExecutionId: "exec-1",
+          status: "confirmed",
+          originalAmountCents: 40000_00n,
+          originalPaidAt: new Date("2026-06-01T00:00:00Z"),
+          correctedAmountCents: 42000_00n,
+          correctedPaidAt: new Date("2026-06-02T00:00:00Z"),
+          amountDeltaCents: 2000_00n,
+          confirmedAt: new Date("2026-06-03T00:00:00Z"),
+          createdAt: new Date("2026-06-03T00:00:00Z")
+        }
+      ]);
+      (tx.paymentExecutionOutboundLoanOffset as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "off-1",
+          paymentExecutionId: "exec-1",
+          counterpartyKey: "construction_enterprise:bp-huaxin",
+          status: "confirmed",
+          reversedAt: null,
+          confirmedAt: new Date("2026-06-02T01:00:00Z"),
+          createdAt: new Date("2026-06-02T01:00:00Z"),
+          cashPaidCents: 30000_00n,
+          offsetAmountCents: 12000_00n,
+          offsetAmountYuan: new Prisma.Decimal("12000.0000")
+        }
+      ]);
+      (tx.paymentExecutionRefund as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "ref-1", paymentExecutionId: "exec-1", amountCents: 2000_00n }
+      ]);
+      (tx.projectProxyPayment as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "px-1", settlementId: "st-1", amountCents: 3000_00n }
+      ]);
+      // Invoices: 50,000 on c-1, 10,000 on c-zero
+      (tx.invoiceRecord as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "inv-1", sourceBusinessId: "c-1", totalAmountCents: 50000_00n },
+        { id: "inv-zero", sourceBusinessId: "c-zero", totalAmountCents: 10000_00n }
+      ]);
+      // Legacy debt offset: 8,000 linked to c-1
+      (tx.contractLegacyDebtOffset as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "ldo-1",
+          code: "LDO-001",
+          projectId: "p-1",
+          contractId: "c-1",
+          supplierName: "华新水泥有限公司",
+          legacyProjectName: "2023老高速项目",
+          amountCents: 8000_00n,
+          occurredOn: "2026-07-01"
+        }
+      ]);
+      // Spot supplier balance: 1,234.56
+      (tx.supplierBalanceAccount as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "sba-1",
+          projectId: "p-1",
+          supplierPartyId: "bp-huaxin",
+          supplierKey: "party:bp-huaxin",
+          supplierNameSnapshot: "华新水泥有限公司",
+          availableAmountCents: 1234_56n,
+          reservedAmountCents: 200_00n,
+          updatedAt: new Date("2026-08-01T00:00:00Z")
+        }
+      ]);
+      (tx.supplierBalanceEntry as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "sbe-1",
+          accountId: "sba-1",
+          sequenceNo: 1n,
+          entryType: "prepayment",
+          availableDeltaCents: 1234_56n,
+          reason: "预存零星水泥款",
+          createdAt: new Date("2026-08-01T02:00:00Z")
+        }
+      ]);
+      // Outbound loan backfill 20,000 minus confirmed repayment 5,000 => 15,000 remaining
+      (tx.outboundLoan as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "ol-1",
+          code: "DWJ-001",
+          entryMode: "backfill",
+          status: "confirmed",
+          reversedAt: null,
+          counterpartyKey: "construction_enterprise:bp-huaxin",
+          borrowerKind: "construction_enterprise",
+          borrowerNameSnapshot: "华新水泥有限公司",
+          borrowerBusinessPartyId: "bp-huaxin",
+          borrowerUserId: null,
+          projectId: "p-1",
+          projectNameSnapshot: "一号路桥项目",
+          disbursedOn: "2026-05-01",
+          createdAt: new Date("2026-05-01T00:00:00Z"),
+          amountYuan: new Prisma.Decimal("20000.0000"),
+          fundingChannel: "company",
+          companyEntityId: "co-a",
+          companyEntity: { id: "co-a", name: "甲建工公司" },
+          accountId: "acc-a",
+          accountNameSnapshot: "甲公司基本户",
+          expectedRepayOn: "2026-12-31"
+        }
+      ]);
+      (tx.outboundLoanRepayment as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "olr-1",
+          counterpartyKey: "construction_enterprise:bp-huaxin",
+          status: "confirmed",
+          reversedAt: null,
+          amountYuan: new Prisma.Decimal("5000.0000"),
+          receivedOn: "2026-06-15",
+          createdAt: new Date("2026-06-15T00:00:00Z")
+        }
+      ]);
+      // Inbound advance receipt 9,000 minus bilateral offset 2,000 => 7,000 remaining
+      (tx.registeredFundAdvanceReceipt as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "adv-1",
+          code: "DZ-001",
+          status: "confirmed",
+          reversedAt: null,
+          contributorKind: "construction_enterprise",
+          contributorKey: "construction_enterprise:bp-huaxin",
+          contributorNameSnapshot: "华新水泥有限公司",
+          contributorId: "bp-huaxin",
+          projectId: "p-2",
+          project: { id: "p-2", name: "二号管网项目" },
+          account: { kind: "company", scopeKey: "company:co-a", company: { name: "甲建工公司" } },
+          amountYuan: new Prisma.Decimal("9000.0000"),
+          historicalRepaidYuan: new Prisma.Decimal("0.0000"),
+          openingTreatment: "post_opening_add",
+          receivedOn: "2026-04-01",
+          createdAt: new Date("2026-04-01T00:00:00Z")
+        }
+      ]);
+      (tx.loanBilateralOffsetRecord as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "bo-1",
+          code: "SBD-001",
+          status: "confirmed",
+          revision: 1,
+          reversedAt: null,
+          counterpartyKey: "construction_enterprise:bp-huaxin",
+          counterpartyKind: "construction_enterprise",
+          counterpartyId: "bp-huaxin",
+          counterpartyNameSnapshot: "华新水泥有限公司",
+          amountYuan: new Prisma.Decimal("2000.0000"),
+          offsetOn: "2026-07-10",
+          createdAt: new Date("2026-07-10T00:00:00Z"),
+          confirmedAt: new Date("2026-07-10T01:00:00Z")
+        }
+      ]);
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+
+      // With onlyWithBalance=true, c-zero (fully settled, fully paid, fully invoiced) is filtered out
+      const res = await service.getCounterpartiesReport(
+        "u-boss",
+        { onlyWithBalance: "true" },
+        fixedNow
+      );
+
+      expect(res.summary.counterpartyCount).toBe(1);
+      expect(res.rows).toHaveLength(1);
+      const row = res.rows[0]!;
+      expect(row.counterpartyKey).toBe("party:bp-huaxin");
+      expect(row.counterpartyName).toBe("华新水泥有限公司");
+      expect(row.projectCount).toBe(2);
+      expect(row.contractCount).toBe(2);
+      // Contract amount: (100,000 + 10,000.50) + 50,000 = 160,000.50
+      expect(row.contractAmountYuan).toBe("160000.50");
+      // Settled: c-1 (20,000 + 60,000 + 5,000.25 = 85,000.25) + c-2 (30,000) = 115,000.25
+      expect(row.settledYuan).toBe("115000.25");
+      // Paid cash: c-1 (takeover 15,000 + proxy 1,000 + exec cash 30,000 - refund 2,000 + proxy 3,000 = 47,000) + c-2 (35,000) = 82,000.00
+      expect(row.paidCashYuan).toBe("82000.00");
+      // Paid loan offset: 12,000.00
+      expect(row.paidLoanOffsetYuan).toBe("12000.00");
+      // Paid total: 94,000.00
+      expect(row.paidTotalYuan).toBe("94000.00");
+      // Unpaid payable: 115,000.25 - 94,000.00 = 21,000.25
+      expect(row.unpaidPayableYuan).toBe("21000.25");
+      expect(row.legacyDebtOffsetYuan).toBe("8000.00");
+      expect(row.spotSupplierBalanceYuan).toBe("1234.56");
+      // Outbound loan: 20,000 - 5,000 (repay) - 12,000 (contract offset) - 2,000 (bilateral offset) = 1,000.00
+      expect(row.outboundLoanReceivableYuan).toBe("1000.00");
+      // Inbound advance: 9,000 - 2,000 (bilateral offset) = 7,000.00
+      expect(row.inboundAdvancePayableYuan).toBe("7000.00");
+      // Invoiced: 50,000.00, uninvoiced = 94,000 - 50,000 = 44,000.00
+      expect(row.invoicedYuan).toBe("50000.00");
+      expect(row.uninvoicedYuan).toBe("44000.00");
+      expect(row.hasBilateralActivity).toBe(true);
+
+      // Summary matches row totals
+      expect(res.summary).toMatchObject({
+        counterpartyCount: 1,
+        totalContractAmountYuan: "160000.50",
+        totalSettledYuan: "115000.25",
+        totalPaidYuan: "94000.00",
+        totalUnpaidPayableYuan: "21000.25",
+        totalLegacyDebtOffsetYuan: "8000.00",
+        totalSpotBalanceYuan: "1234.56",
+        totalOutboundLoanReceivableYuan: "1000.00",
+        totalInboundAdvancePayableYuan: "7000.00",
+        totalUninvoicedYuan: "44000.00"
+      });
+
+      // Detail drilldown
+      const detail = await service.getCounterpartyDetail("u-boss", {
+        counterpartyKey: "party:bp-huaxin"
+      });
+      expect(detail.contracts).toHaveLength(2);
+      // c-2 is overpaid by 5,000 => negative unpaidPayableYuan
+      const c2Detail = detail.contracts.find((c) => c.contractId === "c-2")!;
+      expect(c2Detail.unpaidPayableYuan).toBe("-5000.00");
+      expect(detail.legacyDebtOffsets).toHaveLength(1);
+      expect(detail.spotBalances).toHaveLength(1);
+      expect(detail.outboundLoans).toHaveLength(1);
+      expect(detail.outboundLoans[0]!.remainingPrincipalYuan).toBe("1000.00");
+      expect(detail.inboundAdvances).toHaveLength(1);
+      expect(detail.inboundAdvances[0]!.remainingPrincipalYuan).toBe("7000.00");
+
+      // Missing / unknown counterpartyKey errors
+      await expect(service.getCounterpartyDetail("u-boss", {})).rejects.toThrow(
+        BadRequestException
+      );
+      await expect(
+        service.getCounterpartyDetail("u-boss", { counterpartyKey: "party:missing" })
+      ).rejects.toThrow(NotFoundException);
+
+      // Keyword search filters rows & updates summary
+      const filteredMiss = await service.getCounterpartiesReport(
+        "u-boss",
+        { keyword: "不存在供应商" },
+        fixedNow
+      );
+      expect(filteredMiss.rows).toHaveLength(0);
+      expect(filteredMiss.summary.counterpartyCount).toBe(0);
+      expect(filteredMiss.summary.totalUnpaidPayableYuan).toBe("0.00");
+    });
+
+    it("excludes internal company advances (contributorKind=company) from external counterparty inboundAdvancePayableYuan", async () => {
+      const tx = makeBaseTx(["finance_director"]);
+      (tx.registeredFundAdvanceReceipt as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "adv-internal",
+          code: "DZ-INT",
+          status: "confirmed",
+          reversedAt: null,
+          contributorKind: "company",
+          contributorKey: "company:co-a",
+          contributorNameSnapshot: "甲建工公司",
+          contributorId: "co-a",
+          projectId: "p-1",
+          project: { id: "p-1", name: "项目一" },
+          account: { kind: "company", scopeKey: "company:co-a", company: { name: "甲建工公司" } },
+          amountYuan: new Prisma.Decimal("50000.0000"),
+          historicalRepaidYuan: new Prisma.Decimal("0.0000"),
+          openingTreatment: "post_opening_add",
+          receivedOn: "2026-04-01",
+          createdAt: new Date("2026-04-01T00:00:00Z")
+        }
+      ]);
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+      const res = await service.getCounterpartiesReport("u-fd", {}, fixedNow);
+      expect(res.rows).toHaveLength(0);
+      expect(res.summary.totalInboundAdvancePayableYuan).toBe("0.00");
+    });
+  });
+
+  describe("2. Projects overview report", () => {
+    it("reuses OperatingProjectionService and InternalBankLedgerService, supports mode filtering, owner contract supplements, and dataIncomplete", async () => {
+      const tx = makeBaseTx(["finance_director"]);
+      (tx.project as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "p-ext", code: "XM-01", name: "挂靠公路项目", contractingMode: "external_construction_enterprise" },
+        { id: "p-self", code: "XM-02", name: "自营市政项目", contractingMode: "self_operated" }
+      ]);
+      (tx.projectOwnerContract as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "oc-1", projectId: "p-ext", amountNature: "fixed", amountCents: 1000000_00n, estimatedAmountCents: null },
+        { id: "oc-2", projectId: "p-self", amountNature: "estimated", amountCents: null, estimatedAmountCents: null }
+      ]);
+      (tx.projectOwnerContractSupplement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { ownerContractId: "oc-1", changeDirection: "increase", amountDeltaCents: 50000_00n },
+        { ownerContractId: "oc-1", changeDirection: "decrease", amountDeltaCents: 10000_00n }
+      ]);
+      (tx.contractLegacyDebtOffset as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { projectId: "p-ext", amountCents: 12000_00n }
+      ]);
+
+      const operatingProjectionMock = {
+        getProjectView: jest.fn().mockImplementation((_uid: string, input: { projectId: string }) => {
+          if (input.projectId === "p-ext") {
+            return Promise.resolve(
+              makeProjectionView({
+                confirmedIncomeYuan: "500000.0000",
+                nonOperatingIncomeYuan: "2500.0000",
+                confirmedCostYuan: "410000.0000",
+                currentOperatingProfitYuan: "92500.0000",
+                confirmedProjectInflowsCents: "48000000",
+                constructionEnterpriseFundsCents: "3000000",
+                projectExternalPaidCents: "39000000",
+                payableCents: "2000000",
+                moneyComplete: true
+              })
+            );
+          }
+          return Promise.resolve(
+            makeProjectionView({
+              confirmedIncomeYuan: "0.0000",
+              nonOperatingIncomeYuan: "0.0000",
+              confirmedCostYuan: null,
+              currentOperatingProfitYuan: null,
+              confirmedProjectInflowsCents: "10000000",
+              constructionEnterpriseFundsCents: "0",
+              projectExternalPaidCents: "12000000",
+              payableCents: null,
+              moneyComplete: false
+            })
+          );
+        }),
+        getCompanyView: jest.fn()
+      };
+
+      const internalBankMock = {
+        getSummary: jest.fn().mockResolvedValue({
+          physicalAccounts: [],
+          projects: [
+            {
+              projectId: "p-ext",
+              inflowYuan: "450000.00",
+              outflowYuan: "390000.00",
+              netPositionYuan: "60000.00",
+              comprehensivePositionYuan: "75000.00"
+            },
+            {
+              projectId: "p-self",
+              inflowYuan: "100000.00",
+              outflowYuan: "120000.00",
+              netPositionYuan: "-20000.00",
+              comprehensivePositionYuan: "-20000.00"
+            }
+          ]
+        } as unknown as InternalBankLedgerResponse)
+      };
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        operatingProjectionMock as never,
+        internalBankMock as never
+      );
+
+      const all = await service.getProjectsOverviewReport("u-fd", {}, fixedNow);
+      expect(all.summary.projectCount).toBe(2);
+      expect(all.rows[0]).toMatchObject({
+        projectId: "p-ext",
+        executionMode: "external_construction_enterprise",
+        executionModeLabel: "外部施工企业总包",
+        ownerContractAmountYuan: "1040000.00",
+        ownerSettledIncomeYuan: "500000.00",
+        nonOperatingIncomeYuan: "2500.00",
+        confirmedCostYuan: "410000.00",
+        legacyDebtOffsetYuan: "12000.00",
+        operatingProfitYuan: "92500.00",
+        grossMarginPercent: "18.50%",
+        ownerReceivedYuan: "480000.00",
+        affiliateRetainedYuan: "30000.00",
+        externalPaidYuan: "390000.00",
+        unpaidPayableYuan: "20000.00",
+        internalBankInflowYuan: "450000.00",
+        internalBankOutflowYuan: "390000.00",
+        internalBankNetPositionYuan: "75000.00",
+        dataIncomplete: false
+      });
+      expect(all.rows[1]).toMatchObject({
+        projectId: "p-self",
+        executionMode: "self_operated_general_contractor",
+        executionModeLabel: "我方公司自营总包",
+        ownerContractAmountYuan: null,
+        grossMarginPercent: null,
+        internalBankNetPositionYuan: "-20000.00",
+        dataIncomplete: true
+      });
+      expect(all.summary.totalInternalBankNetPositionYuan).toBe("55000.00");
+
+      // Filter by mode=self_operated_general_contractor
+      const selfOnly = await service.getProjectsOverviewReport(
+        "u-fd",
+        { mode: "self_operated_general_contractor" },
+        fixedNow
+      );
+      expect(selfOnly.rows).toHaveLength(1);
+      expect(selfOnly.rows[0]!.projectId).toBe("p-self");
+    });
+  });
+
+  describe("3. Companies subledger & N×N inter-company matrix report", () => {
+    it("computes company subledgers, V2 transfer loans, proxy payments, outbound loan offsets with reversals, and balanced netPairs", async () => {
+      const tx = makeBaseTx(["general_manager"]);
+      const companies = [
+        { id: "co-a", name: "甲建工" },
+        { id: "co-b", name: "乙劳务" },
+        { id: "co-c", name: "丙建材" }
+      ];
+      (tx.companyEntity as Record<string, jest.Mock>).findMany.mockResolvedValue(companies);
+
+      // Transfer V2 loan: A lends 50,000 to B, B repays 10,000 => B owes A 40,000
+      (tx.companyTransfer as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "tr-loan-1",
+          kind: "loan",
+          status: "approved",
+          sourceCompanyId: "co-a",
+          destinationCompanyId: "co-b",
+          originalTransferId: null,
+          originalProxyId: null,
+          originalFundMovementRelationshipId: null,
+          originalInterEntityRelationshipId: null,
+          originalOperationalPaymentId: null,
+          repaymentDebtorCompanyId: null
+        },
+        {
+          id: "tr-rep-1",
+          kind: "repayment",
+          status: "approved",
+          sourceCompanyId: "co-b",
+          destinationCompanyId: "co-a",
+          originalTransferId: "tr-loan-1",
+          originalProxyId: null,
+          originalFundMovementRelationshipId: null,
+          originalInterEntityRelationshipId: null,
+          originalOperationalPaymentId: null,
+          repaymentDebtorCompanyId: "co-b"
+        }
+      ]);
+      (tx.registeredCompanyTransferExecution as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { transferId: "tr-loan-1", status: "confirmed", amountCents: 50000_00n },
+        { transferId: "tr-rep-1", status: "confirmed", amountCents: 10000_00n }
+      ]);
+
+      // InterEntity:
+      // 1) proxy_payment: A owes B 15,000, reversal decrease 5,000 => A owes B 10,000
+      // 2) outbound_loan_offset: B owes A 8,000, reversal decrease 2,000 => B owes A 6,000
+      // 3) outbound_loan_offset: C owes A 4,000, fully reversed 4,000 => 0
+      (tx.interEntityRelationshipEntry as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "ie-px-1",
+          entryKind: "proxy_payment",
+          direction: "increase",
+          adjustsEntryId: null,
+          originalDebtorCompanyId: "co-a",
+          creditorCompanyId: "co-b",
+          amountCents: 15000_00n
+        },
+        {
+          id: "ie-px-1-rev",
+          entryKind: "proxy_payment_reversal",
+          direction: "decrease",
+          adjustsEntryId: "ie-px-1",
+          originalDebtorCompanyId: "co-a",
+          creditorCompanyId: "co-b",
+          amountCents: 5000_00n
+        },
+        {
+          id: "ie-off-1",
+          entryKind: "outbound_loan_offset",
+          direction: "increase",
+          adjustsEntryId: null,
+          originalDebtorCompanyId: "co-b",
+          creditorCompanyId: "co-a",
+          amountCents: 8000_00n
+        },
+        {
+          id: "ie-off-1-rev",
+          entryKind: "outbound_loan_offset_reversal",
+          direction: "decrease",
+          adjustsEntryId: "ie-off-1",
+          originalDebtorCompanyId: "co-b",
+          creditorCompanyId: "co-a",
+          amountCents: 2000_00n
+        },
+        {
+          id: "ie-off-2",
+          entryKind: "outbound_loan_offset",
+          direction: "increase",
+          adjustsEntryId: null,
+          originalDebtorCompanyId: "co-c",
+          creditorCompanyId: "co-a",
+          amountCents: 4000_00n
+        },
+        {
+          id: "ie-off-2-rev",
+          entryKind: "outbound_loan_offset_reversal",
+          direction: "decrease",
+          adjustsEntryId: "ie-off-2",
+          originalDebtorCompanyId: "co-c",
+          creditorCompanyId: "co-a",
+          amountCents: 4000_00n
+        }
+      ]);
+
+      // Inbound invoices for co-a = 70,000 (outbound ignored)
+      (tx.invoiceRecord as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { owningCompanyEntityId: "co-a", direction: "inbound", totalAmountCents: 70000_00n },
+        { owningCompanyEntityId: "co-a", direction: "outbound", totalAmountCents: 99999_00n }
+      ]);
+
+      const operatingProjectionMock = {
+        getProjectView: jest.fn(),
+        getCompanyView: jest.fn().mockImplementation((_uid: string, input: { companyEntityId: string }) => {
+          if (input.companyEntityId === "co-a") {
+            return Promise.resolve(
+              makeProjectionView({
+                confirmedIncomeYuan: "200000.0000",
+                confirmedCostYuan: "100000.0000",
+                currentOperatingProfitYuan: "100000.0000",
+                payableCents: "2500000"
+              })
+            );
+          }
+          return Promise.resolve(makeProjectionView({}));
+        })
+      };
+
+      const internalBankMock = {
+        getSummary: jest.fn().mockResolvedValue({
+          physicalAccounts: [
+            {
+              scopeKey: "company:co-a",
+              accountKind: "company",
+              companyEntityId: "co-a",
+              confirmedBalanceYuan: "300000.50",
+              asOfDate: "2026-12-17"
+            }
+          ],
+          projects: []
+        })
+      };
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        operatingProjectionMock as never,
+        internalBankMock as never
+      );
+
+      const res = await service.getCompaniesMatrixReport("u-gm", fixedNow);
+      expect(res.companies).toHaveLength(3);
+
+      // Matrix edges:
+      // B owes A: transferLoan 40,000 + outboundLoanOffset 6,000 = 46,000
+      // A owes B: proxyPayment 10,000 = 10,000
+      // C -> A was fully reversed => absent from matrix
+      expect(res.matrix).toHaveLength(2);
+      const bToA = res.matrix.find(
+        (m) => m.debtorCompanyId === "co-b" && m.creditorCompanyId === "co-a"
+      )!;
+      expect(bToA).toMatchObject({
+        transferLoanYuan: "40000.00",
+        proxyPaymentYuan: "0.00",
+        outboundLoanOffsetYuan: "6000.00",
+        totalDebtYuan: "46000.00"
+      });
+      const aToB = res.matrix.find(
+        (m) => m.debtorCompanyId === "co-a" && m.creditorCompanyId === "co-b"
+      )!;
+      expect(aToB).toMatchObject({
+        transferLoanYuan: "0.00",
+        proxyPaymentYuan: "10000.00",
+        outboundLoanOffsetYuan: "0.00",
+        totalDebtYuan: "10000.00"
+      });
+
+      // Net pairs (3 companies => 3 pairs)
+      expect(res.netPairs).toHaveLength(3);
+      const abPair = res.netPairs.find(
+        (p) => p.companyAId === "co-a" && p.companyBId === "co-b"
+      )!;
+      expect(abPair).toMatchObject({
+        aOwesBYuan: "10000.00",
+        bOwesAYuan: "46000.00",
+        netDebtorCompanyId: "co-b",
+        netCreditorCompanyId: "co-a",
+        netAmountYuan: "36000.00"
+      });
+      const acPair = res.netPairs.find(
+        (p) => p.companyAId === "co-a" && p.companyBId === "co-c"
+      )!;
+      expect(acPair).toMatchObject({
+        netDebtorCompanyId: null,
+        netCreditorCompanyId: null,
+        netAmountYuan: "0.00"
+      });
+
+      // Conservation: sum of netInterCompanyReceivableYuan across all companies === 0
+      const coA = res.companies.find((c) => c.companyId === "co-a")!;
+      const coB = res.companies.find((c) => c.companyId === "co-b")!;
+      const coC = res.companies.find((c) => c.companyId === "co-c")!;
+      expect(coA).toMatchObject({
+        registeredBalanceYuan: "300000.50",
+        asOfDate: "2026-12-17",
+        confirmedRevenueYuan: "200000.00",
+        confirmedCostYuan: "100000.00",
+        operatingProfitYuan: "100000.00",
+        unpaidPayableYuan: "25000.00",
+        invoicedYuan: "70000.00",
+        uninvoicedYuan: "30000.00",
+        netInterCompanyReceivableYuan: "36000.00"
+      });
+      expect(coB.netInterCompanyReceivableYuan).toBe("-36000.00");
+      expect(coC.netInterCompanyReceivableYuan).toBe("0.00");
+      const netSum = res.companies.reduce(
+        (acc, c) => acc + decimalOrStringToCents(c.netInterCompanyReceivableYuan),
+        0n
+      );
+      expect(netSum).toBe(0n);
+    });
+
+    it("includes RegisteredOperationalPayment, ContractProxyExecution, FundMovementRelationshipEntry, and third-party on-behalf repayments", async () => {
+      const tx = makeBaseTx(["chairman"]);
+      (tx.companyEntity as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "co-a", name: "甲公司" },
+        { id: "co-b", name: "乙公司" },
+        { id: "co-c", name: "丙公司" }
+      ]);
+      // Third-party repayment: C pays B 5,000 on behalf of A for operational payment op-1 (original 12,000)
+      // => A still owes B 7,000 (proxyPayment) AND A now owes C 5,000 (transferLoan)!
+      (tx.registeredOperationalPayment as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "op-1", originalDebtorCompanyId: "co-a", actualPayerCompanyId: "co-b", amountCents: 12000_00n }
+      ]);
+      (tx.companyTransfer as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "tr-ob-1",
+          kind: "repayment",
+          status: "approved",
+          sourceCompanyId: "co-c",
+          destinationCompanyId: "co-b",
+          originalTransferId: null,
+          originalProxyId: null,
+          originalFundMovementRelationshipId: null,
+          originalInterEntityRelationshipId: null,
+          originalOperationalPaymentId: "op-1",
+          repaymentDebtorCompanyId: "co-a"
+        }
+      ]);
+      (tx.registeredCompanyTransferExecution as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { transferId: "tr-ob-1", status: "confirmed", amountCents: 5000_00n }
+      ]);
+      (tx.contractProxyExecution as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "cpx-1",
+          entryKind: "payment",
+          originalId: null,
+          amountCents: 3000_00n,
+          frozenSource: {
+            debtor: { kind: "participating_company", id: "co-b" },
+            actualPayer: { kind: "participating_company", id: "co-c" }
+          }
+        }
+      ]);
+      (tx.fundMovementRelationshipEntry as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "fm-1",
+          direction: "increase",
+          adjustsEntryId: null,
+          debtorCompanyEntityId: "co-b",
+          creditorCompanyEntityId: "co-c",
+          amountCents: 4000_00n
+        },
+        {
+          id: "fm-1-dec",
+          direction: "decrease",
+          adjustsEntryId: "fm-1",
+          debtorCompanyEntityId: "co-b",
+          creditorCompanyEntityId: "co-c",
+          amountCents: 1000_00n
+        }
+      ]);
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        {
+          getProjectView: jest.fn(),
+          getCompanyView: jest.fn().mockResolvedValue(makeProjectionView({}))
+        } as never,
+        { getSummary: jest.fn().mockResolvedValue({ physicalAccounts: [], projects: [] }) } as never
+      );
+
+      const res = await service.getCompaniesMatrixReport("u-boss", fixedNow);
+      expect(
+        res.matrix.find((m) => m.debtorCompanyId === "co-a" && m.creditorCompanyId === "co-b")
+      ).toMatchObject({ proxyPaymentYuan: "7000.00", totalDebtYuan: "7000.00" });
+      expect(
+        res.matrix.find((m) => m.debtorCompanyId === "co-a" && m.creditorCompanyId === "co-c")
+      ).toMatchObject({ transferLoanYuan: "5000.00", totalDebtYuan: "5000.00" });
+      expect(
+        res.matrix.find((m) => m.debtorCompanyId === "co-b" && m.creditorCompanyId === "co-c")
+      ).toMatchObject({ proxyPaymentYuan: "6000.00", totalDebtYuan: "6000.00" });
+
+      const netSum = res.companies.reduce(
+        (acc, c) => acc + decimalOrStringToCents(c.netInterCompanyReceivableYuan),
+        0n
+      );
+      expect(netSum).toBe(0n);
+    });
+  });
+
+  describe("4. Company overhead & financial expense P&L report", () => {
+    it("aggregates all 6 non-project streams without double counting general procurement claims and computes exact monthly & annual totals", async () => {
+      const tx = makeBaseTx(["finance_accountant"]);
+      (tx.companyEntity as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "co-a", name: "甲建工公司" }
+      ]);
+
+      // 2 expense claims:
+      // - ec-1: standalone office reimbursement 3,000.00 minus refund 500.00 => 2,500.00 in 2026-03
+      // - ec-gp: linked to gp-1 (must NOT be double-counted in reimbursementExpense!)
+      (tx.expenseClaim as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "ec-1",
+          code: "BX-001",
+          claimType: "reimbursement",
+          generalProcurementId: null,
+          linkedProcurementKind: null,
+          companyEntityId: "co-a",
+          companyEntityNameSnapshot: "甲建工公司",
+          paymentSubjectNameSnapshot: "甲建工公司",
+          applicantNameSnapshot: "张三",
+          reason: "办公水电费",
+          requestedAmountCents: 3000_00n,
+          requestedAmountYuan: null,
+          approvedAt: new Date("2026-03-10T04:00:00Z"),
+          updatedAt: new Date("2026-03-10T04:00:00Z"),
+          createdAt: new Date("2026-03-09T04:00:00Z")
+        },
+        {
+          id: "ec-gp",
+          code: "BX-002",
+          claimType: "reimbursement",
+          generalProcurementId: "gp-1",
+          linkedProcurementKind: "general",
+          companyEntityId: "co-a",
+          companyEntityNameSnapshot: "甲建工公司",
+          paymentSubjectNameSnapshot: "甲建工公司",
+          applicantNameSnapshot: "李四",
+          reason: "打印纸采购报销",
+          requestedAmountCents: 1800_00n,
+          requestedAmountYuan: null,
+          approvedAt: new Date("2026-03-15T04:00:00Z"),
+          updatedAt: new Date("2026-03-15T04:00:00Z"),
+          createdAt: new Date("2026-03-14T04:00:00Z")
+        }
+      ]);
+      (tx.expenseClaimPaymentExecution as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "ece-1", expenseClaimId: "ec-1" }
+      ]);
+      (tx.paymentExecutionRefund as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { expenseClaimPaymentExecutionId: "ece-1", amountCents: 500_00n }
+      ]);
+
+      // General procurement gp-1 has an ActualPurchaseBatch of 1,800.00 => counted ONCE in generalProcurementYuan
+      (tx.generalProcurement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "gp-1",
+          code: "ZHCG-001",
+          status: "closed",
+          category: "office_supplies",
+          reason: "总部打印纸采购",
+          companyEntityId: "co-a",
+          companyNameSnapshot: "甲建工公司",
+          requestedAmountCents: 1800_00n,
+          estimatedAmount: null,
+          archivedAt: new Date("2026-03-16T04:00:00Z"),
+          closedAt: new Date("2026-03-16T04:00:00Z"),
+          updatedAt: new Date("2026-03-16T04:00:00Z"),
+          createdAt: new Date("2026-03-12T04:00:00Z")
+        }
+      ]);
+      (tx.actualPurchaseBatch as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "apb-1",
+          procurementId: "gp-1",
+          supplierName: "得力办公",
+          effectiveTotalAmountCents: 1800_00n,
+          costConfirmedAt: new Date("2026-03-15T06:00:00Z"),
+          createdAt: new Date("2026-03-15T06:00:00Z")
+        }
+      ]);
+
+      // Bank fees: attached 12.50 in March + standalone 30.00 in April (another year 2025 excluded!)
+      (tx.bankFeeRegistration as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "bf-1",
+          code: "SXF-001",
+          entryMode: "attached_to_payment",
+          feeCategory: "wire_transfer_fee",
+          accountNameSnapshot: "甲建工基本户",
+          sourceBusinessCodeSnapshot: "FK-001",
+          amountCents: 12_50n,
+          occurredOn: "2026-03-20",
+          note: null
+        },
+        {
+          id: "bf-2",
+          code: "SXF-002",
+          entryMode: "standalone",
+          feeCategory: "account_management_fee",
+          accountNameSnapshot: "甲建工基本户",
+          sourceBusinessCodeSnapshot: null,
+          amountCents: 30_00n,
+          occurredOn: "2026-04-05",
+          note: "账户年费"
+        },
+        {
+          id: "bf-old",
+          code: "SXF-OLD",
+          entryMode: "standalone",
+          feeCategory: "account_management_fee",
+          accountNameSnapshot: "甲建工基本户",
+          sourceBusinessCodeSnapshot: null,
+          amountCents: 999_00n,
+          occurredOn: "2025-12-20",
+          note: "去年费用"
+        }
+      ]);
+
+      // Company pool cash return handling fee: 200.00 in March
+      (tx.projectCashReturnRegistration as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "cr-1",
+          code: "XJHL-001",
+          linkedCompanyNameSnapshot: "甲建工公司",
+          counterpartyName: "混池回流",
+          handlingFeeAmountCents: 200_00n,
+          receivedOn: "2026-03-22",
+          note: "回流手续费"
+        }
+      ]);
+
+      // Non-project bad debt write-off: 1,000.00 in March
+      (tx.outboundLoanWriteOff as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "wo-1",
+          code: "HZHX-001",
+          outboundLoanId: "ol-99",
+          borrowerNameSnapshot: "失信借款人",
+          sourceCompanyEntityId: "co-a",
+          amountYuan: new Prisma.Decimal("1000.0000"),
+          reason: "法院终本执行无法收回",
+          approvedAt: new Date("2026-03-25T02:00:00Z"),
+          createdAt: new Date("2026-03-24T02:00:00Z")
+        }
+      ]);
+
+      // Non-project non-operating income: 600.00 in March
+      (tx.nonOperatingIncomeRegistration as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "noi-1",
+          code: "YYW-001",
+          incomeCategory: "bank_interest",
+          accountNameSnapshot: "甲建工基本户",
+          payerName: "招商银行",
+          amountCents: 600_00n,
+          receivedOn: "2026-03-28",
+          note: "季度结息"
+        }
+      ]);
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+
+      // Full year 2026
+      const yearly = await service.getCompanyOverheadReport("u-acc", { year: "2026" }, fixedNow);
+      expect(yearly.year).toBe(2026);
+      expect(yearly.month).toBeNull();
+      expect(yearly.monthlyRows).toHaveLength(12);
+      expect(yearly.summary).toEqual({
+        reimbursementExpenseYuan: "2500.00",
+        generalProcurementYuan: "1800.00",
+        bankFeeYuan: "42.50",
+        cashReturnFeeYuan: "200.00",
+        badDebtLossYuan: "1000.00",
+        totalOverheadExpenseYuan: "5542.50",
+        nonOperatingIncomeYuan: "600.00",
+        netCompanyOverheadYuan: "4942.50"
+      });
+      expect(yearly.recentItems).toHaveLength(7);
+      // Sorted by occurredOn desc => 2026-04-05 bank fee first
+      expect(yearly.recentItems[0]!.occurredOn).toBe("2026-04-05");
+      expect(yearly.recentItems[0]!.direction).toBe("expense");
+
+      // Filtered to month=3
+      const march = await service.getCompanyOverheadReport(
+        "u-acc",
+        { year: "2026", month: "3" },
+        fixedNow
+      );
+      expect(march.month).toBe(3);
+      expect(march.monthlyRows).toHaveLength(1);
+      expect(march.monthlyRows[0]!.month).toBe("2026-03");
+      expect(march.summary).toEqual({
+        reimbursementExpenseYuan: "2500.00",
+        generalProcurementYuan: "1800.00",
+        bankFeeYuan: "12.50",
+        cashReturnFeeYuan: "200.00",
+        badDebtLossYuan: "1000.00",
+        totalOverheadExpenseYuan: "5512.50",
+        nonOperatingIncomeYuan: "600.00",
+        netCompanyOverheadYuan: "4912.50"
+      });
+
+      // Invalid year/month validation
+      await expect(
+        service.getCompanyOverheadReport("u-acc", { year: "1999" }, fixedNow)
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.getCompanyOverheadReport("u-acc", { year: "2026", month: "13" }, fixedNow)
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("supports legacy V1 archived general procurement and negative netCompanyOverheadYuan when income exceeds expenses", async () => {
+      const tx = makeBaseTx(["super_admin"]);
+      (tx.generalProcurement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "gp-v1",
+          code: "ZHCG-V1",
+          status: "archived",
+          category: "office",
+          reason: "旧版办公设备采购",
+          companyEntityId: null,
+          companyNameSnapshot: "总部",
+          requestedAmountCents: null,
+          estimatedAmount: new Prisma.Decimal("500.2500"),
+          archivedAt: new Date("2026-05-05T02:00:00Z"),
+          closedAt: null,
+          updatedAt: new Date("2026-05-05T02:00:00Z"),
+          createdAt: new Date("2026-05-01T02:00:00Z")
+        }
+      ]);
+      (tx.nonOperatingIncomeRegistration as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "noi-big",
+          code: "YYW-BIG",
+          incomeCategory: "government_subsidy",
+          accountNameSnapshot: "甲基本户",
+          payerName: "财政局",
+          amountCents: 2000_00n,
+          receivedOn: "2026-05-10",
+          note: "稳岗补贴"
+        }
+      ]);
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+      const res = await service.getCompanyOverheadReport(
+        "u-admin",
+        { year: "2026", month: "5" },
+        fixedNow
+      );
+      expect(res.summary).toEqual({
+        reimbursementExpenseYuan: "0.00",
+        generalProcurementYuan: "500.25",
+        bankFeeYuan: "0.00",
+        cashReturnFeeYuan: "0.00",
+        badDebtLossYuan: "0.00",
+        totalOverheadExpenseYuan: "500.25",
+        nonOperatingIncomeYuan: "2000.00",
+        netCompanyOverheadYuan: "-1499.75"
+      });
+    });
+  });
+
+  describe("Excel export audit & monitor hooks", () => {
+    it("exports all 4 reports and records audit logs", async () => {
+      const tx = makeBaseTx(["chairman"]);
+      const auditMock = { record: jest.fn().mockResolvedValue(undefined) };
+      const monitorMock = { recordDownloadAndInspect: jest.fn().mockResolvedValue(undefined) };
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn().mockResolvedValue({ physicalAccounts: [], projects: [] }) } as never,
+        auditMock as never,
+        monitorMock as never
+      );
+
+      const e1 = await service.exportCounterpartiesExcel("u-boss", {}, { now: fixedNow });
+      const e2 = await service.exportProjectsOverviewExcel("u-boss", {}, { now: fixedNow });
+      const e3 = await service.exportCompaniesMatrixExcel("u-boss", { now: fixedNow });
+      const e4 = await service.exportCompanyOverheadExcel("u-boss", { year: "2026" }, { now: fixedNow });
+
+      expect(e1.buffer.length).toBeGreaterThan(0);
+      expect(e2.buffer.length).toBeGreaterThan(0);
+      expect(e3.buffer.length).toBeGreaterThan(0);
+      expect(e4.buffer.length).toBeGreaterThan(0);
+      expect(auditMock.record).toHaveBeenCalledTimes(4);
+      expect(monitorMock.recordDownloadAndInspect).toHaveBeenCalledTimes(4);
+    });
+  });
+});
