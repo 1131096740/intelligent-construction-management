@@ -141,7 +141,10 @@ export function computeAutoBatchAllocations(input: {
     let need = remainingNeedByClaim.get(claim.id) ?? 0n;
     if (need <= 0n) continue;
     const projectSources = (eligibleSourcesByClaim[claim.id] ?? []).filter(
-      (source) => source.projectStatus === "project" && Boolean(source.id)
+      (source) =>
+        source.projectStatus === "project" &&
+        source.projectId === claim.projectId &&
+        Boolean(source.id)
     );
     for (const source of projectSources) {
       if (need <= 0n) break;
@@ -159,14 +162,44 @@ export function computeAutoBatchAllocations(input: {
     remainingNeedByClaim.set(claim.id, need);
   }
 
-  // Pass 2: Allocate remaining claim deficits across shared company_daily / pending / company-owned pools.
+  // Pass 2: Allocate remaining claim deficits across pending -> company_daily -> company-owned pools.
   for (const claim of input.claims) {
     let need = remainingNeedByClaim.get(claim.id) ?? 0n;
     if (need <= 0n) continue;
-    const sharedSources = (eligibleSourcesByClaim[claim.id] ?? []).filter(
-      (source) => source.projectStatus !== "project" && Boolean(source.id)
-    );
+    const sharedSources = (eligibleSourcesByClaim[claim.id] ?? [])
+      .filter((source) => source.projectStatus !== "project" && Boolean(source.id))
+      .sort((a, b) => {
+        const rank = (s: string) => (s === "pending" ? 0 : s === "company_daily" ? 1 : 2);
+        return rank(a.projectStatus) - rank(b.projectStatus);
+      });
     for (const source of sharedSources) {
+      if (need <= 0n) break;
+      const sourceId = source.id!;
+      const pool = remainingPool.get(sourceId) ?? 0n;
+      if (pool <= 0n) continue;
+      const take = need < pool ? need : pool;
+      if (take > 0n) {
+        const existing = safeParseCents(sourceAllocationsByClaim[claim.id]![sourceId]);
+        sourceAllocationsByClaim[claim.id]![sourceId] = (existing + take).toString();
+        remainingPool.set(sourceId, pool - take);
+        need -= take;
+      }
+    }
+    remainingNeedByClaim.set(claim.id, need);
+  }
+
+  // Pass 3 (Phase 2 intra-account cross-project pool): overflow remaining deficits into other project batches
+  // (eligibleSourcesByClaim already excludes cross-project sources for cross-company proxy claims).
+  for (const claim of input.claims) {
+    let need = remainingNeedByClaim.get(claim.id) ?? 0n;
+    if (need <= 0n) continue;
+    const overflowProjectSources = (eligibleSourcesByClaim[claim.id] ?? []).filter(
+      (source) =>
+        source.projectStatus === "project" &&
+        source.projectId !== claim.projectId &&
+        Boolean(source.id)
+    );
+    for (const source of overflowProjectSources) {
       if (need <= 0n) break;
       const sourceId = source.id!;
       const pool = remainingPool.get(sourceId) ?? 0n;

@@ -193,6 +193,7 @@ export interface CreateOfflinePaidBackfillInput {
   repaymentVoucherFileId?: string | null;
   expectedRegistrationId?: string | null;
   sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  autoAllocateSources?: boolean;
   bankFeeCents?: string;
   confirmationPassword?: string;
   idempotencyKey: string;
@@ -293,6 +294,7 @@ export async function confirmOfflinePaidBackfill(
     reviewNote: string;
     expectedRegistrationId?: string | null;
     sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  autoAllocateSources?: boolean;
     bankFeeCents?: string;
     selfReviewReason?: string;
     confirmationPassword?: string;

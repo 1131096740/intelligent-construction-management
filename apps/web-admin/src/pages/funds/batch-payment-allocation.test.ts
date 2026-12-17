@@ -95,11 +95,12 @@ describe("batch-payment-allocation", () => {
       "src-proj-a": "50000"
     });
     expect(result.remainingPoolBySourceId["src-proj-a"]).toBe("10000");
-    // dailyClaimB uses company_daily source before pending pool
+    // dailyClaimB follows Phase 2 priority: pending pool before company_daily
     expect(result.sourceAllocationsByClaim["claim-b"]).toEqual({
-      "src-daily": "40000"
+      "src-pending": "40000"
     });
-    expect(result.remainingPoolBySourceId["src-daily"]).toBe("10000");
+    expect(result.remainingPoolBySourceId["src-pending"]).toBe("60000");
+    expect(result.remainingPoolBySourceId["src-daily"]).toBe("50000");
   });
 
   it("deducts shared pool across multiple claims and flags multi-source split when needed", () => {

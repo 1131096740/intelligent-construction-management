@@ -249,8 +249,7 @@ function resolveCostCategoryCode(
 }
 
 function isBatchEligibleForProject(
-  batch: { projectStatus: string; projectId: string | null },
-  _projectId: string | null
+  batch: { projectStatus: string; projectId: string | null }
 ): boolean {
   return (
     batch.projectStatus === "project" ||
@@ -902,7 +901,7 @@ export class OfflinePaidBackfillService {
       const lineYuan = new RegisteredBalanceDecimal(line.amountCents.toString()).div(100);
       if (
         !source ||
-        !isBatchEligibleForProject(source, params.projectId) ||
+        !isBatchEligibleForProject(source) ||
         source.amountYuan.lt(lineYuan) ||
         available.pendingAllocations.some(pending => pending.candidateSourceIds.includes(line.sourceBatchId))
       ) {

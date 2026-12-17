@@ -17,6 +17,7 @@ function registerTDesignStubs(app: ReturnType<typeof createSSRApp>) {
     "TFormItem",
     "TAlert",
     "TButton",
+    "TTag",
     "TInput",
     "TTextarea",
     "TSelect",
@@ -183,11 +184,53 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     expect(html).toContain("6222000011112222");
     expect(html).toContain("复制账号");
     expect(html).toContain("本次实际付款金额（元）");
-    expect(html).toContain("期初现金 · 可用 ¥50000.00");
+    expect(html).toContain("公共现金当前可用余额 ¥50,000.00");
+    expect(html).toContain("查看/微调来源明细");
+    expect(html).not.toContain("期初现金 · 可用 ¥50000.00");
     expect(html).toContain("第 1 行 · 现场工具费 · 可分摊 ¥1,500.00");
     expect(html).toContain("jg-money-input__control--right");
     expect(html).toContain("点击确认登记后将弹出资金核对卡，需输入当前登录密码完成实付写入。");
     expect(html).not.toContain('type="password"');
+
+    const manualApp = createSSRApp(
+      defineComponent({
+        render() {
+          return h(ExpenseClaimPaymentExecutionForm, {
+            detail,
+            amountCents: "150000",
+            paidAt: "2026-12-11",
+            paymentMethod: "现金",
+            note: "现金结清",
+            voucherFiles: [],
+            registeredFundingMode: true,
+            fundingScopeKey: "public_cash",
+            fundingOpeningTreatment: "not_included",
+            fundingOpeningReason: "",
+            fundingOpeningEvidence: "",
+            manualSourceMode: true,
+            fundingAllocations: { "src-1": "150000" },
+            cashCostAllocations: { "impact-1": "150000" },
+            frozenPayment: false,
+            actionError: "",
+            remainingHint: "仅登记本次真实公共现金实付；当前剩余待付 ¥1,500.00",
+            canToggleRegisteredFunding: true,
+            payerAccounts: [account],
+            payer: account,
+            fundingSources: account.sources,
+            fundingLoading: false,
+            fundingError: "",
+            emptyFundingAccountsHint: "暂无可用资金账户",
+            formatPaymentMethodLabel: () => "银行转账",
+            formatPayerAccountOptionLabel: (acc: FundAccount) => acc.name,
+            fundingSourceLabel: () => "期初现金"
+          });
+        }
+      })
+    );
+    registerTDesignStubs(manualApp);
+    const manualHtml = await renderToString(manualApp);
+    expect(manualHtml).toContain("收起并恢复自动扣减");
+    expect(manualHtml).toContain("期初现金 · 可用 ¥50000.00");
   });
 
   it("仅填写收款户名而未填收款对象时，实付收款条兜底展示收款户名而不显示未填写", async () => {

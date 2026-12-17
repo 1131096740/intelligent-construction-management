@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { FundAccount } from "../api/fund-account.api";
 import {
   eligibleOperationalFundingSources,
-  operationalFundingSourceLabel
+  isCrossCompanyOperationalProxy,
+  operationalFundingSourceLabel,
+  planOperationalAutoAllocations,
+  summarizeOperationalFundingPool
 } from "./registered-operational-funding";
 
 function makeAccount(overrides: Partial<FundAccount>): FundAccount {
@@ -28,7 +31,7 @@ function makeAccount(overrides: Partial<FundAccount>): FundAccount {
 }
 
 describe("registered-operational-funding", () => {
-  it("allows same-company pending and company_daily pool sources while blocking other-project sources", () => {
+  it("allows same-company pending, company_daily, same-project, and intra-account other-project sources while excluding zero/pendingAllocation batches", () => {
     const account = makeAccount({
       sources: [
         { id: "src-pending", amountYuan: "4132.7800", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null },
@@ -48,8 +51,10 @@ describe("registered-operational-funding", () => {
     expect(eligible.map(source => source.id)).toEqual([
       "src-pending",
       "src-daily",
-      "src-same-project"
+      "src-same-project",
+      "src-other-project"
     ]);
+    expect(isCrossCompanyOperationalProxy(account, "co-a")).toBe(false);
   });
 
   it("keeps cross-company proxy payments strictly limited to same-project known sources or proven company-owned principal", () => {
@@ -62,7 +67,8 @@ describe("registered-operational-funding", () => {
         { id: "src-daily", amountYuan: "1000.0000", sourceStatus: "known", sourceName: "乙公司日常", projectStatus: "company_daily", projectId: null },
         { id: "src-owned", amountYuan: "1000.0000", sourceStatus: "known", sourceName: "乙公司自有本金", projectStatus: "pending", projectId: null, isCompanyOwnedUnadvanced: true },
         { id: "src-same-project", amountYuan: "500.0000", sourceStatus: "known", sourceName: "乙公司一标段回款", projectStatus: "project", projectId: "proj-1" },
-        { id: "src-same-project-unknown", amountYuan: "500.0000", sourceStatus: "pending", sourceName: null, projectStatus: "project", projectId: "proj-1" }
+        { id: "src-same-project-unknown", amountYuan: "500.0000", sourceStatus: "pending", sourceName: null, projectStatus: "project", projectId: "proj-1" },
+        { id: "src-other-project", amountYuan: "700.0000", sourceStatus: "known", sourceName: "乙公司二标段回款", projectStatus: "project", projectId: "proj-2" }
       ]
     });
 
@@ -71,6 +77,7 @@ describe("registered-operational-funding", () => {
       originalDebtorCompanyId: "co-a"
     });
 
+    expect(isCrossCompanyOperationalProxy(proxyAccount, "co-a")).toBe(true);
     expect(eligible.map(source => source.id)).toEqual([
       "src-owned",
       "src-same-project"
@@ -97,8 +104,9 @@ describe("registered-operational-funding", () => {
     })).toBe("基本户期初滚存（基本户滚存）");
   });
 
-  it("allows project-borne payments with null originalDebtorCompanyId to use company basic pool while blocking other projects", () => {
+  it("allows project-borne payments with null originalDebtorCompanyId to use full same-account pool in priority order", () => {
     const account = makeAccount({
+      balanceYuan: "4000.0000",
       sources: [
         { id: "src-pending", amountYuan: "2000.0000", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null },
         { id: "src-daily", amountYuan: "1000.0000", sourceStatus: "known", sourceName: "公司日常", projectStatus: "company_daily", projectId: null },
@@ -115,16 +123,32 @@ describe("registered-operational-funding", () => {
     expect(eligible.map(source => source.id)).toEqual([
       "src-pending",
       "src-daily",
-      "src-same-project"
+      "src-same-project",
+      "src-other-project"
     ]);
+
+    const plan = planOperationalAutoAllocations({
+      account,
+      amountCents: "380000",
+      projectId: "proj-1",
+      originalDebtorCompanyId: null
+    });
+    expect(plan.allocations.map(item => [item.sourceBatchId, item.amountCents, item.tier])).toEqual([
+      ["src-same-project", "50000", "current_project"],
+      ["src-pending", "200000", "pending_pool"],
+      ["src-daily", "100000", "company_daily"],
+      ["src-other-project", "30000", "other_project"]
+    ]);
+    expect(plan.usedCrossProjectPool).toBe(true);
   });
 
-  it("allows public_cash company_daily pool for both project and non-project payments while blocking mismatched project earmarks", () => {
+  it("treats public_cash as a single unified pool for both project and non-project payments and summarizes merged balance", () => {
     const cashAccount = makeAccount({
       scopeKey: "public_cash",
       name: "公共现金",
       kind: "public_cash",
       companyEntityId: null,
+      balanceYuan: "16738.2600",
       sources: [
         { id: "cash-pending", amountYuan: "1000.0000", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null },
         { id: "cash-daily", amountYuan: "10738.2600", sourceStatus: "known", sourceName: "杨颖个卡", projectStatus: "company_daily", projectId: null },
@@ -138,28 +162,22 @@ describe("registered-operational-funding", () => {
         projectId: "proj-1",
         originalDebtorCompanyId: null
       }).map(source => source.id)
-    ).toEqual(["cash-pending", "cash-daily", "cash-proj-1"]);
+    ).toEqual(["cash-pending", "cash-daily", "cash-proj-1", "cash-proj-2"]);
 
     expect(
       eligibleOperationalFundingSources(cashAccount, {
         projectId: null,
         originalDebtorCompanyId: null
       }).map(source => source.id)
-    ).toEqual(["cash-pending", "cash-daily"]);
+    ).toEqual(["cash-pending", "cash-daily", "cash-proj-1", "cash-proj-2"]);
 
-    const companyAccount = makeAccount({
-      sources: [
-        { id: "co-pending", amountYuan: "1000.0000", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null },
-        { id: "co-daily", amountYuan: "800.0000", sourceStatus: "known", sourceName: "日常备用", projectStatus: "company_daily", projectId: null },
-        { id: "co-proj", amountYuan: "2000.0000", sourceStatus: "known", sourceName: "一标段回款", projectStatus: "project", projectId: "proj-1" }
-      ]
+    const summary = summarizeOperationalFundingPool(cashAccount, {
+      projectId: "proj-1",
+      originalDebtorCompanyId: null
     });
-
-    expect(
-      eligibleOperationalFundingSources(companyAccount, {
-        projectId: null,
-        originalDebtorCompanyId: "co-a"
-      }).map(source => source.id)
-    ).toEqual(["co-pending", "co-daily"]);
+    expect(summary.eligibleTotalYuan).toBe("16738.2600");
+    expect(summary.eligibleSources).toHaveLength(4);
+    expect(summary.hasCrossProjectSources).toBe(true);
+    expect(summary.isCrossCompanyProxy).toBe(false);
   });
 });

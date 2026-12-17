@@ -425,7 +425,7 @@ export function isFundSourceBatchEligibleForContext(
     | "projectId"
     | "ownedByCompanyId"
     | "isCompanyOwnedUnadvanced"
-  >,
+  > & { sourceStatus?: string },
   context: FundSourceAutoAllocationContext
 ): boolean {
   if (!VALID_PROJECT_STATUSES.has(batch.projectStatus)) {
@@ -435,11 +435,18 @@ export function isFundSourceBatchEligibleForContext(
   if (!isCrossCompany) {
     return true;
   }
+  const policy = context.crossCompanyPolicy ?? "operational";
+  if (
+    policy === "operational" &&
+    batch.sourceStatus !== undefined &&
+    batch.sourceStatus !== "known"
+  ) {
+    return false;
+  }
   const targetProjectId = context.projectId?.trim() || null;
   if (batch.projectStatus === "project") {
     return Boolean(targetProjectId && batch.projectId === targetProjectId);
   }
-  const policy = context.crossCompanyPolicy ?? "operational";
   if (policy === "contract") {
     return batch.projectStatus === "pending";
   }

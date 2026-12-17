@@ -69,6 +69,7 @@ export function transportCommand(command: PendingPaymentCommand): PendingPayment
   ...(command.openingTreatment !== undefined ? { openingTreatment: command.openingTreatment } : {}),
   ...(command.openingReason !== undefined ? { openingReason: command.openingReason } : {}),
   ...(command.openingEvidence !== undefined ? { openingEvidence: command.openingEvidence } : {}),
+  ...(command.autoAllocateSources !== undefined ? { autoAllocateSources: command.autoAllocateSources } : {}),
   ...(command.sourceAllocations !== undefined ? { sourceAllocations: command.sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountCents:line.amountCents})) } : {})
  };
 }
@@ -178,9 +179,12 @@ export function readPendingPaymentAttempt(userId:string,storage:StorageAccess):P
    if (offset.crossPartyBasis !== undefined && typeof offset.crossPartyBasis !== "string") throw new Error("Invalid crossPartyBasis");
    if (offset.crossPartyEvidenceFileId !== undefined && typeof offset.crossPartyEvidenceFileId !== "string") throw new Error("Invalid crossPartyEvidenceFileId");
   }
-  const isZeroCashOffset = Boolean(offset && command.scopeKey === undefined && command.expectedRegistrationId === undefined && command.openingTreatment === undefined && command.openingReason === undefined && command.openingEvidence === undefined && command.sourceAllocations === undefined);
+  const isZeroCashOffset = Boolean(offset && command.scopeKey === undefined && command.expectedRegistrationId === undefined && command.openingTreatment === undefined && command.openingReason === undefined && command.openingEvidence === undefined && command.sourceAllocations === undefined && command.autoAllocateSources === undefined);
   const cashFields = ["scopeKey","expectedRegistrationId","openingReason","openingEvidence"] as const;
-  const cashValid = isZeroCashOffset || (!cashFields.some(field=>typeof command[field] !== "string") && ["included","not_included"].includes(command.openingTreatment ?? "") && Array.isArray(command.sourceAllocations) && !command.sourceAllocations.some(line=>!line || typeof line.sourceBatchId !== "string" || typeof line.amountCents !== "string"));
+  const allocationsValid =
+    (command.autoAllocateSources === true && command.sourceAllocations === undefined) ||
+    (Array.isArray(command.sourceAllocations) && !command.sourceAllocations.some(line=>!line || typeof line.sourceBatchId !== "string" || typeof line.amountCents !== "string"));
+  const cashValid = isZeroCashOffset || (!cashFields.some(field=>typeof command[field] !== "string") && ["included","not_included"].includes(command.openingTreatment ?? "") && allocationsValid);
   if (pointer.version !== 1 || pointer.userId !== userId || typeof pointer.paymentId !== "string" || !command || baseFields.some(field=>typeof command[field] !== "string") || !cashValid || !pointer.draft || ["amountYuan","paidAt","scopeKey","treatment","reason","evidence","accountName"].some(field=>typeof (pointer.draft as unknown as Record<string,unknown>)[field] !== "string") || !Array.isArray(pointer.draft.allocations) || pointer.draft.allocations.some(line=>!line || typeof line.sourceBatchId !== "string" || typeof line.amountYuan !== "string")) throw new Error("Invalid transport pointer");
   const offsetDraft = pointer.draft.outboundLoanOffset;
   if (offsetDraft !== undefined && (!offsetDraft || typeof offsetDraft.enabled !== "boolean" || typeof offsetDraft.isCrossParty !== "boolean" || [offsetDraft.counterpartyKey,offsetDraft.borrowerName,offsetDraft.offsetAmountYuan,offsetDraft.offsetNote,offsetDraft.crossPartyBasis,offsetDraft.crossPartyEvidenceFileId,offsetDraft.crossPartyEvidenceFileName].some(value => typeof value !== "string"))) throw new Error("Invalid outboundLoanOffset draft");

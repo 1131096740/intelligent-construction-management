@@ -31,6 +31,8 @@ import {
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
 import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
+import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
+import { planOperationalAutoAllocations } from "../../../lib/registered-operational-funding";
 import { parseOptionalBankFeeYuanToCentsString } from "../../../lib/bank-fee-input";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
@@ -174,29 +176,39 @@ const disbursePayeeBankAccount = computed(
 
 function eligibleLoanDisbursementSources(account: FundAccount) {
   return account.sources.filter((source) => {
-    if (!source.id || !source.amountYuan) return false;
+    if (!source.id || source.pendingAllocation === true || !source.amountYuan) return false;
     const normalized = normalizeBusinessAmount(source.amountYuan);
     if (!normalized || BigInt(normalized.replace(".", "")) <= 0n) return false;
-    if (props.detail.projectId) {
-      return (
-        (source.projectStatus === "project" && source.projectId === props.detail.projectId) ||
-        source.projectStatus === "pending" ||
-        source.projectStatus === "company_daily"
-      );
-    }
-    return source.projectStatus === "pending" || source.projectStatus === "company_daily";
+    return (
+      source.projectStatus === "project" ||
+      source.projectStatus === "pending" ||
+      source.projectStatus === "company_daily"
+    );
   });
 }
 
 function sourceDisplayLabel(source: FundAccount["sources"][number]) {
   const scopeLabel =
     source.projectStatus === "project"
-      ? "本项目专款"
+      ? props.detail.projectId && source.projectId === props.detail.projectId
+        ? "本项目专款"
+        : "同账户其他项目专款"
       : source.projectStatus === "company_daily"
         ? "公司日常资金"
         : "统筹/待归属资金";
-  return `${source.sourceName || "已登记来源"}（${scopeLabel} · 可用 ¥${source.amountYuan}）`;
+  return `${source.sourceName || "已登记来源"}（${scopeLabel}）`;
 }
+
+const disburseManualSourceMode = ref(false);
+const disburseAutoPoolSources = computed(() =>
+  selectedDisburseSources.value
+    .filter((source): source is FundAccount["sources"][number] & { id: string } => Boolean(source.id))
+    .map((source) => ({
+      id: source.id,
+      label: sourceDisplayLabel(source),
+      amountYuan: source.amountYuan ?? "0.00"
+    }))
+);
 
 const eligibleDisburseAccounts = computed(() =>
   accounts.value.filter((account) => {
@@ -552,18 +564,30 @@ async function submitDisbursement() {
     );
     if (policyError) throw new Error(policyError);
 
-    let sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }> = [];
+    let sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }> | undefined = [];
+    let autoAllocateSources = false;
     if (effectiveTreatment === "not_included") {
-      sourceAllocations = selectedDisburseSources.value.flatMap((source) => {
-        const yuan = (disburseAllocations.value[source.id!] ?? "").trim();
-        if (!yuan) return [];
-        const cents = yuanTextToCentsText(yuan);
-        if (BigInt(cents) <= 0n) return [];
-        return [{ sourceBatchId: source.id!, amountCents: cents }];
-      });
-      const allocatedTotal = sourceAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
-      if (!sourceAllocations.length || allocatedTotal !== BigInt(amountCents)) {
-        throw new Error("请填写资金来源分摊，且合计必须等于本次放款金额");
+      if (!disburseManualSourceMode.value) {
+        planOperationalAutoAllocations({
+          account,
+          amountCents: BigInt(amountCents),
+          projectId: props.detail.projectId,
+          originalDebtorCompanyId: null
+        });
+        sourceAllocations = undefined;
+        autoAllocateSources = true;
+      } else {
+        sourceAllocations = selectedDisburseSources.value.flatMap((source) => {
+          const yuan = (disburseAllocations.value[source.id!] ?? "").trim();
+          if (!yuan) return [];
+          const cents = yuanTextToCentsText(yuan);
+          if (BigInt(cents) <= 0n) return [];
+          return [{ sourceBatchId: source.id!, amountCents: cents }];
+        });
+        const allocatedTotal = sourceAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
+        if (!sourceAllocations.length || allocatedTotal !== BigInt(amountCents)) {
+          throw new Error("请填写资金来源分摊，且合计必须等于本次放款金额");
+        }
       }
     }
 
@@ -595,7 +619,7 @@ async function submitDisbursement() {
                 : {})
             }
           : {}),
-        sourceAllocations
+        ...(autoAllocateSources ? { autoAllocateSources: true } : { sourceAllocations })
       }
     });
     disburseDialogVisible.value = false;
@@ -1048,27 +1072,17 @@ async function generateFinalDisbursementPdf() {
           action-label="放款"
         />
 
-        <t-form-item
-          v-if="disburseOpeningTreatment === 'not_included' && selectedDisburseSources.length"
-          label="资金来源分摊（元）"
-          required-mark
-        >
-          <div class="loan-funds-panel__sources">
-            <div
-              v-for="source in selectedDisburseSources"
-              :key="source.id"
-              class="loan-funds-panel__source-item"
-            >
-              <span>{{ sourceDisplayLabel(source) }}</span>
-              <t-input
-                v-model="disburseAllocations[source.id!]"
-                inputmode="decimal"
-                placeholder="填本次使用金额"
-                suffix="元"
-              />
-            </div>
-          </div>
-        </t-form-item>
+        <FundSourceAutoPoolFieldset
+          v-if="selectedDisburseAccount && disburseOpeningTreatment === 'not_included'"
+          v-model:manual-mode="disburseManualSourceMode"
+          v-model:allocations="disburseAllocations"
+          :account-kind="selectedDisburseAccount.kind"
+          :account-name="selectedDisburseAccount.name"
+          :available-balance-yuan="selectedDisburseAccount.balanceYuan"
+          :sources="disburseAutoPoolSources"
+          unit="yuan"
+          :disabled="disburseSubmitting"
+        />
 
         <div class="jg-form-grid--2">
           <t-form-item
