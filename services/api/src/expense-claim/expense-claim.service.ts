@@ -62,8 +62,24 @@ import {
   sortLedgerRows,
   type NormalizedLedgerExportQuery
 } from "../core-flow/ledger-export-query";
+import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
+import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
+import {
+  findDescendantSourceBatchIds,
+  hasSubsequentConfirmedCorrection
+} from "../fund-account/fund-source-batch-occupancy";
+import { RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
+import {
+  OperatingLedgerService,
+  type AppendOperatingFactInput
+} from "../operating-ledger/operating-ledger.service";
+import {
+  occurredBeforeEffectiveDate,
+  sourceJson
+} from "../operating-ledger/formal-operating-source.helpers";
 import {
   appendRegisteredOperationalPayment,
   readRegisteredOperationalPayment,
@@ -104,7 +120,11 @@ import type { EditReturnedExpenseClaimDto } from "./dto/returned-expense-claim.d
 import type { AttachExpenseClaimAttachmentDto, RemoveExpenseClaimAttachmentDto } from "./dto/manage-expense-claim-attachment.dto";
 import type { AdjustExpenseClaimPaymentSubjectDto } from "./dto/adjust-expense-claim-payment-subject.dto";
 import type { AdjustLoanFundingChannelDto } from "./dto/adjust-loan-funding-channel.dto";
-import type { RecordExpenseClaimPaymentDto, ReverseEmployeeLoanRepaymentDto } from "./dto/record-expense-claim-payment.dto";
+import type {
+  RecordExpenseClaimPaymentDto,
+  ReverseEmployeeLoanRepaymentDto,
+  ReverseExpenseClaimPaymentExecutionDto
+} from "./dto/record-expense-claim-payment.dto";
 import type { RecordLoanDisbursementDto } from "./dto/record-loan-disbursement.dto";
 import type { RecordEmployeeLoanRepaymentDto } from "./dto/record-employee-loan-repayment.dto";
 import {
@@ -247,7 +267,8 @@ export class ExpenseClaimService {
     @Optional() private readonly actualBatches?: ActualPurchaseBatchService,
     @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService(),
     @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService,
-    @Optional() private readonly bankFees?: BankFeeService
+    @Optional() private readonly bankFees?: BankFeeService,
+    @Optional() private readonly operatingLedger?: OperatingLedgerService
   ) {}
 
   async assertCanUploadPreCreateDraftAttachment(actorUserId: string) {
@@ -1533,10 +1554,13 @@ export class ExpenseClaimService {
               }
             },
             recordedByUserId: true, note: true, createdAt: true,
+            status: true, reversedAt: true, reversedByUserId: true, reversalReason: true, reversalRegistrationId: true,
             registeredOperationalPayment: {
               select: {
-                id: true, actualPayerCompanyId: true, actualPayerName: true, originalDebtorCompanyId: true,
-                openingTreatment: true, openingReason: true, openingEvidence: true
+                id: true, accountId: true, registrationId: true,
+                actualPayerCompanyId: true, actualPayerName: true, originalDebtorCompanyId: true,
+                openingTreatment: true, openingReason: true, openingEvidence: true,
+                registration: { select: { version: true } }
               }
             }
           },
@@ -1708,6 +1732,138 @@ export class ExpenseClaimService {
       }
       siblingClaimsByBatchId.set(batchId, visibleSiblings);
     }
+    const paymentAccountIds = [...new Set(
+      paymentExecutions
+        .map((execution) => (execution.registeredOperationalPayment as { accountId?: string } | null)?.accountId)
+        .filter((aid): aid is string => Boolean(aid))
+    )];
+    const paymentAccountRegs =
+      claim.claimType === "reimbursement" &&
+      paymentAccountIds.length > 0 &&
+      typeof (this.prisma as { fundAccountBalanceRegistration?: { findMany?: unknown } }).fundAccountBalanceRegistration?.findMany === "function"
+        ? await this.prisma.fundAccountBalanceRegistration.findMany({
+            where: { accountId: { in: paymentAccountIds }, status: { in: ["confirmed", "pending_review"] } },
+            select: { id: true, accountId: true, version: true, kind: true, status: true }
+          })
+        : [];
+    const latestConfirmedRegByPaymentAccountId = new Map<string, { id: string; version: number }>();
+    const maxCorrectionVersionByPaymentAccountId = new Map<string, number>();
+    const pendingReviewPaymentAccountIds = new Set<string>();
+    for (const reg of paymentAccountRegs) {
+      if (reg.status === "pending_review") {
+        pendingReviewPaymentAccountIds.add(reg.accountId);
+        continue;
+      }
+      if (reg.status === "confirmed") {
+        const prev = latestConfirmedRegByPaymentAccountId.get(reg.accountId);
+        if (!prev || reg.version > prev.version) {
+          latestConfirmedRegByPaymentAccountId.set(reg.accountId, { id: reg.id, version: reg.version });
+        }
+        if (reg.kind === "correction") {
+          const prevMax = maxCorrectionVersionByPaymentAccountId.get(reg.accountId) ?? 0;
+          if (reg.version > prevMax) {
+            maxCorrectionVersionByPaymentAccountId.set(reg.accountId, reg.version);
+          }
+        }
+      }
+    }
+    const refundedExecutionIds = new Set(
+      paymentRefunds
+        .map((refund) => refund.expenseClaimPaymentExecutionId)
+        .filter((id): id is string => Boolean(id))
+    );
+    const actorIsGlobalFinanceDirector = roleScopes
+      ? roleScopes.globalRoleKeys.includes("finance_director")
+      : roles.includes("finance_director");
+    const actorIsGlobalComprehensiveCustodian = Boolean(
+      isPublicCashCustodian &&
+      (roleScopes ? roleScopes.globalRoleKeys.includes("comprehensive_director") : roles.includes("comprehensive_director"))
+    );
+    const evaluatedPaymentExecutions = paymentExecutions.map(({ registeredOperationalPayment, paymentBatch, ...execution }) => {
+      const canReadBatchVoucher = paymentBatch
+        ? Boolean(canReadBatchVoucherByBatchId.get(paymentBatch.id))
+        : true;
+      const execStatus = (execution as { status?: string }).status ?? "confirmed";
+      const execReversedAt = (execution as { reversedAt?: Date | null }).reversedAt ?? null;
+      const execReversalReason = (execution as { reversalReason?: string | null }).reversalReason ?? null;
+      const opAny = registeredOperationalPayment as {
+        id: string;
+        accountId?: string;
+        registrationId?: string | null;
+        actualPayerCompanyId: string | null;
+        actualPayerName: string;
+        originalDebtorCompanyId: string | null;
+        openingTreatment: string;
+        openingReason: string | null;
+        openingEvidence: string | null;
+        registration?: { version?: number } | null;
+      } | null;
+      const isPublicCashExec = Boolean(opAny && opAny.actualPayerCompanyId === null);
+      const hasRoleForReverse =
+        claim.claimType === "reimbursement" &&
+        (isPublicCashExec ? actorIsGlobalComprehensiveCustodian : actorIsGlobalFinanceDirector);
+      let reverseBlockedReason: string | null = null;
+      if (execStatus === "confirmed" && hasRoleForReverse) {
+        if (refundedExecutionIds.has(execution.id)) {
+          reverseBlockedReason = "该笔实付已存在生效退款记录，禁止直接冲销";
+        } else if (opAny && opAny.openingTreatment !== "included_in_opening" && opAny.accountId) {
+          if (pendingReviewPaymentAccountIds.has(opAny.accountId)) {
+            reverseBlockedReason = "该资金账户存在待复核余额核对更正，暂不可冲销";
+          } else {
+            const originVersion = opAny.registration?.version ?? null;
+            const maxCorr = maxCorrectionVersionByPaymentAccountId.get(opAny.accountId) ?? null;
+            if (originVersion !== null && maxCorr !== null && maxCorr > originVersion) {
+              reverseBlockedReason = "该笔实付之后账户已完成新的余额核对更正，禁止直接冲销";
+            }
+          }
+        }
+      }
+      const canReverse = execStatus === "confirmed" && hasRoleForReverse && !reverseBlockedReason;
+      return {
+        ...execution,
+        status: execStatus as "confirmed" | "reversed",
+        reversedAt: execReversedAt ? execReversedAt.toISOString() : null,
+        reversalReason: execReversalReason,
+        canReverse,
+        reverseBlockedReason,
+        currentAccountRegistrationId: opAny?.accountId
+          ? (latestConfirmedRegByPaymentAccountId.get(opAny.accountId)?.id ?? null)
+          : null,
+        effectiveVoucherFileId: paymentBatch
+          ? (canReadBatchVoucher ? paymentBatch.voucherFileId : null)
+          : execution.voucherFileId ?? null,
+        amountCents: moneyCentsToApi(execution.amountCents),
+        ...(paymentBatch ? {
+          paymentBatch: {
+            id: paymentBatch.id,
+            code: paymentBatch.code,
+            voucherFileId: canReadBatchVoucher ? paymentBatch.voucherFileId : null,
+            paymentChannel: paymentBatch.scopeKey === "public_cash" ? "public_cash" : "company_account",
+            totalAmountCents: canReadBatchVoucher ? moneyCentsToApi(paymentBatch.totalAmountCents) : null,
+            claimCount: paymentBatch.claimCount,
+            paidAt: paymentBatch.paidAt,
+            siblingClaims: siblingClaimsByBatchId.get(paymentBatch.id) ?? []
+          }
+        } : {}),
+        ...(registeredOperationalPayment ? {
+          registeredFunding: {
+            actualPayerCompanyId: registeredOperationalPayment.actualPayerCompanyId,
+            ...(registeredOperationalPayment.actualPayerCompanyId === null ? { actualPayerKind: "public_cash" as const } : {}),
+            actualPayerName: registeredOperationalPayment.actualPayerName,
+            originalDebtorCompanyId: registeredOperationalPayment.originalDebtorCompanyId,
+            openingTreatment: registeredOperationalPayment.openingTreatment,
+            openingReason: registeredOperationalPayment.openingReason,
+            openingEvidence: registeredOperationalPayment.openingEvidence,
+            relationshipEntryId: registeredOperationalPayment.actualPayerCompanyId !== null &&
+              registeredOperationalPayment.originalDebtorCompanyId !== null &&
+              registeredOperationalPayment.actualPayerCompanyId !== registeredOperationalPayment.originalDebtorCompanyId
+              ? registeredOperationalPayment.id
+              : null
+          }
+        } : {})
+      };
+    });
+    const canReversePaymentExecution = evaluatedPaymentExecutions.some((exec) => exec.canReverse);
     const paymentCapacity = projectClaimPaymentCapacity({
       payableCents: claim.companyPayableAmountCents,
       fundedCents: claim.fundedAmountCents,
@@ -1953,6 +2109,7 @@ export class ExpenseClaimService {
         canRecordLoanPublicCashRepayment: claim.claimType === "loan" && loanAvailableToRepayCents > 0n && isPublicCashCustodian,
         canConfirmLoanRepayment: false,
         canReverseLoanRepayment: claim.claimType === "loan" && roles.includes("finance_director") && loanRepayments.some((repayment) => repayment.status === "confirmed"),
+        canReversePaymentExecution,
         canRecordRefund: claim.claimType === "incidental_expense" &&
           ["approved_pending_payment", "partially_paid", "paid"].includes(claim.status) &&
           ["finance_staff", "finance_director", "comprehensive_director"].some((role) => roles.includes(role as RoleKey)),
@@ -1974,46 +2131,7 @@ export class ExpenseClaimService {
         ...refund,
         amountCents: moneyCentsToApi(refund.amountCents)
       })),
-      paymentExecutions: paymentExecutions.map(({ registeredOperationalPayment, paymentBatch, ...execution }) => {
-        const canReadBatchVoucher = paymentBatch
-          ? Boolean(canReadBatchVoucherByBatchId.get(paymentBatch.id))
-          : true;
-        return {
-          ...execution,
-          effectiveVoucherFileId: paymentBatch
-            ? (canReadBatchVoucher ? paymentBatch.voucherFileId : null)
-            : execution.voucherFileId ?? null,
-          amountCents: moneyCentsToApi(execution.amountCents),
-          ...(paymentBatch ? {
-            paymentBatch: {
-              id: paymentBatch.id,
-              code: paymentBatch.code,
-              voucherFileId: canReadBatchVoucher ? paymentBatch.voucherFileId : null,
-              paymentChannel: paymentBatch.scopeKey === "public_cash" ? "public_cash" : "company_account",
-              totalAmountCents: canReadBatchVoucher ? moneyCentsToApi(paymentBatch.totalAmountCents) : null,
-              claimCount: paymentBatch.claimCount,
-              paidAt: paymentBatch.paidAt,
-              siblingClaims: siblingClaimsByBatchId.get(paymentBatch.id) ?? []
-            }
-          } : {}),
-          ...(registeredOperationalPayment ? {
-            registeredFunding: {
-              actualPayerCompanyId: registeredOperationalPayment.actualPayerCompanyId,
-              ...(registeredOperationalPayment.actualPayerCompanyId === null ? { actualPayerKind: "public_cash" as const } : {}),
-              actualPayerName: registeredOperationalPayment.actualPayerName,
-              originalDebtorCompanyId: registeredOperationalPayment.originalDebtorCompanyId,
-              openingTreatment: registeredOperationalPayment.openingTreatment,
-              openingReason: registeredOperationalPayment.openingReason,
-              openingEvidence: registeredOperationalPayment.openingEvidence,
-              relationshipEntryId: registeredOperationalPayment.actualPayerCompanyId !== null &&
-                registeredOperationalPayment.originalDebtorCompanyId !== null &&
-                registeredOperationalPayment.actualPayerCompanyId !== registeredOperationalPayment.originalDebtorCompanyId
-                ? registeredOperationalPayment.id
-                : null
-            }
-          } : {})
-        };
-      }),
+      paymentExecutions: evaluatedPaymentExecutions,
       loanAccount: loanAccount && {
         ...loanAccount,
         fundedAmountCents: moneyCentsToApi(loanAccount.fundedAmountCents),
@@ -3860,6 +3978,492 @@ export class ExpenseClaimService {
     };
   }
 
+  async reversePaymentExecution(
+    claimId: string,
+    executionId: string,
+    actorUserId: string,
+    input: ReverseExpenseClaimPaymentExecutionDto
+  ) {
+    const reason = requiredText(input.reason, "冲销原因不能为空");
+    const password = input.confirmationPassword?.trim();
+    if (!this.auth || !password) {
+      throw new BadRequestException("冲销报销实付记录需要当前登录密码确认");
+    }
+    const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
+    const expectedRegistrationId = input.expectedRegistrationId?.trim() || null;
+
+    const authLike = this.auth as unknown as {
+      preparePasswordConfirmation?: (userId: string, pwd: string) => Promise<{ passwordHash: string }>;
+      assertConfirmedPasswordInTransaction?: (tx: Prisma.TransactionClient, userId: string, hash: string) => Promise<unknown>;
+    };
+    const preparedPassword =
+      typeof authLike.preparePasswordConfirmation === "function" &&
+      typeof authLike.assertConfirmedPasswordInTransaction === "function"
+        ? await authLike.preparePasswordConfirmation(actorUserId, password)
+        : (await this.auth.confirmPassword(actorUserId, password), null);
+
+    return translateProjectOperatingSerializationConflict(
+      withSerializableRetry(this.prisma, async (tx) => {
+        if (preparedPassword) {
+          await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+        }
+
+        const claims = await tx.$queryRaw<Array<{
+          id: string;
+          code: string;
+          claimType: string;
+          status: string;
+          projectId: string | null;
+          companyEntityId: string | null;
+          companyPayableAmountCents: bigint;
+          fundedAmountCents: bigint;
+        }>>(Prisma.sql`
+          SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId",
+                 "companyPayableAmountCents", "fundedAmountCents"
+          FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        const claim = claims[0];
+        if (!claim) {
+          throw new NotFoundException("费用报销申请不存在");
+        }
+        if (claim.claimType !== "reimbursement") {
+          throw new BadRequestException("仅常规费用报销单支持冲销实付记录");
+        }
+
+        const execution = await tx.expenseClaimPaymentExecution.findFirst({
+          where: { id: executionId, expenseClaimId: claim.id },
+          include: {
+            registeredOperationalPayment: {
+              include: {
+                allocations: true,
+                registration: { select: { id: true, version: true } },
+                account: {
+                  include: { publicCashCustody: true }
+                },
+                repayments: {
+                  where: { status: { in: ["submitted", "approved", "completed"] } },
+                  select: { id: true }
+                },
+                expensePublicCashCosts: {
+                  include: {
+                    confirmations: {
+                      where: { status: "confirmed" },
+                      select: { id: true }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        });
+        if (!execution) {
+          throw new NotFoundException("待冲销的报销实付记录不存在");
+        }
+
+        if (execution.status === "reversed") {
+          if (
+            execution.reversalIdempotencyKey === idempotencyKey &&
+            execution.reversedByUserId === actorUserId &&
+            execution.reversalReason === reason
+          ) {
+            return {
+              executionId: execution.id,
+              expenseClaimId: claim.id,
+              paidAmountCents: moneyCentsToApi(claim.fundedAmountCents),
+              status: claim.status,
+              reversalRegistrationId: execution.reversalRegistrationId,
+              replayed: true
+            };
+          }
+          throw new ConflictException("该笔报销实付记录已冲销，无需重复操作");
+        }
+
+        if (typeof tx.expenseClaimPaymentExecution.findUnique === "function") {
+          const usedKey = await tx.expenseClaimPaymentExecution.findUnique({
+            where: { reversalIdempotencyKey: idempotencyKey },
+            select: { id: true }
+          });
+          if (usedKey && usedKey.id !== execution.id) {
+            throw new ConflictException("冲销请求标识已用于其他实付记录，请刷新后重试");
+          }
+        }
+
+        const roles = await currentFundCompanyRoles(tx, actorUserId);
+        const op = execution.registeredOperationalPayment;
+        const isPublicCash = Boolean(op && (op.account?.kind === "public_cash" || op.actualPayerCompanyId === null));
+        if (isPublicCash) {
+          const isCustodian =
+            roles.includes("comprehensive_director") &&
+            op?.account?.publicCashCustody?.currentCustodianId === actorUserId;
+          if (!isCustodian) {
+            throw new ForbiddenException("公共现金报销实付冲销仅限在任综合部主管办理");
+          }
+        } else if (!roles.includes("finance_director")) {
+          throw new ForbiddenException("对公户报销实付冲销仅限财务主管办理");
+        }
+
+        const existingRefundCount =
+          typeof tx.paymentExecutionRefund?.count === "function"
+            ? await tx.paymentExecutionRefund.count({
+                where: {
+                  executionType: "expense_claim_payment_execution",
+                  expenseClaimPaymentExecutionId: execution.id
+                }
+              })
+            : (
+                await tx.paymentExecutionRefund.aggregate({
+                  where: {
+                    executionType: "expense_claim_payment_execution",
+                    expenseClaimPaymentExecutionId: execution.id
+                  },
+                  _sum: { amountCents: true }
+                })
+              )._sum.amountCents
+              ? 1
+              : 0;
+        if (existingRefundCount > 0) {
+          throw new ConflictException("该笔实付已存在生效退款记录，禁止直接冲销实付");
+        }
+
+        if (op?.repayments && op.repayments.length > 0) {
+          throw new ConflictException("该笔代付已关联公司互转归还记录，请先处理对应公司互转后再冲销");
+        }
+        if (op?.expensePublicCashCosts?.some((link) => (link.confirmations?.length ?? 0) > 0)) {
+          throw new ConflictException("该笔公共现金实付已关联成本归属确认记录，暂不可直接冲销");
+        }
+
+        const now = new Date();
+        let reversalRegistrationId: string | null = null;
+        if (op && op.openingTreatment !== "included_in_opening" && op.registrationId) {
+          await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${op.accountId} FOR UPDATE`);
+
+          const pendingReview = await tx.fundAccountBalanceRegistration.findFirst({
+            where: { accountId: op.accountId, status: "pending_review" },
+            select: { id: true }
+          });
+          if (pendingReview) {
+            throw new ConflictException("该资金账户存在待复核的余额核对更正，暂不可冲销报销实付");
+          }
+
+          const current = await tx.fundAccountBalanceRegistration.findFirst({
+            where: { accountId: op.accountId, status: "confirmed" },
+            orderBy: { version: "desc" },
+            include: { sources: true }
+          });
+          if (!current || current.balanceYuan === null) {
+            throw new ConflictException("资金账户余额未核对，暂不可冲销报销实付");
+          }
+          if (expectedRegistrationId && current.id !== expectedRegistrationId) {
+            throw new ConflictException("资金账户余额核对版本已变化，请刷新后重试");
+          }
+
+          const originReg = op.registration ?? await tx.fundAccountBalanceRegistration.findUnique({
+            where: { id: op.registrationId },
+            select: { id: true, version: true }
+          });
+          if (!originReg) {
+            throw new ConflictException("原实付缺少资金扣减登记版本，无法自动冲销回补");
+          }
+          if (await hasSubsequentConfirmedCorrection(tx, op.accountId, originReg.version)) {
+            throw new ConflictException("该笔实付之后账户已完成新的余额核对更正，为避免与最新核对余额冲突，禁止直接冲销回补余额，请通过余额核对更正处理");
+          }
+
+          if (!op.allocations.length) {
+            throw new ConflictException("原实付缺少资金来源扣减明细，无法自动冲销回补");
+          }
+
+          const [originRegSources, lineageBatches] = await Promise.all([
+            tx.fundAccountSourceBatch.findMany({
+              where: { registrationId: op.registrationId },
+              select: { id: true, previousSourceBatchId: true }
+            }),
+            tx.fundAccountSourceBatch.findMany({
+              where: {
+                registration: {
+                  accountId: op.accountId,
+                  status: "confirmed",
+                  version: { gte: originReg.version }
+                }
+              },
+              select: { id: true, previousSourceBatchId: true }
+            })
+          ]);
+
+          const originChildByPrev = new Map<string, string>();
+          for (const batch of originRegSources) {
+            if (batch.previousSourceBatchId) {
+              originChildByPrev.set(batch.previousSourceBatchId, batch.id);
+            }
+          }
+          const currentSourceIds = current.sources.map((source) => source.id);
+          const restoreByBatchId = new Map<string, Prisma.Decimal>();
+          let restoreSum = new RegisteredBalanceDecimal(0);
+
+          for (const alloc of op.allocations) {
+            const originChildId = originChildByPrev.get(alloc.sourceBatchId);
+            if (!originChildId) {
+              throw new ConflictException("原实付扣减的来源批次记录不完整，无法自动冲销回补");
+            }
+            const descendants = findDescendantSourceBatchIds(originChildId, currentSourceIds, lineageBatches);
+            if (descendants.length !== 1) {
+              throw new ConflictException("原实付扣减的来源批次已拆分或已核对调整，无法自动冲销回补");
+            }
+            const targetId = descendants[0]!;
+            const allocYuan = new RegisteredBalanceDecimal(alloc.amountCents.toString()).div(100);
+            restoreByBatchId.set(
+              targetId,
+              (restoreByBatchId.get(targetId) ?? new RegisteredBalanceDecimal(0)).plus(allocYuan)
+            );
+            restoreSum = restoreSum.plus(allocYuan);
+          }
+
+          const expectedYuan = new RegisteredBalanceDecimal(execution.amountCents.toString()).div(100);
+          if (!restoreSum.eq(expectedYuan)) {
+            throw new ConflictException("冲销回补来源合计与原报销实付金额不一致，无法办理冲销");
+          }
+
+          await tx.registeredFundAccount.update({
+            where: { id: op.accountId },
+            data: { writeRevision: { increment: 1 } }
+          });
+          const latest = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
+            where: { accountId: op.accountId },
+            orderBy: { version: "desc" }
+          });
+          const reversalReg = await tx.fundAccountBalanceRegistration.create({
+            data: {
+              kind: "expense_payment_reversal",
+              status: "confirmed",
+              accountId: op.accountId,
+              previousRegistrationId: current.id,
+              version: latest.version + 1,
+              balanceYuan: new RegisteredBalanceDecimal(current.balanceYuan.toFixed(4)).plus(expectedYuan),
+              coveredExecutionIds: current.coveredExecutionIds,
+              asOfDate: current.asOfDate,
+              evidenceReference: claim.code,
+              reconciliationNote: "常规报销实付冲销回补",
+              reason: `报销实付冲销回补（${claim.code}）：${reason}`,
+              idempotencyKey: `expense-payment-reversal:${idempotencyKey}`,
+              payloadFingerprint: createHash("sha256")
+                .update(JSON.stringify([execution.id, op.accountId, execution.amountCents.toString(), reason]))
+                .digest("hex"),
+              createdByUserId: actorUserId,
+              confirmedByUserId: actorUserId,
+              confirmedAt: now
+            }
+          });
+          await tx.fundAccountSourceBatch.createMany({
+            data: current.sources.map((source) => ({
+              id: randomUUID(),
+              registrationId: reversalReg.id,
+              lineNo: source.lineNo,
+              previousSourceBatchId: source.id,
+              sourceStatus: source.sourceStatus,
+              sourceName: source.sourceName,
+              projectStatus: source.projectStatus,
+              projectId: source.projectId,
+              amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).plus(
+                restoreByBatchId.get(source.id) ?? 0
+              )
+            }))
+          });
+          reversalRegistrationId = reversalReg.id;
+        }
+
+        await tx.expenseClaimPaymentExecution.update({
+          where: { id: execution.id },
+          data: {
+            status: "reversed",
+            reversedAt: now,
+            reversedByUserId: actorUserId,
+            reversalReason: reason,
+            reversalRegistrationId,
+            reversalIdempotencyKey: idempotencyKey
+          }
+        });
+
+        if (typeof tx.$executeRaw === "function") {
+          await tx.$executeRaw(Prisma.sql`SET CONSTRAINTS public."ExpenseClaimPaymentExecution_reversal_check" IMMEDIATE`);
+          if (reversalRegistrationId) {
+            await tx.$executeRaw(Prisma.sql`SET CONSTRAINTS public."FundAccountBalanceRegistration_expense_payment_reversal",
+              public."FundAccountBalanceRegistration_conserve",
+              public."FundAccountSourceBatch_conserve" IMMEDIATE`);
+          }
+        }
+
+        const remainingExecutions = await tx.expenseClaimPaymentExecution.findMany({
+          where: { expenseClaimId: claim.id, status: "confirmed" },
+          select: { id: true, amountCents: true }
+        });
+        const nextFundedAmountCents = remainingExecutions.reduce((sum, row) => sum + row.amountCents, 0n);
+        const remainingIds = remainingExecutions.map((row) => row.id);
+        const remainingRefunded = remainingIds.length
+          ? (
+              await tx.paymentExecutionRefund.aggregate({
+                where: {
+                  executionType: "expense_claim_payment_execution",
+                  expenseClaimPaymentExecutionId: { in: remainingIds }
+                },
+                _sum: { amountCents: true }
+              })
+            )._sum.amountCents ?? 0n
+          : 0n;
+        const nextCapacity = projectClaimPaymentCapacity({
+          payableCents: claim.companyPayableAmountCents,
+          fundedCents: nextFundedAmountCents,
+          refundedCents: remainingRefunded
+        });
+        await tx.expenseClaim.update({
+          where: { id: claim.id },
+          data: {
+            fundedAmountCents: nextFundedAmountCents,
+            status: nextCapacity.status
+          }
+        });
+
+        if (claim.projectId && this.operatingLedger && typeof tx.operatingFact?.findUnique === "function") {
+          const originalFact = await tx.operatingFact.findUnique({
+            where: {
+              sourceType_sourceBusinessId: {
+                sourceType: EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE,
+                sourceBusinessId: execution.id
+              }
+            },
+            include: { impacts: true }
+          });
+          if (
+            originalFact &&
+            originalFact.affiliateAssignmentId &&
+            originalFact.affiliateBusinessPartyVersionId &&
+            originalFact.affiliateNameSnapshot
+          ) {
+            const reversalBusinessId = `${execution.id}:reversal`;
+            const existingRevFact = await tx.operatingFact.findUnique({
+              where: {
+                sourceType_sourceBusinessId: {
+                  sourceType: EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE,
+                  sourceBusinessId: reversalBusinessId
+                }
+              },
+              select: { id: true }
+            });
+            if (!existingRevFact) {
+              const reversedImpacts: AppendOperatingFactInput["impacts"] = originalFact.impacts.map((imp) => {
+                const reversedKind =
+                  imp.impactKind === "payable_decrease"
+                    ? "payable_increase"
+                    : imp.impactKind === "company_project_funds_decrease"
+                      ? "company_project_funds_increase"
+                      : imp.impactKind === "public_cash_funds_decrease"
+                        ? "public_cash_funds_increase"
+                        : imp.impactKind;
+                return {
+                  idempotencyKey: `${EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE}:${reversalBusinessId}:${imp.sourceImpactKey}`,
+                  sourceImpactKey: `${imp.sourceImpactKey}:reversal`,
+                  impactKind: reversedKind as AppendOperatingFactInput["impacts"][number]["impactKind"],
+                  amountCents: imp.amountCents ?? execution.amountCents,
+                  direction: (imp.direction === "decrease" ? "increase" : "decrease") as "increase" | "decrease",
+                  ...(imp.subjectRole && imp.subjectKind && imp.subjectId
+                    ? {
+                        subjectRole: imp.subjectRole as AppendOperatingFactInput["impacts"][number]["subjectRole"],
+                        subject: {
+                          kind: imp.subjectKind as NonNullable<AppendOperatingFactInput["impacts"][number]["subject"]>["kind"],
+                          id: imp.subjectId
+                        }
+                      }
+                    : {}),
+                  description: `冲销报销实付（${claim.code}）：${reason}`
+                };
+              });
+              const subjects: AppendOperatingFactInput["subjects"] = {};
+              for (const imp of originalFact.impacts) {
+                if (imp.subjectRole === "payee" && imp.subjectKind && imp.subjectId) {
+                  subjects.payee = { kind: imp.subjectKind as NonNullable<AppendOperatingFactInput["subjects"]["payee"]>["kind"], id: imp.subjectId };
+                } else if (imp.subjectRole === "actual_payer" && imp.subjectKind && imp.subjectId) {
+                  subjects.actualPayer = { kind: imp.subjectKind as NonNullable<AppendOperatingFactInput["subjects"]["actualPayer"]>["kind"], id: imp.subjectId };
+                }
+              }
+              await this.operatingLedger.appendConfirmedSourceInTransaction(
+                tx,
+                {
+                  projectId: claim.projectId,
+                  sourceType: EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE,
+                  sourceBusinessId: reversalBusinessId,
+                  sourceBusinessCode: `${claim.code}/实付冲销/${execution.id}`,
+                  sourceVersion: 2,
+                  idempotencyKey: `${EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE}:${reversalBusinessId}`,
+                  adjustsFactId: originalFact.id,
+                  occurredAt: now,
+                  confirmedAt: now,
+                  confirmedByUserId: actorUserId,
+                  factKind: "downstream_payment",
+                  operatingLevel: "project",
+                  evidenceLevel: "A",
+                  amountCents: execution.amountCents,
+                  currencyCode: "CNY",
+                  direction: "inflow",
+                  isBeforeOperatingLedgerEffectiveDate: occurredBeforeEffectiveDate(
+                    now,
+                    originalFact.operatingLedgerEffectiveDateSnapshot
+                  ),
+                  affiliateAssignmentId: originalFact.affiliateAssignmentId,
+                  affiliateBusinessPartyVersionId: originalFact.affiliateBusinessPartyVersionId,
+                  affiliateNameSnapshot: originalFact.affiliateNameSnapshot,
+                  ...(originalFact.affiliateCreditCodeSnapshot
+                    ? { affiliateCreditCodeSnapshot: originalFact.affiliateCreditCodeSnapshot }
+                    : {}),
+                  sourceSnapshot: sourceJson({
+                    formalStatus: "confirmed",
+                    claimId: claim.id,
+                    executionId: execution.id,
+                    originalOperatingFactId: originalFact.id,
+                    reason
+                  }),
+                  basisSnapshot: sourceJson({
+                    authority: "expense_claim_payment_execution_reversal",
+                    claimId: claim.id,
+                    executionId: execution.id
+                  }),
+                  subjects,
+                  impacts: reversedImpacts
+                },
+                actorUserId,
+                "reversal"
+              );
+            }
+          }
+        }
+
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "expense_claim.reimbursement.payment.reverse",
+          businessType: "expense_claim",
+          businessId: claim.id,
+          metadata: {
+            executionId: execution.id,
+            amountCents: execution.amountCents.toString(),
+            reason,
+            reversalRegistrationId,
+            openingTreatment: op?.openingTreatment ?? null,
+            previousStatus: claim.status,
+            nextStatus: nextCapacity.status,
+            nextFundedAmountCents: nextFundedAmountCents.toString(),
+            idempotencyKey
+          }
+        });
+
+        return {
+          executionId: execution.id,
+          expenseClaimId: claim.id,
+          paidAmountCents: moneyCentsToApi(nextFundedAmountCents),
+          status: nextCapacity.status,
+          reversalRegistrationId,
+          replayed: false
+        };
+      }, { label: "expense_claim.payment.reverse" }),
+      "报销实付冲销遇到并发状态变化，请刷新后重试"
+    );
+  }
+
   async generateReimbursementFinalPaymentPdf(claimId: string, actorUserId: string) {
     return this.ensureReimbursementFinalPaymentPdf(claimId, actorUserId);
   }
@@ -3878,7 +4482,7 @@ export class ExpenseClaimService {
       }),
       this.prisma.pdfDocument.findFirst({ where: { businessType: "expense_claim", businessId: claimId, templateKey: "expense_claim_final_payment_a5" } }),
       this.prisma.expenseClaimPaymentExecution.findMany({
-        where: { expenseClaimId: claimId },
+        where: { expenseClaimId: claimId, status: "confirmed" },
         select: {
           id: true,
           paidAt: true, paymentMethod: true, amountCents: true, note: true,

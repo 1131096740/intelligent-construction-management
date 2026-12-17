@@ -36,6 +36,20 @@
                 合并实付（{{ payment.paymentBatch.code }}，共 {{ payment.paymentBatch.claimCount }} 张<template v-if="payment.paymentBatch.totalAmountCents != null">合计 {{ formatAmount(payment.paymentBatch.totalAmountCents) }}</template>）
               </t-tag>
               <t-tag
+                v-if="payment.status === 'reversed'"
+                size="small"
+                theme="danger"
+                variant="light"
+              >
+                已冲销
+              </t-tag>
+              <span
+                v-if="payment.status === 'reversed' && payment.reversalReason"
+                class="expense-claim-detail__reversal-note"
+              >
+                （冲销原因：{{ payment.reversalReason }}）
+              </span>
+              <t-tag
                 v-if="payment.registeredFunding?.openingTreatment === 'included_in_opening'"
                 size="small"
                 theme="warning"
@@ -53,15 +67,32 @@
                 />
               </template>
             </span>
-            <t-button
-              v-if="effectiveVoucherFileId(payment)"
-              size="small"
-              theme="primary"
-              variant="text"
-              @click="emit('downloadFile', effectiveVoucherFileId(payment)!, payment.paymentBatch ? '下载合并实付共同回单' : '下载费用付款凭证')"
-            >
-              {{ payment.paymentBatch ? "下载共同回单" : "下载凭证" }}
-            </t-button>
+            <div class="expense-claim-detail__payment-actions">
+              <t-button
+                v-if="effectiveVoucherFileId(payment)"
+                size="small"
+                theme="primary"
+                variant="text"
+                @click="emit('downloadFile', effectiveVoucherFileId(payment)!, payment.paymentBatch ? '下载合并实付共同回单' : '下载费用付款凭证')"
+              >
+                {{ payment.paymentBatch ? "下载共同回单" : "下载凭证" }}
+              </t-button>
+              <t-button
+                v-if="payment.canReverse"
+                size="small"
+                theme="danger"
+                variant="text"
+                @click="emit('reversePayment', payment)"
+              >
+                冲销实付
+              </t-button>
+            </div>
+          </div>
+          <div
+            v-if="payment.reverseBlockedReason"
+            class="expense-claim-detail__reversal-note"
+          >
+            {{ payment.reverseBlockedReason }}
           </div>
           <div
             v-if="siblingClaims(payment).length"
@@ -118,6 +149,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   downloadFile: [fileId: string, reason: string];
+  reversePayment: [payment: ExpenseClaimDetailReadModel["paymentExecutions"][number]];
 }>();
 
 function effectiveVoucherFileId(
@@ -179,6 +211,16 @@ function formatPaymentMethod(value: string | null | undefined) {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs) var(--jg-space-sm);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.expense-claim-detail__payment-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+.expense-claim-detail__reversal-note {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }

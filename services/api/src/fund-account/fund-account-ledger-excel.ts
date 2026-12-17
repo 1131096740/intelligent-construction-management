@@ -19,6 +19,7 @@ export type FundAccountLedgerExportBusinessKind =
   | "owner_direct_correction"
   | "owner_direct_reversal"
   | "expense_reimbursement"
+  | "expense_payment_reversal"
   | "incidental_expense"
   | "spot_procurement_payment"
   | "contract_payment"
@@ -32,6 +33,7 @@ export type FundAccountLedgerExportBusinessKind =
   | "advance_receipt"
   | "advance_reversal"
   | "principal_return"
+  | "principal_return_reversal"
   | "non_operating_income"
   | "non_operating_income_reversal"
   | "company_pool_receipt"
@@ -294,8 +296,16 @@ export function matchesFundLedgerBusinessKindGroup(
       kind === "company_transfer_in_reversal"
     );
   }
+  if (group === "expense_reimbursement") {
+    return kind === "expense_reimbursement" || kind === "expense_payment_reversal";
+  }
   if (group === "advance_and_return") {
-    return kind === "advance_receipt" || kind === "advance_reversal" || kind === "principal_return";
+    return (
+      kind === "advance_receipt" ||
+      kind === "advance_reversal" ||
+      kind === "principal_return" ||
+      kind === "principal_return_reversal"
+    );
   }
   if (group === "principal_repayment_backfill") {
     return kind === "principal_repayment_backfill" || kind === "principal_repayment_backfill_reversal";

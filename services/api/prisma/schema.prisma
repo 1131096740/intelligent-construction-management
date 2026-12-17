@@ -329,9 +329,11 @@ model PublicCashHandoverReceipt {
 }
 
 model FundAccountBalanceRegistration {
-  operationalPayment          RegisteredOperationalPayment?     @relation("OperationalPaymentRegistration")
-  previousOperationalPayments RegisteredOperationalPayment[]    @relation("OperationalPaymentPreviousRegistration")
-  principalReturnPayment      RegisteredPrincipalReturnPayment?
+  operationalPayment              RegisteredOperationalPayment?      @relation("OperationalPaymentRegistration")
+  previousOperationalPayments     RegisteredOperationalPayment[]     @relation("OperationalPaymentPreviousRegistration")
+  principalReturnPayment          RegisteredPrincipalReturnPayment?  @relation("PrincipalReturnPaymentRegistration")
+  principalReturnPaymentReversal  RegisteredPrincipalReturnPayment?  @relation("PrincipalReturnPaymentReversalRegistration")
+  expensePaymentExecutionReversal ExpenseClaimPaymentExecution?      @relation("ExpenseClaimPaymentExecutionReversalRegistration")
   temporaryContractAdvanceExecutions TemporaryContractAdvanceExecution[]
   temporaryContractAdvanceRefunds    TemporaryContractAdvanceRefund[]
 
@@ -6597,18 +6599,25 @@ model ExpenseClaimAttachment {
 // 公司补付是独立、只追加的实际付款事实；不复用旧项目支出实付记录。
 model ExpenseClaimPaymentExecution {
   registeredOperationalPayment RegisteredOperationalPayment?
-  refunds                      PaymentExecutionRefund[]      @relation("ExpenseClaimPaymentExecutionRefunds")
-  id                           String                        @id @default(uuid())
+  refunds                      PaymentExecutionRefund[]        @relation("ExpenseClaimPaymentExecutionRefunds")
+  id                           String                          @id @default(uuid())
   expenseClaimId               String
   amountCents                  BigInt
   paidAt                       DateTime
   paymentMethod                String
-  voucherFileId                String?                       @unique
+  voucherFileId                String?                         @unique
   paymentBatchId               String?
-  paymentBatch                 ExpenseClaimPaymentBatch?     @relation(fields: [paymentBatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  paymentBatch                 ExpenseClaimPaymentBatch?       @relation(fields: [paymentBatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   recordedByUserId             String
   note                         String?
-  createdAt                    DateTime                      @default(now())
+  status                       String                          @default("confirmed")
+  reversedAt                   DateTime?
+  reversedByUserId             String?
+  reversalReason               String?
+  reversalRegistrationId       String?                         @unique
+  reversalIdempotencyKey       String?                         @unique
+  reversalRegistration         FundAccountBalanceRegistration? @relation("ExpenseClaimPaymentExecutionReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
+  createdAt                    DateTime                        @default(now())
 
   @@index([expenseClaimId, paidAt])
   @@index([voucherFileId])
@@ -9446,11 +9455,18 @@ model RegisteredPrincipalReturnPayment {
   paidOn                 String
   evidenceReference      String
   paidByUserId           String
+  status                 String                                @default("confirmed")
+  reversedAt             DateTime?
+  reversedByUserId       String?
+  reversalReason         String?
+  reversalRegistrationId String?                               @unique
+  reversalIdempotencyKey String?                               @unique
   createdAt              DateTime                              @default(now())
   application            RegisteredPrincipalReturnApplication  @relation(fields: [applicationId], references: [id], onDelete: Restrict)
   allocations            RegisteredPrincipalReturnAllocation[]
-  command                RegisteredPrincipalReturnCommand?
-  registration           FundAccountBalanceRegistration        @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  commands               RegisteredPrincipalReturnCommand[]
+  registration           FundAccountBalanceRegistration        @relation("PrincipalReturnPaymentRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  reversalRegistration   FundAccountBalanceRegistration?       @relation("PrincipalReturnPaymentReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
 
   @@index([applicationId])
 }
@@ -9467,7 +9483,7 @@ model RegisteredPrincipalReturnAllocation {
 model RegisteredPrincipalReturnCommand {
   idempotencyKey      String                               @id
   applicationId       String
-  paymentId           String?                              @unique
+  paymentId           String?
   actorUserId         String
   action              String
   applicationRevision Int
@@ -9477,6 +9493,7 @@ model RegisteredPrincipalReturnCommand {
   payment             RegisteredPrincipalReturnPayment?    @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@unique([applicationId, applicationRevision])
+  @@unique([paymentId, action])
 }
 
 model RegisteredOperationalPayment {

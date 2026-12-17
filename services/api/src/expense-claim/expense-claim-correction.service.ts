@@ -368,7 +368,7 @@ export class ExpenseClaimCorrectionService {
 
   private async projectionFor(tx: Prisma.TransactionClient, claimId: string, payableCents: bigint) {
     const executions = await tx.expenseClaimPaymentExecution.findMany({
-      where: { expenseClaimId: claimId },
+      where: { expenseClaimId: claimId, status: "confirmed" },
       select: { id: true, amountCents: true }
     });
     const executionIds = executions.map((row) => row.id);

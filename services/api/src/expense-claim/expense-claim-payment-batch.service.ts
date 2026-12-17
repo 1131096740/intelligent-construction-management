@@ -256,7 +256,7 @@ export class ExpenseClaimPaymentBatchService {
     }
 
     const executions = await this.prisma.expenseClaimPaymentExecution.findMany({
-      where: { expenseClaimId: { in: claimIds } },
+      where: { expenseClaimId: { in: claimIds }, status: "confirmed" },
       select: { id: true, expenseClaimId: true }
     });
     const executionIds = executions.map((exec) => exec.id);
@@ -771,7 +771,7 @@ export class ExpenseClaimPaymentBatchService {
         }
 
         const existingExecutions = await tx.expenseClaimPaymentExecution.findMany({
-          where: { expenseClaimId: { in: sortedClaimIds } },
+          where: { expenseClaimId: { in: sortedClaimIds }, status: "confirmed" },
           select: { id: true, expenseClaimId: true }
         });
         const existingExecIds = existingExecutions.map((exec) => exec.id);

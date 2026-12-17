@@ -372,6 +372,7 @@ function classifyLedgerEntry(
   }
   if (
     entry.businessKind === "principal_return" ||
+    entry.businessKind === "principal_return_reversal" ||
     entry.businessKind === "principal_repayment_backfill" ||
     entry.businessKind === "principal_repayment_backfill_reversal"
   ) {
@@ -441,6 +442,7 @@ function classifyLedgerEntry(
   if (
     entry.businessKind === "contract_payment" ||
     entry.businessKind === "expense_reimbursement" ||
+    entry.businessKind === "expense_payment_reversal" ||
     entry.businessKind === "incidental_expense" ||
     entry.businessKind === "spot_procurement_payment" ||
     entry.businessKind === "offline_backfill_payment" ||

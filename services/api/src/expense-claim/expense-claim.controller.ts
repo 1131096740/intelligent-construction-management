@@ -16,7 +16,11 @@ import { EditReturnedExpenseClaimDto, WithdrawExpenseClaimDto } from "./dto/retu
 import { AttachExpenseClaimAttachmentDto, RemoveExpenseClaimAttachmentDto } from "./dto/manage-expense-claim-attachment.dto";
 import { AdjustExpenseClaimPaymentSubjectDto } from "./dto/adjust-expense-claim-payment-subject.dto";
 import { AdjustLoanFundingChannelDto } from "./dto/adjust-loan-funding-channel.dto";
-import { RecordExpenseClaimPaymentDto, ReverseEmployeeLoanRepaymentDto } from "./dto/record-expense-claim-payment.dto";
+import {
+  RecordExpenseClaimPaymentDto,
+  ReverseEmployeeLoanRepaymentDto,
+  ReverseExpenseClaimPaymentExecutionDto
+} from "./dto/record-expense-claim-payment.dto";
 import {
   PreviewExpenseClaimPaymentBatchDto,
   RecordExpenseClaimPaymentBatchDto
@@ -551,6 +555,17 @@ export class ExpenseClaimController {
     @Body() body: RecordExpenseClaimPaymentDto
   ) {
     return this.claims.recordPayment(claimId, user.id, body);
+  }
+
+  @Post(":claimId/payment-executions/:executionId/reverse")
+  @RequireScopedPositions("finance_director", "comprehensive_director")
+  reversePaymentExecution(
+    @Param("claimId") claimId: string,
+    @Param("executionId") executionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ReverseExpenseClaimPaymentExecutionDto
+  ) {
+    return this.claims.reversePaymentExecution(claimId, executionId, user.id, body);
   }
 
   @Post(":claimId/final-payment-pdf")
