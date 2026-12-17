@@ -32,6 +32,7 @@ import {
   type CancelProjectCashReturnDto,
   type ConfirmProjectCashReturnDto,
   type ListProjectCashReturnsQueryDto,
+  type ProjectCashReturnAttributionScope,
   type ProjectCashReturnSourceKind,
   type RegisterProjectCashReturnDto,
   type ResubmitProjectCashReturnDto,
@@ -71,6 +72,11 @@ export const PROJECT_CASH_RETURN_SOURCE_KIND_LABELS: Readonly<Record<ProjectCash
   other: "其他"
 };
 
+export const PROJECT_CASH_RETURN_ATTRIBUTION_SCOPE_LABELS: Readonly<Record<ProjectCashReturnAttributionScope, string>> = {
+  project: "归属具体项目",
+  company_pool: "多项目混池（公司统筹）"
+};
+
 function rejectedCashReturnWithoutWrite(message: string) {
   return new ConflictException({
     statusCode: 409,
@@ -101,8 +107,15 @@ function centsToYuanText(cents: bigint): string {
   return businessAmountFromLegacyCents(cents) ?? "0.0000";
 }
 
-function buildSourceBatchLabel(sourceKind: ProjectCashReturnSourceKind, counterpartyName: string | null): string {
-  const prefix = `项目现金回流·${PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[sourceKind]}`;
+function buildSourceBatchLabel(
+  attributionScope: ProjectCashReturnAttributionScope,
+  sourceKind: ProjectCashReturnSourceKind,
+  counterpartyName: string | null
+): string {
+  const prefix =
+    attributionScope === "company_pool"
+      ? "多项目混池现金回流·公司统筹"
+      : `项目现金回流·${PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[sourceKind]}`;
   if (!counterpartyName) return prefix;
   const trimmed = counterpartyName.trim();
   if (!trimmed) return prefix;
@@ -148,16 +161,19 @@ export class FundAccountCashReturnService {
     this.roles = new CompanyRoleResolverService(prisma);
   }
 
-  async options(actorId: string, projectId: string) {
-    const normalizedProjectId = projectId.trim();
-    if (!normalizedProjectId) throw new BadRequestException("请选择所属项目");
+  async options(actorId: string, projectId?: string) {
+    const normalizedProjectId = projectId?.trim() || null;
     return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.requireWriteRole(tx, actorId);
-      const project = await tx.project.findFirst({
-        where: { id: normalizedProjectId, isActive: true },
-        select: { id: true, code: true, name: true }
-      });
-      if (!project) throw new BadRequestException("所选项目不可用，请重新选择");
+      const project = normalizedProjectId
+        ? await tx.project.findFirst({
+            where: { id: normalizedProjectId, isActive: true },
+            select: { id: true, code: true, name: true }
+          })
+        : null;
+      if (normalizedProjectId && !project) {
+        throw new BadRequestException("所选项目不可用，请重新选择");
+      }
 
       const account = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: "public_cash" },
@@ -195,6 +211,28 @@ export class FundAccountCashReturnService {
             directConfirmForHistorical: false,
             requiresPasswordForHistorical: false
           };
+
+      if (!project) {
+        const canRegister = treatmentFlags.canRegisterPostOpening || treatmentFlags.canRegisterHistorical;
+        return {
+          canRegister,
+          project: null,
+          publicCash: {
+            accountId: account?.id ?? null,
+            currentRegistrationId: latestConfirmed?.id ?? null,
+            asOfDate: latestConfirmed?.asOfDate ?? null,
+            balanceYuan: latestConfirmed?.balanceYuan?.toFixed(4) ?? null,
+            pendingReview,
+            isCustodian,
+            needsCustodianSetup,
+            canRegister,
+            ...treatmentFlags
+          },
+          insideContracts: [],
+          outsideContracts: [],
+          companies: []
+        };
+      }
 
       const [contracts, outsideFacts, participating, activeCompanies] = await Promise.all([
         tx.contract.findMany({
@@ -448,9 +486,17 @@ export class FundAccountCashReturnService {
             ? { in: [] as string[] }
             : query.status)
         : (includeReversed ? undefined : { not: "reversed" });
+      const projectFilter = query.projectId?.trim();
+      const projectWhere =
+        projectFilter === "company_pool"
+          ? { attributionScope: "company_pool" }
+          : projectFilter
+            ? { projectId: projectFilter }
+            : {};
       const rows = await tx.projectCashReturnRegistration.findMany({
         where: {
-          ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
+          ...projectWhere,
+          ...(query.attributionScope ? { attributionScope: query.attributionScope } : {}),
           ...(statusWhere !== undefined ? { status: statusWhere } : {}),
           ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {})
         },
@@ -608,13 +654,29 @@ export class FundAccountCashReturnService {
         await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
       }
 
-      const project = await tx.project.findFirst({
-        where: { id: normalized.projectId, isActive: true },
-        select: { id: true, code: true, name: true }
-      });
-      if (!project) throw new BadRequestException("所选所属项目不可用，请重新选择");
+      const project =
+        normalized.attributionScope === "project"
+          ? await tx.project.findFirst({
+              where: { id: normalized.projectId!, isActive: true },
+              select: { id: true, code: true, name: true }
+            })
+          : null;
+      if (normalized.attributionScope === "project" && !project) {
+        throw new BadRequestException("所选所属项目不可用，请重新选择");
+      }
 
-      const resolvedLink = await this.resolveSourceLink(tx, project.id, normalized);
+      const resolvedLink =
+        normalized.attributionScope === "project" && project
+          ? await this.resolveSourceLink(tx, project.id, normalized)
+          : {
+              contractId: null,
+              affiliateContractFactId: null,
+              linkedCompanyEntityId: null,
+              linkedCompanyNameSnapshot: null,
+              contractCodeSnapshot: null,
+              contractNameSnapshot: null,
+              counterpartyName: normalized.counterpartyName
+            };
 
       if (normalized.evidenceFileId) {
         await assertFundVoucherFileBindable({
@@ -680,7 +742,11 @@ export class FundAccountCashReturnService {
           throw rejectedCashReturnWithoutWrite("到账后登记余额超过可保存范围，请先核对账户");
         }
 
-        const sourceName = buildSourceBatchLabel(normalized.sourceKind, resolvedLink.counterpartyName);
+        const sourceName = buildSourceBatchLabel(
+          normalized.attributionScope,
+          normalized.sourceKind,
+          resolvedLink.counterpartyName
+        );
         const registration = await tx.fundAccountBalanceRegistration.create({
           data: {
             accountId: account.id,
@@ -692,8 +758,14 @@ export class FundAccountCashReturnService {
             coveredExecutionIds: lockedCurrent.coveredExecutionIds,
             asOfDate: lockedCurrent.asOfDate,
             evidenceReference: normalized.evidenceReference,
-            reconciliationNote: `项目现金回流登记（${code}，${PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[normalized.sourceKind]}）`,
-            reason: `项目现金回流到账（${code}）`,
+            reconciliationNote:
+              normalized.attributionScope === "company_pool"
+                ? `多项目混池现金回流登记（${code}，公司统筹池）`
+                : `项目现金回流登记（${code}，${PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[normalized.sourceKind]}）`,
+            reason:
+              normalized.attributionScope === "company_pool"
+                ? `多项目混池现金回流到账（${code}）`
+                : `项目现金回流到账（${code}）`,
             idempotencyKey: `cash-return:${normalized.idempotencyKey}`,
             payloadFingerprint: fingerprint,
             createdByUserId: actorId,
@@ -710,8 +782,8 @@ export class FundAccountCashReturnService {
             amountYuan: netCashYuanText,
             sourceStatus: "known",
             sourceName,
-            projectStatus: "project",
-            projectId: project.id,
+            projectStatus: normalized.attributionScope === "company_pool" ? "pending" : "project",
+            projectId: project?.id ?? null,
             previousSourceBatchId: null
           }
         });
@@ -751,7 +823,8 @@ export class FundAccountCashReturnService {
           openingTreatment: normalized.openingTreatment,
           anchorAsOfDate,
           revision: 1,
-          projectId: project.id,
+          attributionScope: normalized.attributionScope,
+          projectId: project?.id ?? null,
           accountId: account.id,
           registrationId,
           sourceBatchId,
@@ -821,7 +894,7 @@ export class FundAccountCashReturnService {
         `;
       }
 
-      if (record.status === "confirmed" && record.confirmedAt) {
+      if (record.status === "confirmed" && record.confirmedAt && record.projectId) {
         await invalidateProjectCloseForProjectCashReturn(tx, {
           id: record.id,
           projectId: record.projectId,
@@ -904,18 +977,20 @@ export class FundAccountCashReturnService {
         metadata: { code: existing.code, revision: existing.revision, reviewNote }
       });
 
-      await invalidateProjectCloseForProjectCashReturn(tx, {
-        id: existing.id,
-        projectId: existing.projectId,
-        openingTreatment: existing.openingTreatment,
-        grossReturnedAmountCents: existing.grossReturnedAmountCents,
-        handlingFeeAmountCents: existing.handlingFeeAmountCents,
-        netCashReceivedCents: existing.netCashReceivedCents,
-        reduceOriginalCost: existing.reduceOriginalCost,
-        event: "confirmed",
-        observedAt: now,
-        actorUserId: actorId
-      });
+      if (existing.projectId) {
+        await invalidateProjectCloseForProjectCashReturn(tx, {
+          id: existing.id,
+          projectId: existing.projectId,
+          openingTreatment: existing.openingTreatment,
+          grossReturnedAmountCents: existing.grossReturnedAmountCents,
+          handlingFeeAmountCents: existing.handlingFeeAmountCents,
+          netCashReceivedCents: existing.netCashReceivedCents,
+          reduceOriginalCost: existing.reduceOriginalCost,
+          event: "confirmed",
+          observedAt: now,
+          actorUserId: actorId
+        });
+      }
 
       const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
         where: { id: existing.id },
@@ -1034,13 +1109,29 @@ export class FundAccountCashReturnService {
         receiptLabel: "项目现金回流"
       });
 
-      const project = await tx.project.findFirst({
-        where: { id: normalized.projectId, isActive: true },
-        select: { id: true, code: true, name: true }
-      });
-      if (!project) throw new BadRequestException("所选所属项目不可用，请重新选择");
+      const project =
+        normalized.attributionScope === "project"
+          ? await tx.project.findFirst({
+              where: { id: normalized.projectId!, isActive: true },
+              select: { id: true, code: true, name: true }
+            })
+          : null;
+      if (normalized.attributionScope === "project" && !project) {
+        throw new BadRequestException("所选所属项目不可用，请重新选择");
+      }
 
-      const resolvedLink = await this.resolveSourceLink(tx, project.id, normalized);
+      const resolvedLink =
+        normalized.attributionScope === "project" && project
+          ? await this.resolveSourceLink(tx, project.id, normalized)
+          : {
+              contractId: null,
+              affiliateContractFactId: null,
+              linkedCompanyEntityId: null,
+              linkedCompanyNameSnapshot: null,
+              contractCodeSnapshot: null,
+              contractNameSnapshot: null,
+              counterpartyName: normalized.counterpartyName
+            };
 
       if (normalized.evidenceFileId) {
         await assertFundVoucherFileBindable({
@@ -1071,7 +1162,8 @@ export class FundAccountCashReturnService {
           openingTreatment: "included_in_opening",
           anchorAsOfDate: current.asOfDate,
           revision: nextRevision,
-          projectId: project.id,
+          attributionScope: normalized.attributionScope,
+          projectId: project?.id ?? null,
           sourceKind: normalized.sourceKind,
           contractId: resolvedLink.contractId,
           affiliateContractFactId: resolvedLink.affiliateContractFactId,
@@ -1393,18 +1485,20 @@ export class FundAccountCashReturnService {
         `;
       }
 
-      await invalidateProjectCloseForProjectCashReturn(tx, {
-        id: updated.id,
-        projectId: updated.projectId,
-        openingTreatment: updated.openingTreatment,
-        grossReturnedAmountCents: updated.grossReturnedAmountCents,
-        handlingFeeAmountCents: updated.handlingFeeAmountCents,
-        netCashReceivedCents: updated.netCashReceivedCents,
-        reduceOriginalCost: updated.reduceOriginalCost,
-        event: "reversed",
-        observedAt: reversedAt,
-        actorUserId: actorId
-      });
+      if (updated.projectId) {
+        await invalidateProjectCloseForProjectCashReturn(tx, {
+          id: updated.id,
+          projectId: updated.projectId,
+          openingTreatment: updated.openingTreatment,
+          grossReturnedAmountCents: updated.grossReturnedAmountCents,
+          handlingFeeAmountCents: updated.handlingFeeAmountCents,
+          netCashReceivedCents: updated.netCashReceivedCents,
+          reduceOriginalCost: updated.reduceOriginalCost,
+          event: "reversed",
+          observedAt: reversedAt,
+          actorUserId: actorId
+        });
+      }
 
       return {
         id: updated.id,
@@ -1541,6 +1635,15 @@ export class FundAccountCashReturnService {
       revision: row.revision,
       registrationId: row.registrationId,
       sourceBatchId: row.sourceBatchId,
+      attributionScope: (row.attributionScope ?? (row.projectId ? "project" : "company_pool")) as ProjectCashReturnAttributionScope,
+      attributionScopeLabel:
+        PROJECT_CASH_RETURN_ATTRIBUTION_SCOPE_LABELS[
+          (row.attributionScope ?? (row.projectId ? "project" : "company_pool")) as ProjectCashReturnAttributionScope
+        ] ?? "归属具体项目",
+      handlingFeeScopeLabel:
+        (row.attributionScope ?? (row.projectId ? "project" : "company_pool")) === "company_pool"
+          ? "公司日常资金费用（不挂单一项目经营成本）"
+          : "项目承担成本",
       project: row.project,
       sourceKind: row.sourceKind as ProjectCashReturnSourceKind,
       sourceKindLabel: PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[row.sourceKind as ProjectCashReturnSourceKind] ?? row.sourceKind,
@@ -1590,7 +1693,8 @@ export class FundAccountCashReturnService {
   }
 
   private normalizeCommonFields(input: {
-    projectId: string;
+    attributionScope?: ProjectCashReturnAttributionScope;
+    projectId?: string | null;
     sourceKind: ProjectCashReturnSourceKind;
     contractId?: string | null;
     affiliateContractFactId?: string | null;
@@ -1605,10 +1709,15 @@ export class FundAccountCashReturnService {
     evidenceFileId?: string | null;
     note?: string | null;
   }) {
-    const projectId = input.projectId?.trim();
+    const attributionScope: ProjectCashReturnAttributionScope =
+      input.attributionScope ?? "project";
+    const projectId = input.projectId?.trim() || null;
     const evidenceReference = input.evidenceReference?.trim();
-    if (!projectId) {
+    if (attributionScope === "project" && !projectId) {
       throw new BadRequestException("请选择所属项目");
+    }
+    if (attributionScope === "company_pool" && projectId) {
+      throw new BadRequestException("多项目混池（公司统筹）模式不能绑定单一项目");
     }
     if (!evidenceReference) {
       throw new BadRequestException("请填写实际到账核对文字依据");
@@ -1633,6 +1742,18 @@ export class FundAccountCashReturnService {
     const evidenceFileId = input.evidenceFileId?.trim() || null;
     const note = input.note?.trim() || null;
 
+    if (attributionScope === "company_pool") {
+      if (input.sourceKind !== "other") {
+        throw new BadRequestException("多项目混池（公司统筹）模式来源类型仅支持「其他」");
+      }
+      if (input.reduceOriginalCost === true) {
+        throw new BadRequestException("多项目混池（公司统筹）模式不支持冲减单一合同成本");
+      }
+      if (contractId || affiliateContractFactId || linkedCompanyEntityId) {
+        throw new BadRequestException("多项目混池（公司统筹）模式无需关联合同或我方主体公司");
+      }
+    }
+
     if (input.sourceKind === "inside_contract" && affiliateContractFactId) {
       throw new BadRequestException("表内合同不能关联表外合同台账记录");
     }
@@ -1649,6 +1770,7 @@ export class FundAccountCashReturnService {
     }
 
     return {
+      attributionScope,
       projectId,
       sourceKind: input.sourceKind,
       contractId,
@@ -1659,7 +1781,10 @@ export class FundAccountCashReturnService {
       netCashReceivedCents,
       handlingFeeAmountCents,
       receivedOn: input.receivedOn,
-      reduceOriginalCost: input.reduceOriginalCost ?? true,
+      reduceOriginalCost:
+        attributionScope === "company_pool"
+          ? false
+          : (input.reduceOriginalCost ?? true),
       evidenceReference,
       evidenceFileId,
       note

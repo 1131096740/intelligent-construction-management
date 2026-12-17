@@ -236,6 +236,64 @@ export async function invalidateProjectCloseForProjectCashReturn(
   });
 }
 
+export type ContractLegacyDebtOffsetCloseEventInput = Readonly<{
+  id: string;
+  projectId: string;
+  sourceKind: string;
+  linkedCompanyEntityId: string | null;
+  amountCents: bigint;
+  event: "confirmed" | "reversed";
+  observedAt: Date;
+}>;
+
+export function contractLegacyDebtOffsetCloseImpactDescriptor(
+  input: ContractLegacyDebtOffsetCloseEventInput
+): Readonly<{
+  sourceType: "contract_legacy_debt_offset";
+  sourceId: string;
+  sourceFingerprint: string;
+  reason: string;
+  affectedStages: readonly ProjectStage[];
+}> {
+  const policy = resolveProjectCloseImpactPolicy("confirmed_cost");
+  return {
+    sourceType: "contract_legacy_debt_offset",
+    sourceId: `${input.id}:${input.event}`,
+    sourceFingerprint: fingerprint({
+      event: input.event,
+      sourceKind: input.sourceKind,
+      linkedCompanyEntityId: input.linkedCompanyEntityId,
+      amountCents: input.amountCents.toString(),
+      observedAt: input.observedAt.toISOString()
+    }),
+    reason:
+      input.event === "reversed"
+        ? "合同冲抵系统外老项目旧欠核销发生冲销，项目成本发生变化"
+        : "合同冲抵系统外老项目旧欠核销确认生效，项目成本发生变化",
+    affectedStages: policy.affectedStages
+  };
+}
+
+export async function invalidateProjectCloseForContractLegacyDebtOffset(
+  tx: Prisma.TransactionClient,
+  input: ContractLegacyDebtOffsetCloseEventInput & { actorUserId: string }
+): Promise<void> {
+  if (!(await hasCompletedProjectCloseStage(tx, input.projectId))) return;
+  const descriptor = contractLegacyDebtOffsetCloseImpactDescriptor(input);
+  await appendProjectCloseInvalidation(tx, {
+    projectId: input.projectId,
+    sourceType: descriptor.sourceType,
+    sourceId: descriptor.sourceId,
+    sourceFingerprint: descriptor.sourceFingerprint,
+    reason: descriptor.reason,
+    affectedStages: descriptor.affectedStages,
+    observedAt: input.observedAt,
+    actorUserId: input.actorUserId,
+    basis: { contractLegacyDebtOffsetId: input.id, event: input.event },
+    requiresObservedAfterProjectionCutoff: true
+  });
+}
+
 export async function invalidateProjectCloseForNonOperatingIncome(
   tx: Prisma.TransactionClient,
   input: NonOperatingIncomeCloseEventInput & { actorUserId: string }

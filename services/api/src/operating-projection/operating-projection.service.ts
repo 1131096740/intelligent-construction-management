@@ -65,6 +65,10 @@ import {
   summarizeProjectCashReturnPublicCashInflow
 } from "./project-cash-return-projection";
 import {
+  contractLegacyDebtOffsetProjectionFacts,
+  loadActiveContractLegacyDebtOffsets
+} from "./contract-legacy-debt-offset-projection";
+import {
   loadActiveNonOperatingIncomes,
   nonOperatingIncomeProjectionFacts,
   summarizeNonOperatingIncomeBypassInflow
@@ -184,7 +188,7 @@ type ExpenseCashProjectionRow = {
 };
 
 type SyntheticFactImpactDetailEntry = {
-  source: "cash_return" | "non_operating_income" | "offline_paid_backfill";
+  source: "cash_return" | "legacy_debt_offset" | "non_operating_income" | "offline_paid_backfill";
   id: string;
   occurredAt: string;
   fact: ProjectionFactInput;
@@ -1709,6 +1713,7 @@ export class OperatingProjectionService {
         ? Array.from(companyEntityVersionIds)
         : undefined;
       for (const cashReturn of activeCashReturns) {
+        if (!cashReturn.projectId) continue;
         const project = projectById.get(cashReturn.projectId);
         if (!project) continue;
         for (const fact of projectCashReturnProjectionFacts(cashReturn, project)) {
@@ -1735,6 +1740,44 @@ export class OperatingProjectionService {
                   subjectLabels: fact.costBearingCompanySubject?.name
                     ? [fact.costBearingCompanySubject.name]
                     : []
+                });
+              }
+            }
+          }
+        }
+      }
+      const activeLegacyDebtOffsets = await loadActiveContractLegacyDebtOffsets(tx, projectIds, cutoffAt, readAt);
+      for (const offset of activeLegacyDebtOffsets) {
+        const project = projectById.get(offset.projectId);
+        if (!project) continue;
+        for (const fact of contractLegacyDebtOffsetProjectionFacts(offset, project)) {
+          accumulator.startFacts([{ ...fact, impacts: [] }]);
+          accumulator.addImpacts(fact.impacts.map((impact) => ({ ...impact, factId: fact.id })));
+          accumulator.finishFacts();
+          if (input.requireDetailPermission) {
+            for (const impact of fact.impacts) {
+              if (
+                projectionFactMatchesFilters(
+                  fact,
+                  impact,
+                  scope.filters,
+                  constructionEnterpriseSubjectIds,
+                  companyVersionIdArray
+                )
+              ) {
+                syntheticFactDetails.push({
+                  source: "legacy_debt_offset",
+                  id: impact.id,
+                  occurredAt: fact.occurredAt,
+                  fact,
+                  impact,
+                  subjectLabels: [
+                    ...(fact.costBearingCompanySubject?.name
+                      ? [fact.costBearingCompanySubject.name]
+                      : []),
+                    `老项目：${offset.legacyProjectName}`,
+                    offset.supplierName
+                  ]
                 });
               }
             }

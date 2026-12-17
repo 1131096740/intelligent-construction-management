@@ -8,6 +8,7 @@ import {
 import { Prisma } from "@prisma/client";
 import type { availableRegisteredBalance } from "../payment/registered-payment-funding";
 import { nonOperatingIncomeCategoryLabel } from "./non-operating-income.dto";
+import { companyPoolReceiptCategoryLabel } from "./company-pool-receipt.dto";
 
 const Decimal = Prisma.Decimal.clone({ precision: 30 });
 
@@ -38,6 +39,8 @@ export type FundAccountLedgerBusinessKind =
   | "principal_return"
   | "non_operating_income"
   | "non_operating_income_reversal"
+  | "company_pool_receipt"
+  | "company_pool_receipt_reversal"
   | "payment_refund"
   | "payment_correction"
   | "offline_backfill_payment"
@@ -88,6 +91,7 @@ export interface FundAccountLedgerEntry {
     | "cash_return"
     | "advance_receipt"
     | "non_operating_income"
+    | "company_pool_receipt"
     | "upward_remittance"
     | "owner_direct_receipt"
     | "principal_repayment_backfill"
@@ -226,6 +230,8 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   principal_return: "本金归还",
   non_operating_income: "营业外收入",
   non_operating_income_reversal: "营业外收入冲销",
+  company_pool_receipt: "统筹资金入账",
+  company_pool_receipt_reversal: "统筹资金入账冲销",
   payment_refund: "付款退款回补",
   payment_correction: "付款更正变动",
   offline_backfill_payment: "线下已付补录",
@@ -722,6 +728,7 @@ export async function buildFundAccountHistoryDetails(
     paymentCorrections,
     offlineBackfills,
     nonOperatingIncomes,
+    companyPoolReceipts,
     companyTransferExecutions,
     upwardRemittances,
     principalRepaymentBackfills,
@@ -818,7 +825,7 @@ export async function buildFundAccountHistoryDetails(
     accountIds.length
       ? safeFindMany<{
         id: string; code: string; accountId: string; openingTreatment: string; status: string;
-        projectId: string; registrationId: string | null; reversalRegistrationId: string | null;
+        attributionScope?: string; projectId: string | null; registrationId: string | null; reversalRegistrationId: string | null;
         sourceKind: string; linkedCompanyNameSnapshot: string | null; contractCodeSnapshot: string | null;
         contractNameSnapshot: string | null; counterpartyName: string | null;
         netCashReceivedCents: bigint; receivedOn: string; evidenceReference: string; note: string | null;
@@ -828,7 +835,7 @@ export async function buildFundAccountHistoryDetails(
         where: { accountId: { in: accountIds } },
         select: {
           id: true, code: true, accountId: true, openingTreatment: true, status: true,
-          projectId: true, registrationId: true, reversalRegistrationId: true,
+          attributionScope: true, projectId: true, registrationId: true, reversalRegistrationId: true,
           sourceKind: true, linkedCompanyNameSnapshot: true, contractCodeSnapshot: true,
           contractNameSnapshot: true, counterpartyName: true,
           netCashReceivedCents: true, receivedOn: true, evidenceReference: true, note: true,
@@ -952,6 +959,26 @@ export async function buildFundAccountHistoryDetails(
           id: true, code: true, accountId: true, openingTreatment: true, status: true,
           projectId: true, projectNameSnapshot: true,
           incomeCategory: true, payerName: true, amountCents: true,
+          receivedOn: true, evidenceReference: true, note: true,
+          registrationId: true, reversalRegistrationId: true,
+          createdByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true,
+          reversedAt: true, reversalReason: true
+        }
+      })
+      : Promise.resolve([]),
+    accountIds.length
+      ? safeFindMany<{
+        id: string; code: string; accountId: string; openingTreatment: string; status: string;
+        receiptCategory: string; sourceLabel: string; payerName: string; amountCents: bigint;
+        receivedOn: string; evidenceReference: string; note: string | null;
+        registrationId: string | null; reversalRegistrationId: string | null;
+        createdByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date;
+        reversedAt: Date | null; reversalReason: string | null;
+      }>((tx as unknown as { companyPoolReceipt?: unknown }).companyPoolReceipt as never, {
+        where: { accountId: { in: accountIds } },
+        select: {
+          id: true, code: true, accountId: true, openingTreatment: true, status: true,
+          receiptCategory: true, sourceLabel: true, payerName: true, amountCents: true,
           receivedOn: true, evidenceReference: true, note: true,
           registrationId: true, reversalRegistrationId: true,
           createdByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true,
@@ -1446,6 +1473,7 @@ export async function buildFundAccountHistoryDetails(
     ...cashReturns.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...advanceReceipts.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...nonOperatingIncomes.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
+    ...companyPoolReceipts.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
     ...companyTransferExecutions.flatMap(row => [row.executedByUserId, row.reversedByUserId]),
     ...upwardRemittances.flatMap(row => [row.recordedByUserId, row.confirmedByUserId]),
     ...principalRepaymentBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.reversedByUserId]),
@@ -1652,6 +1680,11 @@ export async function buildFundAccountHistoryDetails(
   for (const row of nonOperatingIncomes) {
     if (row.registrationId) nonOperatingIncomeByRegId.set(row.registrationId, row);
     if (row.reversalRegistrationId) nonOperatingIncomeByRegId.set(row.reversalRegistrationId, row);
+  }
+  const companyPoolReceiptByRegId = new Map<string, (typeof companyPoolReceipts)[number]>();
+  for (const row of companyPoolReceipts) {
+    if (row.registrationId) companyPoolReceiptByRegId.set(row.registrationId, row);
+    if (row.reversalRegistrationId) companyPoolReceiptByRegId.set(row.reversalRegistrationId, row);
   }
   const companyOwnedByReceiptId = new Map(companyOwnedReceipts.map(row => [row.receiptId, row]));
   const principalPayById = new Map(principalReturnPayments.map(row => [row.id, row]));
@@ -2102,8 +2135,11 @@ export async function buildFundAccountHistoryDetails(
     if (row.kind === "cash_return_receipt" || row.kind === "cash_return_reversal") {
       const isReversal = row.kind === "cash_return_reversal";
       const cashReturn = cashReturnByRegId.get(row.id);
+      const isPoolScope = cashReturn?.attributionScope === "company_pool" || (cashReturn != null && !cashReturn.projectId);
       const projectId = cashReturn?.projectId ?? null;
-      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const projectName = isPoolScope
+        ? "多项目混池（公司统筹）"
+        : projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
       const counterparty = cashReturn?.counterpartyName?.trim()
         || cashReturn?.linkedCompanyNameSnapshot?.trim()
         || projectName
@@ -2120,7 +2156,7 @@ export async function buildFundAccountHistoryDetails(
         businessCode: code,
         projectId,
         projectName,
-        summary: `${isReversal ? "现金回流冲销" : "项目现金回流"}${code ? ` · ${code}` : ""}`,
+        summary: `${isReversal ? "现金回流冲销" : isPoolScope ? "多项目混池现金回流" : "项目现金回流"}${code ? ` · ${code}` : ""}`,
         payerName: isReversal ? accountName : counterparty,
         payeeName: isReversal ? counterparty : accountName,
         reason,
@@ -2217,6 +2253,37 @@ export async function buildFundAccountHistoryDetails(
           ? `/资金账户/营业外收入/${encodeURIComponent(income.id)}`
           : "/资金账户?tab=non-operating-income",
         detailActionLabel: income ? "查看原单" : "查看营业外收入"
+      };
+    }
+
+    if (row.kind === "company_pool_receipt" || row.kind === "company_pool_receipt_reversal") {
+      const isReversal = row.kind === "company_pool_receipt_reversal";
+      const receipt = companyPoolReceiptByRegId.get(row.id);
+      const categoryLabel = receipt ? companyPoolReceiptCategoryLabel(receipt.receiptCategory) : "统筹资金入账";
+      const payer = receipt?.payerName?.trim() || "付款方";
+      const sourceLabel = receipt?.sourceLabel?.trim() || "";
+      const code = receipt?.code ?? null;
+      return {
+        businessKind: isReversal ? "company_pool_receipt_reversal" : "company_pool_receipt",
+        occurredDate: isReversal
+          ? formatDateOnly(receipt?.reversedAt, defaultDate)
+          : formatDateOnly(receipt?.receivedOn, defaultDate),
+        businessCode: code,
+        projectId: null,
+        projectName: "公司统筹资金池",
+        summary: isReversal
+          ? `统筹资金入账冲销${code ? ` · ${code}` : ""}`
+          : `统筹资金入账（${categoryLabel}${sourceLabel ? `·${sourceLabel}` : ""}）${code ? ` · ${code}` : ""}`,
+        payerName: isReversal ? accountName : payer,
+        payeeName: isReversal ? payer : accountName,
+        reason: isReversal
+          ? (receipt?.reversalReason?.trim() || row.reason)
+          : (receipt?.note?.trim() || receipt?.evidenceReference?.trim() || row.evidenceReference || row.reason),
+        evidenceReference: receipt?.evidenceReference ?? row.evidenceReference,
+        detailPath: receipt
+          ? `/资金账户/统筹资金入账/${encodeURIComponent(receipt.id)}`
+          : "/资金账户?tab=company-pool-receipts",
+        detailActionLabel: receipt ? "查看原单" : "查看统筹资金入账"
       };
     }
 
@@ -3436,7 +3503,10 @@ export async function buildFundAccountHistoryDetails(
       });
     for (const rec of includedCashReturns) {
       const amountDecimal = centsToDecimal(rec.netCashReceivedCents);
-      const projectName = projectNameById.get(rec.projectId) ?? "原登记项目";
+      const isPoolScope = rec.attributionScope === "company_pool" || !rec.projectId;
+      const projectName = isPoolScope
+        ? "多项目混池（公司统筹）"
+        : (rec.projectId ? (projectNameById.get(rec.projectId) ?? "原登记项目") : "原登记项目");
       const counterparty = rec.counterpartyName?.trim()
         || rec.linkedCompanyNameSnapshot?.trim()
         || projectName
@@ -3467,7 +3537,7 @@ export async function buildFundAccountHistoryDetails(
         businessCode: rec.code,
         projectId: rec.projectId,
         projectName,
-        summary: `项目现金回流 · ${rec.code}`,
+        summary: `${isPoolScope ? "多项目混池现金回流" : "项目现金回流"} · ${rec.code}`,
         payerName: counterparty,
         payeeName: scope.name,
         reason,
@@ -3605,6 +3675,64 @@ export async function buildFundAccountHistoryDetails(
         closeReason: null,
         closedByName: null,
         detailPath: `/资金账户/营业外收入/${encodeURIComponent(rec.id)}`,
+        detailActionLabel: "查看原单",
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+    }
+
+    // Add included_in_opening confirmed company pool receipts (opt-in toggle, affectsBalance = false)
+    const includedCompanyPoolReceipts = companyPoolReceipts
+      .filter(rec => rec.accountId === account.id && rec.openingTreatment === "included_in_opening" && rec.status === "confirmed")
+      .sort((a, b) => {
+        const dateDiff = a.receivedOn.localeCompare(b.receivedOn);
+        return dateDiff !== 0 ? dateDiff : a.createdAt.getTime() - b.createdAt.getTime();
+      });
+    for (const rec of includedCompanyPoolReceipts) {
+      const amountDecimal = centsToDecimal(rec.amountCents);
+      const categoryLabel = companyPoolReceiptCategoryLabel(rec.receiptCategory);
+      entriesAsc.push({
+        id: `company-pool-receipt:${rec.id}`,
+        entrySource: "company_pool_receipt",
+        registrationId: null,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "company_pool_receipt",
+        businessKind: "company_pool_receipt",
+        businessKindLabel: BUSINESS_KIND_LABELS.company_pool_receipt,
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复增加）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: rec.receivedOn,
+        recordedAt: toIso(rec.confirmedAt ?? rec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: rec.code,
+        projectId: null,
+        projectName: "公司统筹资金池",
+        summary: `统筹资金入账（${categoryLabel}·${rec.sourceLabel}） · ${rec.code}`,
+        payerName: rec.payerName,
+        payeeName: scope.name,
+        reason: rec.note?.trim() || rec.evidenceReference,
+        evidenceReference: rec.evidenceReference,
+        reconciliationNote: "历史老项目回款/公司统筹资金已含在当前核对余额内，仅补录留痕，不重复增加当前余额，不计入系统内新项目利润",
+        actorName: resolveUserName(rec.createdByUserId),
+        confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
+        confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: `/资金账户/统筹资金入账/${encodeURIComponent(rec.id)}`,
         detailActionLabel: "查看原单",
         sourceChanges: [],
         coveredPaymentCount: 0,

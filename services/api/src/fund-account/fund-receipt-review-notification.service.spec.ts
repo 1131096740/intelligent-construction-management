@@ -69,6 +69,8 @@ describe("FundReceiptReviewNotificationService (4 historical receipt / offline b
       fund_advance_receipt: { status: "pending_review", revision: 1 },
       non_operating_income: { status: "pending_review", revision: 1 },
       offline_paid_backfill: { status: "pending_review", revision: 1 },
+      contract_legacy_debt_offset: { status: "pending_review", revision: 1 },
+      company_pool_receipt: { status: "pending_review", revision: 1 },
       ...(options?.recordState ?? {})
     };
     const users: Record<string, { isActive: boolean; phone: string }> = {
@@ -112,6 +114,12 @@ describe("FundReceiptReviewNotificationService (4 historical receipt / offline b
       },
       offlinePaidBackfillRecord: {
         findUnique: jest.fn(async () => recordState.offline_paid_backfill)
+      },
+      contractLegacyDebtOffset: {
+        findUnique: jest.fn(async () => recordState.contract_legacy_debt_offset)
+      },
+      companyPoolReceipt: {
+        findUnique: jest.fn(async () => recordState.company_pool_receipt)
       },
       $executeRaw: jest.fn().mockResolvedValue(1)
     };

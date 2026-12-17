@@ -137,6 +137,39 @@ describe("fund-account-ledger.helpers", () => {
       }
     );
     expect(backfillFiltered.map(row => row.id)).toEqual(["reg:ob-2", "reg:ob-1"]);
+
+    const poolFiltered = filterLedgerEntries(
+      [
+        makeEntry({
+          id: "reg:pool-1",
+          businessKind: "company_pool_receipt",
+          businessKindLabel: "统筹资金入账",
+          direction: "inflow",
+          changeYuan: "+500000.0000",
+          sequenceOrder: 8
+        }),
+        makeEntry({
+          id: "reg:pool-2",
+          businessKind: "company_pool_receipt_reversal",
+          businessKindLabel: "统筹资金入账冲销",
+          direction: "outflow",
+          changeYuan: "-500000.0000",
+          sequenceOrder: 9
+        }),
+        makeEntry({ id: "reg:other", businessKind: "expense_reimbursement", sequenceOrder: 10 })
+      ],
+      {
+        scopeKey: "public_cash",
+        dateFrom: "",
+        dateTo: "",
+        direction: "",
+        businessKindGroup: "company_pool_receipt",
+        keyword: "",
+        includeNonEffective: false,
+        includeOpeningIncluded: false
+      }
+    );
+    expect(poolFiltered.map(row => row.id)).toEqual(["reg:pool-2", "reg:pool-1"]);
   });
 
   it("summarizeLedgerEntries 精确汇总有效业务收支并严格剔除期初登记与余额核对更正", () => {

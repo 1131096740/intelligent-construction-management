@@ -759,6 +759,113 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         }
       },
       {
+        path: "资金账户/统筹资金入账/新建",
+        component: () => import("../pages/funds/CompanyPoolReceiptFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "老项目回款 / 统筹资金入账",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/统筹资金入账/:id/修改",
+        component: () => import("../pages/funds/CompanyPoolReceiptFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改统筹资金入账",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/统筹资金入账/:id",
+        component: () => import("../pages/funds/CompanyPoolReceiptDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "统筹资金入账详情",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "合同管理/老项目旧欠抵扣",
+        component: () => import("../pages/contracts/ContractLegacyDebtOffsetListPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "comprehensive_staff",
+            "contract_director",
+            "contract_staff",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "老项目旧欠抵扣台账",
+          activeNavigationPath: "/合同管理"
+        }
+      },
+      {
+        path: "合同管理/老项目旧欠抵扣/新建",
+        component: () => import("../pages/contracts/ContractLegacyDebtOffsetFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "comprehensive_staff",
+            "contract_director",
+            "contract_staff",
+            "finance_staff",
+            "finance_director"
+          ],
+          title: "发起老项目旧欠抵扣核销",
+          activeNavigationPath: "/合同管理"
+        }
+      },
+      {
+        path: "合同管理/老项目旧欠抵扣/:id/修改",
+        component: () => import("../pages/contracts/ContractLegacyDebtOffsetFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "comprehensive_staff",
+            "contract_director",
+            "contract_staff",
+            "finance_staff",
+            "finance_director"
+          ],
+          title: "修改老项目旧欠抵扣核销",
+          activeNavigationPath: "/合同管理"
+        }
+      },
+      {
+        path: "合同管理/老项目旧欠抵扣/:id",
+        component: () => import("../pages/contracts/ContractLegacyDebtOffsetDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "comprehensive_staff",
+            "contract_director",
+            "contract_staff",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "老项目旧欠抵扣核销详情",
+          activeNavigationPath: "/合同管理"
+        }
+      },
+      {
         path: "资金账户/已归还本金补录/新建",
         component: () => import("../pages/funds/PrincipalRepaymentBackfillFormPage.vue"),
         meta: {

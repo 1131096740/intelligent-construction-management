@@ -3,6 +3,7 @@ export * from "./core-flow-read.types";
 export type { WorkCompletionEntry } from "./contract-workbench.api";
 export * from "./approval-delegation.api";
 export * from "./contract-core.api";
+export * from "./contract-legacy-debt-offset.api";
 export * from "./contract-takeover.api";
 export * from "./payment-core.api";
 export * from "./private-file.api";

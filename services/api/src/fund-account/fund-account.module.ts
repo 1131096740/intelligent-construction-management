@@ -9,6 +9,10 @@ import { FundAccountAdvanceController } from "./fund-account-advance.controller"
 import { FundAccountAdvanceService } from "./fund-account-advance.service";
 import { BankFeeController } from "./bank-fee.controller";
 import { BankFeeService } from "./bank-fee.service";
+import { CompanyPoolReceiptController } from "./company-pool-receipt.controller";
+import { CompanyPoolReceiptService } from "./company-pool-receipt.service";
+import { ContractLegacyDebtOffsetController } from "./contract-legacy-debt-offset.controller";
+import { ContractLegacyDebtOffsetService } from "./contract-legacy-debt-offset.service";
 import { FundAccountCashReturnController } from "./fund-account-cash-return.controller";
 import { FundAccountCashReturnService } from "./fund-account-cash-return.service";
 import { FundAccountController } from "./fund-account.controller";
@@ -41,6 +45,8 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundAccountAdvanceController,
     FundAccountCashReturnController,
     NonOperatingIncomeController,
+    CompanyPoolReceiptController,
+    ContractLegacyDebtOffsetController,
     OfflinePaidBackfillController,
     PrincipalRepaymentBackfillController,
     BankFeeController,
@@ -56,6 +62,8 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundAccountAdvanceService,
     FundAccountCashReturnService,
     NonOperatingIncomeService,
+    CompanyPoolReceiptService,
+    ContractLegacyDebtOffsetService,
     OfflinePaidBackfillService,
     PrincipalRepaymentBackfillService,
     BankFeeService,

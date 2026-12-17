@@ -4686,4 +4686,265 @@ describe("buildFundAccountHistoryDetails", () => {
     expect(built.summary.outflowYuan).toBe("800.0000");
     expect(built.summary.netYuan).toBe("-600.0000");
   });
+
+  it("还原统筹资金入账（company_pool_receipt）及冲销与多项目混池现金回流明细并正确汇总 Excel", async () => {
+    const tx = makeFakeTx({
+      companyPoolReceipt: [
+        {
+          id: "cpr-1",
+          code: "TCRZ-20261215-001",
+          status: "confirmed",
+          accountId: "acc-co-pool",
+          scopeKey: "company:co-pool",
+          accountKind: "company",
+          accountNameSnapshot: "甲建工公司",
+          openingTreatment: "post_opening_add",
+          receiptCategory: "legacy_project_collection",
+          sourceLabel: "2020年老高速项目尾款",
+          payerName: "老甲方单位",
+          amountCents: 50_000_000n,
+          receivedOn: "2026-12-15",
+          evidenceReference: "回单20261215",
+          note: "不计入新项目利润",
+          registrationId: "reg-pool-in",
+          reversalRegistrationId: "reg-pool-rev",
+          reversalReason: "测试冲销",
+          reversedAt: new Date("2026-12-16T05:00:00.000Z"),
+          reversedByUserId: "u-fd",
+          createdByUserId: "u-fd",
+          confirmedByUserId: "u-fd",
+          confirmedAt: new Date("2026-12-15T05:00:00.000Z"),
+          createdAt: new Date("2026-12-15T05:00:00.000Z")
+        }
+      ],
+      projectCashReturnRegistration: [
+        {
+          id: "cr-pool-1",
+          code: "XJHL-20261215-002",
+          accountId: "acc-cash-pool",
+          status: "confirmed",
+          attributionScope: "company_pool",
+          projectId: null,
+          sourceKind: "other",
+          counterpartyName: "多项目混池班组",
+          grossReturnedAmountCents: 10_000_000n,
+          handlingFeeAmountCents: 200_000n,
+          netCashReceivedCents: 9_800_000n,
+          receivedOn: "2026-12-15",
+          openingTreatment: "post_opening_add",
+          reduceOriginalCost: false,
+          evidenceReference: "混池回流单",
+          note: null,
+          registrationId: "reg-cr-pool",
+          reversalRegistrationId: null,
+          createdByUserId: "u-keeper",
+          confirmedByUserId: "u-keeper",
+          confirmedAt: new Date("2026-12-15T06:00:00.000Z"),
+          createdAt: new Date("2026-12-15T06:00:00.000Z"),
+          project: null
+        }
+      ]
+    });
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-co-pool",
+          scopeKey: "company:co-pool",
+          kind: "company",
+          companyEntityId: "co-pool",
+          registrations: [
+            {
+              id: "reg-pool-0",
+              accountId: "acc-co-pool",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              approvalInstanceId: null,
+              balanceYuan: dec("100000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-10",
+              evidenceReference: "期初",
+              reconciliationNote: "期初",
+              reason: "期初",
+              idempotencyKey: "k-0",
+              payloadFingerprint: "fp-0",
+              createdByUserId: "u-fd",
+              confirmedByUserId: "u-fd",
+              confirmedAt: new Date("2026-12-10T05:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-10T05:00:00.000Z"),
+              sources: []
+            },
+            {
+              id: "reg-pool-in",
+              accountId: "acc-co-pool",
+              version: 2,
+              kind: "company_pool_receipt",
+              status: "confirmed",
+              previousRegistrationId: "reg-pool-0",
+              approvalInstanceId: null,
+              balanceYuan: dec("600000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-10",
+              evidenceReference: "回单20261215",
+              reconciliationNote: "统筹资金入账",
+              reason: "统筹资金入账",
+              idempotencyKey: "k-1",
+              payloadFingerprint: "fp-1",
+              createdByUserId: "u-fd",
+              confirmedByUserId: "u-fd",
+              confirmedAt: new Date("2026-12-15T05:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-15T05:00:00.000Z"),
+              sources: []
+            },
+            {
+              id: "reg-pool-rev",
+              accountId: "acc-co-pool",
+              version: 3,
+              kind: "company_pool_receipt_reversal",
+              status: "confirmed",
+              previousRegistrationId: "reg-pool-in",
+              approvalInstanceId: null,
+              balanceYuan: dec("100000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-10",
+              evidenceReference: "回单20261215",
+              reconciliationNote: "冲销",
+              reason: "冲销",
+              idempotencyKey: "k-2",
+              payloadFingerprint: "fp-2",
+              createdByUserId: "u-fd",
+              confirmedByUserId: "u-fd",
+              confirmedAt: new Date("2026-12-16T05:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-16T05:00:00.000Z"),
+              sources: []
+            }
+          ]
+        },
+        {
+          id: "acc-cash-pool",
+          scopeKey: "public_cash",
+          kind: "public_cash",
+          companyEntityId: null,
+          registrations: [
+            {
+              id: "reg-cr-0",
+              accountId: "acc-cash-pool",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              approvalInstanceId: null,
+              balanceYuan: dec("10000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-10",
+              evidenceReference: "期初",
+              reconciliationNote: "期初",
+              reason: "期初",
+              idempotencyKey: "kc-0",
+              payloadFingerprint: "fpc-0",
+              createdByUserId: "u-keeper",
+              confirmedByUserId: "u-keeper",
+              confirmedAt: new Date("2026-12-10T05:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-10T05:00:00.000Z"),
+              sources: []
+            },
+            {
+              id: "reg-cr-pool",
+              accountId: "acc-cash-pool",
+              version: 2,
+              kind: "cash_return_receipt",
+              status: "confirmed",
+              previousRegistrationId: "reg-cr-0",
+              approvalInstanceId: null,
+              balanceYuan: dec("108000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-10",
+              evidenceReference: "混池回流单",
+              reconciliationNote: "混池现金回流",
+              reason: "混池现金回流",
+              idempotencyKey: "kc-1",
+              payloadFingerprint: "fpc-1",
+              createdByUserId: "u-keeper",
+              confirmedByUserId: "u-keeper",
+              confirmedAt: new Date("2026-12-15T06:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-15T06:00:00.000Z"),
+              sources: []
+            }
+          ]
+        }
+      ],
+      scopes: [
+        { scopeKey: "company:co-pool", name: "甲建工公司", companyEntityId: "co-pool", kind: "company", active: true },
+        { scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash", active: true }
+      ],
+      companies: [{ id: "co-pool", name: "甲建工公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "财务主管",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_director"],
+      actorUserId: "u-fd"
+    });
+
+    const coEntries = result.ledgerEntriesByScope.get("company:co-pool") ?? [];
+    const byCoId = new Map(coEntries.map(row => [row.id, row]));
+    expect(byCoId.get("reg:reg-pool-in")).toMatchObject({
+      businessKind: "company_pool_receipt",
+      direction: "inflow",
+      changeYuan: "+500000.0000",
+      payerName: "老甲方单位",
+      businessCode: "TCRZ-20261215-001",
+      detailPath: "/资金账户/统筹资金入账/cpr-1"
+    });
+    expect(byCoId.get("reg:reg-pool-rev")).toMatchObject({
+      businessKind: "company_pool_receipt_reversal",
+      direction: "outflow",
+      changeYuan: "-500000.0000",
+      businessCode: "TCRZ-20261215-001"
+    });
+
+    const cashEntries = result.ledgerEntriesByScope.get("public_cash") ?? [];
+    const crEntry = cashEntries.find(row => row.id === "reg:reg-cr-pool");
+    expect(crEntry).toMatchObject({
+      businessKind: "cash_return_receipt",
+      direction: "inflow",
+      changeYuan: "+98000.0000",
+      projectName: "多项目混池（公司统筹）"
+    });
+
+    const { buildFundAccountLedgerWorkbookBuffer } = await import("./fund-account-ledger-excel");
+    const built = await buildFundAccountLedgerWorkbookBuffer({ entries: [...coEntries, ...cashEntries] });
+    expect(built.summary.inflowYuan).toBe("598000.0000");
+    expect(built.summary.outflowYuan).toBe("500000.0000");
+  });
 });

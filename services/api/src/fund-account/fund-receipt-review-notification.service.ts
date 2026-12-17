@@ -18,13 +18,17 @@ export type FundReceiptReviewKind =
   | "project_cash_return"
   | "fund_advance_receipt"
   | "non_operating_income"
-  | "offline_paid_backfill";
+  | "offline_paid_backfill"
+  | "contract_legacy_debt_offset"
+  | "company_pool_receipt";
 
 const VALID_REVIEW_KINDS = new Set<string>([
   "project_cash_return",
   "fund_advance_receipt",
   "non_operating_income",
-  "offline_paid_backfill"
+  "offline_paid_backfill",
+  "contract_legacy_debt_offset",
+  "company_pool_receipt"
 ]);
 
 export interface QueueFundReceiptPendingReviewInput {
@@ -205,6 +209,16 @@ export class FundReceiptReviewNotificationService extends AuditDutyNotificationS
         });
       case "offline_paid_backfill":
         return tx.offlinePaidBackfillRecord.findUnique({
+          where: { id: businessId },
+          select: { status: true, revision: true }
+        });
+      case "contract_legacy_debt_offset":
+        return tx.contractLegacyDebtOffset.findUnique({
+          where: { id: businessId },
+          select: { status: true, revision: true }
+        });
+      case "company_pool_receipt":
+        return tx.companyPoolReceipt.findUnique({
           where: { id: businessId },
           select: { status: true, revision: true }
         });

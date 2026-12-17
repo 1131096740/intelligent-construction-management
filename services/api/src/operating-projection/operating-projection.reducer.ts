@@ -882,6 +882,7 @@ const PROJECT_EXTERNAL_PAYMENT_KINDS = new Set<OperatingImpactKind>([
 const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
   payment_execution_refund: "付款退款",
   project_cash_return: "项目现金回流",
+  contract_legacy_debt_offset: "抵扣老项目旧欠冲减原成本",
   offline_paid_backfill: "线下已付补录",
   non_operating_income: "营业外收入",
   owner_settlement: "业主结算",

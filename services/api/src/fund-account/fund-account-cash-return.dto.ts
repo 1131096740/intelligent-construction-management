@@ -24,6 +24,13 @@ export const PROJECT_CASH_RETURN_SOURCE_KINDS = [
 export type ProjectCashReturnSourceKind =
   (typeof PROJECT_CASH_RETURN_SOURCE_KINDS)[number];
 
+export const PROJECT_CASH_RETURN_ATTRIBUTION_SCOPES = [
+  "project",
+  "company_pool"
+] as const;
+export type ProjectCashReturnAttributionScope =
+  (typeof PROJECT_CASH_RETURN_ATTRIBUTION_SCOPES)[number];
+
 export class RegisterProjectCashReturnDto {
   @IsOptional()
   @IsString({ message: "请选择原确认登记" })
@@ -41,10 +48,16 @@ export class RegisterProjectCashReturnDto {
   @MaxLength(100, { message: "提交凭据异常，请保留输入后重试" })
   idempotencyKey!: string;
 
-  @IsString({ message: "请选择所属项目" })
-  @IsNotEmpty({ message: "请选择所属项目" })
+  @IsOptional()
+  @IsIn(PROJECT_CASH_RETURN_ATTRIBUTION_SCOPES, {
+    message: "请选择正确的资金归属方式"
+  })
+  attributionScope?: ProjectCashReturnAttributionScope;
+
+  @IsOptional()
+  @IsString({ message: "所属项目选择异常，请刷新后重选" })
   @MaxLength(200, { message: "所属项目选择异常，请刷新后重选" })
-  projectId!: string;
+  projectId?: string | null;
 
   @IsIn(PROJECT_CASH_RETURN_SOURCE_KINDS, { message: "请选择现金回流来源类型" })
   sourceKind!: ProjectCashReturnSourceKind;
@@ -117,10 +130,16 @@ export class ResubmitProjectCashReturnDto {
   })
   openingTreatment?: FundReceiptOpeningTreatment;
 
-  @IsString({ message: "请选择所属项目" })
-  @IsNotEmpty({ message: "请选择所属项目" })
+  @IsOptional()
+  @IsIn(PROJECT_CASH_RETURN_ATTRIBUTION_SCOPES, {
+    message: "请选择正确的资金归属方式"
+  })
+  attributionScope?: ProjectCashReturnAttributionScope;
+
+  @IsOptional()
+  @IsString({ message: "所属项目选择异常，请刷新后重选" })
   @MaxLength(200, { message: "所属项目选择异常，请刷新后重选" })
-  projectId!: string;
+  projectId?: string | null;
 
   @IsIn(PROJECT_CASH_RETURN_SOURCE_KINDS, { message: "请选择现金回流来源类型" })
   sourceKind!: ProjectCashReturnSourceKind;
@@ -238,13 +257,19 @@ export class ReverseProjectCashReturnDto {
 }
 
 export class CashReturnOptionsQueryDto {
-  @IsString({ message: "请选择所属项目" })
-  @IsNotEmpty({ message: "请选择所属项目" })
+  @IsOptional()
+  @IsString({ message: "所属项目选择异常，请刷新后重选" })
   @MaxLength(200, { message: "所属项目选择异常，请刷新后重选" })
-  projectId!: string;
+  projectId?: string;
 }
 
 export class ListProjectCashReturnsQueryDto {
+  @IsOptional()
+  @IsIn(PROJECT_CASH_RETURN_ATTRIBUTION_SCOPES, {
+    message: "归属方式筛选参数不正确"
+  })
+  attributionScope?: ProjectCashReturnAttributionScope;
+
   @IsOptional()
   @IsString({ message: "项目筛选参数不正确" })
   @MaxLength(200, { message: "项目筛选参数不正确" })

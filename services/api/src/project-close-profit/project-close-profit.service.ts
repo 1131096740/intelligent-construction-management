@@ -26,6 +26,7 @@ import { OperatingLedgerService } from "../operating-ledger/operating-ledger.ser
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
 import { resolveProjectCloseImpactPolicy } from "./project-close-impact-policy";
 import {
+  contractLegacyDebtOffsetCloseImpactDescriptor,
   nonOperatingIncomeCloseImpactDescriptor,
   offlinePaidBackfillCloseImpactDescriptor,
   projectCashReturnCloseImpactDescriptor,
@@ -1351,6 +1352,7 @@ export class ProjectCloseProfitService {
         projectCashReturnRegistration?: Prisma.TransactionClient["projectCashReturnRegistration"];
         nonOperatingIncomeRegistration?: Prisma.TransactionClient["nonOperatingIncomeRegistration"];
         offlinePaidBackfillRecord?: Prisma.TransactionClient["offlinePaidBackfillRecord"];
+        contractLegacyDebtOffset?: Prisma.TransactionClient["contractLegacyDebtOffset"];
       };
       const [
         operatingImpacts,
@@ -1358,7 +1360,8 @@ export class ProjectCloseProfitService {
         existingImpacts,
         cashReturnChanges,
         nonOperatingIncomeChanges,
-        offlineBackfillChanges
+        offlineBackfillChanges,
+        legacyDebtOffsetChanges
       ] = await Promise.all([
         tx.operatingImpactEntry.findMany({
           where: { projectId, createdAt: { gt: oldestCutoff, lte: projection.cutoffAt } },
@@ -1459,6 +1462,27 @@ export class ProjectCloseProfitService {
                 reversedAt: true
               }
             })
+          : Promise.resolve([]),
+        typeof txOptional.contractLegacyDebtOffset?.findMany === "function"
+          ? txOptional.contractLegacyDebtOffset.findMany({
+              where: {
+                projectId,
+                status: { in: ["confirmed", "reversed"] },
+                OR: [
+                  { confirmedAt: { gt: oldestCutoff, lte: projection.cutoffAt } },
+                  { reversedAt: { gt: oldestCutoff, lte: projection.cutoffAt } }
+                ]
+              },
+              select: {
+                id: true,
+                projectId: true,
+                sourceKind: true,
+                linkedCompanyEntityId: true,
+                amountCents: true,
+                confirmedAt: true,
+                reversedAt: true
+              }
+            })
           : Promise.resolve([])
       ]);
       const seen = new Set(existingImpacts.map((row) =>
@@ -1523,6 +1547,7 @@ export class ProjectCloseProfitService {
         }
       }
       for (const cashReturn of cashReturnChanges) {
+        if (!cashReturn.projectId) continue;
         const events: Array<{ event: "confirmed" | "reversed"; observedAt: Date }> = [];
         if (
           cashReturn.confirmedAt &&
@@ -1671,6 +1696,44 @@ export class ProjectCloseProfitService {
             companyEntityId: backfill.companyEntityId,
             paidAmountCents: backfill.paidAmountCents,
             loanOffsetAmountCents: backfill.loanOffsetAmountCents,
+            event: item.event,
+            observedAt: item.observedAt
+          });
+          if (!seen.has(`${descriptor.sourceType}:${descriptor.sourceId}:${descriptor.sourceFingerprint}`)) {
+            candidates.push({
+              sourceType: descriptor.sourceType,
+              sourceId: descriptor.sourceId,
+              sourceFingerprint: descriptor.sourceFingerprint,
+              reason: descriptor.reason,
+              affectedStages: [...descriptor.affectedStages],
+              observedAt: item.observedAt
+            });
+          }
+        }
+      }
+      for (const offset of legacyDebtOffsetChanges) {
+        const events: Array<{ event: "confirmed" | "reversed"; observedAt: Date }> = [];
+        if (
+          offset.confirmedAt &&
+          offset.confirmedAt > oldestCutoff &&
+          offset.confirmedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "confirmed", observedAt: offset.confirmedAt });
+        }
+        if (
+          offset.reversedAt &&
+          offset.reversedAt > oldestCutoff &&
+          offset.reversedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "reversed", observedAt: offset.reversedAt });
+        }
+        for (const item of events) {
+          const descriptor = contractLegacyDebtOffsetCloseImpactDescriptor({
+            id: offset.id,
+            projectId: offset.projectId,
+            sourceKind: offset.sourceKind,
+            linkedCompanyEntityId: offset.linkedCompanyEntityId,
+            amountCents: offset.amountCents,
             event: item.event,
             observedAt: item.observedAt
           });

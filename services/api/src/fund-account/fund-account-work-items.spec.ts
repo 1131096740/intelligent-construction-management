@@ -684,4 +684,94 @@ describe("outboundLoanDisbursementWorkItems", () => {
       expect(blocked.tx.outboundLoan.findMany).not.toHaveBeenCalled();
     }
   });
+
+  it("aggregates pending ContractLegacyDebtOffset and CompanyPoolReceipt for finance_director and routes returned legacy offset to contract_staff", async () => {
+    const now = new Date("2026-12-18T02:00:00.000Z");
+    const makeTx = (roles: string[]) => {
+      const tx = {
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "u-actor", isActive: true }) },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue(roles.map(role => ({ positionId: `pos-${role}` })))
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue(roles.map(role => ({ id: `pos-${role}`, key: role })))
+        },
+        projectCashReturnRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+        registeredFundAdvanceReceipt: { findMany: jest.fn().mockResolvedValue([]) },
+        nonOperatingIncomeRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+        offlinePaidBackfillRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        principalRepaymentBackfillRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        bankFeeRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+        outboundLoan: { findMany: jest.fn().mockResolvedValue([]) },
+        outboundLoanRepayment: { findMany: jest.fn().mockResolvedValue([]) },
+        loanBilateralOffsetRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        contractLegacyDebtOffset: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ld-1",
+              code: "LD-20261218-001",
+              status: roles.includes("finance_director") ? "pending_review" : "returned",
+              revision: 1,
+              supplierName: "昆明钢贸公司",
+              legacyProjectName: "2020老高速",
+              amountCents: 12_000_000n,
+              occurredOn: "2026-12-18",
+              createdByUserId: roles.includes("finance_director") ? "u-contract" : "u-actor",
+              createdAt: now,
+              returnedAt: roles.includes("finance_director") ? null : now,
+              updatedAt: now,
+              project: { id: "p-1", name: "新项目一号" },
+              createdBy: { name: "王合同" }
+            }
+          ])
+        },
+        companyPoolReceipt: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "cpr-1",
+              code: "TCRZ-20261218-001",
+              status: "pending_review",
+              revision: 1,
+              accountNameSnapshot: "雄程商贸",
+              sourceLabel: "老高速项目尾款",
+              payerName: "老甲方",
+              amountCents: 5_000_000n,
+              receivedOn: "2026-12-18",
+              createdByUserId: "u-cashier",
+              createdAt: now,
+              returnedAt: null,
+              updatedAt: now,
+              createdBy: { name: "梁出纳" }
+            }
+          ])
+        }
+      };
+      return {
+        tx,
+        prisma: {
+          ...tx,
+          $transaction: async (read: (connection: typeof tx) => Promise<unknown>) => read(tx)
+        } as unknown as PrismaService
+      };
+    };
+
+    const fd = makeTx(["finance_director"]);
+    const fdItems = await fundHistoricalReceiptWorkItems(fd.prisma, "u-actor");
+    expect(fdItems.map(i => i.businessType)).toEqual(
+      expect.arrayContaining(["contract_legacy_debt_offset", "company_pool_receipt"])
+    );
+    expect(fdItems.every(i => i.actionGroup === "review")).toBe(true);
+
+    // contract_staff only receives their own returned contract_legacy_debt_offset (never queries fund tables)
+    const staff = makeTx(["contract_staff"]);
+    const staffItems = await fundHistoricalReceiptWorkItems(staff.prisma, "u-actor");
+    expect(staffItems).toHaveLength(1);
+    expect(staffItems[0]).toMatchObject({
+      businessType: "contract_legacy_debt_offset",
+      actionGroup: "supplement",
+      targetPath: "/合同管理/老项目旧欠抵扣/ld-1"
+    });
+    expect(staff.tx.companyPoolReceipt.findMany).not.toHaveBeenCalled();
+    expect(staff.tx.nonOperatingIncomeRegistration.findMany).not.toHaveBeenCalled();
+  });
 });

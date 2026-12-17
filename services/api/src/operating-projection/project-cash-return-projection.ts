@@ -7,7 +7,8 @@ export const PROJECT_CASH_RETURN_SOURCE_TYPE = "project_cash_return" as const;
 export interface ActiveProjectCashReturnRow {
   id: string;
   code: string;
-  projectId: string;
+  projectId: string | null;
+  attributionScope?: string;
   openingTreatment: string;
   sourceKind: string;
   linkedCompanyEntityId: string | null;
@@ -71,8 +72,8 @@ export async function loadActiveProjectCashReturns(
     orderBy: [{ receivedOn: "asc" }, { confirmedAt: "asc" }, { id: "asc" }]
   });
   return rows.filter(
-    (row): row is (typeof rows)[number] & { confirmedAt: Date } =>
-      row.confirmedAt !== null
+    (row): row is (typeof rows)[number] & { projectId: string; confirmedAt: Date } =>
+      row.projectId !== null && row.confirmedAt !== null
   );
 }
 
@@ -100,6 +101,9 @@ export function projectCashReturnProjectionFacts(
   row: ActiveProjectCashReturnRow,
   project: { id: string; code: string; name: string }
 ): ProjectionFactInput[] {
+  if (!row.projectId || row.attributionScope === "company_pool") {
+    return [];
+  }
   const facts: ProjectionFactInput[] = [];
   const occurredAt = occurredAtIso(row.receivedOn);
   const confirmedAt = row.confirmedAt.toISOString();
@@ -232,6 +236,7 @@ export function summarizeProjectCashReturnPublicCashInflow(
   if (filters?.sourceType && filters.sourceType !== PROJECT_CASH_RETURN_SOURCE_TYPE) return 0n;
   let total = 0n;
   for (const row of rows) {
+    if (!row.projectId || row.attributionScope === "company_pool") continue;
     if (row.openingTreatment === "included_in_opening") continue;
     if (
       filters?.contractRelationship &&
@@ -264,6 +269,7 @@ export function summarizeProjectCashReturnExternalPaidOffset(
   if (filters?.sourceType && filters.sourceType !== PROJECT_CASH_RETURN_SOURCE_TYPE) return 0n;
   let total = 0n;
   for (const row of rows) {
+    if (!row.projectId || row.attributionScope === "company_pool") continue;
     if (!row.reduceOriginalCost || row.netCashReceivedCents <= 0n) continue;
     if (
       filters?.contractRelationship &&

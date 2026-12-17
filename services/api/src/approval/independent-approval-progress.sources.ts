@@ -1264,7 +1264,7 @@ export const INDEPENDENT_REVIEW_LOCK_TABLES = [
   "ProjectUpstreamSettlement", "ProjectOwnerContract", "ContractBusinessTemplateVersion",
   "ContractLayoutTemplateVersion", "StandardClauseVersion", "SettlementTemplateVersion",
   "ProjectCashReturnRegistration", "RegisteredFundAdvanceReceipt", "NonOperatingIncomeRegistration",
-  "OfflinePaidBackfillRecord", "PrincipalRepaymentBackfillRecord", "BankFeeRegistration", "OutboundLoan", "OutboundLoanRepayment", "LoanBilateralOffsetRecord", "RegisteredFundTransfer", "CompanyTransferOriginalDebtCorrection",
+  "OfflinePaidBackfillRecord", "PrincipalRepaymentBackfillRecord", "BankFeeRegistration", "OutboundLoan", "OutboundLoanRepayment", "LoanBilateralOffsetRecord", "ContractLegacyDebtOffset", "CompanyPoolReceipt", "RegisteredFundTransfer", "CompanyTransferOriginalDebtCorrection",
   "ExternalContractApplication", "ContractSignedChange", "SignedContractSettlement",
   "PublicCashHandover", "OperatingCostAttributionConfirmation", "PaymentExecutionCorrection",
   "ProjectOwnerContractSupplement", "ClearingEvent", "AffiliateClearingAuthorityVersion",

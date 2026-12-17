@@ -1,0 +1,456 @@
+<script setup lang="ts">
+import { chinaDateTimeInput } from "@jiangkong/shared-domain";
+import { computed, onMounted, reactive, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import {
+  cancelContractLegacyDebtOffset,
+  confirmContractLegacyDebtOffset,
+  fetchContractLegacyDebtOffsetDetail,
+  returnContractLegacyDebtOffset,
+  reverseContractLegacyDebtOffset,
+  type ContractLegacyDebtOffsetRecord
+} from "../../api/contract-legacy-debt-offset.api";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/core-flow-read.api";
+import { formatUnknownApiError } from "../../api/error-message";
+import type { FundReceiptEvidenceFile } from "../../api/fund-account-advance.api";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import { toastSuccess } from "../../lib/feedback-toast";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import { formatYuanDisplay } from "../../lib/money";
+
+function formatLedgerMoney(value: string | null | undefined): string {
+  return formatYuanDisplay(value, { currencyPrefix: "" });
+}
+
+const route = useRoute();
+const router = useRouter();
+
+const recordId = computed(() => String(route.params.id ?? ""));
+const loading = ref(true);
+const loadError = ref("");
+const actionError = ref("");
+const busy = ref(false);
+const detail = ref<ContractLegacyDebtOffsetRecord | null>(null);
+
+const confirmVisible = ref(false);
+const confirmForm = reactive({ reviewNote: "" });
+
+const returnVisible = ref(false);
+const returnForm = reactive({ returnReason: "" });
+
+const cancelVisible = ref(false);
+const cancelForm = reactive({ cancelReason: "" });
+
+const reverseVisible = ref(false);
+const reverseForm = reactive({
+  reversalReason: "",
+  confirmationPassword: "",
+  idempotencyKey: ""
+});
+
+const statusTone = computed(() => {
+  const s = detail.value?.status;
+  if (s === "confirmed") return "success" as const;
+  if (s === "pending_review") return "warning" as const;
+  if (s === "returned" || s === "reversed") return "danger" as const;
+  return "default" as const;
+});
+
+const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const file = detail.value?.evidenceFile;
+  if (!file) return [];
+  return [
+    {
+      id: `legacy-offset-evidence-${file.id}`,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      canDownload: true,
+      onDownload: () => downloadFile(file)
+    }
+  ];
+});
+
+function formatTime(iso: string | null | undefined): string {
+  return iso ? chinaDateTimeInput(new Date(iso)) : "—";
+}
+
+async function load() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    detail.value = await fetchContractLegacyDebtOffsetDetail(recordId.value);
+  } catch (failure) {
+    loadError.value = formatUnknownApiError(
+      failure,
+      "读取老项目旧欠抵扣核销详情失败"
+    );
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function downloadFile(file: FundReceiptEvidenceFile) {
+  actionError.value = "";
+  try {
+    const cap = await getPrivateFileDownloadTicketCapability(file.id);
+    if (!cap.availableActions.includes("create_private_file_download_ticket")) {
+      throw new Error("当前账号无权下载该佐证文件");
+    }
+    await downloadPrivateFileByTicket(file.id, {});
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "附件下载失败");
+  }
+}
+
+async function submitConfirm() {
+  if (!detail.value || !confirmForm.reviewNote.trim()) {
+    actionError.value = "请填写财务主管复核意见";
+    return;
+  }
+  busy.value = true;
+  actionError.value = "";
+  try {
+    detail.value = await confirmContractLegacyDebtOffset(detail.value.id, {
+      expectedRevision: detail.value.revision,
+      reviewNote: confirmForm.reviewNote.trim()
+    });
+    confirmVisible.value = false;
+    toastSuccess("已复核确认生效，项目经营成本已扣减");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "复核确认失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function submitReturn() {
+  if (!detail.value || !returnForm.returnReason.trim()) {
+    actionError.value = "请填写退回原因";
+    return;
+  }
+  busy.value = true;
+  actionError.value = "";
+  try {
+    detail.value = await returnContractLegacyDebtOffset(detail.value.id, {
+      expectedRevision: detail.value.revision,
+      returnReason: returnForm.returnReason.trim()
+    });
+    returnVisible.value = false;
+    toastSuccess("已退回给提交人修改");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "退回失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function submitCancel() {
+  if (!detail.value || !cancelForm.cancelReason.trim()) {
+    actionError.value = "请填写作废放弃原因";
+    return;
+  }
+  busy.value = true;
+  actionError.value = "";
+  try {
+    detail.value = await cancelContractLegacyDebtOffset(detail.value.id, {
+      expectedRevision: detail.value.revision,
+      cancelReason: cancelForm.cancelReason.trim()
+    });
+    cancelVisible.value = false;
+    toastSuccess("已作废放弃该核销单");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "作废放弃失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+function openReverse() {
+  actionError.value = "";
+  reverseForm.reversalReason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = crypto.randomUUID();
+  reverseVisible.value = true;
+}
+
+async function submitReverse() {
+  if (
+    !detail.value ||
+    !reverseForm.reversalReason.trim() ||
+    !reverseForm.confirmationPassword.trim()
+  ) {
+    actionError.value = "请填写冲销原因并输入财务主管登录密码";
+    return;
+  }
+  busy.value = true;
+  actionError.value = "";
+  try {
+    detail.value = await reverseContractLegacyDebtOffset(detail.value.id, {
+      reversalReason: reverseForm.reversalReason.trim(),
+      confirmationPassword: reverseForm.confirmationPassword.trim(),
+      idempotencyKey: reverseForm.idempotencyKey
+    });
+    reverseVisible.value = false;
+    toastSuccess("已完成冲销作废，原项目经营成本已恢复");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "冲销作废失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+onMounted(() => {
+  void load();
+});
+</script>
+
+<template>
+  <JgActionPageShell
+    :title="detail ? `老项目旧欠抵扣核销 · ${detail.code}` : '老项目旧欠抵扣核销详情'"
+    subtitle="三不改一精准：不改变原合同纸面结算/付款与银行余额，仅在项目经营总账扣减原成本。"
+    back-label="返回抵扣汇总台账"
+    @back="router.push('/合同管理/老项目旧欠抵扣')"
+  >
+    <t-alert v-if="loadError" theme="error" class="section-alert" :message="loadError" />
+    <t-alert v-if="actionError" theme="error" class="section-alert" :message="actionError" />
+
+    <t-loading :loading="loading">
+      <template v-if="detail">
+        <t-card :bordered="true" class="detail-card">
+          <div class="detail-top-bar">
+            <div class="detail-badges">
+              <t-tag :theme="statusTone" variant="light">{{ detail.statusLabel }}</t-tag>
+              <t-tag theme="primary" variant="light">{{ detail.sourceKindLabel }}</t-tag>
+              <span class="detail-amount">¥{{ formatLedgerMoney(detail.amountYuan) }}</span>
+            </div>
+            <div class="detail-actions">
+              <t-button
+                v-if="detail.canConfirm"
+                theme="primary"
+                data-testid="legacy-offset-confirm-btn"
+                @click="confirmVisible = true"
+              >
+                复核确认生效
+              </t-button>
+              <t-button
+                v-if="detail.canReturn"
+                theme="warning"
+                variant="outline"
+                @click="returnVisible = true"
+              >
+                退回修改
+              </t-button>
+              <t-button
+                v-if="detail.canResubmit"
+                theme="primary"
+                @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
+              >
+                修改重提
+              </t-button>
+              <t-button
+                v-if="detail.canCancel"
+                theme="danger"
+                variant="outline"
+                @click="cancelVisible = true"
+              >
+                作废放弃
+              </t-button>
+              <t-button
+                v-if="detail.canReverse"
+                theme="danger"
+                variant="outline"
+                data-testid="legacy-offset-reverse-btn"
+                @click="openReverse"
+              >
+                密码确认冲销
+              </t-button>
+            </div>
+          </div>
+
+          <t-descriptions :column="2" bordered class="detail-descriptions">
+            <t-descriptions-item label="核销单号">{{ detail.code }}</t-descriptions-item>
+            <t-descriptions-item label="核销发生日期">{{ detail.occurredOn }}</t-descriptions-item>
+            <t-descriptions-item label="承载新项目">{{ detail.project.name }}</t-descriptions-item>
+            <t-descriptions-item label="所抵系统外老项目">{{ detail.legacyProjectName }}</t-descriptions-item>
+            <t-descriptions-item label="关联合同">
+              {{ detail.contractCodeSnapshot || "—" }} · {{ detail.contractNameSnapshot || "—" }}
+            </t-descriptions-item>
+            <t-descriptions-item label="供应商 / 班组">{{ detail.supplierName }}</t-descriptions-item>
+            <t-descriptions-item label="归属分账公司主体">
+              {{ detail.linkedCompanyNameSnapshot || "项目整体（无特定表内公司分账）" }}
+            </t-descriptions-item>
+            <t-descriptions-item label="抵扣核销金额">
+              ¥{{ formatLedgerMoney(detail.amountYuan) }}
+            </t-descriptions-item>
+            <t-descriptions-item label="核对依据" :span="2">
+              {{ detail.evidenceReference }}
+            </t-descriptions-item>
+            <t-descriptions-item label="备注说明" :span="2">
+              {{ detail.note || "—" }}
+            </t-descriptions-item>
+            <t-descriptions-item label="提交人 / 时间">
+              {{ detail.createdByName }} · {{ formatTime(detail.createdAt) }}
+            </t-descriptions-item>
+            <t-descriptions-item label="复核生效人 / 时间">
+              {{ detail.confirmedByName || "—" }} · {{ formatTime(detail.confirmedAt) }}
+            </t-descriptions-item>
+            <t-descriptions-item v-if="detail.reviewNote" label="复核意见" :span="2">
+              {{ detail.reviewNote }}
+            </t-descriptions-item>
+            <t-descriptions-item v-if="detail.returnReason" label="退回原因" :span="2">
+              {{ detail.returnedByName }}（{{ formatTime(detail.returnedAt) }}）：{{ detail.returnReason }}
+            </t-descriptions-item>
+            <t-descriptions-item v-if="detail.cancelReason" label="作废原因" :span="2">
+              {{ detail.cancelledByName }}（{{ formatTime(detail.cancelledAt) }}）：{{ detail.cancelReason }}
+            </t-descriptions-item>
+            <t-descriptions-item v-if="detail.reversalReason" label="冲销原因" :span="2">
+              {{ detail.reversedByName }}（{{ formatTime(detail.reversedAt) }}）：{{ detail.reversalReason }}
+            </t-descriptions-item>
+          </t-descriptions>
+
+          <div v-if="evidenceGalleryItems.length" class="evidence-section">
+            <h3 class="section-heading">私有佐证附件</h3>
+            <JgInlineFileGallery :items="evidenceGalleryItems" />
+          </div>
+        </t-card>
+      </template>
+    </t-loading>
+
+    <JgMobileStickyActionBar
+      v-if="detail && (detail.canConfirm || detail.canReturn || detail.canResubmit || detail.canReverse)"
+    >
+      <t-button v-if="detail.canConfirm" theme="primary" @click="confirmVisible = true">
+        复核确认
+      </t-button>
+      <t-button v-if="detail.canReturn" theme="warning" variant="outline" @click="returnVisible = true">
+        退回
+      </t-button>
+      <t-button
+        v-if="detail.canResubmit"
+        theme="primary"
+        @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
+      >
+        修改重提
+      </t-button>
+      <t-button v-if="detail.canReverse" theme="danger" variant="outline" @click="openReverse">
+        冲销作废
+      </t-button>
+    </JgMobileStickyActionBar>
+
+    <t-dialog
+      v-model:visible="confirmVisible"
+      header="财务主管复核确认生效"
+      :confirm-btn="{ content: '确认生效', loading: busy }"
+      @confirm="submitConfirm"
+    >
+      <t-textarea
+        v-model="confirmForm.reviewNote"
+        placeholder="请填写财务主管复核意见（确认后即时扣减新项目经营成本）"
+        :autosize="{ minRows: 3, maxRows: 5 }"
+      />
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="returnVisible"
+      header="退回老项目旧欠抵扣核销单"
+      :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
+      @confirm="submitReturn"
+    >
+      <t-textarea
+        v-model="returnForm.returnReason"
+        placeholder="请填写退回修改原因"
+        :autosize="{ minRows: 3, maxRows: 5 }"
+      />
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="cancelVisible"
+      header="作废放弃该核销单"
+      :confirm-btn="{ content: '确认作废', theme: 'danger', loading: busy }"
+      @confirm="submitCancel"
+    >
+      <t-textarea
+        v-model="cancelForm.cancelReason"
+        placeholder="请填写作废放弃原因"
+        :autosize="{ minRows: 3, maxRows: 5 }"
+      />
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="reverseVisible"
+      header="财务主管密码确认冲销作废"
+      :confirm-btn="{ content: '确认冲销', theme: 'danger', loading: busy }"
+      @confirm="submitReverse"
+    >
+      <div class="dialog-stack">
+        <t-textarea
+          v-model="reverseForm.reversalReason"
+          placeholder="请填写冲销作废原因"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+        />
+        <t-input
+          v-model="reverseForm.confirmationPassword"
+          type="password"
+          autocomplete="current-password"
+          placeholder="请输入财务主管本人登录密码"
+        />
+      </div>
+    </t-dialog>
+  </JgActionPageShell>
+</template>
+
+<style scoped>
+.section-alert {
+  margin-bottom: var(--jg-space-md);
+}
+.detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
+}
+.detail-top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+}
+.detail-badges {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+.detail-amount {
+  font-size: var(--jg-font-size-summary-value);
+  font-weight: 600;
+  color: var(--jg-color-text-primary);
+}
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+.detail-descriptions {
+  margin-top: var(--jg-space-sm);
+}
+.evidence-section {
+  margin-top: var(--jg-space-lg);
+}
+.section-heading {
+  margin: 0 0 var(--jg-space-sm);
+  font-size: var(--jg-font-size-section-title);
+  color: var(--jg-color-text-primary);
+}
+.dialog-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+}
+</style>
