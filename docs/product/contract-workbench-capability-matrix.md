@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 319 条 |
+| Controller 源码路由 | 已扫描 330 条 |
 | Web API 请求 | 已扫描 160 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 991 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1015 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -18,14 +18,16 @@
 | --- | ---: |
 | matched | 83 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 226 |
+| backend_without_frontend | 237 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
 
 ## 不存在的页面 API wrapper
 
+- `apps/web-admin/src/pages/contracts/ContractDetailPage.vue` 引用了不存在的 API wrapper `fetchContractLegacyDebtOffsetSummary`。
 - `apps/web-admin/src/pages/contracts/ContractDetailPage.vue` 引用了不存在的 API wrapper `fetchContractRichBodyPdfBlob`。
+- `apps/web-admin/src/pages/contracts/ContractListPage.vue` 引用了不存在的 API wrapper `fetchContractLegacyDebtOffsets`。
 - `apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts` 引用了不存在的 API wrapper `CoreFlowApiError`。
 - `apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts` 引用了不存在的 API wrapper `SimpleWorkbenchApiError`。
 
@@ -130,6 +132,17 @@
 | GET | `/contract-layout-templates/:param` | getLayoutTemplate | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue<br>apps/web-admin/src/pages/contract-templates/LayoutTemplateReadonlyPage.vue | matched | 保留 | 否 | — |
 | GET | `/contract-layout-templates/creation-capability` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-layout-templates/maintenance` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contract-legacy-debt-offsets` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-legacy-debt-offsets` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contract-legacy-debt-offsets/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-legacy-debt-offsets/:param/cancel` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-legacy-debt-offsets/:param/confirm` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-legacy-debt-offsets/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-legacy-debt-offsets/:param/return` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-legacy-debt-offsets/:param/reversals` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contract-legacy-debt-offsets/contract-summary` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-legacy-debt-offsets/evidence-file-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contract-legacy-debt-offsets/options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-number-rules` | listContractNumberRules | apps/web-admin/src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue | matched | 保留 | 否 | — |
 | GET | `/contract-proxy-executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-proxy-executions` | — |  | backend_without_frontend | 补入口 | 否 | — |

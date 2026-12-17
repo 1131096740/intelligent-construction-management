@@ -173,6 +173,8 @@ BEGIN
 END
 $$;
 
+REVOKE ALL ON FUNCTION public.jg_registered_operational_payment_conservation() FROM PUBLIC;
+
 -- =============================================================================
 -- 2. Offline paid backfill payment conservation trigger
 -- =============================================================================

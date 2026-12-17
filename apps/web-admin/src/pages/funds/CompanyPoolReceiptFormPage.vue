@@ -168,6 +168,35 @@ const willDirectConfirm = computed(() => {
 
 const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
+async function uploadCompanyPoolReceiptEvidenceWithCapability(
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchCompanyPoolReceiptOptions();
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前岗位无权上传统筹资金入账凭证");
+  return uploadCompanyPoolReceiptEvidence(file, idempotencyKey);
+}
+
+async function registerCompanyPoolReceiptWithCapability(
+  payload: Parameters<typeof registerCompanyPoolReceipt>[0]
+) {
+  const capability = await fetchCompanyPoolReceiptOptions();
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前岗位无权办理统筹资金入账登记");
+  return registerCompanyPoolReceipt(payload);
+}
+
+async function resubmitCompanyPoolReceiptWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitCompanyPoolReceipt>[1]
+) {
+  const capability = await fetchCompanyPoolReceiptDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
+  return resubmitCompanyPoolReceipt(id, payload);
+}
+
 async function handleEvidenceFilesChange(files: UploadFile[]) {
   stagedEvidenceFiles.value = files;
   const latest = files[files.length - 1];
@@ -177,7 +206,7 @@ async function handleEvidenceFilesChange(files: UploadFile[]) {
   uploading.value = true;
   submitError.value = "";
   try {
-    evidenceFile.value = await uploadCompanyPoolReceiptEvidence(
+    evidenceFile.value = await uploadCompanyPoolReceiptEvidenceWithCapability(
       raw,
       crypto.randomUUID()
     );
@@ -225,7 +254,7 @@ async function submit() {
   submitting.value = true;
   try {
     if (isResubmit.value && editId.value) {
-      const updated = await resubmitCompanyPoolReceipt(editId.value, {
+      const updated = await resubmitCompanyPoolReceiptWithCapability(editId.value, {
         expectedRevision: editRevision.value,
         scopeKey: form.scopeKey,
         openingTreatment: form.openingTreatment,
@@ -246,7 +275,7 @@ async function submit() {
       return;
     }
 
-    const res = await registerCompanyPoolReceipt({
+    const res = await registerCompanyPoolReceiptWithCapability({
       scopeKey: form.scopeKey,
       expectedRegistrationId:
         form.openingTreatment === "post_opening_add"

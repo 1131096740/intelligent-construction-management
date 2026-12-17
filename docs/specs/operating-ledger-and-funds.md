@@ -1,6 +1,6 @@
 # 项目经营总账、历史接管、资金往来与付款执行活文档（Living Spec）
 
-> **本文档状态**：现行权威活文档（Living Spec）。整合自 [`2026-08-12` 正式规格](2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md)（其中第 28–29 节受门禁硬解析保持原位不变）、`2026-11-05` 简化规格（`PAY-01`–`PAY-17`、`HIS-01`–`HIS-12`、`FND-01`–`FND-23`、`OPS-01`–`OPS-16`）、`#279` 必要支出预留、`#275` 清分对账、`#280` 资金争议、`#108` 只读导出与工作预算、`2026-10-19` 公司互转、`2026-12-08` 公共现金支付与现金回流、`2026-12-10` 历史收款三态防错与营业外收入（Epic `#687`）、[`2026-12-14` 对上合同收款与收款公司资金账户实时联动](2026-12-14-upward-remittance-fund-account-linkage.md)（Epic `#779`）、`2026-12-14` 公司间互转 V2 联动资金账户与全站实付权限硬边界收口、[`2026-12-14` 垫资/借款全额录借入与出资方滚动归还补录](2026-12-14-principal-repayment-backfill-and-contributor-rolling-ledger.md)（Epic `#783`）、[`2026-12-15` 对外出借资金与统一借款总台账](2026-12-15-outbound-loans-and-unified-loan-ledger.md)（Epic `#813` / `#814`–`#817`，迁移 `#399` & `#401`）、`2026-12-16` 我方公司自营总包项目模式（`#842`/`#843` 及 PR 3，迁移 `#406`），以及 `#559`/`#560`/`#578`/`#616`–`#618`/`#634`–`#635`/`#665`–`#669`/`#682`/`#704`/`#707` 等主线演进。旧日期规格已归档至 [`../archive/specs/`](../archive/specs/)。
+> **本文档状态**：现行权威活文档（Living Spec）。整合自 [`2026-08-12` 正式规格](2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md)（其中第 28–29 节受门禁硬解析保持原位不变）、`2026-11-05` 简化规格（`PAY-01`–`PAY-17`、`HIS-01`–`HIS-12`、`FND-01`–`FND-23`、`OPS-01`–`OPS-16`）、`#279` 必要支出预留、`#275` 清分对账、`#280` 资金争议、`#108` 只读导出与工作预算、`2026-10-19` 公司互转、`2026-12-08` 公共现金支付与现金回流、`2026-12-10` 历史收款三态防错与营业外收入（Epic `#687`）、[`2026-12-14` 对上合同收款与收款公司资金账户实时联动](2026-12-14-upward-remittance-fund-account-linkage.md)（Epic `#779`）、`2026-12-14` 公司间互转 V2 联动资金账户与全站实付权限硬边界收口、[`2026-12-14` 垫资/借款全额录借入与出资方滚动归还补录](2026-12-14-principal-repayment-backfill-and-contributor-rolling-ledger.md)（Epic `#783`）、[`2026-12-15` 对外出借资金与统一借款总台账](2026-12-15-outbound-loans-and-unified-loan-ledger.md)（Epic `#813` / `#814`–`#817`，迁移 `#399` & `#401`）、`2026-12-16` 我方公司自营总包项目模式（`#842`/`#843` 及 PR 3，迁移 `#406`）、`2026-12-18` 财务与资金深度优化 Phase 1/2（`#846` 迁移 `#407`；内部银行净头寸、公共现金统一池自动扣减与同账户跨项目放行、老项目旧欠抵扣与公司统筹资金三通道，迁移 `#408` & `#409`），以及 `#559`/`#560`/`#578`/`#616`–`#618`/`#634`–`#635`/`#665`–`#669`/`#682`/`#704`/`#707` 等主线演进。旧日期规格已归档至 [`../archive/specs/`](../archive/specs/)。
 
 ---
 
@@ -137,3 +137,19 @@
 - **清分对账 V1.2（`#275`）**：短期分配项区分 `allocation | coverage | prior_economic_allocation`，可用额度 `usable = source.amountCents - netEconomicAllocation - activeCoverageOccupancy`，由 `Serializable` 事务确认。
 - **项目资金争议冻结（`#280` `ProjectFundDispute`）**：支持 `upstream | downstream | inter_subject | external_restriction` 四类，由 `project_manager | contract_director` 见证，受 `jg_pol280_runtime` 保护。
 - **经营只读投影与 CSV 导出预算护栏（`#108` & `#558`）**：使用 PostgreSQL `Repeatable Read` 快照、500 项目上限、总工作预算 2 万条事实 / 10 万条影响 / 64 MiB 及受限分支 2 万 / 4 万 / 8 MiB，支持 `rowStatus`、时间范围过滤及 `fundedAmountCents` 历史兼容，并在 `#558` 增加 TOAST 列级预算预检与水位缓存防止内存溢出。
+
+---
+
+## 六、集团资金池、内部银行净头寸、自动扣减与老项目存量三通道（`2026-12-18` Phase 2，迁移 `#408` & `#409`）
+
+1. **公共现金统一池、全站自动扣减与同账户跨项目放行（迁移 `#408`）**：
+   - 共享确定性分摊引擎（`packages/shared-domain/src/fund-source-auto-allocation.ts`）与后端 6 条出款链路（合同实付、单笔/批量报销与采购实付、员工暂支放款、线下已付补录、对外出借放款/补录、待补合同暂付款实付）全面支持免手选来源批次自动分摊（`autoAllocateSources: true` 或省略 `sourceAllocations` 时于持锁事务内按 `本项目专款 → 统筹/滚存池 pending → 公司日常池 company_daily → 同账户其余项目专款（FIFO）` 满额扣减，同时完整兼容手工展开微调）；
+   - 数据库触发器与服务层放开 `public_cash` 及同公司对公户对 `company_daily` 与同账户其他项目批次的物理拦截（跨项目余缺交由项目内部银行总表统一核算），**严守跨法人公司代付红线**（付款公司 !== 原签约债务公司时仍严格锁定本项目已知专款或本公司自有本金，并照常生成 `InterEntityRelationshipEntry(proxy_payment)`）；
+   - 前端全站出款面板对 `public_cash` 默认仅显示合并单一可用总余额并折叠来源批次，对 `company` 默认开启系统自动顺序扣减并折叠来源拆解，保留手工微调折叠入口。
+2. **《集团资金池与项目内部银行总表》（`/资金账户/内部银行总表`，`/fund-account-internal-bank/*`）**：
+   - 纯读侧实时确定性聚合投影（开放财务三岗、`comprehensive_director`、`chairman`、`general_manager`、`deputy_general_manager`、`super_admin` 只读查阅与 `.xlsx` 导出）：上半区列示全部启用中我方对公户与公共现金实盘余额（`physicalTotalBalanceYuan`），下半区按项目实时核算期间实收进池（排除 `included_in_opening`）、从池实付（合同实付仅计实打现金 `cashPaidCents`，不含对外出借抵扣）、期间净头寸与含期初归属综合净头寸（正数「存池结余（+）」、负数「占用资金池（-）」），支持点击项目下钻逐笔流水与原单跳转；
+   - 顶部账实强校验恒等式：`物理资金实盘总余额 === ① 各项目综合净头寸 + ② 公司日常收支净额 + ③ 外部借入净未还 − 对外出借/暂支净未收 + ④ 公司统筹池与期初未分配基准余额（含统筹资金入账 `CompanyPoolReceipt` 与无项目混池现金回流）`；精准勾稽至分，`0.00` 展示绿标「总分一致 · 账实严丝合缝」，非零（如在途转款冻结、跨日截断互转或未知余额账户）如实列明原因绝不凑平。
+3. **历史存量与老项目三通道（迁移 `#409`）**：
+   - **通道 1 · 合同冲抵系统外老项目旧欠核销（`ContractLegacyDebtOffset`，`/合同管理/老项目旧欠抵扣/*`）**：严守「三不改一精准」——绝不修改原合同纸面已结/已付总额与应付余额、绝不动任何银行或公共现金余额、生效后精准投影扣减该新项目经营总账 `confirmed_cost`（表内合同同步扣减 `linkedCompanyEntityId` 公司分账成本）并触发项目收口失效重算；事务锁内执行防负成本硬护栏（累计核销 + 冲减原成本类现金回流 ≤ 合同累计有效已确认结算成本）；5 态状态机，综合部/合同部/财务可提交，**`finance_director`（财务主管）复核通过即生效**（自审及冲销须本人登录密码二次确认），会计与高管只读，合同详情页显式展示「纸面已结 − 抵扣老项目旧欠 = 本项目真实成本」。
+   - **通道 2 · 系统外老项目回款 / 公司统筹自有资金入账（`CompanyPoolReceipt`，`/资金账户/统筹资金入账/*`）**：5 态状态机，覆盖老项目回款、公司自有统筹注入与其他统筹资金，执行动态 `latestConfirmed.asOfDate` 三态防错与双轨把关；`post_opening_add` 生效时实时增加目标账户余额并建 `projectStatus = 'pending', projectId = null` 统筹池批次（全站出款可用），**绝不生成外部借款/待还本金、绝不写入任何系统新项目利润**；支持跨 `correction` / 批次占用防线密码确认冲销，完整接入资金明细账（`company_pool_receipt` / `company_pool_receipt_reversal`）与内部银行总表桶 ④。
+   - **通道 3 · 多项目混池现金回流升级（`ProjectCashReturnRegistration.attributionScope`）**：扩展 `attributionScope: 'project' | 'company_pool'` 与可空 `projectId`（数据库 CHECK 保证 `company_pool => projectId IS NULL AND sourceKind = 'other' AND reduceOriginalCost = false`）；混池回流无需绑定单一项目，实收现金进入公共现金 `projectStatus = 'pending'` 统筹池、手续费记公司日常资金费用（不强挂任何单一项目经营成本），同步接入内部银行总表桶 ④ 保证账实勾稽 `0.00`。

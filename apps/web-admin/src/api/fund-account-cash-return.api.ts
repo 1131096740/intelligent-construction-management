@@ -236,7 +236,7 @@ async function parseJsonOrThrow<T>(response: Response, fallback: string): Promis
   );
 }
 
-export async function fetchProjectCashReturnOptions(projectId?: string) {
+export async function fetchProjectCashReturnOptions(projectId?: string | null) {
   const qs = projectId ? `?${new URLSearchParams({ projectId })}` : "";
   return parseJsonOrThrow<ProjectCashReturnOptions>(
     await apiFetch(`/project-cash-returns/options${qs}`),

@@ -558,7 +558,7 @@ async function uploadCashReturnEvidenceWithCapability(projectId: string | undefi
 async function registerCashReturnWithCapability(
   payload: Parameters<typeof registerProjectCashReturn>[0]
 ) {
-  const capability = await fetchProjectCashReturnOptions(payload.projectId || undefined);
+  const capability = await fetchProjectCashReturnOptions(payload.projectId);
   const operationAllowed = capability.canRegister;
   if (!operationAllowed) throw new Error("当前岗位无权登记项目现金回流");
   return registerProjectCashReturn(payload);

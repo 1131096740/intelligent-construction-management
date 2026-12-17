@@ -364,6 +364,7 @@ export class CompanyPoolReceiptService {
 
       return {
         accounts,
+        canCreate: accounts.length > 0,
         receiptCategories: COMPANY_POOL_RECEIPT_CATEGORIES.map((value) => ({
           value,
           label: COMPANY_POOL_RECEIPT_CATEGORY_LABELS[value]

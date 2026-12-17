@@ -204,6 +204,36 @@ async function loadProjectOptions(projectId?: string) {
   }
 }
 
+async function uploadContractLegacyDebtOffsetEvidenceWithCapability(
+  projectId: string | undefined,
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchContractLegacyDebtOffsetOptions(projectId);
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前岗位无权上传老项目旧欠抵扣佐证文件");
+  return uploadContractLegacyDebtOffsetEvidence(file, idempotencyKey);
+}
+
+async function createContractLegacyDebtOffsetWithCapability(
+  payload: Parameters<typeof createContractLegacyDebtOffset>[0]
+) {
+  const capability = await fetchContractLegacyDebtOffsetOptions(payload.projectId);
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前岗位无权提交老项目旧欠抵扣核销");
+  return createContractLegacyDebtOffset(payload);
+}
+
+async function resubmitContractLegacyDebtOffsetWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitContractLegacyDebtOffset>[1]
+) {
+  const capability = await fetchContractLegacyDebtOffsetDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
+  return resubmitContractLegacyDebtOffset(id, payload);
+}
+
 async function handleEvidenceFilesChange(files: UploadFile[]) {
   stagedEvidenceFiles.value = files;
   const latest = files[files.length - 1];
@@ -213,7 +243,8 @@ async function handleEvidenceFilesChange(files: UploadFile[]) {
   uploading.value = true;
   submitError.value = "";
   try {
-    evidenceFile.value = await uploadContractLegacyDebtOffsetEvidence(
+    evidenceFile.value = await uploadContractLegacyDebtOffsetEvidenceWithCapability(
+      form.projectId || undefined,
       raw,
       crypto.randomUUID()
     );
@@ -296,11 +327,11 @@ async function submit() {
     };
 
     const result = isResubmit.value && editId.value
-      ? await resubmitContractLegacyDebtOffset(editId.value, {
+      ? await resubmitContractLegacyDebtOffsetWithCapability(editId.value, {
           expectedRevision: editRevision.value,
           ...common
         })
-      : await createContractLegacyDebtOffset({
+      : await createContractLegacyDebtOffsetWithCapability({
           ...common,
           confirmationPassword: form.confirmationPassword.trim() || undefined,
           idempotencyKey: form.idempotencyKey

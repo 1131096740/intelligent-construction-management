@@ -96,14 +96,60 @@ async function load() {
   }
 }
 
+async function downloadContractLegacyDebtOffsetFileWithCapability(
+  fileId: string,
+  body: Parameters<typeof downloadPrivateFileByTicket>[1]
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+  if (!operationAllowed) throw new Error("当前账号无权下载该佐证文件");
+  return downloadPrivateFileByTicket(fileId, body);
+}
+
+async function confirmContractLegacyDebtOffsetWithCapability(
+  id: string,
+  payload: Parameters<typeof confirmContractLegacyDebtOffset>[1]
+) {
+  const capability = await fetchContractLegacyDebtOffsetDetail(id);
+  const operationAllowed = capability.canConfirm;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权复核确认");
+  return confirmContractLegacyDebtOffset(id, payload);
+}
+
+async function returnContractLegacyDebtOffsetWithCapability(
+  id: string,
+  payload: Parameters<typeof returnContractLegacyDebtOffset>[1]
+) {
+  const capability = await fetchContractLegacyDebtOffsetDetail(id);
+  const operationAllowed = capability.canReturn;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权退回");
+  return returnContractLegacyDebtOffset(id, payload);
+}
+
+async function cancelContractLegacyDebtOffsetWithCapability(
+  id: string,
+  payload: Parameters<typeof cancelContractLegacyDebtOffset>[1]
+) {
+  const capability = await fetchContractLegacyDebtOffsetDetail(id);
+  const operationAllowed = capability.canCancel;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权作废放弃");
+  return cancelContractLegacyDebtOffset(id, payload);
+}
+
+async function reverseContractLegacyDebtOffsetWithCapability(
+  id: string,
+  payload: Parameters<typeof reverseContractLegacyDebtOffset>[1]
+) {
+  const capability = await fetchContractLegacyDebtOffsetDetail(id);
+  const operationAllowed = capability.canReverse;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权冲销作废");
+  return reverseContractLegacyDebtOffset(id, payload);
+}
+
 async function downloadFile(file: FundReceiptEvidenceFile) {
   actionError.value = "";
   try {
-    const cap = await getPrivateFileDownloadTicketCapability(file.id);
-    if (!cap.availableActions.includes("create_private_file_download_ticket")) {
-      throw new Error("当前账号无权下载该佐证文件");
-    }
-    await downloadPrivateFileByTicket(file.id, {});
+    await downloadContractLegacyDebtOffsetFileWithCapability(file.id, {});
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "附件下载失败");
   }
@@ -117,7 +163,7 @@ async function submitConfirm() {
   busy.value = true;
   actionError.value = "";
   try {
-    detail.value = await confirmContractLegacyDebtOffset(detail.value.id, {
+    detail.value = await confirmContractLegacyDebtOffsetWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
       reviewNote: confirmForm.reviewNote.trim()
     });
@@ -138,7 +184,7 @@ async function submitReturn() {
   busy.value = true;
   actionError.value = "";
   try {
-    detail.value = await returnContractLegacyDebtOffset(detail.value.id, {
+    detail.value = await returnContractLegacyDebtOffsetWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
       returnReason: returnForm.returnReason.trim()
     });
@@ -159,7 +205,7 @@ async function submitCancel() {
   busy.value = true;
   actionError.value = "";
   try {
-    detail.value = await cancelContractLegacyDebtOffset(detail.value.id, {
+    detail.value = await cancelContractLegacyDebtOffsetWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
       cancelReason: cancelForm.cancelReason.trim()
     });
@@ -192,7 +238,7 @@ async function submitReverse() {
   busy.value = true;
   actionError.value = "";
   try {
-    detail.value = await reverseContractLegacyDebtOffset(detail.value.id, {
+    detail.value = await reverseContractLegacyDebtOffsetWithCapability(detail.value.id, {
       reversalReason: reverseForm.reversalReason.trim(),
       confirmationPassword: reverseForm.confirmationPassword.trim(),
       idempotencyKey: reverseForm.idempotencyKey

@@ -185,7 +185,8 @@ export class ContractLegacyDebtOffsetService {
           insideContracts: [],
           outsideContracts: [],
           companies: [],
-          directConfirmRequiresPassword: isFinanceDirector
+          directConfirmRequiresPassword: isFinanceDirector,
+          canCreate: true
         };
       }
 
@@ -422,7 +423,8 @@ export class ContractLegacyDebtOffsetService {
         insideContracts,
         outsideContracts: [...outsideFactItems, ...historicalOutsideItems],
         companies: [...companyMap.values()],
-        directConfirmRequiresPassword: isFinanceDirector
+        directConfirmRequiresPassword: isFinanceDirector,
+        canCreate: true
       };
     });
   }

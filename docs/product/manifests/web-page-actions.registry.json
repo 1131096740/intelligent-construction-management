@@ -14200,6 +14200,398 @@
           "name": "reverseLoanBilateralOffset"
         }
       ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/新建",
+        "/合同管理/老项目旧欠抵扣/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadContractLegacyDebtOffsetEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "uploadContractLegacyDebtOffsetEvidence"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.create",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/新建",
+        "/合同管理/老项目旧欠抵扣/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createContractLegacyDebtOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "createContractLegacyDebtOffset"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/新建",
+        "/合同管理/老项目旧欠抵扣/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitContractLegacyDebtOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "resubmitContractLegacyDebtOffset"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmContractLegacyDebtOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "confirmContractLegacyDebtOffset"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.return",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnContractLegacyDebtOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "returnContractLegacyDebtOffset"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelContractLegacyDebtOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "cancelContractLegacyDebtOffset"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseContractLegacyDebtOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "reverseContractLegacyDebtOffset"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadContractLegacyDebtOffsetFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/新建",
+        "/资金账户/统筹资金入账/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCompanyPoolReceiptEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "uploadCompanyPoolReceiptEvidence"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/新建",
+        "/资金账户/统筹资金入账/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "registerCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/新建",
+        "/资金账户/统筹资金入账/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "resubmitCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "confirmCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "returnCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "cancelCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "reverseCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadCompanyPoolReceiptFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
     }
   ]
 }

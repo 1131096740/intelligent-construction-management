@@ -41,6 +41,7 @@ export interface ContractLegacyDebtOffsetOptions {
   outsideContracts: LegacyDebtOffsetOutsideContractOption[];
   companies: Array<{ id: string; name: string }>;
   directConfirmRequiresPassword: boolean;
+  canCreate: boolean;
 }
 
 export interface ContractLegacyDebtOffsetRecord {

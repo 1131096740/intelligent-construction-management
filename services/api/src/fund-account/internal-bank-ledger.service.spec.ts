@@ -566,17 +566,42 @@ describe("InternalBankLedgerService projection & reconciliation", () => {
             occurredDate: "2026-12-07",
             sequenceOrder: 9
           }),
-          // Phase 2 hook: CompanyPoolReceipt (even if history-details falls back businessKind to correction while keeping kind)
+          // Phase 2 integrated CompanyPoolReceipt (+100,000 then -20,000 reversal = net +80,000; included_in_opening ignored)
           makeLedgerEntry({
             id: "co1-pool-rcpt",
             scopeKey: "company:co-1",
             accountName: "云南署舜建设有限公司",
             kind: "company_pool_receipt",
-            businessKind: "correction",
+            businessKind: "company_pool_receipt",
             direction: "inflow",
-            changeYuan: "+80000.0000",
+            changeYuan: "+100000.0000",
             occurredDate: "2026-12-08",
             sequenceOrder: 10
+          }),
+          makeLedgerEntry({
+            id: "co1-pool-rcpt-rev",
+            scopeKey: "company:co-1",
+            accountName: "云南署舜建设有限公司",
+            kind: "company_pool_receipt_reversal",
+            businessKind: "company_pool_receipt_reversal",
+            direction: "outflow",
+            changeYuan: "-20000.0000",
+            occurredDate: "2026-12-08",
+            sequenceOrder: 11
+          }),
+          makeLedgerEntry({
+            id: "co1-pool-rcpt-opening",
+            scopeKey: "company:co-1",
+            accountName: "云南署舜建设有限公司",
+            kind: "company_pool_receipt",
+            businessKind: "company_pool_receipt",
+            affectsBalance: false,
+            includedInOpening: true,
+            direction: "none",
+            changeYuan: null,
+            originalAmountYuan: "50000.0000",
+            occurredDate: "2026-11-28",
+            sequenceOrder: 12
           })
         ]
       },

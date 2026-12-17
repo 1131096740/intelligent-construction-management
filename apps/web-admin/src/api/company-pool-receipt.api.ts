@@ -42,6 +42,7 @@ export interface CompanyPoolReceiptAccountOption {
 
 export interface CompanyPoolReceiptOptions {
   accounts: CompanyPoolReceiptAccountOption[];
+  canCreate: boolean;
   receiptCategories: Array<{
     value: CompanyPoolReceiptCategory;
     label: string;

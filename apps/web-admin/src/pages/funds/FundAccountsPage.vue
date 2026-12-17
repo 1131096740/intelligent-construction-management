@@ -75,6 +75,18 @@ const isAccountantReadonly = computed(() =>
 const canRegisterNonOperatingIncome = computed(() =>
   data.value.accounts.some(account => account.canRegisterAdvance)
 );
+const canViewInternalBank = computed(() =>
+  ([
+    "finance_director",
+    "finance_staff",
+    "finance_accountant",
+    "comprehensive_director",
+    "chairman",
+    "general_manager",
+    "deputy_general_manager",
+    "super_admin"
+  ] as const).some((role) => userRoleSet.value.has(role))
+);
 const VALID_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company-pool-receipts", "company", "transfers", "principal-returns", "handover", "history"]);
 const READONLY_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company-pool-receipts", "company", "principal-returns", "history"]);
 type FundAccountGroup = "accounts" | "receipts" | "transfers-custody" | "principal-returns" | "history";
@@ -618,6 +630,9 @@ function openNonOperatingIncomeCreate() {
 function openCompanyPoolReceiptCreate() {
   openRouteInNewTab(router, "/资金账户/统筹资金入账/新建");
 }
+function openInternalBankLedger() {
+  openRouteInNewTab(router, "/资金账户/内部银行总表");
+}
 function openFundReceiptRoute(path: string) {
   openRouteInNewTab(router, path);
 }
@@ -739,6 +754,15 @@ onMounted(load);
         @click="openCompanyPoolReceiptCreate"
       >
         老项目回款 / 统筹资金入账
+      </t-button>
+      <t-button
+        v-if="!isTargetReview && canViewInternalBank"
+        theme="primary"
+        variant="outline"
+        data-testid="fund-accounts-internal-bank-btn"
+        @click="openInternalBankLedger"
+      >
+        集团资金池与项目内部银行总表
       </t-button>
     </div>
     <p
