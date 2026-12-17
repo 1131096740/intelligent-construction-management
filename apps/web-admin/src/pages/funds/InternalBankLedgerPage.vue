@@ -1,0 +1,771 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from "vue";
+import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
+import { formatUnknownApiError } from "../../api/error-message";
+import {
+  exportInternalBankLedgerExcel,
+  fetchInternalBankLedger,
+  fetchInternalBankProjectFlows,
+  type InternalBankLedgerResponse,
+  type InternalBankPhysicalAccountItem,
+  type InternalBankProjectFlowItem,
+  type InternalBankProjectFlowsResponse,
+  type InternalBankProjectPositionItem
+} from "../../api/internal-bank.api";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgResultState from "../../components/JgResultState.vue";
+import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import {
+  buildPoolComponentBreakdownRows,
+  formatInternalBankAmount,
+  internalBankAmountClass,
+  internalBankStatusTagTheme,
+  type PoolComponentBreakdownRow
+} from "./internal-bank-ledger.helpers";
+
+const filters = reactive({
+  asOfDate: "",
+  keyword: "",
+  onlyWithPosition: false
+});
+
+const loading = ref(false);
+const exporting = ref(false);
+const loadError = ref("");
+const ledger = ref<InternalBankLedgerResponse | null>(null);
+const poolCollapseKeys = ref<string[]>([]);
+
+// Project drill-down inline detail panel state
+const flowPanelVisible = ref(false);
+const activeProjectId = ref<string | null>(null);
+const flowsLoading = ref(false);
+const flowsError = ref("");
+const projectFlows = ref<InternalBankProjectFlowsResponse | null>(null);
+
+const hasActiveFilters = computed(
+  () =>
+    Boolean(filters.asOfDate.trim()) ||
+    Boolean(filters.keyword.trim()) ||
+    filters.onlyWithPosition
+);
+
+const poolBreakdownRows = computed(() => buildPoolComponentBreakdownRows(ledger.value));
+
+const physicalAccountColumns: PrimaryTableCol<InternalBankPhysicalAccountItem>[] = [
+  { colKey: "accountName", title: "资金账户名称", minWidth: 200, ellipsis: true },
+  { colKey: "accountKind", title: "账户类型", width: 140 },
+  { colKey: "asOfDate", title: "最近核对日期", width: 130, align: "center" },
+  { colKey: "confirmedBalanceYuan", title: "已确认可用余额", width: 180, align: "right" },
+  { colKey: "heldTransferAmountYuan", title: "在途转款冻结", width: 150, align: "right" },
+  { colKey: "custodianLabel", title: "保管口径", width: 140 }
+];
+
+const projectPositionColumns: PrimaryTableCol<InternalBankProjectPositionItem>[] = [
+  { colKey: "projectCode", title: "项目编号", width: 130 },
+  { colKey: "projectName", title: "项目名称", minWidth: 200, ellipsis: true },
+  { colKey: "openingAttributedYuan", title: "期初基准归属", width: 150, align: "right" },
+  { colKey: "inflowYuan", title: "期间实收进池", width: 150, align: "right" },
+  { colKey: "outflowYuan", title: "期间从池实付", width: 150, align: "right" },
+  { colKey: "netPositionYuan", title: "期间净头寸", width: 165, align: "right" },
+  { colKey: "netPositionStatusLabel", title: "期间状态", width: 140, align: "center" },
+  { colKey: "comprehensivePositionYuan", title: "综合净头寸（含期初）", width: 180, align: "right" },
+  { colKey: "flowCount", title: "动余额笔数", width: 105, align: "right" },
+  { colKey: "actions", title: "流水下钻", width: 110, align: "center" }
+];
+
+const poolBreakdownColumns: PrimaryTableCol<PoolComponentBreakdownRow>[] = [
+  { colKey: "groupLabel", title: "资金池构成", width: 160 },
+  { colKey: "itemName", title: "核算项目", minWidth: 220 },
+  { colKey: "detailText", title: "组成明细说明", minWidth: 320, ellipsis: true },
+  { colKey: "amountYuan", title: "对资金池净额", width: 180, align: "right" }
+];
+
+const flowColumns: PrimaryTableCol<InternalBankProjectFlowItem>[] = [
+  { colKey: "occurredDate", title: "业务日期", width: 115, align: "center" },
+  { colKey: "businessKindLabel", title: "业务类型", width: 155 },
+  { colKey: "accountName", title: "出入资金账户", width: 160, ellipsis: true },
+  { colKey: "summary", title: "摘要与往来方", minWidth: 220, ellipsis: true },
+  { colKey: "signedChangeYuan", title: "进出池现金变动", width: 155, align: "right" },
+  { colKey: "originalAmountYuan", title: "原单总额", width: 135, align: "right" },
+  { colKey: "detailLink", title: "原单跳转", width: 105, align: "center" }
+];
+
+async function loadLedger() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    ledger.value = await fetchInternalBankLedger({
+      asOfDate: filters.asOfDate.trim() || undefined,
+      keyword: filters.keyword.trim() || undefined,
+      onlyWithPosition: filters.onlyWithPosition
+    });
+  } catch (error) {
+    loadError.value = formatUnknownApiError(error, "加载集团资金池与项目内部银行总表失败");
+  } finally {
+    loading.value = false;
+  }
+}
+
+function handleResetFilters() {
+  filters.asOfDate = "";
+  filters.keyword = "";
+  filters.onlyWithPosition = false;
+  void loadLedger();
+}
+
+async function handleExportExcel() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const result = await exportInternalBankLedgerExcel({
+      asOfDate: filters.asOfDate.trim() || undefined,
+      keyword: filters.keyword.trim() || undefined,
+      onlyWithPosition: filters.onlyWithPosition
+    });
+    MessagePlugin.success(`已导出对账文件：${result.fileName}`);
+  } catch (error) {
+    MessagePlugin.error(formatUnknownApiError(error, "导出 Excel 对账表失败"));
+  } finally {
+    exporting.value = false;
+  }
+}
+
+async function openProjectFlows(project: InternalBankProjectPositionItem) {
+  activeProjectId.value = project.projectId;
+  flowPanelVisible.value = true;
+  flowsLoading.value = true;
+  flowsError.value = "";
+  projectFlows.value = null;
+  try {
+    projectFlows.value = await fetchInternalBankProjectFlows(
+      project.projectId,
+      filters.asOfDate.trim() || undefined
+    );
+  } catch (error) {
+    flowsError.value = formatUnknownApiError(error, "加载该项目资金进出明细失败");
+  } finally {
+    flowsLoading.value = false;
+  }
+}
+
+function closeProjectFlows() {
+  flowPanelVisible.value = false;
+  activeProjectId.value = null;
+  projectFlows.value = null;
+  flowsError.value = "";
+}
+
+function handleProjectRowClick(context: unknown) {
+  const row = (context as { row?: InternalBankProjectPositionItem } | null)?.row;
+  if (row?.projectId) {
+    void openProjectFlows(row);
+  }
+}
+
+onMounted(() => {
+  void loadLedger();
+});
+</script>
+
+<template>
+  <JgWorkbenchShell
+    title="集团资金池与项目内部银行总表"
+    subtitle="实时核对各公司对公户及公共现金实盘余额，自动核算各项目存池结余与占用资金池净头寸，总分严丝合缝。"
+    back-to="/资金账户"
+    back-label="返回资金账户"
+    skeleton="ledger"
+  >
+    <template #actions>
+      <t-space size="small">
+        <t-button
+          theme="primary"
+          :loading="exporting"
+          @click="handleExportExcel"
+        >
+          一键导出 Excel
+        </t-button>
+      </t-space>
+    </template>
+
+    <template #filters>
+      <JgFilterBar
+        v-model:keyword="filters.keyword"
+        filter-mode="server"
+        :embedded="false"
+        keyword-placeholder="搜索项目编号或项目名称"
+        :show-search-button="true"
+        :has-active-filters="hasActiveFilters"
+        :loading="loading"
+        @search="loadLedger"
+        @reset="handleResetFilters"
+      >
+        <t-date-picker
+          v-model="filters.asOfDate"
+          class="ib-date-picker"
+          clearable
+          value-type="YYYY-MM-DD"
+          placeholder="截止日期（默认实时最新）"
+          @change="loadLedger"
+        />
+        <label class="ib-switch-field">
+          <t-switch
+            v-model="filters.onlyWithPosition"
+            @change="loadLedger"
+          />
+          <span class="ib-switch-field__label">仅看有余缺项目</span>
+        </label>
+      </JgFilterBar>
+    </template>
+
+    <template #summary>
+      <section
+        v-if="ledger"
+        class="ib-overview-grid"
+        aria-label="集团资金池核心指标"
+      >
+        <t-card
+          class="ib-kpi-card"
+          :bordered="true"
+        >
+          <div class="ib-kpi-card__label">物理资金实盘总余额</div>
+          <div class="ib-kpi-card__value ib-kpi-card__value--brand">
+            {{ formatInternalBankAmount(ledger.physicalTotalBalanceYuan) }}
+          </div>
+          <div class="ib-kpi-card__meta">
+            汇总 {{ ledger.physicalAccounts.length }} 个账户（含启用中公司对公户及公共现金）
+          </div>
+        </t-card>
+
+        <t-card
+          class="ib-kpi-card"
+          :bordered="true"
+        >
+          <div class="ib-kpi-card__label">项目存池结余合计（+）</div>
+          <div class="ib-kpi-card__value ib-amount--positive">
+            {{ formatInternalBankAmount(ledger.surplusTotalYuan, { signed: true }) }}
+          </div>
+          <div class="ib-kpi-card__meta">
+            共 {{ ledger.surplusProjectCount }} 个项目当前在集团资金池有结余
+          </div>
+        </t-card>
+
+        <t-card
+          class="ib-kpi-card"
+          :bordered="true"
+        >
+          <div class="ib-kpi-card__label">项目占用资金池合计（-）</div>
+          <div class="ib-kpi-card__value ib-amount--negative">
+            {{ formatInternalBankAmount(ledger.deficitTotalYuan) }}
+          </div>
+          <div class="ib-kpi-card__meta">
+            共 {{ ledger.deficitProjectCount }} 个项目当前占用资金池（后续回款自动冲抵）
+          </div>
+        </t-card>
+      </section>
+    </template>
+
+    <JgResultState
+      v-if="loadError"
+      type="error"
+      title="内部银行总表加载失败"
+      :description="loadError"
+      action-label="重新加载总表"
+      @action="loadLedger"
+    />
+
+    <div
+      v-else
+      class="ib-sections"
+    >
+      <!-- 账实勾稽强校验横幅 -->
+      <t-alert
+        v-if="ledger"
+        :theme="ledger.reconciliation.isBalanced ? 'success' : 'warning'"
+        :title="ledger.reconciliation.statusLabel"
+      >
+        <template #message>
+          <div class="ib-recon-banner">
+            <div class="ib-recon-banner__formula">
+              物理资金实盘总余额
+              <strong>{{ formatInternalBankAmount(ledger.reconciliation.physicalTotalBalanceYuan) }}</strong>
+              − 内部头寸总和（①项目 + ②公司日常 + ③外部借贷 + ④统筹池）
+              <strong>{{ formatInternalBankAmount(ledger.reconciliation.sumOfAllInternalPositionsYuan) }}</strong>
+              = 校验差额
+              <strong :class="internalBankAmountClass(ledger.reconciliation.reconciliationDiffYuan)">
+                {{ formatInternalBankAmount(ledger.reconciliation.reconciliationDiffYuan, { signed: true }) }}
+              </strong>
+            </div>
+            <ul
+              v-if="ledger.reconciliation.diffReasons.length > 0"
+              class="ib-recon-banner__reasons"
+            >
+              <li
+                v-for="(reason, idx) in ledger.reconciliation.diffReasons"
+                :key="idx"
+              >
+                {{ reason }}
+              </li>
+            </ul>
+          </div>
+        </template>
+      </t-alert>
+
+      <!-- 上半区：物理资金实盘 -->
+      <JgLedgerCard
+        title="上半区 · 物理资金实盘（公司对公户 + 公共现金）"
+        description="全部启用中我方公司对公户及公共现金最新已确认可用余额，构成集团资金池真实实盘。"
+      >
+        <JgLedgerTable
+          row-key="scopeKey"
+          :data="ledger?.physicalAccounts ?? []"
+          :columns="physicalAccountColumns"
+          :loading="loading"
+          :show-toolbar="false"
+          scroll-mode="natural"
+          empty="暂无已登记的资金账户"
+        >
+          <template #accountKind="{ row }">
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="row.accountKind === 'public_cash' ? 'warning' : 'primary'"
+            >
+              {{ row.accountKind === "public_cash" ? "公共现金" : "公司对公户" }}
+            </t-tag>
+          </template>
+          <template #confirmedBalanceYuan="{ row }">
+            <span
+              class="ib-mono"
+              :class="internalBankAmountClass(row.confirmedBalanceYuan)"
+            >
+              {{
+                row.confirmedBalanceYuan !== null
+                  ? formatInternalBankAmount(row.confirmedBalanceYuan)
+                  : row.hasOpening
+                    ? "余额未知（待核对）"
+                    : "尚未登记期初"
+              }}
+            </span>
+          </template>
+          <template #heldTransferAmountYuan="{ row }">
+            <span class="ib-mono">
+              {{ formatInternalBankAmount(row.heldTransferAmountYuan) }}
+            </span>
+          </template>
+        </JgLedgerTable>
+      </JgLedgerCard>
+
+      <!-- 下半区：各项目内部银行净头寸主表 -->
+      <JgLedgerCard
+        title="下半区 · 各项目内部银行净头寸"
+        description="点击任意项目行或「查看流水」，即可下钻该项目的全部进池/出池动余额逐笔明细并跳转原单。"
+      >
+        <JgLedgerTable
+          row-key="projectId"
+          :data="ledger?.projects ?? []"
+          :columns="projectPositionColumns"
+          :loading="loading"
+          scroll-mode="natural"
+          empty="当前筛选条件下暂无匹配项目"
+          @row-click="handleProjectRowClick"
+        >
+          <template #projectCode="{ row }">
+            <span class="ib-mono">{{ row.projectCode || "—" }}</span>
+          </template>
+          <template #projectName="{ row }">
+            <div class="ib-project-cell">
+              <span class="ib-project-cell__name">{{ row.projectName }}</span>
+              <t-tag
+                v-if="!row.isActive"
+                size="small"
+                variant="light"
+                theme="default"
+              >
+                已停用
+              </t-tag>
+            </div>
+          </template>
+          <template #openingAttributedYuan="{ row }">
+            <span class="ib-mono">
+              {{ formatInternalBankAmount(row.openingAttributedYuan) }}
+            </span>
+          </template>
+          <template #inflowYuan="{ row }">
+            <span class="ib-mono ib-amount--positive">
+              {{ formatInternalBankAmount(row.inflowYuan) }}
+            </span>
+          </template>
+          <template #outflowYuan="{ row }">
+            <span class="ib-mono ib-amount--negative">
+              {{ formatInternalBankAmount(row.outflowYuan) }}
+            </span>
+          </template>
+          <template #netPositionYuan="{ row }">
+            <span
+              class="ib-mono ib-amount-strong"
+              :class="internalBankAmountClass(row.netPositionYuan)"
+            >
+              {{ formatInternalBankAmount(row.netPositionYuan, { signed: true }) }}
+            </span>
+          </template>
+          <template #netPositionStatusLabel="{ row }">
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="internalBankStatusTagTheme(row.netPositionStatus)"
+            >
+              {{ row.netPositionStatusLabel }}
+            </t-tag>
+          </template>
+          <template #comprehensivePositionYuan="{ row }">
+            <span
+              class="ib-mono ib-amount-strong"
+              :class="internalBankAmountClass(row.comprehensivePositionYuan)"
+            >
+              {{ formatInternalBankAmount(row.comprehensivePositionYuan, { signed: true }) }}
+            </span>
+          </template>
+          <template #actions="{ row }">
+            <t-button
+              theme="primary"
+              variant="text"
+              size="small"
+              @click.stop="openProjectFlows(row)"
+            >
+              查看流水
+            </t-button>
+          </template>
+        </JgLedgerTable>
+      </JgLedgerCard>
+
+      <!-- 项目逐笔流水展开明细卡（替代右侧抽屉，全宽展示更清晰） -->
+      <JgLedgerCard
+        v-if="flowPanelVisible"
+        :title="
+          projectFlows
+            ? `${projectFlows.project.projectName} · 内部银行资金流水明细（共 ${projectFlows.totalCount} 笔）`
+            : '项目内部银行资金流水明细'
+        "
+        description="按业务日期倒序列示该项目核对日后全部动余额进池/出池逐笔记录，点击原单跳转可核验原始单据。"
+      >
+        <template #actions>
+          <t-button
+            variant="outline"
+            size="small"
+            @click="closeProjectFlows"
+          >
+            收起流水明细
+          </t-button>
+        </template>
+
+        <JgResultState
+          v-if="flowsError"
+          type="error"
+          title="加载项目资金明细失败"
+          :description="flowsError"
+        />
+
+        <div
+          v-else
+          class="ib-drawer-body"
+        >
+          <section
+            v-if="projectFlows"
+            class="ib-drawer-summary"
+          >
+            <div class="ib-drawer-summary__item">
+              <span class="ib-drawer-summary__label">期初基准归属</span>
+              <strong class="ib-mono">
+                {{ formatInternalBankAmount(projectFlows.project.openingAttributedYuan) }}
+              </strong>
+            </div>
+            <div class="ib-drawer-summary__item">
+              <span class="ib-drawer-summary__label">期间实收进池</span>
+              <strong class="ib-mono ib-amount--positive">
+                {{ formatInternalBankAmount(projectFlows.project.inflowYuan) }}
+              </strong>
+            </div>
+            <div class="ib-drawer-summary__item">
+              <span class="ib-drawer-summary__label">期间从池实付</span>
+              <strong class="ib-mono ib-amount--negative">
+                {{ formatInternalBankAmount(projectFlows.project.outflowYuan) }}
+              </strong>
+            </div>
+            <div class="ib-drawer-summary__item">
+              <span class="ib-drawer-summary__label">期间净头寸</span>
+              <strong
+                class="ib-mono"
+                :class="internalBankAmountClass(projectFlows.project.netPositionYuan)"
+              >
+                {{ formatInternalBankAmount(projectFlows.project.netPositionYuan, { signed: true }) }}
+              </strong>
+            </div>
+            <div class="ib-drawer-summary__item">
+              <span class="ib-drawer-summary__label">综合净头寸（含期初）</span>
+              <strong
+                class="ib-mono"
+                :class="internalBankAmountClass(projectFlows.project.comprehensivePositionYuan)"
+              >
+                {{
+                  formatInternalBankAmount(projectFlows.project.comprehensivePositionYuan, {
+                    signed: true
+                  })
+                }}
+              </strong>
+            </div>
+          </section>
+
+          <JgLedgerTable
+            row-key="id"
+            :data="projectFlows?.flows ?? []"
+            :columns="flowColumns"
+            :loading="flowsLoading"
+            :show-toolbar="false"
+            scroll-mode="natural"
+            empty="该项目在核对日后暂无动余额资金流入或流出记录"
+          >
+            <template #summary="{ row }">
+              <div class="ib-flow-summary">
+                <div class="ib-flow-summary__title">{{ row.summary }}</div>
+                <div class="ib-flow-summary__meta">
+                  {{ row.payerName }} → {{ row.payeeName }}
+                  <span v-if="row.businessCode"> · {{ row.businessCode }}</span>
+                </div>
+              </div>
+            </template>
+            <template #signedChangeYuan="{ row }">
+              <span
+                class="ib-mono ib-amount-strong"
+                :class="internalBankAmountClass(row.signedChangeYuan)"
+              >
+                {{ formatInternalBankAmount(row.signedChangeYuan, { signed: true }) }}
+              </span>
+            </template>
+            <template #originalAmountYuan="{ row }">
+              <span class="ib-mono">
+                {{ formatInternalBankAmount(row.originalAmountYuan) }}
+              </span>
+            </template>
+            <template #detailLink="{ row }">
+              <JgBusinessRecordLink
+                v-if="row.detailPath"
+                :to="row.detailPath"
+                :label="row.detailActionLabel || '查看原单'"
+                :new-tab="true"
+              />
+              <span
+                v-else
+                class="ib-muted"
+              >
+                —
+              </span>
+            </template>
+          </JgLedgerTable>
+        </div>
+      </JgLedgerCard>
+
+      <!-- 池子其余构成折叠卡 -->
+      <t-collapse
+        v-model="poolCollapseKeys"
+        class="ib-pool-collapse"
+      >
+        <t-collapse-panel
+          value="pool-components"
+          header="查看集团资金池完整构成（①项目 + ②公司日常 + ③外部借贷 + ④公司统筹池）"
+        >
+          <JgLedgerTable
+            row-key="id"
+            :data="poolBreakdownRows"
+            :columns="poolBreakdownColumns"
+            :loading="loading"
+            :show-toolbar="false"
+            scroll-mode="natural"
+            empty="暂无数据"
+          >
+            <template #amountYuan="{ row }">
+              <span
+                class="ib-mono ib-amount-strong"
+                :class="internalBankAmountClass(row.amountYuan)"
+              >
+                {{ formatInternalBankAmount(row.amountYuan, { signed: row.signed }) }}
+              </span>
+            </template>
+          </JgLedgerTable>
+          <p
+            v-if="ledger"
+            class="ib-caliber-note"
+          >
+            {{ ledger.caliberNote }}
+          </p>
+        </t-collapse-panel>
+      </t-collapse>
+    </div>
+  </JgWorkbenchShell>
+</template>
+
+<style scoped>
+.ib-date-picker {
+  width: 220px;
+}
+
+.ib-switch-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-height: var(--jg-layout-control-height);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  cursor: pointer;
+}
+
+.ib-switch-field__label {
+  white-space: nowrap;
+}
+
+.ib-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-md);
+}
+
+.ib-kpi-card__label {
+  font-size: var(--jg-font-size-summary-label);
+  color: var(--jg-color-text-secondary);
+  margin-bottom: var(--jg-space-xs);
+}
+
+.ib-kpi-card__value {
+  font-family: var(--jg-font-family-mono);
+  font-size: var(--jg-font-size-hero-amount);
+  font-weight: var(--jg-font-weight-bold);
+  line-height: var(--jg-line-height-tight);
+  color: var(--jg-color-text-primary);
+}
+
+.ib-kpi-card__value--brand {
+  color: var(--jg-color-brand);
+}
+
+.ib-kpi-card__meta {
+  margin-top: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.ib-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+}
+
+.ib-recon-banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  font-size: var(--jg-font-size-body);
+}
+
+.ib-recon-banner__formula {
+  line-height: var(--jg-line-height-body);
+}
+
+.ib-recon-banner__reasons {
+  margin: var(--jg-space-xs) 0 0;
+  padding-left: var(--jg-space-lg);
+  color: var(--jg-color-text-secondary);
+}
+
+.ib-project-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.ib-project-cell__name {
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-primary);
+}
+
+.ib-mono {
+  font-family: var(--jg-font-family-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ib-amount-strong {
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.ib-amount--positive {
+  color: var(--jg-color-success);
+}
+
+.ib-amount--negative {
+  color: var(--jg-color-danger);
+}
+
+.ib-amount--neutral {
+  color: var(--jg-color-text-secondary);
+}
+
+.ib-pool-collapse {
+  background: var(--jg-color-bg-panel);
+  border-radius: var(--jg-radius-panel);
+}
+
+.ib-caliber-note {
+  margin: var(--jg-space-md) 0 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  line-height: var(--jg-line-height-body);
+}
+
+.ib-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+}
+
+.ib-drawer-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+}
+
+.ib-drawer-summary__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+}
+
+.ib-drawer-summary__label {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.ib-flow-summary__title {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.ib-flow-summary__meta {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.ib-muted {
+  color: var(--jg-color-text-tertiary);
+}
+
+@media (max-width: 1023px) {
+  .ib-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

@@ -522,6 +522,24 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { requiredGlobalRoleKeys: fundAccountRoleKeys, title: "资金账户" }
       },
       {
+        path: "资金账户/内部银行总表",
+        component: () => import("../pages/funds/InternalBankLedgerPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "finance_director",
+            "finance_staff",
+            "finance_accountant",
+            "comprehensive_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager",
+            "super_admin"
+          ],
+          title: "集团资金池与项目内部银行总表",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
         path: "借款总台账",
         component: () => import("../pages/loan-ledger/LoanLedgerPage.vue"),
         meta: { requiredGlobalRoleKeys: loanLedgerRoleKeys, title: "借款总台账" }

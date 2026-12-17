@@ -18,6 +18,8 @@ import { FundAccountCashReturnService } from "./fund-account-cash-return.service
 import { FundAccountController } from "./fund-account.controller";
 import { FundAccountLedgerController } from "./fund-account-ledger.controller";
 import { FundAccountLedgerExcelService } from "./fund-account-ledger-excel.service";
+import { InternalBankLedgerController } from "./internal-bank-ledger.controller";
+import { InternalBankLedgerService } from "./internal-bank-ledger.service";
 import { FundAccountTransferController } from "./fund-account-transfer.controller";
 import { FundAccountTransferNotificationService } from "./fund-account-transfer-notification.service";
 import { FundAccountTransferService } from "./fund-account-transfer.service";
@@ -41,6 +43,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundPrincipalReturnController,
     FundAccountController,
     FundAccountLedgerController,
+    InternalBankLedgerController,
     FundAccountTransferController,
     FundAccountAdvanceController,
     FundAccountCashReturnController,
@@ -58,6 +61,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundAccountTransferNotificationService,
     FundAccountService,
     FundAccountLedgerExcelService,
+    InternalBankLedgerService,
     FundAccountTransferService,
     FundAccountAdvanceService,
     FundAccountCashReturnService,
@@ -72,6 +76,6 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundPrincipalReturnNotificationService,
     FundReceiptReviewNotificationService
   ],
-  exports: [FundAccountService, FundAccountLedgerExcelService, BankFeeService],
+  exports: [FundAccountService, FundAccountLedgerExcelService, InternalBankLedgerService, BankFeeService],
 })
 export class FundAccountModule {}
