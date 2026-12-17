@@ -578,7 +578,7 @@ export class FundPrincipalReturnService {
       const delegated = global ? [] : await this.delegatedApplications(tx,actor,projectIds);
       if (!global && !projectIds.length) {
         if (!delegated.length) throw new ForbiddenException("当前账号不可查看垫资本金归还");
-        return {items:delegated,payableScopeKeys:[],canReversePayment:false};
+        return {items:delegated,payableScopeKeys:[]};
       }
       const scoped = global ? {} : {projectId:{in:projectIds}};
       const [receipts,advances,advanceAdjustments,proxies,applications,payableScopeSplit,rollingData] = await Promise.all([
