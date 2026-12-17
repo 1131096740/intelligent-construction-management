@@ -38,6 +38,42 @@ async function loginWithMockedAuth(page: Page, roleKeys: string[], globalRoleKey
 async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false, paymentReviewGranted = () => false) {
   await mockRead(page, "/api/projects", []);
   await mockRead(page, "/api/contracts/contract-version-e2e/work-completions", { canRegister: false, entries: [] });
+  await mockRead(page, "/api/contract-legacy-debt-offsets/contract-summary", {
+    contractId: null,
+    affiliateContractFactId: null,
+    paperSettledCents: "0",
+    paperSettledYuan: "0.00",
+    confirmedOffsetCents: "0",
+    confirmedOffsetYuan: "0.00",
+    pendingOffsetCents: "0",
+    pendingOffsetYuan: "0.00",
+    cashReturnOffsetCents: "0",
+    cashReturnOffsetYuan: "0.00",
+    realProjectCostCents: "0",
+    realProjectCostYuan: "0.00",
+    remainingOffsettableCents: "0",
+    remainingOffsettableYuan: "0.00",
+    confirmedCount: 0,
+    pendingCount: 0,
+    canCreate: false,
+    items: []
+  });
+  await mockRead(page, "/api/contract-legacy-debt-offsets", {
+    items: [],
+    summary: {
+      totalConfirmedCount: 0,
+      totalConfirmedAmountCents: "0",
+      totalConfirmedAmountYuan: "0.00",
+      totalPendingCount: 0,
+      totalPendingAmountCents: "0",
+      totalPendingAmountYuan: "0.00",
+      bySupplier: [],
+      byLegacyProject: []
+    },
+    canCreate: false,
+    isFinanceDirector: false
+  });
+  await mockRead(page, "/api/company-pool-receipts", { items: [], canCreate: false });
   await mockRead(page, "/api/approval-forms/contract_version/contract-version-e2e/capability", { available: false });
   await mockRead(page, "/api/approval-forms/payment_request/FK-E2E-001/capability", { available: false });
   await mockRead(page, "/api/approval-forms/settlement/JS-E2E-001/capability", { available: false });
