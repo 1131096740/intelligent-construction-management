@@ -100,6 +100,48 @@
       </t-tag>
     </div>
 
+    <div
+      v-if="showLegacyDebtDeductStrip && legacyDebtSummary"
+      class="legacy-debt-deduct-strip"
+      data-testid="contract-legacy-debt-deduct-strip"
+    >
+      <div class="legacy-debt-deduct-strip__info">
+        <strong>老项目旧欠抵扣口径：</strong>
+        <span>
+          纸面已结 ¥{{ formatLedgerMoney(legacyDebtSummary.paperSettledYuan) }}
+          − 抵扣老项目旧欠 ¥{{ formatLedgerMoney(legacyDebtSummary.confirmedOffsetYuan) }}
+          = 本项目真实成本 ¥{{ formatLedgerMoney(legacyDebtSummary.realProjectCostYuan) }}
+        </span>
+        <t-tag
+          v-if="legacyDebtSummary.pendingCount > 0"
+          theme="warning"
+          variant="light"
+          size="small"
+        >
+          另有 {{ legacyDebtSummary.pendingCount }} 笔待复核（¥{{ formatLedgerMoney(legacyDebtSummary.pendingOffsetYuan) }}）
+        </t-tag>
+      </div>
+      <div class="legacy-debt-deduct-strip__actions">
+        <t-button
+          v-if="legacyDebtSummary.confirmedCount > 0 || legacyDebtSummary.pendingCount > 0"
+          size="small"
+          variant="outline"
+          @click="openContractLegacyDebtList"
+        >
+          查看抵扣明细
+        </t-button>
+        <t-button
+          v-if="legacyDebtSummary.canCreate"
+          size="small"
+          theme="primary"
+          variant="outline"
+          @click="openCreateContractLegacyDebt"
+        >
+          发起老项目旧欠抵扣
+        </t-button>
+      </div>
+    </div>
+
     <t-dialog
       v-model:visible="archiveBundleDialog"
       header="打包电子归档"
@@ -995,7 +1037,7 @@ import {
   FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY
 } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToYuanText, formatYuanDisplay } from "../../lib/money";
 import { contractDetailChainLinks } from "../business-chain-links.config";
 import {
   buildContractDetailHeader,
@@ -1021,6 +1063,14 @@ import {
   type NormalizedContractChangeVersion
 } from "./contract-change.state";
 import { contractVersionStatusLabel, formatContractVersionLabel } from "./contract-labels";
+import {
+  fetchContractLegacyDebtOffsetSummary,
+  type ContractLegacyDebtOffsetSummaryResponse
+} from "../../api/core-flow-read.api";
+
+function formatLedgerMoney(value: string | null | undefined): string {
+  return formatYuanDisplay(value, { currencyPrefix: "" });
+}
 
 function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEntryDraftPayload {
   return {
@@ -1696,6 +1746,44 @@ const contractSettlementPaymentView = computed(
     calculationNote: contractSettlementBlockMessage
   }
 );
+const legacyDebtSummary = ref<ContractLegacyDebtOffsetSummaryResponse | null>(null);
+const showLegacyDebtDeductStrip = computed(() => {
+  const s = legacyDebtSummary.value;
+  if (!s) return false;
+  return s.confirmedCount > 0 || s.pendingCount > 0 || (isEffectiveContract.value && s.canCreate);
+});
+watch(
+  () => contractDetail.value?.id,
+  async (nextContractId) => {
+    legacyDebtSummary.value = null;
+    if (!nextContractId) return;
+    try {
+      legacyDebtSummary.value = await fetchContractLegacyDebtOffsetSummary({
+        contractId: nextContractId
+      });
+    } catch {
+      legacyDebtSummary.value = null;
+    }
+  },
+  { immediate: true }
+);
+function openContractLegacyDebtList() {
+  if (!contractDetail.value) return;
+  const qs = new URLSearchParams({
+    ...(contractDetail.value.projectId ? { projectId: contractDetail.value.projectId } : {}),
+    contractId: contractDetail.value.id
+  });
+  router.push(`/合同管理/老项目旧欠抵扣?${qs.toString()}`);
+}
+function openCreateContractLegacyDebt() {
+  if (!contractDetail.value) return;
+  const qs = new URLSearchParams({
+    ...(contractDetail.value.projectId ? { projectId: contractDetail.value.projectId } : {}),
+    contractId: contractDetail.value.id,
+    sourceKind: "inside_contract"
+  });
+  router.push(`/合同管理/老项目旧欠抵扣/新建?${qs.toString()}`);
+}
 const contractFundTimelineView = computed(() => buildContractFundTimeline(
   contractSettlementPaymentView.value.settlementRows,
   contractSettlementPaymentView.value.paymentRows
@@ -3620,6 +3708,34 @@ useUnsavedChangesGuard({
 .contract-inline-approval-wrap {
   grid-column: 1 / -1;
   min-width: 0;
+}
+
+.legacy-debt-deduct-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
+  margin-bottom: var(--jg-space-md);
+}
+
+.legacy-debt-deduct-strip__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+
+.legacy-debt-deduct-strip__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
 }
 
 @container jg-page (max-width: 960px) {

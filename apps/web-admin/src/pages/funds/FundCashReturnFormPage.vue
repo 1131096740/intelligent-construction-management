@@ -22,6 +22,7 @@ import {
   registerProjectCashReturn,
   resubmitProjectCashReturn,
   uploadProjectCashReturnEvidence,
+  type ProjectCashReturnAttributionScope,
   type ProjectCashReturnOptions,
   type ProjectCashReturnSourceKind
 } from "../../api/fund-account-cash-return.api";
@@ -75,6 +76,7 @@ const draftRecheckWarnings = ref<string[]>([]);
 const applyingDraftState = ref(false);
 
 const form = reactive({
+  attributionScope: "project" as ProjectCashReturnAttributionScope,
   projectId: "",
   sourceKind: "inside_contract" as ProjectCashReturnSourceKind,
   contractId: "",
@@ -96,6 +98,7 @@ const form = reactive({
 const initialFormSnapshot = ref("");
 function serializeFormSnapshot(): string {
   return JSON.stringify({
+    attributionScope: form.attributionScope,
     projectId: form.projectId,
     sourceKind: form.sourceKind,
     contractId: form.contractId,
@@ -491,7 +494,7 @@ async function handleSaveDraftAndStartNext() {
 }
 
 async function loadProjectOptions(projectId: string, preserveLinkedFields = false) {
-  if (!projectId) {
+  if (!projectId && form.attributionScope !== "company_pool") {
     options.value = null;
     isSelfOperatedProject.value = false;
     return;
@@ -500,8 +503,8 @@ async function loadProjectOptions(projectId: string, preserveLinkedFields = fals
   submitError.value = "";
   try {
     const [nextOptions, operatingProfile] = await Promise.all([
-      fetchProjectCashReturnOptions(projectId),
-      fetchProjectOperatingProfile(projectId).catch(() => null)
+      fetchProjectCashReturnOptions(projectId || undefined),
+      projectId ? fetchProjectOperatingProfile(projectId).catch(() => null) : Promise.resolve(null)
     ]);
     options.value = nextOptions;
     isSelfOperatedProject.value =
@@ -545,7 +548,7 @@ function onOutsideContractChange(selectionKey: string) {
   }
 }
 
-async function uploadCashReturnEvidenceWithCapability(projectId: string, file: File, idempotencyKey: string) {
+async function uploadCashReturnEvidenceWithCapability(projectId: string | undefined, file: File, idempotencyKey: string) {
   const capability = await fetchProjectCashReturnOptions(projectId);
   const operationAllowed = capability.canRegister;
   if (!operationAllowed) throw new Error("当前岗位无权上传现金回流凭证");
@@ -555,7 +558,7 @@ async function uploadCashReturnEvidenceWithCapability(projectId: string, file: F
 async function registerCashReturnWithCapability(
   payload: Parameters<typeof registerProjectCashReturn>[0]
 ) {
-  const capability = await fetchProjectCashReturnOptions(payload.projectId);
+  const capability = await fetchProjectCashReturnOptions(payload.projectId || undefined);
   const operationAllowed = capability.canRegister;
   if (!operationAllowed) throw new Error("当前岗位无权登记项目现金回流");
   return registerProjectCashReturn(payload);
@@ -577,7 +580,7 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
   if (!(raw instanceof File)) return;
   const requestKey = raw.uploadRequestKey;
-  if (!form.projectId) {
+  if (form.attributionScope === "project" && !form.projectId) {
     submitError.value = "请先选择所属项目后再上传凭证附件";
     if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
     return;
@@ -586,7 +589,7 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   submitError.value = "";
   try {
     evidenceFile.value = await uploadCashReturnEvidenceWithCapability(
-      form.projectId,
+      form.attributionScope === "project" ? form.projectId : undefined,
       raw,
       crypto.randomUUID()
     );
@@ -605,7 +608,8 @@ function clearEvidenceFile() {
 
 async function submit() {
   submitError.value = "";
-  if (!form.projectId) {
+  const isCompanyPool = form.attributionScope === "company_pool";
+  if (!isCompanyPool && !form.projectId) {
     submitError.value = "请选择所属项目";
     return;
   }
@@ -643,13 +647,15 @@ async function submit() {
 
   let contractId: string | null = null;
   let affiliateContractFactId: string | null = null;
-  if (form.sourceKind === "inside_contract") {
-    contractId = form.contractId || null;
-  } else if (form.sourceKind === "outside_contract" && selectedOutsideContract.value) {
-    if (selectedOutsideContract.value.linkType === "affiliate_contract" || selectedOutsideContract.value.contractId) {
-      contractId = selectedOutsideContract.value.contractId ?? selectedOutsideContract.value.id;
-    } else {
-      affiliateContractFactId = selectedOutsideContract.value.affiliateContractFactId ?? selectedOutsideContract.value.id;
+  if (!isCompanyPool) {
+    if (form.sourceKind === "inside_contract") {
+      contractId = form.contractId || null;
+    } else if (form.sourceKind === "outside_contract" && selectedOutsideContract.value) {
+      if (selectedOutsideContract.value.linkType === "affiliate_contract" || selectedOutsideContract.value.contractId) {
+        contractId = selectedOutsideContract.value.contractId ?? selectedOutsideContract.value.id;
+      } else {
+        affiliateContractFactId = selectedOutsideContract.value.affiliateContractFactId ?? selectedOutsideContract.value.id;
+      }
     }
   }
 
@@ -659,17 +665,18 @@ async function submit() {
       const updated = await resubmitCashReturnWithCapability(editId.value, {
         expectedRevision: editRevision.value,
         openingTreatment: "included_in_opening",
-        projectId: form.projectId,
-        sourceKind: form.sourceKind,
+        attributionScope: form.attributionScope,
+        projectId: isCompanyPool ? null : form.projectId,
+        sourceKind: isCompanyPool ? "other" : form.sourceKind,
         contractId,
         affiliateContractFactId,
-        linkedCompanyEntityId: form.sourceKind === "inside_contract" ? (form.linkedCompanyEntityId || null) : null,
+        linkedCompanyEntityId: !isCompanyPool && form.sourceKind === "inside_contract" ? (form.linkedCompanyEntityId || null) : null,
         counterpartyName: form.counterpartyName.trim() || null,
         grossReturnedAmountYuan: centsToInput(gross),
         netCashReceivedYuan: centsToInput(net),
         handlingFeeYuan: centsToInput(fee),
         receivedOn: form.receivedOn,
-        reduceOriginalCost: form.reduceOriginalCost,
+        reduceOriginalCost: isCompanyPool ? false : form.reduceOriginalCost,
         evidenceReference: form.evidenceReference.trim(),
         evidenceFileId: evidenceFile.value?.id ?? null,
         note: form.note.trim() || null
@@ -687,17 +694,18 @@ async function submit() {
           : null,
       openingTreatment: form.openingTreatment,
       idempotencyKey: form.idempotencyKey,
-      projectId: form.projectId,
-      sourceKind: form.sourceKind,
+      attributionScope: form.attributionScope,
+      projectId: isCompanyPool ? null : form.projectId,
+      sourceKind: isCompanyPool ? "other" : form.sourceKind,
       contractId,
       affiliateContractFactId,
-      linkedCompanyEntityId: form.sourceKind === "inside_contract" ? (form.linkedCompanyEntityId || null) : null,
+      linkedCompanyEntityId: !isCompanyPool && form.sourceKind === "inside_contract" ? (form.linkedCompanyEntityId || null) : null,
       counterpartyName: form.counterpartyName.trim() || null,
       grossReturnedAmountYuan: centsToInput(gross),
       netCashReceivedYuan: centsToInput(net),
       handlingFeeYuan: centsToInput(fee),
       receivedOn: form.receivedOn,
-      reduceOriginalCost: form.reduceOriginalCost,
+      reduceOriginalCost: isCompanyPool ? false : form.reduceOriginalCost,
       evidenceReference: form.evidenceReference.trim(),
       evidenceFileId: evidenceFile.value?.id ?? null,
       note: form.note.trim() || null,
@@ -734,8 +742,9 @@ async function initPage() {
       editRevision.value = detail.revision;
       editCode.value = detail.code;
       returnReasonBanner.value = detail.returnReason ?? "";
-      form.projectId = detail.project.id;
-      await loadProjectOptions(detail.project.id, true);
+      form.attributionScope = detail.attributionScope ?? (detail.project ? "project" : "company_pool");
+      form.projectId = detail.project?.id ?? "";
+      await loadProjectOptions(detail.project?.id ?? "", true);
       form.sourceKind = detail.sourceKind;
       form.contractId = detail.sourceKind === "inside_contract" ? (detail.contractId ?? "") : "";
       if (detail.sourceKind === "outside_contract") {
@@ -778,9 +787,29 @@ async function initPage() {
 }
 
 watch(
+  () => form.attributionScope,
+  (nextScope) => {
+    if (loading.value || applyingDraftState.value) return;
+    if (nextScope === "company_pool") {
+      form.projectId = "";
+      form.sourceKind = "other";
+      form.contractId = "";
+      form.outsideSelectionKey = "";
+      form.linkedCompanyEntityId = "";
+      form.reduceOriginalCost = false;
+      void loadProjectOptions("", false);
+    } else if (form.sourceKind === "other") {
+      form.sourceKind = "inside_contract";
+      form.reduceOriginalCost = true;
+    }
+  }
+);
+
+watch(
   () => form.projectId,
   (nextProjectId, prevProjectId) => {
     if (loading.value || applyingDraftState.value || nextProjectId === prevProjectId) return;
+    if (form.attributionScope === "company_pool") return;
     void loadProjectOptions(nextProjectId, false);
   }
 );
@@ -839,11 +868,32 @@ onMounted(initPage);
         :message="draftRecheckWarnings.join('；')"
       />
       <t-card
-        title="一、项目与接管基准日口径"
+        title="一、归属方式与接管基准日口径"
         :bordered="true"
       >
+        <div class="fund-receipt-form__field">
+          <label>资金归属方式（必填）</label>
+          <t-radio-group
+            v-model="form.attributionScope"
+            :disabled="submitting"
+            data-testid="cash-return-attribution-scope"
+          >
+            <t-radio-button value="project">归属具体项目</t-radio-button>
+            <t-radio-button value="company_pool">多项目混池（公司统筹，不绑单一项目）</t-radio-button>
+          </t-radio-group>
+        </div>
+
+        <t-alert
+          v-if="form.attributionScope === 'company_pool'"
+          theme="info"
+          message="多项目混池模式：实收现金直接进入公共现金公司统筹资金池（全站项目可用），不绑定单一项目与合同、不冲减单一项目成本，手续费归属公司日常资金费用口径。"
+        />
+
         <div class="fund-receipt-form__grid">
-          <div class="fund-receipt-form__field">
+          <div
+            v-if="form.attributionScope === 'project'"
+            class="fund-receipt-form__field"
+          >
             <label>所属项目（必填）</label>
             <t-select
               v-model="form.projectId"
@@ -918,7 +968,10 @@ onMounted(initPage);
         :bordered="true"
       >
         <div class="fund-receipt-form__grid">
-          <div class="fund-receipt-form__field">
+          <div
+            v-if="form.attributionScope === 'project'"
+            class="fund-receipt-form__field"
+          >
             <label>来源类型（必填）</label>
             <t-select
               v-model="form.sourceKind"
@@ -929,7 +982,7 @@ onMounted(initPage);
           </div>
 
           <div
-            v-if="form.sourceKind === 'inside_contract'"
+            v-if="form.attributionScope === 'project' && form.sourceKind === 'inside_contract'"
             class="fund-receipt-form__field"
           >
             <label>关联表内合同（可选，仅已生效下游表内合同）</label>
@@ -945,7 +998,7 @@ onMounted(initPage);
           </div>
 
           <div
-            v-if="form.sourceKind === 'inside_contract'"
+            v-if="form.attributionScope === 'project' && form.sourceKind === 'inside_contract'"
             class="fund-receipt-form__field"
           >
             <label>关联我方主体公司（可选）</label>
@@ -960,7 +1013,7 @@ onMounted(initPage);
           </div>
 
           <div
-            v-if="form.sourceKind === 'outside_contract' && !isSelfOperatedProject"
+            v-if="form.attributionScope === 'project' && form.sourceKind === 'outside_contract' && !isSelfOperatedProject"
             class="fund-receipt-form__field"
           >
             <label>关联表外合同（可选，含表外台账与历史接管表外合同）</label>
@@ -1043,7 +1096,10 @@ onMounted(initPage);
             : '金额不平衡：回流对应金额必须等于实收现金金额加上手续费。'"
         />
 
-        <div class="fund-receipt-form__field">
+        <div
+          v-if="form.attributionScope === 'project'"
+          class="fund-receipt-form__field"
+        >
           <t-checkbox
             v-model="form.reduceOriginalCost"
             :disabled="submitting"
@@ -1051,6 +1107,12 @@ onMounted(initPage);
             同步冲减对应原成本（勾选项按回流对应金额冲减项目已确认成本，手续费计回项目成本；净减成本 = 实收现金金额）
           </t-checkbox>
         </div>
+        <p
+          v-else
+          class="fund-receipt-form__hint"
+        >
+          多项目混池（公司统筹）模式不冲减单一项目或合同成本，手续费计入公司日常资金费用口径。
+        </p>
       </t-card>
 
       <t-card

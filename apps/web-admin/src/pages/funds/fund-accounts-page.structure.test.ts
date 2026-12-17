@@ -51,6 +51,8 @@ function compileFundAccountsPage(mocks: {
   fetchNonOperatingIncomes?: ReturnType<typeof vi.fn>;
   fetchPrincipalRepaymentBackfills?: ReturnType<typeof vi.fn>;
   fetchBankFees?: ReturnType<typeof vi.fn>;
+  fetchCompanyPoolReceipts?: ReturnType<typeof vi.fn>;
+  fetchContractLegacyDebtOffsets?: ReturnType<typeof vi.fn>;
   routeParams?: Record<string, string>;
   routeQuery?: Record<string, string>;
   globalRoleKeys?: string[];
@@ -111,6 +113,18 @@ function compileFundAccountsPage(mocks: {
       return {
         fetchBankFees:
           mocks.fetchBankFees ?? vi.fn().mockResolvedValue({ items: [], summary: {} })
+      };
+    }
+    if (name === "../../api/company-pool-receipt.api") {
+      return {
+        fetchCompanyPoolReceipts:
+          mocks.fetchCompanyPoolReceipts ?? vi.fn().mockResolvedValue({ items: [], canCreate: false })
+      };
+    }
+    if (name === "../../api/contract-legacy-debt-offset.api") {
+      return {
+        fetchContractLegacyDebtOffsets:
+          mocks.fetchContractLegacyDebtOffsets ?? vi.fn().mockResolvedValue({ items: [], canCreate: false })
       };
     }
     if (name === "../../api/user-form-draft.api") {

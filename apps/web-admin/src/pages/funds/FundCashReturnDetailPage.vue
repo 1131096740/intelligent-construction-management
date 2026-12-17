@@ -368,13 +368,29 @@ onMounted(load);
         />
 
         <dl class="fund-receipt-detail__kv">
-          <div><dt>所属项目</dt><dd>{{ detail.project.name }}（{{ detail.project.code }}）</dd></div>
+          <div>
+            <dt>资金归属方式</dt>
+            <dd>{{ detail.attributionScopeLabel || (detail.project ? '归属具体项目' : '多项目混池（公司统筹）') }}</dd>
+          </div>
+          <div>
+            <dt>所属项目</dt>
+            <dd>{{ detail.project ? `${detail.project.name}（${detail.project.code}）` : '多项目混池（公司统筹资金池）' }}</dd>
+          </div>
           <div><dt>回流来源类型</dt><dd>{{ detail.sourceKindLabel }}</dd></div>
           <div><dt>实际到账日期</dt><dd class="jg-mono-code">{{ detail.receivedOn }}</dd></div>
           <div><dt>回流对应金额</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.grossReturnedAmountYuan) }}</dd></div>
           <div><dt>实收现金金额</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.netCashReceivedYuan) }}</dd></div>
-          <div><dt>手续费</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.handlingFeeAmountYuan) }}</dd></div>
-          <div><dt>同步冲减原成本</dt><dd>{{ detail.reduceOriginalCost ? '是（按回流对应金额冲减，手续费计回成本）' : '否（仅入资金回流台账）' }}</dd></div>
+          <div>
+            <dt>手续费</dt>
+            <dd class="jg-amount">
+              {{ formatLedgerMoney(detail.handlingFeeAmountYuan) }}
+              <span v-if="!detail.project">（归公司日常资金费用，不挂单一项目成本）</span>
+            </dd>
+          </div>
+          <div>
+            <dt>同步冲减原成本</dt>
+            <dd>{{ !detail.project ? '否（多项目混池进入公司统筹池，不冲减单一项目成本）' : detail.reduceOriginalCost ? '是（按回流对应金额冲减，手续费计回成本）' : '否（仅入资金回流台账）' }}</dd>
+          </div>
           <div v-if="detail.contractCodeSnapshot || detail.contractNameSnapshot">
             <dt>关联合同</dt>
             <dd>{{ [detail.contractCodeSnapshot, detail.contractNameSnapshot].filter(Boolean).join(' · ') }}</dd>

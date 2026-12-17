@@ -58,6 +58,7 @@ export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerB
   { label: "对外出借收回本金（含冲销）", value: "outbound_loan_repayment" },
   { label: "对外出借收回本金冲销", value: "outbound_loan_repayment_reversal" },
   { label: "营业外收入（登记/冲销）", value: "non_operating_income" },
+  { label: "统筹资金入账（登记/冲销）", value: "company_pool_receipt" },
   { label: "付款退款 / 付款更正", value: "refund_and_correction" },
   { label: "线下已付补录（含冲销）", value: "offline_backfill" },
   { label: "期初登记 / 余额更正", value: "opening_and_correction" }
@@ -84,6 +85,8 @@ const LEGACY_KIND_LABELS: Record<string, string> = {
   principal_return: "本金归还",
   non_operating_income: "营业外收入",
   non_operating_income_reversal: "营业外收入冲销",
+  company_pool_receipt: "统筹资金入账",
+  company_pool_receipt_reversal: "统筹资金入账冲销",
   operational_payment: "业务实付扣减",
   payment_refund: "付款退款回补",
   payment_correction: "付款更正变动",
@@ -282,6 +285,8 @@ function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): 
   if (kind === "principal_return") return "principal_return";
   if (kind === "non_operating_income") return "non_operating_income";
   if (kind === "non_operating_income_reversal") return "non_operating_income_reversal";
+  if (kind === "company_pool_receipt") return "company_pool_receipt";
+  if (kind === "company_pool_receipt_reversal") return "company_pool_receipt_reversal";
   if (kind === "payment_refund") return "payment_refund";
   if (kind === "payment_correction") return "payment_correction";
   if (kind === "employee_loan_disbursement") return "employee_loan_disbursement";
@@ -464,6 +469,9 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
   if (group === "non_operating_income") {
     return kind === "non_operating_income" || kind === "non_operating_income_reversal";
   }
+  if (group === "company_pool_receipt") {
+    return kind === "company_pool_receipt" || kind === "company_pool_receipt_reversal";
+  }
   if (group === "refund_and_correction") {
     return kind === "payment_refund" || kind === "payment_correction";
   }
@@ -581,6 +589,7 @@ export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direct
     entry.entrySource === "cash_return" ||
     entry.entrySource === "advance_receipt" ||
     entry.entrySource === "non_operating_income" ||
+    entry.entrySource === "company_pool_receipt" ||
     entry.entrySource === "upward_remittance" ||
     entry.entrySource === "owner_direct_receipt" ||
     entry.entrySource === "outbound_loan_repayment"
@@ -595,6 +604,7 @@ export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direct
     entry.businessKind === "cash_return_receipt" ||
     entry.businessKind === "advance_receipt" ||
     entry.businessKind === "non_operating_income" ||
+    entry.businessKind === "company_pool_receipt" ||
     entry.businessKind === "transfer_in" ||
     entry.businessKind === "company_transfer_in" ||
     entry.businessKind === "company_transfer_out_reversal" ||

@@ -400,7 +400,7 @@ onMounted(() => {
       </template>
       <template #project="{ row }">
         <div class="fund-cash-return-list__cell">
-          <strong>{{ row.project.name }}</strong>
+          <strong>{{ row.project?.name || '多项目混池（公司统筹）' }}</strong>
           <span class="fund-cash-return-list__sub">
             {{ row.sourceKindLabel }}{{ row.counterpartyName ? ` · ${row.counterpartyName}` : '' }}{{ row.contractCodeSnapshot ? ` · ${row.contractCodeSnapshot}` : '' }}
           </span>
@@ -497,7 +497,7 @@ onMounted(() => {
           </t-tag>
         </header>
         <div class="fund-cash-return-list__card-meta">
-          <span>{{ row.project.name }} · {{ row.receivedOn }}</span>
+          <span>{{ row.project?.name || '多项目混池（公司统筹）' }} · {{ row.receivedOn }}</span>
           <strong class="jg-amount">{{ formatLedgerMoney(row.netCashReceivedYuan) }}</strong>
         </div>
         <p class="fund-cash-return-list__sub">
