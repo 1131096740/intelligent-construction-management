@@ -166,9 +166,14 @@ describe("OfflinePaidBackfillService", () => {
           where.accountId === "acc-cash" ? { currentCustodianId: "u-keeper" } : null)
       },
       fundAccountBalanceRegistration: {
-        findFirst: jest.fn(async ({ where }: { where: { accountId: string; status?: string } }) =>
+        findFirst: jest.fn(async ({ where }: { where: { accountId: string; status?: string; kind?: string; version?: { gt?: number } } }) =>
           state.registrations
-            .filter(r => r.accountId === where.accountId && (!where.status || r.status === where.status))
+            .filter(r =>
+              r.accountId === where.accountId &&
+              (!where.status || r.status === where.status) &&
+              (!where.kind || r.kind === where.kind) &&
+              (where.version?.gt === undefined || Number(r.version) > where.version.gt)
+            )
             .sort((a, b) => Number(b.version) - Number(a.version))[0] ?? null
         ),
         findMany: jest.fn(async ({ where }: { where: { accountId: string } }) =>
@@ -1284,5 +1289,50 @@ describe("OfflinePaidBackfillService", () => {
     expect(serialized).not.toContain("吴机密借款人");
     expect(serialized).not.toContain("郑隐藏补录人");
     expect(serialized).not.toContain("13999990000");
+  });
+
+  it("冲销核对后扣余额（post_opening_deduct）线下已付补录时，若之后存在已确认的余额核对更正（correction）则强制拦截", async () => {
+    const { service, state } = createHarness();
+    const created = await service.create("u-keeper", {
+      businessType: "expense_reimbursement",
+      scopeKey: "public_cash",
+      openingTreatment: "post_opening_deduct",
+      paidOn: "2026-12-08",
+      paidAmountCents: "20000",
+      projectId: "proj-1",
+      expenseCategory: "差旅与交通燃油",
+      payeeName: "李师傅",
+      summary: "现场加油费补录",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-combined-1",
+      expectedRegistrationId: "reg-cash-1",
+      sourceAllocations: [{ sourceBatchId: "src-cash-daily", amountCents: "20000" }],
+      confirmationPassword: "ValidPwd!1",
+      idempotencyKey: "11111111-1111-4111-8111-111111119901"
+    });
+    expect(created.status).toBe("confirmed");
+
+    // Insert a subsequent confirmed balance correction registration (version > origin payment registration)
+    const latestVersion = Math.max(...state.registrations.map(r => Number(r.version)));
+    state.registrations.push({
+      id: "reg-cash-correction-after",
+      accountId: "acc-cash",
+      version: latestVersion + 1,
+      kind: "correction",
+      status: "confirmed",
+      asOfDate: "2026-12-10",
+      balanceYuan: new Prisma.Decimal("5000.0000"),
+      coveredExecutionIds: [],
+      sources: []
+    });
+
+    await expect(
+      service.reverse("u-keeper", created.id, {
+        reason: "尝试跨核对更正冲销",
+        confirmationPassword: "ValidPwd!1",
+        expectedRegistrationId: "reg-cash-correction-after",
+        idempotencyKey: "11111111-1111-4111-8111-111111119902"
+      })
+    ).rejects.toThrow("余额核对更正");
   });
 });

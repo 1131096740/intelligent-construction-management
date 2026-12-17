@@ -186,16 +186,105 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect(response).toMatchObject({ status: 409, body: {
       code: "REGISTERED_PROJECT_ADVANCE_CONFIRMATION_REQUIRED", differenceCents: "300"
     } });
-    const mixed = await post("finance", path, {
-      ...input, sourceAllocations: [...input.sourceAllocations, { sourceBatchId: opening.body.sources[1].id, amountCents: "300" }]
-    });
-    expect(mixed).toMatchObject({ status: 409, body: {
-      code: "REGISTERED_PROJECT_ADVANCE_CONFIRMATION_REQUIRED", differenceCents: "300"
-    } });
     expect((await get("keeper", `/payment-executions/results/${idempotencyKey}`)).body).toMatchObject({ status: "unconfirmed" });
     expect(await get("keeper")).toEqual(work);
     expect(await get("finance", "/fund-accounts")).toEqual(beforeFunds);
     expect(await get("admin", "/audit-logs")).toEqual(beforeAudit);
+
+    // Ordinary project + unassigned company pool (pending) mixture must NOT deadlock (P0-4)
+    const mixedOrdinaryPool = await post("finance", path, {
+      ...input,
+      idempotencyKey: "11111111-1111-4111-8111-111111111100",
+      sourceAllocations: [
+        { sourceBatchId: opening.body.sources[0].id, amountCents: "500" },
+        { sourceBatchId: opening.body.sources[1].id, amountCents: "300" }
+      ]
+    });
+    expect(mixedOrdinaryPool).toMatchObject({ status: 201, body: { amountCents: "800" } });
+  });
+
+  it("enforces 3-state paidAt vs account.asOfDate opening guard and allows omitting openingReason/openingEvidence for post-opening not_included payments (P0-4)", async () => {
+    const opening = await prepareApprovedPayment("known", false); // asOfDate = 2026-11-05
+    const work = await get("keeper");
+    const path = "/payment-executions/payment-a/registrations";
+
+    // 1. paidAt > asOfDate cannot select included
+    const afterAsOfIncluded = await post("finance", path, {
+      idempotencyKey: "11111111-1111-4111-8111-111111111101",
+      expectedPaymentUpdatedAt: work.body.items[0].expectedPaymentUpdatedAt,
+      amountCents: "1000",
+      paidAt: "2026-11-06",
+      scopeKey: "company:company-a",
+      expectedRegistrationId: opening.body.id,
+      openingTreatment: "included",
+      openingReason: "误选已含期初",
+      openingEvidence: "误选依据",
+      sourceAllocations: [],
+      confirmationPassword: "Synthetic15Password!"
+    });
+    expect(afterAsOfIncluded.status).toBe(400);
+    expect(afterAsOfIncluded.body.message).toContain("晚于该资金账户最近核对日期");
+
+    // 2. paidAt < asOfDate cannot select not_included
+    const beforeAsOfNotIncluded = await post("finance", path, {
+      idempotencyKey: "11111111-1111-4111-8111-111111111102",
+      expectedPaymentUpdatedAt: work.body.items[0].expectedPaymentUpdatedAt,
+      amountCents: "1000",
+      paidAt: "2026-11-04",
+      scopeKey: "company:company-a",
+      expectedRegistrationId: opening.body.id,
+      openingTreatment: "not_included",
+      sourceAllocations: [{ sourceBatchId: opening.body.sources[0].id, amountCents: "1000" }],
+      confirmationPassword: "Synthetic15Password!"
+    });
+    expect(beforeAsOfNotIncluded.status).toBe(400);
+    expect(beforeAsOfNotIncluded.body.message).toContain("早于该资金账户最近核对日期");
+
+    // 3. paidAt > asOfDate with not_included succeeds WITHOUT openingReason / openingEvidence
+    const postOpeningNoReason = await post("finance", path, {
+      idempotencyKey: "11111111-1111-4111-8111-111111111103",
+      expectedPaymentUpdatedAt: work.body.items[0].expectedPaymentUpdatedAt,
+      amountCents: "1000",
+      paidAt: "2026-11-06",
+      scopeKey: "company:company-a",
+      expectedRegistrationId: opening.body.id,
+      openingTreatment: "not_included",
+      sourceAllocations: [{ sourceBatchId: opening.body.sources[0].id, amountCents: "1000" }],
+      confirmationPassword: "Synthetic15Password!"
+    });
+    expect(postOpeningNoReason.status).toBe(201);
+    expect(postOpeningNoReason.body.amountCents).toBe("1000");
+
+    // 4. paidAt === asOfDate allows included (with reason/evidence required)
+    const afterFirstWork = await get("keeper");
+    const sameDayIncludedNoReason = await post("finance", path, {
+      idempotencyKey: "11111111-1111-4111-8111-111111111104",
+      expectedPaymentUpdatedAt: afterFirstWork.body.items[0].expectedPaymentUpdatedAt,
+      amountCents: "1000",
+      paidAt: "2026-11-05",
+      scopeKey: "company:company-a",
+      expectedRegistrationId: opening.body.id,
+      openingTreatment: "included",
+      sourceAllocations: [],
+      confirmationPassword: "Synthetic15Password!"
+    });
+    expect(sameDayIncludedNoReason.status).toBe(400);
+    expect(sameDayIncludedNoReason.body.message).toContain("请填写期初归属确认原因和核对依据");
+
+    const sameDayIncludedOk = await post("finance", path, {
+      idempotencyKey: "11111111-1111-4111-8111-111111111105",
+      expectedPaymentUpdatedAt: afterFirstWork.body.items[0].expectedPaymentUpdatedAt,
+      amountCents: "1000",
+      paidAt: "2026-11-05",
+      scopeKey: "company:company-a",
+      expectedRegistrationId: opening.body.id,
+      openingTreatment: "included",
+      openingReason: "核对日当日已计入期初",
+      openingEvidence: "银行当日对账单",
+      sourceAllocations: [],
+      confirmationPassword: "Synthetic15Password!"
+    });
+    expect(sameDayIncludedOk.status).toBe(201);
   });
 
   it("records only the verified three-yuan company advance with the original eight-yuan payment and same-key replay", async () => {
@@ -361,7 +450,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect(options.status).toBe(200);
     expect(options.body.contractHistoryBasis).toMatchObject({required:true,records:[{historicalPaidCents:"4000",historicalProxyPaidCents:"0",historicalAdvancePaidCents:"0"}]});
     const body={idempotencyKey:"bb832f93-6426-47dc-832c-67e55bc6cf26",expectedPaymentUpdatedAt:options.body.expectedPaymentUpdatedAt,
-      amountCents:"3000",paidAt:"2026-11-04",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,
+      amountCents:"3000",paidAt:"2026-11-06",scopeKey:"company:company-a",expectedRegistrationId:opening.body.id,
       openingTreatment:"not_included",openingReason:"资金期初核对未包含",openingEvidence:"资金期初表",sourceAllocations:[{sourceBatchId:opening.body.sources[0].id,amountCents:"3000"}],confirmationPassword:"Synthetic15Password!",
       contractHistoryConfirmation:{treatment:"not_included",expectedFingerprint:options.body.contractHistoryBasis.fingerprint,reason:"核对后是历史40之外的新付款",evidence:"新付款原始凭据与合同历史核对清单"}};
     const first=await post("finance","/payment-executions/payment-a/registrations",body);

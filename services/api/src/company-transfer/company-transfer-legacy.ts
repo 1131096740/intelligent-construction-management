@@ -2,6 +2,10 @@ import { BadRequestException } from "@nestjs/common";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { transferTotals } from "./company-transfer.domain";
+export const INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS = ["proxy_payment", "outbound_loan_offset"] as const;
+export function isInterEntityTransferDebtEntryKind(entryKind: string | null | undefined): boolean {
+  return entryKind === "proxy_payment" || entryKind === "outbound_loan_offset";
+}
 export type LegacyOriginalRef = { originalTransferId?: string | null; originalProxyId?: string | null; originalFundMovementRelationshipId?: string | null; originalInterEntityRelationshipId?: string | null; originalOperationalPaymentId?: string | null };
 export function originalSourceKey(ref: LegacyOriginalRef) {
   if (ref.originalTransferId) return `loan:${ref.originalTransferId}`;
@@ -32,9 +36,12 @@ export async function readLegacyTransferDebt(tx: Prisma.TransactionClient, ref: 
   }
   if (ref.originalInterEntityRelationshipId) {
     const r = await tx.interEntityRelationshipEntry.findUnique({ where: { id: ref.originalInterEntityRelationshipId } });
-    if (!r || r.status !== "confirmed" || r.entryKind !== "proxy_payment" || r.direction !== "increase" || r.adjustsEntryId || r.originalDebtorCompanyId === r.creditorCompanyId || !r.projectId) throw new BadRequestException("请选择具有明确项目归属的已确认公司代付往来");
+    if (!r || r.status !== "confirmed" || !isInterEntityTransferDebtEntryKind(r.entryKind) || r.direction !== "increase" || r.adjustsEntryId || r.originalDebtorCompanyId === r.creditorCompanyId || !r.projectId) throw new BadRequestException("请选择具有明确项目归属的已确认公司代付往来");
     const changes = await tx.interEntityRelationshipEntry.aggregate({ where: { adjustsEntryId: r.id, status: "confirmed", direction: "decrease", ...(at ? { confirmedAt: { lte: at } } : {}) }, _sum: { amountCents: true } });
-    return { id: r.id, reference: `原代付往来 ${chinaDateOnly(r.createdAt)}`, sourceCompanyId: r.originalDebtorCompanyId, destinationCompanyId: r.creditorCompanyId, sourceProjectId: r.projectId, destinationProjectId: r.projectId, amountCents: r.amountCents, remainingCents: r.amountCents - (changes._sum.amountCents ?? 0n), occurredAt: r.confirmedAt ?? r.createdAt, kind: r.entryKind, legacyType: "inter_entity" as const };
+    const referenceLabel = r.entryKind === "outbound_loan_offset"
+      ? `原跨公司抵扣往来 ${chinaDateOnly(r.createdAt)}`
+      : `原代付往来 ${chinaDateOnly(r.createdAt)}`;
+    return { id: r.id, reference: referenceLabel, sourceCompanyId: r.originalDebtorCompanyId, destinationCompanyId: r.creditorCompanyId, sourceProjectId: r.projectId, destinationProjectId: r.projectId, amountCents: r.amountCents, remainingCents: r.amountCents - (changes._sum.amountCents ?? 0n), occurredAt: r.confirmedAt ?? r.createdAt, kind: r.entryKind, legacyType: "inter_entity" as const };
   }
   if (ref.originalOperationalPaymentId) {
     const row = await tx.registeredOperationalPayment.findUnique({ where: { id: ref.originalOperationalPaymentId } });

@@ -451,6 +451,10 @@ export function buildExecutiveProjectOverview(
     );
 
   const commitmentSummary = summarizeExecutiveContractCommitments(projection);
+  const payableAmountCents =
+    "operating" in projection && projection.operating
+      ? projection.operating.payableCents
+      : null;
 
   return {
     rows,
@@ -458,8 +462,8 @@ export function buildExecutiveProjectOverview(
       projectCount: projection.scope.projectCount,
       ...commitmentSummary,
       settlementAmountCents: null,
-      payableAmountCents: null,
-      actualReceiptsCents: null,
+      payableAmountCents,
+      actualReceiptsCents: projection.actualFunds.confirmedProjectInflowsCents,
       supplierRefundsCents: null,
       actualPaidCents: projection.actualFunds.confirmedProjectOutflowsCents,
       approvedPendingPaymentCents: null,

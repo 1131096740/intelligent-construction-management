@@ -51,6 +51,8 @@ import {
   mapBankFeeAllocationsAcrossBatchLineage,
   parseOptionalAttachedBankFeeCents
 } from "./bank-fee-validation";
+import { hasSubsequentConfirmedCorrection } from "./fund-source-batch-occupancy";
+import { invalidateProjectCloseForOfflinePaidBackfill } from "../project-close-profit/project-close-impact-invalidation";
 
 export const OFFLINE_BACKFILL_READ_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
@@ -1306,6 +1308,22 @@ export class OfflinePaidBackfillService {
         `;
       }
 
+      if (directConfirm && normalized.projectId) {
+        await invalidateProjectCloseForOfflinePaidBackfill(tx, {
+          id: recordId,
+          projectId: normalized.projectId,
+          businessType: normalized.businessType,
+          openingTreatment: normalized.openingTreatment,
+          accountKind: account.kind,
+          companyEntityId: account.companyEntityId ?? null,
+          paidAmountCents: normalized.paidAmountCents,
+          loanOffsetAmountCents: normalized.loanOffsetAmountCents,
+          event: "confirmed",
+          observedAt: now,
+          actorUserId
+        });
+      }
+
       await this.audit.record(tx, {
         actorUserId,
         action: directConfirm ? "offline_paid_backfill.create_direct_confirm" : "offline_paid_backfill.submit",
@@ -1593,11 +1611,12 @@ export class OfflinePaidBackfillService {
         });
       }
 
+      const confirmedAt = new Date();
       await tx.offlinePaidBackfillRecord.update({
         where: { id: record.id },
         data: {
           status: "confirmed",
-          confirmedAt: new Date(),
+          confirmedAt,
           confirmedByUserId: actorUserId,
           confirmedByNameSnapshot: actorName,
           reviewNote,
@@ -1606,6 +1625,22 @@ export class OfflinePaidBackfillService {
           loanEntryId
         }
       });
+
+      if (record.projectId) {
+        await invalidateProjectCloseForOfflinePaidBackfill(tx, {
+          id: record.id,
+          projectId: record.projectId,
+          businessType: record.businessType,
+          openingTreatment: record.openingTreatment,
+          accountKind: record.accountKind,
+          companyEntityId: record.companyEntityId ?? null,
+          paidAmountCents: record.paidAmountCents,
+          loanOffsetAmountCents: record.loanOffsetAmountCents,
+          event: "confirmed",
+          observedAt: confirmedAt,
+          actorUserId
+        });
+      }
 
       if (paymentRegistrationId && effectiveAllocations.length) {
         await tx.offlinePaidBackfillAllocation.createMany({
@@ -1785,6 +1820,15 @@ export class OfflinePaidBackfillService {
         if (input.expectedRegistrationId?.trim() && current.id !== input.expectedRegistrationId.trim()) {
           throw new ConflictException("资金账户余额版本已变化，请刷新后再执行冲销");
         }
+        const originRegistration = record.paymentRegistrationId
+          ? registrations.find(row => row.id === record.paymentRegistrationId)
+          : null;
+        const originVersion = originRegistration?.version ?? null;
+        if (originVersion !== null && await hasSubsequentConfirmedCorrection(tx, record.accountId, originVersion)) {
+          throw new ConflictException(
+            "该笔补录付款之后账户已完成新的余额核对更正，为避免与最新核对余额冲突，禁止直接冲销回加余额，请通过余额核对更正处理"
+          );
+        }
 
         // Map originally debited source batches to their unique lineage descendants in current.sources
         const allBatches = await tx.fundAccountSourceBatch.findMany({
@@ -1941,12 +1985,13 @@ export class OfflinePaidBackfillService {
         });
       }
 
+      const reversedAt = new Date();
       const actorUser = await tx.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
       await tx.offlinePaidBackfillRecord.update({
         where: { id: record.id },
         data: {
           status: "reversed",
-          reversedAt: new Date(),
+          reversedAt,
           reversedByUserId: actorUserId,
           reversedByNameSnapshot: actorUser?.name ?? "操作人",
           reversalReason: reason,
@@ -1955,6 +2000,22 @@ export class OfflinePaidBackfillService {
           reversalIdempotencyKey
         }
       });
+
+      if (record.projectId) {
+        await invalidateProjectCloseForOfflinePaidBackfill(tx, {
+          id: record.id,
+          projectId: record.projectId,
+          businessType: record.businessType,
+          openingTreatment: record.openingTreatment,
+          accountKind: record.accountKind,
+          companyEntityId: record.companyEntityId ?? null,
+          paidAmountCents: record.paidAmountCents,
+          loanOffsetAmountCents: record.loanOffsetAmountCents,
+          event: "reversed",
+          observedAt: reversedAt,
+          actorUserId
+        });
+      }
 
       if (reversalRegistrationId) {
         await tx.$executeRaw`

@@ -3,7 +3,12 @@ import { resolvePendingHandlersForInstances } from "../approval/pending-handler-
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 import { approvalEvidenceMetadata } from "../approval/approval-evidence";
 import { appendLegacyProxyBalances } from "./company-transfer-legacy-balances";
-import { readLegacyTransferDebt, transferRepaymentUsage } from "./company-transfer-legacy";
+import {
+  INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS,
+  isInterEntityTransferDebtEntryKind,
+  readLegacyTransferDebt,
+  transferRepaymentUsage
+} from "./company-transfer-legacy";
 import { summarizeCompanyTransfers } from "./company-transfer-summary";
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -351,7 +356,7 @@ return this.prisma.$transaction(async tx => {
       if (finance || proxyProjects.length) {
         const [movement, inter, operational] = await Promise.all([
           tx.fundMovementRelationshipEntry.findMany({ where: { status: "confirmed", direction: "increase", adjustsEntryId: null, ...(!finance ? { sourceProjectId: { in: proxyProjects }, beneficiaryProjectId: { in: proxyProjects } } : {}) }, select: { id: true, debtorCompanyEntityId: true, creditorCompanyEntityId: true } }),
-          tx.interEntityRelationshipEntry.findMany({ where: { status: "confirmed", entryKind: "proxy_payment", direction: "increase", adjustsEntryId: null, projectId: finance ? { not: null } : { in: proxyProjects } }, select: { id: true, originalDebtorCompanyId: true, creditorCompanyId: true } }),
+          tx.interEntityRelationshipEntry.findMany({ where: { status: "confirmed", entryKind: { in: [...INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS] }, direction: "increase", adjustsEntryId: null, projectId: finance ? { not: null } : { in: proxyProjects } }, select: { id: true, originalDebtorCompanyId: true, creditorCompanyId: true } }),
           tx.registeredOperationalPayment.findMany({ where: {
             actualPayerCompanyId: { not: null },
             originalDebtorCompanyId: { not: null },
@@ -359,7 +364,7 @@ return this.prisma.$transaction(async tx => {
             ...(query.companyId ? { OR: [{ originalDebtorCompanyId: query.companyId }, { actualPayerCompanyId: query.companyId }] } : {}),
           }, select: { id: true, originalDebtorCompanyId: true, actualPayerCompanyId: true } })
         ]);
-        for (const ref of [...operational.filter(row => row.originalDebtorCompanyId && row.actualPayerCompanyId && row.originalDebtorCompanyId !== row.actualPayerCompanyId).map(row => ({ originalOperationalPaymentId: row.id })), ...movement.filter(r => r.debtorCompanyEntityId !== r.creditorCompanyEntityId).map(r => ({ originalFundMovementRelationshipId: r.id })), ...inter.filter(r => r.originalDebtorCompanyId !== r.creditorCompanyId).map(r => ({ originalInterEntityRelationshipId: r.id }))]) { const debt = await readLegacyTransferDebt(tx, ref); if (!debt || comprehensive && !finance && !financeProjects.includes(debt.sourceProjectId) && (debt.sourceProjectId !== debt.destinationProjectId || debt.kind !== "proxy_payment") || projectsOnly && ![debt.sourceProjectId,debt.destinationProjectId].some(p => authorizedProjects.includes(p)) || query.projectId && ![debt.sourceProjectId, debt.destinationProjectId].includes(query.projectId) || query.companyId && ![debt.sourceCompanyId, debt.destinationCompanyId].includes(query.companyId)) continue; const usage = await transferRepaymentUsage(tx, ref, until), datedDebt = await readLegacyTransferDebt(tx, ref, until); if (!datedDebt || datedDebt.occurredAt > until) continue; legacyOptions.push({ ...ref, ...debt, approvalFlow: debt.sourceProjectId === debt.destinationProjectId && debt.kind === "proxy_payment" ? "proxy_repayment_parallel" as const : "standard" as const, amountCents: debt.amountCents.toString(), remainingCents: (datedDebt.remainingCents - usage.received).toString(), availableCents: (debt.remainingCents - usage.reserved).toString() }); }
+        for (const ref of [...operational.filter(row => row.originalDebtorCompanyId && row.actualPayerCompanyId && row.originalDebtorCompanyId !== row.actualPayerCompanyId).map(row => ({ originalOperationalPaymentId: row.id })), ...movement.filter(r => r.debtorCompanyEntityId !== r.creditorCompanyEntityId).map(r => ({ originalFundMovementRelationshipId: r.id })), ...inter.filter(r => r.originalDebtorCompanyId !== r.creditorCompanyId).map(r => ({ originalInterEntityRelationshipId: r.id }))]) { const debt = await readLegacyTransferDebt(tx, ref); if (!debt || comprehensive && !finance && !financeProjects.includes(debt.sourceProjectId) && (debt.sourceProjectId !== debt.destinationProjectId || !isInterEntityTransferDebtEntryKind(debt.kind)) || projectsOnly && ![debt.sourceProjectId,debt.destinationProjectId].some(p => authorizedProjects.includes(p)) || query.projectId && ![debt.sourceProjectId, debt.destinationProjectId].includes(query.projectId) || query.companyId && ![debt.sourceCompanyId, debt.destinationCompanyId].includes(query.companyId)) continue; const usage = await transferRepaymentUsage(tx, ref, until), datedDebt = await readLegacyTransferDebt(tx, ref, until); if (!datedDebt || datedDebt.occurredAt > until) continue; legacyOptions.push({ ...ref, ...debt, approvalFlow: debt.sourceProjectId === debt.destinationProjectId && isInterEntityTransferDebtEntryKind(debt.kind) ? "proxy_repayment_parallel" as const : "standard" as const, amountCents: debt.amountCents.toString(), remainingCents: (datedDebt.remainingCents - usage.received).toString(), availableCents: (debt.remainingCents - usage.reserved).toString() }); }
       }
       const eligibleProxies = proxyRows.filter((row) => {
         if (query.projectId && row.projectId !== query.projectId || projectsOnly && !authorizedProjects.includes(row.projectId) ||

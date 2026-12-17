@@ -237,6 +237,8 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
       id: affiliate.businessPartyVersionId
     };
     const factType = requiredJsonText(source, "factType", "上游资金");
+    const fundOpeningTreatment = optionalJsonText(source, "fundOpeningTreatment");
+    const includedInOpening = fundOpeningTreatment === "included_in_opening";
     const counterparty = requiredJsonText(source, "counterpartyName", "上游资金");
     const impacts: AppendOperatingFactInput["impacts"] = [];
     let factKind: AppendOperatingFactInput["factKind"];
@@ -288,8 +290,8 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
         actualPayer: { kind: "owner", id: stableNamedSubjectId("owner", counterparty) },
         payee: company
       };
-      impacts.push(
-        {
+      if (!includedInOpening) {
+        impacts.push({
           idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:company-funds`,
           sourceImpactKey: "company_project_funds_increase",
           impactKind: "company_project_funds_increase",
@@ -298,18 +300,18 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
           subjectRole: "payee",
           subject: company,
           description: "业主直接向我方总包公司付款增加公司项目资金"
-        },
-        {
-          idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
-          sourceImpactKey: "receivable_decrease",
-          impactKind: "receivable_decrease",
-          amountCents,
-          direction: effectDirection === "increase" ? "decrease" : "increase",
-          subjectRole: "payee",
-          subject: company,
-          description: "业主直接向我方总包公司付款冲减业主应收"
-        }
-      );
+        });
+      }
+      impacts.push({
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
+        sourceImpactKey: "receivable_decrease",
+        impactKind: "receivable_decrease",
+        amountCents,
+        direction: effectDirection === "increase" ? "decrease" : "increase",
+        subjectRole: "payee",
+        subject: company,
+        description: "业主直接向我方总包公司付款冲减业主应收"
+      });
     } else if (factType === "affiliate_remittance_to_company") {
       factKind = "fund_movement";
       operatingLevel = "participating_company";
@@ -337,18 +339,18 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
         description: "已明确关联对上结算的真实拨款清偿公司应收；到账不形成项目收入",
         impactSnapshot: sourceJson({ relationship: "upward", projectConsolidation: "exclude_internal" })
       });
-      impacts.push(
-        {
-          idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:enterprise-funds`,
-          sourceImpactKey: "construction_enterprise_funds_decrease",
-          impactKind: "construction_enterprise_funds_decrease",
-          amountCents,
-          direction: effectDirection === "increase" ? "decrease" : "increase",
-          subjectRole: "debtor",
-          subject: enterprise,
-          description: "施工企业向我方公司实际拨款减少施工企业项目资金"
-        },
-        {
+      impacts.push({
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:enterprise-funds`,
+        sourceImpactKey: "construction_enterprise_funds_decrease",
+        impactKind: "construction_enterprise_funds_decrease",
+        amountCents,
+        direction: effectDirection === "increase" ? "decrease" : "increase",
+        subjectRole: "debtor",
+        subject: enterprise,
+        description: "施工企业向我方公司实际拨款减少施工企业项目资金"
+      });
+      if (!includedInOpening) {
+        impacts.push({
           idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:company-funds`,
           sourceImpactKey: "company_project_funds_increase",
           impactKind: "company_project_funds_increase",
@@ -357,8 +359,8 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
           subjectRole: "creditor",
           subject: company,
           description: "施工企业向我方公司实际拨款增加公司项目资金"
-        }
-      );
+        });
+      }
     } else if (factType === "affiliate_deduction") {
       factKind = "construction_enterprise_deduction";
       operatingLevel = "construction_enterprise";
@@ -510,12 +512,10 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
       {
         factType: row.factType,
         ...(row.factType === "owner_payment_to_company"
-          ? {
-              contractRelationship: "owner",
-              ...(row.fundOpeningTreatment
-                ? { fundOpeningTreatment: row.fundOpeningTreatment }
-                : {})
-            }
+          ? { contractRelationship: "owner" }
+          : {}),
+        ...(row.fundOpeningTreatment
+          ? { fundOpeningTreatment: row.fundOpeningTreatment }
           : {}),
         deductionCategory: row.deductionCategory,
         upstreamSettlementId: row.upstreamSettlementId,

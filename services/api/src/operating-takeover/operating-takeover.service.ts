@@ -912,12 +912,12 @@ export class OperatingTakeoverService {
       case "construction_enterprise_downstream_payment": return [impact("payable", "payable_decrease", "decrease", "payee", subjects.payee), impact("funds", "construction_enterprise_funds_decrease", "decrease", "actual_payer", subjects.actualPayer)];
       case "construction_enterprise_deduction": {
         const deductionType = textValue(values.deductionType);
-        if (deductionType === "temporary_hold") return [impact("deduction", "estimated_clearing_expense", "increase", "cost_bearing_company", subjects.costBearingCompany), impact("funds", "construction_enterprise_funds_freeze", "increase", "cost_bearing_company", subjects.costBearingCompany)];
+        if (deductionType === "temporary_hold") return [impact("deduction", "estimated_clearing_expense", "increase", "cost_bearing_company", subjects.costBearingCompany), impact("funds", "construction_enterprise_funds_freeze", "decrease", "cost_bearing_company", subjects.costBearingCompany)];
         if (deductionType === "final_deduction") return [impact("deduction", "confirmed_cost", "increase", "cost_bearing_company", subjects.costBearingCompany), impact("funds", "construction_enterprise_funds_decrease", "decrease", "cost_bearing_company", subjects.costBearingCompany)];
-        if (deductionType === "return") return [impact("deduction", returnImpactKind ?? "estimated_clearing_expense", "decrease", "cost_bearing_company", subjects.costBearingCompany), impact("funds", returnFundsImpactKind, ["construction_enterprise_funds_release", "construction_enterprise_funds_decrease"].includes(returnFundsImpactKind) ? "decrease" : "increase", "cost_bearing_company", subjects.costBearingCompany)];
+        if (deductionType === "return") return [impact("deduction", returnImpactKind ?? "estimated_clearing_expense", "decrease", "cost_bearing_company", subjects.costBearingCompany), impact("funds", returnFundsImpactKind, ["construction_enterprise_funds_freeze", "construction_enterprise_funds_decrease"].includes(returnFundsImpactKind) ? "decrease" : "increase", "cost_bearing_company", subjects.costBearingCompany)];
         if (deductionType === "adjustment") {
           const direction = textValue(values.adjustmentDirection) === "decrease" ? "decrease" : "increase";
-          return [impact("deduction", returnImpactKind ?? "confirmed_cost", direction, "cost_bearing_company", subjects.costBearingCompany), impact("funds", returnFundsImpactKind, ["construction_enterprise_funds_release", "construction_enterprise_funds_decrease"].includes(returnFundsImpactKind) ? "decrease" : "increase", "cost_bearing_company", subjects.costBearingCompany)];
+          return [impact("deduction", returnImpactKind ?? "confirmed_cost", direction, "cost_bearing_company", subjects.costBearingCompany), impact("funds", returnFundsImpactKind, ["construction_enterprise_funds_freeze", "construction_enterprise_funds_decrease"].includes(returnFundsImpactKind) ? "decrease" : "increase", "cost_bearing_company", subjects.costBearingCompany)];
         }
         throw new BadRequestException("施工企业扣费类型不支持历史经营账投影");
       }

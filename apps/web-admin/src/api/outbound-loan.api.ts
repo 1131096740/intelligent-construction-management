@@ -1009,6 +1009,24 @@ export interface LoanLedgerInternalTransferSummary {
   outstandingLoanCount: number;
 }
 
+export interface LoanLedgerInternalCompanyAdvanceSummary {
+  excludedFromExternalTotals: true;
+  contributorCount: number;
+  outstandingContributorCount: number;
+  totalPrincipalYuan: string;
+  totalFormalPaidYuan: string;
+  totalFormalReservedYuan: string;
+  totalFormalOccupiedYuan: string;
+  totalBackfillRepaidYuan: string;
+  totalBilateralOffsetYuan: string;
+  totalBackfillAllocatedYuan: string;
+  pendingBackfillYuan: string;
+  pendingBilateralOffsetYuan: string;
+  excessRepaidYuan: string;
+  netRemainingPrincipalYuan: string;
+  totalAvailableForFormalApplyYuan: string;
+}
+
 export interface LoanLedgerSummaryResponse {
   asOfDate: string;
   receivableTotalYuan: string;
@@ -1064,6 +1082,7 @@ export interface LoanLedgerSummaryResponse {
   };
 
   companyInternalTransferLoanSummary: LoanLedgerInternalTransferSummary;
+  internalCompanyAdvanceSummary?: LoanLedgerInternalCompanyAdvanceSummary;
 
   bilateralMatchCount: number;
   bilateralMatches: LoanLedgerBilateralMatch[];
@@ -1324,6 +1343,8 @@ export interface LoanLedgerCompanyTransfersResponse {
   summary: LoanLedgerInternalTransferSummary;
   companyBalances: LoanLedgerCompanyBalanceItem[];
   items: LoanLedgerCompanyTransferItem[];
+  internalCompanyAdvanceSummary?: LoanLedgerInternalCompanyAdvanceSummary;
+  internalCompanyAdvances?: LoanLedgerInboundItem[];
 }
 
 export interface LoanLedgerOutboundQuery {

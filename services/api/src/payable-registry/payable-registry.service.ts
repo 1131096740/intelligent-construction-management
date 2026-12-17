@@ -1,4 +1,8 @@
-import {transferRepaymentUsage} from "../company-transfer/company-transfer-legacy";
+import {
+  INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS,
+  isInterEntityTransferDebtEntryKind,
+  transferRepaymentUsage
+} from "../company-transfer/company-transfer-legacy";
 import { createHash, randomUUID } from "node:crypto";
 
 import { ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException } from "@nestjs/common";
@@ -256,13 +260,18 @@ export class PayableRegistryService {
   async listInterEntityRelationships(actorUserId: string) {
     await this.assertGlobalFinanceWriter(actorUserId);
     const rows = await this.prisma.interEntityRelationshipEntry.findMany({
-      where: { entryKind: "proxy_payment", direction: "increase", status: "confirmed" },
+      where: {
+        entryKind: { in: [...INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS] },
+        direction: "increase",
+        status: "confirmed",
+        adjustsEntryId: null
+      },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 100,
       include: {
         adjustments: {
           where: { status: "confirmed" },
-          select: { direction: true, amountCents: true }
+          select: { direction: true, amountCents: true, entryKind: true }
         }
       }
     });
@@ -276,6 +285,10 @@ export class PayableRegistryService {
           amountCents: entry.amountCents
         }))
       ]);
+      const hasOffsetReversal = row.adjustments.some((entry) => {
+        const entryKind = (entry as { entryKind?: string }).entryKind;
+        return entryKind === "outbound_loan_offset_reversal" || entryKind === "proxy_payment_reversal";
+      });
       return {
         relationshipEntryId: row.id,
         debtorLabel: snapshotLabel(row.debtorSnapshot, row.originalDebtorCompanyId),
@@ -284,7 +297,7 @@ export class PayableRegistryService {
         amountCents: row.amountCents.toString(),
         remainingAmountCents: balance.remainingAmountCents.toString(),
         status: balance.remainingAmountCents === 0n ? "returned" : "open",
-        statusLabel: balance.remainingAmountCents === 0n ? "已归还" : "未结"
+        statusLabel: balance.remainingAmountCents === 0n ? (hasOffsetReversal ? "已冲销" : "已归还") : "未结"
       };
     }));
   }
@@ -306,7 +319,7 @@ export class PayableRegistryService {
     });
     if (
       !row ||
-      row.entryKind !== "proxy_payment" ||
+      !isInterEntityTransferDebtEntryKind(row.entryKind) ||
       row.direction !== "increase" ||
       row.status !== "confirmed" ||
       row.adjustsEntryId !== null
@@ -349,7 +362,7 @@ export class PayableRegistryService {
       });
       if (
         !root ||
-        root.entryKind !== "proxy_payment" ||
+        !isInterEntityTransferDebtEntryKind(root.entryKind) ||
         root.direction !== "increase" ||
         root.status !== "confirmed" ||
         root.adjustsEntryId !== null
@@ -486,7 +499,7 @@ export class PayableRegistryService {
       });
       if (
         !root ||
-        root.entryKind !== "proxy_payment" ||
+        !isInterEntityTransferDebtEntryKind(root.entryKind) ||
         root.direction !== "increase" ||
         root.status !== "confirmed" ||
         root.adjustsEntryId !== null

@@ -699,4 +699,47 @@ describe("OperatingTakeoverService", () => {
     ).rejects.toThrow("自营总包项目无外部施工企业");
   });
 
+  it("emits construction_enterprise_funds_freeze as decrease and release as increase aligned with #275 clearing", () => {
+    const service = new OperatingTakeoverService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+    const impactsFn = (service as unknown as {
+      impacts: (...args: unknown[]) => Array<{ impactKind: string; direction: string }>;
+    }).impacts.bind(service);
+    const subject = { kind: "construction_enterprise", id: "ce-1" };
+
+    const holdImpacts = impactsFn(
+      "construction_enterprise_deduction",
+      50_000n,
+      { deductionType: "temporary_hold", costCategoryCode: "construction_enterprise_deduction" },
+      { costBearingCompany: subject }
+    );
+    expect(holdImpacts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        impactKind: "construction_enterprise_funds_freeze",
+        direction: "decrease"
+      })
+    ]));
+
+    const returnImpacts = impactsFn(
+      "construction_enterprise_deduction",
+      20_000n,
+      { deductionType: "return", costCategoryCode: "construction_enterprise_deduction" },
+      { costBearingCompany: subject },
+      "estimated_clearing_expense",
+      "construction_enterprise_funds_release"
+    );
+    expect(returnImpacts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        impactKind: "construction_enterprise_funds_release",
+        direction: "increase"
+      })
+    ]));
+  });
+
 });

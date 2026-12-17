@@ -3600,7 +3600,8 @@
       "isPublic": false,
       "requiredPositions": [
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3621,7 +3622,8 @@
       "isPublic": false,
       "requiredPositions": [
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -13215,8 +13217,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -13256,8 +13258,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,

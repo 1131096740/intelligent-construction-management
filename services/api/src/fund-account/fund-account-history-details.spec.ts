@@ -4306,4 +4306,384 @@ describe("buildFundAccountHistoryDetails", () => {
       detailActionLabel: "查看项目收支"
     });
   });
+
+  it("folds both 'included' and 'included_in_opening' contract payments without deducting balance, and deducts only cashPaidCents for mixed outbound-loan offset payments (P0-1 & P0-2)", async () => {
+    const tx = makeFakeTx({
+      registeredPaymentFunding: [
+        {
+          executionId: "exec-opening-short",
+          accountId: "acc-p0",
+          balanceRegistrationId: "reg-open",
+          actualPayerKind: "participating_company",
+          actualPayerId: "co-p0",
+          openingTreatment: "included",
+          openingReason: "期初前已实付",
+          openingEvidence: "银行历史回单-01"
+        },
+        {
+          executionId: "exec-opening-long",
+          accountId: "acc-p0",
+          balanceRegistrationId: "reg-open",
+          actualPayerKind: "participating_company",
+          actualPayerId: "co-p0",
+          openingTreatment: "included_in_opening",
+          openingReason: "兼容旧口径已含期初",
+          openingEvidence: "银行历史回单-02"
+        },
+        {
+          executionId: "exec-mixed-offset",
+          accountId: "acc-p0",
+          balanceRegistrationId: "reg-open",
+          actualPayerKind: "participating_company",
+          actualPayerId: "co-p0",
+          openingTreatment: "not_included",
+          openingReason: "核对日后正常实付",
+          openingEvidence: "FK-MIX-001"
+        }
+      ],
+      paymentExecution: [
+        {
+          id: "exec-opening-short",
+          paymentRequestId: "pr-1",
+          companyEntityIdSnapshot: "co-p0",
+          companyEntityNameSnapshot: "甲建工公司",
+          amountCents: 30_000n,
+          paidAt: new Date("2026-11-20T00:00:00.000Z"),
+          executedByUserId: "u-cashier",
+          createdAt: new Date("2026-12-02T01:00:00.000Z")
+        },
+        {
+          id: "exec-opening-long",
+          paymentRequestId: "pr-2",
+          companyEntityIdSnapshot: "co-p0",
+          companyEntityNameSnapshot: "甲建工公司",
+          amountCents: 20_000n,
+          paidAt: new Date("2026-11-21T00:00:00.000Z"),
+          executedByUserId: "u-cashier",
+          createdAt: new Date("2026-12-02T02:00:00.000Z")
+        },
+        {
+          id: "exec-mixed-offset",
+          paymentRequestId: "pr-3",
+          companyEntityIdSnapshot: "co-p0",
+          companyEntityNameSnapshot: "甲建工公司",
+          amountCents: 100_000n, // ¥1,000.00 total: ¥600.00 cash + ¥400.00 outbound loan offset
+          paidAt: new Date("2026-12-05T00:00:00.000Z"),
+          executedByUserId: "u-cashier",
+          createdAt: new Date("2026-12-05T03:00:00.000Z")
+        }
+      ],
+      registeredFundPaymentAllocation: [
+        {
+          executionId: "exec-mixed-offset",
+          accountId: "acc-p0",
+          sourceBatchId: "src-open-1",
+          amountCents: 60_000n
+        }
+      ],
+      paymentExecutionOutboundLoanOffset: [
+        {
+          paymentExecutionId: "exec-mixed-offset",
+          cashPaidCents: 60_000n,
+          offsetAmountCents: 40_000n,
+          borrowerNameSnapshot: "华兴劳务",
+          status: "confirmed"
+        }
+      ],
+      paymentRequest: [
+        { id: "pr-1", code: "FK-OPEN-1", projectId: "proj-1", contractId: "con-1", affiliateContractFactId: null, paymentMatter: "历史进度款", amountCalculationExplanation: null },
+        { id: "pr-2", code: "FK-OPEN-2", projectId: "proj-1", contractId: "con-1", affiliateContractFactId: null, paymentMatter: "历史进度款2", amountCalculationExplanation: null },
+        { id: "pr-3", code: "FK-MIX-001", projectId: "proj-1", contractId: "con-1", affiliateContractFactId: null, paymentMatter: "混合现金与借款抵扣实付", amountCalculationExplanation: null }
+      ],
+      contract: [
+        { id: "con-1", code: "HT-001", name: "钢筋劳务合同", counterparty: "华兴劳务" }
+      ],
+      project: [{ id: "proj-1", name: "高新项目" }],
+      user: [{ id: "u-cashier", name: "陈出纳" }]
+    });
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-p0",
+          scopeKey: "company:co-p0",
+          kind: "company",
+          companyEntityId: "co-p0",
+          registrations: [
+            {
+              id: "reg-open",
+              accountId: "acc-p0",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              approvalInstanceId: null,
+              coveredExecutionIds: [],
+              transferId: null,
+              balanceYuan: dec("5000.0000"),
+              asOfDate: "2026-12-01",
+              evidenceReference: "期初对账单",
+              reconciliationNote: "核对一致",
+              reason: "期初启用",
+              idempotencyKey: "open-p0",
+              payloadFingerprint: "fp-open",
+              createdByUserId: "u-cashier",
+              confirmedByUserId: "u-cashier",
+              confirmedAt: new Date("2026-12-01T01:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-01T01:00:00.000Z"),
+              sources: [
+                {
+                  id: "src-open-1",
+                  registrationId: "reg-open",
+                  lineNo: 1,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "known",
+                  sourceName: "项目自有款",
+                  projectStatus: "project",
+                  projectId: "proj-1",
+                  amountYuan: dec("5000.0000")
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      scopes: [
+        {
+          scopeKey: "company:co-p0",
+          name: "甲建工公司",
+          companyEntityId: "co-p0",
+          kind: "company",
+          active: true
+        }
+      ],
+      companies: [{ id: "co-p0", name: "甲建工公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "陈出纳",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_accountant"],
+      actorUserId: "u-acc"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("company:co-p0") ?? [];
+    const byId = new Map(entries.map(row => [row.id, row]));
+
+    // Both "included" and "included_in_opening" must be folded without affecting running balance
+    expect(byId.get("pay:exec-opening-short")).toMatchObject({
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "300.0000",
+      balanceAfterYuan: null
+    });
+    expect(byId.get("pay:exec-opening-long")).toMatchObject({
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "200.0000",
+      balanceAfterYuan: null
+    });
+
+    // Mixed payment deducts ONLY cash (600.00), NOT full 1000.00, and annotates offset in summary
+    const mixed = byId.get("pay:exec-mixed-offset");
+    expect(mixed).toMatchObject({
+      affectsBalance: true,
+      includedInOpening: false,
+      direction: "outflow",
+      changeYuan: "-600.0000",
+      originalAmountYuan: "1000.0000",
+      balanceAfterYuan: "4400.0000"
+    });
+    expect(mixed?.summary).toContain("实打现金 ¥600.00");
+    expect(mixed?.summary).toContain("抵扣对外出借 ¥400.00");
+
+    // Verify Excel workbook export subtotals reflect exact cash outflow (600.00) and exclude included payments
+    const { buildFundAccountLedgerWorkbookBuffer } = await import("./fund-account-ledger-excel");
+    const built = await buildFundAccountLedgerWorkbookBuffer({ entries });
+    expect(built.summary.businessCount).toBe(1);
+    expect(built.summary.outflowYuan).toBe("600.0000");
+    expect(built.summary.netYuan).toBe("-600.0000");
+  });
+
+  it("P0-4: 资金明细账与导出正确呈现待补合同暂付款实付、退款回补及已含期初折叠记录", async () => {
+    const tx = makeFakeTx({
+      temporaryContractAdvanceExecution: [
+        {
+          id: "tca-exec-post",
+          temporaryAdvanceId: "tca-1",
+          amountCents: 80000n,
+          paidAt: new Date("2026-12-11T00:00:00.000Z"),
+          accountId: "acc-co-tca",
+          fundRegistrationId: "reg-tca-pay",
+          openingTreatment: "not_included",
+          note: "机械进场暂付",
+          executedByUserId: "u-cashier",
+          createdAt: new Date("2026-12-11T03:00:00.000Z")
+        },
+        {
+          id: "tca-exec-opening",
+          temporaryAdvanceId: "tca-1",
+          amountCents: 30000n,
+          paidAt: new Date("2026-12-09T00:00:00.000Z"),
+          accountId: "acc-co-tca",
+          fundRegistrationId: null,
+          openingTreatment: "included_in_opening",
+          note: "历史已含期初暂付",
+          executedByUserId: "u-cashier",
+          createdAt: new Date("2026-12-09T03:00:00.000Z")
+        }
+      ],
+      temporaryContractAdvanceRefund: [
+        {
+          id: "tca-ref-1",
+          temporaryAdvanceId: "tca-1",
+          amountCents: 20000n,
+          receivedAt: new Date("2026-12-12T00:00:00.000Z"),
+          accountId: "acc-co-tca",
+          fundRegistrationId: "reg-tca-ref",
+          reason: "余款退回",
+          recordedByUserId: "u-cashier",
+          createdAt: new Date("2026-12-12T03:00:00.000Z")
+        }
+      ],
+      temporaryContractAdvance: [
+        {
+          id: "tca-1",
+          code: "ZF-20261210-001",
+          projectId: "proj-1",
+          payeeNameSnapshot: "顺达机械租赁部",
+          reason: "急用挖机暂付"
+        }
+      ],
+      project: [{ id: "proj-1", name: "示范项目" }]
+    });
+
+    const baseReg = {
+      accountId: "acc-co-tca",
+      approvalInstanceId: null,
+      coveredExecutionIds: [],
+      transferId: null,
+      asOfDate: "2026-12-10",
+      evidenceReference: "ref",
+      reconciliationNote: "note",
+      reason: "reason",
+      payloadFingerprint: "fp",
+      createdByUserId: "u-cashier",
+      confirmedByUserId: "u-cashier",
+      reviewNote: null,
+      closedByUserId: null,
+      closedAt: null,
+      closeReason: null,
+      sources: []
+    };
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-co-tca",
+          scopeKey: "company:co-tca",
+          kind: "company",
+          companyEntityId: "co-tca",
+          registrations: [
+            {
+              ...baseReg,
+              id: "reg-open",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              balanceYuan: dec("1000.0000"),
+              idempotencyKey: "tca-1",
+              confirmedAt: new Date("2026-12-10T01:00:00.000Z"),
+              createdAt: new Date("2026-12-10T01:00:00.000Z")
+            },
+            {
+              ...baseReg,
+              id: "reg-tca-pay",
+              version: 2,
+              kind: "temporary_contract_advance_payment",
+              status: "confirmed",
+              previousRegistrationId: "reg-open",
+              balanceYuan: dec("200.0000"),
+              idempotencyKey: "tca-2",
+              confirmedAt: new Date("2026-12-11T03:00:00.000Z"),
+              createdAt: new Date("2026-12-11T03:00:00.000Z")
+            },
+            {
+              ...baseReg,
+              id: "reg-tca-ref",
+              version: 3,
+              kind: "temporary_contract_advance_refund",
+              status: "confirmed",
+              previousRegistrationId: "reg-tca-pay",
+              balanceYuan: dec("400.0000"),
+              idempotencyKey: "tca-3",
+              confirmedAt: new Date("2026-12-12T03:00:00.000Z"),
+              createdAt: new Date("2026-12-12T03:00:00.000Z")
+            }
+          ]
+        }
+      ],
+      scopes: [
+        { scopeKey: "company:co-tca", name: "甲建工公司", companyEntityId: "co-tca", kind: "company", active: true }
+      ],
+      companies: [{ id: "co-tca", name: "甲建工公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "陈出纳",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_accountant"],
+      actorUserId: "u-acc"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("company:co-tca") ?? [];
+    const byId = new Map(entries.map((row) => [row.id, row]));
+
+    expect(byId.get("reg:reg-tca-pay")).toMatchObject({
+      businessKind: "temporary_contract_advance_payment",
+      direction: "outflow",
+      changeYuan: "-800.0000",
+      balanceAfterYuan: "200.0000",
+      payeeName: "顺达机械租赁部",
+      businessCode: "ZF-20261210-001",
+      detailPath: "/待补合同暂付款/tca-1"
+    });
+    expect(byId.get("reg:reg-tca-ref")).toMatchObject({
+      businessKind: "temporary_contract_advance_refund",
+      direction: "inflow",
+      changeYuan: "+200.0000",
+      balanceAfterYuan: "400.0000",
+      payerName: "顺达机械租赁部",
+      businessCode: "ZF-20261210-001",
+      detailPath: "/待补合同暂付款/tca-1"
+    });
+    expect(byId.get("temp-advance-opening:tca-exec-opening")).toMatchObject({
+      businessKind: "temporary_contract_advance_payment",
+      affectsBalance: false,
+      includedInOpening: true,
+      changeYuan: null,
+      originalAmountYuan: "300.0000",
+      balanceAfterYuan: null
+    });
+
+    const { buildFundAccountLedgerWorkbookBuffer } = await import("./fund-account-ledger-excel");
+    const built = await buildFundAccountLedgerWorkbookBuffer({ entries });
+    expect(built.summary.inflowYuan).toBe("200.0000");
+    expect(built.summary.outflowYuan).toBe("800.0000");
+    expect(built.summary.netYuan).toBe("-600.0000");
+  });
 });

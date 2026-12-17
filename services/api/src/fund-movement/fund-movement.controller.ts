@@ -38,13 +38,13 @@ export class FundMovementController {
   constructor(private readonly movements: FundMovementService) {}
 
   @Get()
-  @RequireGlobalPositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director")
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.movements.list(user.id);
   }
 
   @Get(":movementId")
-  @RequireGlobalPositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director")
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Param("movementId") movementId: string
@@ -53,7 +53,7 @@ export class FundMovementController {
   }
 
   @Post()
-  @RequireGlobalPositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_director")
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateFundMovementDto
@@ -93,7 +93,7 @@ export class FundMovementController {
   }
 
   @Post(":movementId/submit")
-  @RequireGlobalPositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_director")
   submit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("movementId") movementId: string,

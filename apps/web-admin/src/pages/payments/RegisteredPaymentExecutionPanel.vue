@@ -191,11 +191,53 @@ const accountOption = computed(() => selected.value?.accounts.find(item=>item.sc
 const projectAdvanceSourceIds = computed(() => new Set(accountOption.value?.projectAdvanceSourceBatchIds ?? []));
 const definiteAdvanceGap = ref<string | null>(null);
 const advanceEditable = computed(() => projectAdvanceSourceIds.value.size > 0 && form.treatment === "not_included");
+const showZeroBalanceSources = ref(false);
+const visibleAllocationSources = computed(() => {
+ const all = account.value?.sources ?? [];
+ if (showZeroBalanceSources.value) return all;
+ return all.filter(source => {
+  if (source.pendingAllocation || source.amountYuan === null) return true;
+  if (source.id && allocations[source.id]?.trim()) return true;
+  return Number(source.amountYuan) > 0;
+ });
+});
+const hiddenZeroBalanceSourceCount = computed(() => {
+ const all = account.value?.sources ?? [];
+ return Math.max(0, all.length - visibleAllocationSources.value.length);
+});
+const accountAsOfDate = computed(() => {
+ const raw = account.value?.asOfDate?.trim() ?? "";
+ return /^\d{4}-\d{2}-\d{2}$/u.test(raw) ? raw : "";
+});
+const normalizedPaidDate = computed(() => {
+ const raw = form.paidAt.trim();
+ return /^\d{4}-\d{2}-\d{2}$/u.test(raw) ? raw : "";
+});
+const openingTreatmentDateLock = computed<"not_included" | "included" | null>(() => {
+ if (isZeroCashFullOffset.value || !accountAsOfDate.value || !normalizedPaidDate.value) return null;
+ if (normalizedPaidDate.value > accountAsOfDate.value) return "not_included";
+ if (normalizedPaidDate.value < accountAsOfDate.value) return "included";
+ return null;
+});
+const requiresOpeningBasisFields = computed(() => !isZeroCashFullOffset.value && form.treatment === "included");
+const openingTreatmentHint = computed(() => {
+ if (!accountAsOfDate.value || !normalizedPaidDate.value) {
+  return "资金期初是否已含本次实付，需要单独核实，不代表合同历史累计已含。";
+ }
+ if (openingTreatmentDateLock.value === "not_included") {
+  return `付款日期（${normalizedPaidDate.value}）晚于账户核对日（${accountAsOfDate.value}），已自动锁定为「未含期初，需要扣减登记资金」，无需填写期初核对原因和依据。`;
+ }
+ if (openingTreatmentDateLock.value === "included") {
+  return `付款日期（${normalizedPaidDate.value}）早于账户核对日（${accountAsOfDate.value}），已自动锁定为「已含期初，不再扣减当前资金」，请填写历史核对原因和依据。`;
+ }
+ return `付款日期与账户核对日（${accountAsOfDate.value}）为同一天，请据实选择是否已包含在当日核对余额内；选择「未含期初」无需填写期初核对原因和依据。`;
+});
 const advanceDraft = () => ({ confirmed: form.advanceConfirmed, reason: form.advanceReason, evidence: form.advanceEvidence });
 function resetAdvanceSelection() {
  form.advanceConfirmed = false;
  form.advanceReason = "";
  form.advanceEvidence = "";
+ showZeroBalanceSources.value = false;
  if (selectedAccountKind.value !== "company") {
   form.bankFeeYuan = "";
  }
@@ -294,6 +336,12 @@ watch(isZeroCashFullOffset, zeroCash => {
  form.advanceEvidence = "";
  definiteAdvanceGap.value = null;
 });
+watch(openingTreatmentDateLock, lockedTreatment => {
+ if (restoringPrepared || !lockedTreatment) return;
+ if (form.treatment !== lockedTreatment) {
+  form.treatment = lockedTreatment;
+ }
+}, { flush: "sync" });
 watch(() => [form.amountYuan,form.bankFeeYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.directorProxyReason,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,form.offsetEnabled,form.offsetCounterpartyKey,form.offsetAmountYuan,form.offsetNote,form.offsetCrossPartyBasis,form.offsetCrossPartyEvidenceFileId,form.offsetCrossPartyEvidenceFileName,JSON.stringify(allocations)],()=>{
  const current=pendingAttempt.value;
  if(restoringPrepared || saving.value || uncertain.value || current?.phase!=="prepared" || selected.value?.paymentId!==current.paymentId || auth.user?.id!==current.userId) return;
@@ -766,7 +814,14 @@ function prepare() {
   if (proxyError) throw new Error(proxyError);
   if (account.value.currentRegistrationId !== accountOption.value.currentRegistrationId) throw new Error("余额核对版本已变化，请重新读取并核实后登记，当前填写已保留");
   if (!["included","not_included"].includes(form.treatment)) throw new Error("请明确此次实付已含或未含期初；无法确认时保留填写，暂不提交");
-  if (!form.reason.trim() || !form.evidence.trim()) throw new Error("请填写期初核对原因和依据");
+  if (openingTreatmentDateLock.value && form.treatment !== openingTreatmentDateLock.value) {
+   throw new Error(
+    openingTreatmentDateLock.value === "not_included"
+     ? `付款日期（${normalizedPaidDate.value}）晚于账户核对日（${accountAsOfDate.value}），必须选择「未含期初，需要扣减登记资金」`
+     : `付款日期（${normalizedPaidDate.value}）早于账户核对日（${accountAsOfDate.value}），必须选择「已含期初，不再扣减当前资金」`
+   );
+  }
+  if (form.treatment === "included" && (!form.reason.trim() || !form.evidence.trim())) throw new Error("已含期初的历史实付请填写期初核对原因和依据");
   let contractHistoryConfirmation: RegisteredPaymentCommand["contractHistoryConfirmation"];
   if (selected.value.contractHistoryBasis.required) {
    if (form.historyTreatment !== "not_included") throw new Error("请先独立确认本次未计入合同历史已付；已计入、不确定或未选择时，请保留填写并核对原来源");
@@ -1341,17 +1396,26 @@ onMounted(async () => {
           v-model="form.treatment"
           :disabled="locked"
         >
-          <t-radio value="included">
+          <t-radio
+            value="included"
+            :disabled="locked || openingTreatmentDateLock === 'not_included'"
+          >
             已含期初，不再扣减当前资金
           </t-radio>
-          <t-radio value="not_included">
+          <t-radio
+            value="not_included"
+            :disabled="locked || openingTreatmentDateLock === 'included'"
+          >
             未含期初，需要扣减登记资金
           </t-radio>
-          <t-radio value="unknown">
+          <t-radio
+            value="unknown"
+            :disabled="locked || openingTreatmentDateLock !== null"
+          >
             无法确认，先保留填写
           </t-radio>
         </t-radio-group>
-        <p>资金期初是否已含本次实付，需要单独核实，不代表合同历史累计已含。</p>
+        <p>{{ openingTreatmentHint }}</p>
       </fieldset>
       <section
         v-if="account && form.treatment === 'not_included'"
@@ -1361,8 +1425,15 @@ onMounted(async () => {
           本次实际打款 ¥{{ centsTextToYuanText(offsetBreakdown.cashPaidCents.toString()) }}，下方资金来源分摊合计须等于实际打款金额（不含抵扣借款部分）。
         </p>
         <p v-else>逐项填写实际使用的资金来源，不自动分摊。项目归属不足须先核实，不自动记垫资或到账。</p>
+        <t-checkbox
+          v-if="hiddenZeroBalanceSourceCount > 0 || showZeroBalanceSources"
+          v-model="showZeroBalanceSources"
+          :disabled="locked"
+        >
+          显示余额为 0 的历史资金来源批次（{{ hiddenZeroBalanceSourceCount }} 项已隐藏）
+        </t-checkbox>
         <div
-          v-for="(source,index) in account.sources"
+          v-for="(source,index) in visibleAllocationSources"
           :key="source.id"
           class="registered-payment__source"
         >
@@ -1396,7 +1467,7 @@ onMounted(async () => {
         :disabled="locked"
       />
       <div class="registered-payment__fields">
-        <template v-if="!isZeroCashFullOffset">
+        <template v-if="requiresOpeningBasisFields">
           <label aria-label="期初核对原因"><span>期初核对原因</span><t-textarea
             v-model="form.reason"
             :disabled="locked"

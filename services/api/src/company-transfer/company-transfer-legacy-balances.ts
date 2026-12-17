@@ -1,9 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import type { CompanyTransferBalance } from './company-transfer-summary';
-import { transferRepaymentUsage } from './company-transfer-legacy';
+import { INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS, transferRepaymentUsage } from './company-transfer-legacy';
 /** Read direct proxy debt once from its original ledger or operational payment fact. */
 export async function appendLegacyProxyBalances(tx: Prisma.TransactionClient, balances: CompanyTransferBalance[], until: Date, scope: { projectIds?: string[]; companyId?: string }) {
-  const roots = await tx.interEntityRelationshipEntry.findMany({ where: { status: 'confirmed', entryKind: 'proxy_payment', direction: 'increase', adjustsEntryId: null, projectId: scope.projectIds ? { in: scope.projectIds } : { not: null }, confirmedAt: { lte: until }, ...(scope.companyId ? { OR: [{ originalDebtorCompanyId: scope.companyId }, { creditorCompanyId: scope.companyId }] } : {}) }, select: { id: true, originalDebtorCompanyId: true, creditorCompanyId: true, projectId: true, amountCents: true } });
+  const roots = await tx.interEntityRelationshipEntry.findMany({ where: { status: 'confirmed', entryKind: { in: [...INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS] }, direction: 'increase', adjustsEntryId: null, projectId: scope.projectIds ? { in: scope.projectIds } : { not: null }, confirmedAt: { lte: until }, ...(scope.companyId ? { OR: [{ originalDebtorCompanyId: scope.companyId }, { creditorCompanyId: scope.companyId }] } : {}) }, select: { id: true, originalDebtorCompanyId: true, creditorCompanyId: true, projectId: true, amountCents: true } });
   const operational = await tx.registeredOperationalPayment.findMany({ where: {
     actualPayerCompanyId: { not: null },
     originalDebtorCompanyId: { not: null },
@@ -29,6 +29,7 @@ export async function appendLegacyProxyBalances(tx: Prisma.TransactionClient, ba
     }) : null;
     const usage = await transferRepaymentUsage(tx, root.legacy ? { originalInterEntityRelationshipId: root.id } : { originalOperationalPaymentId: root.id }, until);
     const remaining = root.amountCents - (adjustments?._sum.amountCents ?? 0n) - usage.received;
+    if (remaining === 0n) continue;
     for (const [id, field] of [[root.originalDebtorCompanyId, 'legacyPayableCents'], [root.creditorCompanyId, 'legacyReceivableCents']] as const) {
       if (scope.companyId && scope.companyId !== id) continue;
       let row = result.find(b => b.companyId === id && b.projectId === root.projectId);

@@ -87,20 +87,35 @@ export async function availableRegisteredBalance(tx: Prisma.TransactionClient, r
   const paidCents = allocations.reduce((sum, row) => sum + row.amountCents, 0n);
   const registrations = await tx.fundAccountBalanceRegistration.findMany({ where: { accountId: registration.accountId }, select: { id: true } });
   const lineage = await tx.fundAccountSourceBatch.findMany({ where: { registrationId: { in: registrations.map(row=>row.id) } } });
-  const isDescendant = (sourceId: string, ancestorId: string) => {
-    const visited = new Set<string>();
-    let next: string | null = sourceId;
-    while (next && !visited.has(next)) {
-      if (next === ancestorId) return true;
-      visited.add(next);
-      next = lineage.find(row=>row.id===next)?.previousSourceBatchId ?? null;
+  const parentById = new Map<string, string | null>();
+  for (const row of lineage) {
+    parentById.set(row.id, row.previousSourceBatchId ?? null);
+  }
+  for (const source of registration.sources) {
+    if (!parentById.has(source.id)) {
+      parentById.set(source.id, source.previousSourceBatchId ?? null);
     }
-    return false;
-  };
+  }
+  // O(N) ancestor -> current source descendants index (replaces nested O(N^2) lineage scans)
+  const descendantsByAncestorId = new Map<string, Array<(typeof registration.sources)[number]>>();
+  for (const source of registration.sources) {
+    const visited = new Set<string>();
+    let curr: string | null = source.id;
+    while (curr && !visited.has(curr)) {
+      visited.add(curr);
+      let list = descendantsByAncestorId.get(curr);
+      if (!list) {
+        list = [];
+        descendantsByAncestorId.set(curr, list);
+      }
+      list.push(source);
+      curr = parentById.get(curr) ?? null;
+    }
+  }
   const paidBySource = new Map<string,bigint>();
   const pendingAllocations: Array<{executionId:string;amountCents:bigint;originalSourceBatchId:string;candidateSourceIds:string[]}> = [];
   for (const allocation of allocations) {
-    const descendants = registration.sources.filter(source=>isDescendant(source.id,allocation.sourceBatchId));
+    const descendants = descendantsByAncestorId.get(allocation.sourceBatchId) ?? [];
     if (descendants.length !== 1) {
       pendingAllocations.push({executionId:allocation.executionId,amountCents:allocation.amountCents,originalSourceBatchId:allocation.sourceBatchId,candidateSourceIds:(descendants.length ? descendants : registration.sources).map(row=>row.id)});
       continue;
@@ -114,7 +129,7 @@ export async function availableRegisteredBalance(tx: Prisma.TransactionClient, r
   });
   const heldBySource = new Map<string, Prisma.Decimal>();
   const heldTransferAllocations = heldLines.map(line => {
-    const candidates = registration.sources.filter(source => isDescendant(source.id, line.sourceBatchId));
+    const candidates = descendantsByAncestorId.get(line.sourceBatchId) ?? [];
     const candidateSourceIds = candidates.map(source => source.id);
     if (candidateSourceIds.length === 1) {
       const sourceId = candidateSourceIds[0];
@@ -128,6 +143,14 @@ export async function availableRegisteredBalance(tx: Prisma.TransactionClient, r
     balanceYuan: registration.balanceYuan === null ? null : new RegisteredBalanceDecimal(registration.balanceYuan.toFixed(4)).minus(new RegisteredBalanceDecimal(paidCents.toString()).div(100)).minus(heldYuan),
     sources: registration.sources.map(source => ({ ...source, amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(new RegisteredBalanceDecimal((paidBySource.get(source.id)??0n).toString()).div(100)).minus(heldBySource.get(source.id) ?? 0) })) };
 
+}
+
+function normalizePaidDayForOpeningCheck(rawPaidAt: string): string {
+  const trimmed = rawPaidAt.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isFinite(parsed.getTime())) return chinaDateOnly(parsed);
+  return trimmed.slice(0, 10);
 }
 
 export async function prepareRegisteredFunding(
@@ -151,7 +174,9 @@ export async function prepareRegisteredFunding(
   if (openingTreatment !== "included" && openingTreatment !== "not_included") {
     throw new BadRequestException("请先确认此次实付已含或未含期初；无法确认可保留填写");
   }
-  if (!openingReason || !openingEvidence) throw new BadRequestException("请填写期初归属确认原因和核对依据");
+  if (openingTreatment === "included" && (!openingReason || !openingEvidence)) {
+    throw new BadRequestException("已含期初的历史实付请填写期初归属确认原因和核对依据");
+  }
   const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
   assertAttachedBankFeeAccountEligible(scopeKey, bankFeeCents, input.feeSourceAllocations);
   const account = await tx.registeredFundAccount.findUnique({ where: { scopeKey } });
@@ -173,6 +198,29 @@ export async function prepareRegisteredFunding(
   });
   const current = await tx.fundAccountBalanceRegistration.findFirst({ where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true } });
   if (!current || current.id !== expectedRegistrationId) throw new ConflictException("余额核对版本已变化，请刷新资金资料后重新确认期初归属");
+
+  // 动态三态日期防错：paidAt vs current.asOfDate
+  const paidDay = normalizePaidDayForOpeningCheck(input.paidAt);
+  if (current.asOfDate && /^\d{4}-\d{2}-\d{2}$/u.test(current.asOfDate)) {
+    if (paidDay > current.asOfDate && openingTreatment === "included") {
+      throw new BadRequestException(
+        `实际付款日期（${paidDay}）晚于该资金账户最近核对日期（${current.asOfDate}），该笔实付不可能已含在期初余额内，必须选择「未含期初，需要扣减登记资金」`
+      );
+    }
+    if (paidDay < current.asOfDate && openingTreatment === "not_included") {
+      throw new BadRequestException(
+        `实际付款日期（${paidDay}）早于该资金账户最近核对日期（${current.asOfDate}），该笔支出应已包含在当前核对余额内，必须选择「已含期初，不再扣减当前资金」`
+      );
+    }
+  }
+  const resolvedOpeningReason =
+    openingReason ||
+    (current.asOfDate && paidDay === current.asOfDate
+      ? "核对日当日未含期初实付（实时扣减账户余额）"
+      : "核对日后正常实付（未含期初，实时扣减账户余额）");
+  const resolvedOpeningEvidence =
+    openingEvidence ||
+    (current.asOfDate ? `实付日期 ${paidDay}（账户核对日 ${current.asOfDate}）` : `实付日期 ${paidDay}`);
   const available = await availableRegisteredBalance(tx, current);
   const amountCents =
     options?.cashPaidCents !== undefined
@@ -211,16 +259,49 @@ export async function prepareRegisteredFunding(
       const source = sources.get(line.sourceBatchId);
       return source?.projectStatus === "project" && source.projectId === payment.projectId;
     });
-    const mixesUnassignedSource = selectedAmount === amountCents && currentProjectAllocations.length > 0 &&
-      allocations.some(line => sources.get(line.sourceBatchId)?.projectStatus === "pending") &&
+    const pendingAllocationsInRequest = allocations.filter(
+      line => sources.get(line.sourceBatchId)?.projectStatus === "pending"
+    );
+    const rawMixesUnassignedSource = selectedAmount === amountCents && currentProjectAllocations.length > 0 &&
+      pendingAllocationsInRequest.length > 0 &&
       allocations.every(line => {
         const source = sources.get(line.sourceBatchId);
         return source?.projectStatus === "pending" || (source?.projectStatus === "project" && source.projectId === payment.projectId);
       });
-    needsMixedFundingFence = mixesUnassignedSource && account.kind === "company" &&
+    // 解除「1% 本项目 + 99% 普通统筹池 pending」奇异死锁：
+    // 仅当混用的 pending 来源中存在已核实的公司自有资金（RegisteredFundCompanyOwnedReceipt）时，
+    // 才要求走公司垫资确认与混用围栏；普通未归属统筹池资金允许与本项目资金顺畅合并使用。
+    let mixesVerifiedCompanyOwnedSource = false;
+    if (
+      rawMixesUnassignedSource &&
+      !projectAdvance &&
+      account.kind === "company" &&
+      account.companyEntityId &&
+      account.companyEntityId === payment.companyEntityIdSnapshot
+    ) {
+      const ownedReceiptClient = (tx as unknown as {
+        registeredFundCompanyOwnedReceipt?: {
+          count?: Prisma.TransactionClient["registeredFundCompanyOwnedReceipt"]["count"];
+        };
+      }).registeredFundCompanyOwnedReceipt;
+      const hasCompanyOwnedReceipts =
+        typeof ownedReceiptClient?.count === "function"
+          ? (await ownedReceiptClient.count({ where: { companyId: account.companyEntityId } })) > 0
+          : false;
+      if (hasCompanyOwnedReceipts) {
+        const pendingOwnership = await readRegisteredCompanyOwnedSources(
+          tx,
+          pendingAllocationsInRequest.map(line => line.sourceBatchId)
+        );
+        mixesVerifiedCompanyOwnedSource = pendingAllocationsInRequest.some(
+          line => pendingOwnership.get(line.sourceBatchId) === account.companyEntityId
+        );
+      }
+    }
+    needsMixedFundingFence = mixesVerifiedCompanyOwnedSource && account.kind === "company" &&
       account.companyEntityId === payment.companyEntityIdSnapshot;
     if (!projectAdvance && uniqueLineage && account.kind === "company" &&
-        (selectedAmount < amountCents || mixesUnassignedSource) && allocations.every(line => {
+        (selectedAmount < amountCents || mixesVerifiedCompanyOwnedSource) && allocations.every(line => {
           const source = sources.get(line.sourceBatchId);
           return source && !awaitingReconciliation(source.id) &&
             !source.amountYuan.lt(new RegisteredBalanceDecimal(line.amount.toString()).div(100));
@@ -228,7 +309,7 @@ export async function prepareRegisteredFunding(
       planRegisteredProjectAdvance({
         projectId: payment.projectId, payerCompanyId: account.companyEntityId, debtorCompanyId: payment.companyEntityIdSnapshot,
         paidCents: amountCents, openingTreatment,
-        projectAllocations: mixesUnassignedSource ? currentProjectAllocations : allocations,
+        projectAllocations: mixesVerifiedCompanyOwnedSource ? currentProjectAllocations : allocations,
         sources: available.sources.map(source => ({ ...source, ownedByCompanyId: null }))
       });
     }
@@ -257,14 +338,14 @@ export async function prepareRegisteredFunding(
 
   const actualPayer = account.kind === "public_cash" ? { kind: "public_cash", id: "public_cash", snapshot: { kind: "public_cash", scopeKey: "public_cash" } }
     : { kind: "participating_company", id: company!.id, snapshot: { kind: "participating_company", companyEntityId: company!.id, name: company!.isActive === false ? payment.companyEntityNameSnapshot : company!.name, creditCode: company!.isActive === false ? payment.companyEntityCreditCodeSnapshot : company!.unifiedSocialCreditCode ?? null } };
-  return { account, authority, current, allocations, bankFeeCents, actualPayer, projectAdvance, needsMixedFundingFence, projectId: payment.projectId, writeAuthority, operatingLedgerEffectiveDateAtRegistration, fingerprint: registeredPaymentFingerprint(payment.id, actorUserId, input) };
+  return { account, authority, current, allocations, bankFeeCents, actualPayer, projectAdvance, needsMixedFundingFence, projectId: payment.projectId, writeAuthority, operatingLedgerEffectiveDateAtRegistration, resolvedOpeningReason, resolvedOpeningEvidence, fingerprint: registeredPaymentFingerprint(payment.id, actorUserId, input) };
 }
 
 export async function appendRegisteredFunding(tx: Prisma.TransactionClient, executionId: string, context: Awaited<ReturnType<typeof prepareRegisteredFunding>>, input: RecordRegisteredPaymentExecutionDto, actorUserId: string, contractHistoryConfirmation: Awaited<ReturnType<typeof confirmRegisteredContractHistory>>) {
   await tx.registeredPaymentFunding.create({ data: { executionId, operatingLedgerEffectiveDateAtRegistration:context.operatingLedgerEffectiveDateAtRegistration, accountId: context.account.id, balanceRegistrationId: context.current.id,
     actualPayerKind: context.actualPayer.kind, actualPayerId: context.actualPayer.id, actualPayerSnapshot: context.actualPayer.snapshot,
     ...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),
-    openingTreatment: input.openingTreatment!, openingReason: input.openingReason!.trim(), openingEvidence: input.openingEvidence!.trim(), payloadFingerprint: context.fingerprint } });
+    openingTreatment: input.openingTreatment!, openingReason: context.resolvedOpeningReason, openingEvidence: context.resolvedOpeningEvidence, payloadFingerprint: context.fingerprint } });
   for (const line of context.allocations) await tx.registeredFundPaymentAllocation.create({ data: { id: randomUUID(), executionId, accountId: context.account.id, sourceBatchId: line.sourceBatchId, amountCents: line.amount } });
   if (context.projectAdvance) {
     const { amount, companyId, reason, evidence, companyAllocations } = context.projectAdvance;

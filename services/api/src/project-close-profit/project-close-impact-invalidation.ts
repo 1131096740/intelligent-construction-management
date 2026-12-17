@@ -256,6 +256,70 @@ export async function invalidateProjectCloseForNonOperatingIncome(
   });
 }
 
+export type OfflinePaidBackfillCloseEventInput = Readonly<{
+  id: string;
+  projectId: string;
+  businessType: string;
+  openingTreatment: string;
+  accountKind: string;
+  companyEntityId: string | null;
+  paidAmountCents: bigint;
+  loanOffsetAmountCents: bigint;
+  event: "confirmed" | "reversed";
+  observedAt: Date;
+}>;
+
+export function offlinePaidBackfillCloseImpactDescriptor(
+  input: OfflinePaidBackfillCloseEventInput
+): Readonly<{
+  sourceType: "offline_paid_backfill";
+  sourceId: string;
+  sourceFingerprint: string;
+  reason: string;
+  affectedStages: readonly ProjectStage[];
+}> {
+  const policy = resolveProjectCloseImpactPolicy("confirmed_cost");
+  return {
+    sourceType: "offline_paid_backfill",
+    sourceId: `${input.id}:${input.event}`,
+    sourceFingerprint: fingerprint({
+      event: input.event,
+      businessType: input.businessType,
+      openingTreatment: input.openingTreatment,
+      accountKind: input.accountKind,
+      companyEntityId: input.companyEntityId,
+      paidAmountCents: input.paidAmountCents.toString(),
+      loanOffsetAmountCents: input.loanOffsetAmountCents.toString(),
+      observedAt: input.observedAt.toISOString()
+    }),
+    reason:
+      input.event === "reversed"
+        ? "线下已付补录发生冲销，项目成本与资金发生变化"
+        : "线下已付补录确认生效，项目成本与资金发生变化",
+    affectedStages: policy.affectedStages
+  };
+}
+
+export async function invalidateProjectCloseForOfflinePaidBackfill(
+  tx: Prisma.TransactionClient,
+  input: OfflinePaidBackfillCloseEventInput & { actorUserId: string }
+): Promise<void> {
+  if (!(await hasCompletedProjectCloseStage(tx, input.projectId))) return;
+  const descriptor = offlinePaidBackfillCloseImpactDescriptor(input);
+  await appendProjectCloseInvalidation(tx, {
+    projectId: input.projectId,
+    sourceType: descriptor.sourceType,
+    sourceId: descriptor.sourceId,
+    sourceFingerprint: descriptor.sourceFingerprint,
+    reason: descriptor.reason,
+    affectedStages: descriptor.affectedStages,
+    observedAt: input.observedAt,
+    actorUserId: input.actorUserId,
+    basis: { offlinePaidBackfillId: input.id, event: input.event },
+    requiresObservedAfterProjectionCutoff: true
+  });
+}
+
 async function hasCompletedProjectCloseStage(
   tx: Prisma.TransactionClient,
   projectId: string

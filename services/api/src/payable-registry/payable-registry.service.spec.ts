@@ -394,4 +394,117 @@ describe("PayableRegistryService", () => {
       }
     });
   });
+
+  it("includes confirmed outbound_loan_offset roots in inter-entity relationships and strictly nets outbound_loan_offset_reversal", async () => {
+    const prisma = {
+      interEntityRelationshipEntry: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "offset-open",
+            entryKind: "outbound_loan_offset",
+            originalDebtorCompanyId: "co-b",
+            creditorCompanyId: "co-a",
+            approvedPayerCompanyId: "co-b",
+            debtorSnapshot: { name: "乙公司" },
+            creditorSnapshot: { name: "甲公司" },
+            approvedPayerSnapshot: { name: "乙公司" },
+            amountCents: 50_000n,
+            adjustments: []
+          },
+          {
+            id: "offset-reversed",
+            entryKind: "outbound_loan_offset",
+            originalDebtorCompanyId: "co-b",
+            creditorCompanyId: "co-a",
+            approvedPayerCompanyId: "co-b",
+            debtorSnapshot: { name: "乙公司" },
+            creditorSnapshot: { name: "甲公司" },
+            approvedPayerSnapshot: { name: "乙公司" },
+            amountCents: 30_000n,
+            adjustments: [
+              { direction: "decrease", amountCents: 30_000n, entryKind: "outbound_loan_offset_reversal" }
+            ]
+          }
+        ])
+      },
+      companyTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      companyTransferEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ delta: 0n }])
+    };
+    const service = new PayableRegistryService(
+      prisma as never,
+      { resolveActiveRoleScopes: async () => ["finance_accountant"] } as never,
+      { record: jest.fn() } as never
+    );
+
+    const list = await service.listInterEntityRelationships("finance-user");
+    expect(prisma.interEntityRelationshipEntry.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          entryKind: { in: ["proxy_payment", "outbound_loan_offset"] },
+          direction: "increase",
+          status: "confirmed",
+          adjustsEntryId: null
+        })
+      })
+    );
+    expect(list).toEqual([
+      expect.objectContaining({
+        relationshipEntryId: "offset-open",
+        amountCents: "50000",
+        remainingAmountCents: "50000",
+        status: "open",
+        statusLabel: "未结"
+      }),
+      expect.objectContaining({
+        relationshipEntryId: "offset-reversed",
+        amountCents: "30000",
+        remainingAmountCents: "0",
+        status: "returned",
+        statusLabel: "已冲销"
+      })
+    ]);
+  });
+
+  it("nets proxy_payment_reversal to zero and labels it 已冲销", async () => {
+    const prisma = {
+      interEntityRelationshipEntry: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "proxy-reversed",
+            entryKind: "proxy_payment",
+            originalDebtorCompanyId: "co-b",
+            creditorCompanyId: "co-a",
+            approvedPayerCompanyId: "co-b",
+            debtorSnapshot: { name: "乙公司" },
+            creditorSnapshot: { name: "甲公司" },
+            approvedPayerSnapshot: { name: "乙公司" },
+            amountCents: 40_000n,
+            adjustments: [
+              { direction: "decrease", amountCents: 40_000n, entryKind: "proxy_payment_reversal" }
+            ]
+          }
+        ])
+      },
+      companyTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      companyTransferEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ delta: 0n }])
+    };
+    const service = new PayableRegistryService(
+      prisma as never,
+      { resolveActiveRoleScopes: async () => ["finance_accountant"] } as never,
+      { record: jest.fn() } as never
+    );
+
+    const list = await service.listInterEntityRelationships("finance-user");
+    expect(list).toEqual([
+      expect.objectContaining({
+        relationshipEntryId: "proxy-reversed",
+        amountCents: "40000",
+        remainingAmountCents: "0",
+        status: "returned",
+        statusLabel: "已冲销"
+      })
+    ]);
+  });
 });

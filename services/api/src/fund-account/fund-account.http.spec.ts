@@ -668,4 +668,72 @@ describe("registered fund accounts public HTTP (synthetic database)", () => {
       queryRawSpy.mockRestore();
     }
   });
+
+  it("P1: supports >200 source batches (250 batches) without deadlocking balance correction and allows pruning unreferenced 0-balance historical batches", async () => {
+    const batchCount = 250;
+    const openingSources = Array.from({ length: batchCount }, (_, index) => ({
+      amountYuan: index < 210 ? "100.0000" : "0.0000",
+      sourceStatus: "known",
+      sourceName: `工程回款批次-${index + 1}`,
+      projectStatus: "project",
+      projectId: "project-a"
+    }));
+    const opening = await post({
+      scopeKey: "company:company-a",
+      balanceYuan: "21000.0000",
+      asOfDate: "2026-11-05",
+      evidenceReference: "大批量来源期初核对表",
+      reconciliationNote: "共250笔历史入账批次",
+      reason: "期初250批次核对",
+      idempotencyKey: "opening-250-batches",
+      sources: openingSources
+    });
+    expect(opening.status).toBe(201);
+    expect(opening.body.sources).toHaveLength(batchCount);
+
+    // 1. Balance correction keeping >200 batches (210 active + 10 zero = 220 > 200) must NOT deadlock
+    const keptSources = opening.body.sources.slice(0, 220).map((source: { id: string; amountYuan: string; sourceName: string }, idx: number) => ({
+      amountYuan: idx === 0 ? "200.0000" : source.amountYuan,
+      sourceStatus: "known",
+      sourceName: source.sourceName,
+      projectStatus: "project",
+      projectId: "project-a",
+      previousSourceBatchId: source.id
+    }));
+    const correction = await post(
+      {
+        scopeKey: "company:company-a",
+        previousRegistrationId: opening.body.id,
+        balanceYuan: "21100.0000",
+        asOfDate: "2026-11-06",
+        evidenceReference: "核对补差100元并清理30条0余额旧批次",
+        reconciliationNote: "保留220条来源批次并安全忽略30条无引用0余额历史批次",
+        reason: "复核补差并清理0余额历史批次",
+        idempotencyKey: "correction-220-batches",
+        sources: keptSources
+      },
+      "finance",
+      "/fund-accounts/corrections"
+    );
+    expect(correction.status).toBe(201);
+    expect(correction.body.sources).toHaveLength(220);
+
+    const confirmed = await post(
+      {
+        expectedApprovalInstanceId: correction.body.approvalInstanceId,
+        reviewNote: "核对220批次来源与余额一致"
+      },
+      "director",
+      `/fund-accounts/registrations/${correction.body.id}/confirm`
+    );
+    expect(confirmed).toMatchObject({
+      status: 201,
+      body: { status: "confirmed", balanceYuan: "21100.0000" }
+    });
+
+    const detail = await get("finance", "/fund-accounts/company%3Acompany-a");
+    expect(detail.status).toBe(200);
+    expect(detail.body.balanceYuan).toBe("21100.0000");
+    expect(detail.body.sources).toHaveLength(220);
+  });
 });

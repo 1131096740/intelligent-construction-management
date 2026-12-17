@@ -1,10 +1,14 @@
 import {
   loadActiveProjectCashReturns,
   projectCashReturnProjectionFacts,
+  summarizeProjectCashReturnExternalPaidOffset,
   summarizeProjectCashReturnPublicCashInflow,
   type ActiveProjectCashReturnRow
 } from "./project-cash-return-projection";
-import { reduceOperatingProjection } from "./operating-projection.reducer";
+import {
+  OperatingProjectionStreamAccumulator,
+  reduceOperatingProjection
+} from "./operating-projection.reducer";
 
 describe("projectCashReturnProjectionFacts & OperatingProjection integration", () => {
   const project = { id: "proj-1", code: "JGXM-002", name: "一标段" };
@@ -390,5 +394,162 @@ describe("projectCashReturnProjectionFacts & OperatingProjection integration", (
     ]);
     expect(projectView.costAttribution.unattributedCostCents).toBe("2000000");
     expect(projectView.operating.confirmedCostCents).toBe("2000000");
+  });
+
+  it("P0-7b: keeps public cash inflows/outflows/net position/cashCeiling symmetric and avoids double-counting projectExternalPaidCents", () => {
+    const ownerInflow = {
+      ...baseSettlementFact(100_000_000n),
+      id: "fact-owner-in",
+      sourceType: "project_receipt",
+      sourceBusinessId: "rec-1",
+      sourceBusinessCode: "SK-001",
+      factKind: "owner_payment",
+      direction: "inflow",
+      sourceSnapshot: { contractRelationship: "upward" },
+      impacts: [{
+        id: "imp-owner-in",
+        impactKind: "company_project_funds_increase",
+        amountCents: 100_000_000n,
+        direction: "increase",
+        subjectRole: "fund_holder",
+        subjectKind: "participating_company",
+        subjectId: xiongchengId
+      }]
+    };
+    const companyPayment = {
+      ...baseSettlementFact(100_000_000n),
+      id: "fact-company-pay",
+      sourceType: "payment_execution",
+      sourceBusinessId: "exec-1",
+      sourceBusinessCode: "FK-001",
+      factKind: "downstream_payment",
+      direction: "outflow",
+      impacts: [{
+        id: "imp-company-pay",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 100_000_000n,
+        direction: "decrease",
+        subjectRole: "actual_payer",
+        subjectKind: "participating_company",
+        subjectId: xiongchengId
+      }]
+    };
+    const publicCashSpend = {
+      ...baseSettlementFact(39_200_000n),
+      id: "fact-public-spend",
+      sourceType: "payment_execution",
+      sourceBusinessId: "exec-2",
+      sourceBusinessCode: "FK-002",
+      factKind: "downstream_payment",
+      direction: "outflow",
+      actualPayerSubject: { kind: "public_cash", id: "public_cash" },
+      impacts: [{
+        id: "imp-public-spend",
+        impactKind: "public_cash_funds_decrease",
+        amountCents: 39_200_000n,
+        direction: "decrease",
+        subjectRole: "actual_payer",
+        subjectKind: null,
+        subjectId: null
+      }]
+    };
+    const cashReturn: ActiveProjectCashReturnRow = {
+      id: "cr-7b",
+      code: "XJHL-20261110-7B",
+      projectId: project.id,
+      sourceKind: "inside_contract",
+      linkedCompanyEntityId: xiongchengId,
+      linkedCompanyNameSnapshot: "云南雄程商贸有限公司",
+      contractCodeSnapshot: "HT-001",
+      counterpartyName: "昆明建材商行",
+      grossReturnedAmountCents: 40_000_000n,
+      handlingFeeAmountCents: 800_000n,
+      netCashReceivedCents: 39_200_000n,
+      receivedOn: "2026-11-10",
+      reduceOriginalCost: true,
+      openingTreatment: "post_opening_add",
+      confirmedAt: new Date("2026-11-10T06:00:00.000Z")
+    };
+
+    const scope = { kind: "project" as const, projectIds: [project.id], projectId: project.id };
+    const publicInflow = summarizeProjectCashReturnPublicCashInflow([cashReturn], undefined);
+    const paidOffset = summarizeProjectCashReturnExternalPaidOffset([cashReturn], undefined);
+
+    // Before public cash is re-spent: 39.2万 sits in public cash -> counted in net position & cashCeiling
+    const beforeRespendFacts = [ownerInflow, companyPayment, ...projectCashReturnProjectionFacts(cashReturn, project)];
+    const beforeRespend = reduceOperatingProjection({
+      scope,
+      readAt: "2026-11-12T00:00:00.000Z",
+      cutoffAt: "2026-11-12T00:00:00.000Z",
+      facts: beforeRespendFacts,
+      riskByProject: [],
+      publicCashRefundInflowCents: publicInflow,
+      cashReturnExternalPaidOffsetCents: paidOffset
+    });
+    expect(beforeRespend.actualFunds.confirmedProjectInflowsCents).toBe("139200000");
+    expect(beforeRespend.actualFunds.confirmedProjectOutflowsCents).toBe("100000000");
+    expect(beforeRespend.actualFunds.netProjectCashPositionCents).toBe("39200000");
+    expect(beforeRespend.actualFunds.nonNegativeUsableCashStartCents).toBe("39200000");
+    expect(beforeRespend.distribution.cashCeilingCents).toBe("39200000");
+    expect(beforeRespend.actualFunds.projectExternalPaidCents).toBe("60800000");
+
+    // After public cash spends 39.2万: inflows === outflows === 139.2万, net === 0, externalPaid === 100万 (no double count)
+    const afterRespendFacts = [...beforeRespendFacts, publicCashSpend];
+    const afterDirect = reduceOperatingProjection({
+      scope,
+      readAt: "2026-11-12T00:00:00.000Z",
+      cutoffAt: "2026-11-12T00:00:00.000Z",
+      facts: afterRespendFacts,
+      riskByProject: [],
+      publicCashRefundInflowCents: publicInflow,
+      cashReturnExternalPaidOffsetCents: paidOffset
+    });
+    expect(afterDirect.actualFunds.confirmedProjectInflowsCents).toBe("139200000");
+    expect(afterDirect.actualFunds.confirmedProjectOutflowsCents).toBe("139200000");
+    expect(afterDirect.actualFunds.netProjectCashPositionCents).toBe("0");
+    expect(afterDirect.actualFunds.nonNegativeUsableCashStartCents).toBe("0");
+    expect(afterDirect.distribution.cashCeilingCents).toBe("0");
+    expect(afterDirect.actualFunds.projectExternalPaidCents).toBe("100000000");
+
+    // Streaming accumulator parity
+    const stream = new OperatingProjectionStreamAccumulator({
+      scope,
+      cutoffAt: "2026-11-12T00:00:00.000Z"
+    });
+    for (const row of afterRespendFacts) {
+      stream.startFacts([{ ...row, impacts: [] }]);
+      stream.addImpacts(row.impacts.map((imp) => ({ ...imp, factId: row.id })));
+      stream.finishFacts();
+    }
+    const afterStream = reduceOperatingProjection({
+      scope,
+      readAt: "2026-11-12T00:00:00.000Z",
+      cutoffAt: "2026-11-12T00:00:00.000Z",
+      facts: [],
+      riskByProject: [],
+      aggregateSeed: stream.result().aggregateSeed,
+      publicCashRefundInflowCents: publicInflow,
+      cashReturnExternalPaidOffsetCents: paidOffset
+    });
+    expect(afterStream.actualFunds).toEqual(afterDirect.actualFunds);
+    expect(afterStream.distribution.cashCeilingCents).toBe("0");
+
+    // Company subledger excludes public_cash_funds_decrease even when impact.subjectKind is null
+    const companyOnly = reduceOperatingProjection({
+      scope: {
+        kind: "company",
+        projectIds: [project.id],
+        companyEntityId: xiongchengId,
+        filters: { companyEntityId: xiongchengId }
+      },
+      readAt: "2026-11-12T00:00:00.000Z",
+      cutoffAt: "2026-11-12T00:00:00.000Z",
+      facts: afterRespendFacts,
+      riskByProject: [],
+      publicCashRefundInflowCents: summarizeProjectCashReturnPublicCashInflow([cashReturn], { companyEntityId: xiongchengId }),
+      cashReturnExternalPaidOffsetCents: summarizeProjectCashReturnExternalPaidOffset([cashReturn], { companyEntityId: xiongchengId })
+    });
+    expect(companyOnly.actualFunds.confirmedProjectOutflowsCents).toBe("100000000");
+    expect(companyOnly.actualFunds.netProjectCashPositionCents).toBe("0");
   });
 });

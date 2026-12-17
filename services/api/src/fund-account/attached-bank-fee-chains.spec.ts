@@ -679,7 +679,9 @@ describe("Issue #789 attached bank fee helpers & 5 corporate disbursement chains
           update: jest.fn().mockResolvedValue({ ...account, writeRevision: 2 })
         },
         fundAccountBalanceRegistration: {
-          findFirst: jest.fn().mockResolvedValue(current),
+          findFirst: jest.fn(({ where }: { where?: { kind?: string } } = {}) =>
+            Promise.resolve(where?.kind === "correction" ? null : current)
+          ),
           findMany: jest.fn().mockResolvedValue([current]),
           create: jest.fn().mockResolvedValue({ id: "reg-ob-rev-1" })
         },

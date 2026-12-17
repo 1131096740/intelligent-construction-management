@@ -183,6 +183,40 @@ export async function inspectBlockingFundAccountCorrection(
   return { blockedByPendingReview: false, blockedByCrossCorrection: false, blockedReason: null };
 }
 
+export function isOpeningIncludedPaymentTreatment(value: string | null | undefined): boolean {
+  return value === "included" || value === "included_in_opening";
+}
+
+export function isEligibleProjectDebitSource(
+  source: { projectStatus: string; projectId: string | null },
+  projectId: string
+): boolean {
+  if (source.projectStatus === "project") {
+    return source.projectId === projectId;
+  }
+  return source.projectStatus === "pending";
+}
+
+export function computeAvailableProjectDebitYuan(
+  available: Awaited<ReturnType<typeof availableRegisteredBalance>>,
+  projectId: string
+): Prisma.Decimal {
+  let total = new RegisteredBalanceDecimal(0);
+  for (const source of available.sources) {
+    if (!isEligibleProjectDebitSource(source, projectId)) continue;
+    const blocked =
+      available.pendingAllocations.some(allocation => allocation.candidateSourceIds.includes(source.id)) ||
+      available.heldTransferAllocations.some(
+        hold =>
+          hold.candidateSourceIds.length !== 1 &&
+          (hold.candidateSourceIds.length === 0 || hold.candidateSourceIds.includes(source.id))
+      );
+    if (blocked || source.amountYuan.lte(0)) continue;
+    total = total.plus(source.amountYuan);
+  }
+  return total;
+}
+
 /**
  * 退款/更正对“实际收款的公司资金或公共现金”的直接登记。
  * 退款是资金回流（credit）；更正净额下降同样回流，净额上升则补扣（debit）。
@@ -195,6 +229,17 @@ export async function appendPaymentFinancialFunding(
   if (input.amountCents <= 0n) throw new BadRequestException("退款或更正的资金金额必须大于 0");
   if (!input.accountId) throw new BadRequestException("请选择实际收款的资金账户");
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(input.occurredOn)) throw new BadRequestException("实际收款日期格式不正确");
+  if (
+    input.kind === "payment_correction" &&
+    typeof (tx as unknown as { registeredPaymentFunding?: { findUnique?: unknown } }).registeredPaymentFunding?.findUnique === "function"
+  ) {
+    const originalFunding = await readPaymentExecutionFundingAccount(tx, input.executionId);
+    if (originalFunding && isOpeningIncludedPaymentTreatment(originalFunding.openingTreatment)) {
+      throw new ConflictException(
+        "原实付已含在期初余额内（未扣减实时账户余额），更正金额时严禁调动当前实时资金账户余额"
+      );
+    }
+  }
   const account = await tx.registeredFundAccount.findUnique({ where: { id: input.accountId }, include: { company: true } });
   if (!account) throw new NotFoundException("实际收款的资金账户不存在，请先核对资金登记");
   if (account.kind === "company" && (!account.company || !account.company.isActive)) {
@@ -226,11 +271,27 @@ export async function appendPaymentFinancialFunding(
   if (!current || current.balanceYuan === null) {
     throw new ConflictException("资金账户尚未核对登记余额，不能直接登记退款或更正");
   }
+  if (current.asOfDate && input.occurredOn < current.asOfDate) {
+    if (input.kind === "payment_refund") {
+      throw new ConflictException(
+        `退款到账日期（${input.occurredOn}）早于该资金账户最近余额核对日期（${current.asOfDate}），该笔退款应已包含在当前核对余额内，不能重复计入实时余额`
+      );
+    }
+    throw new ConflictException(
+      `更正后的付款日期（${input.occurredOn}）早于该资金账户最近余额核对日期（${current.asOfDate}），不能直接调动当前实时资金账户余额`
+    );
+  }
   const amountYuan = new RegisteredBalanceDecimal(input.amountCents.toString()).div(100);
   const available = await availableRegisteredBalance(tx, current);
   if (input.direction === "debit") {
     if (available.balanceYuan === null || available.balanceYuan.lt(amountYuan)) {
       throw new ConflictException("资金账户可用余额不足，请先核对实际资金");
+    }
+    const projectEligibleAvailable = computeAvailableProjectDebitYuan(available, input.projectId);
+    if (projectEligibleAvailable.lt(amountYuan)) {
+      throw new ConflictException(
+        "本项目及公司统筹可用资金来源不足以冲减本次调增更正（严禁挪用其他项目专款或公司日常资金），请先核对资金登记"
+      );
     }
   }
   const balanceYuan = input.direction === "credit"
@@ -264,7 +325,7 @@ export async function appendPaymentFinancialFunding(
       version: latest.version + 1,
       balanceYuan,
       coveredExecutionIds: current.coveredExecutionIds,
-      asOfDate: input.occurredOn,
+      asOfDate: current.asOfDate,
       evidenceReference: `${input.kind}:${input.referenceId}`,
       reconciliationNote: input.kind === "payment_refund" ? "按原实付关联登记实际收到的退款" : "按财务更正确认结果重算实际付款资金",
       reason: input.reason,
@@ -308,22 +369,408 @@ export async function appendPaymentFinancialFunding(
     });
   } else {
     let remaining = amountYuan;
-    for (const line of lines) {
+    const availableById = new Map(available.sources.map(source => [source.id, source.amountYuan]));
+    // 优先扣减本项目专款，其次扣减待归属统筹资金；严禁扣减其他项目专款或公司日常资金
+    const orderedCandidateLines = [
+      ...lines.filter(line => line.projectStatus === "project" && line.projectId === input.projectId),
+      ...lines.filter(line => line.projectStatus === "pending")
+    ];
+    for (const line of orderedCandidateLines) {
       if (remaining.lte(0)) break;
       const sourceId = line.previousSourceBatchId!;
       if (available.pendingAllocations.some(allocation => allocation.candidateSourceIds.includes(sourceId)) ||
           available.heldTransferAllocations.some(hold => hold.candidateSourceIds.length !== 1 &&
             (hold.candidateSourceIds.length === 0 || hold.candidateSourceIds.includes(sourceId)))) continue;
-      const availableYuan = available.sources.find(source => source.id === sourceId)!.amountYuan;
-      if (availableYuan.lte(0)) continue;
+      const availableYuan = availableById.get(sourceId);
+      if (!availableYuan || availableYuan.lte(0)) continue;
       const take = availableYuan.lt(remaining) ? availableYuan : remaining;
       line.amountYuan = new RegisteredBalanceDecimal(line.amountYuan.toFixed(4)).minus(take);
       remaining = remaining.minus(take);
     }
-    if (remaining.gt(0)) throw new ConflictException("资金来源不足以冲减本次更正，请先核对资金登记");
+    if (remaining.gt(0)) {
+      throw new ConflictException(
+        "本项目及公司统筹可用资金来源不足以冲减本次调增更正（严禁挪用其他项目专款或公司日常资金），请先核对资金登记"
+      );
+    }
   }
   await tx.fundAccountSourceBatch.createMany({ data: lines });
   return { accountId: account.id, registrationId: registration.id };
+}
+
+export interface ExecutionLinkedLiabilityReductionPlan {
+  projectAdvanceAdjustment: {
+    executionId: string;
+    projectId: string;
+    creditorCompanyId: string;
+    amountCents: bigint;
+  } | null;
+  proxyPaymentReversal: {
+    rootEntryId: string;
+    originalDebtorCompanyId: string;
+    creditorCompanyId: string;
+    approvedPayerCompanyId: string;
+    debtorSnapshot: Prisma.InputJsonValue;
+    creditorSnapshot: Prisma.InputJsonValue;
+    approvedPayerSnapshot: Prisma.InputJsonValue;
+    projectId: string | null;
+    contractId: string | null;
+    contractVersionId: string | null;
+    amountCents: bigint;
+  } | null;
+}
+
+function yuanDecimalToCents(value: Prisma.Decimal | string | number | null | undefined): bigint {
+  if (value === null || value === undefined) return 0n;
+  const dec = value instanceof Prisma.Decimal ? value : new Prisma.Decimal(value);
+  return BigInt(dec.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(0));
+}
+
+/**
+ * 核查由某笔合同实付产生的公司垫资（RegisteredPaymentProjectAdvance）与跨公司代付往来
+ * （InterEntityRelationshipEntry.entryKind = 'proxy_payment'）在调减更正或退款后是否会产生负余额，
+ * 并计算需要安全联动扣减/冲回的金额。
+ */
+export async function planExecutionLinkedLiabilityReduction(
+  tx: Prisma.TransactionClient,
+  params: {
+    executionId: string;
+    reductionCents: bigint;
+    newNetEffectiveCashCents: bigint;
+  }
+): Promise<ExecutionLinkedLiabilityReductionPlan> {
+  if (params.reductionCents <= 0n) {
+    return { projectAdvanceAdjustment: null, proxyPaymentReversal: null };
+  }
+
+  let projectAdvanceAdjustment: ExecutionLinkedLiabilityReductionPlan["projectAdvanceAdjustment"] = null;
+  const advanceClient = (tx as unknown as {
+    registeredPaymentProjectAdvance?: {
+      findUnique?: Prisma.TransactionClient["registeredPaymentProjectAdvance"]["findUnique"];
+    };
+  }).registeredPaymentProjectAdvance;
+
+  if (typeof advanceClient?.findUnique === "function") {
+    const advance = await advanceClient.findUnique({
+      where: { executionId: params.executionId }
+    });
+    if (advance && advance.amountCents > 0n) {
+      const adjClient = (tx as unknown as {
+        registeredPaymentProjectAdvanceAdjustment?: {
+          aggregate?: Prisma.TransactionClient["registeredPaymentProjectAdvanceAdjustment"]["aggregate"];
+        };
+      }).registeredPaymentProjectAdvanceAdjustment;
+      const priorAdjAgg =
+        typeof adjClient?.aggregate === "function"
+          ? await adjClient.aggregate({
+              where: { executionId: advance.executionId },
+              _sum: { amountCents: true }
+            })
+          : null;
+      const priorAdjustedCents = priorAdjAgg?._sum?.amountCents ?? 0n;
+      const remainingAdvanceCents =
+        advance.amountCents > priorAdjustedCents ? advance.amountCents - priorAdjustedCents : 0n;
+
+      const returnAppClient = (tx as unknown as {
+        registeredPrincipalReturnApplication?: {
+          findMany?: Prisma.TransactionClient["registeredPrincipalReturnApplication"]["findMany"];
+        };
+      }).registeredPrincipalReturnApplication;
+      const returnApps =
+        typeof returnAppClient?.findMany === "function"
+          ? await returnAppClient.findMany({
+              where: {
+                sourceKind: "payment_advance",
+                sourceId: advance.executionId,
+                status: { in: ["pending", "approved", "partially_paid", "paid"] }
+              },
+              select: { status: true, requestedYuan: true, approvedYuan: true }
+            })
+          : [];
+      let occupiedAdvanceCents = 0n;
+      for (const app of returnApps) {
+        occupiedAdvanceCents += yuanDecimalToCents(
+          app.status === "pending" ? app.requestedYuan : (app.approvedYuan ?? 0)
+        );
+      }
+
+      if (params.newNetEffectiveCashCents < occupiedAdvanceCents) {
+        throw new ConflictException(
+          "该笔实付产生的公司垫资已存在在途或已归还的本金归还记录，调减或退款后剩余有效实付低于已占用本金归还额度，请先撤回或处理相关本金归还"
+        );
+      }
+
+      const reducibleAdvanceCents =
+        remainingAdvanceCents > occupiedAdvanceCents
+          ? remainingAdvanceCents - occupiedAdvanceCents
+          : 0n;
+      const minRequiredReduction =
+        remainingAdvanceCents > params.newNetEffectiveCashCents
+          ? remainingAdvanceCents - params.newNetEffectiveCashCents
+          : 0n;
+      const targetReduction =
+        params.reductionCents < reducibleAdvanceCents ? params.reductionCents : reducibleAdvanceCents;
+      const adjustCents =
+        targetReduction > minRequiredReduction ? targetReduction : minRequiredReduction;
+
+      if (adjustCents > reducibleAdvanceCents) {
+        throw new ConflictException(
+          "该笔实付产生的公司垫资剩余可冲减额度不足，调减或退款后会导致垫资待还为负数，请先核对本金归还记录"
+        );
+      }
+
+      if (adjustCents > 0n) {
+        projectAdvanceAdjustment = {
+          executionId: advance.executionId,
+          projectId: advance.projectId,
+          creditorCompanyId: advance.creditorCompanyId,
+          amountCents: adjustCents
+        };
+      }
+    }
+  }
+
+  let proxyPaymentReversal: ExecutionLinkedLiabilityReductionPlan["proxyPaymentReversal"] = null;
+  const interEntityClient = (tx as unknown as {
+    interEntityRelationshipEntry?: {
+      findFirst?: Prisma.TransactionClient["interEntityRelationshipEntry"]["findFirst"];
+      aggregate?: Prisma.TransactionClient["interEntityRelationshipEntry"]["aggregate"];
+    };
+  }).interEntityRelationshipEntry;
+
+  if (typeof interEntityClient?.findFirst === "function") {
+    const rootProxy = await interEntityClient.findFirst({
+      where: {
+        paymentExecutionId: params.executionId,
+        entryKind: "proxy_payment",
+        direction: "increase",
+        status: "confirmed",
+        adjustsEntryId: null
+      }
+    });
+    if (rootProxy && rootProxy.amountCents > 0n) {
+      const decreasedAgg =
+        typeof interEntityClient.aggregate === "function"
+          ? await interEntityClient.aggregate({
+              where: {
+                adjustsEntryId: rootProxy.id,
+                status: "confirmed",
+                direction: "decrease"
+              },
+              _sum: { amountCents: true }
+            })
+          : null;
+      const alreadyDecreasedCents = decreasedAgg?._sum?.amountCents ?? 0n;
+      const currentNetProxyCents =
+        rootProxy.amountCents > alreadyDecreasedCents
+          ? rootProxy.amountCents - alreadyDecreasedCents
+          : 0n;
+
+      let reservedOrRepaidTransferCents = 0n;
+      const transferClient = (tx as unknown as {
+        companyTransfer?: {
+          findMany?: Prisma.TransactionClient["companyTransfer"]["findMany"];
+        };
+        companyTransferEvent?: {
+          findMany?: Prisma.TransactionClient["companyTransferEvent"]["findMany"];
+        };
+      });
+      if (typeof transferClient.companyTransfer?.findMany === "function") {
+        const activeTransfers = await transferClient.companyTransfer.findMany({
+          where: {
+            originalInterEntityRelationshipId: rootProxy.id,
+            status: { in: ["submitted", "approved", "completed"] }
+          },
+          select: { id: true, amountCents: true }
+        });
+        if (activeTransfers.length > 0) {
+          const returnedEvents =
+            typeof transferClient.companyTransferEvent?.findMany === "function"
+              ? await transferClient.companyTransferEvent.findMany({
+                  where: {
+                    transferId: { in: activeTransfers.map(item => item.id) },
+                    kind: "returned"
+                  },
+                  select: { transferId: true, amountCents: true }
+                })
+              : [];
+          const returnedByTransfer = new Map<string, bigint>();
+          for (const ev of returnedEvents) {
+            returnedByTransfer.set(
+              ev.transferId,
+              (returnedByTransfer.get(ev.transferId) ?? 0n) + ev.amountCents
+            );
+          }
+          for (const t of activeTransfers) {
+            const ret = returnedByTransfer.get(t.id) ?? 0n;
+            reservedOrRepaidTransferCents += t.amountCents > ret ? t.amountCents - ret : 0n;
+          }
+        }
+      }
+
+      const requiredProxyReduction =
+        currentNetProxyCents > params.newNetEffectiveCashCents
+          ? currentNetProxyCents - params.newNetEffectiveCashCents
+          : 0n;
+      const unreservedProxyCents =
+        currentNetProxyCents > reservedOrRepaidTransferCents
+          ? currentNetProxyCents - reservedOrRepaidTransferCents
+          : 0n;
+
+      if (requiredProxyReduction > unreservedProxyCents) {
+        throw new ConflictException(
+          "该笔跨公司代付已存在在途或已完成的公司间归还互转，调减或退款后剩余代付往来低于已归还/占用金额，请先撤回或冲销对应公司互转后再办理"
+        );
+      }
+
+      if (requiredProxyReduction > 0n) {
+        proxyPaymentReversal = {
+          rootEntryId: rootProxy.id,
+          originalDebtorCompanyId: rootProxy.originalDebtorCompanyId,
+          creditorCompanyId: rootProxy.creditorCompanyId,
+          approvedPayerCompanyId: rootProxy.approvedPayerCompanyId,
+          debtorSnapshot: rootProxy.debtorSnapshot as Prisma.InputJsonValue,
+          creditorSnapshot: rootProxy.creditorSnapshot as Prisma.InputJsonValue,
+          approvedPayerSnapshot: rootProxy.approvedPayerSnapshot as Prisma.InputJsonValue,
+          projectId: rootProxy.projectId,
+          contractId: rootProxy.contractId,
+          contractVersionId: rootProxy.contractVersionId,
+          amountCents: requiredProxyReduction
+        };
+      }
+    }
+  }
+
+  return { projectAdvanceAdjustment, proxyPaymentReversal };
+}
+
+/**
+ * 在实付调减更正确认或退款落账同一事务内，同步写入追加式垫资扣减与跨公司代付冲回记录。
+ */
+export async function applyExecutionLinkedLiabilityReduction(
+  tx: Prisma.TransactionClient,
+  params: {
+    executionId: string;
+    sourceType: "payment_correction" | "payment_refund";
+    sourceAggregateId: string;
+    reductionCents: bigint;
+    newNetEffectiveCashCents: bigint;
+    reason: string;
+    actorUserId: string;
+    confirmedAt: Date;
+  }
+): Promise<{
+  projectAdvanceAdjustmentId: string | null;
+  projectAdvanceAdjustmentCents: bigint;
+  proxyPaymentReversalId: string | null;
+  proxyPaymentReversalCents: bigint;
+}> {
+  const plan = await planExecutionLinkedLiabilityReduction(tx, {
+    executionId: params.executionId,
+    reductionCents: params.reductionCents,
+    newNetEffectiveCashCents: params.newNetEffectiveCashCents
+  });
+
+  let projectAdvanceAdjustmentId: string | null = null;
+  let projectAdvanceAdjustmentCents = 0n;
+  if (plan.projectAdvanceAdjustment) {
+    const adjClient = (tx as unknown as {
+      registeredPaymentProjectAdvanceAdjustment?: {
+        create?: Prisma.TransactionClient["registeredPaymentProjectAdvanceAdjustment"]["create"];
+      };
+    }).registeredPaymentProjectAdvanceAdjustment;
+    if (typeof adjClient?.create === "function") {
+      const id = randomUUID();
+      await adjClient.create({
+        data: {
+          id,
+          executionId: plan.projectAdvanceAdjustment.executionId,
+          projectId: plan.projectAdvanceAdjustment.projectId,
+          creditorCompanyId: plan.projectAdvanceAdjustment.creditorCompanyId,
+          sourceType: params.sourceType,
+          sourceAggregateId: params.sourceAggregateId,
+          amountCents: plan.projectAdvanceAdjustment.amountCents,
+          reason: params.reason.trim() || (params.sourceType === "payment_refund" ? "实付退款联动扣减公司垫资" : "实付调减更正联动扣减公司垫资"),
+          idempotencyKey: `${params.sourceType}:${params.sourceAggregateId}:project_advance_adjustment`,
+          createdByUserId: params.actorUserId
+        }
+      });
+      projectAdvanceAdjustmentId = id;
+      projectAdvanceAdjustmentCents = plan.projectAdvanceAdjustment.amountCents;
+    }
+  }
+
+  let proxyPaymentReversalId: string | null = null;
+  let proxyPaymentReversalCents = 0n;
+  if (plan.proxyPaymentReversal) {
+    const interClient = (tx as unknown as {
+      interEntityRelationshipEntry?: {
+        create?: Prisma.TransactionClient["interEntityRelationshipEntry"]["create"];
+      };
+    }).interEntityRelationshipEntry;
+    if (typeof interClient?.create === "function") {
+      const id = randomUUID();
+      const idempotencyKey = `${params.sourceType}:${params.sourceAggregateId}:proxy_payment_reversal`;
+      const payloadFingerprint = createHash("sha256")
+        .update(
+          JSON.stringify({
+            kind: "proxy_payment_reversal",
+            rootEntryId: plan.proxyPaymentReversal.rootEntryId,
+            sourceType: params.sourceType,
+            sourceAggregateId: params.sourceAggregateId,
+            amountCents: plan.proxyPaymentReversal.amountCents.toString(),
+            actorUserId: params.actorUserId
+          }),
+          "utf8"
+        )
+        .digest("hex");
+      await interClient.create({
+        data: {
+          id,
+          entryKind: "proxy_payment_reversal",
+          direction: "decrease",
+          status: "confirmed",
+          adjustsEntryId: plan.proxyPaymentReversal.rootEntryId,
+          paymentExecutionId: null,
+          settlementCaseId: null,
+          originalDebtorCompanyId: plan.proxyPaymentReversal.originalDebtorCompanyId,
+          creditorCompanyId: plan.proxyPaymentReversal.creditorCompanyId,
+          approvedPayerCompanyId: plan.proxyPaymentReversal.approvedPayerCompanyId,
+          debtorSnapshot: plan.proxyPaymentReversal.debtorSnapshot,
+          creditorSnapshot: plan.proxyPaymentReversal.creditorSnapshot,
+          approvedPayerSnapshot: plan.proxyPaymentReversal.approvedPayerSnapshot,
+          amountCents: plan.proxyPaymentReversal.amountCents,
+          currencyCode: "CNY",
+          evidenceFileId: null,
+          projectId: plan.proxyPaymentReversal.projectId,
+          contractId: plan.proxyPaymentReversal.contractId,
+          contractVersionId: plan.proxyPaymentReversal.contractVersionId,
+          sourceType: params.sourceType,
+          sourceAggregateId: params.sourceAggregateId,
+          sourceAllocationCount: 1,
+          sourceAllocationAmountCents: plan.proxyPaymentReversal.amountCents,
+          reason:
+            params.reason.trim() ||
+            (params.sourceType === "payment_refund"
+              ? "实付退款联动冲回跨公司代付往来"
+              : "实付调减更正联动冲回跨公司代付往来"),
+          idempotencyKey,
+          payloadFingerprint,
+          createdByUserId: params.actorUserId,
+          confirmedByUserId: params.actorUserId,
+          confirmedAt: params.confirmedAt
+        }
+      });
+      proxyPaymentReversalId = id;
+      proxyPaymentReversalCents = plan.proxyPaymentReversal.amountCents;
+    }
+  }
+
+  return {
+    projectAdvanceAdjustmentId,
+    projectAdvanceAdjustmentCents,
+    proxyPaymentReversalId,
+    proxyPaymentReversalCents
+  };
 }
 
 /** 供服务读取原实付关联的登记资金账户与期初口径；旧实付没有登记资金时返回 null。 */

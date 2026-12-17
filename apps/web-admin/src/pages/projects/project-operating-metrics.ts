@@ -154,6 +154,7 @@ export function buildOperatingProjectionExportOptions(
 }
 
 export const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
+  可分配利润现金上限: "经营净现金流",
   可用资金: "经营净现金流",
   已实付: "实付净额",
   审批中预占: "在途占用",
@@ -206,7 +207,7 @@ export function buildSummaryItems(
     { label: "合同", value: String(counts.contracts) },
     { label: "结算", value: String(counts.settlements) },
     { label: "付款", value: String(counts.payments) },
-    { label: "可用资金", value: formatOperatingCents(overview?.cash.availableFundsCents ?? null) }
+    { label: "可分配利润现金上限", value: formatOperatingCents(overview?.cash.availableFundsCents ?? null) }
   ];
 }
 
@@ -238,7 +239,7 @@ export function buildCockpitHeroKpis(
     : formatOperatingCents(business.operatingCostCents ?? null);
   return [
     {
-      label: "项目可用现金",
+      label: "可分配利润现金上限",
       value: formatOperatingCents(cash.availableFundsCents ?? null),
       meta: `实际到账 ${formatOperatingCents(cash.actualReceiptsCents ?? null)} · 已实付 ${formatOperatingCents(cash.actualPaidCents ?? "0")}`,
       tone: "brand"
@@ -327,7 +328,7 @@ export function buildCashItems(
       : [{ label: "已确认施工企业拨款", value: formatOperatingCents(cash?.affiliateRemittanceCents ?? null) }]),
     { label: "历史收款口径", value: formatOperatingCents(cash?.legacyReceiptsCents ?? null) },
     { label: "供应商退款", value: formatOperatingCents(cash?.supplierRefundsCents ?? null) },
-    { label: "可用资金", value: formatOperatingCents(cash?.availableFundsCents ?? null) },
+    { label: "可分配利润现金上限", value: formatOperatingCents(cash?.availableFundsCents ?? null) },
     { label: "已实付", value: formatOperatingCents(cash?.actualPaidCents ?? "0") },
     { label: "审批中预占", value: formatOperatingCents(cash?.approvalPendingOccupancyCents ?? null) },
     { label: "已批待付款", value: formatOperatingCents(cash?.approvedPendingPaymentCents ?? null) },
@@ -436,7 +437,13 @@ export function buildReceivablePayableItems(
     ? ["inside", "unclassified", "non_contract"]
     : ["inside", "outside", "unclassified", "non_contract"];
   return [
-    { label: "已确认收入", value: formatOperatingCents(operating?.confirmedIncomeCents ?? null) },
+    {
+      label: "已确认收入",
+      value:
+        operating?.confirmedIncomeYuan != null
+          ? `¥${operating.confirmedIncomeYuan}`
+          : formatOperatingCents(operating?.confirmedIncomeCents ?? null)
+    },
     { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(operating) },
     {
       label: "已确认成本",
@@ -536,6 +543,7 @@ export interface ProfitProjectionInput {
       currentOperatingProfitYuan?: string | null;
       estimatedClearingExpenseCents?: string | null;
       currentEstimatedProfitCents?: string | null;
+      currentEstimatedProfitYuan?: string | null;
       finalConfirmedProfitCents?: string | null;
       finalConfirmable?: boolean;
     };
@@ -584,7 +592,10 @@ export function buildProfitAndLossItems(
     },
     {
       label: "当前预计盈亏",
-      value: formatOperatingCents(profit?.currentEstimatedProfitCents ?? null)
+      value:
+        profit?.currentEstimatedProfitYuan != null
+          ? `¥${profit.currentEstimatedProfitYuan}`
+          : formatOperatingCents(profit?.currentEstimatedProfitCents ?? null)
     },
     {
       label: "最终确认盈亏",
@@ -645,7 +656,7 @@ export function buildExecutiveSummaryItems(
       label: "已批待付",
       value: formatExecutiveMoneyCents(summary?.approvedPendingPaymentCents ?? null)
     },
-    { label: "可用资金", value: formatExecutiveMoneyCents(summary?.availableFundsCents ?? null) },
+    { label: "可分配利润现金上限", value: formatExecutiveMoneyCents(summary?.availableFundsCents ?? null) },
     { label: "数据缺口", value: `${summary?.dataGapCount ?? 0} 项` }
   ];
 }

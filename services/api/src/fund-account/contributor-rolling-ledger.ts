@@ -248,7 +248,7 @@ export async function loadAllContributorRollingData(
     principalRepaymentBackfillRecord?: Prisma.TransactionClient["principalRepaymentBackfillRecord"];
   };
 
-  const [rawAdvances, rawPaymentAdvances, rawBackfills] = await Promise.all([
+  const [rawAdvances, rawPaymentAdvances, rawPaymentAdvanceAdjustments, rawBackfills] = await Promise.all([
     typeof tx.registeredFundAdvanceReceipt?.findMany === "function"
       ? tx.registeredFundAdvanceReceipt.findMany({
           where: advanceWhere,
@@ -288,6 +288,22 @@ export async function loadAllContributorRollingData(
           })
         : Promise.resolve([])
       : Promise.resolve([]),
+    !filterKey || advanceCompanyFilterId
+      ? typeof (tx as unknown as {
+          registeredPaymentProjectAdvanceAdjustment?: {
+            findMany?: (args: Record<string, unknown>) => Promise<Array<{ executionId: string; amountCents: bigint }>>;
+          };
+        }).registeredPaymentProjectAdvanceAdjustment?.findMany === "function"
+        ? (tx as unknown as {
+            registeredPaymentProjectAdvanceAdjustment: {
+              findMany: (args: Record<string, unknown>) => Promise<Array<{ executionId: string; amountCents: bigint }>>;
+            };
+          }).registeredPaymentProjectAdvanceAdjustment.findMany({
+            where: advanceCompanyFilterId ? { creditorCompanyId: advanceCompanyFilterId } : {},
+            select: { executionId: true, amountCents: true }
+          })
+        : Promise.resolve([])
+      : Promise.resolve([]),
     typeof backfillClient.principalRepaymentBackfillRecord?.findMany === "function"
       ? backfillClient.principalRepaymentBackfillRecord.findMany({
           where: {
@@ -299,6 +315,14 @@ export async function loadAllContributorRollingData(
         })
       : Promise.resolve([])
   ]);
+
+  const paymentAdvanceAdjustmentCentsByExecutionId = new Map<string, bigint>();
+  for (const adj of rawPaymentAdvanceAdjustments) {
+    paymentAdvanceAdjustmentCentsByExecutionId.set(
+      adj.executionId,
+      (paymentAdvanceAdjustmentCentsByExecutionId.get(adj.executionId) ?? 0n) + adj.amountCents
+    );
+  }
 
   const originsByKey = new Map<string, RollingPrincipalOriginInput[]>();
   const metaByKey = new Map<
@@ -364,11 +388,14 @@ export async function loadAllContributorRollingData(
   for (const row of rawPaymentAdvances) {
     const key = buildPaymentAdvanceContributorKey(row.creditorCompanyId);
     if (filterKey && key !== filterKey) continue;
+    const adjustedCents = paymentAdvanceAdjustmentCentsByExecutionId.get(row.executionId) ?? 0n;
+    const netAmountCents = row.amountCents > adjustedCents ? row.amountCents - adjustedCents : 0n;
+    if (netAmountCents <= 0n) continue;
     const contributorName =
       row.creditorCompany?.name ??
       readSnapshotName(row.execution?.registeredFunding?.actualPayerSnapshot) ??
       "垫付款公司";
-    const principalYuan = paymentAdvanceCentsToYuan(row.amountCents);
+    const principalYuan = paymentAdvanceCentsToYuan(netAmountCents);
     originSourceIds.push(row.executionId);
     if (!metaByKey.has(key)) {
       metaByKey.set(key, {

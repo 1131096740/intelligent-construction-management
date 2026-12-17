@@ -819,17 +819,18 @@ describe("ProjectService", () => {
     );
     expect(result).toEqual(expect.objectContaining({
       cash: expect.objectContaining({
-        actualReceiptsCents: null,
+        actualReceiptsCents: "10000000",
+        affiliateRemittanceCents: "0",
         actualPaidCents: "5500000",
         availableFundsCents: "4500000",
-        approvalPendingOccupancyCents: null,
-        approvedPendingPaymentCents: null,
-        financeRecordedOutflowCents: null
+        approvalPendingOccupancyCents: "0",
+        approvedPendingPaymentCents: "0",
+        financeRecordedOutflowCents: "5500000"
       }),
       business: expect.objectContaining({
         effectiveContractAmountCents: "35000000",
         effectiveSettlementAmountCents: null,
-        payableSettlementAmountCents: null,
+        payableSettlementAmountCents: "16000000",
         operatingIncomeCents: "30000000",
         affiliateDownstreamPaymentCents: "0",
         operatingCostCents: "8800000",

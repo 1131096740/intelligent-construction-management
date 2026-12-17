@@ -925,9 +925,18 @@ export class ProjectFundDisputeService {
             'necessary_expense_reserve_increase', 'project_disputed_funds_increase'
           ) AND impact."direction" = 'decrease' THEN -impact."amountCents"
           WHEN impact."impactKind" = 'construction_enterprise_funds_freeze'
-            AND impact."direction" = 'decrease' THEN impact."amountCents"
+            AND (
+              impact."direction" = 'decrease'
+              OR (impact."direction" = 'increase' AND fact."sourceType" <> 'clearing_event_version')
+            ) THEN impact."amountCents"
           WHEN impact."impactKind" = 'construction_enterprise_funds_release'
-            AND impact."direction" = 'increase' THEN -impact."amountCents"
+            AND (
+              impact."direction" = 'increase'
+              OR (impact."direction" = 'decrease' AND fact."sourceType" <> 'clearing_event_version')
+            ) THEN -impact."amountCents"
+          WHEN impact."impactKind" = 'construction_enterprise_funds_release'
+            AND impact."direction" = 'decrease'
+            AND fact."sourceType" = 'clearing_event_version' THEN impact."amountCents"
           WHEN impact."impactKind" IN (
             'construction_enterprise_funds_decrease', 'company_project_funds_decrease'
           ) AND impact."direction" = 'decrease' THEN impact."amountCents"

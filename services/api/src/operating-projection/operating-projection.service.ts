@@ -2,6 +2,8 @@ import { expenseCashCostAvailable, expenseCashCostEvidenceSelect } from "../oper
 import { requireLegacyOperatingCents } from "../operating-ledger/operating-money-protocol";
 import { SETTLEMENT_SOURCE_TYPES } from "../operating-ledger/settlement-source-dedup";
 import { SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE as SIGNED_SETTLEMENT_SOURCE } from "../settlement/signed-settlement-operating-source.adapter";
+import { CONTRACT_SIGNED_CHANGE_SOURCE_TYPE } from "../operating-ledger/contract-signed-change-operating-source.adapter";
+import { CONTRACT_WORK_COMPLETION_SOURCE } from "../contract/contract-work-completion-operating-source.adapter";
 import {readCompanyTransferBalances} from "../company-transfer/company-transfer-summary";
 import { createReadStream } from "node:fs";
 import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
@@ -59,6 +61,7 @@ import { buildExpenseClaimRefundSnapshot, buildProjectionRefundSnapshot, company
 import {
   loadActiveProjectCashReturns,
   projectCashReturnProjectionFacts,
+  summarizeProjectCashReturnExternalPaidOffset,
   summarizeProjectCashReturnPublicCashInflow
 } from "./project-cash-return-projection";
 import {
@@ -181,7 +184,7 @@ type ExpenseCashProjectionRow = {
 };
 
 type SyntheticFactImpactDetailEntry = {
-  source: "cash_return" | "non_operating_income";
+  source: "cash_return" | "non_operating_income" | "offline_paid_backfill";
   id: string;
   occurredAt: string;
   fact: ProjectionFactInput;
@@ -218,7 +221,7 @@ type ProjectionReadContext = {
 };
 
 export class OwnerSettlementBelowCentForCloseError extends ConflictException {
-  constructor(source: "业主结算" | "报销成本" | "已签结算" = "业主结算") {
+  constructor(source: "业主结算" | "报销成本" | "已签结算" | "其他合同履约确认" | "合同参考金额" = "业主结算") {
     super(`${source}含不足一分的金额，当前收口不能准确记账。本次操作已阻止，已冻结的历史仍可查看。`);
   }
 }
@@ -1778,10 +1781,36 @@ export class OperatingProjectionService {
       for (const backfill of activeOfflineBackfills) {
         const project = projectById.get(backfill.projectId);
         if (!project) continue;
-        for (const fact of offlinePaidBackfillProjectionFacts(backfill, project)) {
+        for (const fact of offlinePaidBackfillProjectionFacts(backfill, project, participatingCompanies)) {
           accumulator.startFacts([{ ...fact, impacts: [] }]);
           accumulator.addImpacts(fact.impacts.map((impact) => ({ ...impact, factId: fact.id })));
           accumulator.finishFacts();
+          if (input.requireDetailPermission) {
+            for (const impact of fact.impacts) {
+              if (
+                projectionFactMatchesFilters(
+                  fact,
+                  impact,
+                  scope.filters,
+                  constructionEnterpriseSubjectIds,
+                  companyVersionIdArray
+                )
+              ) {
+                syntheticFactDetails.push({
+                  source: "offline_paid_backfill",
+                  id: impact.id,
+                  occurredAt: fact.occurredAt,
+                  fact,
+                  impact,
+                  subjectLabels: [
+                    backfill.accountKind === "public_cash"
+                      ? "公共现金"
+                      : fact.costBearingCompanySubject?.name || backfill.accountNameSnapshot
+                  ]
+                });
+              }
+            }
+          }
         }
       }
       const streamed = accumulator.result();
@@ -2078,6 +2107,7 @@ export class OperatingProjectionService {
           refundSummary.publicCashInflowCents +
           summarizeProjectCashReturnPublicCashInflow(activeCashReturns, scope.filters) +
           summarizeNonOperatingIncomeBypassInflow(activeNonOperatingIncomes, participatingCompanies, scope.filters),
+        cashReturnExternalPaidOffsetCents: summarizeProjectCashReturnExternalPaidOffset(activeCashReturns, scope.filters),
         projectExternalPaymentBasisAdjustmentCents: includedPaymentBasis + correctionOnlyAdjustment,
         integrityFacts: [
           ...streamed.integrityFacts,
@@ -2100,7 +2130,7 @@ export class OperatingProjectionService {
         projection.restrictions.openCoveredReconciliationCents !== null &&
         projection.restrictions.openUncoveredReconciliationCents !== null &&
         projection.restrictions.continuedWithheldRetainedCents !== null;
-      const unassignedCompanyIds = input.requireDetailPermission ? [...new Set(refundSnapshot.refunds.flatMap((refund) => {
+      const unassignedCompanyIds = input.requireDetailPermission ? [...new Set(allRefunds.flatMap((refund) => {
         if (refund.owner.kind !== "company" || refund.owner.participates) return [];
         return [refund.owner.companyEntityId];
       }))] : [];
@@ -2111,14 +2141,14 @@ export class OperatingProjectionService {
       }) : [];
       if (unassignedCompanyVersions.length > MAX_HOLDER_ALIAS_COORDINATES) throw new ProjectionResourceBudgetExceededError();
       const refundRows = new Map<string, { refund: OwnedProjectionRefund; original: ProjectionFactInput; subjectLabel: string }>();
-      if (input.requireDetailPermission) for (const refund of refundSnapshot.refunds) {
+      if (input.requireDetailPermission) for (const refund of allRefunds) {
         if (scope.filters?.sourceType === "payment_execution_correction") continue;
         if (!refund.projectId || !hasSensitiveLedgerReadRole("payment_request", detailRolesByProject?.get(refund.projectId) ?? [])) {
           throw new ForbiddenException("当前岗位无权读取付款退款明细");
         }
         if (scope.filters?.constructionEnterpriseId) continue;
         if (scope.filters?.companyEntityId && (refund.owner.kind !== "company" || refund.owner.companyEntityId !== scope.filters.companyEntityId)) continue;
-        const original = refund.paymentExecutionId && refundSnapshot.originals.get(refund.paymentExecutionId);
+        const original = refund.paymentExecutionId && allRefundOriginals.get(refund.paymentExecutionId);
         if (!original) throw new ConflictException("退款缺少原付款事实，请核对原付款记录");
         const receivingCompanyId = refund.owner.kind === "company" ? refund.owner.companyEntityId : null;
         const membership = receivingCompanyId ? participatingCompanies.find((row) =>
@@ -2213,6 +2243,17 @@ export class OperatingProjectionService {
           companyEntityId: row.companyEntityId,
           receivedOn: row.receivedOn,
           amountCents: row.amountCents.toString(),
+          confirmedAt: row.confirmedAt.toISOString()
+        })),
+        offlinePaidBackfills: activeOfflineBackfills.map((row) => ({
+          id: row.id,
+          businessType: row.businessType,
+          openingTreatment: row.openingTreatment,
+          accountKind: row.accountKind,
+          companyEntityId: row.companyEntityId,
+          paidOn: row.paidOn,
+          paidAmountCents: row.paidAmountCents.toString(),
+          loanOffsetAmountCents: row.loanOffsetAmountCents.toString(),
           confirmedAt: row.confirmedAt.toISOString()
         })) });
       const readContext: ProjectionReadContext = {
@@ -2616,6 +2657,26 @@ export class OperatingProjectionService {
           AND account."createdAt" <= ${readAt} AND account."createdAt" <= refund."createdAt"
           AND refund."executionType" = 'payment_execution' AND refund."receivedAt" <= ${chinaDateOnly(cutoffAt)}::date
           AND refund."createdAt" <= ${readAt} AND execution."createdAt" <= ${readAt} AND request."createdAt" <= ${readAt}
+        UNION
+        SELECT income."projectId"
+        FROM "NonOperatingIncomeRegistration" income
+        WHERE income."projectId" IS NOT NULL
+          AND income."accountKind" = 'company'
+          AND income."companyEntityId" = ${companyEntityId}
+          AND income."status" IN ('confirmed', 'reversed')
+          AND income."receivedOn" <= ${chinaDateOnly(cutoffAt)}
+          AND income."confirmedAt" <= ${readAt}
+          AND (income."reversedAt" IS NULL OR income."reversedAt" > ${readAt})
+        UNION
+        SELECT backfill."projectId"
+        FROM "OfflinePaidBackfillRecord" backfill
+        WHERE backfill."projectId" IS NOT NULL
+          AND backfill."accountKind" = 'company'
+          AND backfill."companyEntityId" = ${companyEntityId}
+          AND backfill."status" IN ('confirmed', 'reversed')
+          AND backfill."paidOn" <= ${chinaDateOnly(cutoffAt)}
+          AND backfill."confirmedAt" <= ${readAt}
+          AND (backfill."reversedAt" IS NULL OR backfill."reversedAt" > ${readAt})
       ) candidate
       INNER JOIN "Project" project
         ON project.id = candidate."projectId"
@@ -3510,15 +3571,44 @@ async function readOperatingFactsInBatches(
   }
 }
 
+const CONTRACT_COMMITMENT_V2_SOURCES = new Set<string>([
+  "contract_version",
+  CONTRACT_SIGNED_CHANGE_SOURCE_TYPE,
+  "contract_economic_review"
+]);
+
 function projectCloseExactCentsRow<Row extends {
   sourceType: string; numericProtocolVersion: number; amountCents: bigint | null; amountYuan: Prisma.Decimal | null;
 }>(row: Row): Row {
-  if (row.numericProtocolVersion !== 2 ||
-      !["project_owner_settlement_entry", "expense_claim_approval", SIGNED_SETTLEMENT_SOURCE].includes(row.sourceType)) return row;
+  if (row.numericProtocolVersion !== 2) return row;
+  if (CONTRACT_COMMITMENT_V2_SOURCES.has(row.sourceType)) {
+    if (row.amountCents !== null) {
+      return { ...row, numericProtocolVersion: 1, amountYuan: null };
+    }
+    const amountYuan = row.amountYuan?.toFixed(4) ?? null;
+    if (amountYuan === null) {
+      return { ...row, numericProtocolVersion: 1, amountCents: 0n, amountYuan: null };
+    }
+    const match = /^(\d+)\.(\d{4})$/u.exec(amountYuan);
+    if (!match) {
+      throw new OwnerSettlementBelowCentForCloseError("合同参考金额");
+    }
+    const units = BigInt(`${match[1]}${match[2]}`);
+    const roundedCents = (units + 50n) / 100n;
+    return { ...row, numericProtocolVersion: 1, amountCents: roundedCents, amountYuan: null };
+  }
+  if (![
+    "project_owner_settlement_entry",
+    "expense_claim_approval",
+    SIGNED_SETTLEMENT_SOURCE,
+    CONTRACT_WORK_COMPLETION_SOURCE
+  ].includes(row.sourceType)) return row;
   const amountYuan = row.amountYuan?.toFixed(4);
   if (row.amountCents !== null || !amountYuan || !/^\d+\.\d{2}00$/u.test(amountYuan)) {
     const label = row.sourceType === SIGNED_SETTLEMENT_SOURCE ? "已签结算"
-      : row.sourceType === "expense_claim_approval" ? "报销成本" : "业主结算";
+      : row.sourceType === "expense_claim_approval" ? "报销成本"
+      : row.sourceType === CONTRACT_WORK_COMPLETION_SOURCE ? "其他合同履约确认"
+      : "业主结算";
     throw new OwnerSettlementBelowCentForCloseError(label);
   }
   return { ...row, numericProtocolVersion: 1, amountCents: BigInt(amountYuan.slice(0, -2).replace(".", "")), amountYuan: null };

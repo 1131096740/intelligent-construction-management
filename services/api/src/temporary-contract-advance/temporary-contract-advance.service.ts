@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional
 } from "@nestjs/common";
+import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import {
   canPerform,
@@ -53,6 +54,15 @@ import {
   paymentExecutionAuditMetadata,
   resolveCompanyExecutionCapability
 } from "../payment/payment-execution-authority";
+import {
+  assertNoBlockingFundAccountCorrection,
+  assertPaymentFinancialAccountAuthority,
+  computeAvailableProjectDebitYuan
+} from "../payment/payment-financial-funding";
+import {
+  availableRegisteredBalance,
+  RegisteredBalanceDecimal
+} from "../payment/registered-payment-funding";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -1953,6 +1963,15 @@ export class TemporaryContractAdvanceService {
       );
     }
 
+    const requestedScopeKey = input.scopeKey?.trim() || "";
+    if (
+      requestedScopeKey &&
+      requestedScopeKey !== "public_cash" &&
+      !requestedScopeKey.startsWith("company:")
+    ) {
+      throw new BadRequestException("实际付款资金账户格式不正确，请选择公司账户或公共现金");
+    }
+
     const hasPreCheckExecution =
       typeof (this.prisma as unknown as { temporaryContractAdvanceExecution?: { findUnique?: unknown } })?.temporaryContractAdvanceExecution?.findUnique === "function" &&
       typeof (this.prisma as unknown as { temporaryContractAdvance?: { findUnique?: unknown } })?.temporaryContractAdvance?.findUnique === "function";
@@ -1981,12 +2000,31 @@ export class TemporaryContractAdvanceService {
         actorScopes.globalRoleKeys,
         actorScopes.projectRoleKeys
       );
+      const preCheckScopeKey = requestedScopeKey || `company:${current.payerCompanyEntityId}`;
+      const preCheckAccountKind: "company" | "public_cash" =
+        preCheckScopeKey === "public_cash" ? "public_cash" : "company";
+      let preCheckAuthorityAccountId = current.payerCompanyEntityId;
+      if (preCheckAccountKind === "public_cash") {
+        const fundAccountClient = (this.prisma as unknown as {
+          registeredFundAccount?: {
+            findUnique?: PrismaService["registeredFundAccount"]["findUnique"];
+          };
+        }).registeredFundAccount;
+        const publicCashAccount =
+          typeof fundAccountClient?.findUnique === "function"
+            ? await fundAccountClient.findUnique({ where: { scopeKey: "public_cash" } })
+            : null;
+        if (!publicCashAccount) {
+          throw new ConflictException("公共现金账户尚未核对登记余额，不能用于待补合同暂付款实付");
+        }
+        preCheckAuthorityAccountId = publicCashAccount.id;
+      }
       await assertPaymentExecutionAuthority(
         this.prisma as unknown as Prisma.TransactionClient,
         {
           actorUserId,
-          accountKind: "company",
-          accountId: current.payerCompanyEntityId,
+          accountKind: preCheckAccountKind,
+          accountId: preCheckAuthorityAccountId,
           directorProxyReason: input.directorProxyReason,
           globalRoles: actorScopes.globalRoleKeys,
           effectiveRoles: actorRoles
@@ -2046,10 +2084,33 @@ export class TemporaryContractAdvanceService {
           actorScopes.globalRoleKeys,
           actorScopes.projectRoleKeys
         );
+        const effectiveScopeKey = requestedScopeKey || `company:${current.payerCompanyEntityId}`;
+        const accountKind: "company" | "public_cash" =
+          effectiveScopeKey === "public_cash" ? "public_cash" : "company";
+        const fundAccountClient = (tx as unknown as {
+          registeredFundAccount?: {
+            findUnique?: Prisma.TransactionClient["registeredFundAccount"]["findUnique"];
+            updateMany?: Prisma.TransactionClient["registeredFundAccount"]["updateMany"];
+          };
+        }).registeredFundAccount;
+        const fundAccount =
+          typeof fundAccountClient?.findUnique === "function"
+            ? await fundAccountClient.findUnique({
+                where: { scopeKey: effectiveScopeKey },
+                include: { company: true }
+              })
+            : null;
+        if (accountKind === "public_cash" && !fundAccount) {
+          throw new ConflictException("公共现金账户尚未核对登记余额，不能用于待补合同暂付款实付");
+        }
+        if (requestedScopeKey && !fundAccount) {
+          throw new ConflictException("所选资金账户尚未核对登记余额，请先完成资金账户期初登记");
+        }
+
         const authority = await assertPaymentExecutionAuthority(tx, {
           actorUserId,
-          accountKind: "company",
-          accountId: current.payerCompanyEntityId,
+          accountKind,
+          accountId: accountKind === "public_cash" ? fundAccount!.id : current.payerCompanyEntityId,
           directorProxyReason: input.directorProxyReason,
           globalRoles: actorScopes.globalRoleKeys,
           effectiveRoles: actorRoles
@@ -2080,8 +2141,170 @@ export class TemporaryContractAdvanceService {
         await this.projectFunding.lockFundingContext(tx, current.projectId);
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
+        const executionId = randomUUID();
+        let linkedAccountId: string | null = null;
+        let linkedFundRegistrationId: string | null = null;
+        let resolvedOpeningTreatment: "not_included" | "included_in_opening" | null = null;
+
+        if (fundAccount) {
+          if (fundAccount.kind === "company" && (!fundAccount.company || !fundAccount.company.isActive)) {
+            throw new ConflictException("所选公司资金账户已停用，不能用于待补合同暂付款实付");
+          }
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "id" = ${fundAccount.id} FOR UPDATE`
+          );
+          await assertNoBlockingFundAccountCorrection(tx, {
+            accountId: fundAccount.id,
+            actionLabel: "待补合同暂付款实付"
+          });
+          const currentReg = await tx.fundAccountBalanceRegistration.findFirst({
+            where: { accountId: fundAccount.id, status: "confirmed" },
+            orderBy: { version: "desc" },
+            include: { sources: true }
+          });
+          if (!currentReg) {
+            throw new ConflictException("所选资金账户尚未核对登记余额，不能办理待补合同暂付款实付");
+          }
+
+          const paidDay = chinaDateOnly(paidAt);
+          if (currentReg.asOfDate && /^\d{4}-\d{2}-\d{2}$/u.test(currentReg.asOfDate)) {
+            if (paidDay > currentReg.asOfDate) {
+              if (input.openingTreatment === "included_in_opening") {
+                throw new BadRequestException(
+                  `实际付款日期（${paidDay}）晚于该资金账户最近核对日期（${currentReg.asOfDate}），不能选择已含期初，必须扣减当前登记资金余额`
+                );
+              }
+              resolvedOpeningTreatment = "not_included";
+            } else if (paidDay < currentReg.asOfDate) {
+              if (input.openingTreatment === "not_included") {
+                throw new BadRequestException(
+                  `实际付款日期（${paidDay}）早于该资金账户最近核对日期（${currentReg.asOfDate}），该笔支出应已含在当前核对余额内，不能重复扣减实时余额`
+                );
+              }
+              resolvedOpeningTreatment = "included_in_opening";
+            } else {
+              resolvedOpeningTreatment = input.openingTreatment ?? "not_included";
+            }
+          } else {
+            resolvedOpeningTreatment = input.openingTreatment ?? "not_included";
+          }
+
+          linkedAccountId = fundAccount.id;
+
+          if (resolvedOpeningTreatment === "not_included") {
+            if (currentReg.balanceYuan === null) {
+              throw new ConflictException("资金账户余额未知（待核对），不能扣减当前余额");
+            }
+            const amountYuan = new RegisteredBalanceDecimal(amountCents.toString()).div(100);
+            const available = await availableRegisteredBalance(tx, currentReg);
+            if (available.balanceYuan === null || available.balanceYuan.lt(amountYuan)) {
+              throw new ConflictException("资金账户可用余额不足，请先核对实际资金");
+            }
+            const projectEligibleAvailable = computeAvailableProjectDebitYuan(available, current.projectId);
+            if (projectEligibleAvailable.lt(amountYuan)) {
+              throw new ConflictException(
+                "本项目及公司统筹可用资金来源不足以支付本次待补合同暂付款（严禁挪用其他项目专款或公司日常资金），请先核对资金登记"
+              );
+            }
+            const nextBalanceYuan = new RegisteredBalanceDecimal(currentReg.balanceYuan.toFixed(4)).minus(amountYuan);
+            if (nextBalanceYuan.lt(0)) {
+              throw new ConflictException("付款后资金账户余额不能为负数");
+            }
+            const touched = await tx.registeredFundAccount.updateMany({
+              where: { id: fundAccount.id, writeRevision: fundAccount.writeRevision },
+              data: { writeRevision: fundAccount.writeRevision + 1 }
+            });
+            if (touched.count !== 1) {
+              throw new ConflictException("资金账户登记版本已变化，请刷新后重试");
+            }
+            const latestReg = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
+              where: { accountId: fundAccount.id },
+              orderBy: { version: "desc" }
+            });
+            const regId = randomUUID();
+            const regFingerprint = createHash("sha256")
+              .update(
+                JSON.stringify({
+                  kind: "temporary_contract_advance_payment",
+                  accountId: fundAccount.id,
+                  temporaryAdvanceId: current.id,
+                  executionId,
+                  amountCents: amountCents.toString(),
+                  paidAt: paidDay,
+                  actorUserId
+                }),
+                "utf8"
+              )
+              .digest("hex");
+            await tx.fundAccountBalanceRegistration.create({
+              data: {
+                id: regId,
+                kind: "temporary_contract_advance_payment",
+                status: "confirmed",
+                accountId: fundAccount.id,
+                previousRegistrationId: currentReg.id,
+                version: latestReg.version + 1,
+                balanceYuan: nextBalanceYuan,
+                coveredExecutionIds: currentReg.coveredExecutionIds,
+                asOfDate: currentReg.asOfDate,
+                evidenceReference: `temporary_contract_advance_execution:${executionId}`,
+                reconciliationNote: `待补合同暂付款 ${current.code} 实付扣减资金余额`,
+                reason: input.note?.trim() || `待补合同暂付款 ${current.code} 实付（收款方：${current.payeeNameSnapshot}）`,
+                idempotencyKey: `temporary_contract_advance_execution:${executionId}`,
+                payloadFingerprint: regFingerprint,
+                createdByUserId: actorUserId,
+                confirmedByUserId: actorUserId,
+                confirmedAt: new Date()
+              }
+            });
+            const lines = currentReg.sources.map((source) => ({
+              registrationId: regId,
+              lineNo: source.lineNo,
+              previousSourceBatchId: source.id,
+              sourceStatus: source.sourceStatus,
+              sourceName: source.sourceName,
+              projectStatus: source.projectStatus,
+              projectId: source.projectId,
+              amountYuan: source.amountYuan
+            }));
+            const availableById = new Map(available.sources.map((s) => [s.id, s.amountYuan]));
+            let remaining = amountYuan;
+            const orderedCandidates = [
+              ...lines.filter((line) => line.projectStatus === "project" && line.projectId === current.projectId),
+              ...lines.filter((line) => line.projectStatus === "pending")
+            ];
+            for (const line of orderedCandidates) {
+              if (remaining.lte(0)) break;
+              const sourceId = line.previousSourceBatchId!;
+              if (
+                available.pendingAllocations.some((allocation) => allocation.candidateSourceIds.includes(sourceId)) ||
+                available.heldTransferAllocations.some(
+                  (hold) =>
+                    hold.candidateSourceIds.length !== 1 &&
+                    (hold.candidateSourceIds.length === 0 || hold.candidateSourceIds.includes(sourceId))
+                )
+              ) {
+                continue;
+              }
+              const availYuan = availableById.get(sourceId);
+              if (!availYuan || availYuan.lte(0)) continue;
+              const take = availYuan.lt(remaining) ? availYuan : remaining;
+              line.amountYuan = new RegisteredBalanceDecimal(line.amountYuan.toFixed(4)).minus(take);
+              remaining = remaining.minus(take);
+            }
+            if (remaining.gt(0)) {
+              throw new ConflictException(
+                "本项目及公司统筹可用资金来源不足以支付本次待补合同暂付款，请先核对资金登记"
+              );
+            }
+            await tx.fundAccountSourceBatch.createMany({ data: lines });
+            linkedFundRegistrationId = regId;
+          }
+        }
+
         const execution = await tx.temporaryContractAdvanceExecution.create({
           data: {
+            id: executionId,
             temporaryAdvanceId: current.id,
             idempotencyKey,
             amountCents,
@@ -2091,6 +2314,9 @@ export class TemporaryContractAdvanceService {
             companyEntityIdSnapshot: current.payerCompanyEntityId,
             companyEntityNameSnapshot: current.payerCompanyNameSnapshot,
             companyEntityCreditCodeSnapshot: current.payerCompanyCreditCodeSnapshot,
+            ...(linkedAccountId ? { accountId: linkedAccountId } : {}),
+            ...(linkedFundRegistrationId ? { fundRegistrationId: linkedFundRegistrationId } : {}),
+            ...(resolvedOpeningTreatment ? { openingTreatment: resolvedOpeningTreatment } : {}),
             note: input.note?.trim() || null
           }
         });
@@ -2494,9 +2720,154 @@ export class TemporaryContractAdvanceService {
         await this.projectFunding.lockFundingContext(tx, current.projectId);
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
-        const receivedDateOnly = parseChinaDateOnlyToUtcMidnight(chinaDateOnly(receivedAt));
+        const refundId = randomUUID();
+        const receivedDay = chinaDateOnly(receivedAt);
+        const receivedDateOnly = parseChinaDateOnlyToUtcMidnight(receivedDay);
+        let refundAccountId: string | null = null;
+        let refundFundRegistrationId: string | null = null;
+
+        const requestedRefundScopeKey = input.scopeKey?.trim() || "";
+        const refundFundAccountClient = (tx as unknown as {
+          registeredFundAccount?: {
+            findUnique?: Prisma.TransactionClient["registeredFundAccount"]["findUnique"];
+            updateMany?: Prisma.TransactionClient["registeredFundAccount"]["updateMany"];
+          };
+        }).registeredFundAccount;
+        if (typeof refundFundAccountClient?.findUnique === "function") {
+          const targetFundAccount = requestedRefundScopeKey
+            ? await refundFundAccountClient.findUnique({
+                where: { scopeKey: requestedRefundScopeKey },
+                include: { company: true }
+              })
+            : execution.accountId
+              ? await refundFundAccountClient.findUnique({
+                  where: { id: execution.accountId },
+                  include: { company: true }
+                })
+              : await refundFundAccountClient.findUnique({
+                  where: { scopeKey: `company:${current.payerCompanyEntityId}` },
+                  include: { company: true }
+                });
+          if (requestedRefundScopeKey && !targetFundAccount) {
+            throw new ConflictException("所选退款收款资金账户尚未核对登记余额，请先核对资金登记");
+          }
+          if (targetFundAccount) {
+            if (
+              targetFundAccount.kind === "company" &&
+              (!targetFundAccount.company || !targetFundAccount.company.isActive)
+            ) {
+              throw new ConflictException("退款收款的公司账户已停用，不能登记暂付款退款");
+            }
+            const refundAccountKind: "company" | "public_cash" =
+              targetFundAccount.kind === "public_cash" ? "public_cash" : "company";
+            await assertPaymentFinancialAccountAuthority(tx, {
+              mode: "record_refund",
+              accountId: targetFundAccount.id,
+              accountKind: refundAccountKind,
+              actorUserId,
+              actorRoles: actorScopes.globalRoleKeys
+            });
+            await tx.$queryRaw(
+              Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "id" = ${targetFundAccount.id} FOR UPDATE`
+            );
+            await assertNoBlockingFundAccountCorrection(tx, {
+              accountId: targetFundAccount.id,
+              actionLabel: "待补合同暂付款退款"
+            });
+            const currentReg = await tx.fundAccountBalanceRegistration.findFirst({
+              where: { accountId: targetFundAccount.id, status: "confirmed" },
+              orderBy: { version: "desc" },
+              include: { sources: true }
+            });
+            if (!currentReg || currentReg.balanceYuan === null) {
+              throw new ConflictException("退款收款资金账户尚未核对登记余额，不能登记暂付款退款");
+            }
+            if (currentReg.asOfDate && receivedDay < currentReg.asOfDate) {
+              throw new ConflictException(
+                `退款到账日期（${receivedDay}）早于该资金账户最近余额核对日期（${currentReg.asOfDate}），该笔退款应已含在当前核对余额内，不能重复计入实时余额`
+              );
+            }
+            const amountYuan = new RegisteredBalanceDecimal(amountCents.toString()).div(100);
+            const nextBalanceYuan = new RegisteredBalanceDecimal(currentReg.balanceYuan.toFixed(4)).plus(amountYuan);
+            const touched = await tx.registeredFundAccount.updateMany({
+              where: { id: targetFundAccount.id, writeRevision: targetFundAccount.writeRevision },
+              data: { writeRevision: targetFundAccount.writeRevision + 1 }
+            });
+            if (touched.count !== 1) {
+              throw new ConflictException("资金账户登记版本已变化，请刷新后重试");
+            }
+            const latestReg = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
+              where: { accountId: targetFundAccount.id },
+              orderBy: { version: "desc" }
+            });
+            const regId = randomUUID();
+            const regFingerprint = createHash("sha256")
+              .update(
+                JSON.stringify({
+                  kind: "temporary_contract_advance_refund",
+                  accountId: targetFundAccount.id,
+                  temporaryAdvanceId: current.id,
+                  refundId,
+                  executionId: execution.id,
+                  amountCents: amountCents.toString(),
+                  receivedAt: receivedDay,
+                  actorUserId
+                }),
+                "utf8"
+              )
+              .digest("hex");
+            await tx.fundAccountBalanceRegistration.create({
+              data: {
+                id: regId,
+                kind: "temporary_contract_advance_refund",
+                status: "confirmed",
+                accountId: targetFundAccount.id,
+                previousRegistrationId: currentReg.id,
+                version: latestReg.version + 1,
+                balanceYuan: nextBalanceYuan,
+                coveredExecutionIds: currentReg.coveredExecutionIds,
+                asOfDate: currentReg.asOfDate,
+                evidenceReference: `temporary_contract_advance_refund:${refundId}`,
+                reconciliationNote: `待补合同暂付款 ${current.code} 对方退款回补资金余额`,
+                reason: input.reason.trim(),
+                idempotencyKey: `temporary_contract_advance_refund:${refundId}`,
+                payloadFingerprint: regFingerprint,
+                createdByUserId: actorUserId,
+                confirmedByUserId: actorUserId,
+                confirmedAt: new Date()
+              }
+            });
+            const lines = [
+              ...currentReg.sources.map((source) => ({
+                registrationId: regId,
+                lineNo: source.lineNo,
+                previousSourceBatchId: source.id,
+                sourceStatus: source.sourceStatus,
+                sourceName: source.sourceName,
+                projectStatus: source.projectStatus,
+                projectId: source.projectId,
+                amountYuan: source.amountYuan
+              })),
+              {
+                registrationId: regId,
+                lineNo: Math.max(0, ...currentReg.sources.map((source) => source.lineNo)) + 1,
+                previousSourceBatchId: null,
+                sourceStatus: "known",
+                sourceName: "待补合同暂付款退款回补",
+                projectStatus: "project",
+                projectId: current.projectId,
+                amountYuan
+              }
+            ];
+            await tx.fundAccountSourceBatch.createMany({ data: lines });
+            refundAccountId = targetFundAccount.id;
+            refundFundRegistrationId = regId;
+          }
+        }
+
         const refund = await tx.temporaryContractAdvanceRefund.create({
           data: {
+            id: refundId,
             temporaryAdvanceId: current.id,
             executionId: execution.id,
             idempotencyKey,
@@ -2504,7 +2875,9 @@ export class TemporaryContractAdvanceService {
             receivedAt: receivedDateOnly,
             voucherFileId: input.voucherFileId.trim(),
             reason: input.reason.trim(),
-            recordedByUserId: actorUserId
+            recordedByUserId: actorUserId,
+            ...(refundAccountId ? { accountId: refundAccountId } : {}),
+            ...(refundFundRegistrationId ? { fundRegistrationId: refundFundRegistrationId } : {})
           }
         });
 

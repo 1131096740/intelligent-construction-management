@@ -80,4 +80,80 @@ describe('旧公司代付与新互转余额同源', () => {
     expect(tx.companyTransferEvent.findMany.mock.calls[0][0].select).not.toHaveProperty('idempotencyKey');
     expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
   });
+
+  it('打通跨公司合同抵扣借款欠条（outbound_loan_offset）读取、余额汇总与冲销（outbound_loan_offset_reversal）严格抵消', async () => {
+    const { appendLegacyProxyBalances } = await import('./company-transfer-legacy-balances');
+    const createdAt = new Date('2026-12-10T02:00:00Z');
+    const offsetRoot = {
+      id: 'offset-rel-1',
+      status: 'confirmed',
+      entryKind: 'outbound_loan_offset',
+      direction: 'increase',
+      adjustsEntryId: null,
+      originalDebtorCompanyId: 'co-debtor',
+      creditorCompanyId: 'co-creditor',
+      projectId: 'proj-1',
+      amountCents: 50000n,
+      createdAt,
+      confirmedAt: createdAt
+    };
+
+    // 1. Active outbound_loan_offset is readable by readLegacyTransferDebt and included in appendLegacyProxyBalances
+    const txActive = {
+      $queryRaw: jest.fn().mockResolvedValue([{ delta: 0n }]),
+      registeredOperationalPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      interEntityRelationshipEntry: {
+        findUnique: jest.fn().mockResolvedValue(offsetRoot),
+        findMany: jest.fn().mockResolvedValue([offsetRoot]),
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: null } })
+      },
+      companyEntity: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'co-debtor', name: '乙合同公司' },
+          { id: 'co-creditor', name: '甲出借公司' }
+        ])
+      },
+      companyTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      companyTransferEvent: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const debtActive = await readLegacyTransferDebt(txActive as never, { originalInterEntityRelationshipId: 'offset-rel-1' });
+    expect(debtActive).toMatchObject({
+      id: 'offset-rel-1',
+      reference: '原跨公司抵扣往来 2026-12-10',
+      sourceCompanyId: 'co-debtor',
+      destinationCompanyId: 'co-creditor',
+      sourceProjectId: 'proj-1',
+      destinationProjectId: 'proj-1',
+      amountCents: 50000n,
+      remainingCents: 50000n,
+      kind: 'outbound_loan_offset',
+      legacyType: 'inter_entity'
+    });
+
+    const balancesActive = await appendLegacyProxyBalances(txActive as never, [], new Date('2026-12-15T23:59:59+08:00'), { projectIds: ['proj-1'] });
+    expect(txActive.interEntityRelationshipEntry.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          entryKind: { in: ['proxy_payment', 'outbound_loan_offset'] }
+        })
+      })
+    );
+    expect(balancesActive.find(b => b.companyId === 'co-creditor')).toMatchObject({ legacyReceivableCents: '50000', legacyPayableCents: '0' });
+    expect(balancesActive.find(b => b.companyId === 'co-debtor')).toMatchObject({ legacyReceivableCents: '0', legacyPayableCents: '50000' });
+
+    // 2. After outbound_loan_offset_reversal (direction: decrease), remainingCents nets strictly to 0 and no ghost balance remains
+    const txReversed = {
+      ...txActive,
+      interEntityRelationshipEntry: {
+        ...txActive.interEntityRelationshipEntry,
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 50000n } })
+      }
+    };
+    const debtReversed = await readLegacyTransferDebt(txReversed as never, { originalInterEntityRelationshipId: 'offset-rel-1' });
+    expect(debtReversed?.remainingCents).toBe(0n);
+
+    const balancesReversed = await appendLegacyProxyBalances(txReversed as never, [], new Date('2026-12-15T23:59:59+08:00'), { projectIds: ['proj-1'] });
+    expect(balancesReversed).toEqual([]);
+  });
 });

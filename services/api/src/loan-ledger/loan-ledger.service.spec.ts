@@ -19,6 +19,7 @@ interface MockFixture {
   outboundLoanWriteOffs?: Array<Record<string, unknown>>;
   registeredFundAdvanceReceipts?: Array<Record<string, unknown>>;
   registeredPaymentProjectAdvances?: Array<Record<string, unknown>>;
+  registeredPaymentProjectAdvanceAdjustments?: Array<Record<string, unknown>>;
   registeredPrincipalReturnApplications?: Array<Record<string, unknown>>;
   principalRepaymentBackfillRecords?: Array<Record<string, unknown>>;
   employeeProjectLoanAccounts?: Array<Record<string, unknown>>;
@@ -91,6 +92,9 @@ function buildMockPrisma(fixture: MockFixture = {}) {
     },
     registeredPaymentProjectAdvance: {
       findMany: jest.fn().mockResolvedValue(fixture.registeredPaymentProjectAdvances ?? [])
+    },
+    registeredPaymentProjectAdvanceAdjustment: {
+      findMany: jest.fn().mockResolvedValue(fixture.registeredPaymentProjectAdvanceAdjustments ?? [])
     },
     registeredPrincipalReturnApplication: {
       findMany: jest.fn().mockResolvedValue(fixture.registeredPrincipalReturnApplications ?? [])
@@ -1272,8 +1276,12 @@ describe("LoanLedgerService", () => {
   });
 
   describe("GET /loan-ledgers/inbound", () => {
-    it("projects advance receipts, payment project advances, formal applications, backfills & confirmed bilateral offsets via projectContributorRollingPrincipal", async () => {
+    it("strictly excludes internal company advances (active CompanyEntity & RegisteredPaymentProjectAdvance) from external inbound payable totals while surfacing them losslessly in internal companyTransfers", async () => {
       const { prisma } = buildMockPrisma({
+        companyEntities: [
+          { id: "co-a", name: "甲建工公司" },
+          { id: "co-b", name: "乙劳务公司" }
+        ],
         registeredFundAdvanceReceipts: [
           {
             id: "ar-10",
@@ -1290,6 +1298,22 @@ describe("LoanLedgerService", () => {
             project: { id: "proj-1", name: "一号楼工程" },
             account: { kind: "company", scopeKey: "company:co-a", company: { name: "甲建工公司" } },
             createdAt: new Date("2026-08-01T00:00:00Z")
+          },
+          {
+            id: "ar-internal-co-a",
+            code: "DZ-011",
+            contributorKey: "company:co-a",
+            contributorKind: "company",
+            contributorId: "co-a",
+            contributorNameSnapshot: "甲建工公司",
+            amountYuan: D("9000.0000"),
+            historicalRepaidYuan: D("0.0000"),
+            openingTreatment: "post_opening_add",
+            receivedOn: "2026-10-05",
+            projectId: "proj-1",
+            project: { id: "proj-1", name: "一号楼工程" },
+            account: { kind: "public_cash", scopeKey: "public_cash", company: null },
+            createdAt: new Date("2026-10-05T00:00:00Z")
           }
         ],
         registeredPaymentProjectAdvances: [
@@ -1358,14 +1382,15 @@ describe("LoanLedgerService", () => {
       });
 
       const service = new LoanLedgerService(prisma as never);
-      const res = await service.inbound("u-finance");
+      const [res, summary, internal] = await Promise.all([
+        service.inbound("u-finance"),
+        service.summary("u-finance", { asOf: "2026-12-15" }),
+        service.companyTransfers("u-finance")
+      ]);
 
-      expect(res.items).toHaveLength(2);
+      // External inbound contains ONLY construction_enterprise:bp-1 (internal co-a & co-b strictly excluded!)
+      expect(res.items).toHaveLength(1);
       const bp1 = res.items.find((i) => i.contributorKey === "construction_enterprise:bp-1");
-      // effective = 18000, formalPaid = 2000, formalReserved = 3000, formalOccupied = 5000
-      // backfill(4000) + confirmed bilateral(1500) = 5500 -> allocated = 5500
-      // netRemaining = 18000 - 2000 - 5500 = 10500.0000
-      // availableForOffset = 18000 - 5000 - 5500 = 7500.0000
       expect(bp1).toMatchObject({
         contributorName: "华建施工集团",
         totalPrincipalYuan: "18000.0000",
@@ -1382,17 +1407,38 @@ describe("LoanLedgerService", () => {
         pendingBilateralOffsetCount: 1
       });
       expect(bp1!.origins[0]!.detailRoute).toBe("/资金账户/垫资借款/ar-10");
+      expect(res.totals.netRemainingPrincipalYuan).toBe("10500.0000");
+      expect(res.totals.totalBilateralOffsetYuan).toBe("1500.0000");
 
-      const coB = res.items.find((i) => i.contributorKey === "company:co-b");
-      expect(coB).toMatchObject({
-        contributorKind: "company",
-        contributorName: "乙劳务公司",
-        totalPrincipalYuan: "6000.0000",
-        netRemainingPrincipalYuan: "6000.0000"
+      // Top summary payableTotalYuan matches external inbound 100% (10500), never polluted by internal 9000 + 6000!
+      expect(summary.payableTotalYuan).toBe("10500.0000");
+      expect(summary.inboundAdvanceNetRemainingYuan).toBe("10500.0000");
+      expect(summary.inboundContributorCount).toBe(1);
+      expect(summary.internalCompanyAdvanceSummary).toMatchObject({
+        excludedFromExternalTotals: true,
+        contributorCount: 2,
+        outstandingContributorCount: 2,
+        totalPrincipalYuan: "15000.0000",
+        netRemainingPrincipalYuan: "15000.0000"
       });
 
-      expect(res.totals.netRemainingPrincipalYuan).toBe("16500.0000");
-      expect(res.totals.totalBilateralOffsetYuan).toBe("1500.0000");
+      // Internal companyTransfers surfaces both co-a (9000) and co-b (6000) losslessly
+      expect(internal.internalCompanyAdvanceSummary).toMatchObject({
+        excludedFromExternalTotals: true,
+        contributorCount: 2,
+        netRemainingPrincipalYuan: "15000.0000"
+      });
+      expect(internal.internalCompanyAdvances).toHaveLength(2);
+      expect(internal.internalCompanyAdvances.find((i) => i.contributorKey === "company:co-a")).toMatchObject({
+        contributorKind: "company",
+        contributorName: "甲建工公司",
+        netRemainingPrincipalYuan: "9000.0000"
+      });
+      expect(internal.internalCompanyAdvances.find((i) => i.contributorKey === "company:co-b")).toMatchObject({
+        contributorKind: "company",
+        contributorName: "乙劳务公司",
+        netRemainingPrincipalYuan: "6000.0000"
+      });
     });
   });
 
@@ -1497,6 +1543,51 @@ describe("LoanLedgerService", () => {
       });
       expect(loansOnly.items).toHaveLength(1);
       expect(loansOnly.items[0]!.id).toBe("tr-v1-loan");
+    });
+
+    it("deducts RegisteredPaymentProjectAdvanceAdjustment from internal company advance balances", async () => {
+      const { prisma } = buildMockPrisma({
+        companyEntities: [{ id: "co-b", name: "乙公司" }],
+        registeredPaymentProjectAdvances: [
+          {
+            executionId: "exec-adv-1",
+            projectId: "proj-1",
+            creditorCompanyId: "co-b",
+            amountCents: 1_000_000n,
+            createdAt: new Date("2026-10-01T00:00:00Z"),
+            project: { id: "proj-1", name: "一号楼" },
+            account: { kind: "company", scopeKey: "company:co-b", company: { name: "乙公司" } },
+            creditorCompany: { id: "co-b", name: "乙公司" },
+            execution: { paidAt: new Date("2026-10-01T00:00:00Z"), registeredFunding: { actualPayerSnapshot: { name: "乙公司" } } }
+          },
+          {
+            executionId: "exec-adv-2",
+            projectId: "proj-1",
+            creditorCompanyId: "co-b",
+            amountCents: 500_000n,
+            createdAt: new Date("2026-10-02T00:00:00Z"),
+            project: { id: "proj-1", name: "一号楼" },
+            account: { kind: "company", scopeKey: "company:co-b", company: { name: "乙公司" } },
+            creditorCompany: { id: "co-b", name: "乙公司" },
+            execution: { paidAt: new Date("2026-10-02T00:00:00Z"), registeredFunding: { actualPayerSnapshot: { name: "乙公司" } } }
+          }
+        ],
+        registeredPaymentProjectAdvanceAdjustments: [
+          { executionId: "exec-adv-1", amountCents: 400_000n },
+          { executionId: "exec-adv-2", amountCents: 500_000n }
+        ]
+      });
+
+      const service = new LoanLedgerService(prisma as never);
+      const internal = await service.companyTransfers("u-finance");
+      expect(internal.internalCompanyAdvanceSummary).toMatchObject({
+        excludedFromExternalTotals: true,
+        totalPrincipalYuan: "6000.0000",
+        netRemainingPrincipalYuan: "6000.0000"
+      });
+      expect(internal.internalCompanyAdvances).toHaveLength(1);
+      expect(internal.internalCompanyAdvances[0]!.origins).toHaveLength(1);
+      expect(internal.internalCompanyAdvances[0]!.origins[0]!.sourceId).toBe("exec-adv-1");
     });
   });
 });

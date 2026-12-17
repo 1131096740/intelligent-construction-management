@@ -37,6 +37,7 @@ function isDelegatedApplicantReturn(duty: Awaited<ReturnType<typeof resolveFundR
   return duty.identity.representedUserId !== actorUserId || duty.identity.viaAssignment || Boolean(duty.delegationId);
 }
 const READ_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"];
+const MAX_FUND_ACCOUNT_SOURCE_BATCHES = 5000;
 export const FUND_ACCOUNT_LEDGER_EXPORT_ROLE_KEYS: readonly RoleKey[] = [
   "finance_staff",
   "finance_director",
@@ -558,14 +559,16 @@ export class FundAccountService {
       if (!account) throw new ConflictException("尚未登记期初，请先核对期初余额");
       const recorded = await tx.registeredPaymentFunding.findMany({ where: { accountId: account.id } });
       if (recorded.length && input.coveredExecutionIds === undefined) throw new BadRequestException("请明确本次核对余额已包含的实付清单；没有则确认空清单");
-      if (coveredExecutionIds.some(id=>!recorded.some(row=>row.executionId===id))) throw new BadRequestException("核对清单只能选择此资金账户已有的正式实付，不能添加来源成员");
+      const recordedIds = new Set(recorded.map(row => row.executionId));
+      if (coveredExecutionIds.some(id => !recordedIds.has(id))) throw new BadRequestException("核对清单只能选择此资金账户已有的正式实付，不能添加来源成员");
       const versions = await tx.fundAccountBalanceRegistration.findMany({ where: { accountId: account.id }, include: { sources: true }, orderBy: { version: "desc" } });
       const current = versions.find(row => row.status === "confirmed");
       if (!current || current.id !== input.previousRegistrationId) throw new ConflictException("原登记已变化或不属于该账户，请刷新核对");
       if (versions.some(row => row.status === "pending_review")) throw new ConflictException("该账户已有待复核更正，请先完成复核");
       if (input.asOfDate < current.asOfDate) throw new BadRequestException("核对日期不能早于原有效登记，请核对资料");
+      const currentSourceIds = new Set(current.sources.map(previous => previous.id));
       for (const source of normalized.sources) {
-        if (current.sources.length ? !current.sources.some(previous => previous.id === source.previousSourceBatchId) : source.previousSourceBatchId !== null) throw new BadRequestException("更正来源快照必须关联原登记来源，不得当作新到账或新本金");
+        if (currentSourceIds.size ? !source.previousSourceBatchId || !currentSourceIds.has(source.previousSourceBatchId) : source.previousSourceBatchId !== null) throw new BadRequestException("更正来源快照必须关联原登记来源，不得当作新到账或新本金");
       }
       await this.validateProjects(tx, normalized.sources);
       const registrationId = randomUUID();
@@ -727,7 +730,10 @@ export class FundAccountService {
       balanceYuan = normalizeBusinessAmount(input.balanceYuan ?? null);
       sources = input.sources.map(source => ({ amountYuan: normalizeBusinessAmount(source.amountYuan)!, sourceStatus: source.sourceStatus, sourceName: source.sourceName?.trim() || null, projectStatus: source.projectStatus, projectId: source.projectId?.trim() || null, previousSourceBatchId: source.previousSourceBatchId ?? null }));
     } catch { throw new BadRequestException("金额请填写非负数字，最多保留四位小数，未知余额留空"); }
-    if (sources.length > 200 || sources.some(source => !["pending", "known"].includes(source.sourceStatus) || !["pending", "project", "company_daily"].includes(source.projectStatus) || source.amountYuan === null || (source.sourceStatus === "known") !== Boolean(source.sourceName) || (source.projectStatus === "project") !== Boolean(source.projectId))) throw new BadRequestException("请分别核对资金来源和项目归属，未知项选择待核对");
+    if (sources.length > MAX_FUND_ACCOUNT_SOURCE_BATCHES) {
+      throw new BadRequestException(`单次核对登记的资金来源批次不能超过 ${MAX_FUND_ACCOUNT_SOURCE_BATCHES} 条，请清理余额为 0 的历史来源批次后再提交`);
+    }
+    if (sources.some(source => !["pending", "known"].includes(source.sourceStatus) || !["pending", "project", "company_daily"].includes(source.projectStatus) || source.amountYuan === null || (source.sourceStatus === "known") !== Boolean(source.sourceName) || (source.projectStatus === "project") !== Boolean(source.projectId))) throw new BadRequestException("请分别核对资金来源和项目归属，未知项选择待核对");
     try {
       if (balanceYuan === null ? sources.length > 0 : sumBusinessAmounts(sources.map(source => source.amountYuan)) !== balanceYuan) throw new Error("unbalanced reconciliation");
     } catch { throw new BadRequestException("来源金额合计须等于核对余额；余额未知时不要填写来源金额"); }
@@ -776,7 +782,13 @@ export class FundAccountService {
     };
   }
   private async validateProjects(tx: Prisma.TransactionClient, sources: ReturnType<FundAccountService["normalize"]>["sources"]) {
-    for (const source of sources) if (source.projectId && !await tx.project.findUnique({ where: { id: source.projectId } })) throw new BadRequestException("来源所属项目不存在，请核对原始资料");
+    const projectIds = new Set<string>();
+    for (const source of sources) {
+      if (source.projectId) projectIds.add(source.projectId);
+    }
+    for (const projectId of projectIds) {
+      if (!await tx.project.findUnique({ where: { id: projectId } })) throw new BadRequestException("来源所属项目不存在，请核对原始资料");
+    }
   }
   private async writeSources(tx: Prisma.TransactionClient, registrationId: string, sources: ReturnType<FundAccountService["normalize"]>["sources"]) {
     const rows = [];
@@ -784,24 +796,39 @@ export class FundAccountService {
     return rows;
   }
   private availableSources(original: Registration, available: Awaited<ReturnType<typeof availableRegisteredBalance>>) {
-    return available.sources.map(source=>({...this.sourceView(source),reconciledAmountYuan:original.sources.find(row=>row.id===source.id)?.amountYuan.toFixed(4)??null,
-      ...(available.pendingAllocations.some(row=>row.candidateSourceIds.includes(source.id))?{amountYuan:null,pendingAllocation:true}:{pendingAllocation:false})}));
+    const originalById = new Map(original.sources.map(row => [row.id, row]));
+    const pendingSourceIds = new Set<string>();
+    for (const row of available.pendingAllocations) {
+      for (const sourceId of row.candidateSourceIds) pendingSourceIds.add(sourceId);
+    }
+    return available.sources.map(source => ({
+      ...this.sourceView(source),
+      reconciledAmountYuan: originalById.get(source.id)?.amountYuan.toFixed(4) ?? null,
+      ...(pendingSourceIds.has(source.id) ? { amountYuan: null, pendingAllocation: true } : { pendingAllocation: false })
+    }));
   }
   private projectBalances(sources: Registration["sources"], pending: Array<{amountCents:bigint;candidateSourceIds:string[]}> = []) {
-    const keyFor = (source: Registration["sources"][number]) => JSON.stringify([source.projectStatus,source.projectId]);
+    const keyFor = (source: Registration["sources"][number]) => JSON.stringify([source.projectStatus, source.projectId]);
+    const sourceKeyById = new Map<string, string>();
     const groups = new Map<string, {projectStatus:string;projectId:string|null;amountYuan:string|null;pendingAllocation:boolean}>();
     for (const source of sources) {
-      const key = keyFor(source); const group = groups.get(key);
-      groups.set(key,{projectStatus:source.projectStatus,projectId:source.projectId,amountYuan:sumBusinessAmounts([group?.amountYuan??"0",source.amountYuan.toFixed(4)])!,pendingAllocation:false});
+      const key = keyFor(source);
+      sourceKeyById.set(source.id, key);
+      const group = groups.get(key);
+      groups.set(key, { projectStatus: source.projectStatus, projectId: source.projectId, amountYuan: sumBusinessAmounts([group?.amountYuan ?? "0", source.amountYuan.toFixed(4)])!, pendingAllocation: false });
     }
     for (const allocation of pending) {
-      const keys = new Set(sources.filter(source=>allocation.candidateSourceIds.includes(source.id)).map(keyFor));
+      const keys = new Set<string>();
+      for (const candidateId of allocation.candidateSourceIds) {
+        const key = sourceKeyById.get(candidateId);
+        if (key !== undefined) keys.add(key);
+      }
       if (keys.size === 1) {
         const group = groups.get([...keys][0])!;
         if (group.amountYuan !== null) group.amountYuan = new Prisma.Decimal(group.amountYuan).minus(new Prisma.Decimal(allocation.amountCents.toString()).div(100)).toFixed(4);
-      } else for (const key of keys) { const group=groups.get(key)!; group.amountYuan=null;group.pendingAllocation=true; }
+      } else for (const key of keys) { const group = groups.get(key)!; group.amountYuan = null; group.pendingAllocation = true; }
     }
-    return [...groups.values()].map(group=>({projectStatus:group.projectStatus,projectId:group.projectId,amountYuan:group.amountYuan}));
+    return [...groups.values()].map(group => ({ projectStatus: group.projectStatus, projectId: group.projectId, amountYuan: group.amountYuan }));
   }
   private sourceView(source: Registration["sources"][number]) { return { ...source, amountYuan: source.amountYuan.toFixed(4) }; }
   private registrationView(row: Registration) { return { id: row.id, coveredExecutionIds: row.coveredExecutionIds ?? [], version: row.version, kind: row.kind, status: row.status, previousRegistrationId: row.previousRegistrationId, approvalInstanceId: row.approvalInstanceId, balanceYuan: row.balanceYuan?.toFixed(4) ?? null, asOfDate: row.asOfDate, evidenceReference: row.evidenceReference, reconciliationNote: row.reconciliationNote, reason: row.reason, reviewNote: row.reviewNote ?? null, closedByUserId: row.closedByUserId, closedAt: row.closedAt?.toISOString() ?? null, closeReason: row.closeReason, createdByUserId: row.createdByUserId, confirmedByUserId: row.confirmedByUserId, confirmedAt: row.confirmedAt?.toISOString() ?? null, sources: row.sources.map(source => this.sourceView(source)) }; }

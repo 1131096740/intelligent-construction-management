@@ -23,8 +23,12 @@ import {
 } from "./payment-financial-facts";
 import {
   appendPaymentFinancialFunding,
+  applyExecutionLinkedLiabilityReduction,
   assertNoBlockingFundAccountCorrection,
   assertPaymentFinancialAccountAuthority,
+  computeAvailableProjectDebitYuan,
+  isOpeningIncludedPaymentTreatment,
+  planExecutionLinkedLiabilityReduction,
   readPaymentExecutionFundingAccount
 } from "./payment-financial-funding";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "./registered-payment-funding";
@@ -335,6 +339,7 @@ export class PaymentCorrectionService {
       }
 
       // 前置校验：已退款下限与最早退款日
+      let refundedTotalCents = 0n;
       const refundClient = (tx as unknown as {
         paymentExecutionRefund?: { aggregate?: Prisma.TransactionClient["paymentExecutionRefund"]["aggregate"] };
       }).paymentExecutionRefund;
@@ -343,7 +348,8 @@ export class PaymentCorrectionService {
           where: { executionType: "payment_execution", paymentExecutionId: execution.id },
           _sum: { amountCents: true }
         });
-        if (correctedAmountCents < (refunds._sum.amountCents ?? 0n)) {
+        refundedTotalCents = refunds._sum.amountCents ?? 0n;
+        if (correctedAmountCents < refundedTotalCents) {
           throw new ConflictException("更正后的实付金额不能低于本笔已退款金额");
         }
       }
@@ -371,8 +377,8 @@ export class PaymentCorrectionService {
         lock: false
       });
 
-      // 前置校验：非期初实付的资金账户待复核/跨已确认余额盘点拦截与余额充足性校验
-      const adjustsFundAccount = Boolean(funding && funding.openingTreatment !== "included");
+      // 前置校验：非期初实付的资金账户待复核/跨已确认余额盘点拦截、核对日防错与项目可用余额充足性校验
+      const adjustsFundAccount = Boolean(funding && !isOpeningIncludedPaymentTreatment(funding.openingTreatment));
       const effectiveCashDeltaCents =
         amountDeltaCents !== 0n && confirmedOffset
           ? (adjustsFundAccount ? correctedAmountCents - confirmedOffset.cashPaidCents : 0n)
@@ -407,14 +413,35 @@ export class PaymentCorrectionService {
           if (!currentReg || currentReg.balanceYuan === null) {
             throw new ConflictException("资金账户尚未核对登记余额，不能直接发起金额更正");
           }
+          if (currentReg.asOfDate && chinaDateOnly(correctedPaidAt) < currentReg.asOfDate) {
+            throw new ConflictException(
+              `更正后的付款日期（${chinaDateOnly(correctedPaidAt)}）早于该资金账户最近余额核对日期（${currentReg.asOfDate}），不能直接调动当前实时资金账户余额`
+            );
+          }
           if (effectiveCashDeltaCents > 0n) {
             const amountYuan = new RegisteredBalanceDecimal(effectiveCashDeltaCents.toString()).div(100);
             const available = await availableRegisteredBalance(tx, currentReg);
             if (available.balanceYuan === null || available.balanceYuan.lt(amountYuan)) {
               throw new ConflictException("资金账户可用余额不足，请先核对实际资金");
             }
+            const projectEligibleAvailable = computeAvailableProjectDebitYuan(available, payment.projectId);
+            if (projectEligibleAvailable.lt(amountYuan)) {
+              throw new ConflictException(
+                "本项目及公司统筹可用资金来源不足以冲减本次调增更正（严禁挪用其他项目专款或公司日常资金），请先核对资金登记"
+              );
+            }
           }
         }
+      }
+
+      // 前置校验：调减更正时同步核查关联公司垫资与跨公司代付往来是否可安全扣减（防负余额）
+      if (amountDeltaCents < 0n) {
+        const netAfterReduction = correctedAmountCents - refundedTotalCents;
+        await planExecutionLinkedLiabilityReduction(tx, {
+          executionId: execution.id,
+          reductionCents: -amountDeltaCents,
+          newNetEffectiveCashCents: netAfterReduction > 0n ? netAfterReduction : 0n
+        });
       }
 
       const originalSnapshot = {
@@ -589,11 +616,12 @@ export class PaymentCorrectionService {
             })
           : null;
 
-      // 期初已含（openingTreatment === "included"）的历史实付不扣减也不回补当前系统资金账户余额。
+      // 期初已含（openingTreatment === "included" / "included_in_opening"）的历史实付不扣减也不回补当前系统资金账户余额。
       // When a non-opening mixed execution's outbound-loan offset is reversed in the same correction,
       // the fund account had originally deducted only `cashPaidCents` (not full `amountCents`),
       // so the net cash adjustment is `correctedAmountCents - cashPaidCents`.
-      const adjustsFundAccount = Boolean(funding && funding.openingTreatment !== "included");
+      const isOpeningIncluded = Boolean(funding && isOpeningIncludedPaymentTreatment(funding.openingTreatment));
+      const adjustsFundAccount = Boolean(funding && !isOpeningIncluded);
       const effectiveCashDeltaCents = reversedOutboundLoanOffset
         ? adjustsFundAccount
           ? correction.correctedAmountCents - reversedOutboundLoanOffset.cashPaidCents
@@ -620,6 +648,23 @@ export class PaymentCorrectionService {
         });
         fundRegistrationId = result.registrationId;
       }
+
+      const linkedLiabilityReduction =
+        correction.amountDeltaCents < 0n
+          ? await applyExecutionLinkedLiabilityReduction(tx, {
+              executionId: execution.id,
+              sourceType: "payment_correction",
+              sourceAggregateId: correction.id,
+              reductionCents: -correction.amountDeltaCents,
+              newNetEffectiveCashCents:
+                correction.correctedAmountCents > (refunds._sum.amountCents ?? 0n)
+                  ? correction.correctedAmountCents - (refunds._sum.amountCents ?? 0n)
+                  : 0n,
+              reason: correction.correctionReason,
+              actorUserId,
+              confirmedAt
+            })
+          : null;
 
       const updated = await tx.paymentExecutionCorrection.update({
         where: { id: correction.id },
@@ -653,9 +698,20 @@ export class PaymentCorrectionService {
           correctionId: correction.id, originalAmountCents: moneyCentsToApi(correction.originalAmountCents),
           correctedAmountCents: moneyCentsToApi(correction.correctedAmountCents),
           amountDeltaCents: moneyCentsToApi(correction.amountDeltaCents),
-          openingIncludedNoBalanceChange: Boolean(funding && funding.openingTreatment === "included"),
+          openingIncludedNoBalanceChange: isOpeningIncluded,
           netPaidCents: moneyCentsToApi(nextPaid), selfReview, selfReviewReason: selfReviewReason ?? null,
           confirmedByUserId: actorUserId, confirmationKey, fundRegistrationId,
+          ...(linkedLiabilityReduction &&
+          (linkedLiabilityReduction.projectAdvanceAdjustmentId || linkedLiabilityReduction.proxyPaymentReversalId)
+            ? {
+                linkedLiabilityReduction: {
+                  projectAdvanceAdjustmentId: linkedLiabilityReduction.projectAdvanceAdjustmentId,
+                  projectAdvanceAdjustmentCents: moneyCentsToApi(linkedLiabilityReduction.projectAdvanceAdjustmentCents),
+                  proxyPaymentReversalId: linkedLiabilityReduction.proxyPaymentReversalId,
+                  proxyPaymentReversalCents: moneyCentsToApi(linkedLiabilityReduction.proxyPaymentReversalCents)
+                }
+              }
+            : {}),
           ...(reversedOutboundLoanOffset
             ? {
                 reversedOutboundLoanOffset: {

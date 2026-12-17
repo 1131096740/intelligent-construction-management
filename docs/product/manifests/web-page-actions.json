@@ -17,7 +17,7 @@
     "totalVueFileCount": 307,
     "parsedVueFileCount": 307,
     "reachableProductionModuleCount": 551,
-    "templateEventDirectiveCount": 2319,
+    "templateEventDirectiveCount": 2320,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 557,
     "candidateProductionMutationConsumerCount": 557,
@@ -35798,7 +35798,7 @@
         "event": "click",
         "handler": "queryOriginal",
         "kind": "event",
-        "sourceLine": 1100,
+        "sourceLine": 1155,
         "sourceColumn": 6
       },
       "semantic": "read_only",
@@ -35898,7 +35898,7 @@
         "event": "call",
         "handler": "downloadCrossPartyOffsetEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 523,
+        "sourceLine": 571,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36021,7 +36021,7 @@
         "event": "call",
         "handler": "uploadCrossPartyOffsetEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 513,
+        "sourceLine": 561,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36091,7 +36091,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 1613,
+        "sourceLine": 1684,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -36157,7 +36157,7 @@
         "event": "click",
         "handler": "saveVoucher",
         "kind": "event",
-        "sourceLine": 1539,
+        "sourceLine": 1610,
         "sourceColumn": 12
       },
       "semantic": "business_write",
