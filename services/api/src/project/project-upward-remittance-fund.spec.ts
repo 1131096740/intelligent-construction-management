@@ -253,4 +253,170 @@ describe("Upward remittance #780 3-state fund linkage, context endpoint, and rol
       ).rejects.toThrow(ForbiddenException);
     }
   });
+
+  it("allows affiliate_remittance_to_company correction when original has null settlement/invoice, supports explicitly clearing them, and still validates wrong invoice", async () => {
+    const makeCorrectionTx = (overrides: {
+      originalSettlementId?: string | null;
+      originalInvoiceId?: string | null;
+      invoiceLookup?: { sellerName: string; buyerName: string } | null;
+    } = {}) => {
+      const originalFact = {
+        id: "fact-orig-1",
+        projectId: "project-1",
+        factType: "affiliate_remittance_to_company",
+        entryKind: "original",
+        adjustsFactId: null,
+        effectDirection: "increase",
+        occurredAt: new Date("2026-08-15T00:00:00.000Z"),
+        amountCents: 10000n,
+        counterpartyName: "我方一公司",
+        basisType: "written",
+        deductionCategory: null,
+        upstreamSettlementId: null,
+        companyEntityId: "co-1",
+        affiliateCompanyContractId: "contract-1",
+        affiliateSettlementFactId: overrides.originalSettlementId ?? null,
+        invoiceRecordId: overrides.originalInvoiceId ?? null,
+        affiliateAssignmentId: "a1",
+        affiliateBusinessPartyVersionId: "pv1",
+        affiliateNameSnapshot: "挂靠方",
+        description: "预付款转我方",
+        evidenceFileId: null,
+        evidenceReference: "回单 R-001",
+        fundOpeningTreatment: "included_in_opening",
+        fundAnchorAsOfDate: "2026-08-10",
+        fundAccountId: "acc-1",
+        fundRegistrationId: null,
+        fundSourceBatchId: null,
+        fundBalanceSkippedReason: null,
+        documentVersion: 1,
+        fileContentSha256Snapshot: null,
+        bankObservationReference: null,
+        status: "confirmed"
+      };
+      const createdRows: Array<Record<string, unknown>> = [];
+      const tx = {
+        $queryRaw: jest.fn()
+          .mockResolvedValueOnce([{ id: "project-1", contractingMode: "external_affiliate" }])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ id: "fact-orig-1" }])
+          .mockResolvedValue([{ id: "acc-1", writeRevision: 1 }]),
+        ...roleTables("finance_director"),
+        projectAffiliatePaymentFact: {
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        projectUpstreamFundFact: {
+          findFirst: jest.fn()
+            .mockResolvedValueOnce(originalFact)
+            .mockResolvedValueOnce(null),
+          findMany: jest.fn().mockResolvedValue([]),
+          create: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+            createdRows.push(data);
+            return data;
+          })
+        },
+        projectAffiliateCompanyContract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "contract-1",
+            contractReference: "DS-01",
+            contractName: "对上合同",
+            companyEntityId: "co-1",
+            companyEntityNameSnapshot: "我方一公司",
+            affiliateAssignmentId: "a1",
+            affiliateBusinessPartyVersionId: "pv1",
+            affiliateNameSnapshot: "挂靠方",
+            signedAt: new Date("2026-07-01T00:00:00.000Z")
+          })
+        },
+        projectAffiliateSettlementFact: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        invoiceRecord: {
+          findFirst: jest.fn().mockResolvedValue(overrides.invoiceLookup ?? null)
+        },
+        registeredFundAccount: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "acc-1", scopeKey: "company:co-1", companyEntityId: "co-1" }
+          ])
+        },
+        fundAccountBalanceRegistration: {
+          findFirst: jest.fn()
+            .mockResolvedValueOnce({
+              id: "reg-open-1",
+              accountId: "acc-1",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              asOfDate: "2026-08-20",
+              balanceYuan: new Prisma.Decimal("1000.0000"),
+              coveredExecutionIds: [],
+              sources: []
+            })
+            .mockResolvedValueOnce(null)
+        },
+        auditLog: { create: jest.fn().mockResolvedValue(undefined) }
+      };
+      return { tx, createdRows };
+    };
+
+    // 1. Original has null settlement & null invoice -> correction succeeds and keeps both null
+    const case1 = makeCorrectionTx();
+    const svc1 = new ProjectConstructionPaymentCorrectionService({
+      $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(case1.tx))
+    } as never);
+    const res1 = await svc1.requestCorrection("project-1", "actor-1", {
+      sourceType: "affiliate_remittance_to_company",
+      originalFactId: "fact-orig-1",
+      correctionReason: "金额调整",
+      amountCents: "12000",
+      idempotencyKey: "55555555-5555-4555-8555-555555555555"
+    });
+    expect(res1.status).toBe("pending_confirm");
+    expect(case1.createdRows[1]).toMatchObject({
+      entryKind: "correction",
+      amountCents: 12000n,
+      affiliateSettlementFactId: null,
+      invoiceRecordId: null
+    });
+
+    // 2. Original had settlement & invoice -> passing null explicitly clears both
+    const case2 = makeCorrectionTx({
+      originalSettlementId: "old-settle-1",
+      originalInvoiceId: "old-inv-1"
+    });
+    const svc2 = new ProjectConstructionPaymentCorrectionService({
+      $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(case2.tx))
+    } as never);
+    await svc2.requestCorrection("project-1", "actor-1", {
+      sourceType: "affiliate_remittance_to_company",
+      originalFactId: "fact-orig-1",
+      correctionReason: "改为无结算无发票预付款",
+      affiliateSettlementFactId: null,
+      invoiceRecordId: null,
+      idempotencyKey: "66666666-6666-4666-8666-666666666666"
+    });
+    expect(case2.createdRows[1]).toMatchObject({
+      entryKind: "correction",
+      affiliateSettlementFactId: null,
+      invoiceRecordId: null
+    });
+
+    // 3. Passing invalid invoiceRecordId on correction -> strictly rejected
+    const case3 = makeCorrectionTx({
+      invoiceLookup: { sellerName: "我方一公司", buyerName: "错误买方" }
+    });
+    const svc3 = new ProjectConstructionPaymentCorrectionService({
+      $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(case3.tx))
+    } as never);
+    await expect(
+      svc3.requestCorrection("project-1", "actor-1", {
+        sourceType: "affiliate_remittance_to_company",
+        originalFactId: "fact-orig-1",
+        correctionReason: "补绑错误发票",
+        invoiceRecordId: "bad-inv-1",
+        idempotencyKey: "77777777-7777-4777-8777-777777777777"
+      })
+    ).rejects.toThrow("施工企业向我方公司拨款必须关联我方开具给施工企业的有效发票");
+  });
 });

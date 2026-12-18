@@ -280,7 +280,7 @@ function formatSignedYuanCompact(value: Prisma.Decimal): string {
   return `${sign}${intPart}.${frac}`;
 }
 
-function buildUpwardRemittanceReferenceSummary(
+export function buildUpwardRemittanceReferenceSummary(
   contract: { contractReference: string; contractName: string } | undefined,
   settlement: { periodLabel: string } | undefined,
   invoice: { invoiceCode: string | null; invoiceNumber: string | null; externalIdentifier: string | null } | undefined

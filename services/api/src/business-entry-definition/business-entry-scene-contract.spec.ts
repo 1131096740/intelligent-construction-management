@@ -62,6 +62,10 @@ describe("POL-19P3 explicit scene contract", () => {
       expect(definition?.fields.find((field) => field.key === fieldKey)?.visibleWhen)
         .toEqual({ fieldKey: "factType", operator: "eq", value: "affiliate_remittance_to_company" });
     }
+    expect(definition?.fields.find((field) => field.key === "companyEntityId")?.required).toBe(true);
+    expect(definition?.fields.find((field) => field.key === "affiliateCompanyContractId")?.required).toBe(true);
+    expect(definition?.fields.find((field) => field.key === "affiliateSettlementFactId")?.required).toBeFalsy();
+    expect(definition?.fields.find((field) => field.key === "invoiceRecordId")?.required).toBeFalsy();
     expect(definition?.fields.find((field) => field.key === "upstreamSettlementId")?.visibleWhen)
       .toEqual({
         fieldKey: "factType",

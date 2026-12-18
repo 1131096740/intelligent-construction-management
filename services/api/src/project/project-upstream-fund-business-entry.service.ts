@@ -46,8 +46,12 @@ export class ProjectUpstreamFundBusinessEntryService {
       Object.assign(values, {
         companyEntityId: fact.companyEntityId,
         affiliateCompanyContractId: fact.affiliateCompanyContractId,
-        affiliateSettlementFactId: fact.affiliateSettlementFactId,
-        invoiceRecordId: fact.invoiceRecordId
+        ...(fact.affiliateSettlementFactId
+          ? { affiliateSettlementFactId: fact.affiliateSettlementFactId }
+          : {}),
+        ...(fact.invoiceRecordId
+          ? { invoiceRecordId: fact.invoiceRecordId }
+          : {})
       });
     }
     if (fact.factType === "owner_payment_to_company") {

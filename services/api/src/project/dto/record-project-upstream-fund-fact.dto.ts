@@ -103,13 +103,13 @@ export class RecordProjectUpstreamFundFactDto {
   @IsString({ message: "施工企业与我方合同档案编号必须是文字" })
   affiliateCompanyContractId?: string;
 
-  @ValidateIf((_object, value) => value !== undefined)
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsString({ message: "施工企业结算档案编号必须是文字" })
-  affiliateSettlementFactId?: string;
+  affiliateSettlementFactId?: string | null;
 
-  @ValidateIf((_object, value) => value !== undefined)
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsString({ message: "发票档案编号必须是文字" })
-  invoiceRecordId?: string;
+  invoiceRecordId?: string | null;
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsString({ message: "依据文件编号必须是文字" })

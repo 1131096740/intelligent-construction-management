@@ -322,21 +322,28 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
           optionalJsonText(source, "companyEntityId") ??
           stableNamedSubjectId("participating_company", counterparty)
       };
-      const payableAmountCents = requiredJsonMoney(
-        source,
-        "payableAmountCents",
-        "施工企业向我方公司拨款"
-      );
-      if (payableAmountCents <= 0n) {
-        throw new BadRequestException("施工企业向我方公司拨款的应付金额必须大于 0");
+      if (
+        source.payableAmountCents !== undefined &&
+        source.payableAmountCents !== null
+      ) {
+        const payableAmountCents = requiredJsonMoney(
+          source,
+          "payableAmountCents",
+          "施工企业向我方公司拨款"
+        );
+        if (payableAmountCents <= 0n) {
+          throw new BadRequestException("施工企业向我方公司拨款的应付金额必须大于 0");
+        }
+        remittancePayableAmountCents = payableAmountCents;
       }
-      remittancePayableAmountCents = payableAmountCents;
       subjects = { actualPayer: enterprise, payee: company };
       impacts.push({
         idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:internal-receivable`,
         sourceImpactKey: "receivable_decrease", impactKind: "receivable_decrease", amountCents,
         direction: effectDirection === "increase" ? "decrease" : "increase", subjectRole: "creditor", subject: company,
-        description: "已明确关联对上结算的真实拨款清偿公司应收；到账不形成项目收入",
+        description: remittancePayableAmountCents !== null
+          ? "已明确关联对上结算的真实拨款清偿公司应收；到账不形成项目收入"
+          : "施工企业向我方公司实际拨款（无关联结算预付款/进度款）冲减内部应收；到账不形成项目收入",
         impactSnapshot: sourceJson({ relationship: "upward", projectConsolidation: "exclude_internal" })
       });
       impacts.push({
@@ -403,24 +410,22 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
                   "affiliateCompanyContractId",
                   "施工企业向我方公司拨款"
                 ),
-                affiliateSettlementFactId: requiredJsonText(
-                  source,
-                  "affiliateSettlementFactId",
-                  "施工企业向我方公司拨款"
-                ),
-                invoiceRecordId: requiredJsonText(
-                  source,
-                  "invoiceRecordId",
-                  "施工企业向我方公司拨款"
-                ),
-                payableAmountCents: remittancePayableAmountCents!.toString(),
+                affiliateSettlementFactId:
+                  optionalJsonText(source, "affiliateSettlementFactId") ?? null,
+                invoiceRecordId:
+                  optionalJsonText(source, "invoiceRecordId") ?? null,
                 actualPaymentAmountCents: amountCents.toString(),
-                companyUnpaidAmountCents: (
-                  remittancePayableAmountCents! - amountCents
-                ).toString(),
-                companyDifferenceAmountCents: (
-                  amountCents - remittancePayableAmountCents!
-                ).toString()
+                ...(remittancePayableAmountCents !== null
+                  ? {
+                      payableAmountCents: remittancePayableAmountCents.toString(),
+                      companyUnpaidAmountCents: (
+                        remittancePayableAmountCents - amountCents
+                      ).toString(),
+                      companyDifferenceAmountCents: (
+                        amountCents - remittancePayableAmountCents
+                      ).toString()
+                    }
+                  : {})
               }
             : {})
         })
@@ -461,16 +466,20 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
             })
           : Promise.resolve(null)
       ]);
-    const frozenRemittancePayableAmountCents = frozenRemittanceFact
-      ? requiredJsonMoney(
-          requiredJsonRecord(
-            frozenRemittanceFact.sourceSnapshot as Prisma.InputJsonValue,
-            "施工企业向我方公司拨款"
-          ),
-          "payableAmountCents",
+    const frozenSource = frozenRemittanceFact
+      ? requiredJsonRecord(
+          frozenRemittanceFact.sourceSnapshot as Prisma.InputJsonValue,
           "施工企业向我方公司拨款"
         )
       : null;
+    const frozenRemittancePayableAmountCents =
+      frozenSource && optionalJsonText(frozenSource, "payableAmountCents")
+        ? requiredJsonMoney(
+            frozenSource,
+            "payableAmountCents",
+            "施工企业向我方公司拨款"
+          )
+        : null;
     const remittanceSettlement =
       row.factType === "affiliate_remittance_to_company" &&
       row.affiliateSettlementFactId
@@ -486,15 +495,16 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
         : null;
     const remittancePayableAmountCents =
       remittanceSettlement?.payableAmountCents ?? 0n;
-    if (
-      row.factType === "affiliate_remittance_to_company" &&
-      (!row.affiliateCompanyContractId ||
-        !row.affiliateSettlementFactId ||
-        !row.invoiceRecordId ||
-        !remittanceSettlement ||
-        remittancePayableAmountCents <= 0n)
-    ) {
-      throw new BadRequestException("施工企业向我方公司拨款缺少完整业务链路");
+    if (row.factType === "affiliate_remittance_to_company") {
+      if (!row.affiliateCompanyContractId) {
+        throw new BadRequestException("施工企业向我方公司拨款缺少对应对上合同");
+      }
+      if (
+        row.affiliateSettlementFactId &&
+        (!remittanceSettlement || remittancePayableAmountCents <= 0n)
+      ) {
+        throw new BadRequestException("施工企业向我方公司拨款关联的结算不存在或金额无效");
+      }
     }
     if (row.factType === "owner_payment_to_company" && !row.companyEntityId) {
       throw new BadRequestException("业主直付我方收款缺少总包公司主体");
@@ -521,8 +531,8 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
         upstreamSettlementId: row.upstreamSettlementId,
         companyEntityId,
         affiliateCompanyContractId: row.affiliateCompanyContractId,
-        affiliateSettlementFactId: row.affiliateSettlementFactId,
-        invoiceRecordId: row.invoiceRecordId,
+        affiliateSettlementFactId: row.affiliateSettlementFactId ?? null,
+        invoiceRecordId: row.invoiceRecordId ?? null,
         ...(remittanceSettlement
           ? { payableAmountCents: remittancePayableAmountCents.toString() }
           : {})

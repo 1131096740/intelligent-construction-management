@@ -1,5 +1,8 @@
 import { Prisma } from "@prisma/client";
-import { buildFundAccountHistoryDetails } from "./fund-account-history-details";
+import {
+  buildFundAccountHistoryDetails,
+  buildUpwardRemittanceReferenceSummary
+} from "./fund-account-history-details";
 
 const dec = (value: string) => new Prisma.Decimal(value);
 
@@ -4946,5 +4949,157 @@ describe("buildFundAccountHistoryDetails", () => {
     const built = await buildFundAccountLedgerWorkbookBuffer({ entries: [...coEntries, ...cashEntries] });
     expect(built.summary.inflowYuan).toBe("598000.0000");
     expect(built.summary.outflowYuan).toBe("500000.0000");
+  });
+
+  it("buildUpwardRemittanceReferenceSummary 与资金明细账在无结算/无发票场景下展示干净，无 null/undefined 或多余分隔符残留", async () => {
+    const contract = { contractReference: "HT-UP-001", contractName: "主体施工对上合同" };
+    const settlement = { periodLabel: "2026年12月累计结算" };
+    const invoice = { invoiceCode: "031001", invoiceNumber: "88990011", externalIdentifier: null };
+
+    expect(buildUpwardRemittanceReferenceSummary(contract, undefined, undefined)).toBe(
+      "合同 HT-UP-001（主体施工对上合同）"
+    );
+    expect(buildUpwardRemittanceReferenceSummary(contract, settlement, undefined)).toBe(
+      "合同 HT-UP-001（主体施工对上合同） · 结算 2026年12月累计结算"
+    );
+    expect(buildUpwardRemittanceReferenceSummary(contract, undefined, invoice)).toBe(
+      "合同 HT-UP-001（主体施工对上合同） · 发票 88990011"
+    );
+    expect(buildUpwardRemittanceReferenceSummary(contract, settlement, invoice)).toBe(
+      "合同 HT-UP-001（主体施工对上合同） · 结算 2026年12月累计结算 · 发票 88990011"
+    );
+    expect(buildUpwardRemittanceReferenceSummary(undefined, undefined, undefined)).toBe("");
+
+    const tx = makeFakeTx({
+      projectUpstreamFundFact: [
+        {
+          id: "upward-prepay-1",
+          projectId: "proj-up-pre",
+          factType: "affiliate_remittance_to_company",
+          entryKind: "original",
+          adjustsFactId: null,
+          effectDirection: "increase",
+          occurredAt: new Date("2026-12-16T02:00:00.000Z"),
+          amountCents: 12000000n,
+          counterpartyName: "甲建工公司",
+          companyEntityId: "co-pre-1",
+          affiliateCompanyContractId: "aff-con-pre-1",
+          affiliateSettlementFactId: null,
+          invoiceRecordId: null,
+          affiliateNameSnapshot: "华建施工有限公司",
+          description: "无结算无发票预付款入账",
+          evidenceReference: "网银回单-PRE-001",
+          fundOpeningTreatment: "post_opening_add",
+          fundAnchorAsOfDate: "2026-12-01",
+          fundAccountId: "acc-co-pre",
+          fundRegistrationId: "reg-up-pre",
+          fundBalanceSkippedReason: null,
+          status: "confirmed",
+          recordedByUserId: "u-cashier",
+          confirmedByUserId: "u-cashier",
+          confirmedAt: new Date("2026-12-16T02:10:00.000Z"),
+          createdAt: new Date("2026-12-16T02:05:00.000Z")
+        }
+      ],
+      projectAffiliateCompanyContract: [
+        {
+          id: "aff-con-pre-1",
+          contractReference: "HT-UP-001",
+          contractName: "主体施工对上合同"
+        }
+      ],
+      project: [{ id: "proj-up-pre", name: "预付款示范项目" }],
+      user: [{ id: "u-cashier", name: "张出纳" }]
+    });
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-co-pre",
+          scopeKey: "company:co-pre-1",
+          kind: "company",
+          companyEntityId: "co-pre-1",
+          registrations: [
+            {
+              id: "reg-pre-0",
+              accountId: "acc-co-pre",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              approvalInstanceId: null,
+              balanceYuan: dec("100000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-01",
+              evidenceReference: "期初",
+              reconciliationNote: "期初",
+              reason: "期初",
+              idempotencyKey: "k-pre-0",
+              payloadFingerprint: "fp-pre-0",
+              createdByUserId: "u-cashier",
+              confirmedByUserId: "u-cashier",
+              confirmedAt: new Date("2026-12-01T00:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-01T00:00:00.000Z"),
+              sources: []
+            },
+            {
+              id: "reg-up-pre",
+              accountId: "acc-co-pre",
+              version: 2,
+              kind: "upward_remittance_receipt",
+              status: "confirmed",
+              previousRegistrationId: "reg-pre-0",
+              approvalInstanceId: null,
+              balanceYuan: dec("220000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-01",
+              evidenceReference: "网银回单-PRE-001",
+              reconciliationNote: "对上收款",
+              reason: "无结算无发票预付款入账",
+              idempotencyKey: "k-pre-1",
+              payloadFingerprint: "fp-pre-1",
+              createdByUserId: "u-cashier",
+              confirmedByUserId: "u-cashier",
+              confirmedAt: new Date("2026-12-16T02:10:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-16T02:05:00.000Z"),
+              sources: []
+            }
+          ]
+        }
+      ],
+      scopes: [
+        { scopeKey: "company:co-pre-1", name: "甲建工公司", companyEntityId: "co-pre-1", kind: "company", active: true }
+      ],
+      companies: [{ id: "co-pre-1", name: "甲建工公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "张出纳",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["finance_staff"],
+      actorUserId: "u-cashier"
+    });
+
+    const entry = (result.ledgerEntriesByScope.get("company:co-pre-1") ?? []).find(
+      row => row.id === "reg:reg-up-pre"
+    );
+    expect(entry).toBeDefined();
+    expect(entry?.summary).toBe("对上合同工程款到账 · 合同 HT-UP-001（主体施工对上合同）");
+    expect(entry?.summary).not.toContain("null");
+    expect(entry?.summary).not.toContain("undefined");
+    expect(entry?.summary).not.toContain("结算");
+    expect(entry?.summary).not.toContain("发票");
   });
 });
