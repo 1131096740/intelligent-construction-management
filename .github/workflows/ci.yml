@@ -306,6 +306,8 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           API_TEST_TARGET: ${{ matrix.target }}
+          PDF_CHROMIUM_LAUNCH_TIMEOUT_MS: "90000"
+          PDF_CHROMIUM_RENDER_TIMEOUT_MS: "60000"
         run: |
           set -euo pipefail
           if [ "$API_TEST_TARGET" = "api-changed" ]; then
@@ -489,6 +491,8 @@ jobs:
       - name: Run core PostgreSQL 16 gate group
         env:
           PG16_GATE_GROUP: ${{ matrix.group }}
+          PDF_CHROMIUM_LAUNCH_TIMEOUT_MS: "90000"
+          PDF_CHROMIUM_RENDER_TIMEOUT_MS: "60000"
         run: |
           set -euo pipefail
           case "$PG16_GATE_GROUP" in
