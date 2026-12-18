@@ -152,9 +152,19 @@ const emit = defineEmits<{
 }>();
 
 const receiptVoucherPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
+const showBankEventSelect = ref(false);
 const expenseKeyword = ref("");
 const expenseTypeFilter = ref<ProjectExpenseType | "">("");
 const expenseStatusFilter = ref("");
+
+watch(
+  [() => props.projectId, () => props.receiptForm.factType],
+  () => {
+    if (!props.receiptForm.bankObservationReference) {
+      showBankEventSelect.value = false;
+    }
+  }
+);
 
 const runPickerMutation = async (task: () => Promise<void>) => {
   await task();
@@ -548,12 +558,24 @@ defineExpose({ clearReceiptVoucherPicker });
         <slot name="receipt-confirm" />
 
         <div class="receipt-form__voucher">
-          <CompanyBankEventSelect
+          <div
             v-if="isUpwardRemittanceSelected"
-            :model-value="receiptForm.bankObservationReference"
-            :project-id="projectId"
-            @update:model-value="emit('update:receiptBankObservationReference', $event)"
-          />
+            class="receipt-form__optional-bank"
+          >
+            <t-button
+              variant="text"
+              size="small"
+              @click="showBankEventSelect = !showBankEventSelect"
+            >
+              {{ showBankEventSelect ? "收起已核验银行流水关联" : "展开关联已核验银行流水（选填）" }}
+            </t-button>
+            <CompanyBankEventSelect
+              v-if="showBankEventSelect"
+              :model-value="receiptForm.bankObservationReference"
+              :project-id="projectId"
+              @update:model-value="emit('update:receiptBankObservationReference', $event)"
+            />
+          </div>
           <span class="jg-field-label">
             {{
               isOwnerDirectReceiptSelected
@@ -1032,6 +1054,13 @@ defineExpose({ clearReceiptVoucherPicker });
 .receipt-form__voucher {
   display: grid;
   gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.receipt-form__optional-bank {
+  display: grid;
+  gap: var(--jg-space-xs);
+  justify-items: start;
   min-width: 0;
 }
 

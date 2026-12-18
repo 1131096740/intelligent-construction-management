@@ -2,7 +2,6 @@
 import { computed, reactive, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
-import CompanyBankEventSelect from "../../../components/CompanyBankEventSelect.vue";
 import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { CoreFlowApiError } from "../../../api/core-flow-http.helpers";
@@ -103,10 +102,10 @@ const remittanceForm = reactive({
   amountYuan: "",
   fundOpeningTreatment: "post_opening_add" as FundReceiptOpeningTreatment,
   evidenceReference: "",
-  bankObservationReference: "",
   confirmationPassword: "",
   description: ""
 });
+const showOptionalRemittanceFields = ref(false);
 
 const remittanceCompanyIdRef = computed(() => remittanceForm.companyEntityId);
 const remittanceOccurredAtRef = computed(() => remittanceForm.occurredAt);
@@ -168,11 +167,24 @@ const remittanceSettlements = computed(() =>
       settlement.affiliateCompanyContractId === remittanceForm.affiliateCompanyContractId
   )
 );
+const latestRemittanceSettlement = computed(
+  () => remittanceSettlements.value[0] ?? null
+);
 const selectedRemittanceContract = computed(() =>
   (reference.value?.affiliateCompanyContracts ?? []).find(
     (contract) => contract.id === remittanceForm.affiliateCompanyContractId
   )
 );
+const remittanceSettlementDisplayText = computed(() => {
+  if (!selectedRemittanceContract.value) {
+    return "选择我方合同后自动识别最新累计结算";
+  }
+  const latest = latestRemittanceSettlement.value;
+  if (!latest) {
+    return "暂无已生效结算（按预收/无结算工程款直接入账）";
+  }
+  return `最新累计结算：${latest.periodLabel} · ${formatYuan(latest.amountCents)}`;
+});
 const remittanceInvoices = computed(() => {
   const contract = selectedRemittanceContract.value;
   return (reference.value?.invoices ?? []).filter(
@@ -184,12 +196,6 @@ const remittanceInvoiceOptions = computed(() =>
     label: `${[invoice.invoiceCode, invoice.invoiceNumber].filter(Boolean).join("/") || invoice.externalIdentifier || invoice.id} · ${formatYuan(invoice.totalAmountCents)}`,
     value: invoice.id
   }))
-);
-const remittanceInvoiceMissing = computed(
-  () =>
-    Boolean(selectedRemittanceContract.value) &&
-    remittanceInvoices.value.length === 0 &&
-    !remittanceForm.invoiceRecordId
 );
 
 const confirmButtonConfig = computed(() => {
@@ -247,14 +253,7 @@ function syncRemittanceSelections() {
   }
   remittanceForm.companyEntityId = contract.companyEntityId;
   remittanceForm.counterpartyName = contract.companyEntityNameSnapshot;
-  if (
-    remittanceForm.affiliateSettlementFactId &&
-    !remittanceSettlements.value.some(
-      (settlement) => settlement.id === remittanceForm.affiliateSettlementFactId
-    )
-  ) {
-    remittanceForm.affiliateSettlementFactId = "";
-  }
+  remittanceForm.affiliateSettlementFactId = latestRemittanceSettlement.value?.id ?? "";
   if (
     remittanceForm.invoiceRecordId &&
     !remittanceInvoices.value.some((invoice) => invoice.id === remittanceForm.invoiceRecordId)
@@ -284,6 +283,7 @@ watch(
     evidenceFile.value = null;
     stagedEvidenceFiles.value = [];
     remittanceForm.confirmationPassword = "";
+    showOptionalRemittanceFields.value = false;
     idempotencyKey.value = crypto.randomUUID();
     loading.value = true;
     try {
@@ -459,15 +459,10 @@ async function submit() {
       if (!canRecordRemittance.value) {
         throw new Error("仅出纳或财务主管可核实办理施工企业转我方到账");
       }
-      if (!remittanceForm.amountYuan.trim()) throw new Error("请填写到账金额");
-      if (
-        !remittanceForm.companyEntityId ||
-        !remittanceForm.affiliateCompanyContractId ||
-        !remittanceForm.affiliateSettlementFactId ||
-        !remittanceForm.invoiceRecordId
-      ) {
-        throw new Error("转我方必须保留公司、对上合同、结算和发票完整链路");
+      if (!remittanceForm.companyEntityId || !remittanceForm.affiliateCompanyContractId) {
+        throw new Error("请选择我方合同");
       }
+      if (!remittanceForm.amountYuan.trim()) throw new Error("请填写到账金额");
       if (!remittanceLinkage.canSubmit.value) {
         throw new Error(
           remittanceLinkage.blockingReason.value ||
@@ -499,20 +494,22 @@ async function submit() {
         counterpartyName: remittanceForm.counterpartyName,
         companyEntityId: remittanceForm.companyEntityId,
         affiliateCompanyContractId: remittanceForm.affiliateCompanyContractId,
-        affiliateSettlementFactId: remittanceForm.affiliateSettlementFactId,
-        invoiceRecordId: remittanceForm.invoiceRecordId,
+        ...(remittanceForm.affiliateSettlementFactId
+          ? { affiliateSettlementFactId: remittanceForm.affiliateSettlementFactId }
+          : {}),
+        ...(remittanceForm.invoiceRecordId
+          ? { invoiceRecordId: remittanceForm.invoiceRecordId }
+          : {}),
         evidenceReference,
         fundOpeningTreatment: treatment,
-        ...(remittanceForm.bankObservationReference.trim()
-          ? { bankObservationReference: remittanceForm.bankObservationReference.trim() }
-          : {}),
         ...(evidenceFileId ? { evidenceFileId } : {}),
         description: remittanceForm.description.trim() || undefined,
         idempotencyKey: idempotencyKey.value
       })) as { settlementCoverage?: { overpaidCents: string } | null };
       remittanceForm.confirmationPassword = "";
       remittanceForm.evidenceReference = "";
-      remittanceForm.bankObservationReference = "";
+      remittanceForm.invoiceRecordId = "";
+      remittanceForm.description = "";
       evidenceFile.value = null;
       stagedEvidenceFiles.value = [];
       idempotencyKey.value = crypto.randomUUID();
@@ -560,7 +557,7 @@ async function submit() {
       <t-alert
         v-else
         theme="info"
-        message="按真实凭据登记施工企业已付：付下游与转我方都归入同一「施工企业已付金额」，须关联已确认对上合同与结算；其中转我方由出纳或财务主管核实到账后密码二次确认一步生效并联动收款公司资金账户。"
+        message="按真实凭据登记施工企业已付：付下游与转我方都归入同一「施工企业已付金额」；转我方选定我方合同后自动关联最新累计结算（无结算也可按预收直接入账），由出纳或财务主管核实到账后密码二次确认一步生效并联动收款公司资金账户。"
       />
 
       <t-radio-group
@@ -702,28 +699,17 @@ async function submit() {
       >
         <div class="construction-payment-dialog__form">
           <label>
-            我方合同
+            <span>
+              我方合同
+              <span
+                class="jg-required-mark"
+                aria-hidden="true"
+              >*</span>
+            </span>
             <t-select
               v-model="remittanceForm.affiliateCompanyContractId"
               placeholder="选择已确认对上合同"
               :options="remittanceContractOptions"
-            />
-          </label>
-          <label>
-            对应已确认结算
-            <t-select
-              v-model="remittanceForm.affiliateSettlementFactId"
-              :placeholder="
-                !remittanceForm.affiliateCompanyContractId
-                  ? '请先选择我方合同'
-                  : remittanceSettlements.length === 0
-                    ? '该合同暂无已确认对上结算'
-                    : '选择已确认对上结算'
-              "
-              :options="remittanceSettlements.map((settlement) => ({
-                label: `${settlement.periodLabel} · ${formatYuan(settlement.amountCents)}`,
-                value: settlement.id
-              }))"
             />
           </label>
           <label>
@@ -734,8 +720,24 @@ async function submit() {
               placeholder="选择我方合同后自动带出"
             />
           </label>
+        </div>
+
+        <div class="construction-payment-dialog__settlement-summary">
+          <span class="construction-payment-dialog__settlement-label">对应累计结算（自动识别）</span>
+          <strong class="construction-payment-dialog__settlement-value">
+            {{ remittanceSettlementDisplayText }}
+          </strong>
+        </div>
+
+        <div class="construction-payment-dialog__form">
           <label>
-            到账日期
+            <span>
+              到账日期
+              <span
+                class="jg-required-mark"
+                aria-hidden="true"
+              >*</span>
+            </span>
             <t-date-picker
               v-model="remittanceForm.occurredAt"
               value-type="YYYY-MM-DD"
@@ -743,33 +745,19 @@ async function submit() {
             />
           </label>
           <label>
-            实际到账金额（元）
+            <span>
+              实际到账金额（元）
+              <span
+                class="jg-required-mark"
+                aria-hidden="true"
+              >*</span>
+            </span>
             <t-input
               v-model="remittanceForm.amountYuan"
               placeholder="请输入实际到账金额"
             />
           </label>
-          <label>
-            对应发票
-            <t-select
-              v-model="remittanceForm.invoiceRecordId"
-              :placeholder="
-                !remittanceForm.affiliateCompanyContractId
-                  ? '请先选择我方合同'
-                  : remittanceInvoices.length === 0
-                    ? '该公司暂无可用有效发票'
-                    : '选择我方开具给施工企业的有效发票'
-              "
-              :options="remittanceInvoiceOptions"
-            />
-          </label>
         </div>
-
-        <t-alert
-          v-if="remittanceInvoiceMissing"
-          theme="info"
-          message="当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账。"
-        />
 
         <UpwardRemittanceFundLinkagePanel
           :company-entity-id="remittanceForm.companyEntityId"
@@ -784,44 +772,67 @@ async function submit() {
           :date-policy-error="remittanceLinkage.openingPolicy.datePolicyError.value"
           :evidence-reference="remittanceForm.evidenceReference"
           :confirmation-password="remittanceForm.confirmationPassword"
+          :incoming-amount-yuan="remittanceForm.amountYuan"
           :show-password="true"
           :disabled="submitting"
           @update:opening-treatment="remittanceForm.fundOpeningTreatment = $event"
           @update:evidence-reference="remittanceForm.evidenceReference = $event"
           @update:confirmation-password="remittanceForm.confirmationPassword = $event"
-        />
+        >
+          <template #after-evidence>
+            <div class="construction-payment-dialog__upload">
+              <span>银行回单附件（PDF/图片，选填）</span>
+              <DurableFilePicker
+                :model-value="stagedEvidenceFiles"
+                :owner="auth.user?.id || 'construction-payment'"
+                :scope="`${paymentScopePrefix}:remittance:${projectId}`"
+                accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
+                :limit-bytes="20 * 1024 * 1024"
+                :disabled="submitting"
+                :run-mutation="runAttachmentMutation"
+                @update:model-value="onEvidenceFilesChange"
+              />
+            </div>
+          </template>
+        </UpwardRemittanceFundLinkagePanel>
 
-        <div class="construction-payment-dialog__form">
-          <div class="construction-payment-dialog__upload">
-            <span>关联已核验银行流水（选填，自愿防重）</span>
-            <CompanyBankEventSelect
-              :model-value="remittanceForm.bankObservationReference"
-              :project-id="projectId"
-              @update:model-value="remittanceForm.bankObservationReference = $event"
-            />
-          </div>
-          <div class="construction-payment-dialog__upload">
-            <span>回单附件（选填）</span>
-            <DurableFilePicker
-              :model-value="stagedEvidenceFiles"
-              :owner="auth.user?.id || 'construction-payment'"
-              :scope="`${paymentScopePrefix}:remittance:${projectId}`"
-              accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-              :limit-bytes="20 * 1024 * 1024"
-              :disabled="submitting"
-              :run-mutation="runAttachmentMutation"
-              @update:model-value="onEvidenceFilesChange"
-            />
+        <div class="construction-payment-dialog__optional">
+          <t-button
+            variant="text"
+            size="small"
+            @click="showOptionalRemittanceFields = !showOptionalRemittanceFields"
+          >
+            {{ showOptionalRemittanceFields ? "收起更多选填项（发票 / 说明）" : "展开更多选填项（发票 / 说明）" }}
+          </t-button>
+          <div
+            v-if="showOptionalRemittanceFields"
+            class="construction-payment-dialog__form"
+          >
+            <label>
+              对应发票（选填）
+              <t-select
+                v-model="remittanceForm.invoiceRecordId"
+                clearable
+                :placeholder="
+                  !remittanceForm.affiliateCompanyContractId
+                    ? '请先选择我方合同'
+                    : remittanceInvoices.length === 0
+                      ? '该公司暂无可用有效发票（可不选）'
+                      : '选填，选择我方开具给施工企业的有效发票'
+                "
+                :options="remittanceInvoiceOptions"
+              />
+            </label>
+            <label>
+              说明（选填）
+              <t-input
+                v-model="remittanceForm.description"
+                maxlength="500"
+                placeholder="选填，补充说明本次转款情况"
+              />
+            </label>
           </div>
         </div>
-
-        <label class="construction-payment-dialog__full-field">
-          说明（选填）
-          <t-input
-            v-model="remittanceForm.description"
-            maxlength="500"
-          />
-        </label>
 
         <t-alert
           theme="normal"
@@ -886,6 +897,33 @@ async function submit() {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
   min-width: 0;
+}
+.construction-payment-dialog__settlement-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  font-size: var(--jg-font-size-meta);
+}
+.construction-payment-dialog__settlement-label {
+  color: var(--jg-color-text-secondary);
+}
+.construction-payment-dialog__settlement-value {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.construction-payment-dialog__optional {
+  display: grid;
+  gap: var(--jg-space-sm);
+  justify-items: start;
+}
+.construction-payment-dialog__optional > .construction-payment-dialog__form {
+  width: 100%;
 }
 .construction-payment-dialog__shortcut {
   display: flex;
