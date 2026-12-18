@@ -27,6 +27,32 @@ export const DEFAULT_CHROMIUM_IDLE_REAP_MS = 180_000;
 export const DEFAULT_CHROMIUM_MAX_RENDERS_PER_BROWSER = 200;
 export const DEFAULT_CHROMIUM_MAX_QUEUE = 12;
 export const DEFAULT_STALE_CHROMIUM_TMP_MIN_AGE_MS = 10 * 60 * 1_000;
+export const DEFAULT_CHROMIUM_LAUNCH_TIMEOUT_MS = 30_000;
+export const MIN_CHROMIUM_LAUNCH_TIMEOUT_MS = 10_000;
+export const MAX_CHROMIUM_LAUNCH_TIMEOUT_MS = 120_000;
+export const DEFAULT_CHROMIUM_RENDER_TIMEOUT_MS = 30_000;
+export const DEFAULT_CHROMIUM_PDF_PRINT_TIMEOUT_MS = 20_000;
+export const MIN_CHROMIUM_RENDER_TIMEOUT_MS = 10_000;
+export const MAX_CHROMIUM_RENDER_TIMEOUT_MS = 120_000;
+
+export function resolveChromiumLaunchTimeoutMs(
+  raw: string | undefined = process.env.PDF_CHROMIUM_LAUNCH_TIMEOUT_MS
+): number {
+  return parsePositiveIntEnv(raw, DEFAULT_CHROMIUM_LAUNCH_TIMEOUT_MS, {
+    min: MIN_CHROMIUM_LAUNCH_TIMEOUT_MS,
+    max: MAX_CHROMIUM_LAUNCH_TIMEOUT_MS
+  });
+}
+
+export function resolveChromiumRenderTimeoutMs(
+  raw: string | undefined = process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS,
+  fallback: number = DEFAULT_CHROMIUM_RENDER_TIMEOUT_MS
+): number {
+  return parsePositiveIntEnv(raw, fallback, {
+    min: MIN_CHROMIUM_RENDER_TIMEOUT_MS,
+    max: MAX_CHROMIUM_RENDER_TIMEOUT_MS
+  });
+}
 
 export async function findSharedChromiumExecutable(): Promise<string | null> {
   const candidates = [
@@ -209,7 +235,9 @@ export class SharedChromiumPool {
       DEFAULT_CHROMIUM_MAX_RENDERS_PER_BROWSER,
       { min: 1, max: 10_000 }
     );
-    this.launchTimeoutMs = options.launchTimeoutMs ?? 30_000;
+    this.launchTimeoutMs =
+      options.launchTimeoutMs ??
+      resolveChromiumLaunchTimeoutMs(process.env.PDF_CHROMIUM_LAUNCH_TIMEOUT_MS);
     this.cleanupStaleTempOnLifecycle = options.cleanupStaleTempOnLifecycle ?? true;
 
     this.gate = new ConcurrencyGate({

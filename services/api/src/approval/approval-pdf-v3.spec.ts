@@ -1,5 +1,7 @@
 import { PDFDocument } from "pdf-lib";
+import type { BrowserContext } from "playwright-core";
 import { renderExpenseClaimApprovalForm } from "../expense-claim/expense-claim-approval-form-renderer";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import { renderSpotProcurementApprovalForm } from "../spot-procurement/spot-procurement-form-renderer";
 import { closeApprovalPdfBrowser, renderApprovalFormV3Pdf } from "./approval-pdf-html-renderer";
 import { detectUnexpectedEnglishTokens } from "./approval-pdf-labels";
@@ -344,5 +346,74 @@ describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文�
       label: "计划付款日期",
       value: "2026-12-30"
     });
+  });
+
+  it("applies bounded PDF_CHROMIUM_RENDER_TIMEOUT_MS to setContent and preserves 30s default when unset or invalid", async () => {
+    const basePdf = await PDFDocument.create();
+    basePdf.addPage([595.28, 841.89]);
+    const baseBytes = Buffer.from(await basePdf.save());
+
+    const setContent = jest.fn().mockResolvedValue(undefined);
+    const withContextSpy = jest
+      .spyOn(sharedChromiumPool, "withContext")
+      .mockImplementation(async (run) =>
+        run({
+          newPage: jest.fn().mockResolvedValue({
+            route: jest.fn().mockResolvedValue(undefined),
+            setContent,
+            pdf: jest.fn().mockResolvedValue(baseBytes),
+            close: jest.fn().mockResolvedValue(undefined)
+          })
+        } as unknown as BrowserContext)
+      );
+
+    const doc = buildV3DocumentFromRenderInput({
+      businessType: "payment_request",
+      title: "项目付款审批表",
+      companyName: "四川建工有限公司",
+      businessCode: "FK-2026-TIMEOUT",
+      applicantName: "经办人甲",
+      summary: [{ label: "本次付款金额", value: "10,000.00 元" }],
+      nodes: [],
+      logs: []
+    });
+
+    const previous = process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS;
+    try {
+      delete process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS;
+      await renderApprovalFormV3Pdf(doc);
+      expect(setContent).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({ waitUntil: "load", timeout: 30_000 })
+      );
+
+      process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS = "60000";
+      await renderApprovalFormV3Pdf(doc);
+      expect(setContent).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({ waitUntil: "load", timeout: 60_000 })
+      );
+
+      process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS = "999999";
+      await renderApprovalFormV3Pdf(doc);
+      expect(setContent).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({ waitUntil: "load", timeout: 120_000 })
+      );
+
+      process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS = "invalid";
+      await renderApprovalFormV3Pdf(doc);
+      expect(setContent).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({ waitUntil: "load", timeout: 30_000 })
+      );
+    } finally {
+      withContextSpy.mockRestore();
+      if (previous === undefined) {
+        delete process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS;
+      } else {
+        process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS = previous;
+      }
+    }
   });
 });

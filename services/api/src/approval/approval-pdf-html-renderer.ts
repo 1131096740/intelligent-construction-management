@@ -2,7 +2,12 @@ import { BadRequestException, ServiceUnavailableException } from "@nestjs/common
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
-import { sharedChromiumPool } from "../pdf/shared-chromium.service";
+import {
+  DEFAULT_CHROMIUM_PDF_PRINT_TIMEOUT_MS,
+  DEFAULT_CHROMIUM_RENDER_TIMEOUT_MS,
+  resolveChromiumRenderTimeoutMs,
+  sharedChromiumPool
+} from "../pdf/shared-chromium.service";
 import { sanitizeApprovalPdfValue } from "./approval-pdf-labels";
 
 const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
@@ -697,6 +702,14 @@ export async function renderApprovalFormV3Pdf(doc: ApprovalPdfV3Document): Promi
 async function renderQueuedV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
   const fontFace = await getFontFaceCss();
   const html = buildApprovalFormV3Html(doc, fontFace);
+  const setContentTimeoutMs = resolveChromiumRenderTimeoutMs(
+    process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS,
+    DEFAULT_CHROMIUM_RENDER_TIMEOUT_MS
+  );
+  const pdfPrintTimeoutMs = resolveChromiumRenderTimeoutMs(
+    process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS,
+    DEFAULT_CHROMIUM_PDF_PRINT_TIMEOUT_MS
+  );
 
   try {
     return await sharedChromiumPool.withContext(
@@ -705,13 +718,14 @@ async function renderQueuedV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
         const page = await context.newPage();
         try {
           await page.route("**/*", (route) => route.abort());
-          await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
+          await page.setContent(html, { waitUntil: "load", timeout: setContentTimeoutMs });
 
           const renderWithScale = async (scale: number) => {
             const bytes = await Promise.race([
               page.pdf({ preferCSSPageSize: true, printBackground: true, scale }),
               new Promise<never>((_resolve, reject) => {
-                pdfTimeout = setTimeout(() => reject(new Error("审批单 PDF 生成超时")), 20_000);
+                pdfTimeout = setTimeout(() => reject(new Error("审批单 PDF 生成超时")), pdfPrintTimeoutMs);
+                pdfTimeout.unref?.();
               })
             ]);
             clearTimeout(pdfTimeout);
