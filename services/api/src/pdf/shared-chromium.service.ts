@@ -36,7 +36,7 @@ export const MIN_CHROMIUM_RENDER_TIMEOUT_MS = 10_000;
 export const MAX_CHROMIUM_RENDER_TIMEOUT_MS = 120_000;
 
 export function resolveChromiumLaunchTimeoutMs(
-  raw: string | undefined = process.env.PDF_CHROMIUM_LAUNCH_TIMEOUT_MS
+  raw: string | undefined
 ): number {
   return parsePositiveIntEnv(raw, DEFAULT_CHROMIUM_LAUNCH_TIMEOUT_MS, {
     min: MIN_CHROMIUM_LAUNCH_TIMEOUT_MS,
@@ -45,7 +45,7 @@ export function resolveChromiumLaunchTimeoutMs(
 }
 
 export function resolveChromiumRenderTimeoutMs(
-  raw: string | undefined = process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS,
+  raw: string | undefined,
   fallback: number = DEFAULT_CHROMIUM_RENDER_TIMEOUT_MS
 ): number {
   return parsePositiveIntEnv(raw, fallback, {

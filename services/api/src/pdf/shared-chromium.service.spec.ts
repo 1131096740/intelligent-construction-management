@@ -243,6 +243,10 @@ describe("SharedChromiumPool and pdf-lib image appendix fast path", () => {
     const first = createFakeBrowser();
     const second = createFakeBrowser();
     let resolveMidLaunch!: (browser: Browser) => void;
+    let markMidLaunchStarted!: () => void;
+    const midLaunchStarted = new Promise<void>((resolve) => {
+      markMidLaunchStarted = resolve;
+    });
     const midLaunchBrowser = createFakeBrowser();
     const launch = jest
       .fn()
@@ -252,6 +256,7 @@ describe("SharedChromiumPool and pdf-lib image appendix fast path", () => {
         () =>
           new Promise<Browser>((resolve) => {
             resolveMidLaunch = resolve;
+            markMidLaunchStarted();
           })
       );
 
@@ -273,7 +278,7 @@ describe("SharedChromiumPool and pdf-lib image appendix fast path", () => {
 
     // Start a 3rd launch and trigger permanent shutdown mid-launch
     const pendingRender = pool.withContext(async () => "never");
-    await new Promise((r) => setTimeout(r, 15));
+    await midLaunchStarted;
     await pool.close({ permanent: true });
     resolveMidLaunch(midLaunchBrowser.browser);
 
