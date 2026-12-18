@@ -460,6 +460,22 @@ COMMIT;
       psqlOwner(m395Sql);
     });
 
+    const tailAfter395 = allMigrations.slice(m395Idx + 1);
+    if (tailAfter395.length > 0) {
+      await phase("apply-migrations-after-395", () => {
+        for (const name of tailAfter395) {
+          let sql = readFileSync(path.join(migrationsRoot, name, "migration.sql"), "utf8");
+          if (name === "20261218060000_project_fund_plan_core") {
+            sql = sql.replace(
+              /DO \$payment_plan_fn_upgrade\$[\s\S]*?\$payment_plan_fn_upgrade\$;/u,
+              ""
+            );
+          }
+          psqlOwner(sql);
+        }
+      });
+    }
+
     const testEnv = {
       ...process.env,
       NODE_ENV: "test",
@@ -502,7 +518,7 @@ COMMIT;
       containerImage: image,
       imageId,
       database,
-      terminalMigration: MIGRATION_395,
+      terminalMigration: allMigrations[allMigrations.length - 1] ?? MIGRATION_395,
       runtimeRole,
       runtimeSuperuser: false,
       containerId,
