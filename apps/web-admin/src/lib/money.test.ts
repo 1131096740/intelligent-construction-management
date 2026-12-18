@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   calculateSpotProcurementLineAmountCents,
+  centsTextToInputYuanText,
   centsTextToYuanText,
   formatCentsDisplay,
   formatYuanDisplay,
@@ -18,7 +19,26 @@ describe("yuanTextToCentsText", () => {
     expect(yuanTextToCentsText("90071992547409.93")).toBe("9007199254740993");
   });
 
-  it.each(["", " ", "-1", "1.234", "1e3", "abc"])(
+  it("accepts standard thousands-grouped yuan inputs without losing precision", () => {
+    expect(yuanTextToCentsText("20,588.80")).toBe("2058880");
+    expect(yuanTextToCentsText("1,000")).toBe("100000");
+    expect(yuanTextToCentsText("90,071,992,547,409.93")).toBe("9007199254740993");
+  });
+
+  it.each([
+    "",
+    " ",
+    "-1",
+    "1.234",
+    "1e3",
+    "abc",
+    "12,34",
+    "1,23.45",
+    "0,100",
+    ",100",
+    "100,",
+    "1,,000"
+  ])(
     "rejects invalid yuan input %p",
     (value) => {
       expect(() => yuanTextToCentsText(value)).toThrow("金额必须是非负数字，最多保留两位小数");
@@ -30,12 +50,14 @@ describe("signedYuanTextToCentsText", () => {
   it.each([
     ["-0.01", "-1"],
     ["0", "0"],
-    ["21000000.01", "2100000001"]
+    ["21000000.01", "2100000001"],
+    ["20,588.80", "2058880"],
+    ["-20,588.80", "-2058880"]
   ])("converts signed project profit allocation %p exactly", (value, expected) => {
     expect(signedYuanTextToCentsText(value)).toBe(expected);
   });
 
-  it.each(["", " ", "-", "-01", "1.234", "1e3", "abc"])(
+  it.each(["", " ", "-", "-01", "1.234", "1e3", "abc", "12,34", "-0,100", "1,23.45"])(
     "rejects invalid signed yuan input %p",
     (value) => {
       expect(() => signedYuanTextToCentsText(value)).toThrow(
@@ -76,6 +98,15 @@ describe("centsTextToYuanText", () => {
 
   it.each(["", " ", "1.2", "1e3", "abc"])("rejects invalid cents input %p", (value) => {
     expect(() => centsTextToYuanText(value)).toThrow("金额分值必须是十进制整数字符串");
+  });
+});
+
+describe("centsTextToInputYuanText", () => {
+  it("formats cents as editable plain decimal yuan without thousands separators", () => {
+    expect(centsTextToInputYuanText("2058880")).toBe("20588.80");
+    expect(centsTextToInputYuanText("9007199254740993")).toBe("90071992547409.93");
+    expect(centsTextToInputYuanText("-128050")).toBe("-1280.50");
+    expect(centsTextToInputYuanText("0")).toBe("0.00");
   });
 });
 

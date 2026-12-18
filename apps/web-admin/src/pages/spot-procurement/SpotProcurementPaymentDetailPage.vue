@@ -80,7 +80,7 @@ import JgStatusTag from "../../components/JgStatusTag.vue";
 import { statusSemanticToTone } from "../../components/jg-status-tag.config";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import PaymentCompositionCard from "./components/PaymentCompositionCard.vue";
 import PaymentApplicationStepper, {
@@ -2184,7 +2184,7 @@ async function submitRefund() {
     }
     const payload = retained?.payload ?? await prepareSpotRefundWithUpload(
       {
-        amountYuan: centsTextToYuanText(expected),
+        amountYuan: centsTextToInputYuanText(expected),
         receivedAt: refundForm.receivedAt,
         refundMethod: refundForm.refundMethod,
         randomUUID: globalThis.crypto?.randomUUID ? () => globalThis.crypto.randomUUID() : null

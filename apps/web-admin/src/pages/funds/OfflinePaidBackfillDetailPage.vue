@@ -22,7 +22,7 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToInputYuanText, yuanTextToCentsText } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const route = useRoute();
@@ -131,9 +131,11 @@ const proofGalleryItems = computed<InlineFileGalleryItem[]>(() => {
 function parseYuanToCents(raw: string): bigint | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/u.exec(trimmed);
-  if (!match) return null;
-  return BigInt(match[1]) * 100n + BigInt((match[2] ?? "").padEnd(2, "0"));
+  try {
+    return BigInt(yuanTextToCentsText(trimmed));
+  } catch {
+    return null;
+  }
 }
 
 async function load() {
@@ -210,7 +212,7 @@ function openConfirmDialog() {
   let matchedAny = false;
   for (const line of planned) {
     if (eligibleIds.has(line.sourceBatchId)) {
-      confirmAllocationInputs[line.sourceBatchId] = centsTextToYuanText(line.amountCents);
+      confirmAllocationInputs[line.sourceBatchId] = centsTextToInputYuanText(line.amountCents);
       matchedAny = true;
     }
   }

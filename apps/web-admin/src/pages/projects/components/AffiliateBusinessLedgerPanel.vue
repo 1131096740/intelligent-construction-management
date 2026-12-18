@@ -47,7 +47,7 @@ import {
 } from "../../../api/core-flow-read.api";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature,
@@ -444,11 +444,11 @@ function openAdjustment(target: ConfirmTarget, mode: "correction" | "reversal") 
       counterpartyName: fact.counterpartyName,
       signedAt: dateText(fact.signedAt),
       pricingMode: resolvePricingModeValue(undefined, fact.amountNature, "固定总价"),
-      amountYuan: fact.amountCents ? centsTextToYuanText(fact.amountCents) : "",
+      amountYuan: fact.amountCents ? centsTextToInputYuanText(fact.amountCents) : "",
       basisType: fact.basisType,
       advanceAllowed: fact.advanceAllowed,
       advanceLimitYuan: fact.advanceLimitCents
-        ? centsTextToYuanText(fact.advanceLimitCents)
+        ? centsTextToInputYuanText(fact.advanceLimitCents)
         : "",
       advanceTermsSummary: fact.advanceTermsSummary ?? "",
       effectDirection: mode === "reversal" ? "decrease" : "increase",
@@ -464,7 +464,7 @@ function openAdjustment(target: ConfirmTarget, mode: "correction" | "reversal") 
       counterpartyName: fact.counterpartyName,
       settledAt: dateText(fact.settledAt),
       periodLabel: fact.periodLabel,
-      amountYuan: centsTextToYuanText(fact.amountCents),
+      amountYuan: centsTextToInputYuanText(fact.amountCents),
       basisType: fact.basisType,
       effectDirection: mode === "reversal" ? "decrease" : "increase",
       description: "",
@@ -479,7 +479,7 @@ function openAdjustment(target: ConfirmTarget, mode: "correction" | "reversal") 
       paymentRequestCode: fact.paymentRequestCode ?? "",
       counterpartyName: fact.counterpartyName,
       paidAt: dateText(fact.paidAt),
-      amountYuan: centsTextToYuanText(fact.amountCents),
+      amountYuan: centsTextToInputYuanText(fact.amountCents),
       paymentKind: fact.paymentKind,
       externalPaymentReference: "",
       basisType: fact.basisType,

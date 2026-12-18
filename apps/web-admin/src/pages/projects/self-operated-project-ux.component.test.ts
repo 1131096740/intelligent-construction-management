@@ -416,6 +416,7 @@ describe("self-operated general contractor project UX components", () => {
         }
         if (name === "../../../lib/money") {
           return {
+            centsTextToInputYuanText: (v: string) => (Number(v) / 100).toFixed(2),
             centsTextToYuanText: (v: string) => (Number(v) / 100).toFixed(2),
             yuanTextToCentsText: (v: string) => String(Math.round(Number(v) * 100))
           };
