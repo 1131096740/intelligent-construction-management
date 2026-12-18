@@ -505,12 +505,19 @@ async function submitCorrectionRequest() {
             ...(correctionForm.affiliateCompanyContractId
               ? { affiliateCompanyContractId: correctionForm.affiliateCompanyContractId }
               : {}),
-            ...(correctionForm.affiliateSettlementFactId
-              ? { affiliateSettlementFactId: correctionForm.affiliateSettlementFactId }
-              : {}),
-            ...(correctionForm.invoiceRecordId
-              ? { invoiceRecordId: correctionForm.invoiceRecordId }
-              : {}),
+            ...(remittanceReferenceOptions.value && correctionForm.affiliateCompanyContractId
+              ? {
+                  affiliateSettlementFactId: correctionForm.affiliateSettlementFactId || null,
+                  invoiceRecordId: correctionForm.invoiceRecordId || null
+                }
+              : {
+                  ...(correctionForm.affiliateSettlementFactId
+                    ? { affiliateSettlementFactId: correctionForm.affiliateSettlementFactId }
+                    : {}),
+                  ...(correctionForm.invoiceRecordId
+                    ? { invoiceRecordId: correctionForm.invoiceRecordId }
+                    : {})
+                }),
             ...(correctionForm.evidenceReference.trim()
               ? { evidenceReference: correctionForm.evidenceReference.trim() }
               : {}),
@@ -771,7 +778,7 @@ async function submitCorrectionConfirmation() {
           <label>
             更正后对应发票（选填）
             <t-select
-              v-model="correctionForm.invoiceRecordId"
+              :model-value="correctionForm.invoiceRecordId"
               clearable
               :options="remittanceInvoiceOptions"
               :disabled="correctionStage === 'confirm'"
@@ -782,6 +789,7 @@ async function submitCorrectionConfirmation() {
                     ? '该公司暂无可用有效发票（可不选）'
                     : '选填，保持原发票或重新选择'
               "
+              @update:model-value="correctionForm.invoiceRecordId = String($event ?? '')"
             />
           </label>
         </template>

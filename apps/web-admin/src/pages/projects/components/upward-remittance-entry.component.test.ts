@@ -1486,13 +1486,13 @@ describe("upward remittance Phase A frontend components and composable", () => {
     expect(switchPayload).toEqual(
       expect.objectContaining({
         affiliateCompanyContractId: "contract-2",
-        affiliateSettlementFactId: "settle-2-latest"
+        affiliateSettlementFactId: "settle-2-latest",
+        invoiceRecordId: null
       })
     );
-    expect("invoiceRecordId" in switchPayload).toBe(false);
     switchApp.unmount();
 
-    // 7. Switching to contract-3 (no settlements, no invoices) submits cleanly without affiliateSettlementFactId or invoiceRecordId
+    // 7. Switching to contract-3 (no settlements, no invoices) explicitly clears affiliateSettlementFactId & invoiceRecordId with null
     requestMock.mockClear();
     const PrepayDrawer = buildDrawer(["finance_director"]);
     const prepayRoot = makeNode("root");
@@ -1520,12 +1520,44 @@ describe("upward remittance Phase A frontend components and composable", () => {
     const prepayDrawerPayload = requestMock.mock.calls[0]![1] as Record<string, unknown>;
     expect(prepayDrawerPayload).toEqual(
       expect.objectContaining({
-        affiliateCompanyContractId: "contract-3"
+        affiliateCompanyContractId: "contract-3",
+        affiliateSettlementFactId: null,
+        invoiceRecordId: null
       })
     );
-    expect("affiliateSettlementFactId" in prepayDrawerPayload).toBe(false);
-    expect("invoiceRecordId" in prepayDrawerPayload).toBe(false);
     prepayApp.unmount();
+
+    // 8. Staying on same contract-1 and explicitly clearing optional invoice sends invoiceRecordId: null while keeping latest settlement
+    requestMock.mockClear();
+    const ClearInvoiceDrawer = buildDrawer(["finance_director"]);
+    const clearInvRoot = makeNode("root");
+    const clearInvApp = testRenderer.createApp(ClearInvoiceDrawer, { modelValue: true, projectId: "proj-1", canConfirm: true });
+    registerTDesignStubs(clearInvApp);
+    clearInvApp.mount(clearInvRoot);
+    await flush();
+
+    const clearInvButtons = findNodes(clearInvRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"));
+    (clearInvButtons[0]!.props.onClick as () => void)();
+    await flush();
+
+    const clearInvDialog = findNodes(clearInvRoot, (n) => n.tag === "TDialog")[0]!;
+    const clearInvSelects = findNodes(clearInvDialog, (n) => n.tag === "TSelect");
+    // Simulate TSelect clearable emitting undefined / empty string
+    (clearInvSelects[1]!.props["onUpdate:modelValue"] as (v: unknown) => void)(undefined);
+    const clearInvReasonInput = findNodes(clearInvDialog, (n) => n.tag === "TInput")[2]!;
+    (clearInvReasonInput.props["onUpdate:modelValue"] as (v: string) => void)("原发票误挂需解除关联");
+    await flush();
+    (clearInvDialog.props.onConfirm as () => void)();
+    await flush();
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(requestMock.mock.calls[0]![1]).toEqual(
+      expect.objectContaining({
+        affiliateCompanyContractId: "contract-1",
+        affiliateSettlementFactId: "settle-1",
+        invoiceRecordId: null
+      })
+    );
+    clearInvApp.unmount();
   });
 
   it("ProjectOperatingOverviewPage enforces accountant readonly, auto-binds latest settlement, allows optional settlement/invoice, and removes invoice-management alert", () => {

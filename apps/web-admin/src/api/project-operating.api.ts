@@ -529,8 +529,8 @@ export interface RequestConstructionPaymentCorrectionPayload {
   paymentRequestId?: string;
   companyEntityId?: string;
   affiliateCompanyContractId?: string;
-  affiliateSettlementFactId?: string;
-  invoiceRecordId?: string;
+  affiliateSettlementFactId?: string | null;
+  invoiceRecordId?: string | null;
   evidenceFileId?: string;
   evidenceReference?: string;
   fundOpeningTreatment?: "post_opening_add" | "included_in_opening";
