@@ -20,7 +20,7 @@ import {
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 
 const props = defineProps<{
@@ -315,7 +315,7 @@ function openCorrection(row: ProjectConstructionEnterpriseDeductionListItemReadM
   correctionError.value = "";
   correctionEvidenceFile.value = null;
   correctionForm.feeName = row.feeName;
-  correctionForm.amountYuan = centsTextToYuanText(row.amountCents);
+  correctionForm.amountYuan = centsTextToInputYuanText(row.amountCents);
   correctionForm.occurredAt = dateText(row.occurredAt);
   correctionForm.correctionReason = "";
   correctionForm.confirmationPassword = "";
@@ -347,7 +347,7 @@ async function submitCorrectionRequest() {
       idempotencyKey: crypto.randomUUID(),
       feeName: correctionForm.feeName.trim(),
       amountCents: correctionForm.amountYuan.trim()
-        ? yuanTextToCentsText(correctionForm.amountYuan)
+        ? yuanTextToCentsText(correctionForm.amountYuan.trim())
         : undefined,
       occurredAt: correctionForm.occurredAt || undefined,
       ...(evidenceFileId ? { evidenceFileId } : {})

@@ -23,7 +23,7 @@ import {
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate } from "../../../lib/date-display";
 
 const props = defineProps<{
@@ -398,7 +398,7 @@ function openCorrection(entry: ProjectConstructionEnterprisePaidEntryReadModel) 
   crossedCorrection.value = false;
   crossCorrectionWarning.value = "";
   targetOpeningTreatment.value = null;
-  correctionForm.amountYuan = centsTextToYuanText(
+  correctionForm.amountYuan = centsTextToInputYuanText(
     entry.direction === "decrease"
       ? `-${entry.amountCents.replace("-", "")}`
       : entry.amountCents
@@ -499,7 +499,7 @@ async function submitCorrectionRequest() {
       correctionReason: correctionForm.correctionReason.trim(),
       idempotencyKey: idempotencyKey.value,
       amountCents: correctionForm.amountYuan.trim()
-        ? yuanTextToCentsText(correctionForm.amountYuan)
+        ? yuanTextToCentsText(correctionForm.amountYuan.trim())
         : undefined,
       occurredAt: correctionForm.occurredAt || undefined,
       counterpartyName:

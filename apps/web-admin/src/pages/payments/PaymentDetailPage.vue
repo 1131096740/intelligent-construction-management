@@ -855,7 +855,7 @@ import {
   PDF_ARCHIVE_UPLOAD_POLICY
 } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import type {
   PaymentExecutionAllocationRow,
@@ -1583,7 +1583,7 @@ async function reloadPaymentDetail() {
     paymentDetail.value = viewDetail;
     const revision = viewDetail.revisionSubmissionContext;
     Object.assign(paymentRevisionForm, {
-      amountYuan: revision ? centsTextToYuanText(revision.requestedAmountCents) : "",
+      amountYuan: revision ? centsTextToInputYuanText(revision.requestedAmountCents) : "",
       paymentMatter: revision?.paymentMatter ?? "",
       amountCalculationExplanation: revision?.amountCalculationExplanation ?? ""
     });

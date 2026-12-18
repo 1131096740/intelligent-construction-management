@@ -26,7 +26,7 @@ import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import type { UserFormDraftAttachmentInput } from "../../api/user-form-draft.api";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import {
   buildExternalLoanBorrowerAutoCompleteOptions,
   filterExternalLoanBorrowerOption,
@@ -192,11 +192,11 @@ const backfillAllocationsModel = computed<Record<string, string>>({
 function parseYuanToCentsString(raw: string): bigint | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/u.exec(trimmed);
-  if (!match) return null;
-  const yuan = BigInt(match[1]);
-  const fen = BigInt((match[2] ?? "").padEnd(2, "0"));
-  return yuan * 100n + fen;
+  try {
+    return BigInt(yuanTextToCentsText(trimmed));
+  } catch {
+    return null;
+  }
 }
 
 const paidAmountCents = computed(() => parseYuanToCentsString(form.paidAmountYuan));
@@ -233,7 +233,7 @@ function syncSingleEligibleSource() {
     if (!eligibleIds.has(key)) delete allocationInputs[key];
   }
   if (eligible.length === 1 && paidAmountCents.value && paidAmountCents.value > 0n) {
-    allocationInputs[eligible[0]!.id] = centsTextToYuanText(paidAmountCents.value.toString());
+    allocationInputs[eligible[0]!.id] = centsTextToInputYuanText(paidAmountCents.value.toString());
   }
 }
 
@@ -813,7 +813,7 @@ onMounted(async () => {
       form.paidOn = detail.paidOn;
       form.paidAmountYuan = detail.paidAmountYuan;
       form.bankFeeYuan = detail.plannedBankFeeCents
-        ? centsTextToYuanText(detail.plannedBankFeeCents).replaceAll(",", "")
+        ? centsTextToInputYuanText(detail.plannedBankFeeCents)
         : "";
       form.projectId = detail.projectId ?? "";
       form.expenseCategory = detail.expenseCategory ?? "";
@@ -841,7 +841,7 @@ onMounted(async () => {
       invoiceFile.value = detail.invoiceFile;
       repaymentVoucherFile.value = detail.repaymentVoucherFile;
       for (const alloc of detail.plannedSourceAllocations ?? []) {
-        allocationInputs[alloc.sourceBatchId] = centsTextToYuanText(alloc.amountCents);
+        allocationInputs[alloc.sourceBatchId] = centsTextToInputYuanText(alloc.amountCents);
       }
     } else {
       const queryDraftId = readSingleRouteQuery(route.query, "draftId");

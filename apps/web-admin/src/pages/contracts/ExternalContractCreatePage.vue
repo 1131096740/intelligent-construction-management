@@ -29,7 +29,7 @@ import {
 import type { ProjectOptionReadModel } from "../../api/core-flow-read.types";
 import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToInputYuanText, yuanTextToCentsText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
@@ -211,7 +211,7 @@ async function loadInitialData() {
       counterpartyBankAccountNo.value = detail.counterpartyBankAccountNo ?? "";
       companyEntityId.value = detail.companyEntityId ?? "";
       pricingMode.value = resolvePricingModeValue(undefined, detail.amountNature, "固定总价");
-      amountYuan.value = detail.amountCents ? centsTextToYuanText(detail.amountCents) : "";
+      amountYuan.value = detail.amountCents ? centsTextToInputYuanText(detail.amountCents) : "";
       taxRatePercent.value =
         detail.taxRateBps !== null && detail.taxRateBps !== undefined
           ? String(detail.taxRateBps / 100)
@@ -220,7 +220,7 @@ async function loadInitialData() {
       paymentTermsSummary.value = detail.paymentTermsSummary ?? "";
       advanceAllowed.value = detail.advanceAllowed;
       advanceLimitYuan.value = detail.advanceLimitCents
-        ? centsTextToYuanText(detail.advanceLimitCents)
+        ? centsTextToInputYuanText(detail.advanceLimitCents)
         : "";
       advanceTermsSummary.value = detail.advanceTermsSummary ?? "";
       draftFiles.value = detail.draftFiles.map((f) => ({

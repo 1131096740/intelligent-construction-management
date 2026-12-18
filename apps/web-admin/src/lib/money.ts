@@ -1,5 +1,5 @@
-const YUAN_INPUT_PATTERN = /^\d+(?:\.\d{1,2})?$/;
-const SIGNED_YUAN_INPUT_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/;
+const YUAN_INPUT_PATTERN = /^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?$/;
+const SIGNED_YUAN_INPUT_PATTERN = /^-?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?$/;
 const CENTS_TEXT_PATTERN = /^-?\d+$/;
 const SPOT_PROCUREMENT_DECIMAL_TEXT_PATTERN = /^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/;
 const SPOT_PROCUREMENT_MAX_INTEGER_DIGITS = 18;
@@ -20,7 +20,7 @@ export function yuanTextToCentsText(value: string): string {
     throw new Error("金额必须是非负数字，最多保留两位小数");
   }
 
-  const [yuan, fraction = ""] = value.split(".");
+  const [yuan, fraction = ""] = value.replaceAll(",", "").split(".");
   return normalizeUnsignedDigits(`${yuan}${fraction.padEnd(2, "0")}`);
 }
 
@@ -30,7 +30,7 @@ export function signedYuanTextToCentsText(value: string): string {
   }
 
   const negative = value.startsWith("-");
-  const unsigned = negative ? value.slice(1) : value;
+  const unsigned = (negative ? value.slice(1) : value).replaceAll(",", "");
   const [yuan, fraction = ""] = unsigned.split(".");
   const cents = normalizeUnsignedDigits(`${yuan}${fraction.padEnd(2, "0")}`);
   const signedCents = negative && cents !== "0" ? `-${cents}` : cents;
@@ -55,6 +55,13 @@ export function centsTextToYuanText(value: string): string {
   const sign = negative && digits !== "0" ? "-" : "";
 
   return `${sign}${groupedYuan}.${fraction}`;
+}
+
+/**
+ * 将「分」格式化为可供输入框直接编辑的纯十进制「元」文本（不含千分位逗号）。
+ */
+export function centsTextToInputYuanText(value: string): string {
+  return centsTextToYuanText(value).replaceAll(",", "");
 }
 
 function parseSpotProcurementDecimalText(
