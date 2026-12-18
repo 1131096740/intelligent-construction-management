@@ -87,6 +87,10 @@ export interface PaymentLedgerRow {
   sourceType?: string;
   sourceLabel?: string;
   detailPath?: string;
+  paymentPlanId?: string | null;
+  paymentPlanCode?: string | null;
+  paymentPlanTitle?: string | null;
+  plannedFundAccountLabel?: string | null;
 }
 
 export type PaymentApplicationPreviewSection =

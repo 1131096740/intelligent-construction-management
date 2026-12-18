@@ -153,6 +153,8 @@ export interface ApprovalPdfInfoField {
 }
 
 export interface ApprovalPdfSummaryTable {
+  /** 可选表格分区标题（用于 A4 多页汇总表，如《项目资金计划审批单》表内/表外分块） */
+  sectionTitle?: string;
   /** 可选左侧通天 14% 跨行标签（如「合同履约累计参考」） */
   sideLabel?: string;
   columns: Array<{
@@ -188,6 +190,7 @@ export interface ApprovalPdfV3Document {
   primaryParties?: ApprovalPdfPrimaryParties;
   infoFields: ApprovalPdfInfoField[];
   summaryTable?: ApprovalPdfSummaryTable;
+  summaryTables?: ApprovalPdfSummaryTable[];
   approvals: ApprovalPdfSignatureRow[];
   attachments?: string[];
   watermarkLines?: string[];
@@ -366,7 +369,12 @@ function buildSummaryTableHtml(table: ApprovalPdfSummaryTable | undefined, isA5:
     `
     : "";
 
+  const sectionTitleHtml = table.sectionTitle
+    ? `<div class="table-section-title">${escapeHtml(table.sectionTitle)}</div>`
+    : "";
+
   return `
+    ${sectionTitleHtml}
     <table class="doc-table summary-table">
       <colgroup>${colgroup}</colgroup>
       <thead><tr>${headers}</tr></thead>
@@ -600,7 +608,15 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     .cell-strong { font-weight: 600; color: #0f172a; }
     .cell-money { font-weight: 700; color: #020617; font-size: ${isA5 ? "10.5pt" : "12pt"}; }
     .money-row td:not(.cell-label) { background: #fcfcfd; }
-    .sig-table thead { display: table-header-group; }
+    .sig-table thead, .summary-table thead { display: table-header-group; }
+    .summary-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
+    .table-section-title {
+      background: #e2e8f0; color: #0f172a; font-weight: 700;
+      font-size: ${isA5 ? "8.5pt" : "9.5pt"};
+      padding: ${isA5 ? "3px 6px" : "5px 10px"};
+      border-top: 1.25px solid #1f2937; border-bottom: 0.75px solid #475569;
+      break-after: avoid; page-break-after: avoid;
+    }
     .sig-row { break-inside: avoid; page-break-inside: avoid; height: ${sigMinHeight}; }
     .sig-role { padding: ${isA5 ? "3px 5px" : "5px 6px"}; font-size: ${isA5 ? "8.5pt" : "9.5pt"}; height: ${sigMinHeight}; }
     .sig-actor { padding: ${isA5 ? "3px 5px" : "5px 6px"}; text-align: center; line-height: 1.25; height: ${sigMinHeight}; }
@@ -641,6 +657,7 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     <div class="unified-form">
       ${buildInfoRowsHtml(doc.primaryParties, doc.infoFields, isA5)}
       ${buildSummaryTableHtml(doc.summaryTable, isA5)}
+      ${(doc.summaryTables ?? []).map((table) => buildSummaryTableHtml(table, isA5)).join("")}
       ${buildApprovalsHtml(doc.approvals, isA5)}
       ${buildAttachmentsHtml(doc.attachments, isA5)}
     </div>

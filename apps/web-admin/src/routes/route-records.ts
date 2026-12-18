@@ -158,6 +158,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
   {
     label: "统一付款办理",
     items: [
+      { label: "项目资金计划", path: "/项目资金计划", access: "project_fund_plan" },
       { label: "付款工作台", path: "/付款工作台", access: "payment_workbench" },
       { label: "资金办理工作台", path: "/统一资金办理工作台", access: "fund_handling_workbench" },
       { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance" }
@@ -1015,6 +1016,41 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { requiredGlobalRoleKeys: fundExecutionRoleKeys, title: "资金执行案件" }
       },
       {
+        path: "项目资金计划",
+        component: () => import("../pages/payment-plans/PaymentPlanListPage.vue"),
+        meta: {
+          title: "项目资金计划",
+          requiredRoleKeys: navigationEntryRoleKeys("project_fund_plan")
+        }
+      },
+      {
+        path: "项目资金计划/新建",
+        component: () => import("../pages/payment-plans/PaymentPlanFormPage.vue"),
+        meta: {
+          title: "新建项目资金计划",
+          activeNavigationPath: "/项目资金计划",
+          requiredRoleKeys: ACTION_REQUIRED_ROLES["payment_plan.create"]
+        }
+      },
+      {
+        path: "项目资金计划/:planId/编辑",
+        component: () => import("../pages/payment-plans/PaymentPlanFormPage.vue"),
+        meta: {
+          title: "编辑项目资金计划",
+          activeNavigationPath: "/项目资金计划",
+          requiredRoleKeys: ACTION_REQUIRED_ROLES["payment_plan.create"]
+        }
+      },
+      {
+        path: "项目资金计划/:planId",
+        component: () => import("../pages/payment-plans/PaymentPlanDetailPage.vue"),
+        meta: {
+          title: "项目资金计划详情",
+          activeNavigationPath: "/项目资金计划",
+          requiredRoleKeys: navigationEntryRoleKeys("project_fund_plan")
+        }
+      },
+      {
         path: "付款工作台",
         component: () => import("../pages/payments/PaymentWorkbenchPage.vue"),
         meta: { title: "付款工作台" }
@@ -1258,6 +1294,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       { path: "settlements", redirect: "/结算工作台" },
       { path: "settlements/new", redirect: "/结算工作台/新建" },
       { path: "settlements/:settlementId", redirect: settlementRedirect },
+      { path: "project-fund-plans", redirect: "/项目资金计划" },
       { path: "payments", redirect: "/付款管理" },
       { path: "payments/new", redirect: "/付款工作台" },
       { path: "payments/:paymentId", redirect: paymentRedirect },

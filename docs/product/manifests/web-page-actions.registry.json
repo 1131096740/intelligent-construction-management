@@ -14642,6 +14642,249 @@
           "name": "reversePrincipalReturnPayment"
         }
       ]
+    },
+    {
+      "id": "payment-plan.form.create",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/新建",
+        "/项目资金计划/:planId/编辑"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createPaymentPlanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "name": "createPaymentPlan"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.form.update",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/新建",
+        "/项目资金计划/:planId/编辑"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updatePaymentPlanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "name": "updatePaymentPlan"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.form.submit",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/新建",
+        "/项目资金计划/:planId/编辑"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitPaymentPlanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "name": "submitPaymentPlan"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.submit",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitPaymentPlanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "name": "submitPaymentPlan"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawPaymentPlanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "name": "withdrawPaymentPlan"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.delete-or-void",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deletePaymentPlanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canDeleteOrVoid"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "name": "deletePaymentPlan"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.approve",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "approvePaymentPlanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canApprove"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "name": "approvePaymentPlan"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.reject",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "rejectPaymentPlanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canReject"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "name": "rejectPaymentPlan"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.pdf-preview",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "previewPaymentPlanPdfWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canPreviewPdf"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadApprovalForm"
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.pdf-download",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadPaymentPlanPdfWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canDownloadPdf"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadApprovalForm"
+        }
+      ]
     }
   ]
 }

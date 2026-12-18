@@ -29,6 +29,10 @@ export interface RegisteredPaymentWorkItem {
   paidAmountCents: string;
   remainingAmountCents: string;
   expectedPaymentUpdatedAt: string;
+  paymentPlanId?: string | null;
+  paymentPlanCode?: string | null;
+  paymentPlanTitle?: string | null;
+  plannedFundAccountLabel?: string | null;
 }
 export interface RegisteredOriginalPaymentResult { executionId: string; resultKey: string; amountCents: string; paidAt: string; source: {type:string;id:string;version:number;fingerprint:string} }
 export interface RegisteredContractHistoryConfirmation { treatment:"not_included"|"included"|"uncertain"; expectedFingerprint:string; reason:string; evidence:string }
@@ -74,6 +78,10 @@ export interface RecordedPaymentItem {
   resultKey: string;
   outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetReadModel | null;
   intercompany?: RegisteredPaymentIntercompanyEntry[];
+  paymentPlanId?: string | null;
+  paymentPlanCode?: string | null;
+  paymentPlanTitle?: string | null;
+  plannedFundAccountLabel?: string | null;
 }
 export interface RegisteredProjectAdvanceConfirmation {
  amountCents: string;

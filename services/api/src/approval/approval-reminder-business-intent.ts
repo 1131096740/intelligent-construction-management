@@ -70,6 +70,48 @@ export async function paymentReminderIntent(tx: Prisma.TransactionClient, paymen
       : payable != null ? [`关联结算应付 ${yuan(payable)}`] : [])],targetPath:approvalDutyTarget("payment",payment.id)};
 }
 
+export async function paymentPlanReminderIntent(tx: Prisma.TransactionClient, planId: string, scope: Scope): Promise<ApprovalDutySmsIntent | null> {
+  if (!scope.projectId || !scope.projectName || !scope.applicantName) return null;
+  const plan = await tx.paymentPlan.findUnique({
+    where: { id: planId },
+    select: {
+      id: true,
+      code: true,
+      projectId: true,
+      title: true,
+      ourCompanyTotalCents: true,
+      affiliateTotalCents: true,
+      itemCount: true,
+      periodStartDate: true,
+      periodEndDate: true
+    }
+  });
+  if (!plan || plan.projectId !== scope.projectId || !plan.code) return null;
+  const details: string[] = [
+    `计划周期 ${plan.periodStartDate}~${plan.periodEndDate}`,
+    `共 ${plan.itemCount} 笔明细`
+  ];
+  if (plan.ourCompanyTotalCents > 0n) {
+    details.push(`我方公司付款小计 ${yuan(plan.ourCompanyTotalCents)}`);
+  }
+  if (plan.affiliateTotalCents > 0n) {
+    details.push(`施工企业付款小计 ${yuan(plan.affiliateTotalCents)}`);
+  }
+  return {
+    businessLabel: scope.businessLabel,
+    dutyName: scope.dutyName,
+    businessCode: plan.code,
+    scopeName: scope.projectName,
+    initiatorName: scope.applicantName,
+    subject: plan.title,
+    participants: [],
+    amountText: plan.ourCompanyTotalCents > 0n ? yuan(plan.ourCompanyTotalCents) : yuan(plan.affiliateTotalCents),
+    details,
+    targetPath: `/项目资金计划/${encodeURIComponent(plan.id)}`,
+    smsRoute: { domain: "payment", kind: "remind" }
+  };
+}
+
 export async function companyTransferReminderIntent(tx: Prisma.TransactionClient, id: string, roundId: string,
     applicantId: string, scope: Scope): Promise<ApprovalDutySmsIntent | null> {
   if (scope.projectId !== null || !scope.applicantName) return null;

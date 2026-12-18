@@ -330,7 +330,8 @@ export async function assertDirectPaymentApplicationCapacity(
       status: true,
       requestedAmountCents: true,
       approvedAmountCents: true,
-      paidAmountCents: true
+      paidAmountCents: true,
+      remainingWithdrawnCents: true
     }
   });
   const requestOccupiedCents = (request: {
@@ -338,6 +339,7 @@ export async function assertDirectPaymentApplicationCapacity(
     requestedAmountCents: bigint;
     approvedAmountCents: bigint | null;
     paidAmountCents: bigint;
+    remainingWithdrawnCents?: bigint | null;
   }) => request.paidAmountCents + paymentRequestOutstandingCents(request);
   const allStageOccupiedCents = occupiedRequests.reduce(
     (total, request) => total + requestOccupiedCents(request),
@@ -572,7 +574,8 @@ async function assertContractDuePaymentCapacityForContract(
           status: true,
           requestedAmountCents: true,
           approvedAmountCents: true,
-          paidAmountCents: true
+          paidAmountCents: true,
+          remainingWithdrawnCents: true
         }
       }),
       sumProjectProxyPaymentCentsForContract(tx, contractId, settlementIds)
@@ -1052,7 +1055,11 @@ export function paymentRequestOutstandingCents(payment: {
   requestedAmountCents: bigint;
   approvedAmountCents: bigint | null;
   paidAmountCents: bigint;
+  remainingWithdrawnCents?: bigint | null;
 }): bigint {
+  if (payment.remainingWithdrawnCents != null) {
+    return 0n;
+  }
   const payableAmountCents =
     ["approved_pending_payment", "partially_paid", "paid"].includes(payment.status)
       ? (payment.approvedAmountCents ?? payment.requestedAmountCents)

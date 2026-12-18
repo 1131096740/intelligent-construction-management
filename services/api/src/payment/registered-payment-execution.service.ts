@@ -238,12 +238,47 @@ export class RegisteredPaymentExecutionService {
         where: { status: { in: ["approved_pending_payment", "partially_paid"] }, paymentSubjectType: "our_company", remainingWithdrawnCents: null },
         orderBy: { id: "asc" }
       });
+      const planRequestIds = requests.filter((r) => Boolean(r.paymentPlanId)).map((r) => r.id);
+      const planIds = [...new Set(requests.map((r) => r.paymentPlanId).filter((id): id is string => Boolean(id)))];
+      const [planRows, planItemRows] = planIds.length > 0 && typeof tx.paymentPlan?.findMany === "function" && typeof tx.paymentPlanItem?.findMany === "function"
+        ? await Promise.all([
+            tx.paymentPlan.findMany({
+              where: { id: { in: planIds } },
+              select: { id: true, code: true, title: true }
+            }),
+            tx.paymentPlanItem.findMany({
+              where: { paymentRequestId: { in: planRequestIds } },
+              select: {
+                paymentRequestId: true,
+                plannedPayerAccountScopeKey: true,
+                plannedPayerAccountNameSnapshot: true
+              }
+            })
+          ])
+        : [[], []];
+      const planById = new Map(planRows.map((p) => [p.id, p]));
+      const planItemByPaymentId = new Map(
+        planItemRows
+          .filter((item) => item.paymentRequestId)
+          .map((item) => [item.paymentRequestId!, item])
+      );
       const projectNameCache = new Map<string, string | null>();
       const items = [];
       for (const request of requests) {
         if (!(await currentRegisteredPaymentDomain(tx,request.id)).supportedDomain) continue;
         const round = await currentRegisteredPaymentApproval(tx,request.id);
-        if (!round || round.status !== "approved" || round.businessType !== "payment_request" || round.businessId !== request.id) continue;
+        const matchesStandalone =
+          round &&
+          round.status === "approved" &&
+          round.businessType === "payment_request" &&
+          round.businessId === request.id;
+        const matchesFundPlan =
+          round &&
+          round.status === "approved" &&
+          Boolean(request.paymentPlanId) &&
+          round.businessType === "project_fund_plan" &&
+          round.businessId === request.paymentPlanId;
+        if (!matchesStandalone && !matchesFundPlan) continue;
         const remaining = (request.approvedAmountCents ?? request.requestedAmountCents) - request.paidAmountCents;
         if (remaining <= 0n) continue;
         const createdAtIso = request.createdAt instanceof Date ? request.createdAt.toISOString() : request.updatedAt.toISOString();
@@ -255,6 +290,8 @@ export class RegisteredPaymentExecutionService {
         const projectName = projectNameCache.get(request.projectId) ?? null;
         const payeeName = await this.readPayeeName(tx, request);
         const paymentMatter = request.paymentMatter?.trim() || request.amountCalculationExplanation?.trim() || null;
+        const parentPlan = request.paymentPlanId ? planById.get(request.paymentPlanId) : undefined;
+        const planItem = planItemByPaymentId.get(request.id);
         items.push({ paymentId: request.id, paymentRequestId: request.id, code: request.code, projectId: request.projectId,
           projectName,
           payeeName,
@@ -264,7 +301,16 @@ export class RegisteredPaymentExecutionService {
           createdAt: createdAtIso,
           submittedAt: submittedAtIso,
           paidAmountCents: request.paidAmountCents.toString(), remainingAmountCents: remaining.toString(),
-          expectedPaymentUpdatedAt: request.updatedAt.toISOString() });
+          expectedPaymentUpdatedAt: request.updatedAt.toISOString(),
+          ...(request.paymentPlanId
+            ? {
+                paymentPlanId: request.paymentPlanId,
+                paymentPlanCode: parentPlan?.code ?? null,
+                paymentPlanTitle: parentPlan?.title ?? null,
+                plannedFundAccountScopeKey: planItem?.plannedPayerAccountScopeKey ?? null,
+                plannedFundAccountLabel: planItem?.plannedPayerAccountNameSnapshot ?? null
+              }
+            : {}) });
       }
       return { items, total: items.length };
     });

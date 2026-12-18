@@ -1,0 +1,840 @@
+import {
+  PAYMENT_PLAN_AFFILIATE_SOURCE_TYPES,
+  PAYMENT_PLAN_OUR_COMPANY_SOURCE_TYPES,
+  PAYMENT_PLAN_PERIOD_TYPE_LABELS,
+  PAYMENT_PLAN_SOURCE_TYPE_LABELS,
+  PAYMENT_PLAN_STATUS_LABELS,
+  isAllowedPaymentPlanSourceType,
+  resolvePaymentPlanConditionalApprovalRoles,
+  type PaymentPlanAccountBalanceItem,
+  type PaymentPlanAccountSubtotal,
+  type PaymentPlanAffiliateCandidate,
+  type PaymentPlanAffiliateFundsPreview,
+  type PaymentPlanBalancePreview,
+  type PaymentPlanBalanceVisibility,
+  type PaymentPlanItemDetail,
+  type PaymentPlanItemInput,
+  type PaymentPlanOurCompanyCandidate,
+  type PaymentPlanPayerAccountOption,
+  type PaymentPlanPeriodType,
+  type PaymentPlanSourceType,
+  type PaymentPlanStatus,
+  type PaymentPlanSubjectType,
+  type PaymentPlanSummary
+} from "@jiangkong/shared-domain";
+import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
+import { todayBeijingDate } from "../../lib/date-display";
+import { formatCentsDisplay } from "../../lib/money";
+
+export type PaymentPlanTone = "default" | "primary" | "warning" | "danger" | "success";
+
+export interface PaymentPlanEditableLine {
+  localKey: string;
+  paymentSubjectType: PaymentPlanSubjectType;
+  sourceType: PaymentPlanSourceType;
+  allowedSourceTypes: PaymentPlanSourceType[];
+  contractId: string | null;
+  contractVersionId: string | null;
+  affiliateContractLedgerId: string | null;
+  affiliateContractFactId: string | null;
+  settlementId: string | null;
+  signedSettlementId: string | null;
+  affiliateSettlementFactId: string | null;
+  contractTypeKey: string;
+  contractCode: string;
+  contractName: string;
+  payeeName: string;
+  plannedPayerAccountScopeKey: string | null;
+  requestedAmountCents: string;
+  paymentMatter: string;
+  amountCalculationExplanation: string;
+  remark: string;
+  // 候选快照参考字段（纯展示与校验，不提交到后端）
+  contractAmountCents: string | null;
+  settledAmountCents: string | null;
+  paidAmountCents: string | null;
+  inTransitAmountCents: string | null;
+  maxPayableCents: string | null;
+  originalMaxPayableCents: string | null;
+  advance30PercentLimitCents: string | null;
+  paymentAgreementText: string | null;
+  latestSettlementCode: string | null;
+  latestSettlementConfirmedAt: string | null;
+  ineligibleReason: string | null;
+}
+
+export interface PaymentPlanAccountBalanceRow {
+  scopeKey: string;
+  accountName: string;
+  kind: "company" | "public_cash";
+  itemCount: number;
+  plannedAmountCents: string;
+  balanceStatus: "known" | "unknown";
+  hasPendingReview: boolean;
+  asOfDate: string | null;
+  currentBalanceCents: string | null;
+  existingApprovedPendingCents: string;
+  otherInApprovalPlansCents: string;
+  /** 口径一：仅扣本期计划预计剩余（余额未知时为 null，绝不当 0 减法） */
+  afterCurrentPlanCents: string | null;
+  /** 口径二：扣除本期 + 既有已批待付 + 他表在审后的综合净剩余 */
+  comprehensiveNetCents: string | null;
+  afterCurrentInsufficient: boolean;
+  comprehensiveInsufficient: boolean;
+  caliberNote: string | null;
+}
+
+export interface PaymentPlanAffiliateOverviewMetrics {
+  constructionEnterpriseName: string | null;
+  plannedAmountCents: string;
+  itemCount: number;
+  retainedFundsCents: string | null;
+  frozenFundsCents: string;
+  necessaryExpenseReserveCents: string;
+  disputedFundsCents: string;
+  existingApprovedPendingCents: string;
+  otherInApprovalPlansCents: string;
+  afterCurrentPlanCents: string | null;
+  afterCurrentInsufficient: boolean;
+  isDataIncomplete: boolean;
+  incompleteNotice: string | null;
+}
+
+export type PaymentPlanLineCapacityStatus =
+  | "ineligible_or_zero"
+  | "exceeds_max"
+  | "capacity_increased"
+  | "advance_over_30"
+  | "ok";
+
+export interface PaymentPlanLineCapacityCheck {
+  status: PaymentPlanLineCapacityStatus;
+  blocking: boolean;
+  message: string;
+  maxPayableCents: string | null;
+}
+
+export const PAYMENT_PLAN_LIST_COLUMNS: readonly JgLedgerColumnDefinition<PaymentPlanSummary>[] = [
+  {
+    key: "code",
+    label: "计划编号",
+    required: true,
+    cellRole: "code",
+    defaultWidth: 184,
+    minWidth: 156
+  },
+  {
+    key: "projectName",
+    label: "所属项目",
+    cellRole: "full-name",
+    defaultWidth: 220,
+    minWidth: 160
+  },
+  {
+    key: "title",
+    label: "计划标题 / 周期",
+    cellRole: "summary",
+    defaultWidth: 260,
+    minWidth: 180
+  },
+  {
+    key: "ourCompanyTotalCents",
+    label: "表内拟付小计",
+    cellRole: "money",
+    align: "right",
+    defaultWidth: 156,
+    minWidth: 132
+  },
+  {
+    key: "affiliateTotalCents",
+    label: "表外拟付小计",
+    cellRole: "money",
+    align: "right",
+    defaultWidth: 156,
+    minWidth: 132
+  },
+  {
+    key: "itemCount",
+    label: "明细笔数",
+    cellRole: "short",
+    align: "right",
+    defaultWidth: 96,
+    minWidth: 84
+  },
+  {
+    key: "status",
+    label: "状态",
+    cellRole: "short",
+    defaultWidth: 108,
+    minWidth: 88
+  },
+  {
+    key: "createdByUserName",
+    label: "编制人",
+    cellRole: "short",
+    defaultWidth: 112,
+    minWidth: 92
+  },
+  {
+    key: "updatedAt",
+    label: "更新时间",
+    cellRole: "time",
+    defaultWidth: 164,
+    minWidth: 136
+  },
+  {
+    key: "actions",
+    label: "操作",
+    required: true,
+    fixed: "right",
+    cellRole: "actions",
+    align: "right",
+    resizable: false,
+    defaultWidth: 152,
+    minWidth: 124
+  }
+];
+
+export function paymentPlanStatusLabel(status: string): string {
+  return (PAYMENT_PLAN_STATUS_LABELS as Record<string, string>)[status] ?? status;
+}
+
+export function paymentPlanStatusTone(status: string): PaymentPlanTone {
+  switch (status as PaymentPlanStatus) {
+    case "draft":
+      return "default";
+    case "in_approval":
+      return "primary";
+    case "approved":
+      return "success";
+    case "rejected":
+      return "danger";
+    case "withdrawn":
+      return "warning";
+    case "voided":
+      return "default";
+    default:
+      return "default";
+  }
+}
+
+export function paymentPlanPeriodLabel(periodType: string): string {
+  return (PAYMENT_PLAN_PERIOD_TYPE_LABELS as Record<string, string>)[periodType] ?? periodType;
+}
+
+export function paymentPlanSourceLabel(sourceType: string): string {
+  return (PAYMENT_PLAN_SOURCE_TYPE_LABELS as Record<string, string>)[sourceType] ?? sourceType;
+}
+
+export function paymentPlanSourceOptionsForSubject(
+  subjectType: PaymentPlanSubjectType,
+  allowedSourceTypes?: readonly PaymentPlanSourceType[]
+): Array<{ value: PaymentPlanSourceType; label: string }> {
+  const baseline: readonly PaymentPlanSourceType[] =
+    subjectType === "our_company"
+      ? PAYMENT_PLAN_OUR_COMPANY_SOURCE_TYPES
+      : PAYMENT_PLAN_AFFILIATE_SOURCE_TYPES;
+
+  const list =
+    allowedSourceTypes && allowedSourceTypes.length > 0
+      ? allowedSourceTypes.filter((item) => isAllowedPaymentPlanSourceType(subjectType, item))
+      : baseline;
+
+  return list.map((value) => ({
+    value,
+    label: paymentPlanSourceLabel(value)
+  }));
+}
+
+export function requiresMatterAndExplanationForSource(sourceType: string): boolean {
+  return (
+    sourceType === "contract_advance" ||
+    sourceType === "contract_due" ||
+    sourceType === "affiliate_direct_payment"
+  );
+}
+
+export function safeBigInt(value: string | null | undefined): bigint {
+  if (!value) return 0n;
+  const trimmed = value.trim();
+  if (!/^-?\d+$/.test(trimmed)) return 0n;
+  try {
+    return BigInt(trimmed);
+  } catch {
+    return 0n;
+  }
+}
+
+export function formatPlanMoney(cents: string | null | undefined, emptyText = "—"): string {
+  if (cents === null || cents === undefined || cents.trim() === "") return emptyText;
+  if (!/^-?\d+$/.test(cents.trim())) return emptyText;
+  return formatCentsDisplay(cents.trim(), { emptyText });
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function formatDateYmd(date: Date): string {
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+}
+
+function parseYmdUtc(ymd: string): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!match) {
+    const fallback = todayBeijingDate();
+    return parseYmdUtc(fallback);
+  }
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+}
+
+/**
+ * 按周期类型计算默认起止日期（默认本周周一至周日）。
+ */
+export function computePeriodDates(
+  periodType: PaymentPlanPeriodType,
+  anchorYmd: string = todayBeijingDate()
+): { periodStartDate: string; periodEndDate: string } {
+  const base = parseYmdUtc(anchorYmd);
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth();
+  const day = base.getUTCDate();
+
+  if (periodType === "weekly") {
+    const weekday = base.getUTCDay(); // 0=Sun..6=Sat
+    const diffToMonday = weekday === 0 ? -6 : 1 - weekday;
+    const monday = new Date(Date.UTC(year, month, day + diffToMonday));
+    const sunday = new Date(Date.UTC(year, month, day + diffToMonday + 6));
+    return {
+      periodStartDate: formatDateYmd(monday),
+      periodEndDate: formatDateYmd(sunday)
+    };
+  }
+
+  if (periodType === "biweekly") {
+    if (day <= 15) {
+      return {
+        periodStartDate: `${year}-${pad2(month + 1)}-01`,
+        periodEndDate: `${year}-${pad2(month + 1)}-15`
+      };
+    }
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return {
+      periodStartDate: `${year}-${pad2(month + 1)}-16`,
+      periodEndDate: `${year}-${pad2(month + 1)}-${pad2(lastDay)}`
+    };
+  }
+
+  if (periodType === "monthly") {
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return {
+      periodStartDate: `${year}-${pad2(month + 1)}-01`,
+      periodEndDate: `${year}-${pad2(month + 1)}-${pad2(lastDay)}`
+    };
+  }
+
+  return {
+    periodStartDate: anchorYmd,
+    periodEndDate: anchorYmd
+  };
+}
+
+export function buildDefaultPaymentPlanTitle(
+  projectName: string,
+  periodType: PaymentPlanPeriodType,
+  periodStartDate: string,
+  periodEndDate: string
+): string {
+  const cleanProject = projectName.trim() || "项目";
+  const periodRange =
+    periodStartDate && periodEndDate
+      ? periodStartDate === periodEndDate
+        ? periodStartDate
+        : `${periodStartDate}至${periodEndDate}`
+      : paymentPlanPeriodLabel(periodType);
+  return `${cleanProject} ${periodRange}资金计划`;
+}
+
+/**
+ * 按拟出款账户汇总表内（our_company）小计；绝不把表外（affiliate）混入账户小计。
+ */
+export function computeOurCompanyAccountSubtotals(
+  lines: ReadonlyArray<{
+    paymentSubjectType: PaymentPlanSubjectType;
+    plannedPayerAccountScopeKey: string | null;
+    plannedPayerAccountNameSnapshot?: string | null;
+    requestedAmountCents: string;
+  }>,
+  payerAccounts: readonly PaymentPlanPayerAccountOption[] = []
+): PaymentPlanAccountSubtotal[] {
+  const accountNameByScope = new Map<string, string>();
+  for (const account of payerAccounts) {
+    accountNameByScope.set(account.scopeKey, account.name);
+  }
+
+  const map = new Map<string, { scopeKey: string; accountName: string; itemCount: number; planned: bigint }>();
+  for (const line of lines) {
+    if (line.paymentSubjectType !== "our_company") continue;
+    const scopeKey = line.plannedPayerAccountScopeKey?.trim() || "__unassigned__";
+    const accountName =
+      accountNameByScope.get(scopeKey) ??
+      line.plannedPayerAccountNameSnapshot?.trim() ??
+      (scopeKey === "__unassigned__" ? "待指定拟出款账户" : scopeKey);
+    const amount = safeBigInt(line.requestedAmountCents);
+    const current = map.get(scopeKey);
+    if (current) {
+      current.itemCount += 1;
+      current.planned += amount;
+    } else {
+      map.set(scopeKey, {
+        scopeKey,
+        accountName,
+        itemCount: 1,
+        planned: amount
+      });
+    }
+  }
+
+  return Array.from(map.values()).map((entry) => ({
+    scopeKey: entry.scopeKey,
+    accountName: entry.accountName,
+    itemCount: entry.itemCount,
+    plannedAmountCents: entry.planned.toString()
+  }));
+}
+
+export function sumSubjectAmountCents(
+  lines: ReadonlyArray<{
+    paymentSubjectType: PaymentPlanSubjectType;
+    requestedAmountCents: string;
+  }>,
+  subjectType: PaymentPlanSubjectType
+): string {
+  let sum = 0n;
+  for (const line of lines) {
+    if (line.paymentSubjectType !== subjectType) continue;
+    sum += safeBigInt(line.requestedAmountCents);
+  }
+  return sum.toString();
+}
+
+/**
+ * 严格按 balanceVisibility === "full" 计算双口径账户余额测算。
+ * - 若 balanceVisibility !== "full" 或 accountBalances 为 null，返回空数组（前端绝不虚构余额）。
+ * - 若账户 balanceStatus === "unknown"，余额与两个预计剩余均为 null（绝不当作 0 参与减法）。
+ */
+export function computeAccountBalanceRows(
+  balancePreview: PaymentPlanBalancePreview | null | undefined,
+  subtotals: readonly PaymentPlanAccountSubtotal[]
+): PaymentPlanAccountBalanceRow[] {
+  if (!balancePreview || balancePreview.balanceVisibility !== "full" || !balancePreview.accountBalances) {
+    return [];
+  }
+
+  const balanceByScope = new Map<string, PaymentPlanAccountBalanceItem>();
+  for (const item of balancePreview.accountBalances) {
+    balanceByScope.set(item.scopeKey, item);
+  }
+
+  const involvedSubtotals = subtotals.filter((item) => item.scopeKey !== "__unassigned__");
+  const scopeKeys = involvedSubtotals.length
+    ? involvedSubtotals.map((item) => item.scopeKey)
+    : balancePreview.accountBalances.map((item) => item.scopeKey);
+
+  const subtotalByScope = new Map(involvedSubtotals.map((item) => [item.scopeKey, item]));
+  const rows: PaymentPlanAccountBalanceRow[] = [];
+
+  for (const scopeKey of scopeKeys) {
+    const account = balanceByScope.get(scopeKey);
+    const subtotal = subtotalByScope.get(scopeKey);
+    const planned = safeBigInt(subtotal?.plannedAmountCents ?? "0");
+    const itemCount = subtotal?.itemCount ?? 0;
+
+    if (!account) {
+      rows.push({
+        scopeKey,
+        accountName: subtotal?.accountName ?? scopeKey,
+        kind: scopeKey === "public_cash" ? "public_cash" : "company",
+        itemCount,
+        plannedAmountCents: planned.toString(),
+        balanceStatus: "unknown",
+        hasPendingReview: false,
+        asOfDate: null,
+        currentBalanceCents: null,
+        existingApprovedPendingCents: "0",
+        otherInApprovalPlansCents: "0",
+        afterCurrentPlanCents: null,
+        comprehensiveNetCents: null,
+        afterCurrentInsufficient: false,
+        comprehensiveInsufficient: false,
+        caliberNote: null
+      });
+      continue;
+    }
+
+    const isKnown = account.balanceStatus === "known" && account.currentBalanceCents !== null;
+    if (!isKnown) {
+      rows.push({
+        scopeKey: account.scopeKey,
+        accountName: account.accountName,
+        kind: account.kind,
+        itemCount,
+        plannedAmountCents: planned.toString(),
+        balanceStatus: "unknown",
+        hasPendingReview: account.hasPendingReview,
+        asOfDate: account.asOfDate,
+        currentBalanceCents: null,
+        existingApprovedPendingCents: account.existingApprovedPendingCents,
+        otherInApprovalPlansCents: account.otherInApprovalPlansCents,
+        afterCurrentPlanCents: null,
+        comprehensiveNetCents: null,
+        afterCurrentInsufficient: false,
+        comprehensiveInsufficient: false,
+        caliberNote: account.caliberNote
+      });
+      continue;
+    }
+
+    const currentBalance = safeBigInt(account.currentBalanceCents);
+    const existingApproved = safeBigInt(account.existingApprovedPendingCents);
+    const otherInApproval = safeBigInt(account.otherInApprovalPlansCents);
+    const afterCurrent = currentBalance - planned;
+    const comprehensiveNet = currentBalance - planned - existingApproved - otherInApproval;
+
+    rows.push({
+      scopeKey: account.scopeKey,
+      accountName: account.accountName,
+      kind: account.kind,
+      itemCount,
+      plannedAmountCents: planned.toString(),
+      balanceStatus: "known",
+      hasPendingReview: account.hasPendingReview,
+      asOfDate: account.asOfDate,
+      currentBalanceCents: currentBalance.toString(),
+      existingApprovedPendingCents: existingApproved.toString(),
+      otherInApprovalPlansCents: otherInApproval.toString(),
+      afterCurrentPlanCents: afterCurrent.toString(),
+      comprehensiveNetCents: comprehensiveNet.toString(),
+      afterCurrentInsufficient: afterCurrent < 0n,
+      comprehensiveInsufficient: comprehensiveNet < 0n,
+      caliberNote: account.caliberNote
+    });
+  }
+
+  return rows;
+}
+
+export function computeAffiliateOverviewMetrics(
+  balancePreview: PaymentPlanBalancePreview | null | undefined,
+  hideAffiliateSection: boolean,
+  affiliateTotalCents: string,
+  affiliateItemCount: number
+): PaymentPlanAffiliateOverviewMetrics | null {
+  if (hideAffiliateSection) return null;
+  if (!balancePreview || balancePreview.balanceVisibility === "hidden") return null;
+  const funds: PaymentPlanAffiliateFundsPreview | null = balancePreview.affiliateFunds;
+  if (!funds) return null;
+
+  const planned = safeBigInt(affiliateTotalCents);
+  const retained = funds.retainedFundsCents !== null ? safeBigInt(funds.retainedFundsCents) : null;
+  const afterCurrent = retained !== null ? retained - planned : null;
+
+  return {
+    constructionEnterpriseName: funds.constructionEnterpriseName,
+    plannedAmountCents: planned.toString(),
+    itemCount: affiliateItemCount,
+    retainedFundsCents: funds.retainedFundsCents,
+    frozenFundsCents: funds.frozenFundsCents,
+    necessaryExpenseReserveCents: funds.necessaryExpenseReserveCents,
+    disputedFundsCents: funds.disputedFundsCents,
+    existingApprovedPendingCents: funds.existingApprovedPendingCents,
+    otherInApprovalPlansCents: funds.otherInApprovalPlansCents,
+    afterCurrentPlanCents: afterCurrent !== null ? afterCurrent.toString() : null,
+    afterCurrentInsufficient: afterCurrent !== null && afterCurrent < 0n,
+    isDataIncomplete: funds.isDataIncomplete,
+    incompleteNotice: funds.incompleteNotice
+  };
+}
+
+export function createEditableLineFromOurCompanyCandidate(
+  candidate: PaymentPlanOurCompanyCandidate,
+  fallbackAccountScopeKey: string | null = null
+): PaymentPlanEditableLine {
+  const maxPayable = safeBigInt(candidate.maxPayableCents);
+  return {
+    localKey: `our:${candidate.contractId}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+    paymentSubjectType: "our_company",
+    sourceType: candidate.defaultSourceType,
+    allowedSourceTypes: candidate.allowedSourceTypes.length
+      ? [...candidate.allowedSourceTypes]
+      : [candidate.defaultSourceType],
+    contractId: candidate.contractId,
+    contractVersionId: candidate.contractVersionId,
+    affiliateContractLedgerId: null,
+    affiliateContractFactId: null,
+    settlementId: null,
+    signedSettlementId: candidate.latestSettlementSummary?.id ?? null,
+    affiliateSettlementFactId: null,
+    contractTypeKey: candidate.contractTypeKey,
+    contractCode: candidate.code,
+    contractName: candidate.name,
+    payeeName: candidate.payeeName,
+    plannedPayerAccountScopeKey: candidate.defaultPayerAccountScopeKey ?? fallbackAccountScopeKey,
+    requestedAmountCents: maxPayable > 0n ? maxPayable.toString() : "",
+    paymentMatter: "",
+    amountCalculationExplanation: "",
+    remark: "",
+    contractAmountCents: candidate.contractAmountCents,
+    settledAmountCents: candidate.settledAmountCents,
+    paidAmountCents: candidate.paidAmountCents,
+    inTransitAmountCents: candidate.inTransitAmountCents,
+    maxPayableCents: candidate.maxPayableCents,
+    originalMaxPayableCents: candidate.maxPayableCents,
+    advance30PercentLimitCents: candidate.advance30PercentLimitCents,
+    paymentAgreementText: candidate.paymentAgreementText,
+    latestSettlementCode: candidate.latestSettlementSummary?.code ?? null,
+    latestSettlementConfirmedAt: candidate.latestSettlementSummary?.confirmedAt ?? null,
+    ineligibleReason: candidate.ineligibleReason
+  };
+}
+
+export function createEditableLineFromAffiliateCandidate(
+  candidate: PaymentPlanAffiliateCandidate
+): PaymentPlanEditableLine {
+  const maxPayable = safeBigInt(candidate.maxPayableCents);
+  return {
+    localKey: `aff:${candidate.affiliateContractLedgerId}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+    paymentSubjectType: "affiliate",
+    sourceType: candidate.lockedSourceType,
+    allowedSourceTypes: [candidate.lockedSourceType],
+    contractId: null,
+    contractVersionId: null,
+    affiliateContractLedgerId: candidate.affiliateContractLedgerId,
+    affiliateContractFactId: candidate.affiliateContractFactId,
+    settlementId: null,
+    signedSettlementId: candidate.signedSettlementId,
+    affiliateSettlementFactId: candidate.affiliateSettlementFactId,
+    contractTypeKey: candidate.contractTypeKey,
+    contractCode: candidate.code,
+    contractName: candidate.name,
+    payeeName: candidate.payeeName,
+    plannedPayerAccountScopeKey: null,
+    requestedAmountCents: maxPayable > 0n ? maxPayable.toString() : "",
+    paymentMatter: "",
+    amountCalculationExplanation: "",
+    remark: "",
+    contractAmountCents: candidate.contractAmountCents,
+    settledAmountCents: candidate.settledAmountCents,
+    paidAmountCents: candidate.paidAmountCents,
+    inTransitAmountCents: candidate.inTransitAmountCents,
+    maxPayableCents: candidate.maxPayableCents,
+    originalMaxPayableCents: candidate.maxPayableCents,
+    advance30PercentLimitCents: null,
+    paymentAgreementText: null,
+    latestSettlementCode: null,
+    latestSettlementConfirmedAt: null,
+    ineligibleReason: candidate.ineligibleReason
+  };
+}
+
+export function createEditableLineFromDetailItem(
+  item: PaymentPlanItemDetail,
+  ourCandidate?: PaymentPlanOurCompanyCandidate,
+  affiliateCandidate?: PaymentPlanAffiliateCandidate
+): PaymentPlanEditableLine {
+  const liveMaxPayable =
+    item.paymentSubjectType === "our_company"
+      ? (ourCandidate?.maxPayableCents ?? item.maxPayableCents)
+      : (affiliateCandidate?.maxPayableCents ?? item.maxPayableCents);
+
+  const allowedSourceTypes: PaymentPlanSourceType[] =
+    item.paymentSubjectType === "our_company"
+      ? (ourCandidate?.allowedSourceTypes ?? [item.sourceType])
+      : [
+          isAllowedPaymentPlanSourceType("affiliate", item.sourceType)
+            ? item.sourceType
+            : (affiliateCandidate?.lockedSourceType ?? "affiliate_direct_payment")
+        ];
+
+  return {
+    localKey: `detail:${item.id}`,
+    paymentSubjectType: item.paymentSubjectType,
+    sourceType: item.sourceType,
+    allowedSourceTypes,
+    contractId: item.contractId,
+    contractVersionId: ourCandidate?.contractVersionId ?? item.contractVersionId,
+    affiliateContractLedgerId: item.affiliateContractLedgerId,
+    affiliateContractFactId: affiliateCandidate?.affiliateContractFactId ?? item.affiliateContractFactId,
+    settlementId: item.settlementId,
+    signedSettlementId:
+      item.paymentSubjectType === "our_company"
+        ? (item.signedSettlementId ?? ourCandidate?.latestSettlementSummary?.id ?? null)
+        : (item.signedSettlementId ?? affiliateCandidate?.signedSettlementId ?? null),
+    affiliateSettlementFactId:
+      item.affiliateSettlementFactId ?? affiliateCandidate?.affiliateSettlementFactId ?? null,
+    contractTypeKey: item.contractTypeKeySnapshot,
+    contractCode: ourCandidate?.code ?? affiliateCandidate?.code ?? "",
+    contractName: item.contractNameSnapshot,
+    payeeName: item.payeeNameSnapshot,
+    plannedPayerAccountScopeKey:
+      item.paymentSubjectType === "our_company" ? item.plannedPayerAccountScopeKey : null,
+    requestedAmountCents: item.requestedAmountCents,
+    paymentMatter: item.paymentMatter ?? "",
+    amountCalculationExplanation: item.amountCalculationExplanation ?? "",
+    remark: item.remark ?? "",
+    contractAmountCents:
+      ourCandidate?.contractAmountCents ?? affiliateCandidate?.contractAmountCents ?? null,
+    settledAmountCents:
+      ourCandidate?.settledAmountCents ?? affiliateCandidate?.settledAmountCents ?? null,
+    paidAmountCents:
+      ourCandidate?.paidAmountCents ?? affiliateCandidate?.paidAmountCents ?? item.paidAmountCents,
+    inTransitAmountCents:
+      ourCandidate?.inTransitAmountCents ?? affiliateCandidate?.inTransitAmountCents ?? null,
+    maxPayableCents: liveMaxPayable,
+    originalMaxPayableCents: item.maxPayableCents,
+    advance30PercentLimitCents: ourCandidate?.advance30PercentLimitCents ?? null,
+    paymentAgreementText: ourCandidate?.paymentAgreementText ?? null,
+    latestSettlementCode: ourCandidate?.latestSettlementSummary?.code ?? null,
+    latestSettlementConfirmedAt: ourCandidate?.latestSettlementSummary?.confirmedAt ?? null,
+    ineligibleReason: ourCandidate?.ineligibleReason ?? affiliateCandidate?.ineligibleReason ?? null
+  };
+}
+
+/**
+ * 驳回/草稿修改逐行实时额度体检（4 态 + 预付款超 30% 预警）。
+ */
+export function evaluateEditableLineCapacity(
+  line: PaymentPlanEditableLine
+): PaymentPlanLineCapacityCheck {
+  if (line.ineligibleReason) {
+    return {
+      status: "ineligible_or_zero",
+      blocking: true,
+      message: `当前合同不可付款：${line.ineligibleReason}，请移出本表`,
+      maxPayableCents: line.maxPayableCents
+    };
+  }
+
+  const requested = safeBigInt(line.requestedAmountCents);
+  const maxPayable = line.maxPayableCents !== null ? safeBigInt(line.maxPayableCents) : null;
+  const originalMax =
+    line.originalMaxPayableCents !== null ? safeBigInt(line.originalMaxPayableCents) : null;
+
+  if (maxPayable !== null && maxPayable <= 0n) {
+    return {
+      status: "ineligible_or_zero",
+      blocking: true,
+      message: "该合同当前实时可付余额已归零，请移出本表",
+      maxPayableCents: "0"
+    };
+  }
+
+  if (maxPayable !== null && requested > maxPayable) {
+    return {
+      status: "exceeds_max",
+      blocking: true,
+      message: `本次申请 ${formatPlanMoney(requested.toString())} 超过实时最大可付 ${formatPlanMoney(maxPayable.toString())}`,
+      maxPayableCents: maxPayable.toString()
+    };
+  }
+
+  if (
+    line.paymentSubjectType === "our_company" &&
+    line.sourceType === "contract_advance" &&
+    line.advance30PercentLimitCents !== null &&
+    requested > safeBigInt(line.advance30PercentLimitCents)
+  ) {
+    return {
+      status: "advance_over_30",
+      blocking: false,
+      message: `预付款超过合同总额 30% 重点关注线（${formatPlanMoney(line.advance30PercentLimitCents)}），审批将重点提示`,
+      maxPayableCents: line.maxPayableCents
+    };
+  }
+
+  if (maxPayable !== null && originalMax !== null && maxPayable > originalMax) {
+    return {
+      status: "capacity_increased",
+      blocking: false,
+      message: `实时可付余额已增加至 ${formatPlanMoney(maxPayable.toString())}（原 ${formatPlanMoney(originalMax.toString())}），可按需调增`,
+      maxPayableCents: maxPayable.toString()
+    };
+  }
+
+  return {
+    status: "ok",
+    blocking: false,
+    message: "",
+    maxPayableCents: line.maxPayableCents
+  };
+}
+
+export function toPaymentPlanItemInput(line: PaymentPlanEditableLine): PaymentPlanItemInput {
+  const needsMatter = requiresMatterAndExplanationForSource(line.sourceType);
+  return {
+    paymentSubjectType: line.paymentSubjectType,
+    sourceType: line.sourceType,
+    contractId: line.paymentSubjectType === "our_company" ? line.contractId : null,
+    contractVersionId: line.paymentSubjectType === "our_company" ? line.contractVersionId : null,
+    affiliateContractLedgerId:
+      line.paymentSubjectType === "affiliate" ? line.affiliateContractLedgerId : null,
+    affiliateContractFactId:
+      line.paymentSubjectType === "affiliate" ? line.affiliateContractFactId : null,
+    settlementId: line.settlementId,
+    signedSettlementId: line.signedSettlementId,
+    affiliateSettlementFactId: line.affiliateSettlementFactId,
+    plannedPayerAccountScopeKey:
+      line.paymentSubjectType === "our_company" ? line.plannedPayerAccountScopeKey : null,
+    requestedAmountCents: line.requestedAmountCents.trim(),
+    paymentMatter: needsMatter ? line.paymentMatter.trim() || null : line.paymentMatter.trim() || null,
+    amountCalculationExplanation: needsMatter
+      ? line.amountCalculationExplanation.trim() || null
+      : line.amountCalculationExplanation.trim() || null,
+    remark: line.remark.trim() || null
+  };
+}
+
+export function buildLiveApprovalRoleLabels(
+  lines: ReadonlyArray<{ contractTypeKey: string }>
+): Array<{ roleKey: string; label: string; conditional: boolean }> {
+  const fixed: Array<{ roleKey: string; label: string; conditional: boolean }> = [
+    { roleKey: "project_manager", label: "项目经理", conditional: false },
+    { roleKey: "contract_director", label: "合同部主管", conditional: false },
+    { roleKey: "finance_director", label: "财务主管", conditional: false },
+    { roleKey: "deputy_general_manager", label: "副总经理", conditional: false }
+  ];
+
+  const conditionalRoles = resolvePaymentPlanConditionalApprovalRoles(
+    lines.map((line) => line.contractTypeKey)
+  );
+  const conditionalLabelMap: Record<string, string> = {
+    material_director: "物资部主管（材料/机械）",
+    comprehensive_director: "综合部主管（分包/其他）"
+  };
+
+  for (const roleKey of conditionalRoles) {
+    fixed.push({
+      roleKey,
+      label: conditionalLabelMap[roleKey] ?? roleKey,
+      conditional: true
+    });
+  }
+
+  fixed.push({
+    roleKey: "chairman_or_gm",
+    label: "董事长 / 总经理（二选一终审）",
+    conditional: false
+  });
+
+  return fixed;
+}
+
+export function describeBalanceVisibilityHint(visibility: PaymentPlanBalanceVisibility): string {
+  if (visibility === "full") {
+    return "按拟出款账户实时测算双口径余额；余额不足仅标红提醒，不阻断提交或审批。";
+  }
+  if (visibility === "affiliate_only") {
+    return "按权限展示表内各拟出款账户本期计划小计及本项目施工企业留存资金参考。";
+  }
+  return "按权限仅展示各拟出款账户本期计划小计，不展示资金账户余额。";
+}

@@ -6,12 +6,18 @@ import { CONTRACT_PARALLEL_DUTY_RESOURCE, contractParallelDutyId, contractParall
 import { isLegacyContractParallelRound } from "../contract/contract-approval-cutover";
 import { isLiveOrdinaryPaymentDelegation, isOrdinaryPaymentParallelRound, paymentParallelRoundEvidence, resolveOrdinaryPaymentDuty } from "../payment/ordinary-payment-parallel";
 import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, resolveExpenseParallelDutyIdentity } from "../expense-claim/expense-claim-parallel-approval";
-import { companyTransferReminderIntent, contractReminderIntent, expenseReminderIntent, paymentReminderIntent, spotApplicationReminderIntent, spotPaymentReminderIntent } from "./approval-reminder-business-intent";
+import { companyTransferReminderIntent, contractReminderIntent, expenseReminderIntent, paymentPlanReminderIntent, paymentReminderIntent, spotApplicationReminderIntent, spotPaymentReminderIntent } from "./approval-reminder-business-intent";
 import { generalProcurementDutySmsIntent } from "../general-procurement/general-procurement-request-facts";
 import { GENERAL_REQUEST_DUTY_RESOURCE, generalRequestDutyId, generalRequestDutyIdentity, generalRequestActor, generalRequestCanRead } from "../general-procurement/general-procurement-request-access";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {SPOT_APPROVAL_DUTY_RESOURCE, spotApprovalDutyId} from "./spot-approval-duty-access";
-import { activeApprovalNodeIndexes, isParallelApprovalRound, isApprovalDutyComplete, isParallelDutyNotificationEvent } from "./parallel-approval-protocol";
+import {
+  activeApprovalNodeIndexes,
+  isParallelApprovalRound,
+  isApprovalDutyComplete,
+  isParallelDutyNotificationEvent,
+  isRegisteredPaymentExecutionNotificationEvent
+} from "./parallel-approval-protocol";
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma, type ApprovalInstance } from "@prisma/client";
 import { loadAllPositionsCached, loadPositionsByIdsCached } from "../auth/position-catalog-cache";
@@ -48,6 +54,7 @@ const REMIND_GLOBAL_LEADER_ROLES = new Set<RoleKey>([
 const REMIND_FORBIDDEN_MESSAGE = "仅申请人、业务经办人或公司管理层（董事长/总经理/综合部主管）可发起催办";
 const LABELS: Record<string, string> = {
   contract_version: "合同审批", settlement: "结算审批", payment_request: "付款审批",
+  project_fund_plan: "项目资金计划审批",
   expense_claim: "费用审批", project_expense_request: "项目支出审批",
   spot_procurement_version: "零采申请审批", spot_procurement_payment: "零采付款审批",
   project_financing_quota: "垫资额度审批", project_settlement_exception_quota: "结算例外额度审批",
@@ -662,6 +669,7 @@ export class ApprovalProgressService {
     switch (instance.businessType) {
       case "contract_version": return contractReminderIntent(tx,instance.businessId,scope);
       case "payment_request": return paymentReminderIntent(tx,instance.businessId,scope);
+      case "project_fund_plan": return paymentPlanReminderIntent(tx,instance.businessId,scope);
       case "expense_claim": return expenseReminderIntent(tx,instance.businessId,scope);
       case "company_transfer": return instance.flowType === "company_transfer.approve"
         ? companyTransferReminderIntent(tx, instance.businessId, instance.id, instance.applicantUserId, scope) : null;
@@ -789,6 +797,36 @@ export class ApprovalProgressService {
             handlerUserId: cleanProgressText(row.preparedByUserId),
             submittedAt: toProgressIso(row.createdAt),
             targetPath: `/结算管理/${encodeURIComponent(id)}`
+          } satisfies ApprovalProgressBusinessMeta
+        };
+      }
+      case "project_fund_plan": {
+        const row = await db.paymentPlan.findUnique({
+          where: { id },
+          select: {
+            projectId: true,
+            code: true,
+            title: true,
+            periodStartDate: true,
+            periodEndDate: true,
+            ourCompanyTotalCents: true,
+            affiliateTotalCents: true,
+            itemCount: true,
+            createdByUserId: true,
+            submittedByUserId: true,
+            submittedAt: true,
+            createdAt: true
+          }
+        });
+        if (!row) return null;
+        return {
+          ...row,
+          _meta: {
+            summary: `${row.title}（${row.itemCount}笔）`,
+            amountCents: row.ourCompanyTotalCents > 0n ? row.ourCompanyTotalCents : row.affiliateTotalCents,
+            handlerUserId: cleanProgressText(row.submittedByUserId ?? row.createdByUserId),
+            submittedAt: toProgressIso(row.submittedAt ?? row.createdAt),
+            targetPath: `/项目资金计划/${encodeURIComponent(id)}`
           } satisfies ApprovalProgressBusinessMeta
         };
       }
@@ -1409,7 +1447,7 @@ export class ApprovalProgressService {
     const allRoles = (userId: string) => ["project_expense_request", "spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? resolveEffectiveRoleKeys(roles.get(userId)?.globalRoleKeys ?? [], roles.get(userId)?.projectRoleKeys ?? []) : [...(roles.get(userId)?.globalRoleKeys ?? []), ...(roles.get(userId)?.projectRoleKeys ?? [])];
     const legacyContractParallel = instance.businessType === "contract_version" && isLegacyContractParallelRound(instance.frozenNodes);
     const supportsGlobalDelegation = !legacyContractParallel &&
-      ["contract_version", "external_contract_application", "settlement", "payment_request", "fund_execution_case", "contract_work_completion"].includes(instance.businessType);
+      ["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "fund_execution_case", "contract_work_completion"].includes(instance.businessType);
     const parallelSpot = instance.businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes);
     const scopedFundBalanceReview = instance.businessType === "fund_account_balance_registration";
     const scopedPrincipalReturn = instance.businessType === "registered_principal_return";
@@ -1437,7 +1475,7 @@ export class ApprovalProgressService {
     const validAssignment = (node: FrozenApprovalNode, value: unknown) => {
       const assignment = object(value);
       if (legacyContractParallel || parallelExpense ||
-          !["contract_version", "external_contract_application", "settlement", "payment_request", "expense_claim", "fund_execution_case", "contract_work_completion"].includes(instance.businessType)) return false;
+          !["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "expense_claim", "fund_execution_case", "contract_work_completion"].includes(instance.businessType)) return false;
       if (typeof assignment.fromUserId !== "string" || typeof assignment.toUserId !== "string" || typeof assignment.fromRoleKey !== "string") return false;
       if (!strings(node.roleKeys).includes(assignment.fromRoleKey)) return false;
       if (!isGovernedFrozenApprovalNode(node)) return allRoles(assignment.fromUserId).includes(assignment.fromRoleKey as RoleKey) || hasAssignmentReceipt(assignment);
@@ -1948,6 +1986,7 @@ export class ApprovalProgressService {
         context.currentPendingByDuty ? pendingByDuty.map(users => users.map(user => user.id).sort()) : pending.map(user => user.id).sort()
       ])).digest("hex"),
       history: logs.filter(log => !["sms_result", "sms_recipient_result"].includes(String(object(log.metadata).kind)) &&
+        !isRegisteredPaymentExecutionNotificationEvent(log) &&
         !(isParallelDutyNotificationEvent(log) && ["queued", "dispatch_claimed"].includes(String(object(log.metadata).event)))).map(log => ({ id: log.id,
         actor: isParallelDutyNotificationEvent(log) ? {id: "system", name: "系统"} : person(log.actorUserId), action: isParallelDutyNotificationEvent(log)
           ? ({accepted: "已提交审批通知", failed: "审批通知发送失败", unknown: "审批通知结果待核对", cancelled: "审批通知已取消"} as Record<string, string>)[String(object(log.metadata).event)] ?? "审批通知" : ({ approve: "同意", reject: "驳回", reject_previous: "退回上一节点", return_to_applicant: "退回申请人", withdraw: "撤回", transfer: "转审", delegate: "委托", remind: "催办", node_skipped: "节点跳过" } as Record<string, string>)[log.action] ?? "流程记录", comment: isParallelDutyNotificationEvent(log) ? `${String(object(log.metadata).dutyName)} · ${person(String(object(log.metadata).recipientId)).name}` : log.comment, createdAt: log.createdAt.toISOString() })),

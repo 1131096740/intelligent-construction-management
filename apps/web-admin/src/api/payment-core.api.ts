@@ -272,6 +272,11 @@ export type PaymentLifecycleDetailReadModel = PaymentDetailReadModel & {
     amountCalculationExplanation: string | null;
   };
   blockedReasons: string[];
+  paymentPlanId?: string | null;
+  paymentPlanCode?: string | null;
+  paymentPlanTitle?: string | null;
+  plannedFundAccountLabel?: string | null;
+  plannedPayerAccountNameSnapshot?: string | null;
 };
 
 export interface AffiliateContractPaymentApplicationReadModel {
@@ -362,6 +367,11 @@ export type PaymentLifecycleLedgerRow = PaymentLedgerListReadModel["rows"][numbe
   paidAmountCents: string;
   availableActions: string[];
   blockedReasons: string[];
+  paymentPlanId?: string | null;
+  paymentPlanCode?: string | null;
+  paymentPlanTitle?: string | null;
+  plannedFundAccountLabel?: string | null;
+  plannedPayerAccountNameSnapshot?: string | null;
 };
 
 export interface PaymentLifecycleLedgerPage {

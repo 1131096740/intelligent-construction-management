@@ -416,6 +416,7 @@ const LEGACY_APPROVAL_TYPES = [
   "contract_work_completion",
   "settlement",
   "payment_request",
+  "project_fund_plan",
   "project_expense_request",
   "general_procurement",
   "expense_claim",
@@ -1514,6 +1515,7 @@ export class MeService {
       item.businessType === "outbound_loan" ||
       item.businessType === "outbound_loan_write_off" ||
       item.businessType === "payment_request" ||
+      item.businessType === "project_fund_plan" ||
       item.businessType === "spot_procurement_payment" ||
       item.businessType === "spot_payment"
     );
@@ -4164,6 +4166,7 @@ export class MeService {
         "temporary_contract_advance_expense_conversion",
         "project_expense_request",
         "payment_request",
+        "project_fund_plan",
         "fund_execution_case",
         "project_financing_quota",
         "project_settlement_exception_quota",
@@ -4567,6 +4570,41 @@ export class MeService {
           submittedAt: toIsoDate((row as { createdAt?: Date | null }).createdAt),
           amountCents: row.amountCents,
           targetPath: `/待补合同暂付款/${row.advance.id}`
+        });
+      }
+    }
+    const paymentPlanIds = instances
+      .filter((instance) => instance.businessType === "project_fund_plan")
+      .map((instance) => instance.businessId);
+    if (paymentPlanIds.length && typeof this.prisma.paymentPlan?.findMany === "function") {
+      const plans = await this.prisma.paymentPlan.findMany({
+        where: { id: { in: paymentPlanIds } },
+        select: {
+          id: true,
+          code: true,
+          projectId: true,
+          title: true,
+          periodStartDate: true,
+          periodEndDate: true,
+          ourCompanyTotalCents: true,
+          affiliateTotalCents: true,
+          itemCount: true,
+          submittedAt: true,
+          createdAt: true
+        }
+      });
+      const planProjects = await this.projectNames(plans.map((row) => row.projectId));
+      for (const row of plans) {
+        result.set(`project_fund_plan:${row.id}`, {
+          projectId: row.projectId,
+          projectName: planProjects.get(row.projectId) ?? "所属项目",
+          businessCode: row.code,
+          title: `项目资金计划：${row.title}`,
+          summary: `${row.periodStartDate}~${row.periodEndDate} · 共 ${row.itemCount} 笔明细`,
+          payeeName: null,
+          submittedAt: toIsoDate(row.submittedAt ?? row.createdAt),
+          amountCents: row.ourCompanyTotalCents > 0n ? row.ourCompanyTotalCents : row.affiliateTotalCents,
+          targetPath: `/项目资金计划/${row.id}`
         });
       }
     }
@@ -5370,7 +5408,7 @@ export class MeService {
         instance.businessType === "external_contract_application"
       ) counts.contract += 1;
       if (instance.businessType === "settlement") counts.settlement += 1;
-      if (instance.businessType === "payment_request") counts.payment += 1;
+      if (instance.businessType === "payment_request" || instance.businessType === "project_fund_plan") counts.payment += 1;
       if (
         instance.businessType === "temporary_contract_advance" ||
         instance.businessType === "temporary_contract_advance_expense_conversion"
@@ -5416,6 +5454,9 @@ export class MeService {
       .map((instance) => instance.businessId);
     const paymentIds = instances
       .filter((instance) => instance.businessType === "payment_request")
+      .map((instance) => instance.businessId);
+    const paymentPlanIds = instances
+      .filter((instance) => instance.businessType === "project_fund_plan")
       .map((instance) => instance.businessId);
     const expenseIds = instances
       .filter((instance) => instance.businessType === "project_expense_request")
@@ -5520,6 +5561,13 @@ export class MeService {
     }
     for (const settlement of settlements) ids.set(`settlement:${settlement.id}`, settlement.projectId);
     for (const payment of payments) ids.set(`payment_request:${payment.id}`, payment.projectId);
+    if (paymentPlanIds.length && typeof this.prisma.paymentPlan?.findMany === "function") {
+      const plans = await this.prisma.paymentPlan.findMany({
+        where: { id: { in: paymentPlanIds } },
+        select: { id: true, projectId: true }
+      });
+      for (const plan of plans) ids.set(`project_fund_plan:${plan.id}`, plan.projectId);
+    }
     for (const expense of expenses) {
       if (!isRetiredProjectEmployeeLoan(expense)) ids.set(`project_expense_request:${expense.id}`, expense.projectId);
     }

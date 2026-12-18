@@ -37,6 +37,6 @@ import { PaymentFinancialController } from "./payment-financial.controller";
   ],
   controllers: [PaymentController, RegisteredPaymentExecutionController, PaymentFinancialController],
   providers: [PaymentAmountService, PaymentRequestService, PaymentReadService, RegisteredPaymentExecutionService, RegisteredPaymentNotificationService, PaymentApprovalNotificationService, PaymentRefundService, PaymentCorrectionService, FinancialCorrectionEntryService],
-  exports: [PaymentAmountService, PaymentRequestService, PaymentReadService, PaymentRefundService, PaymentCorrectionService]
+  exports: [PaymentAmountService, PaymentRequestService, PaymentReadService, PaymentRefundService, PaymentCorrectionService, RegisteredPaymentNotificationService]
 })
 export class PaymentModule {}

@@ -97,6 +97,8 @@ export function resolveApprovalWorkItemTargetPath(
   if (!businessId) return "";
   const encodedId = encodeURIComponent(businessId);
   switch (item.businessType) {
+    case "project_fund_plan":
+      return `/项目资金计划/${encodedId}`;
     case "outbound_loan":
       return `/借款总台账/对外出借/${encodedId}`;
     case "outbound_loan_write_off":
@@ -152,6 +154,7 @@ export const approvalBusinessTypeLabels: Record<string, string> = {
   settlement: "结算审批",
   payment_request: "付款审批",
   payment: "付款审批",
+  project_fund_plan: "项目资金计划审批",
   expense_claim: "费用审批",
   project_expense_request: "项目支出审批",
   spot_procurement_version: "零采申请审批",

@@ -8,6 +8,40 @@ import {
 } from "./approval-pdf-html-renderer";
 import { approvalPdfRoleLabel, sanitizeApprovalPdfValue } from "./approval-pdf-labels";
 
+export interface ProjectFundPlanPdfLineItem {
+  lineNo: number;
+  contractName: string;
+  payeeName: string;
+  sourceTypeLabel: string;
+  plannedPayerAccountName: string | null;
+  requestedAmountText: string;
+  paymentMatterOrRemark: string;
+}
+
+/**
+ * 《项目资金计划审批单》PDF 专用只读投影：
+ * 严禁包含任何我方账户实时余额、双口径预计剩余/综合净剩余或施工企业账上留存余额字段。
+ */
+export interface ProjectFundPlanPdfData {
+  projectName: string;
+  planTitle: string;
+  periodLabel: string;
+  periodRange: string;
+  remark: string | null;
+  hideAffiliateSection: boolean;
+  accountSubtotals: Array<{
+    accountName: string;
+    itemCount: number;
+    plannedAmountText: string;
+  }>;
+  ourCompanyTotalText: string;
+  ourCompanyTotalCents: bigint;
+  ourCompanyItems: ProjectFundPlanPdfLineItem[];
+  affiliateTotalText: string;
+  affiliateTotalCents: bigint;
+  affiliateItems: ProjectFundPlanPdfLineItem[];
+}
+
 export interface ApprovalV3RenderSource {
   incompleteRound?: boolean;
   incompleteContract?: boolean;
@@ -28,6 +62,7 @@ export interface ApprovalV3RenderSource {
     signature: Buffer | null;
   }>;
   watermark?: string[];
+  projectFundPlan?: ProjectFundPlanPdfData;
 }
 
 function parseYuanTextToCents(value: string): bigint | null {
@@ -411,12 +446,139 @@ function buildGenericA5V3Document(input: ApprovalV3RenderSource): ApprovalPdfV3D
   };
 }
 
+function buildProjectFundPlanV3Document(input: ApprovalV3RenderSource): ApprovalPdfV3Document {
+  const incomplete = Boolean(input.incompleteContract || input.incompleteRound);
+  const data = input.projectFundPlan;
+
+  const infoFields: ApprovalPdfInfoField[] = [];
+  if (data) {
+    infoFields.push({ label: "所属项目", value: data.projectName, emphasis: "strong" });
+    infoFields.push({ label: "计划周期", value: `${data.periodLabel}（${data.periodRange}）` });
+    infoFields.push({ label: "计划标题", value: data.planTitle, spanFull: true, emphasis: "strong" });
+    infoFields.push({
+      label: "我方公司小计",
+      value: data.ourCompanyItems.length > 0 ? data.ourCompanyTotalText : "—",
+      emphasis: data.ourCompanyItems.length > 0 ? "money" : undefined
+    });
+    if (!data.hideAffiliateSection) {
+      infoFields.push({
+        label: "施工企业小计",
+        value: data.affiliateItems.length > 0 ? data.affiliateTotalText : "—",
+        emphasis: data.affiliateItems.length > 0 ? "money" : undefined
+      });
+    } else {
+      infoFields.push({
+        label: "明细总笔数",
+        value: `${data.ourCompanyItems.length} 笔`
+      });
+    }
+    if (data.remark) {
+      infoFields.push({ label: "计划备注", value: data.remark, spanFull: true });
+    }
+  } else {
+    for (const row of input.summary) {
+      if (!row.value.trim()) continue;
+      infoFields.push({ label: row.label, value: row.value, spanFull: row.value.length > 26 });
+    }
+  }
+
+  const summaryTables: ApprovalPdfSummaryTable[] = [];
+
+  if (data && data.accountSubtotals.length > 0) {
+    summaryTables.push({
+      sectionTitle: "拟出款账户本期计划汇总（不含账户实时余额）",
+      columns: [
+        { header: "拟出款账户名称", width: "54%", align: "left" },
+        { header: "计划笔数", width: "18%", align: "center" },
+        { header: "本期计划小计", width: "28%", align: "right" }
+      ],
+      rows: data.accountSubtotals.map((row) => [
+        row.accountName,
+        `${row.itemCount} 笔`,
+        row.plannedAmountText
+      ])
+    });
+  }
+
+  if (data && data.ourCompanyItems.length > 0) {
+    summaryTables.push({
+      sectionTitle: "板块一 · 我方公司付款明细（表内合同）",
+      columns: [
+        { header: "序号", width: "6%", align: "center" },
+        { header: "合同名称", width: "22%", align: "left" },
+        { header: "收款方", width: "16%", align: "left" },
+        { header: "付款来源", width: "12%", align: "center" },
+        { header: "拟出款账户", width: "16%", align: "left" },
+        { header: "本期拟付金额", width: "14%", align: "right" },
+        { header: "付款事由 / 备注", width: "14%", align: "left" }
+      ],
+      rows: data.ourCompanyItems.map((item) => [
+        String(item.lineNo),
+        item.contractName,
+        item.payeeName,
+        item.sourceTypeLabel,
+        item.plannedPayerAccountName ?? "—",
+        item.requestedAmountText,
+        item.paymentMatterOrRemark || "—"
+      ]),
+      footerRow: {
+        label: "板块一小计",
+        spanText: `我方公司付款（共 ${data.ourCompanyItems.length} 笔）· 大写：${formatChineseUppercaseMoney(data.ourCompanyTotalCents)}`,
+        amountText: data.ourCompanyTotalText
+      }
+    });
+  }
+
+  if (data && !data.hideAffiliateSection && data.affiliateItems.length > 0) {
+    summaryTables.push({
+      sectionTitle: "板块二 · 施工企业付款明细（表外合同，独立小计不与我方混算）",
+      columns: [
+        { header: "序号", width: "6%", align: "center" },
+        { header: "表外合同", width: "24%", align: "left" },
+        { header: "收款方", width: "20%", align: "left" },
+        { header: "付款来源", width: "16%", align: "center" },
+        { header: "本期拟付金额", width: "16%", align: "right" },
+        { header: "付款事由 / 备注", width: "18%", align: "left" }
+      ],
+      rows: data.affiliateItems.map((item) => [
+        String(item.lineNo),
+        item.contractName,
+        item.payeeName,
+        item.sourceTypeLabel,
+        item.requestedAmountText,
+        item.paymentMatterOrRemark || "—"
+      ]),
+      footerRow: {
+        label: "板块二小计",
+        spanText: `施工企业付款（共 ${data.affiliateItems.length} 笔）· 大写：${formatChineseUppercaseMoney(data.affiliateTotalCents)}`,
+        amountText: data.affiliateTotalText
+      }
+    });
+  }
+
+  return {
+    paper: "A4_PORTRAIT",
+    title: stripIncompleteSuffix(input.title),
+    code: input.businessCode,
+    codeLabel: "计划编号",
+    metaItems: [{ label: "编报人", value: input.applicantName }],
+    incomplete,
+    infoFields,
+    ...(summaryTables.length > 0 ? { summaryTables } : {}),
+    approvals: buildApprovals(input),
+    watermarkLines: input.watermark
+  };
+}
+
 export function buildV3DocumentFromRenderInput(input: ApprovalV3RenderSource): ApprovalPdfV3Document {
   if (input.businessType === "contract_version") {
     return buildContractV3Document(input);
   }
   if (input.businessType === "payment_request") {
     return buildPaymentV3Document(input);
+  }
+  if (input.businessType === "project_fund_plan") {
+    return buildProjectFundPlanV3Document(input);
   }
   return buildGenericA5V3Document(input);
 }

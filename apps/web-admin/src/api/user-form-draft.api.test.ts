@@ -210,6 +210,9 @@ describe("user-form-draft API", () => {
     expect(buildUserFormDraftRoutePath("temporary_contract_advance", "d-2")).toBe(
       "/待补合同暂付款?draftId=d-2"
     );
+    expect(buildUserFormDraftRoutePath("project_fund_plan", "d-3")).toBe(
+      "/项目资金计划/新建?draftId=d-3"
+    );
 
     vi.stubGlobal("BroadcastChannel", undefined);
     expect(

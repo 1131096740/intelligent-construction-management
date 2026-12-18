@@ -755,6 +755,7 @@ export function workItemBusinessTypeLabel(
     approval: "审批待办",
     payment: "付款审批",
     payment_request: "付款审批",
+    project_fund_plan: "项目资金计划审批",
     payment_execution: "付款实付",
     payment_execution_correction: "实付更正复核",
     contract_version: "合同审批",

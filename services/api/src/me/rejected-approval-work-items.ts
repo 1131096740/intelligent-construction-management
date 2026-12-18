@@ -15,6 +15,7 @@ const SUPPORTED_BUSINESS_TYPES = [
   "contract_version",
   "settlement",
   "payment_request",
+  "project_fund_plan",
   "spot_procurement_version",
   "spot_procurement_payment",
   "project_expense_request",
@@ -312,6 +313,7 @@ async function resolveUnresolvedBusinesses(
   const contractVersionIds = byType.get("contract_version") ?? [];
   const settlementIds = byType.get("settlement") ?? [];
   const paymentIds = byType.get("payment_request") ?? [];
+  const paymentPlanIds = byType.get("project_fund_plan") ?? [];
   const spotVersionIds = byType.get("spot_procurement_version") ?? [];
   const spotPaymentIds = byType.get("spot_procurement_payment") ?? [];
   const projectExpenseIds = byType.get("project_expense_request") ?? [];
@@ -334,6 +336,7 @@ async function resolveUnresolvedBusinesses(
     contractVersions,
     settlements,
     payments,
+    paymentPlans,
     spotVersions,
     spotPayments,
     projectExpenses,
@@ -423,6 +426,26 @@ async function resolveUnresolvedBusinesses(
             amountCalculationExplanation: true,
             status: true,
             requestedAmountCents: true
+          }
+        })
+      : Promise.resolve([]),
+    paymentPlanIds.length && typeof prisma.paymentPlan?.findMany === "function"
+      ? prisma.paymentPlan.findMany({
+          where: {
+            id: { in: paymentPlanIds },
+            status: "rejected"
+          },
+          select: {
+            id: true,
+            code: true,
+            projectId: true,
+            title: true,
+            periodStartDate: true,
+            periodEndDate: true,
+            ourCompanyTotalCents: true,
+            affiliateTotalCents: true,
+            itemCount: true,
+            status: true
           }
         })
       : Promise.resolve([]),
@@ -789,6 +812,22 @@ async function resolveUnresolvedBusinesses(
       amountText: formatAmount(payment.requestedAmountCents),
       targetPath: `/付款管理/${encodeURIComponent(payment.code)}`,
       canResubmit: payment.status === "draft"
+    });
+  }
+
+  for (const plan of paymentPlans) {
+    if (plan.status !== "rejected") continue;
+    const displayAmount = plan.ourCompanyTotalCents > 0n ? plan.ourCompanyTotalCents : plan.affiliateTotalCents;
+    result.set(`project_fund_plan:${plan.id}`, {
+      businessId: plan.id,
+      businessCode: plan.code,
+      title: `项目资金计划：${plan.title}`,
+      summary: `${plan.periodStartDate}~${plan.periodEndDate} · 共 ${plan.itemCount} 笔明细`,
+      payeeName: null,
+      projectId: plan.projectId,
+      amountText: formatAmount(displayAmount),
+      targetPath: `/项目资金计划/${encodeURIComponent(plan.id)}`,
+      canResubmit: true
     });
   }
 

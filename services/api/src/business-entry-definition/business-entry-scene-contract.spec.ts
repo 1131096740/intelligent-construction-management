@@ -240,4 +240,127 @@ describe("POL-19P3 explicit scene contract", () => {
       });
     }
   });
+
+  it("registers the project_fund_plan.header_v1 and line_v1 scenes with payment_plan.create authority and editable target guards", async () => {
+    const header = BUSINESS_ENTRY_SCENE_DEFINITIONS.find(
+      (item) => item.key === "project_fund_plan.header_v1"
+    );
+    const line = BUSINESS_ENTRY_SCENE_DEFINITIONS.find(
+      (item) => item.key === "project_fund_plan.line_v1"
+    );
+
+    expect(header).toMatchObject({ entityType: "payment_plan", version: 1 });
+    expect(header?.fields.map((field) => field.key)).toEqual([
+      "title",
+      "periodType",
+      "periodStartDate",
+      "periodEndDate",
+      "remark"
+    ]);
+    expect(header?.fields.every((field) => field.scope === "header")).toBe(true);
+
+    expect(line).toMatchObject({ entityType: "payment_plan_item", version: 1 });
+    expect(line?.fields.map((field) => field.key)).toEqual([
+      "paymentSubjectType",
+      "sourceType",
+      "plannedPayerAccountScopeKey",
+      "requestedAmountYuan",
+      "paymentMatter",
+      "amountCalculationExplanation",
+      "remark"
+    ]);
+    expect(line?.fields.every((field) => field.scope === "line")).toBe(true);
+    expect(line?.fields.find((field) => field.key === "requestedAmountYuan")).toMatchObject({
+      type: "money",
+      precision: 2,
+      exactDecimalString: {
+        sign: "nonnegative",
+        minimumExclusive: "0",
+        maximumExclusive: "1000000000000000000"
+      }
+    });
+
+    for (const sceneKey of ["project_fund_plan.header_v1", "project_fund_plan.line_v1"]) {
+      expect(
+        BUSINESS_ENTRY_SCENE_ACCESS_POLICIES.find((item) => item.sceneKey === sceneKey)
+      ).toMatchObject({
+        target: { scope: "project" },
+        permission: {
+          kind: "business_action",
+          action: "payment_plan.create",
+          roleScope: "effective"
+        }
+      });
+      expect(
+        BUSINESS_ENTRY_TRANSACTION_SCENE_POLICIES.find((item) => item.sceneKey === sceneKey)
+      ).toMatchObject({
+        targetKind: "project_owned_entity",
+        action: "payment_plan.create"
+      });
+    }
+
+    const headerTxPolicy = BUSINESS_ENTRY_TRANSACTION_SCENE_POLICIES.find(
+      (item) => item.sceneKey === "project_fund_plan.header_v1"
+    )!;
+    const lineTxPolicy = BUSINESS_ENTRY_TRANSACTION_SCENE_POLICIES.find(
+      (item) => item.sceneKey === "project_fund_plan.line_v1"
+    )!;
+
+    const editableTx = {
+      paymentPlan: {
+        findUnique: jest.fn().mockResolvedValue({
+          projectId: "proj-1",
+          createdByUserId: "user-1",
+          status: "draft"
+        })
+      },
+      paymentPlanItem: {
+        findUnique: jest.fn().mockResolvedValue({ paymentPlanId: "plan-1" })
+      }
+    };
+    await expect(
+      headerTxPolicy.resolveOwnership({
+        tx: editableTx as never,
+        sceneKey: "project_fund_plan.header_v1",
+        target: { projectId: "proj-1", entityType: "payment_plan", entityId: "plan-1" },
+        actorUserId: "user-1",
+        operation: "edit",
+        action: "payment_plan.create",
+        values: {}
+      })
+    ).resolves.toEqual([{ projectId: "proj-1" }]);
+    await expect(
+      lineTxPolicy.resolveOwnership({
+        tx: editableTx as never,
+        sceneKey: "project_fund_plan.line_v1",
+        target: { projectId: "proj-1", entityType: "payment_plan_item", entityId: "item-1" },
+        actorUserId: "user-1",
+        operation: "edit",
+        action: "payment_plan.create",
+        values: {}
+      })
+    ).resolves.toEqual([{ projectId: "proj-1" }]);
+
+    // Rejects in_approval plan or non-owner actor fail-closed
+    const lockedTx = {
+      paymentPlan: {
+        findUnique: jest.fn().mockResolvedValue({
+          projectId: "proj-1",
+          createdByUserId: "user-1",
+          status: "in_approval"
+        })
+      }
+    };
+    await expect(
+      headerTxPolicy.resolveOwnership({
+        tx: lockedTx as never,
+        sceneKey: "project_fund_plan.header_v1",
+        target: { projectId: "proj-1", entityType: "payment_plan", entityId: "plan-1" },
+        actorUserId: "user-1",
+        operation: "edit",
+        action: "payment_plan.create",
+        values: {}
+      })
+    ).resolves.toEqual([]);
+  });
 });

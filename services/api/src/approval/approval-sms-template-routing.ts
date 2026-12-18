@@ -116,6 +116,7 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   signed_settlement_duty_notification: "settlement",
   // Payment (approval)
   payment_request: "payment",
+  project_fund_plan: "payment",
   spot_procurement_payment: "payment",
   payment_approval_notification: "payment",
   payment_duty_notification_v1: "payment",
@@ -240,7 +241,7 @@ export function inferSmsDomainFromLabel(label?: string, targetPath?: string, dut
   if (targetPath) {
     if (targetPath.startsWith("/合同管理/")) return "contract";
     if (targetPath.startsWith("/结算管理/")) return "settlement";
-    if (targetPath.startsWith("/付款管理/") || targetPath.startsWith("/零星材料付款/") || targetPath.startsWith("/待补合同暂付款")) return "payment";
+    if (targetPath.startsWith("/付款管理/") || targetPath.startsWith("/零星材料付款/") || targetPath.startsWith("/待补合同暂付款") || targetPath.startsWith("/项目资金计划")) return "payment";
     if (targetPath.startsWith("/零星采购/") || targetPath.startsWith("/零星采购收货/") || targetPath.startsWith("/综合采购申请/")) {
       return "procurement";
     }
@@ -255,7 +256,7 @@ export function inferSmsDomainFromLabel(label?: string, targetPath?: string, dut
   }
   const text = (label ?? "").trim();
   if (!text) return "generic";
-  if (/零采付款|零星材料付款|零星材料待实付|待补合同暂付款|暂付款转无合同费用|付款申请|付款审批|付款待办|实际付款|出纳付款/u.test(text)) return "payment";
+  if (/项目资金计划|资金计划表|零采付款|零星材料付款|零星材料待实付|待补合同暂付款|暂付款转无合同费用|付款申请|付款审批|付款待办|实际付款|出纳付款/u.test(text)) return "payment";
   if (/已签结算|结算例外额度|结算审批|结算归档|结算模板|上游结算|施工企业结算|结算业务|结算待办/u.test(text)) return "settlement";
   if (/零星采购|零采|综合采购|收货复核|采购批次|异常终止/u.test(text)) return "procurement";
   if (/对外出借|补录已出借|收回出借本金|收回本金|借款总台账|双向互抵/u.test(text)) return "fund_ledger";

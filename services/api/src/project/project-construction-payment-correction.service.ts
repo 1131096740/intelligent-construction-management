@@ -1413,7 +1413,8 @@ export class ProjectConstructionPaymentCorrectionService {
         select: {
           status: true,
           paymentSubjectType: true,
-          sourceType: true
+          sourceType: true,
+          remainingWithdrawnCents: true
         }
       });
       const expectedSourceType =
@@ -1427,8 +1428,12 @@ export class ProjectConstructionPaymentCorrectionService {
         original.paymentKind === "advance" &&
         paymentRequestId === original.paymentRequestId &&
         contractLedgerId === original.contractLedgerId;
+      const switchesToWithdrawnRequest =
+        request?.remainingWithdrawnCents != null &&
+        paymentRequestId !== original.paymentRequestId;
       if (
         !request ||
+        switchesToWithdrawnRequest ||
         (!["approved_pending_payment", "partially_paid"].includes(request.status) && !keepsPaidAdvanceRequest) ||
         request.paymentSubjectType !== "affiliate" ||
         request.sourceType !== expectedSourceType

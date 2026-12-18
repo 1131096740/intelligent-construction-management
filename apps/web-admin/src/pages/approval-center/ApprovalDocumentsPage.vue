@@ -458,6 +458,7 @@ const STANDARD_DOC_TYPES = [
   { label: "合同审批单", value: "contract_version" },
   { label: "结算单", value: "settlement" },
   { label: "项目付款审批表", value: "payment_request" },
+  { label: "项目资金计划审批单", value: "project_fund_plan" },
   { label: "费用申请审批单", value: "expense_claim" },
   { label: "项目零星材料采购申请单", value: "spot_procurement_version" },
   { label: "项目零星材料付款审批单", value: "spot_procurement_payment" }

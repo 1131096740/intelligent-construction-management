@@ -1514,6 +1514,7 @@ model Project {
   outboundLoanWriteOffs                  OutboundLoanWriteOff[]
   registeredProjectPaymentAdvances           RegisteredPaymentProjectAdvance[]
   registeredProjectPaymentAdvanceAdjustments RegisteredPaymentProjectAdvanceAdjustment[]
+  paymentPlans                               PaymentPlan[]
   id                                     String                            @id @default(uuid())
   code                                   String                            @unique
   name                                   String
@@ -4793,6 +4794,7 @@ model PaymentRequest {
   affiliateContractLedgerId             String?
   affiliateSettlementFactId             String?
   code                                  String             @unique
+  paymentPlanId                         String?
   status                                String
   requestedAmountCents                  BigInt
   approvedAmountCents                   BigInt?
@@ -4811,7 +4813,10 @@ model PaymentRequest {
 
   agreementSnapshot PaymentRequestAgreementSnapshot?
   outboundLoanOffsets PaymentExecutionOutboundLoanOffset[]
+  paymentPlan       PaymentPlan?     @relation(fields: [paymentPlanId], references: [id], onDelete: Restrict)
+  paymentPlanItem   PaymentPlanItem?
 
+  @@index([paymentPlanId, status], map: "PaymentRequest_paymentPlanId_status_idx")
   @@index([paymentTermsStageId], map: "PaymentRequest_paymentTermsStageId_idx")
   @@index([signedSettlementId], map: "PaymentRequest_signedSettlementId_idx")
   @@index([affiliateContractLedgerId, status], map: "PaymentRequest_affiliateContractLedgerId_status_idx")
@@ -4829,6 +4834,78 @@ model PaymentRequestAgreementSnapshot {
   paymentRequestId String         @id
   agreementText    String
   paymentRequest   PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model PaymentPlan {
+  id                        String            @id @default(uuid())
+  code                      String            @unique
+  projectId                 String
+  title                     String
+  periodType                String
+  periodStartDate           String
+  periodEndDate             String
+  status                    String            @default("draft")
+  remark                    String?
+  ourCompanyTotalCents      BigInt            @default(0)
+  affiliateTotalCents       BigInt            @default(0)
+  itemCount                 Int               @default(0)
+  currentApprovalInstanceId String?
+  submissionCount           Int               @default(0)
+  createdByUserId           String
+  submittedByUserId         String?
+  submittedAt               DateTime?
+  approvedAt                DateTime?
+  voidedAt                  DateTime?
+  voidedByUserId            String?
+  voidReason                String?
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  items           PaymentPlanItem[]
+  paymentRequests PaymentRequest[]
+
+  @@index([projectId, status, updatedAt(sort: Desc)], map: "PaymentPlan_projectId_status_updatedAt_idx")
+  @@index([status, updatedAt(sort: Desc)], map: "PaymentPlan_status_updatedAt_idx")
+  @@index([createdByUserId, status], map: "PaymentPlan_createdByUserId_status_idx")
+  @@index([currentApprovalInstanceId], map: "PaymentPlan_currentApprovalInstanceId_idx")
+}
+
+model PaymentPlanItem {
+  id                              String          @id @default(uuid())
+  paymentPlanId                   String
+  lineNo                          Int
+  paymentSubjectType              String
+  sourceType                      String
+  contractId                      String?
+  contractVersionId               String?
+  affiliateContractLedgerId       String?
+  affiliateContractFactId         String?
+  settlementId                    String?
+  signedSettlementId              String?
+  affiliateSettlementFactId       String?
+  contractTypeKeySnapshot         String
+  contractNameSnapshot            String
+  payeeNameSnapshot               String
+  plannedPayerAccountScopeKey     String?
+  plannedPayerAccountNameSnapshot String?
+  requestedAmountCents            BigInt
+  paymentMatter                   String?
+  amountCalculationExplanation    String?
+  remark                          String?
+  paymentRequestId                String?         @unique
+  lastPaymentRequestId            String?
+  createdAt                       DateTime        @default(now())
+  updatedAt                       DateTime        @updatedAt
+
+  paymentPlan    PaymentPlan     @relation(fields: [paymentPlanId], references: [id], onDelete: Cascade)
+  paymentRequest PaymentRequest? @relation(fields: [paymentRequestId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentPlanId, lineNo], map: "PaymentPlanItem_paymentPlanId_lineNo_key")
+  @@index([paymentPlanId, paymentSubjectType, lineNo], map: "PaymentPlanItem_plan_subject_lineNo_idx")
+  @@index([plannedPayerAccountScopeKey], map: "PaymentPlanItem_plannedPayerAccountScopeKey_idx")
+  @@index([contractId], map: "PaymentPlanItem_contractId_idx")
+  @@index([affiliateContractLedgerId], map: "PaymentPlanItem_affiliateContractLedgerId_idx")
 }
 
 model PaymentExecution {

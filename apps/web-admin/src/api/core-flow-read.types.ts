@@ -1210,6 +1210,11 @@ export interface PaymentLedgerListReadModel {
     nextAction: string;
     createdAt?: string;
     updatedAt: string;
+    paymentPlanId?: string | null;
+    paymentPlanCode?: string | null;
+    paymentPlanTitle?: string | null;
+    plannedFundAccountLabel?: string | null;
+    plannedPayerAccountNameSnapshot?: string | null;
   }>;
   summary: {
     total: number;

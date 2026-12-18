@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 582,
+    "registeredActionCount": 592,
     "pageActionCount": 102,
-    "backgroundActionCount": 480,
-    "reachableVueFileCount": 317,
-    "routeRootCount": 126,
-    "totalVueFileCount": 320,
-    "parsedVueFileCount": 320,
-    "reachableProductionModuleCount": 570,
-    "templateEventDirectiveCount": 2400,
+    "backgroundActionCount": 490,
+    "reachableVueFileCount": 323,
+    "routeRootCount": 130,
+    "totalVueFileCount": 326,
+    "parsedVueFileCount": 326,
+    "reachableProductionModuleCount": 578,
+    "templateEventDirectiveCount": 2454,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 575,
-    "candidateProductionMutationConsumerCount": 575,
-    "acceptedProductionMutationConsumerCount": 575,
-    "productionMutationConsumerPairCount": 575,
+    "coveredProductionMutationConsumerCount": 584,
+    "candidateProductionMutationConsumerCount": 584,
+    "acceptedProductionMutationConsumerCount": 584,
+    "productionMutationConsumerPairCount": 584,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 584,
-    "reachableProductionModuleCount": 570,
-    "totalVueFileCount": 320,
-    "parsedVueFileCount": 320
+    "totalProductionModuleCount": 592,
+    "reachableProductionModuleCount": 578,
+    "totalVueFileCount": 326,
+    "parsedVueFileCount": 326
   },
   "actions": [
     {
@@ -353,7 +353,7 @@
         "event": "call",
         "handler": "batchMergeRetainedApprovalFormsWithCapability",
         "kind": "background_call",
-        "sourceLine": 757,
+        "sourceLine": 758,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -417,7 +417,7 @@
         "event": "call",
         "handler": "downloadRetainedApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 738,
+        "sourceLine": 739,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -499,7 +499,8 @@
         "/零星材料付款/:paymentId",
         "/零星采购/:procurementId",
         "/项目支出/:projectId/:expenseRequestId",
-        "/项目经营"
+        "/项目经营",
+        "/项目资金计划/:planId"
       ],
       "sourceFile": "apps/web-admin/src/components/ApprovalProgressPanel.vue",
       "trigger": {
@@ -10369,7 +10370,8 @@
         "/零星材料付款/:paymentId",
         "/零星采购/:procurementId",
         "/项目支出/:projectId/:expenseRequestId",
-        "/项目经营"
+        "/项目经营",
+        "/项目资金计划/:planId"
       ],
       "sourceFile": "apps/web-admin/src/components/DutySmsStatusPanel.vue",
       "trigger": {
@@ -28589,7 +28591,7 @@
         "event": "approve",
         "handler": "confirmPaymentApprovalApprove",
         "kind": "event",
-        "sourceLine": 310,
+        "sourceLine": 340,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -28654,7 +28656,7 @@
         "event": "reject",
         "handler": "confirmPaymentApprovalReject",
         "kind": "event",
-        "sourceLine": 312,
+        "sourceLine": 342,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -28719,7 +28721,7 @@
         "event": "return",
         "handler": "confirmPaymentApprovalReturn",
         "kind": "event",
-        "sourceLine": 311,
+        "sourceLine": 341,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -28992,7 +28994,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2481,
+        "sourceLine": 2512,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29057,7 +29059,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2505,
+        "sourceLine": 2536,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29124,7 +29126,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2493,
+        "sourceLine": 2524,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29189,7 +29191,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2578,
+        "sourceLine": 2623,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29254,7 +29256,7 @@
         "event": "call",
         "handler": "recordPaymentFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 2528,
+        "sourceLine": 2573,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29319,7 +29321,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2540,
+        "sourceLine": 2585,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29420,7 +29422,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2519,
+        "sourceLine": 2564,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29485,7 +29487,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2469,
+        "sourceLine": 2500,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29550,7 +29552,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2557,
+        "sourceLine": 2602,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29615,7 +29617,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2569,
+        "sourceLine": 2614,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29680,7 +29682,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 2457,
+        "sourceLine": 2488,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29745,7 +29747,7 @@
         "event": "confirm",
         "handler": "confirmPaymentExecution",
         "kind": "event",
-        "sourceLine": 727,
+        "sourceLine": 757,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30117,6 +30119,656 @@
             "localCallChain": [
               "submitRefund",
               "recordPaymentRefund"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.approve",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "approvePaymentPlanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 254,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canApprove",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "wrapper": "approvePaymentPlan",
+          "method": "POST",
+          "path": "/project-fund-plans/:param/approve",
+          "normalizedKey": "POST /project-fund-plans/:param/approve",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-fund-plans/:id/approve",
+            "normalizedKey": "POST /project-fund-plans/:param/approve",
+            "controller": "PaymentPlanController",
+            "handler": "approve",
+            "sourceFile": "services/api/src/payment-plan/payment-plan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "approvePaymentPlanWithCapability",
+              "approvePaymentPlan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.delete-or-void",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deletePaymentPlanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 244,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canDeleteOrVoid",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "wrapper": "deletePaymentPlan",
+          "method": "DELETE",
+          "path": "/project-fund-plans/:param",
+          "normalizedKey": "DELETE /project-fund-plans/:param",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "DELETE",
+            "path": "/project-fund-plans/:id",
+            "normalizedKey": "DELETE /project-fund-plans/:param",
+            "controller": "PaymentPlanController",
+            "handler": "removeOrVoid",
+            "sourceFile": "services/api/src/payment-plan/payment-plan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deletePaymentPlanWithCapability",
+              "deletePaymentPlan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.pdf-download",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadPaymentPlanPdfWithCapability",
+        "kind": "background_call",
+        "sourceLine": 285,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canDownloadPdf",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadApprovalForm",
+          "method": "POST",
+          "path": "/approval-forms/:param/:param/download",
+          "normalizedKey": "POST /approval-forms/:param/:param/download",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/approval-forms/:businessType/:businessId/download",
+            "normalizedKey": "POST /approval-forms/:param/:param/download",
+            "controller": "ApprovalFormController",
+            "handler": "download",
+            "sourceFile": "services/api/src/approval/approval-form.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadPaymentPlanPdfWithCapability",
+              "downloadApprovalForm"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.pdf-preview",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "previewPaymentPlanPdfWithCapability",
+        "kind": "background_call",
+        "sourceLine": 274,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canPreviewPdf",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadApprovalForm",
+          "method": "POST",
+          "path": "/approval-forms/:param/:param/download",
+          "normalizedKey": "POST /approval-forms/:param/:param/download",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/approval-forms/:businessType/:businessId/download",
+            "normalizedKey": "POST /approval-forms/:param/:param/download",
+            "controller": "ApprovalFormController",
+            "handler": "download",
+            "sourceFile": "services/api/src/approval/approval-form.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "previewPaymentPlanPdfWithCapability",
+              "downloadApprovalForm"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.reject",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "rejectPaymentPlanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 264,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canReject",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "wrapper": "rejectPaymentPlan",
+          "method": "POST",
+          "path": "/project-fund-plans/:param/reject",
+          "normalizedKey": "POST /project-fund-plans/:param/reject",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-fund-plans/:id/reject",
+            "normalizedKey": "POST /project-fund-plans/:param/reject",
+            "controller": "PaymentPlanController",
+            "handler": "reject",
+            "sourceFile": "services/api/src/payment-plan/payment-plan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "rejectPaymentPlanWithCapability",
+              "rejectPaymentPlan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.submit",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitPaymentPlanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 227,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canSubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "wrapper": "submitPaymentPlan",
+          "method": "POST",
+          "path": "/project-fund-plans/:param/submit",
+          "normalizedKey": "POST /project-fund-plans/:param/submit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-fund-plans/:id/submit",
+            "normalizedKey": "POST /project-fund-plans/:param/submit",
+            "controller": "PaymentPlanController",
+            "handler": "submit",
+            "sourceFile": "services/api/src/payment-plan/payment-plan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitPaymentPlanWithCapability",
+              "submitPaymentPlan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.detail.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawPaymentPlanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 237,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canWithdraw",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "wrapper": "withdrawPaymentPlan",
+          "method": "POST",
+          "path": "/project-fund-plans/:param/withdraw",
+          "normalizedKey": "POST /project-fund-plans/:param/withdraw",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-fund-plans/:id/withdraw",
+            "normalizedKey": "POST /project-fund-plans/:param/withdraw",
+            "controller": "PaymentPlanController",
+            "handler": "withdraw",
+            "sourceFile": "services/api/src/payment-plan/payment-plan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "withdrawPaymentPlanWithCapability",
+              "withdrawPaymentPlan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.form.create",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createPaymentPlanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 481,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "wrapper": "createPaymentPlan",
+          "method": "POST",
+          "path": "/project-fund-plans",
+          "normalizedKey": "POST /project-fund-plans",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-fund-plans",
+            "normalizedKey": "POST /project-fund-plans",
+            "controller": "PaymentPlanController",
+            "handler": "create",
+            "sourceFile": "services/api/src/payment-plan/payment-plan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "payment_plan.create"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createPaymentPlanWithCapability",
+              "createPaymentPlan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.form.submit",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitPaymentPlanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 500,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canSubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "wrapper": "submitPaymentPlan",
+          "method": "POST",
+          "path": "/project-fund-plans/:param/submit",
+          "normalizedKey": "POST /project-fund-plans/:param/submit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-fund-plans/:id/submit",
+            "normalizedKey": "POST /project-fund-plans/:param/submit",
+            "controller": "PaymentPlanController",
+            "handler": "submit",
+            "sourceFile": "services/api/src/payment-plan/payment-plan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitPaymentPlanWithCapability",
+              "submitPaymentPlan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-plan.form.update",
+      "usage": "background",
+      "routePaths": [
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
+      ],
+      "ownerRoutePaths": [
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updatePaymentPlanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 490,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canEdit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+          "wrapper": "updatePaymentPlan",
+          "method": "PATCH",
+          "path": "/project-fund-plans/:param",
+          "normalizedKey": "PATCH /project-fund-plans/:param",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/project-fund-plans/:id",
+            "normalizedKey": "PATCH /project-fund-plans/:param",
+            "controller": "PaymentPlanController",
+            "handler": "update",
+            "sourceFile": "services/api/src/payment-plan/payment-plan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "updatePaymentPlanWithCapability",
+              "updatePaymentPlan"
             ]
           },
           "ticketFollowups": []
@@ -44138,7 +44790,9 @@
         "/付款工作台",
         "/待补合同暂付款",
         "/资金余额复核/:registrationId",
-        "/资金账户"
+        "/资金账户",
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
       ],
       "sourceFile": "apps/web-admin/src/components/JgFormDraftListPanel.vue",
       "trigger": {
@@ -44217,7 +44871,9 @@
         "/资金账户/营业外收入/:id/修改",
         "/资金账户/营业外收入/新建",
         "/资金账户/项目现金回流/:id/修改",
-        "/资金账户/项目现金回流/新建"
+        "/资金账户/项目现金回流/新建",
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
       ],
       "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
       "trigger": {
@@ -44296,7 +44952,9 @@
         "/资金账户/营业外收入/:id/修改",
         "/资金账户/营业外收入/新建",
         "/资金账户/项目现金回流/:id/修改",
-        "/资金账户/项目现金回流/新建"
+        "/资金账户/项目现金回流/新建",
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
       ],
       "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
       "trigger": {
@@ -44375,7 +45033,9 @@
         "/资金账户/营业外收入/:id/修改",
         "/资金账户/营业外收入/新建",
         "/资金账户/项目现金回流/:id/修改",
-        "/资金账户/项目现金回流/新建"
+        "/资金账户/项目现金回流/新建",
+        "/项目资金计划/:planId/编辑",
+        "/项目资金计划/新建"
       ],
       "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
       "trigger": {

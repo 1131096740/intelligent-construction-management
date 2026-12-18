@@ -7,7 +7,8 @@ export type UserFormDraftFormKey =
   | "non_operating_income"
   | "offline_paid_backfill"
   | "payment_request"
-  | "temporary_contract_advance";
+  | "temporary_contract_advance"
+  | "project_fund_plan";
 
 export const USER_FORM_DRAFT_FORM_KEYS: readonly UserFormDraftFormKey[] = [
   "fund_cash_return",
@@ -15,7 +16,8 @@ export const USER_FORM_DRAFT_FORM_KEYS: readonly UserFormDraftFormKey[] = [
   "non_operating_income",
   "offline_paid_backfill",
   "payment_request",
-  "temporary_contract_advance"
+  "temporary_contract_advance",
+  "project_fund_plan"
 ] as const;
 
 export const USER_FORM_DRAFT_FORM_LABELS: Record<UserFormDraftFormKey, string> = {
@@ -24,7 +26,8 @@ export const USER_FORM_DRAFT_FORM_LABELS: Record<UserFormDraftFormKey, string> =
   non_operating_income: "营业外收入草稿",
   offline_paid_backfill: "线下已付补录草稿",
   payment_request: "付款申请草稿",
-  temporary_contract_advance: "待补合同暂付款草稿"
+  temporary_contract_advance: "待补合同暂付款草稿",
+  project_fund_plan: "项目资金计划草稿"
 };
 
 export const USER_FORM_DRAFT_TARGET_PATHS: Record<UserFormDraftFormKey, string> = {
@@ -33,7 +36,8 @@ export const USER_FORM_DRAFT_TARGET_PATHS: Record<UserFormDraftFormKey, string> 
   non_operating_income: "/资金账户/营业外收入/新建",
   offline_paid_backfill: "/线下已付补录/新建",
   payment_request: "/付款工作台",
-  temporary_contract_advance: "/待补合同暂付款"
+  temporary_contract_advance: "/待补合同暂付款",
+  project_fund_plan: "/项目资金计划/新建"
 };
 
 export interface UserFormDraftAttachmentInput {

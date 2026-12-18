@@ -1,6 +1,15 @@
 import {
   ACTION_REQUIRED_ROLES,
-  PROJECT_BASIC_MAINTAINER_ROLES
+  PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
+  PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
+  PAYMENT_PLAN_PERIOD_TYPE_LABELS,
+  PAYMENT_PLAN_PERIOD_TYPES,
+  PAYMENT_PLAN_SOURCE_TYPE_LABELS,
+  PAYMENT_PLAN_SOURCE_TYPES,
+  PAYMENT_PLAN_SUBJECT_TYPE_LABELS,
+  PAYMENT_PLAN_SUBJECT_TYPES,
+  PROJECT_BASIC_MAINTAINER_ROLES,
+  isPaymentPlanEditableStatus
 } from "@jiangkong/shared-domain";
 import { SETTLEMENT_TEMPLATE_ENTRY_DEFINITION } from "../settlement/settlement-template-entry-definition";
 import {
@@ -32,6 +41,7 @@ const settlementTemplateRoles = ["contract_director", "super_admin"] as const;
 const authenticatedSelf = ["authenticated_self"] as unknown as readonly RoleKey[];
 const spotProcurementCreateRoles = ["material_staff"] as const;
 const spotProcurementRequestRoles = ["material_staff", "material_director"] as const;
+const paymentPlanCreateRoles = ACTION_REQUIRED_ROLES["payment_plan.create"];
 const upstreamFundFactTypes = [
   { value: "owner_payment_to_affiliate", label: "业主向施工企业付款" },
   { value: "affiliate_remittance_to_company", label: "施工企业向我方拨款" },
@@ -316,6 +326,46 @@ export const resolveSpotProcurementLine = async (
   }));
 };
 
+export const resolvePaymentPlan = async ({
+  target,
+  projectId,
+  actorUserId,
+  operation,
+  prisma
+}: Parameters<NonNullable<BusinessEntrySceneAccessPolicy["target"]["resolve"]>>[0]) => {
+  const id = existingTargetId(target);
+  if (!id || !projectId) return false;
+  const plan = await prisma.paymentPlan.findUnique({
+    where: { id },
+    select: {
+      projectId: true,
+      createdByUserId: true,
+      status: true
+    }
+  });
+  if (!plan || plan.projectId !== projectId) return false;
+  if (operation === "view" || operation === "export") return true;
+  return plan.createdByUserId === actorUserId && isPaymentPlanEditableStatus(plan.status);
+};
+
+export const resolvePaymentPlanItem = async (
+  context: Parameters<NonNullable<BusinessEntrySceneAccessPolicy["target"]["resolve"]>>[0]
+) => {
+  const id = existingTargetId(context.target);
+  if (!id) return false;
+  const item = await context.prisma.paymentPlanItem.findUnique({
+    where: { id },
+    select: { paymentPlanId: true }
+  });
+  return Boolean(
+    item &&
+      (await resolvePaymentPlan({
+        ...context,
+        target: { entityType: "payment_plan", entityId: item.paymentPlanId }
+      }))
+  );
+};
+
 export const BUSINESS_ENTRY_SCENE_DEFINITIONS: readonly BusinessEntrySceneDefinition[] = [
   PROJECT_UPSTREAM_FUND_FACT_DEFINITION,
   globalDefinition("project_construction_enterprise", "project", "项目施工企业", [
@@ -426,6 +476,131 @@ export const BUSINESS_ENTRY_SCENE_DEFINITIONS: readonly BusinessEntrySceneDefini
       { ...textField("note", "明细备注", spotProcurementRequestRoles), type: "long_text", scope: "line" }
     ],
     rules: []
+  },
+  {
+    key: PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
+    entityType: "payment_plan",
+    name: "项目资金计划表头",
+    description: "项目资金计划表头周期、标题与备注的统一填写与提交快照。",
+    version: 1,
+    fields: [
+      textField("title", "资金计划标题", paymentPlanCreateRoles, { required: true }),
+      textField("periodType", "计划周期类型", paymentPlanCreateRoles, {
+        type: "single_select",
+        required: true,
+        options: PAYMENT_PLAN_PERIOD_TYPES.map((value) => ({
+          value,
+          label: PAYMENT_PLAN_PERIOD_TYPE_LABELS[value]
+        }))
+      }),
+      {
+        ...textField("periodStartDate", "周期开始日期", paymentPlanCreateRoles, {
+          required: true
+        }),
+        type: "date",
+        unit: "日"
+      },
+      {
+        ...textField("periodEndDate", "周期结束日期", paymentPlanCreateRoles, {
+          required: true
+        }),
+        type: "date",
+        unit: "日"
+      },
+      { ...textField("remark", "计划备注", paymentPlanCreateRoles), type: "long_text" }
+    ],
+    rules: [
+      {
+        key: "payment_plan_period_end_after_start",
+        kind: "less_than_or_equal",
+        leftFieldKey: "periodStartDate",
+        rightFieldKey: "periodEndDate",
+        message: "周期结束日期不能早于周期开始日期"
+      }
+    ]
+  },
+  {
+    key: PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
+    entityType: "payment_plan_item",
+    name: "项目资金计划明细",
+    description: "项目资金计划表内/表外已签合同付款明细的统一填写与提交快照。",
+    version: 1,
+    fields: [
+      {
+        ...textField("paymentSubjectType", "付款板块", paymentPlanCreateRoles, {
+          type: "single_select",
+          required: true,
+          options: PAYMENT_PLAN_SUBJECT_TYPES.map((value) => ({
+            value,
+            label: PAYMENT_PLAN_SUBJECT_TYPE_LABELS[value]
+          }))
+        }),
+        scope: "line"
+      },
+      {
+        ...textField("sourceType", "付款来源类型", paymentPlanCreateRoles, {
+          type: "single_select",
+          required: true,
+          options: PAYMENT_PLAN_SOURCE_TYPES.map((value) => ({
+            value,
+            label: PAYMENT_PLAN_SOURCE_TYPE_LABELS[value]
+          }))
+        }),
+        scope: "line"
+      },
+      {
+        ...textField("plannedPayerAccountScopeKey", "拟出款账户", paymentPlanCreateRoles, {
+          visibleWhen: {
+            fieldKey: "paymentSubjectType",
+            operator: "eq",
+            value: "our_company"
+          }
+        }),
+        scope: "line"
+      },
+      {
+        ...textField("requestedAmountYuan", "本期拟付金额", paymentPlanCreateRoles, {
+          required: true
+        }),
+        type: "money",
+        scope: "line",
+        unit: "元",
+        precision: 2,
+        exactDecimalString: {
+          sign: "nonnegative",
+          minimumExclusive: "0",
+          maximumExclusive: "1000000000000000000"
+        },
+        excel: { column: "本期拟付金额", paste: "multi", errorLocation: "cell" }
+      },
+      {
+        ...textField("paymentMatter", "付款事由", paymentPlanCreateRoles),
+        scope: "line"
+      },
+      {
+        ...textField("amountCalculationExplanation", "金额测算依据", paymentPlanCreateRoles),
+        type: "long_text",
+        scope: "line"
+      },
+      {
+        ...textField("remark", "明细备注", paymentPlanCreateRoles),
+        type: "long_text",
+        scope: "line"
+      }
+    ],
+    rules: [
+      {
+        key: "payment_plan_our_company_requires_payer_account",
+        kind: "required_if",
+        when: {
+          fieldKey: "paymentSubjectType",
+          operator: "eq",
+          value: "our_company"
+        },
+        fieldKey: "plannedPayerAccountScopeKey",
+        message: "我方公司表内付款明细必须选择拟出款账户"
+      }
+    ]
   },
   {
     key: "project_operating_profile",
@@ -654,6 +829,32 @@ export const BUSINESS_ENTRY_SCENE_ACCESS_POLICIES: readonly BusinessEntrySceneAc
       permission: {
         kind: "business_action",
         action: "spot_procurement.create",
+        roleScope: "effective"
+      }
+    },
+    {
+      sceneKey: PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
+      target: {
+        scope: "project",
+        entityType: "payment_plan",
+        resolve: resolvePaymentPlan
+      },
+      permission: {
+        kind: "business_action",
+        action: "payment_plan.create",
+        roleScope: "effective"
+      }
+    },
+    {
+      sceneKey: PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
+      target: {
+        scope: "project",
+        entityType: "payment_plan_item",
+        resolve: resolvePaymentPlanItem
+      },
+      permission: {
+        kind: "business_action",
+        action: "payment_plan.create",
         roleScope: "effective"
       }
     },

@@ -82,6 +82,11 @@ type FundRow = {
   payeeAccountNameSnapshot?: string | null;
   payeeBankNameSnapshot?: string | null;
   payeeBankAccountSnapshot?: string | null;
+  paymentPlanId?: string | null;
+  paymentPlanCode?: string | null;
+  paymentPlanTitle?: string | null;
+  plannedFundAccountLabel?: string | null;
+  plannedPayerAccountNameSnapshot?: string | null;
   currentHandlerNames?: string[];
   currentHandlerMode?: PendingHandlerMode;
   currentHandlerSubtitle?: string;
@@ -170,7 +175,7 @@ export class FundsWorkbenchService {
               },
               select: {
                 id: true, code: true, projectId: true, settlementId: true, contractId: true, contractVersionId: true,
-                affiliateContractFactId: true, paymentMatter: true, sourceType: true, status: true,
+                affiliateContractFactId: true, paymentPlanId: true, paymentMatter: true, sourceType: true, status: true,
                 requestedAmountCents: true, createdAt: true, updatedAt: true
               },
               take: remaining + 1
@@ -331,6 +336,52 @@ export class FundsWorkbenchService {
                     })
                 )
               : [];
+          const referencedPaymentPlanIds = [
+            ...new Set(
+              payments
+                .map((payment) => payment.paymentPlanId)
+                .filter((id): id is string => typeof id === "string" && id.length > 0)
+            )
+          ];
+          const paymentPlanBoundRequestIds = payments
+            .filter((payment) => Boolean(payment.paymentPlanId))
+            .map((payment) => payment.id);
+          const paymentPlans =
+            referencedPaymentPlanIds.length && typeof tx.paymentPlan?.findMany === "function"
+              ? await collectFundsInBatches(
+                  referencedPaymentPlanIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    tx.paymentPlan.findMany({
+                      where: { id: { in: ids } },
+                      select: {
+                        id: true,
+                        code: true,
+                        title: true,
+                        createdByUserId: true,
+                        submittedByUserId: true
+                      },
+                      take: remaining + 1
+                    })
+                )
+              : [];
+          const paymentPlanItems =
+            paymentPlanBoundRequestIds.length && typeof tx.paymentPlanItem?.findMany === "function"
+              ? await collectFundsInBatches(
+                  paymentPlanBoundRequestIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    tx.paymentPlanItem.findMany({
+                      where: { paymentRequestId: { in: ids } },
+                      select: {
+                        paymentRequestId: true,
+                        plannedPayerAccountScopeKey: true,
+                        plannedPayerAccountNameSnapshot: true
+                      },
+                      take: remaining + 1
+                    })
+                )
+              : [];
           const paymentApprovals =
             payments.length && typeof tx.approvalInstance?.findMany === "function"
               ? await collectFundsInBatches(
@@ -414,6 +465,7 @@ export class FundsWorkbenchService {
             ...new Set(
               [
                 ...paymentApprovals.map((approval) => approval.applicantUserId),
+                ...paymentPlans.flatMap((plan) => [plan.submittedByUserId, plan.createdByUserId]),
                 ...contracts.map((contract) => contract.ownerUserId),
                 ...affiliateContractFacts.map((fact) => fact.recordedByUserId),
                 ...spotPayments.flatMap((payment) => [payment.handlerUserId, payment.createdByUserId]),
@@ -480,8 +532,15 @@ export class FundsWorkbenchService {
               }))).map((file) => file.id))
             : new Set<string>();
           const pendingApprovalPaymentIds = payments
-            .filter((payment) => payment.status === "approval_pending")
+            .filter((payment) => payment.status === "approval_pending" && !payment.paymentPlanId)
             .map((payment) => payment.id);
+          const pendingApprovalPlanIds = [
+            ...new Set(
+              payments
+                .filter((payment) => payment.status === "approval_pending" && Boolean(payment.paymentPlanId))
+                .map((payment) => payment.paymentPlanId!)
+            )
+          ];
           const pendingApprovalSpotIds = spotPayments
             .filter((payment) => payment.status === "approval_pending")
             .map((payment) => payment.id);
@@ -489,6 +548,11 @@ export class FundsWorkbenchService {
             .filter((expense) => expense.status === "approval_pending")
             .map((expense) => expense.id);
           const paymentProjectIdById = new Map(payments.map((payment) => [payment.id, payment.projectId]));
+          const planProjectIdById = new Map(
+            payments
+              .filter((payment): payment is typeof payment & { paymentPlanId: string } => Boolean(payment.paymentPlanId))
+              .map((payment) => [payment.paymentPlanId, payment.projectId])
+          );
           const spotProjectIdById = new Map(spotPayments.map((payment) => [payment.id, payment.projectId]));
           const expenseProjectIdById = new Map(expenses.map((expense) => [expense.id, expense.projectId]));
           const roleRequestMap = new Map<string, RoleHolderLookupRequest>();
@@ -555,10 +619,20 @@ export class FundsWorkbenchService {
               }
             }
           }
-          const [paymentApprovalSummaries, spotApprovalSummaries, expenseApprovalSummaries, roleHolders] =
+          const [
+            paymentApprovalSummaries,
+            paymentPlanApprovalSummaries,
+            spotApprovalSummaries,
+            expenseApprovalSummaries,
+            roleHolders
+          ] =
             await Promise.all([
               loadActiveApprovalSummaries(tx, "payment_request", pendingApprovalPaymentIds, {
                 projectIdByBusinessId: paymentProjectIdById,
+                prioritizeUserId: actorUserId
+              }),
+              loadActiveApprovalSummaries(tx, "project_fund_plan", pendingApprovalPlanIds, {
+                projectIdByBusinessId: planProjectIdById,
                 prioritizeUserId: actorUserId
               }),
               loadActiveApprovalSummaries(
@@ -581,6 +655,8 @@ export class FundsWorkbenchService {
             contracts,
             settlements,
             spotProcurements,
+            paymentPlans,
+            paymentPlanItems,
             paymentApprovals,
             contractVersions,
             affiliateContractFacts,
@@ -600,6 +676,7 @@ export class FundsWorkbenchService {
             narrowEvidencePaymentIds: narrowSpotPaymentIds?.evidencePaymentIds ?? new Set<string>(),
             databaseCounts,
             paymentApprovalSummaries,
+            paymentPlanApprovalSummaries,
             spotApprovalSummaries,
             expenseApprovalSummaries,
             roleHolders
@@ -612,6 +689,8 @@ export class FundsWorkbenchService {
       contracts,
       settlements,
       spotProcurements,
+      paymentPlans,
+      paymentPlanItems,
       paymentApprovals,
       contractVersions,
       affiliateContractFacts,
@@ -631,6 +710,7 @@ export class FundsWorkbenchService {
       narrowEvidencePaymentIds,
       databaseCounts,
       paymentApprovalSummaries,
+      paymentPlanApprovalSummaries,
       spotApprovalSummaries,
       expenseApprovalSummaries,
       roleHolders
@@ -659,6 +739,12 @@ export class FundsWorkbenchService {
     const settlementById = new Map(settlements.map((settlement) => [settlement.id, settlement]));
     const spotProcurementById = new Map(
       spotProcurements.map((procurement) => [procurement.id, procurement])
+    );
+    const paymentPlanById = new Map(paymentPlans.map((plan) => [plan.id, plan]));
+    const paymentPlanItemByRequestId = new Map(
+      paymentPlanItems
+        .filter((item): item is typeof item & { paymentRequestId: string } => Boolean(item.paymentRequestId))
+        .map((item) => [item.paymentRequestId, item])
     );
     const paymentApplicantIdByPaymentId = new Map<string, string>();
     for (const approval of paymentApprovals) {
@@ -705,16 +791,21 @@ export class FundsWorkbenchService {
           settlementById,
           contractVersionById,
           affiliateContractFactById,
+          paymentPlanById,
+          paymentPlanItemByRequestId,
           paymentApplicantIdByPaymentId,
           userNameById,
           pendingContractPaymentIds.has(payment.id),
           canRecordPayment
         );
+        const activeApproval = payment.paymentPlanId
+          ? (paymentPlanApprovalSummaries?.get(payment.paymentPlanId) ?? null)
+          : (paymentApprovalSummaries?.get(payment.id) ?? null);
         return {
           ...row,
           ...resolveFundRowPendingHandlers({
             row,
-            activeApproval: paymentApprovalSummaries?.get(payment.id) ?? null,
+            activeApproval,
             roleHolders,
             channel: "company"
           })
@@ -836,6 +927,7 @@ export class FundsWorkbenchService {
       contractId?: string | null;
       contractVersionId?: string | null;
       affiliateContractFactId?: string | null;
+      paymentPlanId?: string | null;
       paymentMatter?: string | null;
       sourceType: string;
       status: string;
@@ -876,6 +968,24 @@ export class FundsWorkbenchService {
         recordedByUserId?: string | null;
         counterpartyName: string;
         affiliateNameSnapshot: string;
+      }
+    >,
+    paymentPlanById: Map<
+      string,
+      {
+        id: string;
+        code: string;
+        title: string;
+        createdByUserId: string;
+        submittedByUserId: string | null;
+      }
+    >,
+    paymentPlanItemByRequestId: Map<
+      string,
+      {
+        paymentRequestId: string;
+        plannedPayerAccountScopeKey: string | null;
+        plannedPayerAccountNameSnapshot: string | null;
       }
     >,
     paymentApplicantIdByPaymentId: Map<string, string>,
@@ -924,7 +1034,12 @@ export class FundsWorkbenchService {
     const sourceDocument = sourceRefs.length
       ? `${baseSourceDocument}（${sourceRefs.join(" / ")}）`
       : baseSourceDocument;
-    const approvalApplicantId = paymentApplicantIdByPaymentId.get(payment.id);
+    const parentPlan = payment.paymentPlanId ? paymentPlanById.get(payment.paymentPlanId) : undefined;
+    const parentPlanItem = payment.paymentPlanId ? paymentPlanItemByRequestId.get(payment.id) : undefined;
+    const approvalApplicantId =
+      paymentApplicantIdByPaymentId.get(payment.id) ??
+      parentPlan?.submittedByUserId ??
+      parentPlan?.createdByUserId;
     const applicantName =
       (approvalApplicantId ? userNameById.get(approvalApplicantId) : undefined) ??
       (contract?.ownerUserId ? userNameById.get(contract.ownerUserId) : undefined) ??
@@ -934,6 +1049,7 @@ export class FundsWorkbenchService {
       (contract?.ownerUserId ? userNameById.get(contract.ownerUserId) : undefined) ??
       (affiliateFact?.recordedByUserId ? userNameById.get(affiliateFact.recordedByUserId) : undefined) ??
       applicantName;
+    const plannedAccountName = parentPlanItem?.plannedPayerAccountNameSnapshot?.trim() || null;
     return this.row({
       id: payment.id,
       code: payment.code,
@@ -955,7 +1071,18 @@ export class FundsWorkbenchService {
       pendingMyAction,
       canRecordPayment,
       createdAt: payment.createdAt ?? payment.updatedAt,
-      updatedAt: payment.updatedAt
+      updatedAt: payment.updatedAt,
+      ...(payment.paymentPlanId
+        ? {
+            extra: {
+              paymentPlanId: payment.paymentPlanId,
+              paymentPlanCode: parentPlan?.code ?? null,
+              paymentPlanTitle: parentPlan?.title ?? null,
+              plannedFundAccountLabel: plannedAccountName,
+              plannedPayerAccountNameSnapshot: plannedAccountName
+            }
+          }
+        : {})
     });
   }
 

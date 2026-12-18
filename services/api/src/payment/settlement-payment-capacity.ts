@@ -24,6 +24,7 @@ export interface SettlementCapacityPaymentRequest {
   requestedAmountCents: bigint;
   approvedAmountCents?: bigint | null;
   paidAmountCents: bigint;
+  remainingWithdrawnCents?: bigint | null;
   sourceType?: string | null;
 }
 
@@ -1373,6 +1374,9 @@ function maxBigInt(left: bigint, right: bigint): bigint {
 }
 
 function outstandingPaymentRequestCents(payment: SettlementCapacityPaymentRequest): bigint {
+  if (payment.remainingWithdrawnCents != null) {
+    return 0n;
+  }
   const requestedAmountCents = dbMoneyToBigInt(payment.requestedAmountCents, "付款申请金额");
   const paidAmountCents = dbMoneyToBigInt(payment.paidAmountCents, "已付金额");
   if (["approval_pending", "in_approval"].includes(payment.status)) {
