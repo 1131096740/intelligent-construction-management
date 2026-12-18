@@ -393,7 +393,7 @@ function buildPayload() {
 async function handleSave(andSubmit: boolean) {
   errorText.value = "";
   if (andSubmit && !draftFiles.value.length) {
-    errorText.value = "送审前请至少上传 1 份待审合同草稿文档（PDF、Word 或图片）";
+    errorText.value = "送审前请至少上传 1 份待审合同草稿文档（PDF、Word、Excel 或图片）";
     return;
   }
   saving.value = true;
@@ -702,16 +702,17 @@ onMounted(() => {
         </div>
 
         <div class="ext-subsection">
-          <div class="ext-subsection-title">待审合同文档附件（送审必填，支持上传未签草稿 PDF / Word / 图片）</div>
+          <div class="ext-subsection-title">待审合同文档附件（送审必填，支持上传未签草稿 PDF / Word / Excel 表格 / 图片，可多份上传）</div>
           <div class="ext-upload-row">
             <t-upload
               v-model="pendingUploadFiles"
               theme="file-input"
               :auto-upload="false"
               multiple
-              accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp"
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
               :disabled="uploadingFile || saving"
-              :placeholder="uploadingFile ? '正在上传...' : '选择并上传待审合同文档（PDF / Word / 图片）'"
+              :placeholder="uploadingFile ? '正在上传...' : '选择并上传待审合同文档或单独清单/单价表（PDF / Word / Excel / 图片）'"
+              tips="支持同时或分次上传合同正文与单独的工程量清单、单价表（.xls / .xlsx）；如 WPS 表格保存为 .et 格式，请先另存为 .xlsx 或 .xls 后上传。"
               @change="handleUploadFilesChange"
             />
           </div>

@@ -216,6 +216,8 @@ describe("PR-P1-1 core flow button hierarchy, loading guards, and bug fixes", ()
     expect(extCreate).toContain("保存草稿");
     expect(extCreate).not.toContain("仅保存草稿");
     expect(extCreate).toContain(':disabled="saving || uploadingFile"');
+    expect(extCreate).toContain('accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"');
+    expect(extCreate).toContain("Excel");
 
     const histDraft = readPage("../settlements/HistoricalSettlementDraftPage.vue");
     expect(histDraft).toContain("返回结算工作台");
