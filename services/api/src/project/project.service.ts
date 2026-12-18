@@ -569,13 +569,10 @@ export class ProjectService {
     if (
       factType === "affiliate_remittance_to_company" &&
       entryKind === "original" &&
-      (!companyEntityId ||
-        !affiliateCompanyContractId ||
-        !affiliateSettlementFactId ||
-        !invoiceRecordId)
+      (!companyEntityId || !affiliateCompanyContractId)
     ) {
       throw new BadRequestException(
-        "施工企业向我方公司拨款必须关联我方合同、已确认结算和有效发票"
+        "施工企业向我方公司拨款必须指定收款我方公司和对应对上合同"
       );
     }
 
@@ -911,12 +908,10 @@ export class ProjectService {
         if (factType === "affiliate_remittance_to_company") {
           if (
             !remittanceLineage.companyEntityId ||
-            !remittanceLineage.affiliateCompanyContractId ||
-            !remittanceLineage.affiliateSettlementFactId ||
-            !remittanceLineage.invoiceRecordId
+            !remittanceLineage.affiliateCompanyContractId
           ) {
             throw new BadRequestException(
-              "施工企业向我方公司拨款必须保留完整合同、结算和发票链路"
+              "施工企业向我方公司拨款必须保留收款我方公司和对应对上合同"
             );
           }
           if (adjustmentTarget) {
@@ -943,17 +938,18 @@ export class ProjectService {
             affiliate,
             companyEntityId: remittanceLineage.companyEntityId!,
             affiliateCompanyContractId: remittanceLineage.affiliateCompanyContractId!,
-            affiliateSettlementFactId: remittanceLineage.affiliateSettlementFactId!,
-            invoiceRecordId: remittanceLineage.invoiceRecordId!
+            affiliateSettlementFactId: remittanceLineage.affiliateSettlementFactId,
+            invoiceRecordId: remittanceLineage.invoiceRecordId
           });
-          remittanceCoverage =
-            await measureSettlementEffectiveAmountCoverage(
-              tx,
-              projectId,
-              validatedRemittanceLineage.settlementLedgerId,
-              undefined,
-              effectDirection === "decrease" ? -amountCents : amountCents
-            );
+          remittanceCoverage = validatedRemittanceLineage.settlementLedgerId
+            ? await measureSettlementEffectiveAmountCoverage(
+                tx,
+                projectId,
+                validatedRemittanceLineage.settlementLedgerId,
+                undefined,
+                effectDirection === "decrease" ? -amountCents : amountCents
+              )
+            : null;
         }
         if (remittanceLineage.companyEntityId) {
           await tx.$queryRaw(Prisma.sql`
@@ -1434,10 +1430,10 @@ export class ProjectService {
       let remittanceCoverage:
         | Awaited<ReturnType<typeof measureSettlementEffectiveAmountCoverage>>
         | null = null;
-      if (fact.factType === "affiliate_remittance_to_company") {
-        if (!fact.affiliateSettlementFactId) {
-          throw new BadRequestException("施工企业拨款缺少关联结算");
-        }
+      if (
+        fact.factType === "affiliate_remittance_to_company" &&
+        fact.affiliateSettlementFactId
+      ) {
         const settlementReference = await locateUpwardRemittanceSettlement(
           tx,
           projectId,

@@ -480,6 +480,80 @@ describe("upward-remittance-lineage", () => {
         ["RELEASE SAVEPOINT jg_upward_signed_settlement_v1"]
       ]);
     });
+
+    it("deterministically orders settlements under the same contract by latest settlement date then createdAt desc so index 0 is the newest cumulative settlement", async () => {
+      const client = {
+        projectAffiliateCompanyContract: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-aff-1",
+              contractReference: "DS-001",
+              contractName: "对上合同甲",
+              companyEntityId: "company-1",
+              companyEntityNameSnapshot: "我方公司",
+              affiliateAssignmentId: "assign-1",
+              affiliateBusinessPartyVersionId: "party-v1",
+              affiliateNameSnapshot: "施工企业甲",
+              signedAt: new Date("2026-07-01T00:00:00.000Z")
+            }
+          ])
+        },
+        projectAffiliateSettlementFact: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "set-a-same-day-older",
+              ledgerId: "ledger-1",
+              affiliateCompanyContractId: "c-aff-1",
+              periodLabel: "2026-09 第1次",
+              counterpartyName: "我方公司",
+              effectDirection: "increase",
+              amountCents: 100000n,
+              settledAt: new Date("2026-09-20T00:00:00.000Z"),
+              createdAt: new Date("2026-09-20T01:00:00.000Z"),
+              affiliateAssignmentId: "assign-1",
+              affiliateBusinessPartyVersionId: "party-v1"
+            },
+            {
+              id: "set-z-same-day-newer",
+              ledgerId: "ledger-2",
+              affiliateCompanyContractId: "c-aff-1",
+              periodLabel: "2026-09 第2次累计",
+              counterpartyName: "我方公司",
+              effectDirection: "increase",
+              amountCents: 150000n,
+              settledAt: new Date("2026-09-20T00:00:00.000Z"),
+              createdAt: new Date("2026-09-20T09:30:00.000Z"),
+              affiliateAssignmentId: "assign-1",
+              affiliateBusinessPartyVersionId: "party-v1"
+            },
+            {
+              id: "set-0-earlier-date",
+              ledgerId: "ledger-0",
+              affiliateCompanyContractId: "c-aff-1",
+              periodLabel: "2026-08",
+              counterpartyName: "我方公司",
+              effectDirection: "increase",
+              amountCents: 80000n,
+              settledAt: new Date("2026-08-25T00:00:00.000Z"),
+              createdAt: new Date("2026-09-25T00:00:00.000Z"),
+              affiliateAssignmentId: "assign-1",
+              affiliateBusinessPartyVersionId: "party-v1"
+            }
+          ])
+        }
+      };
+
+      const settlements = await listUpwardRemittanceSettlements(
+        client as never,
+        "project-1"
+      );
+
+      expect(settlements.map((s) => s.id)).toEqual([
+        "set-z-same-day-newer",
+        "set-a-same-day-older",
+        "set-0-earlier-date"
+      ]);
+    });
   });
 
   describe("locateUpwardRemittanceSettlement & lockUpwardRemittanceSettlement", () => {

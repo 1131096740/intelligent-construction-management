@@ -255,10 +255,10 @@ export const PROJECT_UPSTREAM_FUND_FACT_DEFINITION: BusinessEntrySceneDefinition
       type: "contract", required: true, visibleWhen: remittanceOnly
     }),
     textField("affiliateSettlementFactId", "施工企业—我方结算", projectFinanceRoles, {
-      type: "settlement", required: true, visibleWhen: remittanceOnly
+      type: "settlement", visibleWhen: remittanceOnly
     }),
     textField("invoiceRecordId", "我方开具发票", projectFinanceRoles, {
-      type: "invoice", required: true, visibleWhen: remittanceOnly
+      type: "invoice", visibleWhen: remittanceOnly
     }),
     textField("upstreamSettlementId", "对应业主结算", projectFinanceRoles, {
       type: "settlement",

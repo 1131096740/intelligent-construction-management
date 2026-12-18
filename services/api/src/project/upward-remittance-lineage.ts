@@ -129,6 +129,17 @@ function nonEmptyTrimmed(value: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function compareDescByDateThenCreatedAtThenId(
+  left: { sortDate: Date; createdAt: Date; id: string },
+  right: { sortDate: Date; createdAt: Date; id: string }
+): number {
+  const diff = right.sortDate.getTime() - left.sortDate.getTime();
+  if (diff !== 0) return diff;
+  const createdDiff = right.createdAt.getTime() - left.createdAt.getTime();
+  if (createdDiff !== 0) return createdDiff;
+  return left.id.localeCompare(right.id);
+}
+
 function compareDescByDateThenId(
   left: { sortDate: Date; id: string },
   right: { sortDate: Date; id: string }
@@ -605,10 +616,11 @@ export async function listUpwardRemittanceSettlements(
         effectDirection: true,
         amountCents: true,
         settledAt: true,
+        createdAt: true,
         affiliateAssignmentId: true,
         affiliateBusinessPartyVersionId: true
       },
-      orderBy: [{ settledAt: "desc" }, { id: "asc" }]
+      orderBy: [{ settledAt: "desc" }, { createdAt: "desc" }, { id: "asc" }]
     }),
     contractModelUpwardIds.length > 0 &&
     typeof client.settlement?.findMany === "function"
@@ -667,26 +679,32 @@ export async function listUpwardRemittanceSettlements(
         )
       : [];
 
-  const result: ResolvedUpwardRemittanceSettlement[] = [];
+  const result: Array<{
+    item: ResolvedUpwardRemittanceSettlement;
+    createdAt: Date;
+  }> = [];
   const seenIds = new Set<string>();
 
   for (const row of affiliateSettlements) {
     if (!row.affiliateCompanyContractId) continue;
     seenIds.add(row.id);
     result.push({
-      id: row.id,
-      source: "affiliate_settlement_fact",
-      ledgerId: row.ledgerId,
-      affiliateCompanyContractId: row.affiliateCompanyContractId,
-      periodLabel: row.periodLabel,
-      counterpartyName: row.counterpartyName,
-      effectDirection:
-        row.effectDirection === "decrease" ? "decrease" : "increase",
-      amountCents: row.amountCents,
-      affiliateAssignmentId: row.affiliateAssignmentId ?? "",
-      affiliateBusinessPartyVersionId: row.affiliateBusinessPartyVersionId ?? "",
-      historicalPaidBaseCents: 0n,
-      sortDate: toDateOrEpoch(row.settledAt)
+      item: {
+        id: row.id,
+        source: "affiliate_settlement_fact",
+        ledgerId: row.ledgerId,
+        affiliateCompanyContractId: row.affiliateCompanyContractId,
+        periodLabel: row.periodLabel,
+        counterpartyName: row.counterpartyName,
+        effectDirection:
+          row.effectDirection === "decrease" ? "decrease" : "increase",
+        amountCents: row.amountCents,
+        affiliateAssignmentId: row.affiliateAssignmentId ?? "",
+        affiliateBusinessPartyVersionId: row.affiliateBusinessPartyVersionId ?? "",
+        historicalPaidBaseCents: 0n,
+        sortDate: toDateOrEpoch(row.settledAt)
+      },
+      createdAt: toDateOrEpoch(row.createdAt)
     });
   }
 
@@ -704,22 +722,25 @@ export async function listUpwardRemittanceSettlements(
     if (amountCents <= 0n) continue;
     seenIds.add(row.id);
     result.push({
-      id: row.id,
-      source: "contract_settlement",
-      ledgerId: row.id,
-      affiliateCompanyContractId: row.contractId,
-      periodLabel: formatContractSettlementPeriodLabel(row),
-      counterpartyName: contract.companyEntityNameSnapshot,
-      effectDirection: "increase",
-      amountCents,
-      affiliateAssignmentId: contract.affiliateAssignmentId,
-      affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId,
-      historicalPaidBaseCents:
-        row.sourceType === "historical_takeover"
-          ? dbMoneyToBigInt(row.paidAmountCents ?? 0n, "历史期初已付金额")
-          : 0n,
-      settlementSourceType: row.sourceType,
-      sortDate: toDateOrEpoch(row.periodEnd ?? row.createdAt)
+      item: {
+        id: row.id,
+        source: "contract_settlement",
+        ledgerId: row.id,
+        affiliateCompanyContractId: row.contractId,
+        periodLabel: formatContractSettlementPeriodLabel(row),
+        counterpartyName: contract.companyEntityNameSnapshot,
+        effectDirection: "increase",
+        amountCents,
+        affiliateAssignmentId: contract.affiliateAssignmentId,
+        affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId,
+        historicalPaidBaseCents:
+          row.sourceType === "historical_takeover"
+            ? dbMoneyToBigInt(row.paidAmountCents ?? 0n, "历史期初已付金额")
+            : 0n,
+        settlementSourceType: row.sourceType,
+        sortDate: toDateOrEpoch(row.periodEnd ?? row.createdAt)
+      },
+      createdAt: toDateOrEpoch(row.createdAt)
     });
   }
 
@@ -741,22 +762,40 @@ export async function listUpwardRemittanceSettlements(
     if (amountCents === null || amountCents <= 0n) continue;
     seenIds.add(row.id);
     result.push({
-      id: row.id,
-      source: "signed_contract_settlement",
-      ledgerId: row.id,
-      affiliateCompanyContractId: row.contractId,
-      periodLabel: nonEmptyTrimmed(row.number) ?? "已签结算",
-      counterpartyName: contract.companyEntityNameSnapshot,
-      effectDirection: "increase",
-      amountCents,
-      affiliateAssignmentId: contract.affiliateAssignmentId,
-      affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId,
-      historicalPaidBaseCents: 0n,
-      sortDate: toDateOrEpoch(row.reviewedAt ?? row.createdAt)
+      item: {
+        id: row.id,
+        source: "signed_contract_settlement",
+        ledgerId: row.id,
+        affiliateCompanyContractId: row.contractId,
+        periodLabel: nonEmptyTrimmed(row.number) ?? "已签结算",
+        counterpartyName: contract.companyEntityNameSnapshot,
+        effectDirection: "increase",
+        amountCents,
+        affiliateAssignmentId: contract.affiliateAssignmentId,
+        affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId,
+        historicalPaidBaseCents: 0n,
+        sortDate: toDateOrEpoch(row.reviewedAt ?? row.createdAt)
+      },
+      createdAt: toDateOrEpoch(row.createdAt)
     });
   }
 
-  return result.sort(compareDescByDateThenId);
+  return result
+    .sort((left, right) =>
+      compareDescByDateThenCreatedAtThenId(
+        {
+          sortDate: left.item.sortDate,
+          createdAt: left.createdAt,
+          id: left.item.id
+        },
+        {
+          sortDate: right.item.sortDate,
+          createdAt: right.createdAt,
+          id: right.item.id
+        }
+      )
+    )
+    .map((entry) => entry.item);
 }
 
 export async function listUpwardRemittanceReferences(

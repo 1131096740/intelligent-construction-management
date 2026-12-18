@@ -648,11 +648,6 @@
           </template>
 
           <template #receipt-confirm>
-            <t-alert
-              v-if="upwardRemittanceInvoiceMissing"
-              theme="info"
-              message="当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账。"
-            />
             <div
               v-if="canWriteCurrentProjectUpstreamFunds && (directUpstreamReceipt || pendingReceiptAttempt)"
               class="receipt-form__confirm"
@@ -1569,15 +1564,6 @@ const invoiceRecordSelectOptions = computed(() => {
     }));
 });
 
-const upwardRemittanceInvoiceMissing = computed(
-  () =>
-    canWriteUpstreamFunds.value &&
-    receiptForm.value.factType === "affiliate_remittance_to_company" &&
-    Boolean(receiptForm.value.affiliateCompanyContractId) &&
-    invoiceRecordSelectOptions.value.length === 0 &&
-    !receiptForm.value.invoiceRecordId
-);
-
 const upstreamSettlementSelectOptions = computed(() =>
   (upstreamFundReferenceOptions.value?.upstreamSettlements ?? []).map((settlement) => ({
     label: `${settlement.periodLabel} · ${settlement.approvingPartyName} · ${formatCents(settlement.approvedAmountCents)}`,
@@ -1643,36 +1629,73 @@ const receiptEntryOptionsByField = computed(() => {
 
 const effectiveReceiptEntryDefinition = computed<BusinessEntrySceneDefinition | null>(() => {
   const def = receiptEntryDefinition.value;
-  if (!def || !isSelfOperatedProject.value) return def;
+  if (!def) return null;
+  if (isSelfOperatedProject.value) {
+    return {
+      ...def,
+      name: "业主直接收款",
+      description: "业主直接付款到我方总包公司对公账户，由出纳或财务主管核实到账后密码二次确认一步生效。",
+      fields: def.fields.map((field) => {
+        if (field.key === "factType") {
+          return {
+            ...field,
+            label: "收款类型",
+            options: [{ value: "owner_payment_to_company", label: "业主直接付款到我方对公账户" }]
+          };
+        }
+        if (field.key === "counterpartyName") {
+          return {
+            ...field,
+            label: "付款业主名称",
+            display: { ...field.display, placeholder: "请填写付款业主单位名称" }
+          };
+        }
+        if (field.key === "companyEntityId") {
+          return {
+            ...field,
+            label: "收款我方总包公司（自动锁定）"
+          };
+        }
+        if (field.key === "upstreamSettlementId") {
+          return {
+            ...field,
+            label: "关联业主结算（选填，未结算可先收预付款）"
+          };
+        }
+        return field;
+      })
+    };
+  }
+  const hasSelectedContract = Boolean(receiptForm.value.affiliateCompanyContractId);
+  const settlementHint = !hasSelectedContract
+    ? "选择我方合同后自动识别最新累计结算"
+    : affiliateSettlementSelectOptions.value.length === 0
+      ? "暂无已生效结算（按预收/无结算工程款直接入账）"
+      : "已自动关联该合同最新一条累计结算";
   return {
     ...def,
-    name: "业主直接收款",
-    description: "业主直接付款到我方总包公司对公账户，由出纳或财务主管核实到账后密码二次确认一步生效。",
     fields: def.fields.map((field) => {
-      if (field.key === "factType") {
+      if (field.key === "affiliateSettlementFactId") {
         return {
           ...field,
-          label: "收款类型",
-          options: [{ value: "owner_payment_to_company", label: "业主直接付款到我方对公账户" }]
+          label: "最新累计结算（自动识别，无结算可直接入账）",
+          required: false,
+          readOnly: true,
+          display: { ...field.display, formHint: settlementHint }
         };
       }
-      if (field.key === "counterpartyName") {
+      if (field.key === "invoiceRecordId") {
         return {
           ...field,
-          label: "付款业主名称",
-          display: { ...field.display, placeholder: "请填写付款业主单位名称" }
-        };
-      }
-      if (field.key === "companyEntityId") {
-        return {
-          ...field,
-          label: "收款我方总包公司（自动锁定）"
-        };
-      }
-      if (field.key === "upstreamSettlementId") {
-        return {
-          ...field,
-          label: "关联业主结算（选填，未结算可先收预付款）"
+          label: "我方开具发票（选填）",
+          required: false,
+          display: {
+            ...field.display,
+            formHint:
+              hasSelectedContract && invoiceRecordSelectOptions.value.length === 0
+                ? "该公司暂无可用有效发票（可不选）"
+                : "选填，未开票或暂未录入发票也可直接入账"
+          }
         };
       }
       return field;
@@ -3487,11 +3510,12 @@ async function submitReceipt() {
               form.affiliateCompanyContractId,
               "施工企业—我方合同"
             ),
-            affiliateSettlementFactId: requiredText(
-              form.affiliateSettlementFactId,
-              "施工企业—我方结算"
-            ),
-            invoiceRecordId: requiredText(form.invoiceRecordId, "我方开具发票")
+            ...(form.affiliateSettlementFactId.trim()
+              ? { affiliateSettlementFactId: form.affiliateSettlementFactId.trim() }
+              : {}),
+            ...(form.invoiceRecordId.trim()
+              ? { invoiceRecordId: form.invoiceRecordId.trim() }
+              : {})
           }
         : {}),
       ...(form.factType === "affiliate_deduction"
@@ -3596,14 +3620,18 @@ function handleRemittanceCompanyChange() {
 }
 
 function handleAffiliateCompanyContractChange() {
-  receiptForm.value.affiliateSettlementFactId = "";
   receiptForm.value.invoiceRecordId = "";
   const contract = upstreamFundReferenceOptions.value?.affiliateCompanyContracts.find(
     (option) => option.id === receiptForm.value.affiliateCompanyContractId
   );
-  if (!contract) return;
+  if (!contract) {
+    receiptForm.value.affiliateSettlementFactId = "";
+    return;
+  }
   receiptForm.value.companyEntityId = contract.companyEntityId;
   receiptForm.value.counterpartyName = contract.companyEntityNameSnapshot;
+  receiptForm.value.affiliateSettlementFactId =
+    affiliateSettlementSelectOptions.value[0]?.value ?? "";
 }
 
 function normalizeReceiptReferenceSelections() {
@@ -3624,13 +3652,9 @@ function normalizeReceiptReferenceSelections() {
     receiptForm.value.affiliateSettlementFactId = "";
     receiptForm.value.invoiceRecordId = "";
   }
-  if (
-    !affiliateSettlementSelectOptions.value.some(
-      (settlement) => settlement.value === receiptForm.value.affiliateSettlementFactId
-    )
-  ) {
-    receiptForm.value.affiliateSettlementFactId = "";
-  }
+  receiptForm.value.affiliateSettlementFactId = receiptForm.value.affiliateCompanyContractId
+    ? (affiliateSettlementSelectOptions.value[0]?.value ?? "")
+    : "";
   if (
     !invoiceRecordSelectOptions.value.some(
       (invoice) => invoice.value === receiptForm.value.invoiceRecordId

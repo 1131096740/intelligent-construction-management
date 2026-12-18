@@ -132,18 +132,26 @@ const remittanceContractOptions = computed(() =>
     value: contract.id
   }))
 );
-const remittanceSettlementOptions = computed(() =>
-  (remittanceReferenceOptions.value?.affiliateSettlements ?? [])
-    .filter(
-      (settlement) =>
-        Boolean(correctionForm.affiliateCompanyContractId) &&
-        settlement.affiliateCompanyContractId === correctionForm.affiliateCompanyContractId
-    )
-    .map((settlement) => ({
-      label: `${settlement.periodLabel} · ${formatYuan(settlement.amountCents)}`,
-      value: settlement.id
-    }))
+const remittanceSettlements = computed(() =>
+  (remittanceReferenceOptions.value?.affiliateSettlements ?? []).filter(
+    (settlement) =>
+      Boolean(correctionForm.affiliateCompanyContractId) &&
+      settlement.affiliateCompanyContractId === correctionForm.affiliateCompanyContractId
+  )
 );
+const latestRemittanceSettlement = computed(
+  () => remittanceSettlements.value[0] ?? null
+);
+const remittanceSettlementDisplayText = computed(() => {
+  if (!selectedRemittanceContract.value) {
+    return "选择我方合同后自动识别最新累计结算";
+  }
+  const latest = latestRemittanceSettlement.value;
+  if (!latest) {
+    return "暂无已生效结算（按预收/无结算工程款直接入账）";
+  }
+  return `最新累计结算：${latest.periodLabel} · ${formatYuan(latest.amountCents)}`;
+});
 const remittanceInvoiceOptions = computed(() => {
   const selectedContract = selectedRemittanceContract.value;
   return (remittanceReferenceOptions.value?.invoices ?? [])
@@ -157,13 +165,6 @@ const remittanceInvoiceOptions = computed(() => {
       value: invoice.id
     }));
 });
-const remittanceInvoiceMissing = computed(
-  () =>
-    correctionStage.value === "request" &&
-    Boolean(selectedRemittanceContract.value) &&
-    remittanceInvoiceOptions.value.length === 0 &&
-    !correctionForm.invoiceRecordId
-);
 
 const showSameDateOpeningSelector = computed(() => {
   if (!isRemittanceTarget.value) return false;
@@ -321,15 +322,9 @@ function handleRemittanceContractChange(contractId: string) {
     (item) => item.id === contractId
   );
   correctionForm.companyEntityId = contract?.companyEntityId ?? "";
-  if (
-    !contract ||
-    (correctionForm.affiliateSettlementFactId &&
-      !remittanceSettlementOptions.value.some(
-        (opt) => opt.value === correctionForm.affiliateSettlementFactId
-      ))
-  ) {
-    correctionForm.affiliateSettlementFactId = "";
-  }
+  correctionForm.affiliateSettlementFactId = contract
+    ? (latestRemittanceSettlement.value?.id ?? "")
+    : "";
   if (
     !contract ||
     (correctionForm.invoiceRecordId &&
@@ -376,7 +371,9 @@ async function loadOriginalRemittanceMetadata(entryId: string) {
     if (matched) {
       correctionForm.companyEntityId = matched.companyEntityId ?? "";
       correctionForm.affiliateCompanyContractId = matched.affiliateCompanyContractId ?? "";
-      correctionForm.affiliateSettlementFactId = matched.affiliateSettlementFactId ?? "";
+      correctionForm.affiliateSettlementFactId = matched.affiliateCompanyContractId
+        ? (latestRemittanceSettlement.value?.id ?? "")
+        : "";
       correctionForm.invoiceRecordId = matched.invoiceRecordId ?? "";
       correctionForm.evidenceReference = matched.evidenceReference ?? "";
       correctionForm.fundOpeningTreatment = matched.fundOpeningTreatment ?? "";
@@ -470,12 +467,6 @@ async function submitCorrectionRequest() {
       if (!correctionForm.affiliateCompanyContractId) {
         throw new Error("请选择更正后的我方合同");
       }
-      if (!correctionForm.affiliateSettlementFactId) {
-        throw new Error("请选择更正后的对应已确认结算");
-      }
-      if (!correctionForm.invoiceRecordId) {
-        throw new Error("请选择更正后的对应有效发票");
-      }
     }
     const matchingContext =
       remittanceCompanyContext.value &&
@@ -514,12 +505,19 @@ async function submitCorrectionRequest() {
             ...(correctionForm.affiliateCompanyContractId
               ? { affiliateCompanyContractId: correctionForm.affiliateCompanyContractId }
               : {}),
-            ...(correctionForm.affiliateSettlementFactId
-              ? { affiliateSettlementFactId: correctionForm.affiliateSettlementFactId }
-              : {}),
-            ...(correctionForm.invoiceRecordId
-              ? { invoiceRecordId: correctionForm.invoiceRecordId }
-              : {}),
+            ...(remittanceReferenceOptions.value && correctionForm.affiliateCompanyContractId
+              ? {
+                  affiliateSettlementFactId: correctionForm.affiliateSettlementFactId || null,
+                  invoiceRecordId: correctionForm.invoiceRecordId || null
+                }
+              : {
+                  ...(correctionForm.affiliateSettlementFactId
+                    ? { affiliateSettlementFactId: correctionForm.affiliateSettlementFactId }
+                    : {}),
+                  ...(correctionForm.invoiceRecordId
+                    ? { invoiceRecordId: correctionForm.invoiceRecordId }
+                    : {})
+                }),
             ...(correctionForm.evidenceReference.trim()
               ? { evidenceReference: correctionForm.evidenceReference.trim() }
               : {}),
@@ -773,35 +771,27 @@ async function submitCorrectionConfirmation() {
               @update:model-value="handleRemittanceContractChange(String($event ?? ''))"
             />
           </label>
+          <div class="construction-paid-drawer__settlement-summary">
+            <span>对应累计结算（自动识别）</span>
+            <strong>{{ remittanceSettlementDisplayText }}</strong>
+          </div>
           <label>
-            更正后对上结算
+            更正后对应发票（选填）
             <t-select
-              v-model="correctionForm.affiliateSettlementFactId"
-              :options="remittanceSettlementOptions"
-              :disabled="correctionStage === 'confirm'"
-              placeholder="保持原结算或重新选择"
-            />
-          </label>
-          <label>
-            更正后发票
-            <t-select
-              v-model="correctionForm.invoiceRecordId"
+              :model-value="correctionForm.invoiceRecordId"
+              clearable
               :options="remittanceInvoiceOptions"
               :disabled="correctionStage === 'confirm'"
               :placeholder="
                 !correctionForm.affiliateCompanyContractId
                   ? '请先选择我方合同'
                   : remittanceInvoiceOptions.length === 0
-                    ? '该公司暂无可用有效发票'
-                    : '保持原发票或重新选择'
+                    ? '该公司暂无可用有效发票（可不选）'
+                    : '选填，保持原发票或重新选择'
               "
+              @update:model-value="correctionForm.invoiceRecordId = String($event ?? '')"
             />
           </label>
-          <t-alert
-            v-if="remittanceInvoiceMissing"
-            theme="info"
-            message="当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账。"
-          />
         </template>
         <label v-if="isRemittanceTarget">
           更正后核对文字依据
@@ -931,6 +921,23 @@ async function submitCorrectionConfirmation() {
   gap: 6px;
   font-size: 13px;
   color: var(--jg-color-text-secondary);
+}
+.construction-paid-drawer__settlement-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+.construction-paid-drawer__settlement-summary strong {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
 }
 .construction-paid-drawer__cross-guard {
   display: grid;

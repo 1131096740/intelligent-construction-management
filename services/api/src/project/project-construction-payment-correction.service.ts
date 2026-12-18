@@ -67,8 +67,8 @@ export interface RequestConstructionPaymentCorrectionInput {
   paymentRequestId?: string;
   companyEntityId?: string;
   affiliateCompanyContractId?: string;
-  affiliateSettlementFactId?: string;
-  invoiceRecordId?: string;
+  affiliateSettlementFactId?: string | null;
+  invoiceRecordId?: string | null;
   evidenceFileId?: string;
   evidenceReference?: string;
   fundOpeningTreatment?: FundReceiptOpeningTreatment;
@@ -93,7 +93,7 @@ function requiredText(value: string | undefined, message: string): string {
   return trimmed;
 }
 
-function optionalText(value: string | undefined): string | undefined {
+function optionalText(value: string | null | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
 }
@@ -1577,18 +1577,16 @@ export class ProjectConstructionPaymentCorrectionService {
       optionalText(input.affiliateCompanyContractId) ??
       original.affiliateCompanyContractId;
     const affiliateSettlementFactId =
-      optionalText(input.affiliateSettlementFactId) ??
-      original.affiliateSettlementFactId;
+      input.affiliateSettlementFactId === undefined
+        ? original.affiliateSettlementFactId
+        : optionalText(input.affiliateSettlementFactId) ?? null;
     const invoiceRecordId =
-      optionalText(input.invoiceRecordId) ?? original.invoiceRecordId;
-    if (
-      !companyEntityId ||
-      !affiliateCompanyContractId ||
-      !affiliateSettlementFactId ||
-      !invoiceRecordId
-    ) {
+      input.invoiceRecordId === undefined
+        ? original.invoiceRecordId
+        : optionalText(input.invoiceRecordId) ?? null;
+    if (!companyEntityId || !affiliateCompanyContractId) {
       throw new BadRequestException(
-        "施工企业向我方拨款更正后仍必须保留完整合同、结算和发票链路"
+        "施工企业向我方拨款更正后仍必须保留收款我方公司和对应对上合同"
       );
     }
     await validateRemittanceLineage(tx, {
@@ -1601,8 +1599,8 @@ export class ProjectConstructionPaymentCorrectionService {
       },
       companyEntityId,
       affiliateCompanyContractId,
-      affiliateSettlementFactId,
-      invoiceRecordId
+      affiliateSettlementFactId: affiliateSettlementFactId ?? undefined,
+      invoiceRecordId: invoiceRecordId ?? undefined
     });
     const evidence = await this.resolveEvidence(
       tx,

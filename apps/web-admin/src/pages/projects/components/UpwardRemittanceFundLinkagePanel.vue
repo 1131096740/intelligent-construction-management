@@ -265,6 +265,8 @@ const blockingMessage = computed(() => {
       />
     </div>
 
+    <slot name="after-evidence" />
+
     <div
       v-if="showPassword"
       class="upward-linkage-panel__field"

@@ -1322,6 +1322,123 @@ testFn(
           amountCents: "500"
         }
       );
+
+      // 15. Optional settlement & invoice regression on real PG16:
+      // (a) No settlement + no invoice advance/progress remittance succeeds & increases company balance + source batch
+      const noSettleNoInvPayload = {
+        ...makeRemittancePayload(lineageB, {
+          amountCents: "3000",
+          occurredAt: "2026-08-23",
+          evidenceReference: "无结算无发票预收 B-003"
+        })
+      } as Record<string, unknown>;
+      delete noSettleNoInvPayload.affiliateSettlementFactId;
+      delete noSettleNoInvPayload.invoiceRecordId;
+      const noSettleNoInvRes = await call(
+        "no-settlement-no-invoice-remittance-ok",
+        "POST",
+        `/projects/${project.id}/upstream-fund-facts`,
+        201,
+        actors.financeStaff.token,
+        noSettleNoInvPayload
+      );
+      expect(noSettleNoInvRes.body.fundRegistrationId).toBeTruthy();
+      expect(noSettleNoInvRes.body.fundSourceBatchId).toBeTruthy();
+      const storedNoSettleNoInv = await ownerDb.projectUpstreamFundFact.findUniqueOrThrow({
+        where: { id: noSettleNoInvRes.body.id }
+      });
+      expect(storedNoSettleNoInv.affiliateSettlementFactId).toBeNull();
+      expect(storedNoSettleNoInv.invoiceRecordId).toBeNull();
+      const latestBAfterNoSettle = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
+        where: { accountId: accBId, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      expect(latestBAfterNoSettle.kind).toBe("upward_remittance_receipt");
+      expect(latestBAfterNoSettle.balanceYuan?.toFixed(4)).toBe("570.0000");
+
+      // (b) Passing wrong invoice or wrong settlement is still strictly rejected (400)
+      await call(
+        "wrong-invoice-still-blocked",
+        "POST",
+        `/projects/${project.id}/upstream-fund-facts`,
+        400,
+        actors.financeStaff.token,
+        makeRemittancePayload(lineageB, {
+          amountCents: "1000",
+          occurredAt: "2026-08-23",
+          invoiceRecordId: lineageA.invoice.id,
+          evidenceReference: "错误发票拦截测试"
+        })
+      );
+      await call(
+        "wrong-settlement-still-blocked",
+        "POST",
+        `/projects/${project.id}/upstream-fund-facts`,
+        400,
+        actors.financeStaff.token,
+        makeRemittancePayload(lineageB, {
+          amountCents: "1000",
+          occurredAt: "2026-08-23",
+          affiliateSettlementFactId: lineageA.settlement.id,
+          evidenceReference: "错误结算拦截测试"
+        })
+      );
+
+      // (c) Correction can explicitly clear settlement & invoice with null (not inheriting old values)
+      const withBothOrig = await call(
+        "with-both-orig-for-null-clear",
+        "POST",
+        `/projects/${project.id}/upstream-fund-facts`,
+        201,
+        actors.financeStaff.token,
+        makeRemittancePayload(lineageB, {
+          amountCents: "2000",
+          occurredAt: "2026-08-24",
+          evidenceReference: "原带结算发票 B-004"
+        })
+      );
+      const nullClearReq = await call(
+        "null-clear-correction-req",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections`,
+        201,
+        actors.financeDirector.token,
+        {
+          sourceType: "affiliate_remittance_to_company",
+          originalFactId: withBothOrig.body.id,
+          correctionReason: "改按无结算无发票入账",
+          idempotencyKey: randomUUID(),
+          companyEntityId: companyB.id,
+          affiliateCompanyContractId: lineageB.contract.id,
+          affiliateSettlementFactId: null,
+          invoiceRecordId: null,
+          amountCents: "2000",
+          occurredAt: "2026-08-24",
+          evidenceReference: "更正清空结算发票 B-004"
+        }
+      );
+      await call(
+        "null-clear-correction-confirm",
+        "POST",
+        `/projects/${project.id}/construction-payment-corrections/affiliate_remittance_to_company/${withBothOrig.body.id}/confirmation`,
+        201,
+        actors.financeDirector.token,
+        {
+          confirmationPassword: password,
+          confirmationActionId: randomUUID(),
+          selfReviewReason: "财务主管核实清空结算与发票后确认"
+        }
+      );
+      const storedCleared = await ownerDb.projectUpstreamFundFact.findUniqueOrThrow({
+        where: { id: nullClearReq.body.replacementFactId }
+      });
+      expect(storedCleared.affiliateSettlementFactId).toBeNull();
+      expect(storedCleared.invoiceRecordId).toBeNull();
+      const latestBAfterClear = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
+        where: { accountId: accBId, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      expect(latestBAfterClear.balanceYuan?.toFixed(4)).toBe("590.0000");
     } finally {
       await app.close();
       await ownerDb.$disconnect();

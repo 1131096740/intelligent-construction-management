@@ -196,6 +196,113 @@ describe("POL-08 construction-enterprise operating source adapters", () => {
     );
   });
 
+  it("snapshots, maps, and replays affiliate_remittance_to_company without settlement or invoice (prepayment / no-invoice receipt)", async () => {
+    const adapter = new ProjectUpstreamFundFactOperatingSourceAdapter();
+    const tx = remittanceFundTx();
+    const baseRow = await tx.projectUpstreamFundFact.findFirst();
+    tx.projectUpstreamFundFact.findFirst = jest.fn().mockResolvedValue({
+      ...baseRow,
+      affiliateSettlementFactId: null,
+      invoiceRecordId: null
+    });
+
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "fund-fact-remittance-1"
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot!.sourceSnapshot).toMatchObject({
+      affiliateCompanyContractId: "company-contract-1",
+      affiliateSettlementFactId: null,
+      invoiceRecordId: null
+    });
+    expect(snapshot!.sourceSnapshot).not.toHaveProperty("payableAmountCents");
+
+    const { input } = adapter.toOperatingFactInput(snapshot!);
+    expect(input.factKind).toBe("fund_movement");
+    expect(input.operatingLevel).toBe("participating_company");
+    expect(input.impacts.map((imp) => imp.impactKind)).toEqual([
+      "receivable_decrease",
+      "construction_enterprise_funds_decrease",
+      "company_project_funds_increase"
+    ]);
+    expect(input.basisSnapshot).toEqual(
+      expect.objectContaining({
+        authority: "confirmed_project_upstream_fund_fact",
+        factType: "affiliate_remittance_to_company",
+        affiliateCompanyContractId: "company-contract-1",
+        affiliateSettlementFactId: null,
+        invoiceRecordId: null,
+        actualPaymentAmountCents: "10000"
+      })
+    );
+    expect(input.basisSnapshot).not.toHaveProperty("payableAmountCents");
+    expect(input.basisSnapshot).not.toHaveProperty("companyUnpaidAmountCents");
+    expect(input.basisSnapshot).not.toHaveProperty("companyDifferenceAmountCents");
+
+    // Replaying when an existing OperatingFact snapshot has no payableAmountCents must not throw
+    tx.operatingFact.findUnique.mockResolvedValueOnce({
+      sourceSnapshot: snapshot!.sourceSnapshot
+    });
+    const replayedSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "fund-fact-remittance-1"
+    });
+    expect(replayedSnapshot).not.toBeNull();
+    expect(adapter.toOperatingFactInput(replayedSnapshot!).input.impacts).toHaveLength(3);
+
+    // Included in opening without settlement/invoice skips company_project_funds_increase
+    tx.projectUpstreamFundFact.findFirst = jest.fn().mockResolvedValue({
+      ...baseRow,
+      affiliateSettlementFactId: null,
+      invoiceRecordId: null,
+      fundOpeningTreatment: "included_in_opening"
+    });
+    const openingSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "fund-fact-remittance-1"
+    });
+    expect(
+      adapter.toOperatingFactInput(openingSnapshot!).input.impacts.map((imp) => imp.impactKind)
+    ).toEqual([
+      "receivable_decrease",
+      "construction_enterprise_funds_decrease"
+    ]);
+
+    // Missing contract still rejected
+    tx.projectUpstreamFundFact.findFirst = jest.fn().mockResolvedValue({
+      ...baseRow,
+      affiliateCompanyContractId: null,
+      affiliateSettlementFactId: null,
+      invoiceRecordId: null
+    });
+    await expect(
+      adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: adapter.sourceType,
+        sourceBusinessId: "fund-fact-remittance-1"
+      })
+    ).rejects.toThrow("施工企业向我方公司拨款缺少对应对上合同");
+
+    // Provided settlement that does not exist still rejected
+    tx.projectUpstreamFundFact.findFirst = jest.fn().mockResolvedValue({
+      ...baseRow,
+      affiliateSettlementFactId: "missing-settlement",
+      invoiceRecordId: null
+    });
+    tx.projectAffiliateSettlementFact.findFirst = jest.fn().mockResolvedValue(null);
+    await expect(
+      adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: adapter.sourceType,
+        sourceBusinessId: "fund-fact-remittance-1"
+      })
+    ).rejects.toThrow("施工企业向我方公司拨款关联的结算不存在或金额无效");
+  });
+
   it("snapshots and replays remittances linked to historical takeover upward Contract + HT-OPEN Settlement and SignedContractSettlement", async () => {
     const adapter = new ProjectUpstreamFundFactOperatingSourceAdapter();
     const historicalUpwardDraft = {

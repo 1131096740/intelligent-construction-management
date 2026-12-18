@@ -76,13 +76,13 @@ export class RequestConstructionPaymentCorrectionDto {
   @IsString({ message: "更正后的我方合同编号必须是文字" })
   affiliateCompanyContractId?: string;
 
-  @ValidateIf((_object, value) => value !== undefined)
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsString({ message: "更正后的施工企业结算事实编号必须是文字" })
-  affiliateSettlementFactId?: string;
+  affiliateSettlementFactId?: string | null;
 
-  @ValidateIf((_object, value) => value !== undefined)
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsString({ message: "更正后的发票编号必须是文字" })
-  invoiceRecordId?: string;
+  invoiceRecordId?: string | null;
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsString({ message: "更正后的依据文件编号必须是文字" })

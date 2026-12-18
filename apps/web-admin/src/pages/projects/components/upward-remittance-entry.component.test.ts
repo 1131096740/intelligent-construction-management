@@ -475,21 +475,6 @@ describe("upward remittance Phase A frontend components and composable", () => {
             })
           };
         }
-        if (name === "../../../components/CompanyBankEventSelect.vue") {
-          return {
-            default: defineComponent({
-              props: ["projectId", "modelValue"],
-              emits: ["update:modelValue"],
-              setup(props, { emit }) {
-                return () =>
-                  h("CompanyBankEventSelect", {
-                    modelValue: props.modelValue,
-                    "onUpdate:modelValue": (value: unknown) => emit("update:modelValue", value)
-                  });
-              }
-            })
-          };
-        }
         if (name === "../../../components/DurableFilePicker.vue") {
           return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
         }
@@ -543,10 +528,19 @@ describe("upward remittance Phase A frontend components and composable", () => {
               ],
               affiliateSettlements: [
                 {
-                  id: "settle-1",
-                  ledgerId: "ledger-1",
+                  id: "settle-latest",
+                  ledgerId: "ledger-latest",
                   affiliateCompanyContractId: "contract-1",
-                  periodLabel: "2026-08",
+                  periodLabel: "2026-08（第2期累计）",
+                  counterpartyName: "我方一公司",
+                  effectDirection: "increase",
+                  amountCents: "250000"
+                },
+                {
+                  id: "settle-older",
+                  ledgerId: "ledger-older",
+                  affiliateCompanyContractId: "contract-1",
+                  periodLabel: "2026-07（第1期累计）",
                   counterpartyName: "我方一公司",
                   effectDirection: "increase",
                   amountCents: "100000"
@@ -614,29 +608,64 @@ describe("upward remittance Phase A frontend components and composable", () => {
     const staffDialogNode = findNodes(staffRoot, (n) => n.tag === "TDialog")[0];
     expect((staffDialogNode?.props.confirmBtn as { content: string }).content).toBe("核实到账并一步确认");
 
-    // Fill remittance form without uploading attachment
-    const selects = findNodes(staffRoot, (n) => n.tag === "TSelect");
-    const contractSelect = selects[0]!;
+    // Default view must NOT mount CompanyBankEventSelect and hides optional invoice/description behind toggle
+    expect(findNodes(staffRoot, (n) => n.tag === "CompanyBankEventSelect")).toHaveLength(0);
+    expect(findNodes(staffRoot, (n) => n.tag === "TSelect")).toHaveLength(1);
+    expect(collectText(staffRoot)).toContain("选择我方合同后自动识别最新累计结算");
+    expect(collectText(staffRoot)).not.toContain("请先在「发票管理」录入");
+
+    // Required validations: missing contract -> blocked
+    (staffDialogNode?.props.onConfirm as () => void)();
+    await flush();
+    expect(recordUpstreamMock).not.toHaveBeenCalled();
+    expect(collectText(staffRoot)).toContain("请选择我方合同");
+
+    // Select contract -> automatically binds latest cumulative settlement (index 0, not older index 1)
+    const contractSelect = findNodes(staffRoot, (n) => n.tag === "TSelect")[0]!;
     (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-1");
     await flush();
     expect(contextMock).toHaveBeenCalledWith("co-1", "2026-08-15");
+    expect(collectText(staffRoot)).toContain("最新累计结算：2026-08（第2期累计） · ¥2500.00");
+    expect(collectText(staffRoot)).not.toContain("2026-07（第1期累计）");
 
-    const settlementSelect = findNodes(staffRoot, (n) => n.tag === "TSelect")[1]!;
-    (settlementSelect.props["onUpdate:modelValue"] as (v: string) => void)("settle-1");
-    const invoiceSelect = findNodes(staffRoot, (n) => n.tag === "TSelect")[2]!;
-    (invoiceSelect.props["onUpdate:modelValue"] as (v: string) => void)("inv-1");
+    // Required validations: missing amount -> blocked
+    (staffDialogNode?.props.onConfirm as () => void)();
+    await flush();
+    expect(recordUpstreamMock).not.toHaveBeenCalled();
+    expect(collectText(staffRoot)).toContain("请填写到账金额");
 
     const amountInput = findNodes(staffRoot, (n) => n.tag === "TInput" && n.props.placeholder === "请输入实际到账金额")[0]!;
     (amountInput.props["onUpdate:modelValue"] as (v: string) => void)("500.00");
+    await flush();
+
+    // Required validations: missing evidenceReference -> blocked
+    (staffDialogNode?.props.onConfirm as () => void)();
+    await flush();
+    expect(recordUpstreamMock).not.toHaveBeenCalled();
+    expect(collectText(staffRoot)).toContain("请填写实际到账核对文字依据");
 
     const evidenceTextarea = findNodes(staffRoot, (n) => n.tag === "TTextarea")[0]!;
     (evidenceTextarea.props["onUpdate:modelValue"] as (v: string) => void)("建行回单 R-001");
+    await flush();
+
+    // Required validations: missing password -> blocked
+    (staffDialogNode?.props.onConfirm as () => void)();
+    await flush();
+    expect(recordUpstreamMock).not.toHaveBeenCalled();
+    expect(collectText(staffRoot)).toContain("请输入当前登录密码以一步确认到账");
 
     const passwordInput = findNodes(staffRoot, (n) => n.tag === "TInput" && n.props.type === "password")[0]!;
     (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("secret-cashier-pw");
 
-    const bankSelect = findNodes(staffRoot, (n) => n.tag === "CompanyBankEventSelect")[0]!;
-    (bankSelect.props["onUpdate:modelValue"] as (v: string) => void)("obs-1");
+    // Expand optional section -> select invoice & description -> submit includes invoiceRecordId & latest settlement
+    const toggleBtn = findNodes(staffRoot, (n) => n.tag === "TButton" && collectText(n).includes("展开更多选填项"))[0]!;
+    (toggleBtn.props.onClick as () => void)();
+    await flush();
+    const expandedSelects = findNodes(staffRoot, (n) => n.tag === "TSelect");
+    expect(expandedSelects).toHaveLength(2);
+    (expandedSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("inv-1");
+    const descInput = findNodes(staffRoot, (n) => n.tag === "TInput" && String(n.props.placeholder ?? "").includes("补充说明"))[0]!;
+    (descInput.props["onUpdate:modelValue"] as (v: string) => void)("含对应发票备注");
     await flush();
 
     // Confirm submit
@@ -655,13 +684,15 @@ describe("upward remittance Phase A frontend components and composable", () => {
         amountCents: "50000",
         companyEntityId: "co-1",
         affiliateCompanyContractId: "contract-1",
-        affiliateSettlementFactId: "settle-1",
+        affiliateSettlementFactId: "settle-latest",
         invoiceRecordId: "inv-1",
         evidenceReference: "建行回单 R-001",
         fundOpeningTreatment: "post_opening_add",
-        bankObservationReference: "obs-1"
+        description: "含对应发票备注"
       })
     );
+    const firstPayload = recordUpstreamMock.mock.calls[0]![1] as Record<string, unknown>;
+    expect("bankObservationReference" in firstPayload).toBe(false);
     expect([...storageMap.values()].join(" ")).not.toContain("secret-cashier-pw");
     expect(collectText(staffRoot)).toContain("收款公司账户余额与项目资金池已同步增加");
 
@@ -680,7 +711,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
     staffApp.unmount();
   });
 
-  it("ConstructionEnterprisePaymentDialog supports takeover contracts + opening settlements, contractName labels, empty-invoice guidance, and linkage clearing", async () => {
+  it("ConstructionEnterprisePaymentDialog auto-binds latest settlement, allows submission with zero settlement and zero invoice, and clears stale optional invoice on contract switch", async () => {
     const recordUpstreamMock = vi.fn().mockResolvedValue({
       id: "fact-takeover-1",
       settlementCoverage: { overpaidCents: "0" }
@@ -703,9 +734,6 @@ describe("upward remittance Phase A frontend components and composable", () => {
             user: { id: "user-1", roleKeys: ["finance_staff"], globalRoleKeys: ["finance_staff"] }
           })
         };
-      }
-      if (name === "../../../components/CompanyBankEventSelect.vue") {
-        return { default: defineComponent({ props: ["projectId", "modelValue"], render: () => h("CompanyBankEventSelect") }) };
       }
       if (name === "../../../components/DurableFilePicker.vue") {
         return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
@@ -749,7 +777,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
                 companyEntityNameSnapshot: "我方一公司"
               },
               {
-                id: "contract-same-name",
+                id: "contract-no-settlement",
                 contractReference: "HT-CEMENT-02",
                 contractName: "HT-CEMENT-02",
                 companyEntityId: "co-2",
@@ -758,22 +786,22 @@ describe("upward remittance Phase A frontend components and composable", () => {
             ],
             affiliateSettlements: [
               {
-                id: "settle-opening-1",
-                ledgerId: "ledger-opening-1",
+                id: "settle-opening-latest",
+                ledgerId: "ledger-opening-latest",
                 affiliateCompanyContractId: "contract-takeover-sand",
-                periodLabel: "历史接管期初已结",
+                periodLabel: "2026-08累计结算",
                 counterpartyName: "我方一公司",
                 effectDirection: "increase",
                 amountCents: "30000000"
               },
               {
-                id: "settle-co2-1",
-                ledgerId: "ledger-co2-1",
-                affiliateCompanyContractId: "contract-same-name",
-                periodLabel: "2026-09",
-                counterpartyName: "我方二公司",
+                id: "settle-opening-old",
+                ledgerId: "ledger-opening-old",
+                affiliateCompanyContractId: "contract-takeover-sand",
+                periodLabel: "历史接管期初已结",
+                counterpartyName: "我方一公司",
                 effectDirection: "increase",
-                amountCents: "50000"
+                amountCents: "15000000"
               }
             ],
             invoices: [
@@ -808,46 +836,40 @@ describe("upward remittance Phase A frontend components and composable", () => {
 
     const dialogNode = findNodes(root, (n) => n.tag === "TDialog")[0]!;
     const initialSelects = findNodes(root, (n) => n.tag === "TSelect");
+    expect(initialSelects).toHaveLength(1);
     const contractSelect = initialSelects[0]!;
     const contractOptions = contractSelect.props.options as Array<{ label: string; value: string }>;
     expect(contractOptions).toEqual([
       { label: "我方一公司 · HT-SAND-01 · 砂石供应合同", value: "contract-takeover-sand" },
-      { label: "我方二公司 · HT-CEMENT-02", value: "contract-same-name" }
+      { label: "我方二公司 · HT-CEMENT-02", value: "contract-no-settlement" }
     ]);
-    // Before selecting a contract, settlement list is empty and no empty-invoice guidance is shown
-    expect(initialSelects[1]!.props.options).toEqual([]);
-    expect(collectText(root)).not.toContain("当前未查到该公司开具给施工企业的有效发票");
+    expect(findNodes(root, (n) => n.tag === "CompanyBankEventSelect")).toHaveLength(0);
+    expect(collectText(root)).not.toContain("发票管理");
 
-    // Select takeover contract with invoice and opening settlement
+    // 1. Select takeover contract -> auto-binds latest settlement, optional invoice stays collapsed
     (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-takeover-sand");
     await flush();
-    const afterTakeoverSelects = findNodes(root, (n) => n.tag === "TSelect");
-    expect(afterTakeoverSelects[1]!.props.options).toEqual([
-      { label: "历史接管期初已结 · ¥300000.00", value: "settle-opening-1" }
-    ]);
-    expect(afterTakeoverSelects[2]!.props.options).toEqual([
+    expect(collectText(root)).toContain("最新累计结算：2026-08累计结算 · ¥300000.00");
+
+    // Expand optional section and select an invoice, then switch to co-2 contract (no settlements, no invoices)
+    const toggleBtn = findNodes(root, (n) => n.tag === "TButton" && collectText(n).includes("展开更多选填项"))[0]!;
+    (toggleBtn.props.onClick as () => void)();
+    await flush();
+    const invoiceSelect = findNodes(root, (n) => n.tag === "TSelect")[1]!;
+    expect(invoiceSelect.props.options).toEqual([
       { label: "01100/668899 · ¥150000.00", value: "inv-sand-1" }
     ]);
-    expect(collectText(root)).not.toContain("当前未查到该公司开具给施工企业的有效发票");
-
-    (afterTakeoverSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("settle-opening-1");
-    (afterTakeoverSelects[2]!.props["onUpdate:modelValue"] as (v: string) => void)("inv-sand-1");
+    (invoiceSelect.props["onUpdate:modelValue"] as (v: string) => void)("inv-sand-1");
     await flush();
 
-    // Switch to co-2 contract (no invoices) -> clears stale settlement & invoice, shows gentle invoice hint
-    (afterTakeoverSelects[0]!.props["onUpdate:modelValue"] as (v: string) => void)("contract-same-name");
+    // 2. Switch to contract with NO settlements and NO invoices -> clears stale invoice, shows prepay notice, no invoice-management alert
+    (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-no-settlement");
     await flush();
-    const afterSwitchSelects = findNodes(root, (n) => n.tag === "TSelect");
-    expect(afterSwitchSelects[1]!.props.modelValue).toBe("");
-    expect(afterSwitchSelects[2]!.props.modelValue).toBe("");
-    expect(afterSwitchSelects[1]!.props.options).toEqual([
-      { label: "2026-09 · ¥500.00", value: "settle-co2-1" }
-    ]);
-    expect(afterSwitchSelects[2]!.props.options).toEqual([]);
-    expect(collectText(root)).toContain("当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账");
+    expect(collectText(root)).toContain("暂无已生效结算（按预收/无结算工程款直接入账）");
+    expect(collectText(root)).not.toContain("当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入");
+    expect(findNodes(root, (n) => n.tag === "TSelect")[1]!.props.modelValue).toBe("");
 
-    // Fill settlement/amount/evidence/password but missing invoice -> strictly blocked
-    (afterSwitchSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("settle-co2-1");
+    // Submit with ZERO settlement and ZERO invoice -> succeeds cleanly and omits affiliateSettlementFactId & invoiceRecordId
     const amountInput = findNodes(root, (n) => n.tag === "TInput" && n.props.placeholder === "请输入实际到账金额")[0]!;
     (amountInput.props["onUpdate:modelValue"] as (v: string) => void)("1000.00");
     const evidenceTextarea = findNodes(root, (n) => n.tag === "TTextarea")[0]!;
@@ -857,44 +879,48 @@ describe("upward remittance Phase A frontend components and composable", () => {
     await flush();
     (dialogNode.props.onConfirm as () => void)();
     await flush();
-    expect(recordUpstreamMock).not.toHaveBeenCalled();
-    expect(collectText(root)).toContain("转我方必须保留公司、对上合同、结算和发票完整链路");
 
-    // Switch back to takeover contract -> stale co-2 settlement cleared, hint disappears
-    (afterSwitchSelects[0]!.props["onUpdate:modelValue"] as (v: string) => void)("contract-takeover-sand");
-    await flush();
-    const backSelects = findNodes(root, (n) => n.tag === "TSelect");
-    expect(backSelects[1]!.props.modelValue).toBe("");
-    expect(collectText(root)).not.toContain("当前未查到该公司开具给施工企业的有效发票");
-
-    // Missing settlement even with invoice selected -> strictly blocked
-    (backSelects[2]!.props["onUpdate:modelValue"] as (v: string) => void)("inv-sand-1");
-    await flush();
-    (dialogNode.props.onConfirm as () => void)();
-    await flush();
-    expect(recordUpstreamMock).not.toHaveBeenCalled();
-    expect(collectText(root)).toContain("转我方必须保留公司、对上合同、结算和发票完整链路");
-
-    // Select opening settlement -> submits cleanly with complete linkage payload
-    (backSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("settle-opening-1");
-    await flush();
-    (dialogNode.props.onConfirm as () => void)();
-    await flush();
-    expect(recordUpstreamMock).toHaveBeenCalledWith(
-      "proj-1",
+    expect(recordUpstreamMock).toHaveBeenCalledTimes(1);
+    const prepayPayload = recordUpstreamMock.mock.calls[0]![1] as Record<string, unknown>;
+    expect(prepayPayload).toEqual(
       expect.objectContaining({
         confirmedReceipt: true,
         confirmationPassword: "cashier-pw",
         factType: "affiliate_remittance_to_company",
-        companyEntityId: "co-1",
-        affiliateCompanyContractId: "contract-takeover-sand",
-        affiliateSettlementFactId: "settle-opening-1",
-        invoiceRecordId: "inv-sand-1",
+        companyEntityId: "co-2",
+        affiliateCompanyContractId: "contract-no-settlement",
         amountCents: "100000",
         evidenceReference: "工行回单 T-100",
         fundOpeningTreatment: "post_opening_add"
       })
     );
+    expect("affiliateSettlementFactId" in prepayPayload).toBe(false);
+    expect("invoiceRecordId" in prepayPayload).toBe(false);
+    expect("bankObservationReference" in prepayPayload).toBe(false);
+
+    // 3. Switch back to takeover contract -> auto-binds latest settlement without needing manual settlement selection or invoice
+    recordUpstreamMock.mockClear();
+    (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-takeover-sand");
+    await flush();
+    expect(collectText(root)).toContain("最新累计结算：2026-08累计结算 · ¥300000.00");
+    (evidenceTextarea.props["onUpdate:modelValue"] as (v: string) => void)("工行回单 T-101");
+    (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("cashier-pw");
+    await flush();
+    (dialogNode.props.onConfirm as () => void)();
+    await flush();
+
+    expect(recordUpstreamMock).toHaveBeenCalledTimes(1);
+    const settledPayload = recordUpstreamMock.mock.calls[0]![1] as Record<string, unknown>;
+    expect(settledPayload).toEqual(
+      expect.objectContaining({
+        companyEntityId: "co-1",
+        affiliateCompanyContractId: "contract-takeover-sand",
+        affiliateSettlementFactId: "settle-opening-latest",
+        amountCents: "100000",
+        evidenceReference: "工行回单 T-101"
+      })
+    );
+    expect("invoiceRecordId" in settledPayload).toBe(false);
     app.unmount();
   });
 
@@ -1079,6 +1105,15 @@ describe("upward remittance Phase A frontend components and composable", () => {
     expect(collectText(writeRoot)).toContain("核实到账并一步确认");
     expect(collectText(writeRoot)).toContain("回单附件（选填）");
     expect(findNodes(writeRoot, (n) => n.tag === "section" && n.props["aria-label"] === "收款公司资金账户联动校验")).toHaveLength(1);
+    // Default view must NOT mount CompanyBankEventSelect (prevents permission red alert on tab open)
+    expect(findNodes(writeRoot, (n) => n.tag === "CompanyBankEventSelect")).toHaveLength(0);
+    const bankToggleBtn = findNodes(
+      writeRoot,
+      (n) => n.tag === "TButton" && collectText(n).includes("展开关联已核验银行流水")
+    )[0]!;
+    (bankToggleBtn.props.onClick as () => void)();
+    await flush();
+    expect(findNodes(writeRoot, (n) => n.tag === "CompanyBankEventSelect")).toHaveLength(1);
     writeApp.unmount();
   });
 
@@ -1208,11 +1243,13 @@ describe("upward remittance Phase A frontend components and composable", () => {
               projectId: "proj-1",
               affiliateCompanyContracts: [
                 { id: "contract-1", contractReference: "HT-1", contractName: "砂石供应合同", companyEntityId: "co-1", companyEntityNameSnapshot: "我方一公司" },
-                { id: "contract-2", contractReference: "HT-2", contractName: "HT-2", companyEntityId: "co-2", companyEntityNameSnapshot: "我方二公司" }
+                { id: "contract-2", contractReference: "HT-2", contractName: "HT-2", companyEntityId: "co-2", companyEntityNameSnapshot: "我方二公司" },
+                { id: "contract-3", contractReference: "HT-3", contractName: "无结算预收合同", companyEntityId: "co-2", companyEntityNameSnapshot: "我方二公司" }
               ],
               affiliateSettlements: [
                 { id: "settle-1", affiliateCompanyContractId: "contract-1", periodLabel: "2026-08", amountCents: "100000" },
-                { id: "settle-2", affiliateCompanyContractId: "contract-2", periodLabel: "历史接管期初已结", amountCents: "200000" }
+                { id: "settle-2-latest", affiliateCompanyContractId: "contract-2", periodLabel: "2026-09累计", amountCents: "350000" },
+                { id: "settle-2-old", affiliateCompanyContractId: "contract-2", periodLabel: "历史接管期初已结", amountCents: "200000" }
               ],
               invoices: [{ id: "inv-1", invoiceCode: "001", invoiceNumber: "888", sellerName: "我方一公司", totalAmountCents: "100000" }],
               upstreamSettlements: []
@@ -1406,7 +1443,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
     );
     sameDayApp.unmount();
 
-    // 6. Switching contract in correction drawer renders contractName labels, clears stale settlement/invoice, shows empty-invoice hint, and blocks missing settlement/invoice
+    // 6. Switching contract in correction drawer auto-binds latest settlement, removes empty-invoice alert, and allows zero-settlement + zero-invoice submission
     requestMock.mockClear();
     const SwitchDrawer = buildDrawer(["finance_director"]);
     const switchRoot = makeNode("root");
@@ -1421,41 +1458,109 @@ describe("upward remittance Phase A frontend components and composable", () => {
 
     const switchDialog = findNodes(switchRoot, (n) => n.tag === "TDialog")[0]!;
     const switchSelects = findNodes(switchDialog, (n) => n.tag === "TSelect");
+    // Only 2 selects now: contract & optional invoice (settlement is readonly auto-bound)
+    expect(switchSelects).toHaveLength(2);
     expect(switchSelects[0]!.props.options).toEqual([
       { label: "我方一公司 · HT-1 · 砂石供应合同", value: "contract-1" },
-      { label: "我方二公司 · HT-2", value: "contract-2" }
+      { label: "我方二公司 · HT-2", value: "contract-2" },
+      { label: "我方二公司 · HT-3 · 无结算预收合同", value: "contract-3" }
     ]);
-    expect(collectText(switchDialog)).not.toContain("当前未查到该公司开具给施工企业的有效发票");
+    expect(collectText(switchDialog)).toContain("最新累计结算：2026-08 · ¥1000.00");
+    expect(collectText(switchDialog)).not.toContain("发票管理");
 
-    // Switch to contract-2 (co-2, no invoices) -> clears stale settlement & invoice, shows hint
+    // Switch to contract-2 (co-2, 2 settlements, no invoices) -> auto-binds latest settlement & clears stale invoice, submits without invoice
     (switchSelects[0]!.props["onUpdate:modelValue"] as (v: string) => void)("contract-2");
     await flush();
     const afterDrawerSwitchSelects = findNodes(switchDialog, (n) => n.tag === "TSelect");
     expect(afterDrawerSwitchSelects[1]!.props.modelValue).toBe("");
-    expect(afterDrawerSwitchSelects[2]!.props.modelValue).toBe("");
-    expect(afterDrawerSwitchSelects[1]!.props.options).toEqual([
-      { label: "历史接管期初已结 · ¥2000.00", value: "settle-2" }
-    ]);
-    expect(collectText(switchDialog)).toContain("当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账");
+    expect(collectText(switchDialog)).toContain("最新累计结算：2026-09累计 · ¥3500.00");
+    expect(collectText(switchDialog)).not.toContain("请先在「发票管理」录入");
 
     const switchReasonInput = findNodes(switchDialog, (n) => n.tag === "TInput")[2]!;
     (switchReasonInput.props["onUpdate:modelValue"] as (v: string) => void)("切换至二公司合同");
     await flush();
     (switchDialog.props.onConfirm as () => void)();
     await flush();
-    expect(requestMock).not.toHaveBeenCalled();
-    expect(collectText(switchDialog)).toContain("请选择更正后的对应已确认结算");
-
-    (afterDrawerSwitchSelects[1]!.props["onUpdate:modelValue"] as (v: string) => void)("settle-2");
-    await flush();
-    (switchDialog.props.onConfirm as () => void)();
-    await flush();
-    expect(requestMock).not.toHaveBeenCalled();
-    expect(collectText(switchDialog)).toContain("请选择更正后的对应有效发票");
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    const switchPayload = requestMock.mock.calls[0]![1] as Record<string, unknown>;
+    expect(switchPayload).toEqual(
+      expect.objectContaining({
+        affiliateCompanyContractId: "contract-2",
+        affiliateSettlementFactId: "settle-2-latest",
+        invoiceRecordId: null
+      })
+    );
     switchApp.unmount();
+
+    // 7. Switching to contract-3 (no settlements, no invoices) explicitly clears affiliateSettlementFactId & invoiceRecordId with null
+    requestMock.mockClear();
+    const PrepayDrawer = buildDrawer(["finance_director"]);
+    const prepayRoot = makeNode("root");
+    const prepayApp = testRenderer.createApp(PrepayDrawer, { modelValue: true, projectId: "proj-1", canConfirm: true });
+    registerTDesignStubs(prepayApp);
+    prepayApp.mount(prepayRoot);
+    await flush();
+
+    const prepayButtons = findNodes(prepayRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"));
+    (prepayButtons[0]!.props.onClick as () => void)();
+    await flush();
+
+    const prepayDialog = findNodes(prepayRoot, (n) => n.tag === "TDialog")[0]!;
+    const prepaySelects = findNodes(prepayDialog, (n) => n.tag === "TSelect");
+    (prepaySelects[0]!.props["onUpdate:modelValue"] as (v: string) => void)("contract-3");
+    await flush();
+    expect(collectText(prepayDialog)).toContain("暂无已生效结算（按预收/无结算工程款直接入账）");
+
+    const prepayReasonInput = findNodes(prepayDialog, (n) => n.tag === "TInput")[2]!;
+    (prepayReasonInput.props["onUpdate:modelValue"] as (v: string) => void)("切换至无结算预收合同");
+    await flush();
+    (prepayDialog.props.onConfirm as () => void)();
+    await flush();
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    const prepayDrawerPayload = requestMock.mock.calls[0]![1] as Record<string, unknown>;
+    expect(prepayDrawerPayload).toEqual(
+      expect.objectContaining({
+        affiliateCompanyContractId: "contract-3",
+        affiliateSettlementFactId: null,
+        invoiceRecordId: null
+      })
+    );
+    prepayApp.unmount();
+
+    // 8. Staying on same contract-1 and explicitly clearing optional invoice sends invoiceRecordId: null while keeping latest settlement
+    requestMock.mockClear();
+    const ClearInvoiceDrawer = buildDrawer(["finance_director"]);
+    const clearInvRoot = makeNode("root");
+    const clearInvApp = testRenderer.createApp(ClearInvoiceDrawer, { modelValue: true, projectId: "proj-1", canConfirm: true });
+    registerTDesignStubs(clearInvApp);
+    clearInvApp.mount(clearInvRoot);
+    await flush();
+
+    const clearInvButtons = findNodes(clearInvRoot, (n) => n.tag === "TButton" && collectText(n).includes("更正"));
+    (clearInvButtons[0]!.props.onClick as () => void)();
+    await flush();
+
+    const clearInvDialog = findNodes(clearInvRoot, (n) => n.tag === "TDialog")[0]!;
+    const clearInvSelects = findNodes(clearInvDialog, (n) => n.tag === "TSelect");
+    // Simulate TSelect clearable emitting undefined / empty string
+    (clearInvSelects[1]!.props["onUpdate:modelValue"] as (v: unknown) => void)(undefined);
+    const clearInvReasonInput = findNodes(clearInvDialog, (n) => n.tag === "TInput")[2]!;
+    (clearInvReasonInput.props["onUpdate:modelValue"] as (v: string) => void)("原发票误挂需解除关联");
+    await flush();
+    (clearInvDialog.props.onConfirm as () => void)();
+    await flush();
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(requestMock.mock.calls[0]![1]).toEqual(
+      expect.objectContaining({
+        affiliateCompanyContractId: "contract-1",
+        affiliateSettlementFactId: "settle-1",
+        invoiceRecordId: null
+      })
+    );
+    clearInvApp.unmount();
   });
 
-  it("ProjectOperatingOverviewPage enforces accountant readonly, comprehensive downstream-only, and finance_staff upward remittance access", () => {
+  it("ProjectOperatingOverviewPage enforces accountant readonly, auto-binds latest settlement, allows optional settlement/invoice, and removes invoice-management alert", () => {
     const overviewSource = fs.readFileSync(
       path.join(srcRoot, "pages/projects/ProjectOperatingOverviewPage.vue"),
       "utf8"
@@ -1470,8 +1575,11 @@ describe("upward remittance Phase A frontend components and composable", () => {
     expect(overviewSource).toContain("evidenceReference");
     expect(overviewSource).toContain("fundOpeningTreatment");
     expect(overviewSource).toContain("formatAffiliateCompanyContractLabel");
-    expect(overviewSource).toContain("upwardRemittanceInvoiceMissing");
-    expect(overviewSource).toContain("当前未查到该公司开具给施工企业的有效发票，请先在「发票管理」录入后再登记到账");
+    expect(overviewSource).toContain("affiliateSettlementSelectOptions.value[0]?.value ?? \"\"");
+    expect(overviewSource).not.toContain("upwardRemittanceInvoiceMissing");
+    expect(overviewSource).not.toContain("请先在「发票管理」录入后再登记到账");
+    expect(overviewSource).not.toContain("requiredText(\n              form.affiliateSettlementFactId");
+    expect(overviewSource).not.toContain("requiredText(form.invoiceRecordId");
     expect(overviewSource).not.toMatch(/localStorage\.setItem\([^)]*Password/i);
 
     // Ensure submitReceipt calls loadOverview() BEFORE finishReceiptSubmission(...) in both paths so receiptMessage is preserved
