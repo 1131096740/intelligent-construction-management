@@ -652,6 +652,16 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
           mimeType: "application/msword",
           sizeBytes: 171008,
           uploadedAt: "2026-12-10T00:00:00Z"
+        },
+        {
+          id: "df-2",
+          fileId: "file-xlsx-1",
+          fileRole: "draft_document",
+          displayOrder: 1,
+          originalName: "1.合同单价表-惠丰-云南聪清.xlsx",
+          mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          sizeBytes: 24576,
+          uploadedAt: "2026-12-10T00:01:00Z"
         }
       ],
       signedFiles: [
@@ -685,6 +695,13 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
           fileName: "20250927贵铝项目混凝土采购合同.doc",
           mimeType: "application/msword",
           sizeBytes: 171008
+        },
+        {
+          id: "df-2",
+          fileId: "file-xlsx-1",
+          fileName: "1.合同单价表-惠丰-云南聪清.xlsx",
+          mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          sizeBytes: 24576
         }
       ]
     });
