@@ -3456,6 +3456,7 @@ export class FileService {
     if (
       businessType !== "settlement" &&
       businessType !== "payment_request" &&
+      businessType !== "project_fund_plan" &&
       businessType !== "expense_claim" &&
       !ADDITIONAL_APPROVAL_TITLES[businessType]
     ) {
@@ -3504,6 +3505,54 @@ export class FileService {
       if (businessType === "employee_registration") {
         if (await this.hasGlobalRole(tx, actorUserId, ["chairman", "comprehensive_director"])) return;
         throw new ForbiddenException("当前账号无权下载该入职审批单");
+      }
+      if (businessType === "project_fund_plan") {
+        const plan = await tx.paymentPlan.findUnique({
+          where: { id: businessId },
+          select: { id: true, projectId: true, createdByUserId: true, submittedByUserId: true }
+        });
+        if (!plan) {
+          throw new ForbiddenException("项目资金计划表不存在或当前账号无权下载审批单");
+        }
+        if (plan.createdByUserId === actorUserId || plan.submittedByUserId === actorUserId) {
+          return;
+        }
+        // 三高管（含未签字的董事长/总经理/副总经理）与全局财务/综合/合同/物资管理岗均可下载汇总审批单
+        if (
+          await this.hasGlobalRole(tx, actorUserId, [
+            "chairman",
+            "general_manager",
+            "deputy_general_manager",
+            "finance_director",
+            "finance_accountant",
+            "finance_staff",
+            "comprehensive_director",
+            "contract_director",
+            "material_director"
+          ])
+        ) {
+          return;
+        }
+        // 本项目内有读取权限的业务岗位（项目经理、合同员、综合部职员等）
+        if (
+          await this.hasProjectRole(tx, actorUserId, plan.projectId, [
+            "project_manager",
+            "contract_director",
+            "contract_staff",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "finance_director",
+            "finance_accountant",
+            "finance_staff",
+            "material_director",
+            "deputy_general_manager",
+            "chairman",
+            "general_manager"
+          ])
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该项目资金计划审批单");
       }
       if (businessType === "general_procurement") {
         const gp = await tx.generalProcurement.findUnique({
@@ -6190,6 +6239,13 @@ export class FileService {
     if (businessType === "payment_request") {
       const payment = await tx.paymentRequest.findUnique({ where: { id: businessId } });
       return payment?.projectId ?? null;
+    }
+    if (businessType === "project_fund_plan") {
+      const plan = await tx.paymentPlan.findUnique({
+        where: { id: businessId },
+        select: { projectId: true }
+      });
+      return plan?.projectId ?? null;
     }
     if (businessType === "project_expense_request") {
       const expense = await tx.projectExpenseRequest.findUnique({ where: { id: businessId } });

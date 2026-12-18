@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 84,
-    "exportedFunctionCount": 953,
-    "transportWrapperCount": 928,
+    "apiModuleCount": 85,
+    "exportedFunctionCount": 965,
+    "transportWrapperCount": 940,
     "pureExportCount": 25,
-    "mainRequestBindingCount": 1013,
+    "mainRequestBindingCount": 1025,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 954,
-    "productionConsumerCount": 814,
+    "requestEdgeCount": 966,
+    "productionConsumerCount": 826,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 584,
-    "reachableProductionModuleCount": 570
+    "productionModuleCount": 592,
+    "reachableProductionModuleCount": 578
   },
   "wrappers": [
     {
@@ -12586,7 +12586,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 63,
+          "sourceLine": 68,
           "method": "GET",
           "path": "/funds-workbench",
           "normalizedPath": "/funds-workbench",
@@ -18183,6 +18183,357 @@
       "unreachableConsumers": []
     },
     {
+      "name": "approvePaymentPlan",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 189,
+          "method": "POST",
+          "path": "/project-fund-plans/:param/approve",
+          "normalizedPath": "/project-fund-plans/:param/approve",
+          "normalizedKey": "POST /project-fund-plans/:param/approve",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "approvePaymentPlan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createPaymentPlan",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 124,
+          "method": "POST",
+          "path": "/project-fund-plans",
+          "normalizedPath": "/project-fund-plans",
+          "normalizedKey": "POST /project-fund-plans",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createPaymentPlan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "deletePaymentPlan",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 150,
+          "method": "DELETE",
+          "path": "/project-fund-plans/:param",
+          "normalizedPath": "/project-fund-plans/:param",
+          "normalizedKey": "DELETE /project-fund-plans/:param",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "deletePaymentPlan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentPlanBalancePreview",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 89,
+          "method": "GET",
+          "path": "/project-fund-plans/balance-preview?:param",
+          "normalizedPath": "/project-fund-plans/balance-preview",
+          "normalizedKey": "GET /project-fund-plans/balance-preview",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentPlanBalancePreview"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentPlanCreateCapability",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 63,
+          "method": "GET",
+          "path": "/project-fund-plans/create-capability",
+          "normalizedPath": "/project-fund-plans/create-capability",
+          "normalizedKey": "GET /project-fund-plans/create-capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentPlanCreateCapability"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentPlanDetail",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 116,
+          "method": "GET",
+          "path": "/project-fund-plans/:param",
+          "normalizedPath": "/project-fund-plans/:param",
+          "normalizedKey": "GET /project-fund-plans/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentPlanDetail"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentPlanProjectCandidates",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 76,
+          "method": "GET",
+          "path": "/project-fund-plans/project-candidates?:param",
+          "normalizedPath": "/project-fund-plans/project-candidates",
+          "normalizedKey": "GET /project-fund-plans/project-candidates",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentPlanProjectCandidates"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentPlans",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 108,
+          "method": "GET",
+          "path": "/project-fund-plans",
+          "normalizedPath": "/project-fund-plans",
+          "normalizedKey": "GET /project-fund-plans",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentPlans"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "rejectPaymentPlan",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 202,
+          "method": "POST",
+          "path": "/project-fund-plans/:param/reject",
+          "normalizedPath": "/project-fund-plans/:param/reject",
+          "normalizedKey": "POST /project-fund-plans/:param/reject",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "rejectPaymentPlan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "submitPaymentPlan",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 163,
+          "method": "POST",
+          "path": "/project-fund-plans/:param/submit",
+          "normalizedPath": "/project-fund-plans/:param/submit",
+          "normalizedKey": "POST /project-fund-plans/:param/submit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "submitPaymentPlan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "updatePaymentPlan",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 137,
+          "method": "PATCH",
+          "path": "/project-fund-plans/:param",
+          "normalizedPath": "/project-fund-plans/:param",
+          "normalizedKey": "PATCH /project-fund-plans/:param",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "updatePaymentPlan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "withdrawPaymentPlan",
+      "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 176,
+          "method": "POST",
+          "path": "/project-fund-plans/:param/withdraw",
+          "normalizedPath": "/project-fund-plans/:param/withdraw",
+          "normalizedKey": "POST /project-fund-plans/:param/withdraw",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "withdrawPaymentPlan"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-plan.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "cancelPrincipalRepaymentBackfill",
       "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
       "kind": "transport",
@@ -18650,6 +19001,7 @@
         "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -21848,6 +22200,8 @@
         "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
         "apps/web-admin/src/pages/home/HomePage.vue",
         "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanListPage.vue",
         "apps/web-admin/src/pages/payments/PaymentListPage.vue",
         "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
         "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
@@ -23016,7 +23370,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 112,
+          "sourceLine": 120,
           "method": "GET",
           "path": "/payment-executions/:param/voucher-ticket",
           "normalizedPath": "/payment-executions/:param/voucher-ticket",
@@ -23030,7 +23384,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 114,
+          "sourceLine": 122,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -23055,7 +23409,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 86,
+          "sourceLine": 94,
           "method": "GET",
           "path": "/payment-executions/recorded-items",
           "normalizedPath": "/payment-executions/recorded-items",
@@ -23082,7 +23436,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 56,
+          "sourceLine": 60,
           "method": "GET",
           "path": "/payment-executions/:param/registration-options",
           "normalizedPath": "/payment-executions/:param/registration-options",
@@ -23109,7 +23463,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 103,
           "method": "GET",
           "path": "/payment-executions/results/:param",
           "normalizedPath": "/payment-executions/results/:param",
@@ -23136,7 +23490,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 55,
+          "sourceLine": 59,
           "method": "GET",
           "path": "/payment-executions/work-items",
           "normalizedPath": "/payment-executions/work-items",
@@ -23163,7 +23517,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 88,
+          "sourceLine": 96,
           "method": "POST",
           "path": "/payment-executions/:param/registrations",
           "normalizedPath": "/payment-executions/:param/registrations",
@@ -23192,7 +23546,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 103,
+          "sourceLine": 111,
           "method": "POST",
           "path": "/payment-executions/:param/voucher",
           "normalizedPath": "/payment-executions/:param/voucher",
@@ -23207,7 +23561,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 101,
+          "sourceLine": 109,
           "method": "POST",
           "path": "/payment-executions/:param/voucher-file-uploads",
           "normalizedPath": "/payment-executions/:param/voucher-file-uploads",
@@ -23235,7 +23589,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 97,
+          "sourceLine": 105,
           "method": "POST",
           "path": "/payment-executions/:param/recovery-proof",
           "normalizedPath": "/payment-executions/:param/recovery-proof",
@@ -28257,7 +28611,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 295,
+          "sourceLine": 299,
           "method": "POST",
           "path": "/user-form-drafts",
           "normalizedPath": "/user-form-drafts",
@@ -28287,7 +28641,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 326,
           "method": "DELETE",
           "path": "/user-form-drafts/:param",
           "normalizedPath": "/user-form-drafts/:param",
@@ -28320,7 +28674,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 283,
+          "sourceLine": 287,
           "method": "GET",
           "path": "/user-form-drafts/:param",
           "normalizedPath": "/user-form-drafts/:param",
@@ -28376,7 +28730,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 277,
+          "sourceLine": 281,
           "method": "GET",
           "path": "/user-form-drafts",
           "normalizedPath": "/user-form-drafts",
@@ -28423,7 +28777,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 312,
+          "sourceLine": 316,
           "method": "PATCH",
           "path": "/user-form-drafts/:param",
           "normalizedPath": "/user-form-drafts/:param",

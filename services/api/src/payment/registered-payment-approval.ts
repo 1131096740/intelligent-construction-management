@@ -3,13 +3,55 @@ import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
 import type { Prisma } from "@prisma/client";
 
 /** The latest real payment-approval round governs new registered execution.
- * Filtering approved status in the query would accidentally revive an old round. */
+ * Filtering approved status in the query would accidentally revive an old round.
+ * When `paymentPlanId != null`, authority comes from the parent approved `PaymentPlan`
+ * and its latest `project_fund_plan / payment_plan.approve` round (aligned with Migration #412). */
 export async function currentRegisteredPaymentApproval(tx: Prisma.TransactionClient, paymentId: string) {
-  const [round,next] = await tx.approvalInstance.findMany({
-    where:{businessType:"payment_request",businessId:paymentId,flowType:"payment.approve"},
-    orderBy:{createdAt:"desc"},take:2
+  const payment = typeof tx.paymentRequest?.findUnique === "function"
+    ? await tx.paymentRequest.findUnique({
+        where: { id: paymentId },
+        select: { id: true, projectId: true, paymentPlanId: true }
+      })
+    : null;
+
+  if (payment?.paymentPlanId) {
+    const [plan, planItem] = await Promise.all([
+      tx.paymentPlan.findUnique({
+        where: { id: payment.paymentPlanId },
+        select: { id: true, projectId: true, status: true }
+      }),
+      tx.paymentPlanItem.findFirst({
+        where: { paymentPlanId: payment.paymentPlanId, paymentRequestId: payment.id },
+        select: { id: true }
+      })
+    ]);
+    if (!plan || plan.projectId !== payment.projectId || plan.status !== "approved" || !planItem) {
+      return null;
+    }
+    const [round, next] = await tx.approvalInstance.findMany({
+      where: {
+        businessType: "project_fund_plan",
+        businessId: payment.paymentPlanId,
+        flowType: "payment_plan.approve"
+      },
+      orderBy: { createdAt: "desc" },
+      take: 2
+    });
+    if (!round || (next && next.createdAt.getTime() === round.createdAt.getTime())) return null;
+    return round.status === "approved" &&
+      round.businessType === "project_fund_plan" &&
+      round.businessId === payment.paymentPlanId &&
+      round.flowType === "payment_plan.approve"
+      ? round
+      : null;
+  }
+
+  const [round, next] = await tx.approvalInstance.findMany({
+    where: { businessType: "payment_request", businessId: paymentId, flowType: "payment.approve" },
+    orderBy: { createdAt: "desc" },
+    take: 2
   });
-  if (!round || (next && next.createdAt.getTime()===round.createdAt.getTime())) return null;
+  if (!round || (next && next.createdAt.getTime() === round.createdAt.getTime())) return null;
   return round?.status === "approved" && round.businessType === "payment_request" && round.businessId === paymentId && round.flowType === "payment.approve" ? round : null;
 }
 

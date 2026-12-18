@@ -46,6 +46,7 @@ const DETAIL_PREFIX_TITLES: ReadonlyArray<readonly [prefix: string, title: strin
   ["/结算模板库/", "结算模板详情"],
   ["/结算模板工作台/", "结算模板治理"],
   ["/结算管理/", "结算详情"],
+  ["/项目资金计划/", "项目资金计划详情"],
   ["/付款管理/", "付款详情"],
   ["/合作单位档案/", "合作单位详情"],
   ["/business-parties/", "合作单位详情"],

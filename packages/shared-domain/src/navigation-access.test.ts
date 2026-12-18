@@ -253,4 +253,35 @@ describe("navigation entry access matrix", () => {
     }
     expect(NAVIGATION_ENTRY_ACCESS.historical_operating_takeover).toBeDefined();
   });
+
+  it("项目资金计划入口由 payment_plan.read 单真相驱动，覆盖编报/审批/财务只读岗，严禁普通员工与技术管理员", () => {
+    const allowedRoles: readonly RoleKey[] = [
+      "project_manager",
+      "contract_director",
+      "contract_staff",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "finance_director",
+      "finance_accountant",
+      "finance_staff",
+      "material_director",
+      "deputy_general_manager",
+      "chairman",
+      "general_manager"
+    ];
+    for (const role of allowedRoles) {
+      expect(visible(role).has("project_fund_plan"), `${role} 应可见项目资金计划`).toBe(true);
+    }
+    for (const denied of [
+      "employee",
+      "super_admin",
+      "budget_staff",
+      "budget_director",
+      "engineering_tech",
+      "engineering_foreman",
+      "material_staff"
+    ] as const) {
+      expect(visible(denied).has("project_fund_plan"), `${denied} 不应可见项目资金计划`).toBe(false);
+    }
+  });
 });

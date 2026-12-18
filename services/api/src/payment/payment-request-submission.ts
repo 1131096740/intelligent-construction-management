@@ -69,7 +69,8 @@ import {
   type PaymentRequestDependencies,
   paymentSubjectForSigningSubject,
   positiveMoneyCents,
-  SETTLEMENT_PAYMENT_CONTRACT_TYPES
+  SETTLEMENT_PAYMENT_CONTRACT_TYPES,
+  supportsRemainderWithdrawal
 } from "./payment-request-common";
 import { financingUsageTotals } from "./payment-request-financing-usage";
 
@@ -273,6 +274,9 @@ export async function reviseAndSubmit(
       `;
     if (matches.length !== 1) throw new ConflictException("未找到唯一的退回待修改付款申请");
     const draft = await tx.paymentRequest.findUnique({ where: { id: matches[0].id } });
+    if (draft?.paymentPlanId) {
+      throw new ConflictException("该付款申请属于项目资金计划表统一编报，请在对应项目资金计划表内修改重提");
+    }
     if (!draft || draft.status !== "draft" ||
         draft.updatedAt.getTime() !== expectedUpdatedAt.getTime() || !hasPaymentRevisionBasis(draft)) {
       throw new ConflictException("付款申请状态、版本或原付款依据已变化，请刷新后重试");
@@ -336,7 +340,7 @@ export async function withdrawRemainder(deps: SubmissionDependencies, paymentId:
   }
   const result = await deps.prisma.$transaction(async tx => {
     const payment = await lockPaymentRequestForUpdate(tx, paymentId);
-    if (!payment || (payment.sourceType !== "signed_settlement" && payment.sourceType !== "contract_advance") || payment.paymentSubjectType !== "our_company" ||
+    if (!payment || !supportsRemainderWithdrawal(payment) ||
         payment.remainingWithdrawnCents != null || payment.updatedAt.getTime() !== expectedUpdatedAt.getTime() ||
         !["approved_pending_payment", "partially_paid"].includes(payment.status) || payment.approvedAmountCents === null) {
       throw new ConflictException("当前付款申请的状态或版本已变化，请刷新后重试");
@@ -347,6 +351,19 @@ export async function withdrawRemainder(deps: SubmissionDependencies, paymentId:
     }
     const round = await currentRegisteredPaymentApproval(tx, payment.id);
     if (!round) throw new ConflictException("付款申请缺少有效的原批准轮次，请先核对");
+    if (payment.paymentSubjectType === "affiliate" && typeof tx.projectAffiliatePaymentFact?.findFirst === "function") {
+      const pendingFact = await tx.projectAffiliatePaymentFact.findFirst({
+        where: {
+          projectId: payment.projectId,
+          paymentRequestId: payment.id,
+          status: "pending_confirm"
+        },
+        select: { id: true }
+      });
+      if (pendingFact) {
+        throw new ConflictException("该施工企业付款申请存在待确认的实付记录，请先处理后再撤回未付余款");
+      }
+    }
     const withdrawnCents = payment.approvedAmountCents - payment.paidAmountCents;
     if (withdrawnCents <= 0n || requestedAmountCents >= withdrawnCents) {
       throw new BadRequestException("调整后的待付金额必须少于原剩余待付金额");
@@ -363,6 +380,8 @@ export async function withdrawRemainder(deps: SubmissionDependencies, paymentId:
       businessId: origin.id,
       metadata: {
         previousApprovalInstanceId: round.id,
+        sourceType: origin.sourceType,
+        paymentSubjectType: origin.paymentSubjectType,
         approvedCents: moneyCentsToApi(payment.approvedAmountCents),
         paidCents: moneyCentsToApi(payment.paidAmountCents),
         withdrawnCents: moneyCentsToApi(withdrawnCents),
@@ -394,6 +413,95 @@ async function createReducedRemainderRequest(
       code: code!,
       requestedAmountCents,
       paymentSubjectType: origin.paymentSubjectType as CreatePaymentRequestDto["paymentSubjectType"],
+      paymentMatter: origin.paymentMatter ?? undefined,
+      amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
+    }, actorUserId);
+  }
+  if (origin.sourceType === "contract_due") {
+    if (!origin.contractId || !origin.contractVersionId || !origin.paymentTermsVersionId) {
+      throw new BadRequestException("该付款申请不支持缩减重提");
+    }
+    if (origin.paymentTermsStageId) {
+      return submitPaymentRequest(deps, tx, {
+        sourceType: "contract_due",
+        contractVersionId: origin.contractVersionId,
+        paymentTermsVersionId: origin.paymentTermsVersionId,
+        paymentTermsStageId: origin.paymentTermsStageId,
+        code: code!,
+        requestedAmountCents,
+        paymentSubjectType: origin.paymentSubjectType as CreatePaymentRequestDto["paymentSubjectType"],
+        paymentMatter: origin.paymentMatter ?? undefined,
+        amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
+      }, actorUserId);
+    }
+    if (origin.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS) {
+      const agreement = await readTextPaymentAgreement(tx, {
+        contractVersionId: origin.contractVersionId,
+        paymentTermsVersionId: origin.paymentTermsVersionId,
+        contractId: origin.contractId,
+        projectId: origin.projectId
+      });
+      if (!agreement) {
+        throw new ConflictException("合同付款约定已变化，请先撤回全部余款后重新发起申请");
+      }
+      return submitPaymentRequest(deps, tx, {
+        sourceType: "contract_due",
+        contractVersionId: origin.contractVersionId,
+        paymentTermsVersionId: origin.paymentTermsVersionId,
+        expectedAgreementFingerprint: agreement.fingerprint,
+        code: code!,
+        requestedAmountCents,
+        paymentSubjectType: origin.paymentSubjectType as CreatePaymentRequestDto["paymentSubjectType"],
+        paymentMatter: origin.paymentMatter ?? undefined,
+        amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
+      }, actorUserId);
+    }
+    throw new BadRequestException("该付款申请不支持缩减重提");
+  }
+  if (origin.sourceType === "affiliate_settlement_fact") {
+    if (!origin.affiliateContractFactId || !origin.affiliateSettlementFactId) {
+      throw new BadRequestException("该付款申请不支持缩减重提");
+    }
+    return submitPaymentRequest(deps, tx, {
+      sourceType: "affiliate_settlement_fact",
+      affiliateContractFactId: origin.affiliateContractFactId,
+      affiliateSettlementFactId: origin.affiliateSettlementFactId,
+      code: code!,
+      requestedAmountCents,
+      paymentSubjectType: "affiliate",
+      paymentMatter: origin.paymentMatter ?? undefined,
+      amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
+    }, actorUserId);
+  }
+  if (origin.sourceType === "affiliate_direct_payment") {
+    if (!origin.affiliateContractFactId) {
+      throw new BadRequestException("该付款申请不支持缩减重提");
+    }
+    return submitPaymentRequest(deps, tx, {
+      sourceType: "affiliate_direct_payment",
+      affiliateContractFactId: origin.affiliateContractFactId,
+      code: code!,
+      requestedAmountCents,
+      paymentSubjectType: "affiliate",
+      paymentMatter: origin.paymentMatter ?? undefined,
+      amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
+    }, actorUserId);
+  }
+  if (origin.sourceType === "signed_settlement" && origin.paymentSubjectType === "affiliate" && origin.affiliateContractLedgerId && !origin.contractId) {
+    await lockAffiliateContractPaymentCapacityRows(tx, origin.projectId, origin.affiliateContractLedgerId);
+    const snapshot = await loadAffiliateContractPaymentCapacity(tx, {
+      projectId: origin.projectId,
+      affiliateContractLedgerId: origin.affiliateContractLedgerId
+    });
+    if (!snapshot.latestConfirmedSignedSettlement) {
+      throw new ConflictException("该表外合同缺少已确认的已签结算，请先撤回全部余款");
+    }
+    return submitPaymentRequest(deps, tx, {
+      sourceType: "signed_settlement",
+      signedSettlementId: snapshot.latestConfirmedSignedSettlement.id,
+      code: code!,
+      requestedAmountCents,
+      paymentSubjectType: "affiliate",
       paymentMatter: origin.paymentMatter ?? undefined,
       amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
     }, actorUserId);
@@ -1103,7 +1211,8 @@ async function createContractAdvancePaymentRequest(
         status: true,
         requestedAmountCents: true,
         approvedAmountCents: true,
-        paidAmountCents: true
+        paidAmountCents: true,
+        remainingWithdrawnCents: true
       }
     });
     const historicalBalance = await confirmedHistoricalBalanceForContract(

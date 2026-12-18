@@ -80,6 +80,36 @@
         :refresh-key="JSON.stringify(paymentDetail)"
       />
       <t-alert
+        v-if="paymentDetail.paymentPlanId"
+        theme="info"
+        data-testid="payment-detail-plan-source-banner"
+        :title="`来自资金计划：${paymentDetail.paymentPlanCode || paymentDetail.paymentPlanTitle || '项目资金计划'}`"
+        :message="paymentPlanSourceNoticeMessage"
+      >
+        <template #operation>
+          <div class="payment-plan-banner-actions">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              business-type="project_fund_plan"
+              :record-id="paymentDetail.paymentPlanId"
+              :label="`查看资金计划 ${paymentDetail.paymentPlanCode || ''}`"
+              appearance="button-outline"
+              size="small"
+            />
+            <t-button
+              size="small"
+              theme="primary"
+              variant="outline"
+              :loading="actionBusy === 'approvalForm'"
+              data-testid="payment-detail-parent-plan-pdf-btn"
+              @click="downloadParentPlanApprovalPdf"
+            >
+              查看父计划审批单 PDF
+            </t-button>
+          </div>
+        </template>
+      </t-alert>
+      <t-alert
         v-if="affiliatePaymentExecutionNotice"
         theme="warning"
         title="施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）"
@@ -773,6 +803,7 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
@@ -2516,6 +2547,20 @@ async function downloadPaymentApprovalFormWithCapability(
   return downloadApprovalFormRequest("payment_request", paymentId, body);
 }
 
+const paymentPlanSourceNoticeMessage = computed(() => {
+  const detail = paymentDetail.value;
+  if (!detail?.paymentPlanId) return "";
+  const refAccount =
+    detail.plannedFundAccountLabel || detail.plannedPayerAccountNameSnapshot || "";
+  const accountHint = refAccount ? `原计划拟出款账户（参考）：${refAccount}。` : "";
+  return `${accountHint}资金计划表仅用于打包并联报批，不等于必须合并打款；出纳仍按本单逐笔或分次办理实付。`;
+});
+
+function downloadParentPlanApprovalPdf() {
+  if (!paymentDetail.value?.paymentPlanId) return;
+  return requestApprovalFormDownload();
+}
+
 async function generatePaymentPdfArchiveWithCapability(paymentId: string) {
   const capability = await fetchPaymentActionCapability(paymentId);
   const matchesRequestedPayment = capability.paymentId === paymentId;
@@ -2760,6 +2805,13 @@ onBeforeUnmount(() => {
 .payment-inline-approval-wrap {
   grid-column: 1 / -1;
   min-width: 0;
+}
+
+.payment-plan-banner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 .table-panel {

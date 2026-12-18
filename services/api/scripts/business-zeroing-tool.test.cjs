@@ -1298,8 +1298,10 @@ test("POL-23 后新增业务模型默认受保护且不扩大归零删除面", (
     (item) => item.disposition === "protected" && !legacyProtected.has(item.name)
   );
 
-  assert.equal(addedProtected.length, 194);
+  assert.equal(addedProtected.length, 196);
   for (const representative of [
+    "PaymentPlan",
+    "PaymentPlanItem",
     "ContractLegacyDebtOffset",
     "CompanyPoolReceipt",
     "RegisteredCompanyTransferExecution",

@@ -8,6 +8,9 @@ import { PAYMENT_APPROVAL_AMOUNT_ENTRY_POLICY } from "../payment/payment-approva
 import { CONTRACT_BASIC_ENTRY_POLICY, CONTRACT_TEMPLATE_ENTRY_POLICY, CONTRACT_BILL_ENTRY_POLICY, CONTRACT_SETTLEMENT_MODE_ENTRY_POLICY, CONTRACT_COMMERCIAL_ENTRY_POLICY, CONTRACT_PARTY_ENTRY_POLICY, CONTRACT_PAYMENT_TERMS_ENTRY_POLICY, CONTRACT_PAYMENT_STAGE_ENTRY_POLICY } from "../contract-workbench/contract-business-entry-policy";
 import {
   BUSINESS_ACTIONS,
+  PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
+  PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
+  isPaymentPlanEditableStatus,
   resolveEffectiveRoleKeys,
   type BusinessAction,
   type BusinessEntrySceneDefinition,
@@ -146,6 +149,49 @@ async function resolveSpotProcurementOwnership(
   return projectId ? [{ projectId }] : [];
 }
 
+async function paymentPlanEditableProjectId(
+  context: BusinessEntryTransactionResolverContext
+): Promise<string | null> {
+  if (context.sceneKey === PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY) {
+    const plan = await context.tx.paymentPlan.findUnique({
+      where: { id: context.target.entityId },
+      select: { projectId: true, createdByUserId: true, status: true }
+    });
+    if (
+      !plan ||
+      plan.createdByUserId !== context.actorUserId ||
+      !isPaymentPlanEditableStatus(plan.status)
+    ) {
+      return null;
+    }
+    return plan.projectId;
+  }
+  const item = await context.tx.paymentPlanItem.findUnique({
+    where: { id: context.target.entityId },
+    select: { paymentPlanId: true }
+  });
+  if (!item) return null;
+  const plan = await context.tx.paymentPlan.findUnique({
+    where: { id: item.paymentPlanId },
+    select: { projectId: true, createdByUserId: true, status: true }
+  });
+  if (
+    !plan ||
+    plan.createdByUserId !== context.actorUserId ||
+    !isPaymentPlanEditableStatus(plan.status)
+  ) {
+    return null;
+  }
+  return plan.projectId;
+}
+
+async function resolvePaymentPlanOwnership(
+  context: BusinessEntryTransactionResolverContext
+) {
+  const projectId = await paymentPlanEditableProjectId(context);
+  return projectId ? [{ projectId }] : [];
+}
+
 async function resolveSpotProcurementAuthorization(
   context: BusinessEntryTransactionResolverContext
 ): Promise<readonly RoleKey[]> {
@@ -234,6 +280,22 @@ export const BUSINESS_ENTRY_TRANSACTION_SCENE_POLICIES = Object.freeze(
       entityType: "spot_procurement_line",
       action: "spot_procurement.create",
       resolveOwnership: resolveSpotProcurementOwnership,
+      resolveAuthorization: resolveSpotProcurementAuthorization
+    },
+    {
+      sceneKey: PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
+      targetKind: "project_owned_entity",
+      entityType: "payment_plan",
+      action: "payment_plan.create",
+      resolveOwnership: resolvePaymentPlanOwnership,
+      resolveAuthorization: resolveSpotProcurementAuthorization
+    },
+    {
+      sceneKey: PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
+      targetKind: "project_owned_entity",
+      entityType: "payment_plan_item",
+      action: "payment_plan.create",
+      resolveOwnership: resolvePaymentPlanOwnership,
       resolveAuthorization: resolveSpotProcurementAuthorization
     }
   ] as readonly BusinessEntryTransactionScenePolicy[]

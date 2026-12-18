@@ -1382,7 +1382,8 @@ export async function getUpstreamFundReferenceOptions(deps: Pick<ProjectDependen
         where: {
           projectId,
           paymentSubjectType: "affiliate",
-          status: { in: ["approved_pending_payment", "partially_paid"] }
+          status: { in: ["approved_pending_payment", "partially_paid"] },
+          remainingWithdrawnCents: null
         },
         select: {
           id: true,

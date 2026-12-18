@@ -72,6 +72,34 @@ export const SETTLEMENT_PAYMENT_CONTRACT_TYPES = new Set([
   "professional_subcontract"
 ]);
 
+export const REMAINDER_WITHDRAWAL_SOURCE_TYPES = new Set([
+  "signed_settlement",
+  "contract_advance",
+  "contract_due",
+  "affiliate_settlement_fact",
+  "affiliate_direct_payment"
+]);
+
+export function supportsRemainderWithdrawal(payment: {
+  sourceType?: string | null;
+  paymentSubjectType?: string | null;
+}): boolean {
+  if (!payment.sourceType) {
+    return false;
+  }
+  if (payment.paymentSubjectType === "our_company") {
+    return (
+      payment.sourceType === "signed_settlement" ||
+      payment.sourceType === "contract_advance" ||
+      payment.sourceType === "contract_due"
+    );
+  }
+  if (payment.paymentSubjectType === "affiliate") {
+    return REMAINDER_WITHDRAWAL_SOURCE_TYPES.has(payment.sourceType);
+  }
+  return false;
+}
+
 export function paymentPostResponseToApi<T>(value: T) {
   return mapBigIntMoneyFieldsToApi(value, PAYMENT_POST_MONEY_FIELDS);
 }

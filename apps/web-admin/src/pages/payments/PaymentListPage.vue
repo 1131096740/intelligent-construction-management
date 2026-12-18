@@ -203,6 +203,26 @@
               >
                 {{ row.sourceLabel }}
               </t-tag>
+              <t-tag
+                v-if="row.paymentPlanId"
+                size="small"
+                variant="light"
+                theme="primary"
+                data-testid="payment-list-plan-tag"
+              >
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  business-type="project_fund_plan"
+                  :record-id="row.paymentPlanId"
+                  :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
+                />
+              </t-tag>
+              <span
+                v-if="row.plannedFundAccountLabel"
+                class="payment-no-cell__plan-ref"
+              >
+                原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel }}
+              </span>
             </div>
           </template>
           <template #contractName="{ row }">
@@ -301,6 +321,17 @@
                 <span>{{ row.project }}</span>
                 <span v-if="row.signingParty && row.signingParty !== '待确定'">付款主体：{{ row.signingParty }}</span>
                 <span v-if="row.contractName && row.contractName !== '—'">合同：{{ row.contractName }}</span>
+                <span v-if="row.paymentPlanId">
+                  <JgBusinessRecordLink
+                    :new-tab="true"
+                    business-type="project_fund_plan"
+                    :record-id="row.paymentPlanId"
+                    :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
+                  />
+                </span>
+                <span v-if="row.plannedFundAccountLabel">
+                  原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel }}
+                </span>
                 <span v-if="row.paymentMatter && row.paymentMatter !== '—'">事由：{{ row.paymentMatter }}</span>
                 <span v-if="row.initiatorName && row.initiatorName !== '—'">经办人：{{ row.initiatorName }}</span>
                 <span v-if="row.createdAt">提交时间：{{ formatPaymentDateTime(row.createdAt) }}</span>
@@ -1274,6 +1305,12 @@ onMounted(async () => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
+}
+
+.payment-no-cell__plan-ref {
+  flex-basis: 100%;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 @media (max-width: 1023px) {

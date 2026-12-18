@@ -171,6 +171,105 @@ describe("affiliate-contract-payment-capacity", () => {
     expect(() => assertAffiliateDirectPaymentCapacity(uncappedSnapshot, 999_999_00n)).not.toThrow();
   });
 
+  it("selects the latest confirmed outside_fact signed settlement when multiple periods exist in arbitrary order", async () => {
+    const baseContractFact = {
+      id: "fact-multi-1",
+      ledgerId: "ledger-multi-1",
+      projectId: "proj-1",
+      entryKind: "original",
+      effectDirection: "increase",
+      contractType: "material_purchase",
+      externalContractReference: "BW-2026-010",
+      counterpartyName: "华东钢材有限公司",
+      affiliateNameSnapshot: "中建施工有限公司",
+      sourceMode: "approved_new_contract",
+      approvalApplicationId: "app-multi-1",
+      amountNature: "fixed",
+      amountCents: 200_000_00n
+    };
+
+    const byConfirmationNoTx = createMockTx({
+      contractFacts: [baseContractFact],
+      signedSettlements: [
+        {
+          id: "ss-period-1",
+          number: "JS-OUT-001",
+          amountYuan: new Prisma.Decimal("30000.0000"),
+          confirmationNo: 1n,
+          reviewedAt: new Date("2026-12-01T10:00:00Z")
+        },
+        {
+          id: "ss-period-3",
+          number: "JS-OUT-003",
+          amountYuan: new Prisma.Decimal("50000.0000"),
+          confirmationNo: 3n,
+          reviewedAt: new Date("2026-12-10T10:00:00Z")
+        },
+        {
+          id: "ss-period-2",
+          number: "JS-OUT-002",
+          amountYuan: new Prisma.Decimal("20000.0000"),
+          confirmationNo: 2n,
+          reviewedAt: new Date("2026-12-12T10:00:00Z")
+        }
+      ]
+    });
+
+    const snapshotByNo = await loadAffiliateContractPaymentCapacity(byConfirmationNoTx, {
+      projectId: "proj-1",
+      affiliateContractLedgerId: "ledger-multi-1"
+    });
+    expect(snapshotByNo.totalConfirmedSettledCents).toBe(100_000_00n);
+    expect(snapshotByNo.latestConfirmedSignedSettlement?.id).toBe("ss-period-3");
+    expect(snapshotByNo.latestConfirmedSignedSettlement?.number).toBe("JS-OUT-003");
+    expect(snapshotByNo.latestConfirmedSignedSettlement?.confirmationNo).toBe(3n);
+
+    const byReviewedAtTx = createMockTx({
+      contractFacts: [baseContractFact],
+      signedSettlements: [
+        {
+          id: "ss-null-old",
+          number: "JS-OUT-A",
+          amountYuan: new Prisma.Decimal("10000.0000"),
+          confirmationNo: null,
+          reviewedAt: new Date("2026-12-01T00:00:00Z")
+        },
+        {
+          id: "ss-null-new",
+          number: "JS-OUT-B",
+          amountYuan: new Prisma.Decimal("15000.0000"),
+          confirmationNo: null,
+          reviewedAt: new Date("2026-12-15T00:00:00Z")
+        },
+        {
+          id: "ss-null-mid",
+          number: "JS-OUT-C",
+          amountYuan: new Prisma.Decimal("5000.0000"),
+          confirmationNo: null,
+          reviewedAt: new Date("2026-12-08T00:00:00Z")
+        }
+      ],
+      activeRequests: [
+        {
+          status: "partially_paid",
+          requestedAmountCents: 12_000_00n,
+          approvedAmountCents: 12_000_00n,
+          paidAmountCents: 4_000_00n,
+          remainingWithdrawnCents: 8_000_00n
+        }
+      ]
+    });
+
+    const snapshotByReviewedAt = await loadAffiliateContractPaymentCapacity(byReviewedAtTx, {
+      projectId: "proj-1",
+      affiliateContractLedgerId: "ledger-multi-1"
+    });
+    expect(snapshotByReviewedAt.latestConfirmedSignedSettlement?.id).toBe("ss-null-new");
+    expect(snapshotByReviewedAt.latestConfirmedSignedSettlement?.number).toBe("JS-OUT-B");
+    expect(snapshotByReviewedAt.outstandingPaymentRequestCents).toBe(0n);
+    expect(snapshotByReviewedAt.remainingSettlementPayableCents).toBe(30_000_00n);
+  });
+
   it("throws NotFoundException when no confirmed original off-book contract fact exists", async () => {
     const emptyTx = createMockTx();
     await expect(

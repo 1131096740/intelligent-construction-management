@@ -61,6 +61,7 @@ const PATH_KEYWORDS: Record<string, string> = {
   "/借款总台账": "jkztz loan 借款 总台账 对外出借 垫资",
   "/合同管理/老项目旧欠抵扣": "lxmjqdk legacy debt 老项目 旧欠 抵扣 核销",
   "/资金流水": "zjls flow 流水 明细",
+  "/项目资金计划": "xmzjjh fund plan 项目 资金 计划 打包 付款",
   "/付款工作台": "fkgzt payment 付款 申请 出纳",
   "/待补合同暂付款": "zfk advance 暂付款 待补合同",
   "/统一资金办理工作台": "tyzj 资金办理",
@@ -91,7 +92,7 @@ export function iconForCommandPath(path: string): JgNavIconName {
   if (path.startsWith("/结算")) return "settlement";
   if (path.startsWith("/零星采购") || path.startsWith("/综合采购")) return "procurement";
   if (path.startsWith("/费用与报销") || path.startsWith("/历史费用") || path.startsWith("/线下已付")) return "expense";
-  if (path.startsWith("/付款") || path.startsWith("/待补合同暂付款")) return "payment";
+  if (path.startsWith("/项目资金计划") || path.startsWith("/付款") || path.startsWith("/待补合同暂付款")) return "payment";
   if (path.startsWith("/资金账户") || path.startsWith("/统一资金") || path.startsWith("/必要费用") || path.startsWith("/一般争议")) return "fund";
   if (path.startsWith("/财务报表中心") || path.startsWith("/资金流水") || path.startsWith("/清分")) return "flow";
   if (path.startsWith("/公司互转") || path.startsWith("/资金移动") || path.startsWith("/资金执行")) return "transfer";
@@ -193,6 +194,7 @@ const RECENT_RECORD_PATTERNS: ReadonlyArray<{ pattern: RegExp; subtitle: string 
   { pattern: /^\/合同工作台\/(?!新建$|表外对上新建$|已签补录$)[^/]+$/u, subtitle: "合同草稿" },
   { pattern: /^\/合同工作台\/表外对上\/[^/]+$/u, subtitle: "表外/对上合同" },
   { pattern: /^\/结算管理\/[^/]+$/u, subtitle: "结算详情" },
+  { pattern: /^\/项目资金计划\/(?!新建$)[^/]+$/u, subtitle: "项目资金计划详情" },
   { pattern: /^\/付款管理\/[^/]+$/u, subtitle: "付款详情" },
   { pattern: /^\/待补合同暂付款\/[^/]+$/u, subtitle: "暂付款详情" },
   { pattern: /^\/零星采购\/[^/]+$/u, subtitle: "零星采购详情" },

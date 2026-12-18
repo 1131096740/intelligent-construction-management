@@ -113,6 +113,9 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "payment_request") {
     return approvalDutyTarget("payment", businessId);
   }
+  if (businessType === "project_fund_plan") {
+    return `/项目资金计划/${encodeURIComponent(businessId)}`;
+  }
   if (businessType === "temporary_contract_advance") {
     return `/待补合同暂付款/${encodeURIComponent(businessId)}`;
   }
@@ -450,6 +453,46 @@ export async function retainedApprovalSummaryWithMeta(
         contractTypeKey: text(record(draft.contractBasics).businessType) ?? (frozen ? undefined : text(contract?.contractTypeKey)),
         amount,
         details: details(["甲方", partyA], ["乙方", parties.partyB ?? text(legacyParties.party_b)])
+      }
+    };
+  }
+
+  if (businessType === "project_fund_plan") {
+    const plan = typeof (prisma as unknown as { paymentPlan?: { findUnique?: unknown } }).paymentPlan?.findUnique === "function"
+      ? await prisma.paymentPlan.findUnique({
+          where: { id: businessId },
+          select: {
+            projectId: true,
+            code: true,
+            title: true,
+            periodStartDate: true,
+            periodEndDate: true,
+            ourCompanyTotalCents: true,
+            affiliateTotalCents: true,
+            itemCount: true
+          }
+        })
+      : null;
+    if (!plan) return { summary: {}, projectId: null };
+    const project = await projectName(plan.projectId);
+    const amountDetail = plan.ourCompanyTotalCents > 0n
+      ? money(plan.ourCompanyTotalCents, "我方公司付款小计")
+      : plan.affiliateTotalCents > 0n
+        ? money(plan.affiliateTotalCents, "施工企业付款小计")
+        : undefined;
+    return {
+      projectId: plan.projectId,
+      summary: {
+        subject: plan.title,
+        projectName: project,
+        ...(amountDetail ? { amount: amountDetail } : {}),
+        details: details(
+          ["计划编号", plan.code],
+          ["计划周期", `${plan.periodStartDate} ~ ${plan.periodEndDate}`],
+          ["明细笔数", `${plan.itemCount} 笔`],
+          ["我方公司小计", plan.ourCompanyTotalCents > 0n ? `${formatMoneyCentsAsYuan(plan.ourCompanyTotalCents)} 元` : undefined],
+          ["施工企业小计", plan.affiliateTotalCents > 0n ? `${formatMoneyCentsAsYuan(plan.affiliateTotalCents)} 元` : undefined]
+        )
       }
     };
   }

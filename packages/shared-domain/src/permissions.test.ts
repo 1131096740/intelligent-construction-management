@@ -592,6 +592,65 @@ describe("role-specific gates", () => {
     expect(canPerform("payment.create", ["employee"])).toBe(false);
   });
 
+  it("enforces project fund plan creation SoD (excluding finance_staff and finance_accountant) and 8-role approval", () => {
+    const allowedCreators = [
+      "project_manager",
+      "contract_director",
+      "contract_staff",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "finance_director"
+    ] as const;
+    for (const action of [
+      "payment_plan.create",
+      "payment_plan.submit",
+      "payment_plan.withdraw"
+    ] as const) {
+      expect(ACTION_REQUIRED_ROLES[action]).toEqual(allowedCreators);
+      for (const role of allowedCreators) {
+        expect(canPerform(action, [role])).toBe(true);
+      }
+      // Hard SoD redline: finance_staff (出纳), finance_accountant (会计), super_admin cannot create/submit/withdraw
+      expect(canPerform(action, ["finance_staff"])).toBe(false);
+      expect(canPerform(action, ["finance_accountant"])).toBe(false);
+      expect(canPerform(action, ["super_admin"])).toBe(false);
+      expect(canPerform(action, ["material_director"])).toBe(false);
+      expect(canPerform(action, ["employee"])).toBe(false);
+    }
+
+    const allowedApprovers = [
+      "project_manager",
+      "contract_director",
+      "finance_director",
+      "deputy_general_manager",
+      "chairman",
+      "general_manager",
+      "material_director",
+      "comprehensive_director"
+    ] as const;
+    expect(ACTION_REQUIRED_ROLES["payment_plan.approve"]).toEqual(allowedApprovers);
+    for (const role of allowedApprovers) {
+      expect(canPerform("payment_plan.approve", [role])).toBe(true);
+    }
+    expect(canPerform("payment_plan.approve", ["finance_staff"])).toBe(false);
+    expect(canPerform("payment_plan.approve", ["finance_accountant"])).toBe(false);
+    expect(canPerform("payment_plan.approve", ["contract_staff"])).toBe(false);
+    expect(canPerform("payment_plan.approve", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("payment_plan.approve", ["super_admin"])).toBe(false);
+
+    // Read includes creators + approvers + finance_staff + finance_accountant
+    for (const reader of [
+      ...allowedCreators,
+      ...allowedApprovers,
+      "finance_staff",
+      "finance_accountant"
+    ] as const) {
+      expect(canPerform("payment_plan.read", [reader])).toBe(true);
+    }
+    expect(canPerform("payment_plan.read", ["super_admin"])).toBe(false);
+    expect(canPerform("payment_plan.read", ["employee"])).toBe(false);
+  });
+
   it("requires finance staff or finance director to record project receipts", () => {
     expect(canPerform("project.receipt.record", ["finance_staff"])).toBe(true);
     expect(canPerform("project.receipt.record", ["finance_director"])).toBe(true);

@@ -49,6 +49,7 @@ import { OperatingLedgerModule } from "./operating-ledger/operating-ledger.modul
 import { OperatingProjectionModule } from "./operating-projection/operating-projection.module";
 import { OperatingTakeoverModule } from "./operating-takeover/operating-takeover.module";
 import { PaymentModule } from "./payment/payment.module";
+import { PaymentPlanModule } from "./payment-plan/payment-plan.module";
 import { PdfModule } from "./pdf/pdf.module";
 import { SecurityModule } from "./security/security.module";
 import { StatementsModule } from "./statements/statements.module";
@@ -90,6 +91,7 @@ import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
     OperatingTakeoverModule,
     SettlementModule,
     PaymentModule,
+    PaymentPlanModule,
     TemporaryContractAdvanceModule,
     ProjectExpenseModule,
     ProjectCloseProfitModule,

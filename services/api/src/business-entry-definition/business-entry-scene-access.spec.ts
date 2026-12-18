@@ -40,6 +40,11 @@ const SPOT_PROCUREMENT_REQUEST_V2_SCENE_KEYS = [
   "spot_procurement.request_line_v2"
 ] as const;
 
+const PROJECT_FUND_PLAN_SCENE_KEYS = [
+  "project_fund_plan.header_v1",
+  "project_fund_plan.line_v1"
+] as const;
+
 describe("BusinessEntrySceneAccessRegistry", () => {
   it("binds every production scene to its backend target and domain action", () => {
     for (const definition of BUSINESS_ENTRY_SCENE_DEFINITIONS) {
@@ -67,6 +72,10 @@ describe("BusinessEntrySceneAccessRegistry", () => {
             definition.key as typeof SPOT_PROCUREMENT_REQUEST_V2_SCENE_KEYS[number]
           )
           ? { kind: "business_action", action: "spot_procurement.create", roleScope: "effective" }
+          : PROJECT_FUND_PLAN_SCENE_KEYS.includes(
+            definition.key as typeof PROJECT_FUND_PLAN_SCENE_KEYS[number]
+          )
+          ? { kind: "business_action", action: "payment_plan.create", roleScope: "effective" }
           : ["project_rename", "project_create"].includes(definition.key)
           ? { kind: "role_keys", roleKeys: ["comprehensive_director", "chairman", "general_manager", "deputy_general_manager"], roleScope: "effective" }
           : ["project_construction_enterprise", "project_self_operated_general_contractor", "project_participating_company_add", "project_participating_company_deactivate"].includes(definition.key)
@@ -113,6 +122,7 @@ describe("BusinessEntrySceneAccessRegistry", () => {
       "project_participating_company_deactivate",
       ...SPOT_PROCUREMENT_SCENE_KEYS,
       ...SPOT_PROCUREMENT_REQUEST_V2_SCENE_KEYS,
+      ...PROJECT_FUND_PLAN_SCENE_KEYS,
       "project_operating_profile",
       ...OPERATING_TAKEOVER_SCENE_DEFINITIONS.map((definition) => definition.key),
       ...POL19P3_SCENE_KEYS

@@ -194,6 +194,10 @@ export const NAVIGATION_ENTRY_ACCESS = {
     actions: ["contract.create", "contract.submit"]
   },
   settlement_workbench: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
+  project_fund_plan: {
+    kind: "actions",
+    actions: ["payment_plan.read"]
+  },
   payment_workbench: {
     kind: "actions",
     actions: [

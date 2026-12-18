@@ -563,6 +563,8 @@ export class ApprovalDelegationService {
         result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/结算管理/${encodeURIComponent(rid)}` });
       } else if (rt === "payment_request" || rt === "payment") {
         result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/付款管理/${encodeURIComponent(rid)}` });
+      } else if (rt === "project_fund_plan") {
+        result.set(delegation.id, { projectName: null, summary: "项目资金计划审批", businessCode: null, targetPath: `/项目资金计划/${encodeURIComponent(rid)}` });
       } else if (rt === "expense_claim") {
         result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/费用与报销/${encodeURIComponent(rid)}` });
       } else if (rt === "spot_procurement_payment") {

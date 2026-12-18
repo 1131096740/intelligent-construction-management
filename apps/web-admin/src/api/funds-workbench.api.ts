@@ -44,6 +44,11 @@ export interface FundsWorkbenchItem {
   payeeAccountNameSnapshot?: string | null;
   payeeBankNameSnapshot?: string | null;
   payeeBankAccountSnapshot?: string | null;
+  paymentPlanId?: string | null;
+  paymentPlanCode?: string | null;
+  paymentPlanTitle?: string | null;
+  plannedFundAccountLabel?: string | null;
+  plannedPayerAccountNameSnapshot?: string | null;
 }
 
 export interface FundsWorkbenchReadModel {

@@ -84,6 +84,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   OtherProjectPaymentController: "expense",
   PaymentController: "payment",
   PaymentFinancialController: "payment",
+  PaymentPlanController: "payment",
   RegisteredPaymentExecutionController: "payment",
   ProjectController: "project",
   ProjectExpenseController: "expense",

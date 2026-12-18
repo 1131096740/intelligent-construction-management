@@ -60,6 +60,51 @@ describe("formal approval evidence", () => {
   it.each(["in_progress", "rejected", "withdrawn", "terminated"])("rejects %s", status => {
     expect(() => finalApprovalEvidence(status, nodes, [])).toThrow("最终审批通过");
   });
+  it("accepts registered_payment_execution_notification_v1 outbox events on approved parallel rounds only", () => {
+    const first = approve("pfp-1", "material_director");
+    const middle = approve("pfp-2", "project_manager");
+    const last = approve("pfp-3", "general_manager");
+    const parallel = nodes.map((node, index) => ({
+      ...node,
+      protocolVersion: 1,
+      executionMode: "parallel",
+      approvedRoleKeys: [[first, middle, last][index].approvedRoleKey]
+    }));
+    const anchor = {
+      id: "anchor-1",
+      action: "system_notification",
+      actorUserId: "same-person",
+      metadata: {
+        kind: "registered_payment_execution_notification_v1",
+        event: "approved_anchor",
+        paymentId: "pay-1",
+        roundId: "inst-1"
+      }
+    };
+    const queued = {
+      id: "queued-1",
+      action: "system_notification",
+      actorUserId: "same-person",
+      metadata: {
+        kind: "registered_payment_execution_notification_v1",
+        event: "queued",
+        paymentId: "pay-1",
+        roundId: "inst-1",
+        duty: "payment_execution",
+        recipientId: "cashier-1"
+      }
+    };
+    expect(finalApprovalEvidence("approved", parallel, [first, middle, last, anchor, queued])).toEqual([first, middle, last]);
+    expect(() => finalApprovalEvidence("approval_pending", parallel, [first, middle, last, anchor])).toThrow("无法识别");
+    expect(() =>
+      finalApprovalEvidence("approved", parallel, [
+        first,
+        middle,
+        last,
+        { ...anchor, signatureSha256Snapshot: "a".repeat(64) }
+      ])
+    ).toThrow("无法识别");
+  });
   it("rejects missing signatures, missing names, incomplete and extra approvals", () => {
     const logs = [approve("1", "material_director"), approve("2", "project_manager"), approve("3", "chairman")];
     expect(() => finalApprovalEvidence("approved", nodes, logs.slice(0, 2))).toThrow();

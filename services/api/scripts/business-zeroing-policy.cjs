@@ -205,7 +205,9 @@ const protectedTables = Object.freeze({
   ExpenseClaimProcurementLink: "费用报销多采购单关联记录",
   ExpenseClaimPaymentBatch: "费用报销合并实付总单",
   UserFormDraft: "全站统一表单草稿",
-  UserFormDraftAttachment: "全站统一表单草稿附件"
+  UserFormDraftAttachment: "全站统一表单草稿附件",
+  PaymentPlan: "项目资金计划表主单",
+  PaymentPlanItem: "项目资金计划表明细行"
 });
 
 const reviewedFoundationTables = Object.freeze({

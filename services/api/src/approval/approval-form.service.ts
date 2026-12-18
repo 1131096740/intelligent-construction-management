@@ -24,7 +24,7 @@ import {
   approvalPdfRoleLabel,
   approvalPdfSpotPaymentTypeLabel
 } from "./approval-pdf-labels";
-import { buildV3DocumentFromRenderInput } from "./approval-pdf-v3-mapper";
+import { buildV3DocumentFromRenderInput, type ProjectFundPlanPdfData } from "./approval-pdf-v3-mapper";
 import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES, type ApprovalBusinessFacts } from "./approval-business-facts";
 import {
   resolveRetainedApprovalTargetPath,
@@ -41,7 +41,15 @@ import {
   watermarkApprovalPdfDocument
 } from "./approval-pdf-watermark";
 import { applyDynamicPdfWatermark, buildDynamicPdfWatermarkLines } from "../common/pdf-watermark";
-import { CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship } from "@jiangkong/shared-domain";
+import {
+  CONTRACT_RELATIONSHIP_LABELS,
+  PAYMENT_PLAN_PERIOD_TYPE_LABELS,
+  PAYMENT_PLAN_SOURCE_TYPE_LABELS,
+  downstreamContractRelationship,
+  isContractRelationship,
+  type PaymentPlanPeriodType,
+  type PaymentPlanSourceType
+} from "@jiangkong/shared-domain";
 import {
   BadRequestException,
   ConflictException,
@@ -176,6 +184,7 @@ const BUSINESS_TYPE_LABELS: Record<string, string> = {
   contract_version: "合同审批单",
   settlement: "结算单",
   payment_request: "项目付款审批表",
+  project_fund_plan: "项目资金计划审批单",
   spot_procurement_version: "项目零星材料采购申请单",
   spot_procurement_payment: "项目零星材料付款审批单",
   expense_claim: "费用申请审批单"
@@ -324,6 +333,7 @@ interface RenderInput {
   }>;
   watermark?: string[];
   expenseClaim?: Omit<ExpenseClaimApprovalFormInput, "code" | "companyName" | "applicantName" | "incomplete" | "watermark">;
+  projectFundPlan?: ProjectFundPlanPdfData;
 }
 
 function expenseApprovalRows(
@@ -736,8 +746,40 @@ export class ApprovalFormService implements OnModuleDestroy {
     await closeApprovalPdfBrowser();
   }
 
+  /**
+   * 单笔 `payment_request` 若由《项目资金计划表》批量生成（`paymentPlanId != null`），
+   * 查看/预览/下载审批单时透明穿透至所属父计划的《项目资金计划审批单》PDF。
+   */
+  private async resolveProxiedApprovalTarget(
+    businessType: string,
+    businessId: string
+  ): Promise<{ businessType: string; businessId: string; proxied: boolean }> {
+    if (
+      businessType === "payment_request" &&
+      this.prisma &&
+      typeof this.prisma.paymentRequest?.findFirst === "function"
+    ) {
+      const payment = await this.prisma.paymentRequest.findFirst({
+        where: { OR: [{ id: businessId }, { code: businessId }] },
+        select: { paymentPlanId: true }
+      });
+      if (payment?.paymentPlanId) {
+        return {
+          businessType: "project_fund_plan",
+          businessId: payment.paymentPlanId,
+          proxied: true
+        };
+      }
+    }
+    return { businessType, businessId, proxied: false };
+  }
+
   async downloadAvailability(businessType: string, businessId: string, actorUserId: string, expectedApprovalInstanceId?: string) {
-    if (!this.prisma || !this.files || !BUSINESS_TYPE_LABELS[businessType]) return { available: false };
+    if (!this.prisma || !this.files) return { available: false };
+    const target = await this.resolveProxiedApprovalTarget(businessType, businessId);
+    businessType = target.businessType;
+    businessId = target.businessId;
+    if (!BUSINESS_TYPE_LABELS[businessType]) return { available: false };
     try {
       const instance = await this.prisma.approvalInstance.findFirst({
         where: { businessType, businessId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }]
@@ -997,6 +1039,9 @@ export class ApprovalFormService implements OnModuleDestroy {
     expectedApprovalInstanceId: string | undefined,
     auditAction: "approval.form.download" | "approval.form.preview"
   ): Promise<{ buffer: Buffer; fileName: string; approvalInstanceId: string }> {
+    const target = await this.resolveProxiedApprovalTarget(businessType, businessId);
+    businessType = target.businessType;
+    businessId = target.businessId;
     if (!Object.hasOwn(BUSINESS_TYPE_LABELS, businessType) ||
         typeof expectedApprovalInstanceId !== "string" || !expectedApprovalInstanceId.trim()) {
       throw new BadRequestException("请选择审批单");
@@ -1048,6 +1093,9 @@ export class ApprovalFormService implements OnModuleDestroy {
     expectedApprovalInstanceId?: string
   ) {
     const prisma = this.prisma;
+    const target = await this.resolveProxiedApprovalTarget(businessType, businessId);
+    businessType = target.businessType;
+    businessId = target.businessId;
     if (!prisma || !this.files || !Object.hasOwn(BUSINESS_TYPE_LABELS, businessType) ||
         typeof expectedApprovalInstanceId !== "string" || !expectedApprovalInstanceId.trim()) {
       throw new BadRequestException("请选择审批单");
@@ -1116,7 +1164,10 @@ export class ApprovalFormService implements OnModuleDestroy {
 
     const merged = await PdfLibDocument.create();
     const mergedIds: string[] = [];
+    const seenApprovalInstanceIds = new Set<string>();
     for (const entry of fetched) {
+      if (seenApprovalInstanceIds.has(entry.approvalInstanceId)) continue;
+      seenApprovalInstanceIds.add(entry.approvalInstanceId);
       const source = await PdfLibDocument.load(entry.buffer, { ignoreEncryption: true, updateMetadata: false });
       const copied = await merged.copyPages(source, source.getPageIndices());
       for (const page of copied) {
@@ -1823,6 +1874,9 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (!this.prisma || !this.files) {
       throw new Error("Prisma and file services are required to download approval form");
     }
+    const target = await this.resolveProxiedApprovalTarget(businessType, businessId);
+    businessType = target.businessType;
+    businessId = target.businessId;
     const resolvedReason =
       downloadReason?.trim() || (disposition === "inline" ? "在线预览" : "业务留存下载");
     const isPreview = disposition === "inline";
@@ -2223,10 +2277,11 @@ export class ApprovalFormService implements OnModuleDestroy {
     const frozenContract = pendingContract?.facts ??
       (submittedContract?.bodySource === "rich_html_pdf" && submittedContract.contractVersionId === instance.businessId
         ? pendingContractFormFacts(submittedContract) : undefined);
-    const [businessCode, companyName, expenseClaim] = await Promise.all([
+    const [businessCode, companyName, expenseClaim, projectFundPlan] = await Promise.all([
       frozenContract?.code ?? facts?.code ?? this.resolveBusinessCode(prisma, instance.businessType, instance.businessId),
       frozenContract?.companyName ?? facts?.companyName ?? this.resolveCompanyName(prisma, instance.businessType, instance.businessId),
-      this.loadExpenseClaimApprovalFacts(prisma, instance.businessType, instance.businessId)
+      this.loadExpenseClaimApprovalFacts(prisma, instance.businessType, instance.businessId),
+      this.loadProjectFundPlanPdfData(prisma, instance.businessType, instance.businessId)
     ]);
 
     const relationships = logs.map((log) => frozenApprovalRelationship(log.action, log.metadata));
@@ -2377,7 +2432,84 @@ export class ApprovalFormService implements OnModuleDestroy {
           ...resolvedExpenseClaim,
           approvals: expenseApprovalRows(nodes, renderedLogs, evidenceStatus === "approval_pending")
         }
-      } : {})
+      } : {}),
+      ...(projectFundPlan ? { projectFundPlan } : {})
+    };
+  }
+
+  private async loadProjectFundPlanPdfData(
+    prisma: ApprovalFormClient,
+    businessType: string,
+    businessId: string
+  ): Promise<ProjectFundPlanPdfData | null> {
+    if (businessType !== "project_fund_plan") return null;
+    if (typeof (prisma as unknown as { paymentPlan?: { findUnique?: unknown } }).paymentPlan?.findUnique !== "function") {
+      return null;
+    }
+    const plan = await prisma.paymentPlan.findUnique({
+      where: { id: businessId },
+      include: {
+        project: { select: { name: true, contractingMode: true } },
+        items: { orderBy: [{ lineNo: "asc" }] }
+      }
+    });
+    if (!plan) return null;
+
+    const hideAffiliateSection = plan.project.contractingMode === "self_operated";
+    const accountMap = new Map<string, { accountName: string; itemCount: number; total: bigint }>();
+    const ourCompanyItems: ProjectFundPlanPdfData["ourCompanyItems"] = [];
+    const affiliateItems: ProjectFundPlanPdfData["affiliateItems"] = [];
+
+    for (const item of plan.items) {
+      const sourceLabel =
+        PAYMENT_PLAN_SOURCE_TYPE_LABELS[item.sourceType as PaymentPlanSourceType] ?? item.sourceType;
+      const matterParts = [item.paymentMatter, item.remark]
+        .map((s) => s?.trim())
+        .filter((s): s is string => Boolean(s));
+      const row = {
+        lineNo: item.lineNo,
+        contractName: item.contractNameSnapshot,
+        payeeName: item.payeeNameSnapshot,
+        sourceTypeLabel: sourceLabel,
+        plannedPayerAccountName: item.plannedPayerAccountNameSnapshot,
+        requestedAmountText: formatYuan(item.requestedAmountCents),
+        paymentMatterOrRemark: matterParts.join("；")
+      };
+      if (item.paymentSubjectType === "our_company") {
+        ourCompanyItems.push(row);
+        const key = item.plannedPayerAccountScopeKey ?? "unknown";
+        const name = item.plannedPayerAccountNameSnapshot ?? key;
+        const entry = accountMap.get(key);
+        if (entry) {
+          entry.itemCount += 1;
+          entry.total += item.requestedAmountCents;
+        } else {
+          accountMap.set(key, { accountName: name, itemCount: 1, total: item.requestedAmountCents });
+        }
+      } else if (!hideAffiliateSection) {
+        affiliateItems.push(row);
+      }
+    }
+
+    return {
+      projectName: plan.project.name,
+      planTitle: plan.title,
+      periodLabel:
+        PAYMENT_PLAN_PERIOD_TYPE_LABELS[plan.periodType as PaymentPlanPeriodType] ?? plan.periodType,
+      periodRange: `${plan.periodStartDate} ~ ${plan.periodEndDate}`,
+      remark: plan.remark,
+      hideAffiliateSection,
+      accountSubtotals: [...accountMap.values()].map((entry) => ({
+        accountName: entry.accountName,
+        itemCount: entry.itemCount,
+        plannedAmountText: formatYuan(entry.total)
+      })),
+      ourCompanyTotalText: formatYuan(plan.ourCompanyTotalCents),
+      ourCompanyTotalCents: plan.ourCompanyTotalCents,
+      ourCompanyItems,
+      affiliateTotalText: formatYuan(plan.affiliateTotalCents),
+      affiliateTotalCents: plan.affiliateTotalCents,
+      affiliateItems
     };
   }
 
@@ -2549,6 +2681,9 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (!this.prisma) {
       throw new Error("Prisma service is required to load approval form");
     }
+    const target = await this.resolveProxiedApprovalTarget(businessType, businessId);
+    businessType = target.businessType;
+    businessId = target.businessId;
 
     if (SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)) {
       const latestInstance = await this.prisma.approvalInstance.findFirst({
@@ -2878,6 +3013,13 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (businessType === "payment_request") {
       const payment = await prisma.paymentRequest.findUnique({ where: { id: businessId } });
       return payment?.code ?? businessId;
+    }
+    if (businessType === "project_fund_plan") {
+      const plan = await prisma.paymentPlan.findUnique({
+        where: { id: businessId },
+        select: { code: true }
+      });
+      return plan?.code ?? businessId;
     }
     if (businessType === "contract_version") {
       const version = await prisma.contractVersion.findUnique({ where: { id: businessId } });
@@ -3354,6 +3496,23 @@ export class ApprovalFormService implements OnModuleDestroy {
         });
       });
       return rows;
+    }
+
+    if (businessType === "project_fund_plan") {
+      const plan = await prisma.paymentPlan.findUnique({
+        where: { id: businessId },
+        include: { project: { select: { name: true } } }
+      });
+      if (!plan) return [];
+      return [
+        { label: "项目名称", value: plan.project.name },
+        { label: "计划标题", value: plan.title },
+        { label: "计划周期", value: `${plan.periodStartDate} ~ ${plan.periodEndDate}` },
+        { label: "我方公司付款小计", value: formatYuan(plan.ourCompanyTotalCents) },
+        ...(plan.affiliateTotalCents > 0n
+          ? [{ label: "施工企业付款小计", value: formatYuan(plan.affiliateTotalCents) }]
+          : [])
+      ];
     }
 
     if (businessType === "payment_request") {

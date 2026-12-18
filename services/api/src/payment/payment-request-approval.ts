@@ -126,6 +126,15 @@ export async function withdrawApproval(deps: Pick<PaymentRequestDependencies, "a
     if (!payment) {
       throw new Error("未找到付款申请，请刷新付款台账后重试");
     }
+    if (typeof tx.paymentRequest?.findUnique === "function") {
+      const paymentPlanCheck = await tx.paymentRequest.findUnique({
+        where: { id: payment.id },
+        select: { paymentPlanId: true }
+      });
+      if (paymentPlanCheck?.paymentPlanId) {
+        throw new ConflictException("该付款申请属于项目资金计划表统一审批，请在对应项目资金计划表内撤回");
+      }
+    }
     if (payment.status !== "approval_pending") {
       throw new Error("当前付款申请已离开审批中，不能撤回");
     }
@@ -228,6 +237,9 @@ export async function abandonReturnedRequest(
     const current = await tx.paymentRequest.findUnique({ where: { id: payment.id } });
     if (!current) {
       throw new Error("未找到付款申请，请刷新付款台账后重试");
+    }
+    if (current.paymentPlanId) {
+      throw new ConflictException("该付款申请属于项目资金计划表统一管理，请在对应项目资金计划表内删改或作废");
     }
     const isSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
     if (current.status === "abandoned") {
@@ -579,6 +591,10 @@ export async function reviewApproval(
 
     if (!payment) {
       throw new Error("未找到付款申请，请刷新付款台账后重试");
+    }
+
+    if (payment.paymentPlanId) {
+      throw new ConflictException("该付款申请属于项目资金计划表统一审批，请在对应项目资金计划表内签批");
     }
 
     if (payment.status !== "approval_pending") {
@@ -1123,6 +1139,10 @@ async function assignApproval(
 
     if (!payment) {
       throw new Error("未找到付款申请，请刷新付款台账后重试");
+    }
+
+    if (payment.paymentPlanId) {
+      throw new ConflictException("该付款申请属于项目资金计划表统一审批，不支持单独转交或委托");
     }
 
     if (payment.status !== "approval_pending") {

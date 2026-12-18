@@ -282,7 +282,7 @@ export async function loadAffiliateContractPaymentCapacity(
         : 0n
       : null;
 
-  const latestSigned = orderedSigned.at(-1) ?? null;
+  const latestSigned = orderedSigned[0] ?? null;
   const latestConfirmedSignedSettlement =
     latestSigned && latestSigned.amountYuan !== null
       ? {

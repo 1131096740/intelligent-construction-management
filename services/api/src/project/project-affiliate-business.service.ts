@@ -989,7 +989,8 @@ export class ProjectAffiliateBusinessService {
               affiliateContractLedgerId: true,
               affiliateSettlementFactId: true,
               approvedAmountCents: true,
-              requestedAmountCents: true
+              requestedAmountCents: true,
+              remainingWithdrawnCents: true
             }
           });
           if (
@@ -1003,6 +1004,11 @@ export class ProjectAffiliateBusinessService {
           ) {
             throw new BadRequestException(
               "施工企业付款只能关联已审批且付款主体为施工企业的付款申请"
+            );
+          }
+          if (entryKind === "original" && paymentRequest.remainingWithdrawnCents != null) {
+            throw new ConflictException(
+              "原付款申请的未付金额已撤回，不能继续登记施工企业实付"
             );
           }
           const allowedPaymentSourceTypes =
@@ -1955,7 +1961,11 @@ async function assertAffiliatePaymentRequestCapacity(
 ) {
   const request = await tx.paymentRequest.findFirst({
     where: { id: input.paymentRequestId, projectId: input.projectId },
-    select: { approvedAmountCents: true, requestedAmountCents: true }
+    select: {
+      approvedAmountCents: true,
+      requestedAmountCents: true,
+      remainingWithdrawnCents: true
+    }
   });
   if (!request) {
     throw new BadRequestException("施工企业付款申请不存在或不属于当前项目");
@@ -1975,8 +1985,13 @@ async function assertAffiliatePaymentRequestCapacity(
       : input.additionalAmountCents;
   const next = current + delta;
   const approvedAmount = request.approvedAmountCents ?? request.requestedAmountCents;
-  if (next < 0n || next > approvedAmount) {
-    throw new BadRequestException("施工企业付款超过已审批付款申请剩余金额");
+  const effectiveApprovedAmount = approvedAmount - (request.remainingWithdrawnCents ?? 0n);
+  if (next < 0n || next > effectiveApprovedAmount) {
+    throw new BadRequestException(
+      request.remainingWithdrawnCents != null
+        ? "原付款申请已撤回未付余款，施工企业付款不得超过可核销上限"
+        : "施工企业付款超过已审批付款申请剩余金额"
+    );
   }
 }
 
@@ -1988,7 +2003,11 @@ export async function syncAffiliatePaymentRequest(
   await lockAffiliatePaymentRequest(tx, projectId, paymentRequestId);
   const request = await tx.paymentRequest.findFirst({
     where: { id: paymentRequestId, projectId },
-    select: { approvedAmountCents: true, requestedAmountCents: true }
+    select: {
+      approvedAmountCents: true,
+      requestedAmountCents: true,
+      remainingWithdrawnCents: true
+    }
   });
   if (!request) {
     throw new BadRequestException("施工企业付款申请不存在或不属于当前项目");
@@ -1999,7 +2018,8 @@ export async function syncAffiliatePaymentRequest(
   });
   const paidAmountCents = netMoneyFacts(facts);
   const approvedAmount = request.approvedAmountCents ?? request.requestedAmountCents;
-  if (paidAmountCents < 0n || paidAmountCents > approvedAmount) {
+  const effectiveApprovedAmount = approvedAmount - (request.remainingWithdrawnCents ?? 0n);
+  if (paidAmountCents < 0n || paidAmountCents > effectiveApprovedAmount) {
     throw new BadRequestException("施工企业实际付款结果超过付款申请可核销金额");
   }
   await tx.paymentRequest.update({

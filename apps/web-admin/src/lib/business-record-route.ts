@@ -168,6 +168,15 @@ export function resolveBusinessRecordRoute(
         )
       );
 
+    case "project_fund_plan":
+    case "payment_plan":
+    case "项目资金计划":
+    case "资金计划":
+      return withOptionalQuery(
+        `/项目资金计划/${encodedId}`,
+        ctx?.query
+      );
+
     case "payment":
     case "payments":
     case "payment_request":
@@ -477,8 +486,10 @@ const CODE_CAPABLE_AUDIT_DETAIL_TYPES = new Set([
   "结算业务",
   "payment",
   "payment_request",
+  "project_fund_plan",
   "付款",
-  "付款业务"
+  "付款业务",
+  "项目资金计划"
 ]);
 
 /**
@@ -538,6 +549,9 @@ export function resolveAuditBusinessRoute(row: {
     case "付款":
     case "付款业务":
       return "/付款工作台";
+    case "项目资金计划":
+    case "资金计划":
+      return "/项目资金计划";
     case "费用申请":
     case "费用与报销":
       return "/费用与报销工作台";

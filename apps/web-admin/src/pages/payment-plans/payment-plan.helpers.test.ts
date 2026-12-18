@@ -1,0 +1,300 @@
+import { describe, expect, it } from "vitest";
+import type {
+  PaymentPlanBalancePreview,
+  PaymentPlanOurCompanyCandidate
+} from "@jiangkong/shared-domain";
+import {
+  buildDefaultPaymentPlanTitle,
+  buildLiveApprovalRoleLabels,
+  computeAccountBalanceRows,
+  computeAffiliateOverviewMetrics,
+  computeOurCompanyAccountSubtotals,
+  computePeriodDates,
+  createEditableLineFromOurCompanyCandidate,
+  evaluateEditableLineCapacity,
+  paymentPlanSourceOptionsForSubject,
+  requiresMatterAndExplanationForSource,
+  sumSubjectAmountCents
+} from "./payment-plan.helpers";
+
+describe("payment-plan.helpers", () => {
+  it("computes weekly, biweekly, and monthly period dates accurately", () => {
+    // 2026-12-18 is Friday
+    expect(computePeriodDates("weekly", "2026-12-18")).toEqual({
+      periodStartDate: "2026-12-14",
+      periodEndDate: "2026-12-20"
+    });
+    expect(computePeriodDates("biweekly", "2026-12-18")).toEqual({
+      periodStartDate: "2026-12-16",
+      periodEndDate: "2026-12-31"
+    });
+    expect(computePeriodDates("biweekly", "2026-12-05")).toEqual({
+      periodStartDate: "2026-12-01",
+      periodEndDate: "2026-12-15"
+    });
+    expect(computePeriodDates("monthly", "2026-12-18")).toEqual({
+      periodStartDate: "2026-12-01",
+      periodEndDate: "2026-12-31"
+    });
+    expect(
+      buildDefaultPaymentPlanTitle("阳光大道工程", "weekly", "2026-12-14", "2026-12-20")
+    ).toBe("阳光大道工程 2026-12-14至2026-12-20资金计划");
+  });
+
+  it("strictly forbids contract_advance in affiliate source options", () => {
+    const affiliateOptions = paymentPlanSourceOptionsForSubject("affiliate");
+    expect(affiliateOptions.map((o) => o.value)).not.toContain("contract_advance");
+    expect(affiliateOptions.map((o) => o.value)).toEqual([
+      "signed_settlement",
+      "affiliate_settlement_fact",
+      "affiliate_direct_payment"
+    ]);
+
+    const filteredAttempt = paymentPlanSourceOptionsForSubject("affiliate", [
+      "contract_advance",
+      "affiliate_direct_payment"
+    ]);
+    expect(filteredAttempt.map((o) => o.value)).toEqual(["affiliate_direct_payment"]);
+
+    expect(requiresMatterAndExplanationForSource("contract_advance")).toBe(true);
+    expect(requiresMatterAndExplanationForSource("contract_due")).toBe(true);
+    expect(requiresMatterAndExplanationForSource("affiliate_direct_payment")).toBe(true);
+    expect(requiresMatterAndExplanationForSource("signed_settlement")).toBe(false);
+  });
+
+  it("isolates our_company account subtotals from affiliate lines", () => {
+    const lines = [
+      {
+        paymentSubjectType: "our_company" as const,
+        plannedPayerAccountScopeKey: "company:co-1",
+        requestedAmountCents: "30000"
+      },
+      {
+        paymentSubjectType: "our_company" as const,
+        plannedPayerAccountScopeKey: "company:co-1",
+        requestedAmountCents: "20000"
+      },
+      {
+        paymentSubjectType: "our_company" as const,
+        plannedPayerAccountScopeKey: "public_cash",
+        requestedAmountCents: "15000"
+      },
+      {
+        paymentSubjectType: "affiliate" as const,
+        plannedPayerAccountScopeKey: null,
+        requestedAmountCents: "99000"
+      }
+    ];
+
+    const subtotals = computeOurCompanyAccountSubtotals(lines, [
+      {
+        scopeKey: "company:co-1",
+        name: "建工总公司基本户",
+        kind: "company",
+        companyEntityId: "co-1",
+        active: true
+      },
+      {
+        scopeKey: "public_cash",
+        name: "公共现金账户",
+        kind: "public_cash",
+        companyEntityId: null,
+        active: true
+      }
+    ]);
+
+    expect(subtotals).toEqual([
+      {
+        scopeKey: "company:co-1",
+        accountName: "建工总公司基本户",
+        itemCount: 2,
+        plannedAmountCents: "50000"
+      },
+      {
+        scopeKey: "public_cash",
+        accountName: "公共现金账户",
+        itemCount: 1,
+        plannedAmountCents: "15000"
+      }
+    ]);
+    expect(sumSubjectAmountCents(lines, "our_company")).toBe("65000");
+    expect(sumSubjectAmountCents(lines, "affiliate")).toBe("99000");
+  });
+
+  it("computes dual-caliber balances only for full visibility and never treats unknown balance as 0", () => {
+    const fullPreview: PaymentPlanBalancePreview = {
+      balanceVisibility: "full",
+      accountBalances: [
+        {
+          scopeKey: "company:co-1",
+          accountName: "建工总公司基本户",
+          kind: "company",
+          balanceStatus: "known",
+          hasPendingReview: true,
+          asOfDate: "2026-12-18",
+          currentBalanceCents: "100000",
+          existingApprovedPendingCents: "40000",
+          otherInApprovalPlansCents: "30000",
+          caliberNote: null
+        },
+        {
+          scopeKey: "public_cash",
+          accountName: "公共现金",
+          kind: "public_cash",
+          balanceStatus: "unknown",
+          hasPendingReview: false,
+          asOfDate: null,
+          currentBalanceCents: null,
+          existingApprovedPendingCents: "10000",
+          otherInApprovalPlansCents: "0",
+          caliberNote: null
+        }
+      ],
+      affiliateFunds: {
+        constructionEnterpriseName: "合作施工企业甲",
+        retainedFundsCents: "50000",
+        frozenFundsCents: "10000",
+        necessaryExpenseReserveCents: "5000",
+        disputedFundsCents: "0",
+        existingApprovedPendingCents: "20000",
+        otherInApprovalPlansCents: "0",
+        isDataIncomplete: true,
+        incompleteNotice: "尚有对上收款未补全"
+      }
+    };
+
+    const subtotals = [
+      {
+        scopeKey: "company:co-1",
+        accountName: "建工总公司基本户",
+        itemCount: 1,
+        plannedAmountCents: "50000"
+      },
+      {
+        scopeKey: "public_cash",
+        accountName: "公共现金",
+        itemCount: 1,
+        plannedAmountCents: "20000"
+      }
+    ];
+
+    const rows = computeAccountBalanceRows(fullPreview, subtotals);
+    expect(rows[0]).toMatchObject({
+      scopeKey: "company:co-1",
+      balanceStatus: "known",
+      hasPendingReview: true,
+      afterCurrentPlanCents: "50000",
+      comprehensiveNetCents: "-20000",
+      afterCurrentInsufficient: false,
+      comprehensiveInsufficient: true
+    });
+    expect(rows[1]).toMatchObject({
+      scopeKey: "public_cash",
+      balanceStatus: "unknown",
+      currentBalanceCents: null,
+      afterCurrentPlanCents: null,
+      comprehensiveNetCents: null,
+      afterCurrentInsufficient: false,
+      comprehensiveInsufficient: false
+    });
+
+    // affiliate_only & hidden return zero account balance rows
+    expect(
+      computeAccountBalanceRows(
+        { ...fullPreview, balanceVisibility: "affiliate_only", accountBalances: null },
+        subtotals
+      )
+    ).toEqual([]);
+    expect(
+      computeAccountBalanceRows(
+        { balanceVisibility: "hidden", accountBalances: null, affiliateFunds: null },
+        subtotals
+      )
+    ).toEqual([]);
+
+    // affiliate overview respects hideAffiliateSection & hidden visibility
+    expect(computeAffiliateOverviewMetrics(fullPreview, true, "10000", 1)).toBeNull();
+    expect(
+      computeAffiliateOverviewMetrics(
+        { balanceVisibility: "hidden", accountBalances: null, affiliateFunds: fullPreview.affiliateFunds },
+        false,
+        "10000",
+        1
+      )
+    ).toBeNull();
+    expect(computeAffiliateOverviewMetrics(fullPreview, false, "60000", 1)).toMatchObject({
+      afterCurrentPlanCents: "-10000",
+      afterCurrentInsufficient: true,
+      isDataIncomplete: true
+    });
+  });
+
+  it("evaluates 4-state live capacity checks and advance > 30% warnings", () => {
+    const candidate: PaymentPlanOurCompanyCandidate = {
+      contractId: "c-1",
+      contractVersionId: "cv-1",
+      code: "HT-001",
+      name: "钢筋采购合同",
+      contractTypeKey: "material_purchase",
+      payeeName: "甲钢材公司",
+      defaultSourceType: "contract_advance",
+      allowedSourceTypes: ["contract_advance", "signed_settlement"],
+      defaultPayerAccountScopeKey: "company:co-1",
+      contractAmountCents: "1000000",
+      settledAmountCents: "0",
+      paidAmountCents: "0",
+      inTransitAmountCents: "0",
+      maxPayableCents: "500000",
+      advance30PercentLimitCents: "300000",
+      latestSettlementSummary: null,
+      paymentAgreementText: "签约后预付 20%",
+      requiresMatterAndExplanation: true,
+      ineligibleReason: null
+    };
+
+    const line = createEditableLineFromOurCompanyCandidate(candidate);
+    // Default fills 500000 > 300000 => advance_over_30 (non-blocking)
+    expect(evaluateEditableLineCapacity(line)).toMatchObject({
+      status: "advance_over_30",
+      blocking: false
+    });
+
+    // Exceeds max payable => blocking
+    line.requestedAmountCents = "600000";
+    expect(evaluateEditableLineCapacity(line)).toMatchObject({
+      status: "exceeds_max",
+      blocking: true
+    });
+
+    // Zero payable => ineligible_or_zero blocking
+    line.maxPayableCents = "0";
+    expect(evaluateEditableLineCapacity(line)).toMatchObject({
+      status: "ineligible_or_zero",
+      blocking: true
+    });
+
+    // Capacity increased => non-blocking info
+    line.maxPayableCents = "700000";
+    line.originalMaxPayableCents = "500000";
+    line.requestedAmountCents = "200000";
+    expect(evaluateEditableLineCapacity(line)).toMatchObject({
+      status: "capacity_increased",
+      blocking: false
+    });
+  });
+
+  it("merges conditional approval roles from line contract types", () => {
+    const rolesMaterialOnly = buildLiveApprovalRoleLabels([
+      { contractTypeKey: "material_purchase" }
+    ]);
+    expect(rolesMaterialOnly.map((r) => r.roleKey)).toContain("material_director");
+    expect(rolesMaterialOnly.map((r) => r.roleKey)).not.toContain("comprehensive_director");
+
+    const rolesBoth = buildLiveApprovalRoleLabels([
+      { contractTypeKey: "equipment_rental" },
+      { contractTypeKey: "labor_subcontract" }
+    ]);
+    expect(rolesBoth.map((r) => r.roleKey)).toContain("material_director");
+    expect(rolesBoth.map((r) => r.roleKey)).toContain("comprehensive_director");
+  });
+});

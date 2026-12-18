@@ -1276,4 +1276,139 @@ describe("FundsWorkbenchService", () => {
       currentHandlerSubtitle: "待补凭证"
     });
   });
+
+  it("maps parent paymentPlanId/code/title and plannedFundAccountLabel for plan-bound contract payments", async () => {
+    const me = {
+      getFundsPendingBusinessIdsInTransaction: jest.fn().mockResolvedValue({
+        contractPaymentIds: ["pay-from-plan"],
+        spotPaymentIds: [],
+        expenseClaimIds: [],
+        executionCapabilities: {
+          isPublicCashCustodian: false,
+          needsPublicCashCustodianSetup: false,
+          hasGlobalFinanceStaff: true,
+          financeStaffProjectIds: ["project-1"],
+          executableContractPaymentProjectIds: ["project-1"]
+        }
+      })
+    };
+    const operatingProjection = {
+      readFundsCompatibilitySnapshot: jest.fn()
+    };
+    const service = new FundsWorkbenchService(me as never, operatingProjection as never);
+
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      project: {
+        findMany: jest.fn().mockResolvedValue([{ id: "project-1", code: "XM-001", name: "示范项目" }])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "contract-1",
+            code: "HT-001",
+            temporaryCode: null,
+            name: "钢筋采购合同",
+            ownerUserId: "u-owner",
+            companyEntityName: "四川建工有限公司",
+            counterparty: "成都钢铁"
+          }
+        ])
+      },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentPlan: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "plan-1",
+            code: "ZJJH-202612-001",
+            title: "示范项目本周资金计划",
+            createdByUserId: "u-plan-creator",
+            submittedByUserId: "u-plan-creator"
+          }
+        ])
+      },
+      paymentPlanItem: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            paymentRequestId: "pay-from-plan",
+            plannedPayerAccountScopeKey: "company:co-1",
+            plannedPayerAccountNameSnapshot: "四川建工有限公司"
+          }
+        ])
+      },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-finance-staff", key: "finance_staff" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            userId: "u-cashier",
+            positionId: "pos-finance-staff",
+            projectId: null,
+            position: { key: "finance_staff" },
+            user: { id: "u-cashier", name: "陈出纳", isActive: true }
+          }
+        ])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-plan-creator", name: "林计划" },
+          { id: "u-owner", name: "李经办" }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-from-plan",
+            code: "FK-PLAN-001",
+            projectId: "project-1",
+            settlementId: null,
+            contractId: "contract-1",
+            contractVersionId: null,
+            affiliateContractFactId: null,
+            paymentPlanId: "plan-1",
+            paymentMatter: "计划表打包付款",
+            sourceType: "signed_settlement",
+            status: "approved_pending_payment",
+            requestedAmountCents: 120_000n,
+            createdAt: new Date("2026-12-18T08:00:00.000Z"),
+            updatedAt: new Date("2026-12-18T08:30:00.000Z")
+          }
+        ])
+      },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementDiscrepancy: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecutionVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementationOnce(
+      async (_actorUserId, _input, readAdditional) => ({
+        integrity: { moneyComplete: true },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(tx, ["project-1"], { readAt: new Date("2026-12-18T09:00:00.000Z") })
+      })
+    );
+
+    const result = await service.list("u-cashier", { view: "all" });
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      id: "pay-from-plan",
+      code: "FK-PLAN-001",
+      paymentPlanId: "plan-1",
+      paymentPlanCode: "ZJJH-202612-001",
+      paymentPlanTitle: "示范项目本周资金计划",
+      plannedFundAccountLabel: "四川建工有限公司",
+      plannedPayerAccountNameSnapshot: "四川建工有限公司",
+      applicantName: "林计划",
+      canRecordPayment: true
+    });
+  });
 });

@@ -9,7 +9,10 @@ import {
   loadAffiliateContractPaymentCapacity,
   serializeAffiliateContractPaymentPreview
 } from "./affiliate-contract-payment-capacity";
-import { SETTLEMENT_PAYMENT_CONTRACT_TYPES } from "./payment-request-common";
+import {
+  SETTLEMENT_PAYMENT_CONTRACT_TYPES,
+  supportsRemainderWithdrawal
+} from "./payment-request-common";
 import { isConfirmedTextAgreementContract, PAYMENT_TEXT_AGREEMENT_BASIS, readDirectPaymentContractLimit, readTextPaymentAgreement } from "./payment-text-agreement";
 import {
   sensitiveBusinessReadAllowed,
@@ -795,10 +798,68 @@ export class PaymentReadService {
           })
         : Promise.resolve([])
     ]);
+    const listPlanIds = [
+      ...new Set(
+        payments
+          .map((p) => p.paymentPlanId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const [listPlans, listPlanItems, listPlanApprovals] = listPlanIds.length
+      ? await Promise.all([
+          typeof this.prisma.paymentPlan?.findMany === "function"
+            ? this.prisma.paymentPlan.findMany({
+                where: { id: { in: listPlanIds } },
+                select: { id: true, code: true, title: true }
+              })
+            : Promise.resolve([]),
+          typeof this.prisma.paymentPlanItem?.findMany === "function"
+            ? this.prisma.paymentPlanItem.findMany({
+                where: { paymentRequestId: { in: paymentIds } },
+                select: {
+                  paymentRequestId: true,
+                  plannedPayerAccountScopeKey: true,
+                  plannedPayerAccountNameSnapshot: true
+                }
+              })
+            : Promise.resolve([]),
+          approvalClient.approvalInstance
+            ? approvalClient.approvalInstance.findMany({
+                where: {
+                  businessType: "project_fund_plan",
+                  businessId: { in: listPlanIds },
+                  flowType: "payment_plan.approve"
+                },
+                select: { id: true, businessId: true, status: true, currentNodeIndex: true, createdAt: true, applicantUserId: true, frozenNodes: true },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+              })
+            : Promise.resolve([])
+        ])
+      : [[], [], []];
+    const listPlanById = new Map(listPlans.map((plan) => [plan.id, plan]));
+    const listPlanItemByPaymentId = new Map(
+      listPlanItems
+        .filter((item) => item.paymentRequestId)
+        .map((item) => [item.paymentRequestId!, item])
+    );
+    const latestPlanApprovalByPlanId = new Map<string, (typeof listPlanApprovals)[number]>();
+    for (const instance of listPlanApprovals) {
+      if (!latestPlanApprovalByPlanId.has(instance.businessId)) {
+        latestPlanApprovalByPlanId.set(instance.businessId, instance);
+      }
+    }
     const latestApprovalByPaymentId = new Map<string, (typeof approvalInstances)[number]>();
     for (const instance of approvalInstances) {
       if (!latestApprovalByPaymentId.has(instance.businessId)) {
         latestApprovalByPaymentId.set(instance.businessId, instance);
+      }
+    }
+    for (const payment of payments) {
+      if (payment.paymentPlanId && !latestApprovalByPaymentId.has(payment.id)) {
+        const planRound = latestPlanApprovalByPlanId.get(payment.paymentPlanId);
+        if (planRound) {
+          latestApprovalByPaymentId.set(payment.id, planRound);
+        }
       }
     }
     const initiatorIds = [
@@ -1135,18 +1196,31 @@ export class PaymentReadService {
             }
           : {}),
         availableActions:
+          !payment.paymentPlanId &&
           returnedForRevision &&
           options?.actorUserId &&
           (latestApproval?.applicantUserId === options.actorUserId || isSuperAdminActor)
             ? ["abandon_application"]
             : [],
         blockedReasons:
+          !payment.paymentPlanId &&
           returnedForRevision &&
           options?.actorUserId &&
           latestApproval?.applicantUserId !== options.actorUserId &&
           !isSuperAdminActor
             ? ["只有原申请人可以结束退回待修改的付款申请"]
             : [],
+        ...(payment.paymentPlanId
+          ? {
+              paymentPlanId: payment.paymentPlanId,
+              paymentPlanCode: listPlanById.get(payment.paymentPlanId)?.code ?? null,
+              paymentPlanTitle: listPlanById.get(payment.paymentPlanId)?.title ?? null,
+              plannedFundAccountScopeKey:
+                listPlanItemByPaymentId.get(payment.id)?.plannedPayerAccountScopeKey ?? null,
+              plannedFundAccountLabel:
+                listPlanItemByPaymentId.get(payment.id)?.plannedPayerAccountNameSnapshot ?? null
+            }
+          : {}),
         updatedAt: this.date(payment.updatedAt)
       };
     });
@@ -1332,7 +1406,11 @@ export class PaymentReadService {
         total: visibleRows.length,
         pendingApproval: payments.filter((payment) => payment.status === "approval_pending").length,
         orSign: payments.filter((payment) => payment.status === "approval_pending").length,
-        pendingPayment: payments.filter((payment) => payment.status === "approved_pending_payment").length,
+        pendingPayment: payments.filter(
+          (payment) =>
+            payment.status === "approved_pending_payment" &&
+            payment.remainingWithdrawnCents == null
+        ).length,
         paid: visibleRows.filter((row) => row.paymentStatus === "已付款").length
       }
     };
@@ -1865,10 +1943,36 @@ export class PaymentReadService {
       financeRecords.map((record) => record.amountCents),
       "财务入账金额"
     );
-    const [evidenceFiles, approvalTimeline, latestApproval] = await Promise.all([
+    const [evidenceFiles, approvalTimeline, latestApproval, parentPlan, parentPlanItem] = await Promise.all([
       this.paymentEvidenceFiles(payment, executions),
-      approvalTimelineForBusiness(this.prisma, "payment_request", payment.id),
-      this.latestPaymentApproval(payment.id)
+      payment.paymentPlanId
+        ? approvalTimelineForBusiness(this.prisma, "project_fund_plan", payment.paymentPlanId)
+        : approvalTimelineForBusiness(this.prisma, "payment_request", payment.id),
+      payment.paymentPlanId && typeof this.prisma.approvalInstance?.findFirst === "function"
+        ? this.prisma.approvalInstance.findFirst({
+            where: {
+              businessType: "project_fund_plan",
+              businessId: payment.paymentPlanId,
+              flowType: "payment_plan.approve"
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+          })
+        : this.latestPaymentApproval(payment.id),
+      payment.paymentPlanId && typeof this.prisma.paymentPlan?.findUnique === "function"
+        ? this.prisma.paymentPlan.findUnique({
+            where: { id: payment.paymentPlanId },
+            select: { id: true, code: true, title: true }
+          })
+        : Promise.resolve(null),
+      payment.paymentPlanId && typeof this.prisma.paymentPlanItem?.findFirst === "function"
+        ? this.prisma.paymentPlanItem.findFirst({
+            where: { paymentRequestId: payment.id },
+            select: {
+              plannedPayerAccountScopeKey: true,
+              plannedPayerAccountNameSnapshot: true
+            }
+          })
+        : Promise.resolve(null)
     ]);
     const actionLogClient = (this.prisma as unknown as {
       approvalActionLog?: {
@@ -1900,6 +2004,7 @@ export class PaymentReadService {
       ? this.executionStatusView(payment.status, paidAmountCents, payableAmountCents)
       : { label: "余款已撤回", tone: "default" as const, complete: true };
     const reviewApprovalContext =
+      !payment.paymentPlanId &&
       currentApprovalReview.access.canReview &&
       payment.updatedAt instanceof Date &&
       currentApprovalReview.approval?.updatedAt instanceof Date
@@ -1930,7 +2035,8 @@ export class PaymentReadService {
       !execution.complete &&
       (isCurrentProjectCashier || roleKeys.includes("finance_director"));
     const markedLatest = hasOrdinaryPaymentParallelMarker(latestApproval?.frozenNodes);
-    const withdrawApprovalContext = payment.status === "approval_pending" && latestApproval?.status === "in_progress" &&
+    const withdrawApprovalContext = !payment.paymentPlanId &&
+      payment.status === "approval_pending" && latestApproval?.status === "in_progress" &&
       actorUserId && latestApproval.applicantUserId === actorUserId &&
       isOrdinaryPaymentParallelRound(latestApproval.frozenNodes) && canPerform("payment.create", roleKeys)
       ? { expectedApprovalInstanceId: latestApproval.id } : undefined;
@@ -1962,7 +2068,7 @@ export class PaymentReadService {
             requiresDirectorProxyReason: !isCurrentProjectCashier
           }
         : null;
-    const revisionSubmissionContext = returnedForRevision && actorUserId &&
+    const revisionSubmissionContext = !payment.paymentPlanId && returnedForRevision && actorUserId &&
       latestApproval?.applicantUserId === actorUserId && payment.updatedAt instanceof Date &&
       executions.length === 0 && hasPaymentRevisionBasis(payment) && canPerform("payment.create", roleKeys)
       ? {
@@ -1972,22 +2078,61 @@ export class PaymentReadService {
           amountCalculationExplanation: payment.amountCalculationExplanation
         }
       : undefined;
-    const remainderWithdrawalContext = ["signed_settlement", "contract_advance"].includes(payment.sourceType) &&
-      payment.paymentSubjectType === "our_company" && payment.approvedAmountCents !== null &&
-      remainingWithdrawnCents === null && ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
-      latestApproval?.status === "approved" && payment.updatedAt instanceof Date &&
-      roleKeys.includes("comprehensive_director") && payableAmountCents > paidAmountCents
-      ? { expectedUpdatedAt: payment.updatedAt.toISOString(), remainingAmountCents: moneyCentsToApi(payableAmountCents - paidAmountCents) }
-      : undefined;
-    if (remainderWithdrawalContext) availableActions.push(detailAction({
-      key: "withdraw_remainder", label: "撤回并调整余款", kind: "primary", roleKeys,
-      requiredAction: "payment.create", enabled: true
-    }));
+    const supportsRemainder =
+      supportsRemainderWithdrawal(payment) &&
+      payment.approvedAmountCents !== null &&
+      remainingWithdrawnCents === null &&
+      ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
+      latestApproval?.status === "approved" &&
+      payment.updatedAt instanceof Date &&
+      roleKeys.includes("comprehensive_director") &&
+      payableAmountCents > paidAmountCents;
+    const hasPendingAffiliatePaymentFact =
+      supportsRemainder &&
+      payment.paymentSubjectType === "affiliate" &&
+      typeof this.prisma.projectAffiliatePaymentFact?.findFirst === "function"
+        ? Boolean(
+            await this.prisma.projectAffiliatePaymentFact.findFirst({
+              where: {
+                projectId: payment.projectId,
+                paymentRequestId: payment.id,
+                status: "pending_confirm"
+              },
+              select: { id: true }
+            })
+          )
+        : false;
+    const remainderWithdrawalContext =
+      supportsRemainder && !hasPendingAffiliatePaymentFact
+        ? {
+            expectedUpdatedAt: payment.updatedAt.toISOString(),
+            remainingAmountCents: moneyCentsToApi(payableAmountCents - paidAmountCents)
+          }
+        : undefined;
+    if (supportsRemainder) {
+      availableActions.push(
+        detailAction({
+          key: "withdraw_remainder",
+          label: "撤回并调整余款",
+          kind: "primary",
+          roleKeys,
+          requiredAction: "payment.create",
+          enabled: !hasPendingAffiliatePaymentFact,
+          ...(hasPendingAffiliatePaymentFact
+            ? {
+                disabledReason:
+                  "该施工企业付款申请存在待确认的实付记录，请先处理后再撤回未付余款"
+              }
+            : {})
+        })
+      );
+    }
     if (revisionSubmissionContext) availableActions.push(detailAction({
       key: "revise_and_submit", label: "修改并重新提交", kind: "primary", roleKeys,
       requiredAction: "payment.create", enabled: true
     }));
     if (
+      !payment.paymentPlanId &&
       returnedForRevision &&
       actorUserId &&
       (latestApproval?.applicantUserId === actorUserId || roleKeys.includes("super_admin")) &&
@@ -2425,8 +2570,26 @@ export class PaymentReadService {
         : {}),
       ...(paymentAdvanceWarning ? { advanceWarning: paymentAdvanceWarning } : {}),
       ...(paymentAdvanceSummary ? { advanceSummary: paymentAdvanceSummary } : {}),
+      ...(payment.paymentPlanId
+        ? {
+            paymentPlanId: payment.paymentPlanId,
+            paymentPlanCode: parentPlan?.code ?? null,
+            paymentPlanTitle: parentPlan?.title ?? null,
+            plannedFundAccountScopeKey: parentPlanItem?.plannedPayerAccountScopeKey ?? null,
+            plannedFundAccountLabel: parentPlanItem?.plannedPayerAccountNameSnapshot ?? null
+          }
+        : {}),
       chainLinks: [
+        ...(payment.paymentPlanId
+          ? [
+              {
+                label: parentPlan?.code ? `所属资金计划表（${parentPlan.code}）` : "所属资金计划表",
+                to: `/项目资金计划/${encodeURIComponent(payment.paymentPlanId)}`
+              }
+            ]
+          : []),
         ...(payment.paymentSubjectType === "affiliate" &&
+        remainingWithdrawnCents === null &&
         ["approved_pending_payment", "partially_paid"].includes(payment.status)
           ? [
               {

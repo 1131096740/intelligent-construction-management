@@ -539,6 +539,24 @@ const mobileRows = computed(() => pagedRows.value.map((row) => ({
     { label: "应付", value: amount(row.requestedAmountCents) },
     { label: "已付", value: amount(row.paidAmountCents) },
     { label: "待办金额", value: amount(row.remainingAmountCents) },
+    ...(row.paymentPlanId
+      ? [
+          {
+            label: "来源资金计划",
+            value: row.paymentPlanCode
+              ? `${row.paymentPlanCode}（打包报批，独立打款）`
+              : "项目资金计划（打包报批，独立打款）"
+          }
+        ]
+      : []),
+    ...(row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot
+      ? [
+          {
+            label: "原计划拟出款账户（参考）",
+            value: row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot || "—"
+          }
+        ]
+      : []),
     { label: "提交时间", value: submittedAtText(row) }
   ],
   nextAction: rowCanRecordPayment(row) ? rowPaymentActionLabel(row) : "查看原单",
@@ -809,6 +827,36 @@ onMounted(() => {
               <div class="funds-project-cell">
                 <span v-if="row.project">{{ row.project.code }} · {{ row.project.name }}</span>
                 <span class="funds-project-cell__source">{{ row.sourceDocument }}</span>
+                <div
+                  v-if="row.paymentPlanId"
+                  class="funds-project-cell__plan"
+                  data-testid="funds-row-payment-plan-source"
+                >
+                  <t-tag
+                    size="small"
+                    theme="primary"
+                    variant="light"
+                  >
+                    <JgBusinessRecordLink
+                      :new-tab="true"
+                      business-type="project_fund_plan"
+                      :record-id="row.paymentPlanId"
+                      :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
+                    />
+                  </t-tag>
+                  <span
+                    v-if="row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot"
+                    class="funds-project-cell__plan-ref"
+                  >
+                    原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot }}（打包报批不等于合并打款）
+                  </span>
+                  <span
+                    v-else
+                    class="funds-project-cell__plan-ref"
+                  >
+                    打包报批不等于必须合并打款
+                  </span>
+                </div>
               </div>
             </template>
             <template #reason="{ row }">
@@ -951,6 +999,18 @@ onMounted(() => {
 .funds-project-cell__source,
 .funds-handler-cell__sub {
   color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.funds-project-cell__plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.funds-project-cell__plan-ref {
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 

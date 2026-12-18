@@ -98,6 +98,11 @@ export const BUSINESS_ACTIONS = [
   "payment.execution",
   "payment.finance_record",
   "payment.pdf_archive",
+  "payment_plan.read",
+  "payment_plan.create",
+  "payment_plan.submit",
+  "payment_plan.approve",
+  "payment_plan.withdraw",
   "project_expense.create",
   "project_expense.approve",
   "project_expense.purchase_execute",
@@ -400,6 +405,54 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "payment.execution": ["finance_staff", "finance_director"],
   "payment.finance_record": ["finance_accountant", "finance_director"],
   "payment.pdf_archive": ["finance_staff", "finance_accountant", "finance_director", "contract_staff"],
+  "payment_plan.read": [
+    "project_manager",
+    "contract_director",
+    "contract_staff",
+    "comprehensive_director",
+    "comprehensive_staff",
+    "finance_director",
+    "finance_accountant",
+    "finance_staff",
+    "material_director",
+    "deputy_general_manager",
+    "chairman",
+    "general_manager"
+  ],
+  "payment_plan.create": [
+    "project_manager",
+    "contract_director",
+    "contract_staff",
+    "comprehensive_director",
+    "comprehensive_staff",
+    "finance_director"
+  ],
+  "payment_plan.submit": [
+    "project_manager",
+    "contract_director",
+    "contract_staff",
+    "comprehensive_director",
+    "comprehensive_staff",
+    "finance_director"
+  ],
+  "payment_plan.approve": [
+    "project_manager",
+    "contract_director",
+    "finance_director",
+    "deputy_general_manager",
+    "chairman",
+    "general_manager",
+    "material_director",
+    "comprehensive_director"
+  ],
+  "payment_plan.withdraw": [
+    "project_manager",
+    "contract_director",
+    "contract_staff",
+    "comprehensive_director",
+    "comprehensive_staff",
+    "finance_director"
+  ],
   "project_expense.create": ["employee", "project_manager", "material_staff"],
   "project_expense.approve": [
     "project_manager",

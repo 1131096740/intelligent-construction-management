@@ -3,6 +3,8 @@ import type { Prisma } from "@prisma/client";
 import {
   isBusinessEntryExistingTarget,
   OPERATING_TAKEOVER_SCENE_DEFINITIONS,
+  PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
+  PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
   type BusinessEntryOperation,
   type BusinessEntrySceneDefinition,
   type BusinessEntrySubmissionTarget
@@ -21,6 +23,8 @@ import { OperatingTakeoverEntryAccessService } from "../operating-takeover/opera
 import type { BusinessEntryTargetScope } from "./business-entry-scene-access";
 import {
   BUSINESS_ENTRY_SCENE_DEFINITIONS,
+  resolvePaymentPlan,
+  resolvePaymentPlanItem,
   resolveSpotProcurementLine,
   resolveSpotProcurementVersion
 } from "./business-entry-definition.scene-registry";
@@ -232,6 +236,34 @@ export class BusinessEntrySceneAuthorizationService {
               scope: context.scope,
               prisma: context.tx ?? prisma
             })) throw new ForbiddenException("当前零采明细不允许执行该操作");
+          }
+        },
+        {
+          sceneKey: PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
+          resolve: async (context) => {
+            if (!await resolvePaymentPlan({
+              target: context.target,
+              projectId: context.projectId,
+              actorUserId: context.actorUserId,
+              operation: context.operation,
+              scene: context.sceneKey,
+              scope: context.scope,
+              prisma: context.tx ?? prisma
+            })) throw new ForbiddenException("当前项目资金计划表不允许执行该操作");
+          }
+        },
+        {
+          sceneKey: PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
+          resolve: async (context) => {
+            if (!await resolvePaymentPlanItem({
+              target: context.target,
+              projectId: context.projectId,
+              actorUserId: context.actorUserId,
+              operation: context.operation,
+              scene: context.sceneKey,
+              scope: context.scope,
+              prisma: context.tx ?? prisma
+            })) throw new ForbiddenException("当前项目资金计划明细不允许执行该操作");
           }
         },
         ...OPERATING_TAKEOVER_SCENE_DEFINITIONS.map((definition) => ({

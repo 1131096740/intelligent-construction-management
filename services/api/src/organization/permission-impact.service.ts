@@ -27,6 +27,7 @@ const LEGACY_BUSINESS_TYPES = [
   "contract_version",
   "settlement",
   "payment_request",
+  "project_fund_plan",
   "project_expense_request",
   "general_procurement",
   "expense_claim"
@@ -40,6 +41,7 @@ const APPROVAL_ROLE_SETS_BY_BUSINESS_TYPE = {
   contract_version: new Set(ACTION_REQUIRED_ROLES["contract.approve"]),
   settlement: new Set(ACTION_REQUIRED_ROLES["settlement.approve"]),
   payment_request: new Set(ACTION_REQUIRED_ROLES["payment.approve"]),
+  project_fund_plan: new Set(ACTION_REQUIRED_ROLES["payment_plan.approve"]),
   project_expense_request: new Set(ACTION_REQUIRED_ROLES["project_expense.approve"]),
   spot_procurement_version: new Set(ACTION_REQUIRED_ROLES["spot_procurement.approve"]),
   spot_procurement_payment: new Set(ACTION_REQUIRED_ROLES["spot_procurement.payment.approve"])
@@ -57,6 +59,7 @@ type PermissionImpactClient = Pick<
   | "contract"
   | "settlement"
   | "paymentRequest"
+  | "paymentPlan"
   | "projectExpenseRequest"
   | "spotProcurementVersion"
   | "spotProcurement"
@@ -1015,11 +1018,20 @@ export class PermissionImpactService {
       const projectId = contractById.get(row.contractId);
       if (projectId) projectByBusinessKey.set(`contract_version:${row.id}`, projectId);
     }
+    const paymentPlanIds = ids("project_fund_plan");
+    const paymentPlans =
+      paymentPlanIds.length && typeof (client as { paymentPlan?: { findMany?: unknown } }).paymentPlan?.findMany === "function"
+        ? await client.paymentPlan.findMany({
+            where: { id: { in: paymentPlanIds } },
+            select: { id: true, projectId: true }
+          })
+        : [];
     for (const [businessType, rows] of [
       ["general_procurement", procurements],
       ["expense_claim", projectExpenseClaims],
       ["settlement", settlements],
       ["payment_request", payments],
+      ["project_fund_plan", paymentPlans],
       ["project_expense_request", expenses],
       ["spot_procurement_payment", spotPayments]
     ] as const) {

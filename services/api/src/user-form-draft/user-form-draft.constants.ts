@@ -4,6 +4,7 @@ export const USER_FORM_DRAFT_FORM_KEYS = [
   "non_operating_income",
   "offline_paid_backfill",
   "payment_request",
+  "project_fund_plan",
   "temporary_contract_advance"
 ] as const;
 
@@ -47,6 +48,12 @@ export const USER_FORM_DRAFT_FORM_META: Readonly<
     label: "付款申请草稿",
     buildTargetPath: (draftId) =>
       `/付款工作台?draftId=${encodeURIComponent(draftId)}`
+  },
+  project_fund_plan: {
+    formKey: "project_fund_plan",
+    label: "项目资金计划草稿",
+    buildTargetPath: (draftId) =>
+      `/项目资金计划/新建?draftId=${encodeURIComponent(draftId)}`
   },
   temporary_contract_advance: {
     formKey: "temporary_contract_advance",

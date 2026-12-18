@@ -66,7 +66,7 @@ function iconForPath(path: string): JgNavIconName {
   if (path === "/合同模板库") return "template";
   if (path === "/零星采购工作台" || path === "/综合采购申请") return "procurement";
   if (path === "/费用与报销工作台" || path === "/历史费用核实入账") return "expense";
-  if (path === "/付款工作台" || path === "/其他项目付款" || path === "/待补合同暂付款") return "payment";
+  if (path === "/项目资金计划" || path === "/付款工作台" || path === "/其他项目付款" || path === "/待补合同暂付款") return "payment";
   if (
     path === "/资金账户" ||
     path === "/资金账户/内部银行总表" ||

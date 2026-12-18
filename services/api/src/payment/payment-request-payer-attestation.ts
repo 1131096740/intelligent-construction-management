@@ -245,17 +245,34 @@ export async function persistPayerAttestation(
     const metadata = actionLog.metadata && typeof actionLog.metadata === "object"
       ? actionLog.metadata as Record<string, unknown>
       : {};
+    const paymentForPlan =
+      typeof (tx as unknown as { paymentRequest?: { findUnique?: unknown } }).paymentRequest?.findUnique === "function"
+        ? await tx.paymentRequest.findUnique({
+            where: { id: paymentRequestId },
+            select: { paymentPlanId: true }
+          })
+        : null;
+    const approvalMatchesTarget = Boolean(
+      approvalInstance &&
+      approvalInstance.status === "approved" &&
+      (
+        (approvalInstance.businessType === "payment_request" &&
+          approvalInstance.businessId === paymentRequestId &&
+          metadata.paymentRequestId === paymentRequestId &&
+          metadata.contractVersionId === contractVersionId) ||
+        (paymentForPlan?.paymentPlanId &&
+          approvalInstance.businessType === "project_fund_plan" &&
+          approvalInstance.businessId === paymentForPlan.paymentPlanId &&
+          metadata.paymentPlanId === paymentForPlan.paymentPlanId)
+      )
+    );
     if (
       !approvalInstance ||
-      approvalInstance.status !== "approved" ||
-      approvalInstance.businessType !== "payment_request" ||
-      approvalInstance.businessId !== paymentRequestId ||
+      !approvalMatchesTarget ||
       actionLog.action !== "approve" ||
       actionLog.actorUserId !== authorization.reauthorizedByUserId ||
       actionLog.approvedRoleKey !== "finance_director" ||
-      actionLog.createdAt.getTime() > now.getTime() ||
-      metadata.paymentRequestId !== paymentRequestId ||
-      metadata.contractVersionId !== contractVersionId
+      actionLog.createdAt.getTime() > now.getTime()
     ) {
       throw new ConflictException("重新授权审批记录未绑定当前付款申请和合同版本");
     }
