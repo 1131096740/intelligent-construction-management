@@ -1397,7 +1397,8 @@ onMounted(() => {
       width="min(1180px, 94vw)"
       :close-on-overlay-click="false"
       :close-btn="!createBusy"
-      :close-on-esc-keydown="!createBusy"
+      :close-on-esc-keydown="false"
+      destroy-on-close
       :confirm-btn="{ content: '保存草稿', theme: 'primary', loading: createBusy, disabled: Boolean(createDisabledReason) }"
       :cancel-btn="{ content: '取消', disabled: createBusy }"
       @confirm="saveDraft"
@@ -1558,7 +1559,9 @@ onMounted(() => {
     <t-dialog
       :visible="createCloseConfirm"
       header="当前填写尚未保存"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       confirm-btn="放弃未确认修改并关闭"
       cancel-btn="保留当前填写"
       @confirm="discardCreate"

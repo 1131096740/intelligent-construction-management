@@ -1,4 +1,4 @@
-import type { RouteRecordRaw } from "vue-router";
+import type { LocationQuery, RouteRecordRaw } from "vue-router";
 import {
   ACTION_REQUIRED_ROLES,
   COMPANY_ENTITY_READER_ROLES,
@@ -239,7 +239,7 @@ export function visibleAdminNavigationGroups(
 
 interface RedirectTarget {
   params: Record<string, unknown>;
-  query?: Record<string, unknown>;
+  query?: LocationQuery;
 }
 
 const settlementNewRedirect = (to: RedirectTarget) =>

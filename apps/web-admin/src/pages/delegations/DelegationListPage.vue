@@ -257,7 +257,9 @@
       aria-modal="true"
       aria-label="新建临时委托"
       header="新建临时委托"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       :close-btn="!saving"
       width="560px"
     >

@@ -445,7 +445,9 @@ defineExpose({
     header="发起综合采购付款审批"
     width="min(94vw, 720px)"
     placement="center"
+    :close-on-esc-keydown="false"
     :close-on-overlay-click="false"
+    destroy-on-close
     @close="handleClose"
     @update:visible="onVisibleUpdate"
   >

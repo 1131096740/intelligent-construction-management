@@ -114,7 +114,9 @@
       :body="confirmationBody"
       cancel-btn="取消"
       :confirm-btn="{ content: '确认创建', loading: submitting }"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="confirmCreate"
       @cancel="cancelCreate"
     />
@@ -124,7 +126,9 @@
       body="离开后仅保留已填写内容，返回时需重新核验并确认提交。"
       cancel-btn="继续填写"
       :confirm-btn="{ content: '离开并保留待恢复资料' }"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="resolveLeave(true)"
       @cancel="resolveLeave(false)"
     />
