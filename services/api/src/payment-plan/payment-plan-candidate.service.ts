@@ -216,15 +216,20 @@ export class PaymentPlanCandidateService {
         where: {
           projectId,
           contractId: { in: contractIds },
-          status: { in: ["effective", "partially_paid", "paid"] }
+          status: { in: ["effective", "partially_paid", "paid"] },
+          sourceTakeoverId: null,
+          NOT: { sourceType: "historical_takeover" }
         },
         orderBy: [{ updatedAt: "desc" }],
         select: {
           id: true,
           code: true,
           contractId: true,
+          amountCents: true,
           payableAmountCents: true,
           paidAmountCents: true,
+          sourceType: true,
+          sourceTakeoverId: true,
           updatedAt: true
         }
       }),
@@ -391,18 +396,35 @@ export class PaymentPlanCandidateService {
           ? takeover.historicalPaidCents + takeover.historicalProxyPaidCents
           : 0n;
 
-      const signedSettledCents = contractSignedSettlements.reduce(
-        (sum, ss) => sum + (ss.amountYuan ? settlementAmountYuanToCents(ss.amountYuan) : 0n),
-        0n
+      const systemLegacySettlements = contractLegacySettlements.filter(
+        (ls) =>
+          ls.sourceType !== "historical_takeover" &&
+          !ls.sourceTakeoverId &&
+          !(typeof ls.code === "string" && ls.code.startsWith("HT-OPEN-"))
       );
-      const legacySettledCents = contractLegacySettlements.reduce(
-        (sum, ls) => sum + ls.payableAmountCents,
-        0n
-      );
+      const seenSettlementCodes = new Set<string>();
+      let legacyGrossSettledCents = 0n;
+      let legacyPayableCents = 0n;
+      for (const ls of systemLegacySettlements) {
+        const code = ls.code?.trim();
+        if (code) seenSettlementCodes.add(code);
+        const payable = ls.payableAmountCents;
+        const gross = ls.amountCents ?? payable;
+        legacyGrossSettledCents += gross;
+        legacyPayableCents += payable;
+      }
+      let signedSettledCents = 0n;
+      for (const ss of contractSignedSettlements) {
+        const code =
+          ss.number?.trim() || `YSJS-${ss.confirmationNo?.toString() ?? ss.id.slice(0, 6)}`;
+        if (seenSettlementCodes.has(code)) continue;
+        seenSettlementCodes.add(code);
+        signedSettledCents += ss.amountYuan ? settlementAmountYuanToCents(ss.amountYuan) : 0n;
+      }
       const settledAmountCents =
-        signedSettledCents > 0n
-          ? signedSettledCents + historicalSettledCents
-          : legacySettledCents + historicalSettledCents;
+        historicalSettledCents + legacyGrossSettledCents + signedSettledCents;
+      const payableAmountCents =
+        historicalSettledCents + legacyPayableCents + signedSettledCents;
 
       const paidFromRequestsCents = contractRequests.reduce(
         (sum, pr) => sum + pr.paidAmountCents,
@@ -445,10 +467,10 @@ export class PaymentPlanCandidateService {
             code: latest.number ?? null,
             confirmedAt: latest.reviewedAt ? latest.reviewedAt.toISOString() : null
           };
-        } else if (contractLegacySettlements.length > 0) {
+        } else if (systemLegacySettlements.length > 0) {
           allowedSourceTypes.push("settlement", "contract_advance");
           defaultSourceType = "settlement";
-          const latest = contractLegacySettlements[0];
+          const latest = systemLegacySettlements[0];
           latestSettlementSummary = {
             id: latest.id,
             code: latest.code ?? null,
@@ -466,7 +488,7 @@ export class PaymentPlanCandidateService {
       // Compute maxPayableCents based on defaultSourceType
       let maxPayableCents = 0n;
       if (defaultSourceType === "signed_settlement" || defaultSourceType === "settlement") {
-        maxPayableCents = settledAmountCents - paidAmountCents - inTransitAmountCents;
+        maxPayableCents = payableAmountCents - paidAmountCents - inTransitAmountCents;
       } else if (!isUncapped) {
         maxPayableCents = baseAmountCents - paidAmountCents - inTransitAmountCents;
       } else {
@@ -492,6 +514,7 @@ export class PaymentPlanCandidateService {
         defaultPayerAccountScopeKey,
         contractAmountCents: baseAmountCents.toString(),
         settledAmountCents: settledAmountCents.toString(),
+        payableAmountCents: payableAmountCents.toString(),
         paidAmountCents: paidAmountCents.toString(),
         inTransitAmountCents: inTransitAmountCents.toString(),
         maxPayableCents: maxPayableCents.toString(),

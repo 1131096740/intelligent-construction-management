@@ -18,6 +18,8 @@ describe("contract balance warning", () => {
     const { tx, client } = fixture();
     await expect(readContractBalancePosition(client, "contract")).resolves.toEqual({
       totalEffectiveSettlementCents: 110_000n,
+      settledPaidCents: 60_000n,
+      historicalAdvancePaidCents: 0n,
       cumulativePaidCents: 60_000n
     });
     expect(tx.settlement.findMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -29,6 +31,56 @@ describe("contract balance warning", () => {
     expect(tx.projectProxyPayment.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { settlementId: { in: ["settlement"] }, voidedAt: null }
     }));
+  });
+
+  it("excludes synthetic HT-OPEN-* / historical_takeover settlements from totalEffectiveSettlementCents while keeping proxy payment lookups and adding un-deducted historicalAdvancePaidCents", async () => {
+    const { tx, client } = fixture();
+    tx.settlement.findMany.mockResolvedValue([
+      { id: "open-1", code: "HT-OPEN-tk-1", sourceType: "historical_takeover", sourceTakeoverId: "tk-1", amountCents: 15_000_000n },
+      { id: "open-code-only", code: "HT-OPEN-legacy", sourceType: "system", sourceTakeoverId: null, amountCents: 2_000_000n },
+      { id: "sys-1", code: "JS-2026-001", sourceType: "system", sourceTakeoverId: null, amountCents: 5_000_000n }
+    ]);
+    tx.paymentExecution.findMany.mockResolvedValue([{ amountCents: 1_000_000n }]);
+    tx.projectProxyPayment.findMany.mockResolvedValue([{ amountCents: 500_000n }]);
+    tx.contractTakeover.findFirst.mockResolvedValue({
+      takeoverLevel: "SUMMARY_ONLY",
+      historicalInitialSettlementId: "open-init-extra",
+      historicalSettledCents: 15_000_000n,
+      historicalPaidCents: 10_000_000n,
+      historicalAdvancePaidCents: 4_000_000n,
+      historicalAdvanceDeductedCents: 1_000_000n,
+      historicalProxyPaidCents: 2_000_000n
+    });
+
+    await expect(readContractBalancePosition(client, "contract")).resolves.toEqual({
+      totalEffectiveSettlementCents: 20_000_000n,
+      settledPaidCents: 13_500_000n,
+      historicalAdvancePaidCents: 3_000_000n,
+      cumulativePaidCents: 16_500_000n
+    });
+    expect(tx.projectProxyPayment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        settlementId: { in: ["open-1", "open-code-only", "sys-1", "open-init-extra"] },
+        voidedAt: null
+      }
+    }));
+
+    // takeoverLevel === "NONE" already includes advance paid inside historicalPaidCents
+    tx.contractTakeover.findFirst.mockResolvedValue({
+      takeoverLevel: "NONE",
+      historicalInitialSettlementId: null,
+      historicalSettledCents: 15_000_000n,
+      historicalPaidCents: 14_000_000n,
+      historicalAdvancePaidCents: 4_000_000n,
+      historicalAdvanceDeductedCents: 0n,
+      historicalProxyPaidCents: 0n
+    });
+    await expect(readContractBalancePosition(client, "contract")).resolves.toEqual({
+      totalEffectiveSettlementCents: 20_000_000n,
+      settledPaidCents: 15_500_000n,
+      historicalAdvancePaidCents: 0n,
+      cumulativePaidCents: 15_500_000n
+    });
   });
 
   it("does not invent a settlement or payment warning for an unlimited framework total", async () => {

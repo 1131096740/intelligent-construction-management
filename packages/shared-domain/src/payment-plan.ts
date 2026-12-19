@@ -282,6 +282,8 @@ export interface PaymentPlanOurCompanyCandidate {
   defaultPayerAccountScopeKey: string | null;
   contractAmountCents: string;
   settledAmountCents: string;
+  /** Payable basis (legacy payableAmountCents + confirmed signed settlements + historical takeover settled); drives maxPayableCents. */
+  payableAmountCents?: string;
   paidAmountCents: string;
   inTransitAmountCents: string;
   maxPayableCents: string;
