@@ -245,5 +245,9 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(paletteSource).toContain("100dvw");
     expect(paletteSource).not.toContain("100vw");
     expect(paletteSource).toContain("visualItems.value[activeIndex.value]");
+    expect(paletteSource).toContain("useFocusTrap");
+    expect(paletteSource).toContain('role="dialog"');
+    expect(paletteSource).toContain('aria-modal="true"');
+    expect(paletteSource).toContain(':close-on-esc-keydown="false"');
   });
 });

@@ -439,5 +439,8 @@ describe("JgLedgerTable", () => {
     );
     expect(sfcSource).not.toMatch(/v-bind\s*=/);
     expect(sfcSource).toContain(":deep(.t-table tfoot td)");
+    expect(sfcSource).toContain('setAttribute("scope", th.colSpan > 1 ? "colgroup" : "col")');
+    expect(sfcSource).toContain("--jg-color-bg-zebra");
+    expect(sfcSource).toContain("--jg-color-bg-table-hover");
   });
 });

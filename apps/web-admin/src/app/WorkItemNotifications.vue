@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import type { WorkItemReadModel } from "../api/core-flow-read.api";
 import JgBusinessRecordLink from "../components/JgBusinessRecordLink.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
+import { useFocusTrap } from "../lib/use-focus-trap";
 
 const props = defineProps<{
   header?: boolean;
@@ -22,14 +23,21 @@ const latestOutsidePage = computed(() => {
     : undefined;
 });
 const noticeRegion = ref<HTMLElement | null>(null);
+const popupPanelRef = ref<HTMLElement | null>(null);
 const toggle = ref<{ $el: HTMLElement }>();
+const toggleEl = computed(() => toggle.value?.$el ?? null);
 function resolvePopupAttach(triggerNode?: HTMLElement) {
   return noticeRegion.value ?? triggerNode?.closest<HTMLElement>(".work-notices") ?? document.body;
 }
 function close() {
   open.value = false;
-  toggle.value?.$el?.focus();
 }
+useFocusTrap({
+  active: open,
+  containerRef: popupPanelRef,
+  returnFocusRef: toggleEl,
+  onEscape: close
+});
 function handleNoticeLinkClick() {
   open.value = false;
   emit("dismiss");
@@ -118,7 +126,12 @@ function handleNoticeLinkClick() {
       <template #content>
         <div
           id="work-notices-list"
+          ref="popupPanelRef"
           class="work-notices__list"
+          role="dialog"
+          aria-modal="true"
+          aria-label="待办通知列表"
+          tabindex="-1"
           @keydown.esc="close"
         >
           <h2>待我处理</h2>

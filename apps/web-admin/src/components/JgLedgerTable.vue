@@ -1,5 +1,17 @@
 <script setup lang="ts" generic="TRow extends TableRowData = TableRowData">
-import { computed, provide, ref, unref, useAttrs, useSlots, type StyleValue } from "vue";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUpdated,
+  provide,
+  ref,
+  unref,
+  useAttrs,
+  useSlots,
+  watch,
+  type StyleValue
+} from "vue";
 import type { PrimaryTableCol, TableRowData, TableSort } from "tdesign-vue-next";
 import { LEDGER_VIEWPORT_MAX_HEIGHT } from "../lib/ledger-totals";
 import type { PersonalTableDensity } from "../app/personal-table-preferences";
@@ -85,8 +97,20 @@ const emit = defineEmits<{
 
 const attrs = useAttrs();
 const slots = useSlots();
+const regionRef = ref<HTMLElement | null>(null);
 const tableRef = ref<{ refreshTable?: () => void } | null>(null);
 const localDensity = ref<PersonalTableDensity>("standard");
+
+function applyHeaderScopes() {
+  const root = regionRef.value;
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  const headers = root.querySelectorAll<HTMLTableCellElement>("thead th");
+  for (const th of headers) {
+    if (!th.hasAttribute("scope")) {
+      th.setAttribute("scope", th.colSpan > 1 ? "colgroup" : "col");
+    }
+  }
+}
 
 const effectiveDensity = computed<PersonalTableDensity>(() => {
   if (props.preferences) {
@@ -284,6 +308,18 @@ function handleTableChange(data: unknown, context?: unknown) {
   emit("change", data, context);
 }
 
+onMounted(() => {
+  applyHeaderScopes();
+});
+
+onUpdated(() => {
+  applyHeaderScopes();
+});
+
+watch(effectiveColumns, () => {
+  void nextTick(applyHeaderScopes);
+});
+
 defineExpose({
   tableRef,
   refreshTable: () => tableRef.value?.refreshTable?.()
@@ -346,7 +382,10 @@ defineExpose({
       </div>
     </div>
 
-    <div :class="tableRegionClasses">
+    <div
+      ref="regionRef"
+      :class="tableRegionClasses"
+    >
       <t-table
         ref="tableRef"
         :data="data"
@@ -443,6 +482,19 @@ defineExpose({
 
 .jg-ledger-table__toolbar-right {
   margin-left: auto;
+}
+
+.jg-ledger-table__region :deep(.t-table tbody > tr > td) {
+  transition: background-color var(--jg-transition-fast);
+}
+
+.jg-ledger-table__region :deep(.t-table tbody > tr:nth-child(even) > td) {
+  background: var(--jg-color-bg-zebra);
+}
+
+.jg-ledger-table__region :deep(.t-table tbody > tr:hover > td),
+.jg-ledger-table__region :deep(.t-table tbody > tr.t-table__row--hover > td) {
+  background: var(--jg-color-bg-table-hover);
 }
 
 .jg-ledger-table__region :deep(.t-table tfoot td) {

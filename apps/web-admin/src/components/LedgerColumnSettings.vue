@@ -4,6 +4,7 @@ import {
   PERSONAL_TABLE_MAX_COLUMN_WIDTH,
   PERSONAL_TABLE_MIN_COLUMN_WIDTH
 } from "../app/personal-table-preferences";
+import { useFocusTrap } from "../lib/use-focus-trap";
 import {
   moveVisibleColumnInOrder,
   type JgLedgerColumnSettingOption
@@ -42,6 +43,37 @@ const emit = defineEmits<{
 }>();
 
 const popupVisible = ref(false);
+const triggerRef = ref<{ $el?: HTMLElement } | null>(null);
+const popoverPanelRef = ref<HTMLElement | null>(null);
+const triggerEl = computed(() => triggerRef.value?.$el ?? null);
+const popoverPopperOptions = {
+  modifiers: [
+    {
+      name: "preventOverflow",
+      options: {
+        boundary: "viewport",
+        padding: 16
+      }
+    },
+    {
+      name: "flip",
+      options: {
+        fallbackPlacements: ["top-end", "bottom-start", "top-start"]
+      }
+    }
+  ]
+};
+
+function closePopup() {
+  popupVisible.value = false;
+}
+
+useFocusTrap({
+  active: popupVisible,
+  containerRef: popoverPanelRef,
+  returnFocusRef: triggerEl,
+  onEscape: closePopup
+});
 
 const effectiveShowReset = computed(() =>
   props.showReset !== undefined ? props.showReset : props.triggerMode === "popover"
@@ -144,33 +176,55 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
     v-model:visible="popupVisible"
     trigger="click"
     placement="bottom-right"
+    attach="body"
+    :z-index="2500"
+    :overlay-inner-style="{ padding: 0 }"
+    :popper-options="popoverPopperOptions"
     destroy-on-close
   >
     <t-button
+      ref="triggerRef"
       :variant="triggerVariant"
       :size="triggerSize"
       class="ledger-column-settings__trigger"
+      :aria-expanded="popupVisible"
+      aria-haspopup="dialog"
     >
       {{ triggerLabel }}
     </t-button>
     <template #content>
       <section
+        ref="popoverPanelRef"
         class="ledger-column-settings ledger-column-settings--popover"
+        role="dialog"
+        aria-modal="true"
         aria-label="个人列视图设置"
+        tabindex="-1"
+        @keydown.esc="closePopup"
       >
         <header class="ledger-column-settings__header">
           <div class="ledger-column-settings__heading">
             <strong>个人列视图</strong>
             <span>只保存在本机；不改变数据含义、权限或他人设置。</span>
           </div>
-          <t-button
-            v-if="effectiveShowReset"
-            size="small"
-            variant="text"
-            @click="handleReset"
-          >
-            {{ resetLabel }}
-          </t-button>
+          <div class="ledger-column-settings__header-actions">
+            <t-button
+              v-if="effectiveShowReset"
+              size="small"
+              variant="text"
+              @click="handleReset"
+            >
+              {{ resetLabel }}
+            </t-button>
+            <t-button
+              size="small"
+              variant="text"
+              aria-label="关闭列设置"
+              @click="closePopup"
+            >
+              关闭
+            </t-button>
+          </div>
         </header>
         <div class="ledger-column-settings__visible">
           <t-checkbox
@@ -311,11 +365,21 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
 }
 
 .ledger-column-settings--popover {
-  width: min(var(--jg-table-column-popup-width), calc(100vw - var(--jg-space-xxl)));
-  max-height: min(70vh, 520px);
+  width: min(var(--jg-table-column-popup-width), calc(100dvw - var(--jg-space-xxl)));
+  max-height: min(65dvh, 480px);
   overflow-y: auto;
   padding: var(--jg-space-sm) var(--jg-space-md);
+  border-radius: var(--jg-radius-overlay);
+  background: var(--jg-color-bg-surface);
+  box-shadow: var(--jg-shadow-popover);
   border-top: 0;
+}
+
+.ledger-column-settings__header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  flex: 0 0 auto;
 }
 
 .ledger-column-settings__header {
