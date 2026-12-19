@@ -175,10 +175,13 @@ describe("合同正文编辑器", () => {
   });
   afterEach(() => { unmount?.(); unmount = undefined; vi.restoreAllMocks(); });
 
-  it("在编辑器中绑定正文、格式工具和打印预览", () => {
+  it("在编辑器中绑定正文、格式工具和 ContinuousPdfPreview 打印预览（无裸 iframe）", () => {
     expect(editorSource).toMatch(/<EditorContent\s+class="word-paper"\s+:editor="editor"/u);
     expect(editorSource).toContain('role="toolbar"');
-    expect(editorSource).toContain('title="合同正文 PDF 打印预览"');
+    expect(editorSource).toContain("<ContinuousPdfPreview");
+    expect(editorSource).toContain('context-label="合同正文 PDF 打印预览"');
+    expect(editorSource).toContain(':allow-download="true"');
+    expect(editorSource).not.toContain("<iframe");
   });
 
   it("从已保存的关键信息首次生成，也会在重生成前确认可能覆盖的正文", async () => {
@@ -225,10 +228,12 @@ describe("合同正文编辑器", () => {
     expect(harness.pdf).toHaveBeenCalledWith("draft-1", false);
     expect(text(mounted.root)).toContain("第 3 版");
     expect(find(mounted.root, (node) => node.tag === "iframe")?.props.src).toBe("blob:contract");
+    expect(mounted.state.previewBlob.value).toBeInstanceOf(Blob);
     expect(createUrl).toHaveBeenCalledOnce();
     click(mounted.root, "关闭预览");
     await settle();
     expect(revokeUrl).toHaveBeenCalledWith("blob:contract");
+    expect(mounted.state.previewBlob.value).toBeNull();
     click(mounted.root, "下载正文 PDF");
     await vi.waitFor(() => expect(harness.download).toHaveBeenCalled());
     await settle();
