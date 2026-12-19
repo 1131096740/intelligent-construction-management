@@ -26,6 +26,10 @@ describe("read-cache", () => {
       ttlMs: 30_000,
       tag: "fund-accounts"
     });
+    expect(resolveReadCachePolicy("/fund-accounts/tab-badges", {})).toEqual({
+      ttlMs: 5_000,
+      tag: "fund-accounts"
+    });
     expect(resolveReadCachePolicy("/fund-accounts/scope-company-1", {})).toEqual({
       ttlMs: 1_500,
       tag: "fund-accounts"
@@ -196,5 +200,87 @@ describe("read-cache", () => {
     await cachedFetch("/approval-delegations", { method: "POST" });
     await cachedFetch("/projects");
     expect(rawFetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("deduplicates concurrent in-flight non-cached GET calls (work-items / operating-projections) and skips exports", async () => {
+    const resolvers = new Map<string, (res: Response) => void>();
+    const rawFetch = vi.fn((path: string) => {
+      if (path.includes("/export")) {
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+      return new Promise<Response>((resolve) => {
+        resolvers.set(path, resolve);
+      });
+    });
+    const cachedFetch = createReadCacheFetch(rawFetch, () => "user-1", {
+      getTransportIdentity: () => "t1"
+    });
+
+    const w1 = cachedFetch("/me/work-items");
+    const w2 = cachedFetch("/me/work-items");
+    const projPath = "/operating-projections/project/p-1?numericProtocolVersion=2";
+    const o1 = cachedFetch(projPath);
+    const o2 = cachedFetch(projPath);
+    expect(rawFetch).toHaveBeenCalledTimes(2);
+
+    resolvers.get("/me/work-items")?.(jsonResponse({ items: [{ id: "w-1" }] }));
+    resolvers.get(projPath)?.(jsonResponse({ projectId: "p-1" }));
+    const [rw1, rw2, ro1, ro2] = await Promise.all([w1, w2, o1, o2]);
+    expect(await rw1.json()).toEqual({ items: [{ id: "w-1" }] });
+    expect(await rw2.json()).toEqual({ items: [{ id: "w-1" }] });
+    expect(await ro1.json()).toEqual({ projectId: "p-1" });
+    expect(await ro2.json()).toEqual({ projectId: "p-1" });
+
+    // Once resolved, non-cached GET is NOT served from cache on a later call
+    const w3 = cachedFetch("/me/work-items");
+    expect(rawFetch).toHaveBeenCalledTimes(3);
+    resolvers.get("/me/work-items")?.(jsonResponse({ items: [{ id: "w-2" }] }));
+    expect(await (await w3).json()).toEqual({ items: [{ id: "w-2" }] });
+
+    // Export / download / responseIsCurrent bypass deduplication
+    await Promise.all([
+      cachedFetch("/fund-account-ledger/export.xlsx"),
+      cachedFetch("/fund-account-ledger/export.xlsx")
+    ]);
+    expect(rawFetch).toHaveBeenCalledTimes(5);
+  });
+
+  it("evicts untagged in-flight GETs on mutation and keeps unrelated caches intact", async () => {
+    let resolveBefore!: (res: Response) => void;
+    const rawFetch = vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ok: true }, 201));
+      }
+      if (path === "/me/work-items" && !resolveBefore) {
+        return new Promise<Response>((resolve) => {
+          resolveBefore = resolve;
+        });
+      }
+      return Promise.resolve(jsonResponse({ path, fresh: true }));
+    });
+    const cachedFetch = createReadCacheFetch(rawFetch, () => "user-1", {
+      getTransportIdentity: () => "t1"
+    });
+
+    await cachedFetch("/fund-accounts");
+    await cachedFetch("/contract-relationship-ledger");
+    expect(rawFetch).toHaveBeenCalledTimes(2);
+
+    // Unrelated user preference / draft / settings writes MUST NOT wipe financial caches
+    await cachedFetch("/user-form-drafts", { method: "POST" });
+    await cachedFetch("/me/table-preferences", { method: "POST" });
+    await cachedFetch("/settings/profile", { method: "POST" });
+    await cachedFetch("/fund-accounts");
+    await cachedFetch("/contract-relationship-ledger");
+    expect(rawFetch).toHaveBeenCalledTimes(5);
+
+    // In-flight untagged GET is evicted on successful write so a subsequent read starts fresh
+    const preWrite = cachedFetch("/me/work-items");
+    await cachedFetch("/user-form-drafts", { method: "POST" });
+    const postWrite = cachedFetch("/me/work-items");
+    expect(rawFetch).toHaveBeenCalledTimes(8);
+    resolveBefore!(jsonResponse({ stale: true }));
+    expect(await (await preWrite).json()).toEqual({ stale: true });
+    expect(await (await postWrite).json()).toEqual({ path: "/me/work-items", fresh: true });
   });
 });

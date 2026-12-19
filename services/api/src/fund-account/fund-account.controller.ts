@@ -25,6 +25,9 @@ export class FundAccountController {
   @Get()
   @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
   list(@CurrentUser() actor: AuthenticatedUser, @Query("includeSourceOwnership") ownership?: string) { return this.accounts.list(actor.id, ownership === "true"); }
+  @Get("tab-badges")
+  @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
+  tabBadges(@CurrentUser() actor: AuthenticatedUser) { return this.accounts.getTabBadges(actor.id); }
   @Get("upward-remittance/company-context")
   @RequireGlobalPositions("finance_staff", "finance_director", "finance_accountant")
   readUpwardRemittanceCompanyContext(

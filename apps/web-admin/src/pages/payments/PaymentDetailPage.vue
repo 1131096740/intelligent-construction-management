@@ -77,7 +77,7 @@
         business-type="payment_request"
         :business-id="paymentDetail.id"
         :active="!paymentReviewEnabled"
-        :refresh-key="JSON.stringify(paymentDetail)"
+        :refresh-key="`${paymentDetail.id}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${continuousApprovalSignal}`"
       />
       <t-alert
         v-if="paymentDetail.paymentPlanId"
@@ -798,7 +798,7 @@
       business-type="payment_request"
       presentation="diagram"
       :business-id="paymentDetail?.id"
-      :refresh-key="JSON.stringify(paymentDetail)"
+      :refresh-key="`${paymentDetail?.id ?? ''}:${paymentDetail?.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail?.approvalTimeline.length ?? 0}:${paymentDetail?.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${continuousApprovalSignal}`"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar

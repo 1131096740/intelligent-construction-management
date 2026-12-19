@@ -68,7 +68,7 @@
       <ApprovalRejectionBanner
         business-type="settlement"
         :business-id="settlementDetail.id"
-        :refresh-key="JSON.stringify(settlementDetail)"
+        :refresh-key="`${settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length}:${continuousApprovalSignal}`"
       />
       <nav
         class="detail-navigation"
@@ -625,7 +625,7 @@
     <ApprovalProgressPanel
       business-type="settlement"
       :business-id="settlementDetail?.id"
-      :refresh-key="JSON.stringify(settlementDetail)"
+      :refresh-key="`${settlementDetail?.id ?? ''}:${settlementDetail?.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail?.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar

@@ -930,7 +930,7 @@
     <ApprovalProgressPanel
       business-type="contract_version"
       :business-id="contractDetail?.contractVersionId"
-      :refresh-key="JSON.stringify(contractDetail)"
+      :refresh-key="`${contractDetail?.contractVersionId ?? ''}:${contractDetail?.lifecycleUpdatedAt ?? ''}:${contractDetail?.draftRevision ?? ''}:${contractDetail?.contractLifecycleStage ?? ''}:${contractDetail?.approvalTimeline.length ?? 0}`"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar

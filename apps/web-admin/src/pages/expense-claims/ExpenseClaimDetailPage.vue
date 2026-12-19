@@ -3201,7 +3201,7 @@ watch(
       id="expense-claim-progress"
       business-type="expense_claim"
       :business-id="detail?.id"
-      :refresh-key="JSON.stringify(detail)"
+      :refresh-key="`${detail?.id ?? ''}:${detail?.updatedAt ?? ''}:${detail?.status ?? ''}`"
     />
     <t-dialog
       v-model:visible="leaveActionConfirmVisible"

@@ -14,7 +14,7 @@ interface CacheEntry {
 }
 
 interface InFlightEntry {
-  tag: string;
+  tag: string | null;
   promise: Promise<Response>;
 }
 
@@ -88,6 +88,81 @@ export function invalidateApiReadCache(prefixOrTag?: string): void {
   }
 }
 
+const NON_DEDUPLICATED_GET_PATH_PATTERN =
+  /(?:\/export(?:\.xlsx)?|\/ledger-export|\/download|\/excel-template|\/pdf|\/preview|\/stream|\/file)(?:$|\?)/i;
+
+const FUND_ACCOUNTS_INVALIDATING_PREFIXES = [
+  "/fund-accounts",
+  "/fund-account",
+  "/fund-executions",
+  "/fund-movements",
+  "/funds-workbench",
+  "/payments",
+  "/payment-",
+  "/expense-claims",
+  "/settlements",
+  "/contracts",
+  "/contract-",
+  "/spot-procurements",
+  "/general-procurements",
+  "/clearing",
+  "/loan",
+  "/outbound-loan",
+  "/bank-fee",
+  "/company-pool-receipt",
+  "/non-operating-income",
+  "/offline-paid-backfill",
+  "/principal-repayment-backfill",
+  "/project-cash-return",
+  "/temporary-contract-advance",
+  "/operating-takeover",
+  "/financial-correction",
+  "/corrections",
+  "/project-fund-dispute",
+  "/necessary-expense-reserve",
+  "/owner-",
+  "/upward-remittance",
+  "/approval-instances",
+  "/approvals",
+  "/projects",
+  "/company-entities"
+] as const;
+
+const CONTRACT_LEDGER_INVALIDATING_PREFIXES = [
+  "/contracts",
+  "/contract-",
+  "/settlements",
+  "/payments",
+  "/payment-",
+  "/clearing",
+  "/operating-takeover",
+  "/financial-correction",
+  "/corrections",
+  "/temporary-contract-advance",
+  "/owner-",
+  "/upward-remittance",
+  "/approval-instances",
+  "/approvals",
+  "/projects",
+  "/business-parties",
+  "/company-entities"
+] as const;
+
+function matchesAnyPrefix(pathname: string, prefixes: readonly string[]): boolean {
+  return prefixes.some((prefix) => pathname.startsWith(prefix));
+}
+
+function canDeduplicateInFlightGet(path: string, init: ApiFetchInit): boolean {
+  const method = (init.method ?? "GET").toUpperCase();
+  if (method !== "GET") return false;
+  if (init.retryUnauthorized === false) return false;
+  if (init.cache === "no-store" || init.cache === "reload") return false;
+  if (init.signal || init.responseIsCurrent) return false;
+  const pathname = path.split("?", 1)[0];
+  if (NON_DEDUPLICATED_GET_PATH_PATTERN.test(pathname)) return false;
+  return true;
+}
+
 export function resolveReadCachePolicy(path: string, init: ApiFetchInit): ReadCachePolicy | null {
   const method = (init.method ?? "GET").toUpperCase();
   if (method !== "GET") return null;
@@ -104,9 +179,13 @@ export function resolveReadCachePolicy(path: string, init: ApiFetchInit): ReadCa
   if (pathname === "/fund-accounts") {
     return { ttlMs: 30_000, tag: "fund-accounts" };
   }
+  if (pathname === "/fund-accounts/tab-badges") {
+    return { ttlMs: 5_000, tag: "fund-accounts" };
+  }
   if (
     /^\/fund-accounts\/[^/]+$/.test(pathname) &&
-    pathname !== "/fund-accounts/principal-returns"
+    pathname !== "/fund-accounts/principal-returns" &&
+    pathname !== "/fund-accounts/tab-badges"
   ) {
     return { ttlMs: 1_500, tag: "fund-accounts" };
   }
@@ -123,7 +202,13 @@ export function resolveReadCachePolicy(path: string, init: ApiFetchInit): ReadCa
 }
 
 function invalidationTagsForMutation(pathname: string): string[] {
-  const tags = new Set<string>(["contract-relationship-ledger", "fund-accounts"]);
+  const tags = new Set<string>();
+  if (matchesAnyPrefix(pathname, FUND_ACCOUNTS_INVALIDATING_PREFIXES)) {
+    tags.add("fund-accounts");
+  }
+  if (matchesAnyPrefix(pathname, CONTRACT_LEDGER_INVALIDATING_PREFIXES)) {
+    tags.add("contract-relationship-ledger");
+  }
   if (
     pathname.startsWith("/projects") ||
     pathname.startsWith("/operating-takeover") ||
@@ -208,6 +293,10 @@ export function createReadCacheFetch(
             if (inflight.tag === tag) bucket.inFlight.delete(key);
           }
         }
+        // Evict untagged in-flight GETs so post-mutation reads never join a pre-mutation request.
+        for (const [key, inflight] of bucket.inFlight) {
+          if (inflight.tag === null) bucket.inFlight.delete(key);
+        }
         for (const listener of mutationListeners) {
           try {
             listener(pathname);
@@ -220,7 +309,26 @@ export function createReadCacheFetch(
     }
 
     const policy = resolveReadCachePolicy(path, init);
-    if (!policy || init.signal) {
+    if (!policy) {
+      if (!canDeduplicateInFlightGet(path, init)) {
+        return fetchApi(path, init);
+      }
+      const key = cacheKeyFor(path, init);
+      const existing = bucket.inFlight.get(key);
+      if (existing) {
+        const sharedResponse = await existing.promise;
+        return canCloneResponse(sharedResponse) ? sharedResponse.clone() : sharedResponse;
+      }
+      const request = fetchApi(path, init).finally(() => {
+        if (bucket.inFlight.get(key)?.promise === request) {
+          bucket.inFlight.delete(key);
+        }
+      });
+      bucket.inFlight.set(key, { tag: null, promise: request });
+      const result = await request;
+      return canCloneResponse(result) ? result.clone() : result;
+    }
+    if (init.signal || init.responseIsCurrent) {
       return fetchApi(path, init);
     }
 

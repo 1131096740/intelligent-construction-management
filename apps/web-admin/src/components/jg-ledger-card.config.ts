@@ -14,6 +14,11 @@ export interface JgLedgerCardProps {
   countText?: string;
   tableWidthMode?: JgLedgerTableWidthMode;
   ariaLabel?: string;
+  loading?: boolean;
+  /** When false (or omitted while loading is true), render skeleton placeholders instead of empty/zero content */
+  hasData?: boolean;
+  skeletonVariant?: "table" | "cards";
+  skeletonRows?: number;
 }
 
 let ledgerCardIdSeed = 0;

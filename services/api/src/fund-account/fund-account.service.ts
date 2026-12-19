@@ -84,6 +84,101 @@ export class FundAccountService {
     return this.loadAccountViews(actorUserId, includeSourceOwnership);
   }
 
+  async getTabBadges(actorUserId: string) {
+    return runReadOnlyTransaction(this.prisma, async (tx) => {
+      const roles = await this.authorize(tx, actorUserId, READ_ROLES);
+      const canOperateFundTabs = roles.some(
+        (role) =>
+          role === "finance_staff" ||
+          role === "finance_director" ||
+          role === "comprehensive_director"
+      );
+
+      const [
+        offlineBackfillsPending,
+        cashReturnsPending,
+        advancesPending,
+        nonOpIncomesPending,
+        companyPoolReceiptsPending,
+        legacyDebtOffsetsPending,
+        principalBackfillsPending,
+        bankFeesPending,
+        offlineBackfillsReturned,
+        cashReturnsReturned,
+        advancesReturned,
+        nonOpIncomesReturned,
+        companyPoolReceiptsReturned,
+        principalBackfillsReturned,
+        bankFeesReturned
+      ] = await Promise.all([
+        tx.offlinePaidBackfillRecord.count({ where: { status: "pending_review" } }),
+        tx.projectCashReturnRegistration.count({ where: { status: "pending_review" } }),
+        tx.registeredFundAdvanceReceipt.count({ where: { status: "pending_review" } }),
+        tx.nonOperatingIncomeRegistration.count({ where: { status: "pending_review" } }),
+        tx.companyPoolReceipt.count({ where: { status: "pending_review" } }),
+        tx.contractLegacyDebtOffset.count({ where: { status: "pending_review" } }),
+        tx.principalRepaymentBackfillRecord.count({ where: { status: "pending_review" } }),
+        tx.bankFeeRegistration.count({ where: { status: "pending_review" } }),
+        canOperateFundTabs
+          ? tx.offlinePaidBackfillRecord.count({
+              where: { status: "returned", createdByUserId: actorUserId }
+            })
+          : Promise.resolve(0),
+        canOperateFundTabs
+          ? tx.projectCashReturnRegistration.count({
+              where: { status: "returned", createdByUserId: actorUserId }
+            })
+          : Promise.resolve(0),
+        canOperateFundTabs
+          ? tx.registeredFundAdvanceReceipt.count({
+              where: {
+                status: "returned",
+                createdByUserId: actorUserId,
+                companyOwned: null
+              }
+            })
+          : Promise.resolve(0),
+        canOperateFundTabs
+          ? tx.nonOperatingIncomeRegistration.count({
+              where: { status: "returned", createdByUserId: actorUserId }
+            })
+          : Promise.resolve(0),
+        canOperateFundTabs
+          ? tx.companyPoolReceipt.count({
+              where: { status: "returned", createdByUserId: actorUserId }
+            })
+          : Promise.resolve(0),
+        canOperateFundTabs
+          ? tx.principalRepaymentBackfillRecord.count({
+              where: { status: "returned", createdByUserId: actorUserId }
+            })
+          : Promise.resolve(0),
+        canOperateFundTabs
+          ? tx.bankFeeRegistration.count({
+              where: { status: "returned", createdByUserId: actorUserId }
+            })
+          : Promise.resolve(0)
+      ]);
+
+      return {
+        offlineBackfills: { pending: offlineBackfillsPending, returned: offlineBackfillsReturned },
+        cashReturns: { pending: cashReturnsPending, returned: cashReturnsReturned },
+        advances: { pending: advancesPending, returned: advancesReturned },
+        nonOpIncomes: { pending: nonOpIncomesPending, returned: nonOpIncomesReturned },
+        companyPoolReceipts: {
+          pending: companyPoolReceiptsPending,
+          returned: companyPoolReceiptsReturned
+        },
+        legacyDebtOffsets: { pending: legacyDebtOffsetsPending },
+        principalBackfills: {
+          pending: principalBackfillsPending,
+          returned: principalBackfillsReturned
+        },
+        bankFees: { pending: bankFeesPending, returned: bankFeesReturned }
+      };
+    });
+  }
+
   async exportLedger(actorUserId: string, query: ExportFundAccountLedgerQueryDto = new ExportFundAccountLedgerQueryDto()) {
     const scopeKey = query.scopeKey?.trim() ?? "";
     const dateFrom = parseLedgerFilterDate(query.dateFrom, "开始日期");

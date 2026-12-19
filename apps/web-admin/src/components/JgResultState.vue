@@ -17,6 +17,8 @@ const props = withDefaults(defineProps<{
   emptyDescription?: string;
   emptyActions?: readonly JgResultStateAction[];
   retryLabel?: string;
+  skeletonVariant?: "table" | "cards" | "paragraph";
+  skeletonRows?: number;
 }>(), {
   loading: false,
   hasResults: false,
@@ -25,7 +27,9 @@ const props = withDefaults(defineProps<{
   emptyTitle: "暂无结果",
   emptyDescription: "",
   emptyActions: () => [],
-  retryLabel: "重新加载"
+  retryLabel: "重新加载",
+  skeletonVariant: "table",
+  skeletonRows: 5
 });
 
 const emit = defineEmits<{
@@ -34,6 +38,29 @@ const emit = defineEmits<{
 
 const state = computed(() => resolveJgResultState(props));
 const visibleEmptyActions = computed(() => normalizeJgResultStateActions(props.emptyActions));
+const skeletonRowCount = computed(() => Math.max(2, Math.min(10, Math.round(props.skeletonRows))));
+const tableSkeletonRowCol = computed(() => [
+  [
+    { width: "18%", height: "16px" },
+    { width: "26%", height: "16px" },
+    { width: "20%", height: "16px" },
+    { width: "16%", height: "16px" },
+    { width: "12%", height: "16px" }
+  ],
+  ...Array.from({ length: skeletonRowCount.value }, () => [
+    { width: "18%", height: "14px" },
+    { width: "28%", height: "14px" },
+    { width: "18%", height: "14px" },
+    { width: "14%", height: "14px" },
+    { width: "12%", height: "14px" }
+  ])
+]);
+const cardSkeletonRowCol = [
+  { width: "42%", height: "18px" },
+  { width: "68%", height: "28px" },
+  { width: "100%", height: "14px" },
+  { width: "76%", height: "14px" }
+];
 </script>
 
 <template>
@@ -61,9 +88,38 @@ const visibleEmptyActions = computed(() => normalizeJgResultStateActions(props.e
     <div
       v-else-if="state === 'loading'"
       class="jg-result-state__loading"
+      role="status"
+      aria-label="正在读取结果"
     >
-      <t-loading size="small" :delay="200" />
-      <span>正在读取结果…</span>
+      <div
+        v-if="skeletonVariant === 'cards'"
+        class="jg-result-state__skeleton-cards"
+      >
+        <div
+          v-for="idx in 3"
+          :key="idx"
+          class="jg-result-state__skeleton-card"
+        >
+          <t-skeleton
+            animation="gradient"
+            :loading="true"
+            :row-col="cardSkeletonRowCol"
+          />
+        </div>
+      </div>
+      <t-skeleton
+        v-else-if="skeletonVariant === 'paragraph'"
+        animation="gradient"
+        :loading="true"
+        theme="paragraph"
+      />
+      <t-skeleton
+        v-else
+        animation="gradient"
+        :loading="true"
+        :row-col="tableSkeletonRowCol"
+      />
+      <span class="sr-only">正在读取结果…</span>
     </div>
 
     <t-empty
@@ -113,25 +169,53 @@ const visibleEmptyActions = computed(() => normalizeJgResultStateActions(props.e
   min-width: 0;
 }
 
-.jg-result-state__loading,
+.jg-result-state__loading {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+
+.jg-result-state__skeleton-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--jg-space-md);
+}
+
+.jg-result-state__skeleton-card {
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-subtle);
+}
+
 .jg-result-state__refreshing {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--jg-space-sm);
-  min-height: var(--jg-layout-business-summary-strip-min-height);
-  padding: var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  justify-self: start;
+  min-height: auto;
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid transparent;
   border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
 
-.jg-result-state__refreshing {
-  justify-self: start;
-  min-height: auto;
-  padding: var(--jg-space-xs) var(--jg-space-sm);
-  border-color: transparent;
-  background: var(--jg-color-bg-muted);
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 </style>
