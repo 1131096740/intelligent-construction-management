@@ -109,4 +109,13 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain("@media (max-width: 1023px), (pointer: coarse)");
     expect(groups).toContain("@media (max-width: 1023px), (pointer: coarse)");
   });
+
+  it("mounts the 7-persona overview and guards project card clicks by project_workbench access", () => {
+    expect(source).toContain("<HomeRoleOverview");
+    expect(source).toContain('hasNavigationEntryAccess("project_workbench"');
+    expect(source).toContain(':can-open="canOpenProjectOverview"');
+    expect(source).toContain("if (!canOpenProjectOverview.value) return;");
+    expect(projects).toContain('v-if="canOpen"');
+    expect(projects).toContain("home-projects__card--readonly");
+  });
 });

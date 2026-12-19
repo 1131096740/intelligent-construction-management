@@ -2,8 +2,16 @@
   <section ref="pageRef" class="home-page jg-responsive-workspace">
     <JgPageHeader title="工作台" />
 
+    <HomeRoleOverview
+      :profile="roleHomeProfile"
+      :user-name="auth.user?.name ?? ''"
+      :queue-pills="roleQueuePills"
+      :active-queue="activeQueue"
+      @select-queue="selectQueueFromOverview"
+    />
+
     <BusinessFeedback
-      v-if="errorMessage"
+      v-if="errorMessage && !roleHomeProfile.isOpsOnly"
       state="error"
       title="工作台读取失败"
       :description="errorMessage"
@@ -12,19 +20,19 @@
     />
 
     <BusinessFeedback
-      v-if="loading && !workItems"
+      v-if="loading && !workItems && !roleHomeProfile.isOpsOnly"
       state="loading"
       title="正在读取待办事项"
       description="系统正在按当前账号的岗位与项目权限汇总事项，请稍候。"
     />
 
     <JgResultState
-      v-else-if="!errorMessage && !hasPermissionData"
+      v-else-if="!errorMessage && !hasPermissionData && !roleHomeProfile.isOpsOnly"
       empty-title="暂无可见待办事项"
       empty-description="当前账号没有可汇总的项目业务权限，或暂未分配可见项目。"
     />
 
-    <template v-else-if="workItems">
+    <template v-else-if="workItems && !roleHomeProfile.isOpsOnly">
       <JgLedgerCard
         id="work-items-panel"
         :active-tab="activeQueue"
@@ -336,6 +344,7 @@
         :projects="projects"
         :loading="projectsLoading"
         :error-message="projectsError"
+        :can-open="canOpenProjectOverview"
         @open="openProject"
       />
 
@@ -387,6 +396,7 @@
 import type { TableSort } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import { useWorkItemsStore } from "../../stores/work-items.store";
@@ -423,6 +433,8 @@ import {
 } from "../../lib/new-tab-navigation";
 import HomeActionGroups from "./HomeActionGroups.vue";
 import HomeProjectSection from "./HomeProjectSection.vue";
+import HomeRoleOverview from "./HomeRoleOverview.vue";
+import { buildRoleHomeProfile } from "./home-role-profile";
 import {
   HOME_DEFAULT_VISIBLE_LIMIT,
   HOME_WORK_ITEM_COLUMNS,
@@ -528,6 +540,31 @@ function handleResetTablePreferences() {
 }
 
 const queues = computed(() => toWorkItemQueues(workItems.value));
+const roleHomeProfile = computed(() =>
+  buildRoleHomeProfile(auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canOpenProjectOverview = computed(() =>
+  hasNavigationEntryAccess("project_workbench", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const roleQueuePills = computed(() => {
+  if (!workItems.value) return [];
+  const labelMap: Record<typeof activeQueue.value, string> = {
+    pending: "待我处理",
+    blocked: "阻塞事项",
+    started: "我发起的",
+    drafts: "我的草稿"
+  };
+  return queues.value.map((queue) => ({
+    id: queue.id,
+    label: labelMap[queue.id],
+    count: queue.total,
+    tone: queue.id === "blocked" ? ("danger" as const) : queue.id === "drafts" ? ("warning" as const) : ("default" as const)
+  }));
+});
+function selectQueueFromOverview(queueId: typeof activeQueue.value) {
+  activeQueue.value = queueId;
+  document.getElementById("work-items-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 const workItemTabs = computed<JgLedgerCardTab[]>(() =>
   queues.value.map((queue) => ({
     value: queue.id,
@@ -710,6 +747,7 @@ function viewGroup(groupKey: string) {
 }
 
 function openProject(projectId: string) {
+  if (!canOpenProjectOverview.value) return;
   openRouteInNewTab(router, { path: "/项目经营", query: { projectId } });
 }
 
@@ -769,8 +807,10 @@ async function confirmDeleteDraft() {
 }
 
 onMounted(() => {
-  void loadSummary();
-  void loadProjects();
+  if (!roleHomeProfile.value.isOpsOnly) {
+    void loadSummary();
+    void loadProjects();
+  }
   if (typeof BroadcastChannel === "function") {
     try {
       draftSyncChannel = new BroadcastChannel(USER_FORM_DRAFT_SYNC_CHANNEL);
