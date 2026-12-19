@@ -386,88 +386,87 @@
             aria-label="合同记录"
             role="list"
           >
-            <li v-for="row in displayedRows" :key="row.id" class="contract-record">
-              <div class="record-summary">
-                <div>
-                  <strong>{{ formalLedgerOnly ? row.contractNo : row.name }}</strong>
-                  <span class="record-secondary">{{ formalLedgerOnly ? row.name : row.contractNo }}</span>
-                  <span v-if="visibleContractColumnKeys.includes('project') && row.project" class="record-secondary">
-                    项目 {{ row.project }}
-                  </span>
-                  <span v-if="visibleContractColumnKeys.includes('partyA') && (row.partyA || row.signingParty)" class="record-secondary">
-                    甲方 {{ row.partyA || row.signingParty }}
-                  </span>
-                  <span v-if="visibleContractColumnKeys.includes('partyB') && (row.partyB || row.counterparty)" class="record-secondary">
-                    乙方 {{ row.partyB || row.counterparty }}
-                  </span>
-                  <span v-if="visibleContractColumnKeys.includes('initiatorName') && row.initiatorName" class="record-secondary">
-                    经办人 {{ row.initiatorName }}
-                  </span>
-                </div>
-                <dl class="record-amount-status">
-                  <div v-if="isLedgerView && visibleContractColumnKeys.includes('amount')">
-                    <dt>金额/控制金额</dt>
-                    <dd>{{ row.amount }}</dd>
-                  </div>
-                  <div v-if="visibleContractColumnKeys.includes('currentNode')">
-                    <dt>当前待办人</dt>
-                    <dd>
-                      <div class="contract-handler-cell">
-                        <t-tag size="small" :theme="statusTagTheme(row.nodeTone)" variant="light">{{ sanitizeLedgerDisplayText(row.currentNode, "—") }}</t-tag>
-                        <JgPendingHandlerCell
-                          v-if="hasPendingHandlerInfo(row)"
-                          :names="row.currentHandlerNames"
-                          :mode="row.currentHandlerMode"
-                          :subtitle="row.currentHandlerSubtitle"
-                          :fallback="row.pendingOwner && row.pendingOwner !== '-' ? row.pendingOwner : undefined"
-                        />
-                      </div>
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-              <details v-if="mobileDetailColumns.length" class="record-details">
-                <summary>更多合同字段</summary>
-                <dl>
-                  <div v-for="column in mobileDetailColumns" :key="column.key">
-                    <dt>{{ column.title }}</dt>
-                    <dd>{{ formatMobileDetailValue(row, column.key) }}</dd>
-                  </div>
-                </dl>
-              </details>
-              <div class="record-actions">
-                <JgBusinessRecordLink
-                  v-if="recordRouteLocation(row)"
-                  :to="recordRouteLocation(row)"
-                  size="small"
-                  :label="recordActionLabel(row)"
-                  :new-tab="true"
-                />
-                <t-button
-                  v-else
-                  size="small"
-                  variant="text"
-                  theme="primary"
-                  @click="openRecord(row)"
+            <li
+              v-for="row in displayedRows"
+              :key="row.id"
+              class="contract-record"
+            >
+              <JgMobileRecordCard
+                :title="formalLedgerOnly ? row.contractNo : row.name"
+                :code="formalLedgerOnly ? row.name : row.contractNo"
+                :status-label="visibleContractColumnKeys.includes('currentNode') ? sanitizeLedgerDisplayText(row.currentNode, '—') : undefined"
+                :status-tone="statusTagTheme(row.nodeTone)"
+                :amount="isLedgerView && visibleContractColumnKeys.includes('amount') ? row.amount : undefined"
+                :amount-label="isLedgerView && visibleContractColumnKeys.includes('amount') ? '金额 / 控制金额' : ''"
+                :facts="mobileContractFacts(row)"
+              >
+                <template
+                  v-if="(visibleContractColumnKeys.includes('currentNode') && hasPendingHandlerInfo(row)) || mobileDetailColumns.length"
+                  #extra
                 >
-                  {{ recordActionLabel(row) }}
-                </t-button>
-                <JgBusinessRecordLink
-                  v-if="canInitiatePayment(row)"
-                  :to="paymentWorkbenchRouteLocation(row)"
-                  size="small"
-                  label="发起付款"
-                />
-                <JgBusinessRecordLink
-                  v-if="canOpenSignedChange(row)"
-                  business-type="contract"
-                  :record-id="row.id"
-                  :route-context="{ signedChange: true }"
-                  size="small"
-                  label="补充/变更"
-                  :new-tab="true"
-                />
-              </div>
+                  <div
+                    v-if="visibleContractColumnKeys.includes('currentNode') && hasPendingHandlerInfo(row)"
+                    class="contract-mobile-handler"
+                  >
+                    <span class="contract-mobile-handler__label">当前待办人</span>
+                    <JgPendingHandlerCell
+                      :names="row.currentHandlerNames"
+                      :mode="row.currentHandlerMode"
+                      :subtitle="row.currentHandlerSubtitle"
+                      :fallback="row.pendingOwner && row.pendingOwner !== '-' ? row.pendingOwner : undefined"
+                    />
+                  </div>
+                  <details
+                    v-if="mobileDetailColumns.length"
+                    class="record-details"
+                  >
+                    <summary>更多合同字段</summary>
+                    <dl>
+                      <div
+                        v-for="column in mobileDetailColumns"
+                        :key="column.key"
+                      >
+                        <dt>{{ column.title }}</dt>
+                        <dd>{{ formatMobileDetailValue(row, column.key) }}</dd>
+                      </div>
+                    </dl>
+                  </details>
+                </template>
+                <template #actions>
+                  <JgBusinessRecordLink
+                    v-if="recordRouteLocation(row)"
+                    :to="recordRouteLocation(row)"
+                    appearance="mobile-primary"
+                    size="small"
+                    :label="recordActionLabel(row)"
+                    :new-tab="true"
+                  />
+                  <t-button
+                    v-else
+                    size="small"
+                    variant="outline"
+                    theme="primary"
+                    @click="openRecord(row)"
+                  >
+                    {{ recordActionLabel(row) }}
+                  </t-button>
+                  <JgBusinessRecordLink
+                    v-if="canInitiatePayment(row)"
+                    :to="paymentWorkbenchRouteLocation(row)"
+                    size="small"
+                    label="发起付款"
+                  />
+                  <JgBusinessRecordLink
+                    v-if="canOpenSignedChange(row)"
+                    business-type="contract"
+                    :record-id="row.id"
+                    :route-context="{ signedChange: true }"
+                    size="small"
+                    label="补充/变更"
+                    :new-tab="true"
+                  />
+                </template>
+              </JgMobileRecordCard>
             </li>
           </ul>
           <JgResultState
@@ -543,6 +542,7 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
@@ -962,6 +962,26 @@ function formatContractTimestamp(value?: string | null): string {
   if (!raw) return "—";
   if (/^\d{4}-\d{2}-\d{2}$/u.test(raw)) return raw;
   return formatBeijingDateTime(raw);
+}
+
+function mobileContractFacts(row: ContractLedgerRow & ContractLifecycleLedgerRow): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [];
+  if (visibleContractColumnKeys.value.includes("project") && row.project) {
+    facts.push({ key: "project", label: "项目", value: row.project, fullWidth: true });
+  }
+  if (visibleContractColumnKeys.value.includes("partyA") && (row.partyA || row.signingParty)) {
+    facts.push({ key: "partyA", label: "甲方", value: row.partyA || row.signingParty });
+  }
+  if (visibleContractColumnKeys.value.includes("partyB") && (row.partyB || row.counterparty)) {
+    facts.push({ key: "partyB", label: "乙方", value: row.partyB || row.counterparty });
+  }
+  if (visibleContractColumnKeys.value.includes("initiatorName") && row.initiatorName) {
+    facts.push({ key: "initiatorName", label: "经办人", value: row.initiatorName });
+  }
+  if (row.updatedAt) {
+    facts.push({ key: "updatedAt", label: "更新时间", value: formatContractTimestamp(row.updatedAt), mono: true });
+  }
+  return facts;
 }
 
 function formatMobileDetailValue(
@@ -1642,19 +1662,28 @@ onBeforeUnmount(() => {
 }
 
 .record-list {
+  display: grid;
+  gap: var(--jg-space-sm);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .contract-record {
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
-.contract-record:last-child {
-  border-bottom: 0;
+.contract-mobile-handler {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.contract-mobile-handler__label {
+  color: var(--jg-color-text-tertiary);
 }
 
 .record-summary {

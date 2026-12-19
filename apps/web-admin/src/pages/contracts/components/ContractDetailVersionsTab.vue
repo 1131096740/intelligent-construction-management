@@ -25,6 +25,7 @@
           </div>
           <t-tag
             :theme="version.status === 'effective' ? 'success' : version.status === 'superseded' ? 'default' : 'warning'"
+            variant="light"
           >
             {{ version.statusLabel }}
           </t-tag>

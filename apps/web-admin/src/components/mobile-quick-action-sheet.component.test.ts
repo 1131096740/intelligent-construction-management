@@ -1,0 +1,68 @@
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { describe, expect, it } from "vitest";
+import MobileQuickActionSheet, { resolveMobileQuickActions } from "./MobileQuickActionSheet.vue";
+
+function createPassthroughStub(name: string, tag = "div") {
+  return defineComponent({
+    name,
+    inheritAttrs: false,
+    setup(_props, { attrs, slots }) {
+      return () => h(tag, { "data-stub": name, ...attrs }, slots.default?.());
+    }
+  });
+}
+
+describe("MobileQuickActionSheet", () => {
+  it("filters quick actions strictly by navigation access and action capability with zero fake entries", () => {
+    const employeeKeys = resolveMobileQuickActions(["employee"]).map((item) => item.key);
+    expect(employeeKeys).toEqual(["expense-claim", "spot-procurement", "general-procurement"]);
+
+    const financeDirectorKeys = resolveMobileQuickActions(["finance_director"]).map((item) => item.key);
+    expect(financeDirectorKeys).toContain("expense-claim");
+    expect(financeDirectorKeys).not.toContain("new-contract");
+    expect(financeDirectorKeys).not.toContain("new-payment");
+    expect(financeDirectorKeys).not.toContain("signed-settlement");
+
+    const contractDirectorKeys = resolveMobileQuickActions(["contract_director"]).map((item) => item.key);
+    expect(contractDirectorKeys).toContain("new-contract");
+    expect(contractDirectorKeys).toContain("signed-settlement");
+    expect(contractDirectorKeys).toContain("signed-contract-record");
+    expect(contractDirectorKeys).toContain("new-payment");
+
+    const superAdminKeys = resolveMobileQuickActions(["super_admin"], ["super_admin"]).map((item) => item.key);
+    expect(superAdminKeys).toEqual([]);
+  });
+
+  it("renders accessible dialog tiles only for allowed role actions without using t-drawer", async () => {
+    const app = createSSRApp({
+      render() {
+        return h(MobileQuickActionSheet, {
+          visible: true,
+          roleKeys: ["employee"],
+          globalRoleKeys: ["employee"]
+        });
+      }
+    });
+    app.component(
+      "TDialog",
+      defineComponent({
+        props: { visible: Boolean, header: String },
+        setup(props, { slots }) {
+          return () => (props.visible ? h("div", { role: "dialog", "aria-label": props.header }, slots.default?.()) : null);
+        }
+      })
+    );
+    app.component("TButton", createPassthroughStub("TButton", "button"));
+    app.component("TEmpty", createPassthroughStub("TEmpty", "div"));
+
+    const html = await renderToString(app);
+    expect(html).toContain("快速发起业务");
+    expect(html).toContain("费用报销");
+    expect(html).toContain("零星材料采购");
+    expect(html).toContain("综合采购申请");
+    expect(html).not.toContain("新建合同");
+    expect(html).not.toContain("发起付款");
+    expect(html).not.toContain("t-drawer");
+  });
+});

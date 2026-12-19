@@ -147,7 +147,7 @@
       </template>
 
       <div
-        v-if="!errorMessage"
+        v-if="!compactRecords && !errorMessage"
         class="jg-desktop-record-list"
       >
         <JgLedgerTable
@@ -247,14 +247,47 @@
 
       <template #mobile>
         <div
-          v-if="!errorMessage"
+          v-if="compactRecords && !errorMessage"
+          class="settlement-mobile-list"
           :aria-busy="ledgerLoading"
         >
-          <BusinessMobileCards
-            v-if="ledgerLoading || settlementLedgerRows.length"
-            :items="mobileSettlementCards"
-            :loading="ledgerLoading"
+          <t-loading
+            v-if="ledgerLoading && !settlementLedgerRows.length"
+            :delay="200"
+            text="正在读取结算记录"
           />
+          <template v-else-if="settlementLedgerRows.length">
+            <JgMobileRecordCard
+              v-for="row in settlementLedgerRows"
+              :key="row.id"
+              :title="row.project || row.contractName || row.settlementNo"
+              :code="row.settlementNo"
+              :subtitle="mobileSettlementSubtitle(row)"
+              :status-label="sanitizeLedgerDisplayText(row.currentNode, '—')"
+              :status-tone="statusTagTheme(row.nodeTone)"
+              :amount="row.amount"
+              amount-label="结算金额"
+              :facts="mobileSettlementFacts(row)"
+              :primary-action-label="settlementRowOperationLabel(row, activeView)"
+              :primary-action-to="lifecycleRowRoute(row)"
+              :primary-action-new-tab="true"
+            >
+              <template
+                v-if="hasSettlementPendingHandler(row)"
+                #extra
+              >
+                <div class="settlement-mobile-handler">
+                  <span class="settlement-mobile-handler__label">当前待办人</span>
+                  <JgPendingHandlerCell
+                    :names="row.currentHandlerNames"
+                    :mode="row.currentHandlerMode"
+                    :subtitle="row.currentHandlerSubtitle"
+                    :fallback="row.pendingOwner"
+                  />
+                </div>
+              </template>
+            </JgMobileRecordCard>
+          </template>
           <JgResultState
             v-else
             empty-title="当前条件下暂无结算记录"
@@ -307,8 +340,9 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -395,6 +429,7 @@ const settlementFilters = reactive(emptySettlementLedgerFilters());
 const ledgerLoading = ref(false);
 const exportLoading = ref(false);
 const showMoreFilters = ref(false);
+const compactRecords = useCompactViewport();
 const projectOptions = ref<Array<{ id: string; label: string; name: string }>>([]);
 
 const settlementTablePrefs = useTablePreferences<SettlementLedgerRow>({
@@ -486,33 +521,32 @@ const settlementPageFootData = computed(() => {
   ];
 });
 
-const mobileSettlementCards = computed<BusinessMobileCard[]>(() =>
-  settlementLedgerRows.value.map((row) => ({
-    id: row.id,
-    title: row.project || row.contractName || row.settlementNo,
-    code: row.settlementNo,
-    meta: [
-      row.contractName || row.contractNo,
-      row.counterparty && row.counterparty !== "-" ? row.counterparty : ""
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    status: row.currentNode,
-    tone: statusTagTheme(row.nodeTone),
-    amount: row.amount,
-    facts: [
-      { label: "结算期间", value: row.period || "—" },
-      { label: "经办人", value: row.initiatorName || "—" },
-      { label: "提交时间", value: formatSettlementUpdatedAt(row.createdAt) },
-      { label: "更新时间", value: formatSettlementUpdatedAt(row.updatedAt) },
-      ...(hasMeaningfulReturnReason(row)
-        ? [{ label: "退回/终止原因", value: row.abandonReason || row.returnReason || "—" }]
-        : [])
-    ],
-    nextAction: settlementRowOperationLabel(row, activeView.value),
-    to: lifecycleRowRoute(row)
-  }))
-);
+function hasSettlementPendingHandler(row: SettlementLedgerRow & SettlementLifecycleLedgerRow): boolean {
+  if (Array.isArray(row.currentHandlerNames) && row.currentHandlerNames.length > 0) return true;
+  const owner = (row.pendingOwner ?? "").trim();
+  return Boolean(owner && owner !== "-" && owner !== "—" && owner !== "无");
+}
+
+function mobileSettlementSubtitle(row: SettlementLedgerRow & SettlementLifecycleLedgerRow): string {
+  return [
+    row.contractName || row.contractNo,
+    row.counterparty && row.counterparty !== "-" ? row.counterparty : ""
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function mobileSettlementFacts(row: SettlementLedgerRow & SettlementLifecycleLedgerRow): JgMobileRecordFact[] {
+  return [
+    { key: "period", label: "结算期间", value: row.period || "—" },
+    { key: "initiatorName", label: "经办人", value: row.initiatorName || "—" },
+    { key: "createdAt", label: "提交时间", value: formatSettlementUpdatedAt(row.createdAt), mono: true },
+    { key: "updatedAt", label: "更新时间", value: formatSettlementUpdatedAt(row.updatedAt), mono: true },
+    ...(hasMeaningfulReturnReason(row)
+      ? [{ key: "returnReason", label: "退回/终止原因", value: row.abandonReason || row.returnReason || "—", fullWidth: true }]
+      : [])
+  ];
+}
 
 const syncedSettlementPage = computed({
   get: () => lifecycleMeta.value.page,

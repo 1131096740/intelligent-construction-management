@@ -444,8 +444,33 @@ body {
   }
 
   .jg-table-region--no-swipe-hint::before,
-  .jg-table-region .jg-table-region::before {
+  .jg-table-region .jg-table-region::before,
+  .jg-table-region:not(:has(.t-table__content > table))::before,
+  .jg-table-region:has(.t-table__empty)::before,
+  .jg-table-region:has(.jg-mobile-record-list)::before,
+  .jg-table-region:has(.jg-mobile-record-card)::before,
+  .jg-table-region:has(.business-mobile-cards)::before,
+  .jg-table-region:has(.approval-mobile-cards)::before,
+  .jg-table-region:has(.empty-panel)::before {
     display: none;
+  }
+
+  /* 移动端（≤767px）全局禁用左右双 fixed 冻结列，避免 390px 屏宽下中间业务列被压成狭缝 */
+  .t-table .t-table__cell--fixed-left,
+  .t-table .t-table__cell--fixed-right,
+  .t-table thead th.t-table__cell--fixed-left,
+  .t-table thead th.t-table__cell--fixed-right,
+  .t-table td.t-table__cell--fixed-left,
+  .t-table td.t-table__cell--fixed-right {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    box-shadow: none !important;
+  }
+
+  .t-table .t-table__cell--fixed-left-last::after,
+  .t-table .t-table__cell--fixed-right-first::after {
+    display: none !important;
   }
 
   .jg-table-region .t-table__content {

@@ -58,20 +58,45 @@
       </template>
 
       <template #toolbar>
-        <JgFilterBar
-          v-model:keyword="filters.keyword"
-          v-model:expanded="filtersOpen"
-          filter-mode="client-all"
-          embedded
-          keyword-placeholder="搜索事由、单号、项目、经办人或收款人"
-          keyword-aria-label="搜索审批事由、单号、项目、经办人或收款人"
-          :active-filter-count="activeAdvancedFilterCount"
-          :active-chips="activeFilterChips"
-          :has-active-filters="hasAnyFilter"
-          :show-reset="true"
-          @reset="resetFilters"
-          @remove-chip="removeFilterChip"
+        <div
+          v-if="compactRecords"
+          class="approval-mobile-filter-bar"
         >
+          <t-button
+            variant="outline"
+            size="medium"
+            class="approval-mobile-filter-toggle"
+            :aria-expanded="mobileFiltersExpanded"
+            @click="mobileFiltersExpanded = !mobileFiltersExpanded"
+          >
+            {{ mobileFiltersExpanded
+              ? `收起筛选条件（已选 ${activeFilterCountWithKeyword} 项）`
+              : `筛选条件（已选 ${activeFilterCountWithKeyword} 项）` }}
+          </t-button>
+          <t-button
+            v-if="hasAnyFilter"
+            variant="text"
+            size="medium"
+            @click="resetFilters"
+          >
+            重置
+          </t-button>
+        </div>
+        <div v-show="!compactRecords || mobileFiltersExpanded">
+          <JgFilterBar
+            v-model:keyword="filters.keyword"
+            v-model:expanded="filtersOpen"
+            filter-mode="client-all"
+            embedded
+            keyword-placeholder="搜索事由、单号、项目、经办人或收款人"
+            keyword-aria-label="搜索审批事由、单号、项目、经办人或收款人"
+            :active-filter-count="activeAdvancedFilterCount"
+            :active-chips="activeFilterChips"
+            :has-active-filters="hasAnyFilter"
+            :show-reset="true"
+            @reset="resetFilters"
+            @remove-chip="removeFilterChip"
+          >
           <template #primary>
             <div class="approval-filter-select">
               <t-select
@@ -170,11 +195,12 @@
               </t-checkbox>
             </div>
           </template>
-        </JgFilterBar>
+          </JgFilterBar>
+        </div>
       </template>
 
       <template
-        v-if="activeView === 'pendingApproval'"
+        v-if="activeView === 'pendingApproval' && (!compactRecords || mobileFiltersExpanded)"
         #banners
       >
         <div
@@ -216,7 +242,10 @@
         </div>
 
         <template v-else>
-          <div class="approval-table-desktop">
+          <div
+            v-if="!compactRecords"
+            class="approval-table-desktop"
+          >
             <JgLedgerTable
               scroll-mode="viewport"
               :data="pagedRows"
@@ -387,17 +416,18 @@
             <li
               v-for="row in pagedRows"
               :key="row.id"
-              class="approval-mobile-card"
+              class="approval-mobile-card-item"
             >
-              <div class="approval-mobile-card__head">
-                <div class="approval-mobile-card__tags">
-                  <t-tag
-                    size="small"
-                    :theme="row.statusTheme"
-                    variant="light"
-                  >
-                    {{ row.statusLabel }}
-                  </t-tag>
+              <JgMobileRecordCard
+                :title="row.summary"
+                :code="row.businessCode"
+                :status-label="row.statusLabel"
+                :status-tone="row.statusTheme"
+                :amount="row.amountText && row.amountText !== '—' ? row.amountText : undefined"
+                :amount-label="row.amountText && row.amountText !== '—' ? '涉及金额' : ''"
+                :facts="mobileApprovalFacts(row)"
+              >
+                <template #tags>
                   <t-tag
                     size="small"
                     theme="default"
@@ -413,61 +443,10 @@
                   >
                     {{ row.overdueText }}
                   </t-tag>
-                </div>
-                <strong
-                  v-if="row.amountText && row.amountText !== '—'"
-                  class="approval-amount-text"
-                >{{ row.amountText }}</strong>
-              </div>
-
-              <h3 class="approval-mobile-card__summary">
-                {{ row.summary }}
-              </h3>
-
-              <dl class="approval-mobile-card__facts">
-                <div>
-                  <dt>项目</dt>
-                  <dd>{{ row.projectName }}</dd>
-                </div>
-                <div>
-                  <dt>收款人/相对方</dt>
-                  <dd>{{ row.payeeName }}</dd>
-                </div>
-                <div>
-                  <dt>经办人</dt>
-                  <dd>
-                    <span>{{ row.handlerName }}</span>
-                    <span
-                      v-if="row.proxyApplicantSubtitle"
-                      class="approval-cell-sub"
-                    >（{{ row.proxyApplicantSubtitle }}）</span>
-                  </dd>
-                </div>
-                <div>
-                  <dt>业务编号</dt>
-                  <dd>
-                    <JgBusinessRecordLink
-                      v-if="row.targetPath"
-                      class="jg-mono-code"
-                      :to="resolveRowTarget(row)"
-                      :new-tab="resolveRowNewTab(row)"
-                      size="small"
-                      :label="row.businessCode"
-                      @click="handleRowLinkClick(row)"
-                    />
-                    <span
-                      v-else
-                      class="jg-mono-code"
-                    >{{ row.businessCode }}</span>
-                  </dd>
-                </div>
-                <div>
-                  <dt>提交时间</dt>
-                  <dd>{{ row.submittedAtText }}</dd>
-                </div>
-                <div>
-                  <dt>当前待办人</dt>
-                  <dd>
+                </template>
+                <template #extra>
+                  <div class="approval-mobile-handler">
+                    <span class="approval-mobile-handler__label">当前待办人</span>
                     <JgPendingHandlerCell
                       :names="row.currentHandlerNames"
                       :mode="row.currentHandlerMode"
@@ -478,30 +457,29 @@
                       v-if="row.parallelCompletionText"
                       class="approval-cell-sub"
                     > · {{ row.parallelCompletionText }}</span>
-                  </dd>
-                </div>
-              </dl>
-
-              <div class="approval-mobile-card__actions">
-                <JgBusinessRecordLink
-                  v-if="row.targetPath"
-                  :to="resolveRowTarget(row)"
-                  :new-tab="resolveRowNewTab(row)"
-                  appearance="mobile-primary"
-                  :theme="row.canHandle ? 'primary' : 'default'"
-                  size="small"
-                  label="查看原单"
-                  @click="handleRowLinkClick(row)"
-                />
-                <t-button
-                  variant="outline"
-                  theme="primary"
-                  size="small"
-                  @click="openProgressDrawer(row)"
-                >
-                  查看进度
-                </t-button>
-              </div>
+                  </div>
+                </template>
+                <template #actions>
+                  <JgBusinessRecordLink
+                    v-if="row.targetPath"
+                    :to="resolveRowTarget(row)"
+                    :new-tab="resolveRowNewTab(row)"
+                    appearance="mobile-primary"
+                    :theme="row.canHandle ? 'primary' : 'default'"
+                    size="small"
+                    label="查看原单"
+                    @click="handleRowLinkClick(row)"
+                  />
+                  <t-button
+                    variant="outline"
+                    theme="primary"
+                    size="small"
+                    @click="openProgressDrawer(row)"
+                  >
+                    查看进度
+                  </t-button>
+                </template>
+              </JgMobileRecordCard>
             </li>
           </ul>
         </template>
@@ -656,6 +634,7 @@ import {
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -663,6 +642,7 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import {
@@ -757,6 +737,8 @@ const initialQuery = readApprovalCenterQuery(route.query as Record<string, unkno
 const activeView = ref<ApprovalCenterTabKey>(initialQuery.view);
 const filters = ref<ApprovalCenterFilters>({ ...initialQuery.filters });
 const filtersOpen = ref(false);
+const mobileFiltersExpanded = ref(false);
+const compactRecords = useCompactViewport();
 
 const syncedApprovalKeyword = computed({
   get: () => filters.value.keyword,
@@ -1092,7 +1074,23 @@ const activeFilterCount = computed(() => [
   activeView.value === "pendingApproval" && filters.value.actionGroup !== "all"
 ].filter(Boolean).length);
 
+const activeFilterCountWithKeyword = computed(
+  () => activeFilterCount.value + (filters.value.keyword.trim() ? 1 : 0)
+);
+
 const hasAnyFilter = computed(() => Boolean(filters.value.keyword.trim() || activeFilterCount.value));
+
+function mobileApprovalFacts(row: ApprovalCenterRow): JgMobileRecordFact[] {
+  const handlerDisplay = row.proxyApplicantSubtitle
+    ? `${row.handlerName}（${row.proxyApplicantSubtitle}）`
+    : row.handlerName;
+  return [
+    { key: "projectName", label: "项目", value: row.projectName, fullWidth: true },
+    { key: "payeeName", label: "收款人/相对方", value: row.payeeName },
+    { key: "handlerName", label: "经办人", value: handlerDisplay },
+    { key: "submittedAt", label: "提交时间", value: row.submittedAtText, mono: true, fullWidth: true }
+  ];
+}
 
 const activeFilterChips = computed<JgFilterChip[]>(() => {
   const chips: JgFilterChip[] = [];
@@ -1463,6 +1461,19 @@ p {
   gap: var(--jg-space-sm);
 }
 
+.approval-mobile-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+
+.approval-mobile-filter-toggle {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
+
 .approval-mobile-cards {
   display: grid;
   gap: var(--jg-space-sm);
@@ -1471,68 +1482,21 @@ p {
   padding: var(--jg-space-md);
 }
 
-.approval-mobile-card {
-  display: grid;
-  gap: var(--jg-space-sm);
+.approval-mobile-card-item {
   min-width: 0;
-  padding: var(--jg-space-md);
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  overflow-wrap: anywhere;
 }
 
-.approval-mobile-card__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-xs) var(--jg-space-sm);
-}
-
-.approval-mobile-card__tags {
+.approval-mobile-handler {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
-}
-
-.approval-mobile-card__summary {
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
-  line-height: var(--jg-line-height-body);
-}
-
-.approval-mobile-card__facts {
-  display: grid;
-  gap: var(--jg-space-xs);
-  margin: 0;
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 
-.approval-mobile-card__facts > div {
-  display: grid;
-  grid-template-columns: 6.5em minmax(0, 1fr);
-  gap: var(--jg-space-xs);
-}
-
-.approval-mobile-card__facts dt {
+.approval-mobile-handler__label {
   color: var(--jg-color-text-tertiary);
-}
-
-.approval-mobile-card__facts dd {
-  margin: 0;
-  color: var(--jg-color-text-secondary);
-}
-
-.approval-mobile-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  padding-top: var(--jg-space-xs);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .approval-pagination {
