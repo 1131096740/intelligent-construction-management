@@ -244,10 +244,10 @@
               :disabled="disabled || isUnchangedSupplement"
               :readonly="billPriced && !isUnchangedSupplement"
               :min="0"
-              :decimal-places="2"
+              :decimal-places="4"
               theme="normal"
               v-input-mode="'decimal'"
-              :placeholder="isUnchangedSupplement ? '金额不变（0.00）' : isChangeSupplement ? '填写本次增减金额（正数）' : '填写合同总金额'"
+              :placeholder="isUnchangedSupplement ? '金额不变（0.00）' : isChangeSupplement ? '填写本次增减金额（正数）' : '填写合同总金额（最多四位小数）'"
               @change="onAmountChange"
             />
           </label>
@@ -591,7 +591,7 @@ const signedDeltaDisplay = computed(() => {
 const decreaseExceedsOriginal = computed(() => {
   if (!isChangeSupplement.value || effectiveChangeDirection.value !== "decrease") return false;
   if (originalAmountNum.value === null || form.value.amountYuan === null) return false;
-  return Math.round((originalAmountNum.value - form.value.amountYuan) * 100) < 0;
+  return Math.round((originalAmountNum.value - form.value.amountYuan) * 10000) < 0;
 });
 const postChangeAmountDisplay = computed(() => {
   if (originalAmountNum.value === null) return "";
@@ -599,7 +599,7 @@ const postChangeAmountDisplay = computed(() => {
   if (form.value.amountYuan === null || !Number.isFinite(form.value.amountYuan)) return "";
   const delta = effectiveChangeDirection.value === "decrease" ? -form.value.amountYuan : form.value.amountYuan;
   const next = originalAmountNum.value + delta;
-  if (Math.round(next * 100) < 0) return "低于 ¥ 0.00（超出上限）";
+  if (Math.round(next * 10000) < 0) return "低于 ¥ 0.00（超出上限）";
   return `¥ ${formatNotionBillMoney(next)}`;
 });
 

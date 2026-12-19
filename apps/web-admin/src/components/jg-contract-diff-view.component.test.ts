@@ -1,9 +1,37 @@
-import { createSSRApp, defineComponent, h } from "vue";
+import * as Vue from "vue";
+import { createRenderer, createSSRApp, defineComponent, h, nextTick } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { renderToString } from "vue/server-renderer";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ContractDiffReadModel } from "../api/approval-insights.api";
+import * as approvalInsightsApi from "../api/approval-insights.api";
+import * as errorMessageModule from "../api/error-message";
+import * as contractDiffModule from "../lib/contract-diff";
 import { computeTextDiffSegments } from "../lib/contract-diff";
 import JgContractDiffView from "./JgContractDiffView.vue";
+
+function compileClientDiff(): Vue.Component {
+  const file = "./JgContractDiffView.vue";
+  const { descriptor } = parse(readFileSync(new URL(file, import.meta.url), "utf8"));
+  const client = compileScript(descriptor, { id: file, inlineTemplate: true });
+  const compiled = ts.transpileModule(client.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports = {} as { default: Vue.Component };
+  const deps: Record<string, unknown> = {
+    vue: Vue,
+    "../api/approval-insights.api": approvalInsightsApi,
+    "../api/error-message": errorMessageModule,
+    "../lib/contract-diff": contractDiffModule
+  };
+  new Function("require", "exports", compiled)((name: string) => {
+    if (Object.hasOwn(deps, name)) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  }, exports);
+  return exports.default;
+}
 
 const TTagStub = defineComponent({
   name: "TTag",
@@ -131,5 +159,86 @@ describe("contract diff helper and JgContractDiffView", () => {
     const html = await renderToString(app);
     expect(html).toContain("合同版本变更对照");
     expect(html).toContain("V1 → V2");
+  });
+
+  it("renders explicit warning and retry button when loading contract diff fails", async () => {
+    const fetchSpy = vi
+      .spyOn(approvalInsightsApi, "fetchContractDiff")
+      .mockRejectedValueOnce(new Error("Internal server error"))
+      .mockResolvedValueOnce({
+        contractId: "uuid-1",
+        hasDiff: true,
+        sourceKind: "version",
+        baseLabel: "V1",
+        targetLabel: "V2",
+        changeReason: null,
+        amountDeltaCents: null,
+        amountDeltaPercent: null,
+        fieldDiffs: [],
+        milestoneDiffs: [],
+        signedChangeDiffs: []
+      });
+
+    type StubNode = { tag: string; props: Record<string, unknown>; text: string; children: StubNode[]; parent: StubNode | null };
+    const mk = (tag: string, text = ""): StubNode => ({ tag, props: {}, text, children: [], parent: null });
+    const renderer = createRenderer<StubNode, StubNode>({
+      createElement: mk,
+      createText: (t) => mk("text", t),
+      createComment: (t) => mk("comment", t),
+      insert(el, parent, anchor) {
+        el.parent = parent;
+        const idx = anchor ? parent.children.indexOf(anchor) : -1;
+        if (idx >= 0) parent.children.splice(idx, 0, el);
+        else parent.children.push(el);
+      },
+      remove(el) { if (el.parent) el.parent.children = el.parent.children.filter((c) => c !== el); },
+      setText(n, t) { n.text = t; },
+      setElementText(n, t) { n.text = t; },
+      parentNode: (n) => n.parent,
+      nextSibling: (n) => {
+        if (!n.parent) return null;
+        const idx = n.parent.children.indexOf(n);
+        return idx >= 0 ? n.parent.children[idx + 1] ?? null : null;
+      },
+      patchProp(el, key, _p, next) { el.props[key] = next; }
+    });
+    const walk = (n: StubNode): StubNode[] => [n, ...n.children.flatMap(walk)];
+    const text = (n: StubNode): string => walk(n).map((x) => `${x.text}${String(x.props.message ?? "")}`).join(" ");
+
+    const root = mk("root");
+    const app = renderer.createApp(compileClientDiff(), { contractId: "uuid-1" });
+    app.component("t-tag", TTagStub);
+    app.component("t-checkbox", TCheckboxStub);
+    app.component("t-alert", defineComponent({
+      name: "TAlert",
+      props: { message: { type: String, default: "" } },
+      setup(props) { return () => h("div", { message: props.message }, props.message); }
+    }));
+    app.component("t-button", defineComponent({
+      name: "TButton",
+      emits: ["click"],
+      setup(_, { slots, emit }) { return () => h("button", { onClick: () => emit("click") }, slots.default?.()); }
+    }));
+    app.mount(root);
+
+    await nextTick();
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+
+    expect(text(root)).toContain("加载失败");
+    expect(text(root)).toContain("重试");
+
+    const retryBtn = walk(root).find((n) => n.tag === "button");
+    expect(retryBtn).toBeDefined();
+    (retryBtn!.props.onClick as () => void)();
+
+    await nextTick();
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(text(root)).toContain("V1 → V2");
+    app.unmount();
+    fetchSpy.mockRestore();
   });
 });

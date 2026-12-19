@@ -56,6 +56,24 @@
         @retry="() => loadSearchIndex(true)"
       >
         <div
+          v-if="partialWarning"
+          class="partial-warning"
+          role="alert"
+        >
+          <t-alert
+            theme="warning"
+            :message="partialWarning"
+          />
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="loading"
+            @click="() => loadSearchIndex(true)"
+          >
+            重试失败分类
+          </t-button>
+        </div>
+        <div
           v-if="message"
           class="list-message"
           role="status"
@@ -209,6 +227,7 @@ const activeType = ref<"all" | GlobalSearchType>("all");
 const loading = ref(false);
 const message = ref("");
 const loadError = ref("");
+const partialWarning = ref("");
 const allItems = ref<GlobalSearchItem[]>([]);
 const hasSearched = ref(false);
 const loadedSections = ref(new Set<GlobalSearchType>());
@@ -340,59 +359,112 @@ async function loadSearchIndex(force = false) {
   const requestId = ++searchRequestId;
   loading.value = true;
   loadError.value = "";
+  partialWarning.value = "";
   try {
-    const tasks: Array<Promise<void>> = [];
+    const tasks: Array<{ section: GlobalSearchType; promise: Promise<{ partialFailed?: boolean }> }> = [];
     if (needed.includes("合同")) {
-      tasks.push(
-        Promise.all([
+      tasks.push({
+        section: "合同",
+        promise: Promise.allSettled([
           fetchContractLedger(),
           fetchContractRelationshipLedger({ section: "contracts" })
-        ]).then(([contracts, rel]) => {
-          if (controller.signal.aborted || requestId !== searchRequestId) return;
-          sectionCache.contracts = contracts.rows;
-          sectionCache.relationshipContracts = rel.rows;
-          loadedSections.value.add("合同");
+        ]).then(([contractsRes, relRes]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return {};
+          if (contractsRes.status === "rejected" && relRes.status === "rejected") {
+            throw contractsRes.reason;
+          }
+          if (contractsRes.status === "fulfilled") {
+            sectionCache.contracts = contractsRes.value.rows;
+          }
+          if (relRes.status === "fulfilled") {
+            sectionCache.relationshipContracts = relRes.value.rows;
+          }
+          const partialFailed = contractsRes.status === "rejected" || relRes.status === "rejected";
+          if (!partialFailed) loadedSections.value.add("合同");
+          return { partialFailed };
         })
-      );
+      });
     }
     if (needed.includes("结算")) {
-      tasks.push(
-        Promise.all([
+      tasks.push({
+        section: "结算",
+        promise: Promise.allSettled([
           fetchSettlementLedger(),
           fetchContractRelationshipLedger({ section: "settlements" })
-        ]).then(([settlements, rel]) => {
-          if (controller.signal.aborted || requestId !== searchRequestId) return;
-          sectionCache.settlements = settlements.rows;
-          sectionCache.relationshipSettlements = rel.rows;
-          loadedSections.value.add("结算");
+        ]).then(([settlementsRes, relRes]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return {};
+          if (settlementsRes.status === "rejected" && relRes.status === "rejected") {
+            throw settlementsRes.reason;
+          }
+          if (settlementsRes.status === "fulfilled") {
+            sectionCache.settlements = settlementsRes.value.rows;
+          }
+          if (relRes.status === "fulfilled") {
+            sectionCache.relationshipSettlements = relRes.value.rows;
+          }
+          const partialFailed = settlementsRes.status === "rejected" || relRes.status === "rejected";
+          if (!partialFailed) loadedSections.value.add("结算");
+          return { partialFailed };
         })
-      );
+      });
     }
     if (needed.includes("付款")) {
-      tasks.push(
-        Promise.all([
+      tasks.push({
+        section: "付款",
+        promise: Promise.allSettled([
           fetchPaymentLedger(),
           fetchContractRelationshipLedger({ section: "payments" })
-        ]).then(([payments, rel]) => {
-          if (controller.signal.aborted || requestId !== searchRequestId) return;
-          sectionCache.payments = payments.rows;
-          sectionCache.relationshipPayments = rel.rows;
-          loadedSections.value.add("付款");
+        ]).then(([paymentsRes, relRes]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return {};
+          if (paymentsRes.status === "rejected" && relRes.status === "rejected") {
+            throw paymentsRes.reason;
+          }
+          if (paymentsRes.status === "fulfilled") {
+            sectionCache.payments = paymentsRes.value.rows;
+          }
+          if (relRes.status === "fulfilled") {
+            sectionCache.relationshipPayments = relRes.value.rows;
+          }
+          const partialFailed = paymentsRes.status === "rejected" || relRes.status === "rejected";
+          if (!partialFailed) loadedSections.value.add("付款");
+          return { partialFailed };
         })
-      );
+      });
     }
     if (needed.includes("资料")) {
-      tasks.push(
-        fetchArchives().then((archives) => {
-          if (controller.signal.aborted || requestId !== searchRequestId) return;
+      tasks.push({
+        section: "资料",
+        promise: fetchArchives().then((archives) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return {};
           sectionCache.archives = archives.rows;
           loadedSections.value.add("资料");
+          return { partialFailed: false };
         })
-      );
+      });
     }
-    await Promise.all(tasks);
+    const outcomes = await Promise.allSettled(tasks.map((task) => task.promise));
     if (controller.signal.aborted || requestId !== searchRequestId) return;
+    const failedSections: GlobalSearchType[] = [];
+    let firstError: unknown = null;
+    let fulfilledCount = 0;
+    outcomes.forEach((outcome, index) => {
+      const section = tasks[index]!.section;
+      if (outcome.status === "rejected") {
+        failedSections.push(section);
+        if (firstError === null) firstError = outcome.reason;
+      } else {
+        fulfilledCount += 1;
+        if (outcome.value.partialFailed) {
+          failedSections.push(section);
+        }
+      }
+    });
     rebuildAllItems();
+    if (fulfilledCount === 0 && allItems.value.length === 0 && failedSections.length > 0) {
+      loadError.value = formatUnknownApiError(firstError, "读取全局搜索数据失败");
+    } else if (failedSections.length > 0) {
+      partialWarning.value = `部分分类加载失败或数据不完整（${failedSections.join("、")}），以下仅展示已成功加载的结果。`;
+    }
     message.value = "";
   } catch (error) {
     if (controller.signal.aborted || requestId !== searchRequestId) return;
@@ -501,6 +573,19 @@ function typeTheme(type: GlobalSearchType) {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+.partial-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.partial-warning :deep(.t-alert) {
+  flex: 1 1 280px;
+  min-width: 0;
 }
 .list-message {
   padding: 8px 16px;

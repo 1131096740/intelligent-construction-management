@@ -3244,7 +3244,7 @@ watch(
       <t-form
         v-if="reversePaymentTarget"
         label-align="top"
-        @submit.prevent="submitReversePaymentExecution"
+        @submit="submitReversePaymentExecution"
       >
         <t-form-item
           label="冲销原因"

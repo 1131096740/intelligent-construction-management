@@ -6,6 +6,7 @@ import {
   type MetricTone,
   type RiskLevel
 } from "../api/approval-insights.api";
+import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText } from "../lib/money";
 import { formatMoneyInputRmbHint } from "../lib/rmb-uppercase";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
@@ -40,6 +41,7 @@ const summary = ref<ApprovalRiskSummary | null>(
 );
 const loading = ref(false);
 const loadFailed = ref(false);
+const errorMessage = ref("");
 let abortController: AbortController | null = null;
 
 async function loadSummary() {
@@ -47,16 +49,20 @@ async function loadSummary() {
     summary.value = isRenderableRiskSummary(props.preloaded) ? props.preloaded : null;
     loading.value = false;
     loadFailed.value = false;
+    errorMessage.value = "";
     return;
   }
   if (!props.businessType || !props.businessId) {
     summary.value = null;
+    loadFailed.value = false;
+    errorMessage.value = "";
     return;
   }
   abortController?.abort();
   abortController = new AbortController();
   loading.value = true;
   loadFailed.value = false;
+  errorMessage.value = "";
   try {
     const fetched = await fetchApprovalRiskSummary(
       props.businessType,
@@ -68,6 +74,7 @@ async function loadSummary() {
     if (error instanceof DOMException && error.name === "AbortError") return;
     summary.value = null;
     loadFailed.value = true;
+    errorMessage.value = formatUnknownApiError(error, "审批风控摘要加载失败，请重试");
   } finally {
     loading.value = false;
   }
@@ -154,7 +161,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
 
 <template>
   <section
-    v-if="summary || loading"
+    v-if="summary || loading || loadFailed"
     class="jg-risk-card jg-surface-panel"
     aria-label="审批风控决策摘要"
   >
@@ -170,6 +177,14 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
           variant="light"
         >
           {{ riskBadge.label }}
+        </t-tag>
+        <t-tag
+          v-else-if="loadFailed"
+          size="small"
+          theme="warning"
+          variant="light"
+        >
+          风控核查未完成
         </t-tag>
         <span
           v-if="summary?.projectName"
@@ -195,6 +210,24 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
       role="status"
     >
       正在核验风控指标与防重雷达…
+    </div>
+
+    <div
+      v-else-if="loadFailed && !summary"
+      class="jg-risk-card__error"
+      role="alert"
+    >
+      <t-alert
+        theme="warning"
+        :message="errorMessage || '审批风控摘要加载失败，暂不能确认防重与超额风险，请重试。'"
+      />
+      <t-button
+        size="small"
+        variant="outline"
+        @click="loadSummary"
+      >
+        重试
+      </t-button>
     </div>
 
     <div
@@ -452,6 +485,20 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
   padding: var(--jg-space-md) var(--jg-space-lg);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+}
+
+.jg-risk-card__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+}
+
+.jg-risk-card__error :deep(.t-alert) {
+  flex: 1 1 280px;
+  min-width: 0;
 }
 
 .jg-risk-card__body {

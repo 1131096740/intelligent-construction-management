@@ -346,6 +346,7 @@ async function submit() {
     if (token !== generation) return;
     summary.value = "";
     agreement.value = "";
+    delta.value = "0";
     files.value = [];
     uploadedFile.value = undefined;
     await reload(token, versionId);

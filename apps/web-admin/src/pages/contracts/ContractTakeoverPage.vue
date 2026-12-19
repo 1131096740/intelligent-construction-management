@@ -454,7 +454,7 @@
                   <t-input-number
                     :model-value="isGenericContract ? 0 : historicalSettledYuan"
                     :min="0"
-                    :decimal-places="2"
+                    :decimal-places="4"
                     theme="normal"
                     v-input-mode="'decimal'"
                     :disabled="isGenericContract || (!editable && !canFinanceReview) || busy"
@@ -549,7 +549,7 @@
               <t-input-number
                 :model-value="isGenericContract ? 0 : historicalSettledYuan"
                 :min="0"
-                :decimal-places="2"
+                :decimal-places="4"
                 theme="normal"
                 v-input-mode="'decimal'"
                 :disabled="isGenericContract || busy"

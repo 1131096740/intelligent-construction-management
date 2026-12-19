@@ -192,11 +192,11 @@
       <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
       <JgApprovalRiskSummaryCard
         business-type="contract"
-        :business-id="contractDetail.id"
+        :business-id="contractDetail.contractId || contractDetail.id"
         :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
       />
       <JgContractDiffView
-        :contract-id="contractDetail.id"
+        :contract-id="contractDetail.contractId || contractDetail.id"
         :target-version-id="contractDetail.contractVersionId"
         :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
       />
@@ -1052,6 +1052,7 @@ import {
   contractPaymentTermStages,
   contractSettlementBlockMessage,
   formatContractDetailYuan,
+  matchesContractIdentity,
   richContractTypeLabels,
   simpleContractRelationshipLabel,
   simpleContractSummary
@@ -1089,7 +1090,7 @@ async function downloadContractApprovalFormWithCapability(
   body: Parameters<typeof requestApprovalFormDownload>[2]
 ) {
   const capability = await fetchContractDetail(routeId, { versionId: contractVersionId });
-  const matchesRequestedContract = capability.id === displayedContractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, displayedContractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1104,7 +1105,7 @@ async function transferContractApprovalWithCapability(
   body: Parameters<typeof transferContractApproval>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1119,7 +1120,7 @@ async function delegateContractApprovalWithCapability(
   body: Parameters<typeof delegateContractApproval>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1135,7 +1136,7 @@ async function uploadContractArchivePrivateFileWithCapability(
   fileName: string
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1150,7 +1151,7 @@ async function associateContractArchiveFileWithCapability(
   body: Parameters<typeof uploadContractArchiveFile>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1165,7 +1166,7 @@ async function confirmContractArchiveWithCapability(
   body: Parameters<typeof confirmContractArchive>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1179,7 +1180,7 @@ async function generateContractPdfArchiveWithCapability(
   contractVersionId: string
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1196,7 +1197,7 @@ async function uploadContractFinalPrivateFileWithCapability(
   expectedContent: DocumentContentCoordinates
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1222,7 +1223,7 @@ async function associateContractFinalFileWithCapability(
   staged: StagedFinalAssociation
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1256,7 +1257,7 @@ async function returnContractFinalFileWithCapability(
   body: Parameters<typeof returnMutuallySignedContractForCorrection>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -2450,7 +2451,7 @@ function currentContractReviewDialogContext(
     !coordinates ||
     !routeId ||
     !contractReviewActionEnabled() ||
-    capability.id !== routeId ||
+    !matchesContractIdentity(capability, routeId) ||
     capability.lifecycleUpdatedAt !== coordinates.expectedContractUpdatedAt
   ) {
     return null;
@@ -2670,7 +2671,7 @@ function currentContractWithdrawalCoordinates(): ContractWithdrawalDialogContext
     enabledActions.length !== 1 ||
     !contractWithdrawalActionEnabled() ||
     !currentRouteContractId ||
-    capability.id !== currentRouteContractId ||
+    !matchesContractIdentity(capability, currentRouteContractId) ||
     !capability.contractVersionId ||
     capability.lifecycleUpdatedAt !== coordinates.expectedContractUpdatedAt ||
     !coordinates.expectedContractUpdatedAt ||
@@ -3112,7 +3113,7 @@ function captureSigningMaterialChangeSubmission(values: {
     !capability ||
     !coordinates ||
     actionCount !== 1 ||
-    capability.id !== owner.contractId ||
+    !matchesContractIdentity(capability, owner.contractId) ||
     capability.contractVersionId !== owner.contractVersionId ||
     coordinates.expectedRevision !== owner.expectedRevision ||
     coordinates.expectedSealTaskId !==

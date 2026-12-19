@@ -205,7 +205,7 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
         />
         <t-form
           label-align="top"
-          @submit.prevent="save"
+          @submit="save"
         >
         <template v-if="!decision">
           <t-form-item label="左方文书">

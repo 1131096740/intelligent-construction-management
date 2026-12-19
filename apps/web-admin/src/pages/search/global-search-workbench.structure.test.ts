@@ -22,4 +22,11 @@ describe("global search workbench canary", () => {
     expect(resultState).toContain("<t-empty");
     expect(resultState).toContain("<BusinessFeedback");
   });
+
+  it("uses Promise.allSettled with per-section partial failure warning instead of failing all results (P0-25)", () => {
+    expect(page).toContain("Promise.allSettled(tasks.map");
+    expect(page).toContain("partialWarning");
+    expect(page).toContain("重试失败分类");
+    expect(page).not.toContain("await Promise.all(tasks)");
+  });
 });

@@ -180,9 +180,9 @@ const effectiveMaxHeight = computed<string | number | undefined>(() => {
 
 const RESERVED_TOOLBAR_SLOTS = new Set(["toolbar-left", "toolbar-right"]);
 
-const forwardedTableSlotNames = computed(() =>
-  Object.keys(slots).filter((name) => !RESERVED_TOOLBAR_SLOTS.has(name))
-);
+function getForwardedTableSlotNames(currentSlots: Record<string, unknown>): string[] {
+  return Object.keys(currentSlots).filter((name) => !RESERVED_TOOLBAR_SLOTS.has(name));
+}
 
 const rootClasses = computed(() => [
   "jg-ledger-table",
@@ -393,7 +393,7 @@ defineExpose({
         @change="handleTableChange"
       >
         <template
-          v-for="slotName in forwardedTableSlotNames"
+          v-for="slotName in getForwardedTableSlotNames($slots)"
           :key="slotName"
           #[slotName]="slotProps"
         >

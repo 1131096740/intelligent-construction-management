@@ -322,7 +322,7 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
     violations.push({ file: relative, message: "颜色必须来自设计 token" });
   }
 
-  // 3. 卡片 hover-shadow / shadow 零容忍
+  // 3. 卡片 hover-shadow / shadow 零容忍 + <t-form @submit.prevent> 零容忍
   if (isVue) {
     const tCardTags = cleanTemplate.matchAll(/<t-card\b[^>]*>/gi);
     for (const match of tCardTags) {
@@ -330,6 +330,16 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
         violations.push({
           file: relative,
           message: "卡片禁止使用 hover-shadow 或 shadow 投影属性，请保持平整 1px 边框"
+        });
+        break;
+      }
+    }
+    const tFormTags = cleanTemplate.matchAll(/<t-form\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi);
+    for (const match of tFormTags) {
+      if (/\s(?:@|v-on:)submit\.prevent(?:\s*=|\s|\/?>)/i.test(match[0])) {
+        violations.push({
+          file: relative,
+          message: "禁止在 <t-form> 上使用 @submit.prevent（会导致按钮失效或回车崩溃），请改用 @submit=\"handler\""
         });
         break;
       }
@@ -993,6 +1003,7 @@ export function runSelfTest() {
     [
       "<template>",
       '  <t-card hover-shadow :style="{ color: activeColor }">',
+      '    <t-form\n      label-align="top"\n      @submit.prevent="save"\n    />',
       "    <t-button>刷新台账</t-button>",
       "  </t-card>",
       "</template>",
@@ -1009,6 +1020,8 @@ export function runSelfTest() {
     [
       "<template>",
       '  <t-card :bordered="true" :style="{ width: `${pct}%`, transform: `scale(${z})` }">',
+      '    <t-form label-align="top" @submit="save" />',
+      '    <form @submit.prevent="nativeSave" />',
       "    <!-- ui-rules-ignore: async-status-poll -->",
       "    <t-button>刷新进度</t-button>",
       "    <t-button>刷新短信状态</t-button>",
@@ -1133,6 +1146,7 @@ export function runSelfTest() {
     annotated.some((v) => v.message === "颜色必须来自设计 token"),
     annotated.some((v) => v.message === "阴影必须来自设计 token"),
     zeroToleranceBad.some((v) => v.message.includes("hover-shadow")),
+    zeroToleranceBad.some((v) => v.message.includes("@submit.prevent")),
     zeroToleranceBad.some((v) => v.message.includes("小于 11px")),
     zeroToleranceBad.some((v) => v.message.includes("大于 4px")),
     zeroToleranceBad.some((v) => v.message.includes(".filter-field--keyword")),

@@ -430,7 +430,7 @@ onMounted(async () => {
 
     <t-loading :loading="loading">
       <t-card :bordered="true">
-        <t-form label-align="top" @submit.prevent="submit">
+        <t-form label-align="top" @submit="submit">
           <div class="form-grid">
             <t-form-item label="所属新项目" required>
               <t-select
