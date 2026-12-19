@@ -1,10 +1,7 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { RouteLocationRaw } from "vue-router";
 import type { BusinessSummaryTone } from "./business-status-summary.config";
 import type { JgAmountTone } from "./jg-amount.config";
-import JgAmount from "./JgAmount.vue";
-import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
-import JgStatusTag from "./JgStatusTag.vue";
 
 export interface JgMobileRecordFact {
   key?: string;
@@ -16,6 +13,26 @@ export interface JgMobileRecordFact {
   mono?: boolean;
   fullWidth?: boolean;
 }
+
+const PREFORMATTED_YUAN_RE = /^([+-−]?)\s*[¥￥]\s*([+-−]?)\s*(\d[\d,]*(?:\.\d+)?)$/u;
+
+export function normalizeMobileCardAmount(
+  value: string | number | bigint | null | undefined
+): string | number | bigint | null | undefined {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  const match = PREFORMATTED_YUAN_RE.exec(trimmed);
+  if (!match) return value;
+  const signRaw = match[1] || match[2] || "";
+  const sign = signRaw === "-" || signRaw === "−" ? "-" : "";
+  return `${sign}${match[3]}`;
+}
+</script>
+
+<script setup lang="ts">
+import JgAmount from "./JgAmount.vue";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
+import JgStatusTag from "./JgStatusTag.vue";
 
 withDefaults(defineProps<{
   title: string;
@@ -120,7 +137,7 @@ const emit = defineEmits<{
           />
           <JgAmount
             v-else
-            :value="amount"
+            :value="normalizeMobileCardAmount(amount)"
             :tone="amountTone"
             :empty-text="amountEmptyText"
             align="left"
@@ -149,7 +166,7 @@ const emit = defineEmits<{
           />
           <JgAmount
             v-else-if="fact.amount !== undefined"
-            :value="fact.amount"
+            :value="normalizeMobileCardAmount(fact.amount)"
             :tone="fact.amountTone ?? 'neutral'"
             align="left"
           />

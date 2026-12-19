@@ -344,7 +344,7 @@
                   <span class="payment-mobile-amounts__label">申请金额</span>
                   <strong class="payment-mobile-amounts__value">
                     <JgAmount
-                      :value="row.requestedAmount"
+                      :value="normalizeMobileCardAmount(row.requestedAmount)"
                       align="left"
                     />
                   </strong>
@@ -504,7 +504,10 @@ import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgAmount from "../../components/JgAmount.vue";
-import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
+import JgMobileRecordCard, {
+  normalizeMobileCardAmount,
+  type JgMobileRecordFact
+} from "../../components/JgMobileRecordCard.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";

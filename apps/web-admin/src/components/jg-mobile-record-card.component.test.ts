@@ -2,7 +2,7 @@ import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { describe, expect, it } from "vitest";
-import JgMobileRecordCard from "./JgMobileRecordCard.vue";
+import JgMobileRecordCard, { normalizeMobileCardAmount } from "./JgMobileRecordCard.vue";
 
 function createPassthroughStub(name: string, tag = "div") {
   return defineComponent({
@@ -89,5 +89,29 @@ describe("JgMobileRecordCard", () => {
     expect(html).toContain("当前待办人：财务总监");
     expect(html).toContain("查看明细");
     expect(html).toContain("jg-mobile-record-card__action");
+  });
+
+  it("preserves thousand separators and signs for preformatted yuan strings without duplicating ¥", async () => {
+    expect(normalizeMobileCardAmount("¥1,234,567.89")).toBe("1,234,567.89");
+    expect(normalizeMobileCardAmount("-¥5,000.00")).toBe("-5,000.00");
+    expect(normalizeMobileCardAmount("−¥5,000.00")).toBe("-5,000.00");
+    expect(normalizeMobileCardAmount("¥-5,000.00")).toBe("-5,000.00");
+    expect(normalizeMobileCardAmount("—")).toBe("—");
+
+    const html = await renderCard({
+      title: "预格式化金额回归",
+      amount: "¥1,234,567.89",
+      amountLabel: "合同金额",
+      facts: [
+        { key: "offset", label: "扣减金额", amount: "-¥5,000.00" },
+        { key: "empty", label: "未定价", amount: "—" }
+      ]
+    });
+
+    expect(html).toContain("¥1,234,567.89");
+    expect(html).not.toContain("¥¥");
+    expect(html).not.toContain("¥1234567.89");
+    expect(html).toContain("\u2212¥5,000.00");
+    expect(html).toContain("—");
   });
 });
