@@ -1083,7 +1083,7 @@ describe("SpotProcurementSettlementService refund workflow", () => {
       )
     ).rejects.toEqual(
       new BadRequestException(
-        "退款到账金额必须等于待退款整笔差额 1000 分"
+        "退款到账金额必须等于待退款整笔差额 ¥10.00"
       )
     );
 

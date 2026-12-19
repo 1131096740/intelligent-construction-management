@@ -119,7 +119,7 @@ describe("canonicalSettlementLine", () => {
         special,
         0
       )
-    ).toThrow("合同清单项结算金额必须按分填写为 0 或更大的整数");
+    ).toThrow("合同清单项结算金额不能为负数，请填写有效金额（元）。");
   });
 
   it("requires a reason for signed manual adjustments", () => {

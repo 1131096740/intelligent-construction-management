@@ -2024,7 +2024,7 @@ function parseNonZeroDelta(value: string | undefined) {
   const normalized = required(value, "请填写非零更正差额");
   if (!/^(?:[1-9]\d*|-[1-9]\d*)$/u.test(normalized)) {
     throw new BadRequestException(
-      "更正差额必须按分填写为非零整数"
+      "更正差额必须为非零金额（元），请核对后重新填写"
     );
   }
   const amount = BigInt(normalized);

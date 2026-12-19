@@ -138,7 +138,7 @@ export interface SimpleOpeningPaidCorrectionListResult {
 function parseNonNegativeCents(raw: string | undefined, label: string): bigint {
   const clean = raw?.trim() ?? "";
   if (!/^(?:0|[1-9]\d*)$/u.test(clean)) {
-    throw new BadRequestException(`${label}必须按分填写为非负整数`);
+    throw new BadRequestException(`${label}格式不正确，请填写非负金额（元）`);
   }
   const amount = BigInt(clean);
   if (!isWithinPostgresBigIntRange(amount) || amount < 0n) {

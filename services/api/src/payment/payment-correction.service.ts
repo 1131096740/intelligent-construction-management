@@ -271,7 +271,7 @@ export class PaymentCorrectionService {
   }
 
   async request(paymentId: string, executionId: string, actorUserId: string, input: RequestPaymentCorrectionDto) {
-    const correctedAmountCents = parseMoneyCentsInput(input.correctedAmountCents, "更正后的金额", "更正后的金额必须按分填写为大于 0 的整数");
+    const correctedAmountCents = parseMoneyCentsInput(input.correctedAmountCents, "更正后的金额", "更正后的金额必须大于 0，请填写有效金额（元）");
     if (correctedAmountCents <= 0n) throw new BadRequestException("更正后的实付金额必须大于 0");
     const correctionReason = input.correctionReason?.trim();
     if (!correctionReason) throw new BadRequestException("请填写更正原因");

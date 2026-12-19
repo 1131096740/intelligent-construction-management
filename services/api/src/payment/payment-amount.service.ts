@@ -27,7 +27,7 @@ export class PaymentAmountService {
 
   assertCanRequest(input: PaymentCapacity, requestedAmountCents: bigint): void {
     if (requestedAmountCents <= 0n) {
-      throw new BadRequestException("付款申请金额必须为大于 0 的整数分");
+      throw new BadRequestException("付款申请金额必须大于 0，请核对后重新填写");
     }
 
     const requested = dbMoneyToBigInt(requestedAmountCents, "付款申请金额");

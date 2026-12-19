@@ -657,7 +657,7 @@ export class PaymentPlanService {
   ): Promise<PaymentPlanDetailResponse> {
     const expectedUpdatedAt = new Date(input.expectedUpdatedAt);
     if (Number.isNaN(expectedUpdatedAt.getTime())) {
-      throw new BadRequestException("计划更新时间令牌无效，请刷新后重试");
+      throw new BadRequestException("页面信息已过期，请刷新后重试");
     }
 
     const submittedInfo = await this.prisma.$transaction(async (tx) => {
@@ -1375,7 +1375,7 @@ export class PaymentPlanService {
 
   private parseFrozenNodes(raw: unknown): PaymentPlanFrozenApprovalNode[] {
     if (!isParallelApprovalRound(raw)) {
-      throw new ConflictException("资金计划审批节点配置异常，请联系管理员核查");
+      throw new ConflictException("该资金计划的审批流程设置异常，请联系管理员调整");
     }
     return raw as unknown as PaymentPlanFrozenApprovalNode[];
   }
@@ -1530,14 +1530,14 @@ export class PaymentPlanService {
 
       if (!isAllowedPaymentPlanSourceType(item.paymentSubjectType, item.sourceType)) {
         throw new BadRequestException(
-          `第 ${lineNo} 行：付款板块与付款来源类型不匹配（${item.paymentSubjectType} / ${item.sourceType}）`
+          `第 ${lineNo} 行：所选付款板块与付款来源类型不匹配，请重新选择`
         );
       }
 
       const amountCents = parseMoneyCentsInput(
         item.requestedAmountCents,
         "本期拟付金额",
-        `第 ${lineNo} 行：本期拟付金额必须为大于 0 的整数分`
+        `第 ${lineNo} 行：本期拟付金额必须大于 0，请填写有效金额（元）`
       );
       if (amountCents <= 0n) {
         throw new BadRequestException(`第 ${lineNo} 行：本期拟付金额必须大于 0`);

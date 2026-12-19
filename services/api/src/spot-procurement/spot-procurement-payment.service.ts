@@ -63,7 +63,7 @@ import {
   type OperatingSourceAppendPort
 } from "../operating-ledger/operating-source-replay.service";
 import { FileService } from "../file/file.service";
-import { dbMoneyToBigInt } from "../money/decimal-money";
+import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import {
@@ -734,11 +734,11 @@ export class SpotProcurementPaymentService {
           amountCents > remainingCompanyPaymentAmountCents
         ) {
           throw new BadRequestException(
-            `实付金额超过剩余公司付款额度，当前最多可实付 ${
+            `实付金额超过剩余公司付款额度，当前最多可实付 ¥${formatMoneyCentsAsYuan(
               remainingCompanyPaymentAmountCents > 0n
                 ? remainingCompanyPaymentAmountCents
                 : 0n
-            } 分`
+            )}`
           );
         }
 

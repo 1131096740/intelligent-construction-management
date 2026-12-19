@@ -111,7 +111,7 @@ export class ConstructionEnterpriseClearingAdapter {
       throw new ConflictException("PERSON 权威来源缺少人员覆盖键");
     }
     if (authority.coverageKind === "ROLE_SUMMARY" && (!authority.coverageKey.startsWith("role:") || authority.personAuthorityKey)) {
-      throw new ConflictException("ROLE_SUMMARY 不得伪造人员身份");
+      throw new ConflictException("按岗位汇总的依据不能填写个人身份信息");
     }
 
     const period = authority.periodStart?.toISOString().slice(0, 10) ?? "obligation";
@@ -154,5 +154,5 @@ function assertSourceCoordinates(row: ConstructionEnterpriseHistoricalRow): void
   if (!/^[0-9a-f]{64}$/.test(row.sourceFingerprint)) throw new ConflictException("来源指纹必须是 SHA-256");
   if (!/^[0-9a-f]{64}$/.test(row.normalizedRowHash)) throw new ConflictException("规范化行指纹必须是 SHA-256");
   if (!row.sourceCoordinate.trim()) throw new ConflictException("来源行坐标不能为空");
-  if (row.amountCents <= 0n) throw new ConflictException("历史行金额必须是正整数分");
+  if (row.amountCents <= 0n) throw new ConflictException("历史记录金额必须大于 0");
 }

@@ -487,7 +487,7 @@ export class PaymentRefundService {
   }
 
   async recordRefund(paymentId: string, executionId: string, actorUserId: string, input: RecordPaymentRefundDto) {
-    const amountCents = parseMoneyCentsInput(input.amountCents, "退款金额", "退款金额必须按分填写为大于 0 的整数");
+    const amountCents = parseMoneyCentsInput(input.amountCents, "退款金额", "退款金额必须大于 0，请填写有效金额（元）");
     if (amountCents <= 0n) throw new BadRequestException("退款金额必须大于 0");
     const reason = input.reason?.trim();
     if (!reason) throw new BadRequestException("请填写退款原因");

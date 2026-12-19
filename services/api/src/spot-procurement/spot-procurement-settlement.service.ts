@@ -22,6 +22,7 @@ import {
   type OperatingSourceAppendPort
 } from "../operating-ledger/operating-source-replay.service";
 import { FileService } from "../file/file.service";
+import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import type { CreateProcurementDiscrepancyDto } from "./dto/create-procurement-discrepancy.dto";
@@ -716,7 +717,7 @@ export class SpotProcurementSettlementService {
         );
         if (amountCents !== discrepancy.overpaidAmountCents) {
           throw new BadRequestException(
-            `退款到账金额必须等于待退款整笔差额 ${discrepancy.overpaidAmountCents} 分`
+            `退款到账金额必须等于待退款整笔差额 ¥${formatMoneyCentsAsYuan(discrepancy.overpaidAmountCents)}`
           );
         }
         await this.files.assertFileHasNoBusinessBinding(
@@ -2241,7 +2242,7 @@ function refundReadModel(refund: {
 function parsePositiveMoney(value: string, fieldName: string) {
   if (!/^(0|[1-9]\d*)$/u.test(value)) {
     throw new BadRequestException(
-      `${fieldName}必须按分填写为整数`
+      `${fieldName}格式不正确，请填写有效金额（元）`
     );
   }
   const amount = BigInt(value);

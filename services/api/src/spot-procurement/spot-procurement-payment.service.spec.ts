@@ -4940,7 +4940,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         validExecutionInput({ amountCents: "7001" })
       )
     ).rejects.toThrow(
-      "实付金额超过剩余公司付款额度，当前最多可实付 7000 分"
+      "实付金额超过剩余公司付款额度，当前最多可实付 ¥70.00"
     );
     expect(
       current.tx.spotProcurementPaymentExecution.create

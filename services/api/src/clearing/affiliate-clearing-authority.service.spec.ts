@@ -1814,7 +1814,7 @@ describe("#214 AffiliateClearingAuthorityService", () => {
     expect(conflict).toBeInstanceOf(ConflictException);
     expect((conflict as ConflictException).getStatus()).toBe(409);
     expect((conflict as ConflictException).message).toBe(
-      "B级历史工资汇总与同公司、同项目、同月 ROLE_SUMMARY 工资权威冲突"
+      "该笔历史工资汇总与同公司、同项目、同月的岗位汇总依据存在冲突，请先核对"
     );
     expect(tx.wagePersonLine.findFirst).not.toHaveBeenCalled();
     const mutationMethods = ["create", "createMany", "update", "updateMany", "upsert", "delete", "deleteMany"] as const;
@@ -2049,7 +2049,7 @@ describe("#214 AffiliateClearingAuthorityService", () => {
           returnCondition: "协议结算后确认退回"
         }]
       })
-    ).rejects.toThrow("authority selectionRef 已失效");
+    ).rejects.toThrow("所选权威来源已失效，请刷新列表后重新选择");
     expect(tx.affiliateClearingAuthorityVersion.create).not.toHaveBeenCalled();
   });
 

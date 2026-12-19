@@ -130,7 +130,7 @@ const LIST_VIEWS = [
 type ListView = (typeof LIST_VIEWS)[number];
 
 function parsePositiveCents(raw: string, label: string): bigint {
-  const value = parseMoneyCentsInput(raw, label, `${label}必须按分填写为正整数`);
+  const value = parseMoneyCentsInput(raw, label, `${label}必须大于 0，请填写有效金额（元）`);
   if (value <= 0n) {
     throw new BadRequestException(`${label}必须大于 0`);
   }

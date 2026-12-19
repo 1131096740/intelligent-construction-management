@@ -1262,7 +1262,7 @@ describe("SettlementService", () => {
           }
         ]
       })
-    ).rejects.toThrow("合同清单项结算金额必须按分填写为 0 或更大的整数");
+    ).rejects.toThrow("合同清单项结算金额不能为负数，请填写有效金额（元）。");
     expect(tx.settlement.create).not.toHaveBeenCalled();
     expect(tx.settlementLine.createMany).not.toHaveBeenCalled();
   });

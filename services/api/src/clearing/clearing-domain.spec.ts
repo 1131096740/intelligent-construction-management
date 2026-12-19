@@ -127,7 +127,7 @@ describe("clearing confirmation domain", () => {
         category: "management_fee",
         allocations: []
       })
-    ).toThrow("金额必须是正整数分");
+    ).toThrow("清算金额必须大于 0，请核对后重新填写");
   });
 
   it("rejects any overlap between handler and confirmer actor sets", () => {

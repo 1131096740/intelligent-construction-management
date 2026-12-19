@@ -21,14 +21,14 @@ import {
 
 function parseAmount(value: string, field: string): bigint {
   if (typeof value !== "string" || !/^[1-9]\d*$/u.test(value)) {
-    throw new BadRequestException(`${field}必须是正整数分`);
+    throw new BadRequestException(`${field}必须大于 0，请填写有效金额（元）`);
   }
   return BigInt(value);
 }
 
 function parseNonNegativeAmount(value: string, field: string): bigint {
   if (typeof value !== "string" || !/^\d+$/u.test(value)) {
-    throw new BadRequestException(`${field}必须是非负整数分`);
+    throw new BadRequestException(`${field}不能为负数，请填写有效金额（元）`);
   }
   return BigInt(value);
 }

@@ -122,7 +122,7 @@ export function assertNecessaryExpenseReserveDraft(
     throw new BadRequestException("必要费用准备必须具备真实有效依据方可产生金额");
   }
   if (!UUID_V4.test(input.idempotencyKey)) {
-    throw new BadRequestException("幂等键必须使用 UUIDv4");
+    throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");
   }
   if (!SHA256.test(input.evidenceSha256)) {
     throw new BadRequestException("证据内容哈希必须是 SHA-256");
@@ -332,10 +332,10 @@ function requiredIdentityText(value: string): string {
 }
 
 function parsePositiveMoney(value: string): bigint {
-  if (!/^\d+$/u.test(value)) throw new BadRequestException("金额必须使用整数分");
+  if (!/^\d+$/u.test(value)) throw new BadRequestException("请填写正确的金额（元）");
   const amount = BigInt(value);
   if (amount <= 0n || amount > 9_223_372_036_854_775_807n) {
-    throw new BadRequestException("金额必须为 PostgreSQL bigint 范围内的正整数分");
+    throw new BadRequestException("金额须为正数且不超过系统上限，请核对后重新填写");
   }
   return amount;
 }

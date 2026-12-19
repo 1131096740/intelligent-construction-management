@@ -118,7 +118,7 @@ export class ExpenseClaimPaymentRefundService {
     actorUserId: string,
     input: { amountCents: string; receivedAt: string; reason: string; accountId?: string | null; accountScopeKey?: string | null; evidenceReference?: string | null; idempotencyKey: string }
   ) {
-    const amountCents = parseMoneyCentsInput(input.amountCents, "退款金额", "退款金额必须按分填写为大于 0 的整数");
+    const amountCents = parseMoneyCentsInput(input.amountCents, "退款金额", "请填写大于 0 的退款金额（元）");
     if (amountCents <= 0n) throw new BadRequestException("退款金额必须大于 0");
     const reason = input.reason?.trim();
     if (!reason) throw new BadRequestException("请填写退款原因");
@@ -126,7 +126,7 @@ export class ExpenseClaimPaymentRefundService {
     const accountScopeKey = input.accountScopeKey?.trim() ?? "";
     if (!accountId && !accountScopeKey) throw new BadRequestException("请选择实际收款的资金账户");
     const idempotencyKey = input.idempotencyKey?.trim();
-    if (!idempotencyKey) throw new BadRequestException("请提供退款登记幂等键");
+    if (!idempotencyKey) throw new BadRequestException("缺少提交防重编号，请刷新页面后重试");
     let receivedAtDay: string;
     let receivedAt: Date;
     try {
@@ -184,7 +184,7 @@ export class ExpenseClaimPaymentRefundService {
       const existing = await tx.paymentExecutionRefund.findUnique({ where: { idempotencyKey } });
       if (existing) {
         if (existing.payloadFingerprint !== fingerprint) {
-          throw new ConflictException("退款登记幂等键已用于不同请求，请查询原结果");
+          throw new ConflictException("该操作编号已用于其他退款请求，请查询原结果或刷新后重试");
         }
         const capacity = await this.projectionFor(tx, claim, 0n);
         return this.view(claim.id, execution.id, capacity, existing, true);

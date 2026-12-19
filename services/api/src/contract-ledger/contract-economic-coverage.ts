@@ -36,7 +36,7 @@ export function documentFingerprint(d: EconomicDocument) {
     party: d.counterparty, reference: d.reference, title: d.title })).digest("hex");
 }
 export function money(value: unknown, label: string) {
-  if (typeof value !== "string" || !/^(0|[1-9]\d{0,17})$/u.test(value)) throw new BadRequestException(`${label}必须按分填写非负整数`);
+  if (typeof value !== "string" || !/^(0|[1-9]\d{0,17})$/u.test(value)) throw new BadRequestException(`${label}格式不正确，请填写非负金额（元）`);
   return BigInt(value);
 }
 export function normalizeCoverage(value: unknown, relation: string, left: EconomicDocument, right: EconomicDocument): Array<EconomicCoverage | EconomicCoverageV2> {
@@ -56,7 +56,7 @@ export function normalizeCoverage(value: unknown, relation: string, left: Econom
       if(!scope||scope.length>300||scopes.has(normalizeEconomicScope(scope)))throw new BadRequestException("履约分项名称不能为空或重复");
       scopes.add(normalizeEconomicScope(scope));
       if(row.owner!=="left"&&row.owner!=="right")throw new BadRequestException("每个重叠分项必须指定唯一统计及结算归属");
-      if(row.leftAmountCents!=null||row.rightAmountCents!=null||typeof row.leftAmountYuan!=="string"||typeof row.rightAmountYuan!=="string")throw new BadRequestException("新版覆盖金额须明确填写四位元，不能混用分");
+      if(row.leftAmountCents!=null||row.rightAmountCents!=null||typeof row.leftAmountYuan!=="string"||typeof row.rightAmountYuan!=="string")throw new BadRequestException("请按元统一填写覆盖金额，不要混用不同金额格式");
       let l:string|null,r:string|null;
       try{l=normalizeBusinessAmount(row.leftAmountYuan);r=normalizeBusinessAmount(row.rightAmountYuan);}catch{throw new BadRequestException("覆盖金额最多4位小数");}
       if(l===null||r===null||new EconomicDecimal(l).lte(0)||new EconomicDecimal(r).lte(0))throw new BadRequestException("重叠分项双方覆盖金额必须大于零");
@@ -134,7 +134,7 @@ export function excludedAmount(review: { leftSourceRef: string; rightSourceRef: 
   const side = ref === review.leftSourceRef ? "left" : ref === review.rightSourceRef ? "right" : null;
   if (!side) return 0n;
   const coverage = review.coverage as EconomicCoverage[];
-  if(coverage.some(row=>"numericProtocolVersion" in row&&row.numericProtocolVersion===2))throw new BadRequestException("新版履约覆盖须使用四位元核对入口");
+  if(coverage.some(row=>"numericProtocolVersion" in row&&row.numericProtocolVersion===2))throw new BadRequestException("该新版履约覆盖记录请从对应的新版核对入口办理");
   return coverage.filter(row=>row.owner!==side).reduce((sum,row)=>sum+BigInt(side==="left"?row.leftAmountCents:row.rightAmountCents),0n);
 }
 export function excludedAmountYuan(review:{leftSourceRef:string;rightSourceRef:string;coverage:unknown},ref:string):string {

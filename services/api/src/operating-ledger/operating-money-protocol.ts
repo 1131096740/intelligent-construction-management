@@ -8,11 +8,11 @@ export type OperatingMoneyInput =
 
 export function normalizeOperatingMoney(value: OperatingMoneyInput): OperatingMoneyInput {
   if (value.numericProtocolVersion === 2) {
-    if (value.amountCents !== null || value.amountYuan !== null && (typeof value.amountYuan !== "string" || value.amountYuan === "")) throw new BadRequestException("新版经营金额必须明确填写元金额或待确定，不能混用分");
+    if (value.amountCents !== null || value.amountYuan !== null && (typeof value.amountYuan !== "string" || value.amountYuan === "")) throw new BadRequestException("经营金额请明确填写元金额或设为“待确定”，不要混用不同金额格式");
     try { return { numericProtocolVersion: 2, amountCents: null, amountYuan: normalizeBusinessAmount(value.amountYuan) }; }
     catch { throw new BadRequestException("经营金额最多4位小数，请保留原输入后核对修改"); }
   }
-  if (value.numericProtocolVersion !== undefined && value.numericProtocolVersion !== 1 || typeof value.amountCents !== "bigint" || value.amountYuan !== undefined) throw new BadRequestException("原分金额与新版元金额协议不一致");
+  if (value.numericProtocolVersion !== undefined && value.numericProtocolVersion !== 1 || typeof value.amountCents !== "bigint" || value.amountYuan !== undefined) throw new BadRequestException("金额格式与当前单据口径不一致，请刷新页面后重试");
   return value;
 }
 

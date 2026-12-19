@@ -434,7 +434,7 @@ export class ExpenseClaimPaymentBatchService {
   async recordBatchPayment(actorUserId: string, input: RecordExpenseClaimPaymentBatchDto) {
     const idempotencyKey = input.idempotencyKey?.trim() ?? "";
     if (!idempotencyKey) {
-      throw new BadRequestException("请提供合并实付幂等键");
+      throw new BadRequestException("缺少提交防重编号，请刷新页面后重试");
     }
     const voucherFileId = input.voucherFileId?.trim() ?? "";
     if (!voucherFileId) {
@@ -622,7 +622,7 @@ export class ExpenseClaimPaymentBatchService {
       });
       if (existingBatch) {
         if (existingBatch.payloadFingerprint !== payloadFingerprint) {
-          throw new ConflictException("合并实付幂等键已用于不同请求，请查询原批次结果");
+          throw new ConflictException("该操作编号已用于其他合并实付请求，请查询原批次结果或刷新后重试");
         }
         return {
           batchId: existingBatch.id,
@@ -719,7 +719,7 @@ export class ExpenseClaimPaymentBatchService {
         });
         if (existingBatch) {
           if (existingBatch.payloadFingerprint !== payloadFingerprint) {
-            throw new ConflictException("合并实付幂等键已用于不同请求，请查询原批次结果");
+            throw new ConflictException("该操作编号已用于其他合并实付请求，请查询原批次结果或刷新后重试");
           }
           return {
             batchId: existingBatch.id,
@@ -1169,7 +1169,7 @@ export class ExpenseClaimPaymentBatchService {
         }
       });
       if (!existingBatch || existingBatch.payloadFingerprint !== payloadFingerprint) {
-        throw new ConflictException("合并实付幂等键已用于不同请求，请查询原批次结果");
+        throw new ConflictException("该操作编号已用于其他合并实付请求，请查询原批次结果或刷新后重试");
       }
       txResult = {
         batchId: existingBatch.id,
