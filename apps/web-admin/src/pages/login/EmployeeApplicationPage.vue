@@ -56,6 +56,11 @@
         </p>
       </template>
       <t-alert
+        v-if="missingSession"
+        theme="info"
+        message="未检测到入职申请查询会话，请先从登录页通过“查询入职申请进度”登录后查看。"
+      />
+      <t-alert
         v-if="message"
         theme="error"
         :message="message"
@@ -71,6 +76,16 @@
           {{ application.mustChangePassword ? '保存本人密码' : '修改后重新提交' }}
         </t-button>
         <t-button
+          v-if="missingSession"
+          theme="primary"
+          type="button"
+          block
+          @click="goToLogin"
+        >
+          返回登录页
+        </t-button>
+        <t-button
+          v-else
           variant="outline"
           type="button"
           block
@@ -85,14 +100,37 @@
 </template>
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import { fetchMyApplication, resubmitApplication, changeApplicationPassword, saveApplicationSession, type EmployeeApplication } from "../../api/employee-onboarding.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { getApplicationSessionToken } from "../../lib/employee-application-session";
 import AuthPageShell from "./AuthPageShell.vue";
-const application = ref<EmployeeApplication | null>(null); const busy = ref(false); const message = ref("");
+const router = useRouter();
+const application = ref<EmployeeApplication | null>(null); const busy = ref(false); const message = ref(""); const missingSession = ref(false);
 const name = ref(""); const newPassword = ref(""); const confirmation = ref("");
 const statusText = { pending: "等待综合部或董事长审核", chairman_review: "等待董事长审核", returned: "申请已退回，请按说明修改", approved: "审核通过，账号已开通" };
 onMounted(load);
-async function load() { if (busy.value) return; busy.value = true; try { application.value = await fetchMyApplication(); name.value = application.value.name; message.value = ""; } catch (error) { message.value = formatUnknownApiError(error, "请返回登录后查看申请"); } finally { busy.value = false; } }
+function goToLogin() { void router.push("/login"); }
+async function load() {
+  if (busy.value) return;
+  if (!getApplicationSessionToken()) {
+    application.value = null;
+    missingSession.value = true;
+    message.value = "";
+    return;
+  }
+  missingSession.value = false;
+  busy.value = true;
+  try {
+    application.value = await fetchMyApplication();
+    name.value = application.value.name;
+    message.value = "";
+  } catch (error) {
+    message.value = formatUnknownApiError(error, "请返回登录后查看申请");
+  } finally {
+    busy.value = false;
+  }
+}
 async function resubmit() {
   if (busy.value || !application.value) return;
   busy.value = true;
@@ -106,12 +144,14 @@ async function savePassword() {
   catch (error) { message.value = formatUnknownApiError(error, "密码保存失败"); } finally { busy.value = false; }
 }
 async function resubmitWithCapability(revision: number) {
+  if (!getApplicationSessionToken()) throw new Error("未检测到入职申请查询会话，请先登录后查看");
   const capability = await fetchMyApplication();
   const operationAllowed = capability.canResubmit;
   if (!operationAllowed) throw new Error("当前申请不能重新提交，请刷新查看最新结果");
   return resubmitApplication(name.value.trim(), revision);
 }
 async function changePasswordWithCapability() {
+  if (!getApplicationSessionToken()) throw new Error("未检测到入职申请查询会话，请先登录后查看");
   const capability = await fetchMyApplication();
   const operationAllowed = capability.canChangePassword;
   if (!operationAllowed) throw new Error("当前申请无需修改临时密码，请刷新");

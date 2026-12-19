@@ -33,7 +33,7 @@ export class BusinessPartyController {
   }
 
   @Get("business-parties/create-capability")
-  @RequireProjectRole("business_party.create")
+  @ServiceScopedAuth("能力探针：按当前登录人权限返回合作单位新建能力，无建档权返回空能力")
   createCapability(@CurrentUser() user: AuthenticatedUser) {
     return this.businessParties.getCreateCapability(user.id);
   }

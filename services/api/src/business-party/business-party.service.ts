@@ -93,9 +93,24 @@ export class BusinessPartyService {
   }
 
   async getCreateCapability(actorUserId: string) {
-    await this.assertGlobalMasterDataRole(actorUserId);
+    let roleKeys: RoleKey[];
+    try {
+      roleKeys = await this.companyRoles.resolveActiveRoleScopes(actorUserId);
+    } catch {
+      const user = await this.prisma.user?.findUnique({
+        where: { id: actorUserId },
+        select: { isActive: true }
+      });
+      if (!user?.isActive) {
+        throw new ForbiddenException("当前账号不可用，不能查询合作单位建档能力");
+      }
+      return { canCreate: false, availableActions: [] };
+    }
+    if (!canPerform(BUSINESS_PARTY_ACTION, roleKeys)) {
+      return { canCreate: false, availableActions: [] };
+    }
     (this.writeFreeze ?? new OperationalWriteFreezeService()).assertCanWrite("master_data");
-    return { availableActions: [BUSINESS_PARTY_ACTION] };
+    return { canCreate: true, availableActions: [BUSINESS_PARTY_ACTION] };
   }
 
   async getCreationResult(
@@ -566,7 +581,8 @@ export class BusinessPartyService {
   }
 
   async getMaintenanceCapability(partyId: string, actorUserId: string) {
-    await this.getCreateCapability(actorUserId);
+    await this.assertGlobalMasterDataRole(actorUserId);
+    (this.writeFreeze ?? new OperationalWriteFreezeService()).assertCanWrite("master_data");
     const party = await this.prisma.businessParty.findUnique({ where: { id: partyId } });
     if (!party) throw new NotFoundException("合作单位不存在");
     return {

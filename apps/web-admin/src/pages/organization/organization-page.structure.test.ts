@@ -20,4 +20,12 @@ describe("组织管理入口", () => {
     expect(pageSource).toContain("{{ position.name }}");
     expect(pageSource).not.toContain("{{ position.key }}");
   });
+  it("guides admins to create a department when zero departments exist and widens position columns", () => {
+    expect(pageSource).toContain("尚未创建任何部门");
+    expect(pageSource).toContain("立即新增部门");
+    expect(pageSource).toContain("org-positions-cell");
+    const drawerSource = readFileSync(fileURLToPath(new URL("./components/OrganizationUserCreationDrawer.vue", import.meta.url)), "utf8");
+    expect(drawerSource).toContain("hasNoDepartments");
+    expect(drawerSource).toContain("立即新建部门");
+  });
 });

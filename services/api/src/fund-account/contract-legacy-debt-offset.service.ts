@@ -431,7 +431,24 @@ export class ContractLegacyDebtOffsetService {
 
   async list(actorId: string, query: ListContractLegacyDebtOffsetsQueryDto) {
     return runReadOnlyTransaction(this.prisma, async (tx) => {
-      const roles = await this.requireReadRole(tx, actorId);
+      const roles = await this.resolveOptionalReadRoles(tx, actorId);
+      if (!roles) {
+        return {
+          items: [],
+          summary: {
+            confirmedCount: 0,
+            pendingCount: 0,
+            totalConfirmedAmountCents: "0",
+            totalConfirmedAmountYuan: "0.0000",
+            totalPendingAmountCents: "0",
+            totalPendingAmountYuan: "0.0000",
+            bySupplier: [],
+            byLegacyProject: []
+          },
+          canCreate: false,
+          isFinanceDirector: false
+        };
+      }
       const includeReversed = query.includeReversed !== "false";
       const statusWhere = query.status
         ? !includeReversed && query.status === "reversed"
@@ -1834,6 +1851,28 @@ export class ContractLegacyDebtOffsetService {
       );
     }
     return roles;
+  }
+
+  private async resolveOptionalReadRoles(
+    tx: Tx,
+    actorId: string
+  ): Promise<RoleKey[] | null> {
+    let roles: RoleKey[];
+    try {
+      roles = await this.roles.resolveActiveRoleScopesInTransaction(tx, actorId);
+    } catch {
+      const user = await tx.user.findUnique({
+        where: { id: actorId },
+        select: { isActive: true }
+      });
+      if (!user?.isActive) {
+        throw new ForbiddenException("当前账号缺少有效公司级岗位");
+      }
+      return null;
+    }
+    return roles.some((r) => LEGACY_DEBT_OFFSET_READ_ROLES.includes(r))
+      ? roles
+      : null;
   }
 
   private async requireReadRole(tx: Tx, actorId: string) {

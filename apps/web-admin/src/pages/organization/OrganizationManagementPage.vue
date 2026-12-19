@@ -73,6 +73,25 @@
       </div>
 
       <div v-show="activeSection === 'users'" class="org-tab-pane">
+        <t-alert
+          v-if="!directoryLoading && directory.summary.departments === 0 && capabilities?.canManageDepartments"
+          theme="info"
+          class="org-empty-dept-guide"
+          title="尚未创建任何部门"
+          message="新建人员账号前需先创建至少一个启用部门，完成建部门后即可直接分配人员与岗位。"
+          :close="false"
+        >
+          <template #operation>
+            <t-button
+              theme="primary"
+              size="small"
+              variant="outline"
+              @click="openDepartment()"
+            >
+              立即新增部门
+            </t-button>
+          </template>
+        </t-alert>
         <EmployeeApplicationsCard
           v-if="capabilities?.canReviewApplications"
           class="org-applications-inline"
@@ -206,13 +225,13 @@
               </t-tag>
             </template>
             <template #globalPositions="{ row }">
-              {{ globalPositionsText(row) }}
+              <span class="org-positions-cell">{{ globalPositionsText(row) }}</span>
             </template>
             <template #projectPositions="{ row }">
-              {{ projectPositionsText(row) }}
+              <span class="org-positions-cell">{{ projectPositionsText(row) }}</span>
             </template>
             <template #rosterProjects="{ row }">
-              {{ rosterProjectsText(row) }}
+              <span class="org-positions-cell">{{ rosterProjectsText(row) }}</span>
             </template>
           </JgLedgerTable>
         </div>
@@ -369,8 +388,10 @@
       :department-options="manageableDepartmentOptions"
       :role-options="initialRoleOptions"
       :project-options="activeProjectOptions"
+      :can-manage-departments="Boolean(capabilities?.canManageDepartments)"
       @close="createUserVisible = false"
       @created="finishManagement"
+      @create-department="openDepartmentFromUserCreation"
     />
     <PersonnelDetailsDrawer
       v-if="personnelUser && capabilities"
@@ -514,6 +535,7 @@ const initialRoleOptions = computed(() => manageablePositions.value.filter((posi
 const activeProjectOptions = computed(() => activeOrganizationProjectOptions(directory.projects));
 const manageableDepartmentOptions = computed(() => flatDepartments.value.filter((department) => department.isActive && capabilities.value?.manageableDepartmentIds.includes(department.id)).map((department) => ({ label: department.path, value: department.id })));
 function openDepartment(department?: FlatOrganizationDepartment) { selectedUser.value = undefined; selectedDepartment.value = department; detailsVisible.value = true; }
+function openDepartmentFromUserCreation() { createUserVisible.value = false; openDepartment(); }
 async function openUser(user: OrganizationDirectoryUser) {
   if (user.status === "inactive" && canManagePersonnel(user.id)) {
     try {
@@ -545,7 +567,7 @@ const filters = reactive<{
 
 const userTablePrefs = useTablePreferences<OrganizationDirectoryUser>({
   pageId: "organization-users",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: ORGANIZATION_USER_COLUMNS
 });
@@ -746,6 +768,18 @@ async function refreshPage() {
   width: 100%;
   min-width: 0;
   gap: var(--jg-space-md);
+}
+
+.org-empty-dept-guide {
+  margin: var(--jg-space-sm) var(--jg-space-md) 0;
+}
+
+.org-positions-cell {
+  display: block;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  line-height: var(--jg-line-height-body);
 }
 
 .page-head,

@@ -99,7 +99,7 @@ const passthrough = (tag = "div") =>
   defineComponent({
     inheritAttrs: false,
     setup(_props, { attrs, slots }) {
-      return () => h(tag, attrs, slots.default?.());
+      return () => h(tag, attrs, [slots.default?.(), slots.operation?.()]);
     }
   });
 
@@ -352,5 +352,30 @@ describe("OrganizationUserCreationDrawer temporaryPassword UI", () => {
     (closeBtn.props.onClick as () => void)();
     await flush();
     expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows one-step department creation guidance and disables submit when zero departments exist", async () => {
+    const onCreateDepartment = vi.fn();
+    const root = mountDrawer({
+      visible: true,
+      departmentOptions: [],
+      roleOptions: [{ label: "合同专员", value: "contract_staff" }],
+      projectOptions: [],
+      canManageDepartments: true,
+      onCreateDepartment
+    });
+
+    expect(allText(root)).toContain("当前暂无可用部门，暂时无法创建人员");
+    const submitBtn = walk(root).find(
+      (node) => node.tag === "button" && allText(node).includes("创建人员和账号")
+    )!;
+    expect(submitBtn.props.disabled).toBe(true);
+
+    const createDeptBtn = walk(root).find(
+      (node) => node.tag === "button" && allText(node).includes("立即新建部门")
+    )!;
+    (createDeptBtn.props.onClick as () => void)();
+    await flush();
+    expect(onCreateDepartment).toHaveBeenCalledTimes(1);
   });
 });

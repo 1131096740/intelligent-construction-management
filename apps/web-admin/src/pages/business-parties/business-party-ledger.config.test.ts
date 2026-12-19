@@ -41,6 +41,8 @@ describe("business-party ledger table config & sorting", () => {
       required: true,
       fixed: "right"
     });
+    expect(BUSINESS_PARTY_LEDGER_COLUMNS.find((col) => col.key === "updatedAt")?.defaultWidth).toBeGreaterThanOrEqual(184);
+    expect(BUSINESS_PARTY_LEDGER_COLUMNS.find((col) => col.key === "createdAt")?.defaultWidth).toBeGreaterThanOrEqual(184);
     expect(BUSINESS_PARTY_VERSION_COLUMNS.find((col) => col.key === "versionNo")?.sortable).toBe(true);
   });
 

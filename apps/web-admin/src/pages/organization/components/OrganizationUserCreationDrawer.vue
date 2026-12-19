@@ -49,6 +49,27 @@
           :close="false"
         />
         <t-alert
+          v-if="hasNoDepartments"
+          theme="warning"
+          title="当前暂无可用部门，暂时无法创建人员"
+          :message="canManageDepartments ? '请先创建一个启用部门，完成后即可继续新建人员和账号。' : '请联系公司管理员先创建并启用部门后再新建人员和账号。'"
+          :close="false"
+        >
+          <template
+            v-if="canManageDepartments"
+            #operation
+          >
+            <t-button
+              theme="primary"
+              size="small"
+              :disabled="submitting"
+              @click="goToCreateDepartment"
+            >
+              立即新建部门
+            </t-button>
+          </template>
+        </t-alert>
+        <t-alert
           v-if="message"
           theme="error"
           :title="message"
@@ -84,6 +105,7 @@
           <t-button
             theme="primary"
             :loading="submitting"
+            :disabled="hasNoDepartments"
             @click="submitCreation"
           >
             创建人员和账号
@@ -117,13 +139,23 @@ const props = defineProps<{
   departmentOptions: Array<{ label: string; value: string }>;
   roleOptions: Array<{ label: string; value: RoleKey }>;
   projectOptions: Array<{ label: string; value: string }>;
+  canManageDepartments?: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
   created: [];
+  "create-department": [];
   "busy-change": [busy: boolean];
 }>();
+
+const hasNoDepartments = computed(() => props.departmentOptions.length === 0);
+
+function goToCreateDepartment() {
+  if (submitting.value) return;
+  resetDrawer();
+  emit("create-department");
+}
 
 const form = reactive(emptyOrganizationUserCreationForm());
 const submitting = ref(false);

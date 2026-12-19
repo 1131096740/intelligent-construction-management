@@ -594,4 +594,37 @@ describe("ContractLegacyDebtOffsetService", () => {
       }
     ]);
   });
+
+  it("returns empty readonly list without querying offset rows for non-read roles or project-only active users, while keeping write/options forbidden", async () => {
+    const { service, tx } = makeService({ roles: ["material_staff"] });
+    const listRes = await service.list("actor-1", {
+      status: "pending_review",
+      includeReversed: "false"
+    });
+    expect(listRes).toEqual({
+      items: [],
+      summary: {
+        confirmedCount: 0,
+        pendingCount: 0,
+        totalConfirmedAmountCents: "0",
+        totalConfirmedAmountYuan: "0.0000",
+        totalPendingAmountCents: "0",
+        totalPendingAmountYuan: "0.0000",
+        bySupplier: [],
+        byLegacyProject: []
+      },
+      canCreate: false,
+      isFinanceDirector: false
+    });
+    expect(tx.contractLegacyDebtOffset.findMany).not.toHaveBeenCalled();
+    await expect(service.options("actor-1")).rejects.toThrow(ForbiddenException);
+
+    const projectOnly = makeService({ roles: [] });
+    await expect(projectOnly.service.list("actor-1", {})).resolves.toMatchObject({
+      items: [],
+      canCreate: false,
+      isFinanceDirector: false
+    });
+    expect(projectOnly.tx.contractLegacyDebtOffset.findMany).not.toHaveBeenCalled();
+  });
 });

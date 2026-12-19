@@ -62,4 +62,11 @@ describe("fund execution workbench structure", () => {
     expect(page).toContain('{ key: "createdAt", label: "提交时间"');
     expect(page).not.toContain('title: "更新时间"');
   });
+
+  it("hides 新建流水认领单 and skips finance-only option probes for read-only executives", () => {
+    expect(page).toContain("FUND_EXECUTION_READ_ROLE_KEYS");
+    expect(page).toContain("if (canManageFundExecution.value)");
+    expect(page).toContain('v-if="canCreateExecution"');
+    expect(page).toContain("if (!canCreateExecution.value) return;");
+  });
 });

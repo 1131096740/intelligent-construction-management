@@ -439,4 +439,15 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     expect(html).toContain('href="/付款管理/pay-recorded-1"');
     expect(html).toContain("查看登记结果");
   });
+
+  it("hides 新建付款申请 for finance_staff/employee and shows it for contract_staff", async () => {
+    const financeView = await renderComponent(PaymentListPage, ["finance_staff"]);
+    expect(financeView.html).not.toContain("新建付款申请");
+
+    const employeeView = await renderComponent(PaymentListPage, ["employee"]);
+    expect(employeeView.html).not.toContain("新建付款申请");
+
+    const contractView = await renderComponent(PaymentListPage, ["contract_staff"]);
+    expect(contractView.html).toContain("新建付款申请");
+  });
 });

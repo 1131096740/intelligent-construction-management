@@ -101,7 +101,7 @@ export class OperatingCostAttributionService {
       !canPerform("operating_cost_attribution.request", roles) &&
       !canPerform("operating_cost_attribution.review", roles)
     ) {
-      throw new ForbiddenException("当前岗位无权处理公共现金成本归属");
+      return { candidates: [], confirmations: [] };
     }
     return this.prisma.$transaction(async (tx) => ({
       candidates: [

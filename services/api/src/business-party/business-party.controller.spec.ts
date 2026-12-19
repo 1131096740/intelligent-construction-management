@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
+import { SERVICE_SCOPED_AUTH_KEY } from "../auth/decorators/service-scoped-auth.decorator";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { BusinessPartyController } from "./business-party.controller";
 import {
@@ -14,6 +15,23 @@ describe("BusinessPartyController creation-result recovery", () => {
       REQUIRED_PROJECT_ACTION_KEY,
       BusinessPartyController.prototype.creationResult
     )).toBe("business_party.create");
+  });
+
+  it("serves createCapability as a service-scoped probe while keeping write and maintenance routes strictly guarded", () => {
+    expect(Reflect.getMetadata(
+      REQUIRED_PROJECT_ACTION_KEY,
+      BusinessPartyController.prototype.createCapability
+    )).toBeUndefined();
+    expect(Reflect.getMetadata(
+      SERVICE_SCOPED_AUTH_KEY,
+      BusinessPartyController.prototype.createCapability
+    )).toBeTruthy();
+    for (const method of ["create", "maintenanceCapability", "updateStatus", "createVersion"] as const) {
+      expect(Reflect.getMetadata(
+        REQUIRED_PROJECT_ACTION_KEY,
+        BusinessPartyController.prototype[method]
+      )).toBe("business_party.create");
+    }
   });
 
   it("binds recovery lookup to the authenticated actor", async () => {

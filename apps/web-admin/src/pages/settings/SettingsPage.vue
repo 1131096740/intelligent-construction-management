@@ -18,15 +18,22 @@
         </t-tabs>
 
         <nav class="settings-desktop-nav" aria-label="设置分类">
-          <t-button
-            v-for="item in navItems"
-            :key="item.value"
-            variant="text"
-            :class="['settings-nav-item', { active: activeTab === item.value }]"
-            @click="activeTab = item.value"
+          <div
+            v-for="group in navGroups"
+            :key="group.id"
+            class="settings-nav-group"
           >
-            {{ item.label }}
-          </t-button>
+            <span class="settings-nav-group-label">{{ group.label }}</span>
+            <t-button
+              v-for="item in group.items"
+              :key="item.value"
+              variant="text"
+              :class="['settings-nav-item', { active: activeTab === item.value }]"
+              @click="activeTab = item.value"
+            >
+              {{ item.label }}
+            </t-button>
+          </div>
         </nav>
       </aside>
 
@@ -325,7 +332,7 @@
           </t-card>
         </div>
 
-        <div v-if="canViewSystemHealth" v-show="activeTab === 'health'" class="settings-pane">
+        <div v-if="isSuperAdmin" v-show="activeTab === 'health'" class="settings-pane">
           <JgSystemHealthCard v-if="healthTabLoaded" />
         </div>
 
@@ -437,28 +444,62 @@ import {
 const router = useRouter();
 const auth = useAuthStore();
 const activeTab = ref<"account" | "signature" | "governance" | "policy" | "health" | "retention">("account");
-const SYSTEM_HEALTH_ROLES = new Set(["chairman", "general_manager", "super_admin"]);
-const canViewSystemHealth = computed(() => {
-  const roles = [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])];
-  return roles.some((role) => SYSTEM_HEALTH_ROLES.has(role));
-});
+type SettingsTabKey = "account" | "signature" | "governance" | "policy" | "health" | "retention";
+interface SettingsNavItem {
+  value: SettingsTabKey;
+  label: string;
+}
+interface SettingsNavGroup {
+  id: "personal" | "reference" | "operations";
+  label: string;
+  items: SettingsNavItem[];
+}
+const isSuperAdmin = computed(() => auth.user?.globalRoleKeys?.includes("super_admin") === true);
 const healthTabLoaded = ref(false);
-const navItems = computed(() => {
-  const base: Array<{ value: "account" | "signature" | "governance" | "policy" | "health" | "retention"; label: string }> = [
-    { value: "account", label: "账号与安全" },
-    { value: "signature", label: "个人签名" },
-    { value: "governance", label: "审批流与业务字典" },
-    { value: "policy", label: "系统运行参数" }
+const navGroups = computed<SettingsNavGroup[]>(() => {
+  const groups: SettingsNavGroup[] = [
+    {
+      id: "personal",
+      label: "个人设置",
+      items: [
+        { value: "account", label: "账号与安全" },
+        { value: "signature", label: "个人签名" }
+      ]
+    },
+    {
+      id: "reference",
+      label: "业务查阅",
+      items: [
+        { value: "governance", label: "审批流与业务字典" },
+        { value: "policy", label: "系统运行参数" }
+      ]
+    }
   ];
-  if (canViewSystemHealth.value) base.push({ value: "health", label: "系统健康体检" });
-  if (isSuperAdmin.value) base.push({ value: "retention", label: "临时数据保留预览" });
-  return base;
+  if (isSuperAdmin.value) {
+    groups.push({
+      id: "operations",
+      label: "系统运维",
+      items: [
+        { value: "health", label: "系统健康体检" },
+        { value: "retention", label: "临时数据保留预览" }
+      ]
+    });
+  }
+  return groups;
 });
+const navItems = computed<SettingsNavItem[]>(() =>
+  navGroups.value.flatMap((group) => group.items)
+);
 const recoveryDialogOpen = ref(false);
 const smsAvailable = ref(false);
 const canGenerateRecoveryCode = computed(() => auth.user?.globalRoleKeys?.includes("chairman") === true);
 const phoneVerificationRequired = computed(() => String(profileDraft.value.values.phone ?? "") !== auth.user?.phone);
-const isSuperAdmin = computed(() => auth.user?.roleKeys.includes("super_admin") === true);
+watch(isSuperAdmin, (allowed) => {
+  if (!allowed && (activeTab.value === "health" || activeTab.value === "retention")) {
+    activeTab.value = "account";
+    healthTabLoaded.value = false;
+  }
+});
 const retentionPreview = ref<DraftRetentionPreviewReadModel | null>(null);
 const retentionLoading = ref(false);
 const retentionError = ref("");
@@ -603,9 +644,9 @@ watch(activeTab, (tab) => {
   if (tab === "signature" && !signatureTabLoaded) {
     signatureTabLoaded = true;
     void Promise.all([loadSignature(), loadSignatureCapabilities()]);
-  } else if (tab === "health" && !healthTabLoaded.value) {
+  } else if (tab === "health" && isSuperAdmin.value && !healthTabLoaded.value) {
     healthTabLoaded.value = true;
-  } else if (tab === "retention" && !retentionTabLoaded) {
+  } else if (tab === "retention" && isSuperAdmin.value && !retentionTabLoaded) {
     retentionTabLoaded = true;
     void loadRetentionPreview();
   }
@@ -840,7 +881,19 @@ function submitCanvasSignature(signature: File) {
 
 .settings-desktop-nav {
   display: grid;
-  gap: 4px;
+  gap: var(--jg-space-md);
+}
+
+.settings-nav-group {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.settings-nav-group-label {
+  padding: 0 var(--jg-space-md);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .settings-nav-item {

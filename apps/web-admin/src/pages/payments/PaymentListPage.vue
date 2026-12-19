@@ -4,7 +4,10 @@
     class="payment-page jg-responsive-ledger"
   >
     <JgPageHeader title="付款台账">
-      <template #actions>
+      <template
+        v-if="canCreatePayment"
+        #actions
+      >
         <JgBusinessRecordLink
           :to="createWorkbenchLocation"
           appearance="button-primary"
@@ -298,8 +301,8 @@
         <JgResultState
           v-else
           empty-title="当前条件下暂无付款记录"
-          empty-description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
-          :empty-actions="[{ label: '新建付款申请', to: '/付款工作台/新建' }]"
+          :empty-description="canCreatePayment ? '可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。' : '可以调整筛选条件查看已有付款记录。'"
+          :empty-actions="canCreatePayment ? [{ label: '新建付款申请', to: '/付款工作台/新建' }] : []"
         />
       </div>
 
@@ -382,8 +385,8 @@
           <JgResultState
             v-if="!ledgerLoading && !filteredPaymentLedgerRows.length"
             empty-title="当前条件下暂无付款记录"
-            empty-description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
-            :empty-actions="[{ label: '新建付款申请', to: '/付款工作台/新建' }]"
+            :empty-description="canCreatePayment ? '可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。' : '可以调整筛选条件查看已有付款记录。'"
+            :empty-actions="canCreatePayment ? [{ label: '新建付款申请', to: '/付款工作台/新建' }] : []"
           />
         </div>
       </template>
@@ -466,7 +469,7 @@
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
-import { hasNavigationEntryAccess, type DraftLedgerView } from "@jiangkong/shared-domain";
+import { canPerform, hasNavigationEntryAccess, type DraftLedgerView } from "@jiangkong/shared-domain";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -526,6 +529,12 @@ const canOpenFundsWorkbench = computed(() =>
     auth.user?.roleKeys,
     auth.user?.globalRoleKeys
   )
+);
+const canCreatePayment = computed(() =>
+  canPerform("payment.create", [
+    ...(auth.user?.roleKeys ?? []),
+    ...(auth.user?.globalRoleKeys ?? [])
+  ])
 );
 const errorMessage = ref("");
 const paymentLedgerRows = ref<(PaymentLedgerRow & PaymentLifecycleLedgerRow)[]>([]);
@@ -670,7 +679,10 @@ const paymentUrlSync = useUrlQuerySync({
       debounceMs: 0
     },
     q: { type: "string", state: toRef(paymentFilters, "keyword") },
+    projectId: { type: "string", queryKey: "project", state: toRef(paymentFilters, "projectId"), debounceMs: 0 },
     status: { type: "string", state: toRef(paymentFilters, "status"), debounceMs: 0 },
+    dateFrom: { type: "string", state: toRef(paymentFilters, "dateFrom"), debounceMs: 0 },
+    dateTo: { type: "string", state: toRef(paymentFilters, "dateTo"), debounceMs: 0 },
     page: { type: "page", state: syncedPaymentPage }
   },
   onExternalSync: () => {

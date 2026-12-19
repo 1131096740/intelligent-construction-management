@@ -1,4 +1,7 @@
 import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
+import { SERVICE_SCOPED_AUTH_KEY } from "../auth/decorators/service-scoped-auth.decorator";
+import { OperatingCostAttributionController } from "./operating-cost-attribution.controller";
 import { OperatingCostAttributionService } from "./operating-cost-attribution.service";
 
 const linkId = "expense-cash-link";
@@ -141,4 +144,40 @@ it("checks role authorization and status before running bcrypt on attribution re
   ).rejects.toThrow(ForbiddenException);
   expect(preparePasswordConfirmation).not.toHaveBeenCalled();
   expect(confirmPassword).not.toHaveBeenCalled();
+});
+
+it("returns empty read-only payload without 403 for executive/viewer project roles while keeping write endpoints guarded", async () => {
+  const { tx } = fixture();
+  const prisma = { ...tx, $transaction: async (execute: (client: typeof tx) => Promise<unknown>) => execute(tx) };
+  const visibility = {
+    effectiveRoleKeysByProjectInTransaction: jest.fn(async (_tx, userId) =>
+      new Map([[projectId, userId === "chairman-1" ? ["chairman"] : []]])
+    )
+  };
+  const service = new OperatingCostAttributionService(
+    prisma as never,
+    visibility as never,
+    { record: jest.fn() } as never,
+    {} as never
+  );
+
+  await expect(service.list(projectId, "chairman-1")).resolves.toEqual({
+    candidates: [],
+    confirmations: []
+  });
+  expect(tx.operatingCostAttributionConfirmation.findMany).not.toHaveBeenCalled();
+  await expect(service.list(projectId, "outsider-1")).rejects.toThrow(ForbiddenException);
+
+  expect(Reflect.getMetadata(SERVICE_SCOPED_AUTH_KEY, OperatingCostAttributionController.prototype.list)).toBeTruthy();
+  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingCostAttributionController.prototype.list)).toBeUndefined();
+  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingCostAttributionController.prototype.request)).toEqual([
+    "comprehensive_director",
+    "finance_accountant",
+    "finance_director"
+  ]);
+  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingCostAttributionController.prototype.review)).toEqual([
+    "comprehensive_director",
+    "finance_accountant",
+    "finance_director"
+  ]);
 });
