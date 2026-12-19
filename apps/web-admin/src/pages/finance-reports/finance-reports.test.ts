@@ -184,4 +184,17 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(overheadSource).toContain("exportCompanyOverheadExcel");
     expect(overheadSource).toContain("safeDetailPath");
   });
+
+  it("uses nowrap sans tabular-nums >=164px money columns and muted zero bad-debt styling", () => {
+    for (const tabSource of [counterpartiesSource, projectsSource, companiesSource, overheadSource]) {
+      expect(tabSource).toContain("font-family: var(--jg-font-family-sans);");
+      expect(tabSource).toContain("font-variant-numeric: tabular-nums lining-nums;");
+      expect(tabSource).toContain("white-space: nowrap;");
+      expect(tabSource).not.toContain("font-family: var(--jg-font-family-mono);");
+    }
+    expect(counterpartiesSource).toContain('{ colKey: "contractAmountYuan", title: "总签约额", width: 164');
+    expect(overheadSource).toContain(
+      'isNonZeroYuan(s.badDebtLossYuan) ? "fr-amount--negative" : "fr-amount--muted"'
+    );
+  });
 });

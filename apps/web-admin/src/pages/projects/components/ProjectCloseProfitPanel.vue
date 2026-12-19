@@ -28,7 +28,7 @@
       </div>
 
       <details v-if="workbench.projection" class="projection-drilldown">
-        <summary>查看统一经营投影事实</summary>
+        <summary>查看经营数据汇总明细</summary>
         <p>以下金额与本页确认共用同一截止时间的汇总数据，不另行计算。</p>
         <dl>
           <div v-for="item in projectionFactItems" :key="item.label">

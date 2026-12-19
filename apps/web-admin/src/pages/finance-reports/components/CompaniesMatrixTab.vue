@@ -28,15 +28,15 @@ const loadError = ref("");
 const report = ref<CompaniesMatrixResponse | null>(null);
 
 const companyColumns: PrimaryTableCol<CompanySubledgerSummaryRow>[] = [
-  { colKey: "companyName", title: "我方公司主体", minWidth: 190, fixed: "left" },
-  { colKey: "registeredBalanceYuan", title: "银行实盘余额", width: 175, align: "right" },
-  { colKey: "confirmedRevenueYuan", title: "已确认收入", width: 145, align: "right" },
-  { colKey: "confirmedCostYuan", title: "已确认成本", width: 145, align: "right" },
-  { colKey: "operatingProfitYuan", title: "经营毛利", width: 145, align: "right" },
-  { colKey: "unpaidPayableYuan", title: "应付未付", width: 145, align: "right" },
-  { colKey: "invoicedYuan", title: "已收发票", width: 135, align: "right" },
-  { colKey: "uninvoicedYuan", title: "欠票金额", width: 135, align: "right" },
-  { colKey: "netInterCompanyReceivableYuan", title: "净内部应收 / 应付", width: 190, align: "right", fixed: "right" }
+  { colKey: "companyName", title: "我方公司主体", minWidth: 196, fixed: "left" },
+  { colKey: "registeredBalanceYuan", title: "银行实盘余额", width: 176, align: "right" },
+  { colKey: "confirmedRevenueYuan", title: "已确认收入", width: 164, align: "right" },
+  { colKey: "confirmedCostYuan", title: "已确认成本", width: 164, align: "right" },
+  { colKey: "operatingProfitYuan", title: "经营毛利", width: 164, align: "right" },
+  { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
+  { colKey: "invoicedYuan", title: "已收发票", width: 164, align: "right" },
+  { colKey: "uninvoicedYuan", title: "欠票金额", width: 164, align: "right" },
+  { colKey: "netInterCompanyReceivableYuan", title: "净内部应收 / 应付", width: 220, align: "right", fixed: "right" }
 ];
 
 const matrixGridRows = computed<CompanyMatrixGridRow[]>(() =>
@@ -57,7 +57,7 @@ const matrixGridColumns = computed<PrimaryTableCol<CompanyMatrixGridRow>[]>(() =
     ...companies.map((company) => ({
       colKey: `creditor_${company.companyId}`,
       title: company.companyName,
-      minWidth: 185,
+      minWidth: 210,
       align: "right" as const
     }))
   ];
@@ -85,10 +85,10 @@ const activeMatrixRows = computed<InterCompanyMatrixDetailRow[]>(() =>
 const matrixDetailColumns: PrimaryTableCol<InterCompanyMatrixDetailRow>[] = [
   { colKey: "debtorCompanyName", title: "欠款方公司", minWidth: 170 },
   { colKey: "creditorCompanyName", title: "债权方公司", minWidth: 170 },
-  { colKey: "transferLoanYuan", title: "公司互转未还本金", width: 165, align: "right" },
-  { colKey: "proxyPaymentYuan", title: "跨公司代付净额", width: 160, align: "right" },
-  { colKey: "outboundLoanOffsetYuan", title: "跨公司抵扣出借净额", width: 175, align: "right" },
-  { colKey: "totalDebtYuan", title: "欠款合计", width: 160, align: "right" }
+  { colKey: "transferLoanYuan", title: "公司互转未还本金", width: 168, align: "right" },
+  { colKey: "proxyPaymentYuan", title: "跨公司代付净额", width: 164, align: "right" },
+  { colKey: "outboundLoanOffsetYuan", title: "跨公司抵扣出借净额", width: 176, align: "right" },
+  { colKey: "totalDebtYuan", title: "欠款合计", width: 164, align: "right" }
 ];
 
 async function loadReport() {
@@ -464,8 +464,9 @@ onMounted(() => {
 }
 
 .fr-mono {
-  font-family: var(--jg-font-family-mono);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
 }
 
 .fr-amount-strong {

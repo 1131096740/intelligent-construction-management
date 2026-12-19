@@ -124,6 +124,7 @@ describe("audit log page configuration", () => {
     expect(pageSource).toContain("splitBeijingDateTime");
     expect(pageSource).toContain("北京时间 (UTC+8)");
     expect(pageSource).toContain("原始 UTC");
+    expect(pageSource).not.toContain("<dt>原始 UTC</dt><dd");
   });
 
   it("filters recent audit logs on the client by action, business type, and keyword", () => {

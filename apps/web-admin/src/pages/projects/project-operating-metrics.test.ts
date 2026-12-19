@@ -24,7 +24,7 @@ describe("project-operating-metrics pure calculations", () => {
     {
       currentYuan: "40.0000",
       label: "当前经营盈亏（已知数，资料待补充）",
-      value: "¥40.0000（已知数，不作为最终利润）"
+      value: "¥40.00（已知数，不作为最终利润）"
     },
     {
       currentYuan: null,
@@ -455,9 +455,9 @@ describe("project-operating-metrics pure calculations", () => {
     expect(kpis[0]?.value).toBe("¥2,000.00");
 
     const rpItems = buildReceivablePayableItems(v2Overview);
-    expect(rpItems).toContainEqual({ label: "已确认收入", value: "¥12345.6789" });
+    expect(rpItems).toContainEqual({ label: "已确认收入", value: "¥12,345.6789" });
 
     const pnlItems = buildProfitAndLossItems(v2Overview);
-    expect(pnlItems).toContainEqual({ label: "当前预计盈亏", value: "¥9500.5000" });
+    expect(pnlItems).toContainEqual({ label: "当前预计盈亏", value: "¥9,500.50" });
   });
 });

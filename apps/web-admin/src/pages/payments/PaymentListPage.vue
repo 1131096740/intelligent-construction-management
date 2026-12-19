@@ -599,12 +599,30 @@ const lifecycleSummary = ref({
 });
 const lifecycleMeta = ref({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
 
+const partiallyPaidCount = computed(() => {
+  if (
+    activeView.value === "formal_ledger" &&
+    lifecycleMeta.value.total > 0 &&
+    paymentLedgerRows.value.length === lifecycleSummary.value.formal_ledger
+  ) {
+    return paymentLedgerRows.value.filter((row) => row.paymentStatus === "部分付款").length;
+  }
+  return Math.max(
+    0,
+    lifecycleSummary.value.formal_ledger -
+      ledgerSummary.value.pendingApproval -
+      ledgerSummary.value.pendingPayment -
+      ledgerSummary.value.paid
+  );
+});
+
 const summaryValues = computed(() => {
   const values = [
     `¥${centsTextToYuanText(ledgerSummary.value.formalRequestedAmountCents)}`,
     `¥${centsTextToYuanText(ledgerSummary.value.formalPaidAmountCents)}`,
     ledgerSummary.value.pendingApproval,
     ledgerSummary.value.pendingPayment,
+    partiallyPaidCount.value,
     ledgerSummary.value.paid
   ];
 

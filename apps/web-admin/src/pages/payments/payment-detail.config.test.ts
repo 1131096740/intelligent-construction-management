@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   buildPaymentFlowSummary,
@@ -138,5 +139,13 @@ describe("payment detail page configuration", () => {
       "关联记录",
       "审计"
     ]);
+  });
+
+  it("formats execution coverage paidAt in Beijing date without wrapping executionCode", () => {
+    const detailPage = readFileSync(new URL("./PaymentDetailPage.vue", import.meta.url), "utf8");
+    expect(detailPage).toContain("paidAt: formatBeijingDate(row.paidAt)");
+    expect(detailPage).toContain("formatBeijingDateTime(row.paidAtRaw, { seconds: true })");
+    const executionCodeCol = paymentExecutionCoverageColumns.find((col) => col.colKey === "executionCode");
+    expect(executionCodeCol?.width).toBeGreaterThanOrEqual(164);
   });
 });

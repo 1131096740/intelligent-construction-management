@@ -45,6 +45,7 @@ describe("payment ledger page configuration", () => {
       "已实付金额",
       "待审批",
       "已批待付",
+      "部分付款",
       "已实付"
     ]);
   });

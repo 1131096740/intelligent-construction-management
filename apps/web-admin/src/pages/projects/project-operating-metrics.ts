@@ -11,7 +11,7 @@ import type {
 } from "../../api/core-flow-read.api";
 import type { FundReceiptOpeningTreatment } from "../../api/fund-account-advance.api";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToYuanText, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import { subtypeOptionsFor } from "./project-expense.config";
 import {
   formatExecutiveMoneyCents,
@@ -181,6 +181,10 @@ export function formatOperatingCents(value: string | null): string {
   return `¥${centsTextToYuanText(value)}`;
 }
 
+function formatOperatingYuan(value: string | null | undefined, emptyText = "暂无数据"): string {
+  return formatYuanDisplay(value, { emptyText });
+}
+
 export function parsePositiveCentsBigInt(value: string | null | undefined): bigint {
   if (!value) return 0n;
   try {
@@ -195,7 +199,7 @@ function formatReceivable(
   yuan: string | null | undefined,
   cents: string | null | undefined
 ): string {
-  if (yuan !== undefined) return yuan === null ? "暂无数据" : `¥${yuan}`;
+  if (yuan !== undefined) return yuan === null ? "暂无数据" : formatOperatingYuan(yuan);
   return formatOperatingCents(cents ?? null);
 }
 
@@ -224,10 +228,10 @@ export function buildCockpitHeroKpis(
     parsePositiveCentsBigInt(proj.restrictions.estimatedClearingExpenseCents)
   ).toString();
   const grossProfitText = business.grossProfitYuan
-    ? `¥${business.grossProfitYuan}`
+    ? formatOperatingYuan(business.grossProfitYuan)
     : formatOperatingCents(business.grossProfitCents ?? null);
   const incomeText = business.operatingIncomeYuan
-    ? `¥${business.operatingIncomeYuan}`
+    ? formatOperatingYuan(business.operatingIncomeYuan)
     : formatOperatingCents(business.operatingIncomeCents ?? null);
   const nonOpIncomeText = formatNonOperatingIncome(business);
   const hasNonOpIncome =
@@ -235,7 +239,7 @@ export function buildCockpitHeroKpis(
       business.nonOperatingIncomeCents ?? proj.operating.nonOperatingIncomeCents ?? "0"
     ) !== 0n;
   const costText = business.operatingCostYuan
-    ? `¥${business.operatingCostYuan}`
+    ? formatOperatingYuan(business.operatingCostYuan)
     : formatOperatingCents(business.operatingCostCents ?? null);
   return [
     {
@@ -368,13 +372,13 @@ export function buildBusinessItems(
       : []),
     { label: "生效结算额", value: formatOperatingCents(business?.effectiveSettlementAmountCents ?? null) },
     { label: "结算可付额", value: formatOperatingCents(business?.payableSettlementAmountCents ?? null) },
-    { label: "业主已结算", value: owner ? `¥${owner.settlementYuan}` : "暂无数据" },
+    { label: "业主已结算", value: owner ? formatOperatingYuan(owner.settlementYuan) : "暂无数据" },
     {
       label: "业主已付",
-      value: owner ? `¥${owner.receivedYuan}` : formatOperatingCents(upstream?.ownerPaymentCents ?? null)
+      value: owner ? formatOperatingYuan(owner.receivedYuan) : formatOperatingCents(upstream?.ownerPaymentCents ?? null)
     },
-    { label: "业主未付", value: owner ? `¥${owner.outstandingYuan}` : "暂无数据" },
-    { label: "未结算业主预付款", value: owner ? `¥${owner.advanceYuan}` : "暂无数据" },
+    { label: "业主未付", value: owner ? formatOperatingYuan(owner.outstandingYuan) : "暂无数据" },
+    { label: "未结算业主预付款", value: owner ? formatOperatingYuan(owner.advanceYuan) : "暂无数据" },
     ...(selfOperated
       ? []
       : [
@@ -387,7 +391,7 @@ export function buildBusinessItems(
     {
       label: "经营收入",
       value: business?.operatingIncomeYuan
-        ? `¥${business.operatingIncomeYuan}`
+        ? formatOperatingYuan(business.operatingIncomeYuan)
         : formatOperatingCents(business?.operatingIncomeCents ?? null)
     },
     { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(business) },
@@ -415,13 +419,13 @@ export function buildBusinessItems(
     {
       label: "经营成本",
       value: business?.operatingCostYuan
-        ? `¥${business.operatingCostYuan}`
+        ? formatOperatingYuan(business.operatingCostYuan)
         : formatOperatingCents(business?.operatingCostCents ?? null)
     },
     {
       label: "毛利",
       value: business?.grossProfitYuan
-        ? `¥${business.grossProfitYuan}`
+        ? formatOperatingYuan(business.grossProfitYuan)
         : formatOperatingCents(business?.grossProfitCents ?? null)
     }
   ];
@@ -441,14 +445,14 @@ export function buildReceivablePayableItems(
       label: "已确认收入",
       value:
         operating?.confirmedIncomeYuan != null
-          ? `¥${operating.confirmedIncomeYuan}`
+          ? formatOperatingYuan(operating.confirmedIncomeYuan)
           : formatOperatingCents(operating?.confirmedIncomeCents ?? null)
     },
     { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(operating) },
     {
       label: "已确认成本",
       value: operating?.confirmedCostYuan
-        ? `¥${operating.confirmedCostYuan}`
+        ? formatOperatingYuan(operating.confirmedCostYuan)
         : formatOperatingCents(operating?.confirmedCostCents ?? null)
     },
     ...(overview?.operatingProjection.relationshipTotals ?? [])
@@ -457,7 +461,7 @@ export function buildReceivablePayableItems(
         label: `${row.label}确认成本`,
         value:
           row.confirmedCostYuan != null
-            ? `¥${row.confirmedCostYuan}`
+            ? formatOperatingYuan(row.confirmedCostYuan)
             : formatOperatingCents(row.confirmedCostCents)
       })),
     ...(selfOperated
@@ -470,13 +474,13 @@ export function buildReceivablePayableItems(
         ]),
     ...(overview?.operatingProjection.costAttribution?.byBearingCompany ?? []).map((row) => ({
       label: `${row.name ?? "成本承担公司"}确认成本`,
-      value: row.costYuan != null ? `¥${row.costYuan}` : formatOperatingCents(row.costCents)
+      value: row.costYuan != null ? formatOperatingYuan(row.costYuan) : formatOperatingCents(row.costCents)
     })),
     {
       label: "待归属成本（承担公司未明）",
       value:
         attribution?.unattributedCostYuan != null
-          ? `¥${attribution.unattributedCostYuan}`
+          ? formatOperatingYuan(attribution.unattributedCostYuan)
           : formatOperatingCents(attribution?.unattributedCostCents ?? null)
     },
     {
@@ -572,7 +576,7 @@ export function buildProfitAndLossItems(
   const knownCurrentProfit = currentProfitCents !== null || currentProfitYuan != null;
   const currentProfit =
     currentProfitCents === null && currentProfitYuan
-      ? `¥${currentProfitYuan}`
+      ? formatOperatingYuan(currentProfitYuan)
       : formatOperatingCents(currentProfitCents);
   return [
     {
@@ -594,7 +598,7 @@ export function buildProfitAndLossItems(
       label: "当前预计盈亏",
       value:
         profit?.currentEstimatedProfitYuan != null
-          ? `¥${profit.currentEstimatedProfitYuan}`
+          ? formatOperatingYuan(profit.currentEstimatedProfitYuan)
           : formatOperatingCents(profit?.currentEstimatedProfitCents ?? null)
     },
     {

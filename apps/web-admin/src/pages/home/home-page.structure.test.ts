@@ -100,4 +100,13 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).not.toContain('title="草稿较多"');
     expect(source).toContain("展开全部");
   });
+
+  it("prevents narrow 1920px project cards, single-card 768px dead space, and sub-44px tablet touch targets", () => {
+    expect(projects).toContain("grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));");
+    expect(projects).not.toContain("auto-fill");
+    expect(source).toContain("home-item-cards--single");
+    expect(source).toContain("visibleRows.length === 1");
+    expect(source).toContain("@media (max-width: 1023px), (pointer: coarse)");
+    expect(groups).toContain("@media (max-width: 1023px), (pointer: coarse)");
+  });
 });

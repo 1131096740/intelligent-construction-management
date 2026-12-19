@@ -1223,7 +1223,9 @@ const paymentExecutionAllocationRowsView = computed<PaymentExecutionAllocationRo
     amount: formatCents(allocation.amountCents)
   }))
 );
-const paymentExecutionCoverageRowsView = computed(() =>
+const paymentExecutionCoverageRowsView = computed<
+  Array<PaymentExecutionCoverageRow & { paidAtRaw: string }>
+>(() =>
   (paymentDetail.value?.executionCoverages ?? []).map((row) => ({
     ...row,
     paidAtRaw: row.paidAt,

@@ -39,6 +39,7 @@ const operatingProfileApi = {
   validateProjectParticipatingCompanyDeactivation
 };
 import * as sharedDomain from "@jiangkong/shared-domain";
+import { formatBeijingDate } from "../../../lib/date-display";
 type Node = { tag: string; text: string; props: Record<string, unknown>; children: Node[]; parent: Node | null };
 const node = (tag: string, text = ""): Node => ({ tag, text, props: {}, children: [], parent: null });
 const renderer = createRenderer<Node, Node>({
@@ -256,7 +257,8 @@ it("项目设置页在旧 3-scene mock 下默认保持外部施工企业模式�
     "../../../components/BusinessEntryForm.vue": { default: stubs.BusinessEntryForm },
     "../../../api/business-entry.api": { fetchBusinessEntryDefinition, validateBusinessEntryDraft },
     "../../../api/error-message": errors,
-    "../../../api/project-operating-profile.api": operatingProfileApi
+    "../../../api/project-operating-profile.api": operatingProfileApi,
+    "../../../lib/date-display": { formatBeijingDate }
   });
 
   let boundExternal = false;
@@ -403,7 +405,8 @@ it("项目设置页支持切换绑定我方自营总包、锁定只读展示并�
     "../../../components/BusinessEntryForm.vue": { default: stubs.BusinessEntryForm },
     "../../../api/business-entry.api": { fetchBusinessEntryDefinition, validateBusinessEntryDraft },
     "../../../api/error-message": errors,
-    "../../../api/project-operating-profile.api": operatingProfileApi
+    "../../../api/project-operating-profile.api": operatingProfileApi,
+    "../../../lib/date-display": { formatBeijingDate }
   });
 
   let boundSelfOperated = false;

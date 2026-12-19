@@ -67,52 +67,52 @@ const summaryCards = computed(() => {
 
 const ledgerColumns: PrimaryTableCol<CounterpartyGlobalLedgerRow>[] = [
   { colKey: "counterpartyName", title: "供应商 / 往来单位", minWidth: 210, fixed: "left" },
-  { colKey: "scopeCounts", title: "项目 / 合同", width: 112, align: "center" },
-  { colKey: "contractAmountYuan", title: "总签约额", width: 140, align: "right" },
-  { colKey: "settledYuan", title: "累计结算", width: 140, align: "right" },
-  { colKey: "paidCashYuan", title: "实付现金", width: 135, align: "right" },
-  { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 130, align: "right" },
-  { colKey: "unpaidPayableYuan", title: "应付未付", width: 145, align: "right" },
-  { colKey: "legacyDebtOffsetYuan", title: "老项目旧欠抵扣", width: 140, align: "right" },
-  { colKey: "spotSupplierBalanceYuan", title: "零星余额", width: 130, align: "right" },
-  { colKey: "outboundLoanReceivableYuan", title: "对外出借待收", width: 135, align: "right" },
-  { colKey: "inboundAdvancePayableYuan", title: "外部借入待还", width: 135, align: "right" },
-  { colKey: "uninvoicedYuan", title: "欠票金额", width: 130, align: "right" },
-  { colKey: "actions", title: "下钻明细", width: 105, align: "center", fixed: "right" }
+  { colKey: "scopeCounts", title: "项目 / 合同", width: 136, align: "center" },
+  { colKey: "contractAmountYuan", title: "总签约额", width: 164, align: "right" },
+  { colKey: "settledYuan", title: "累计结算", width: 164, align: "right" },
+  { colKey: "paidCashYuan", title: "实付现金", width: 164, align: "right" },
+  { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 164, align: "right" },
+  { colKey: "unpaidPayableYuan", title: "应付未付", width: 168, align: "right" },
+  { colKey: "legacyDebtOffsetYuan", title: "老项目旧欠抵扣", width: 168, align: "right" },
+  { colKey: "spotSupplierBalanceYuan", title: "零星余额", width: 164, align: "right" },
+  { colKey: "outboundLoanReceivableYuan", title: "对外出借待收", width: 168, align: "right" },
+  { colKey: "inboundAdvancePayableYuan", title: "外部借入待还", width: 168, align: "right" },
+  { colKey: "uninvoicedYuan", title: "欠票金额", width: 164, align: "right" },
+  { colKey: "actions", title: "下钻明细", width: 108, align: "center", fixed: "right" }
 ];
 
 const detailContractColumns: PrimaryTableCol<CounterpartyDetailContractItem>[] = [
   { colKey: "projectName", title: "所属项目", minWidth: 160 },
   { colKey: "contractName", title: "合同编号与名称", minWidth: 210 },
-  { colKey: "companyName", title: "签约公司", width: 140 },
-  { colKey: "categoryLabel", title: "合同类型", width: 110 },
-  { colKey: "contractAmountYuan", title: "签约额", width: 130, align: "right" },
-  { colKey: "settledYuan", title: "累计结算", width: 130, align: "right" },
-  { colKey: "paidCashYuan", title: "实付现金", width: 125, align: "right" },
-  { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 120, align: "right" },
-  { colKey: "unpaidPayableYuan", title: "应付未付", width: 130, align: "right" },
-  { colKey: "legacyDebtOffsetYuan", title: "旧欠抵扣", width: 120, align: "right" }
+  { colKey: "companyName", title: "签约公司", width: 150 },
+  { colKey: "categoryLabel", title: "合同类型", width: 112 },
+  { colKey: "contractAmountYuan", title: "签约额", width: 164, align: "right" },
+  { colKey: "settledYuan", title: "累计结算", width: 164, align: "right" },
+  { colKey: "paidCashYuan", title: "实付现金", width: 164, align: "right" },
+  { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 164, align: "right" },
+  { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
+  { colKey: "legacyDebtOffsetYuan", title: "旧欠抵扣", width: 164, align: "right" }
 ];
 
 const detailLegacyOffsetColumns: PrimaryTableCol<CounterpartyDetailLegacyDebtOffsetItem>[] = [
-  { colKey: "code", title: "核销单号", width: 150 },
+  { colKey: "code", title: "核销单号", width: 156 },
   { colKey: "projectName", title: "抵扣项目", minWidth: 160 },
   { colKey: "legacyProjectName", title: "系统外老项目名称", minWidth: 180 },
-  { colKey: "occurredOn", title: "核销日期", width: 120, align: "center" },
-  { colKey: "amountYuan", title: "抵扣金额", width: 140, align: "right" }
+  { colKey: "occurredOn", title: "核销日期", width: 124, align: "center" },
+  { colKey: "amountYuan", title: "抵扣金额", width: 164, align: "right" }
 ];
 
 const detailSpotColumns: PrimaryTableCol<CounterpartyDetailSpotBalanceItem>[] = [
   { colKey: "projectName", title: "所属项目", minWidth: 170 },
-  { colKey: "occurredOn", title: "记录日期", width: 120, align: "center" },
+  { colKey: "occurredOn", title: "记录日期", width: 124, align: "center" },
   { colKey: "note", title: "余额说明", minWidth: 220 },
-  { colKey: "amountYuan", title: "余额", width: 140, align: "right" }
+  { colKey: "amountYuan", title: "余额", width: 164, align: "right" }
 ];
 
 const detailLoanColumns: PrimaryTableCol<CounterpartyDetailLoanItem>[] = [
-  { colKey: "code", title: "单据编号", width: 160 },
+  { colKey: "code", title: "单据编号", width: 164 },
   { colKey: "projectName", title: "关联项目", minWidth: 180 },
-  { colKey: "remainingPrincipalYuan", title: "剩余本金", width: 150, align: "right" }
+  { colKey: "remainingPrincipalYuan", title: "剩余本金", width: 164, align: "right" }
 ];
 
 async function loadReport() {
@@ -602,8 +602,9 @@ onMounted(() => {
 }
 
 .fr-mono {
-  font-family: var(--jg-font-family-mono);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
 }
 
 .fr-amount-strong {
