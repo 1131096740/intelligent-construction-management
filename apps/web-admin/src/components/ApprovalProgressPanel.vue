@@ -245,12 +245,12 @@ async function copyReminderMessage(text: string): Promise<boolean> {
 
 class ReminderStateChangedError extends Error {}
 
-async function sendReminderWithCapability(instanceId: string, requestId: string, reminderToken: string, recipientIds: string[]) {
+async function sendReminderWithCapability(instanceId: string, requestId: string, reminderToken: string, recipientIds: string[], note?: string) {
   const capability = (await fetchApprovalProgress(instanceId)) as ReminderAwareFlow;
-  const operationAllowed = capability.canRemind || hasExplicitInAppSupport(capability);
+  const operationAllowed = capability.canRemind;
   if (!operationAllowed) throw new ReminderStateChangedError("审批状态已变化，请刷新进度");
   // Keep the recipient version confirmed on screen; the POST rejects any intervening change.
-  return remindApprovalBySms(instanceId, requestId, reminderToken, recipientIds);
+  return remindApprovalBySms(instanceId, requestId, reminderToken, recipientIds, note);
 }
 
 async function remind(flow: ReminderAwareFlow) {
@@ -283,7 +283,7 @@ async function remind(flow: ReminderAwareFlow) {
   const request = requests.get(flow.id) ?? { requestId: crypto.randomUUID(), reminderToken: flow.reminderToken, recipientIds };
   requests.set(flow.id, request);
   try {
-    const result = (await sendReminderWithCapability(flow.id, request.requestId, request.reminderToken, request.recipientIds)) as ReminderAwareFlow;
+    const result = (await sendReminderWithCapability(flow.id, request.requestId, request.reminderToken, request.recipientIds, note || undefined)) as ReminderAwareFlow;
     if (result.reminders.some(reminder => reminder.id === request.requestId)) requests.delete(flow.id);
     if (own === generation) {
       flows.value = flows.value.map(item => item.id === result.id ? result : item);
@@ -480,7 +480,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
                   v-if="canTriggerReminder(flow)"
                   :value="reminderNotes[flow.id] ?? ''"
                   class="approval-progress__remind-note"
-                  :maxlength="120"
+                  :maxlength="100"
                   :autosize="{ minRows: 2, maxRows: 3 }"
                   :disabled="sending"
                   placeholder="可选：附带简短催办留言（如：节点紧张，请优先审核）"

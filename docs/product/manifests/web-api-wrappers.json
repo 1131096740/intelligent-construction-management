@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 85,
-    "exportedFunctionCount": 966,
-    "transportWrapperCount": 941,
+    "exportedFunctionCount": 968,
+    "transportWrapperCount": 943,
     "pureExportCount": 25,
-    "mainRequestBindingCount": 1026,
+    "mainRequestBindingCount": 1028,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 967,
-    "productionConsumerCount": 827,
+    "requestEdgeCount": 969,
+    "productionConsumerCount": 829,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 599,
-    "reachableProductionModuleCount": 584
+    "productionModuleCount": 605,
+    "reachableProductionModuleCount": 592
   },
   "wrappers": [
     {
@@ -513,7 +513,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 84,
+          "sourceLine": 96,
           "method": "GET",
           "path": "/approval-progress/:param",
           "normalizedPath": "/approval-progress/:param",
@@ -540,7 +540,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 79,
+          "sourceLine": 91,
           "method": "GET",
           "path": "/approval-progress?:param",
           "normalizedPath": "/approval-progress",
@@ -571,7 +571,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 88,
+          "sourceLine": 100,
           "method": "POST",
           "path": "/approval-progress/:param/remind",
           "normalizedPath": "/approval-progress/:param/remind",
@@ -3271,6 +3271,7 @@
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
       "productionConsumers": [
+        "apps/web-admin/src/components/JgCommandPalette.vue",
         "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
       ],
       "unreachableConsumers": []
@@ -17552,6 +17553,7 @@
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
       "productionConsumers": [
+        "apps/web-admin/src/components/JgCommandPalette.vue",
         "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
       ],
       "unreachableConsumers": []
@@ -23948,6 +23950,7 @@
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
       "productionConsumers": [
+        "apps/web-admin/src/components/JgCommandPalette.vue",
         "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
       ],
       "unreachableConsumers": []
@@ -25137,6 +25140,34 @@
       "unreachableConsumers": []
     },
     {
+      "name": "deleteSignedSettlement",
+      "apiFile": "apps/web-admin/src/api/signed-contract-settlement.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 54,
+          "method": "DELETE",
+          "path": "/projects/:param/signed-contract-settlements/:param?revision=:param",
+          "normalizedPath": "/projects/:param/signed-contract-settlements/:param",
+          "normalizedKey": "DELETE /projects/:param/signed-contract-settlements/:param",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "deleteSignedSettlement",
+              "request"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchSignedSettlementContracts",
       "apiFile": "apps/web-admin/src/api/signed-contract-settlement.api.ts",
       "kind": "transport",
@@ -25287,7 +25318,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 121,
+          "sourceLine": 138,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -25421,6 +25452,34 @@
           "localCallChains": [
             [
               "uploadSignedSettlementFile",
+              "request"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "withdrawSignedSettlement",
+      "apiFile": "apps/web-admin/src/api/signed-contract-settlement.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 54,
+          "method": "POST",
+          "path": "/projects/:param/signed-contract-settlements/:param/withdrawal",
+          "normalizedPath": "/projects/:param/signed-contract-settlements/:param/withdrawal",
+          "normalizedKey": "POST /projects/:param/signed-contract-settlements/:param/withdrawal",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "withdrawSignedSettlement",
               "request"
             ]
           ]

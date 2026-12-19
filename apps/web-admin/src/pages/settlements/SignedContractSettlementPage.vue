@@ -260,6 +260,15 @@
             >
               提交主管复核
             </t-button>
+            <t-button
+              v-if="selected?.canUpdate"
+              theme="danger"
+              variant="outline"
+              :loading="busy"
+              @click="removeDraft"
+            >
+              删除草稿
+            </t-button>
           </t-space>
           <p
             v-if="amountValidationError"
@@ -269,6 +278,18 @@
             {{ amountValidationError }}
           </p>
         </t-form-item>
+      </div>
+      <div
+        v-if="overview?.canRegister && selected?.state === 'pending_review'"
+        class="signed-settlements__actions"
+      >
+        <t-button
+          variant="outline"
+          :loading="busy"
+          @click="withdrawPending"
+        >
+          撤回为草稿重新修改
+        </t-button>
       </div>
       <section v-if="selected?.canReview" class="signed-settlements__section" aria-label="主管复核">
         <h2>主管复核</h2>
@@ -410,8 +431,10 @@ import { formatYuanDisplay } from "../../lib/money";
 import { formatMoneyInputRmbHint, parseYuanToTenThousandthsBigInt } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
+  deleteSignedSettlement,
   fetchSignedSettlementContracts, fetchSignedSettlementOverview, fetchSignedSettlements,
   readSignedSettlementAttachment, reviewSignedSettlement, saveSignedSettlement, submitSignedSettlement, uploadSignedSettlementFile,
+  withdrawSignedSettlement,
   type SignedContractOption, type SignedSettlementFile, type SignedSettlementRow
 } from "../../api/signed-contract-settlement.api";
 
@@ -798,6 +821,34 @@ function save(submit: boolean) {
       settlementLeaveGuard.markSubmitted();
     }
     notice.value = [submit ? "已提交主管复核" : "草稿已保存", saved.duplicateNumber ? "该合同已有同号结算，请核对原单" : ""].filter(Boolean).join("。");
+    rows.value = await fetchSignedSettlements(projectId.value);
+  });
+}
+
+function removeDraft() {
+  return run(async () => {
+    if (!selected.value?.canUpdate) return;
+    if (!projectId.value) return;
+    const target = selected.value;
+    await deleteSignedSettlement(projectId.value, target);
+    selected.value = undefined;
+    number.value = "";
+    amount.value = "";
+    attachments.value = [];
+    localFilesByFileId.value = {};
+    settlementLeaveGuard.markSubmitted();
+    notice.value = "草稿已删除";
+    rows.value = await fetchSignedSettlements(projectId.value);
+  });
+}
+
+function withdrawPending() {
+  return run(async () => {
+    if (!overview.value?.canRegister) return;
+    if (!selected.value || !projectId.value) return;
+    const withdrawn = await withdrawSignedSettlement(projectId.value, selected.value);
+    selected.value = withdrawn;
+    notice.value = "已撤回为草稿，可修改后重新提交复核";
     rows.value = await fetchSignedSettlements(projectId.value);
   });
 }

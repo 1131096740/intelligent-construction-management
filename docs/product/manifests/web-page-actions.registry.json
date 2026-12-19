@@ -9106,6 +9106,54 @@
       ]
     },
     {
+      "id": "signed-settlement.delete-draft",
+      "usage": "page_action",
+      "routePaths": [
+        "/结算工作台/已签登记"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
+      "trigger": {
+        "element": "t-button",
+        "event": "click",
+        "handler": "removeDraft"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "selected.canUpdate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/signed-contract-settlement.api.ts",
+          "name": "deleteSignedSettlement"
+        }
+      ]
+    },
+    {
+      "id": "signed-settlement.withdraw",
+      "usage": "page_action",
+      "routePaths": [
+        "/结算工作台/已签登记"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
+      "trigger": {
+        "element": "t-button",
+        "event": "click",
+        "handler": "withdrawPending"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "overview.canRegister"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/signed-contract-settlement.api.ts",
+          "name": "withdrawSignedSettlement"
+        }
+      ]
+    },
+    {
       "id": "signed-settlement.upload-file",
       "usage": "page_action",
       "routePaths": [
