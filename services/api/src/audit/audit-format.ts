@@ -1,52 +1,13 @@
-export const FILE_DOWNLOAD_AUDIT_ACTION_LABELS = {
-  "file.download.ticket": "生成下载票据",
-  "file.preview.ticket": "生成在线预览票据",
-  "file.download": "实际下载",
-  "file.preview": "在线预览文件",
-  "file.package.download": "打包下载文件",
-  "file.download.package": "打包下载文件",
-  "approval.form.download": "审批单下载",
-  "approval.form.preview": "在线预览审批单",
-  "approval.form.batch_download": "批量合并审批单下载",
-  "settlement.approval_pdf.download": "结算单下载",
-  "settlement.attachment_template.download": "下载结算附件模板",
-  "settlement.import.template.download": "下载结算导入模板",
-  "settlement.import.errors.download": "下载结算导入错误明细",
-  "settlement.import.result.download": "下载结算导入结果",
-  "archive.bundle.download": "档案打包下载",
-  "contract.rich_body.pdf.read": "读取合同正文 PDF",
-  "contract.rich_body.counterparty_scan.read": "读取乙方盖章回传件",
-  "contract.counterparty_statement.pdf": "导出工程款对账单 PDF",
-  "contract_takeover.simple.file.read": "读取历史合同扫描件",
-  "contract.simple.file.read": "读取合同附件",
-  "operating_projection.export": "导出经营台账",
-  "contract.ledger.export": "导出合同台账",
-  "contract.bill.export": "导出合同清单",
-  "contract.takeover.ledger.export": "导出历史合同接管台账",
-  "contract.takeover.detail.export": "导出历史合同接管明细",
-  "settlement.ledger.export": "导出结算台账",
-  "settlement.signed_ledger.export": "导出已签结算台账",
-  "payment.ledger.export": "导出付款台账",
-  "fund_flow.export": "导出资金流水",
-  "contract.relationship_ledger.export": "导出合同关联台账",
-  "contract_relationship_ledger.export": "导出合同关联台账",
-  "expense_claim.ledger.export": "导出费用与报销台账",
-  "general_procurement.ledger.export": "导出综合采购台账",
-  "spot_procurement.ledger.export": "导出零星采购台账",
-  "company_transfer.export": "导出公司互转台账",
-  "fund_account.ledger.export": "导出资金账户业务明细账"
-} as const;
+import {
+  DRAFT_DELETION_ACTION_LABELS,
+  EXTRA_AUDIT_ACTION_LABELS,
+  EXTRA_AUDIT_BUSINESS_TYPE_LABELS,
+  FILE_DOWNLOAD_AUDIT_ACTION_LABELS
+} from "./audit-action-labels";
 
-export const DRAFT_DELETION_ACTION_LABELS: Record<string, string> = {
-  "expense_claim.draft.delete": "删除费用草稿",
-  "general_procurement.draft.delete": "删除综合采购草稿",
-  "settlement.draft.delete": "删除结算草稿",
-  "contract_takeover.draft.delete": "删除历史合同接管草稿",
-  "spot_procurement.draft.delete": "删除零星采购草稿",
-  "spot_procurement.payment.draft.delete": "删除零采付款草稿",
-  "contract.tax_fact_revision.draft.delete": "删除税务修订草稿",
-  "operating_takeover.draft.delete": "删除历史经营接管草稿"
-};
+export { DRAFT_DELETION_ACTION_LABELS, FILE_DOWNLOAD_AUDIT_ACTION_LABELS };
+
+export type AuditActionCategory = "all" | "login" | "approval" | "file" | "security";
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "contract.rich_body.generate": "生成合同正文",
@@ -74,7 +35,6 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "fund_account.bank_fee.reverse_attached": "随原单冲销作废银行手续费",
   ...DRAFT_DELETION_ACTION_LABELS,
   ...FILE_DOWNLOAD_AUDIT_ACTION_LABELS,
-  "file.access.denied": "越权下载拦截",
   "security.mass_download_alert": "异常批量下载实时告警",
   "system.write_freeze.state": "调整系统写入冻结状态",
   "auth.login": "登录系统",
@@ -82,7 +42,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "auth.login.2fa_challenged": "触发高权限陌生设备短信二次验证",
   "auth.login.2fa_verified": "通过高权限短信二次验证登录",
   "auth.session.refresh": "刷新登录会话",
-  "auth.session.replay_detected": "拦截刷新令牌重放并吊销会话家族",
+  "auth.session.replay_detected": "检测到异常重复登录并退出相关设备",
   "auth.session.revoke": "下线指定登录设备",
   "auth.session.revoke_others": "一键下线其他所有设备",
   "auth.screen.unlock": "空闲锁屏密码解锁",
@@ -119,7 +79,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "auth.recovery_code.generate": "生成本人恢复码",
   "delegation.create": "创建委托",
   "delegation.revoke": "撤销委托",
-  "integration.jxc.sso_ticket": "签发建材进销存免登票据"
+  "integration.jxc.sso_ticket": "免密跳转建材进销存系统",
+  ...EXTRA_AUDIT_ACTION_LABELS
 };
 
 export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
@@ -129,7 +90,7 @@ export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   general_procurement: "综合采购",
   spot_procurement: "零星采购",
   spot_procurement_payment: "零采付款",
-  contract_tax_fact_revision: "税务事实修订",
+  contract_tax_fact_revision: "税务修订",
   operating_takeover_batch: "历史经营接管批次",
   employee_registration: "员工入职申请",
   user: "人员账号",
@@ -152,7 +113,7 @@ export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   expense_claim_ledger: "费用与报销台账",
   general_procurement_ledger: "综合采购台账",
   spot_procurement_ledger: "零星采购台账",
-  operating_projection: "经营投影",
+  operating_projection: "项目经营汇总",
   project_owner_settlement_entry: "业主结算",
   settlement: "结算",
   settlement_ledger: "结算台账",
@@ -163,8 +124,137 @@ export const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   fund_account_ledger: "资金账户业务明细账",
   company_transfer: "公司互转",
   jxc_integration: "建材进销存集成",
-  operational_write_freeze: "系统写入冻结保护"
+  operational_write_freeze: "系统写入冻结保护",
+  ...EXTRA_AUDIT_BUSINESS_TYPE_LABELS
 };
+
+const ACTION_DOMAIN_PREFIX_LABELS: Array<[string, string]> = [
+  ["contract_takeover", "历史合同接管"],
+  ["contract_legacy_debt_offset", "老项目旧欠抵扣"],
+  ["external_contract_application", "表外/对上合同"],
+  ["contract_number_rule", "合同编号规则"],
+  ["contract_layout", "合同版式模板"],
+  ["contract_template", "合同模板"],
+  ["contract", "合同"],
+  ["settlement_template", "结算模板"],
+  ["settlement", "结算"],
+  ["payment_plan", "项目资金计划"],
+  ["payment", "付款"],
+  ["expense_claim", "费用报销/借款"],
+  ["incidental_expense", "零星杂费"],
+  ["spot_procurement", "零星采购"],
+  ["actual_purchase_batch", "实采批次"],
+  ["general_procurement", "综合采购"],
+  ["temporary_contract_advance", "待补合同暂付款"],
+  ["project_expense", "项目支出"],
+  ["project_close", "项目收口与盈亏"],
+  ["project_fund_dispute", "一般争议资金"],
+  ["necessary_expense_reserve", "必要费用准备"],
+  ["project", "项目"],
+  ["fund_account", "资金账户"],
+  ["fund_execution", "资金执行"],
+  ["fund_movement", "资金移动"],
+  ["company_transfer", "公司互转"],
+  ["company_entity", "我方公司"],
+  ["company_history_expense", "公司历史费用"],
+  ["history_expense", "历史费用核实"],
+  ["business_party", "合作单位"],
+  ["outbound_loan_write_off", "坏账核销"],
+  ["outbound_loan", "对外出借"],
+  ["loan_bilateral_offset", "借款双向互抵"],
+  ["offline_paid_backfill", "线下已付补录"],
+  ["operating_cost_attribution", "成本归属"],
+  ["operating_takeover", "历史经营接管"],
+  ["clearing", "清分"],
+  ["affiliate_clearing_authority", "挂靠清分"],
+  ["permission", "权限管理"],
+  ["personnel", "人员管理"],
+  ["employee.registration", "员工入职"],
+  ["approval.delegation", "审批委托"],
+  ["delegation", "审批委托"],
+  ["approval", "审批"],
+  ["finance_reports", "财务报表"],
+  ["file", "私有文件"],
+  ["archive", "电子档案"],
+  ["auth", "账号与登录"]
+];
+
+const ACTION_VERB_LABELS: Record<string, string> = {
+  create: "新增",
+  update: "修改",
+  save: "保存",
+  delete: "删除",
+  submit: "提交",
+  resubmit: "重新提交",
+  approve: "批准",
+  reject: "驳回",
+  return: "退回",
+  withdraw: "撤回",
+  confirm: "确认",
+  attest: "复核确认",
+  activate: "启用",
+  disable: "停用",
+  enable: "启用",
+  abandon: "放弃",
+  void: "作废",
+  cancel: "作废",
+  reverse: "冲销",
+  compensate: "冲销",
+  record: "登记",
+  execute: "执行",
+  upload: "上传",
+  download: "下载",
+  read: "查阅",
+  preview: "预览",
+  export: "导出",
+  attach: "补充附件",
+  remove: "移除",
+  release: "释放",
+  reserve: "预占",
+  close: "完结",
+  revoke: "撤销",
+  denied: "权限拦截"
+};
+
+const DENIED_REASON_LABELS: Record<string, string> = {
+  access_denied: "无权访问该资料",
+  package_access_denied: "打包清单含无权访问的资料",
+  signed_settlement_access_denied: "无权访问该已签结算附件",
+  actor_inactive: "账号已停用或不存在",
+  actual_actor_inactive: "操作账号已停用",
+  must_change_password: "尚未修改初始密码",
+  invalid_delegation: "委托已失效或范围不符",
+  global_invoice_file_not_authorized: "无权访问该全局发票附件"
+};
+
+const DENIED_OPERATION_LABELS: Record<string, string> = {
+  download_ticket: "申请下载",
+  ticket_capability: "检查下载权限",
+  presigned_download: "申请直链下载",
+  download: "下载文件",
+  package_capability: "检查打包下载权限",
+  package_download: "打包下载",
+  signed_settlement_ticket: "申请已签结算附件下载",
+  signed_settlement_download: "下载已签结算附件"
+};
+
+export const AUDIT_FILE_ACTION_TOKENS = ["file", "archive", "pdf", "voucher", "download", "export"] as const;
+export const AUDIT_SECURITY_ACTION_TOKENS = [
+  "permission",
+  "delegation",
+  "password",
+  "void",
+  "reject",
+  "security",
+  "denied",
+  "freeze",
+  "abandon",
+  "reverse",
+  "cancel",
+  "delete",
+  "write_off",
+  "replay"
+] as const;
 
 export function jsonObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -208,15 +298,84 @@ export function formatBytesReadable(bytes: number | undefined): string {
   return `${Math.trunc(bytes)} B`;
 }
 
+export function normalizeAuditActionCategory(raw: string | undefined | null): AuditActionCategory {
+  if (raw === "login" || raw === "approval" || raw === "file" || raw === "security") {
+    return raw;
+  }
+  return "all";
+}
+
+export function matchesAuditActionCategory(action: string, category: AuditActionCategory): boolean {
+  if (category === "all") return true;
+  if (category === "login") return action.startsWith("auth.");
+  if (category === "approval") {
+    return (
+      action.includes(".approval.") ||
+      action.startsWith("approval.") ||
+      action.startsWith("delegation.") ||
+      /\.(approve|reject|return|withdraw|submit|resubmit|attest|confirm)$/.test(action)
+    );
+  }
+  if (category === "file") {
+    return AUDIT_FILE_ACTION_TOKENS.some((token) => action.includes(token));
+  }
+  return AUDIT_SECURITY_ACTION_TOKENS.some((token) => action.includes(token));
+}
+
+export function resolveAuditActionKeysByLabelOrKeyword(text: string, exact = false): string[] {
+  const needle = text.trim().toLowerCase();
+  if (!needle) return [];
+  const matches: string[] = [];
+  for (const [key, label] of Object.entries(AUDIT_ACTION_LABELS)) {
+    const normalizedLabel = label.toLowerCase();
+    const normalizedKey = key.toLowerCase();
+    if (exact ? normalizedLabel === needle || normalizedKey === needle : normalizedLabel.includes(needle) || normalizedKey.includes(needle)) {
+      matches.push(key);
+    }
+  }
+  return matches;
+}
+
+export function resolveAuditBusinessTypeKeysByLabelOrKeyword(text: string, exact = false): string[] {
+  const needle = text.trim().toLowerCase();
+  if (!needle) return [];
+  const matches: string[] = [];
+  for (const [key, label] of Object.entries(AUDIT_BUSINESS_TYPE_LABELS)) {
+    const normalizedLabel = label.toLowerCase();
+    const normalizedKey = key.toLowerCase();
+    if (exact ? normalizedLabel === needle || normalizedKey === needle : normalizedLabel.includes(needle) || normalizedKey.includes(needle)) {
+      matches.push(key);
+    }
+  }
+  return matches;
+}
+
+export function resolveDeniedFileReasonLabel(reasonCode: string | undefined): string {
+  if (!reasonCode) return "无权访问该资料";
+  return DENIED_REASON_LABELS[reasonCode] ?? "无权访问该资料";
+}
+
 export function resolveAuditActionLabel(action: string): string {
   if (AUDIT_ACTION_LABELS[action]) return AUDIT_ACTION_LABELS[action];
   if (action.endsWith(".export")) return "导出业务台账";
-  if (action.startsWith("auth.")) return "身份操作";
+  if (action.startsWith("auth.")) return "身份与登录操作";
   if (action.includes(".approval.approve")) return "审批通过";
   if (action.includes(".approval.reject")) return "审批驳回";
   if (action.includes(".approval.return")) return "审批退回";
   if (action.includes(".approval.withdraw")) return "审批撤回";
   if (action.includes(".approval.")) return "审批操作";
+
+  const segments = action.split(".").filter(Boolean);
+  const lastVerb = segments.length ? ACTION_VERB_LABELS[segments[segments.length - 1]!] : undefined;
+  const domainMatch = ACTION_DOMAIN_PREFIX_LABELS.find(
+    ([prefix]) => action === prefix || action.startsWith(`${prefix}.`)
+  );
+  if (domainMatch && lastVerb) {
+    return `${domainMatch[1]}${lastVerb}`;
+  }
+  if (domainMatch) {
+    return `${domainMatch[1]}操作`;
+  }
   if (/file|archive|pdf|voucher|download/.test(action)) return "文件与归档操作";
   if (/permission|password|delegation|security/.test(action)) return "权限与安全操作";
   return "业务操作";
@@ -228,12 +387,18 @@ export function resolveAuditBusinessTypeLabel(value: string | null): string {
   if (value.startsWith("contract")) return "合同业务";
   if (value.startsWith("settlement")) return "结算业务";
   if (value.startsWith("payment")) return "付款业务";
+  if (value.startsWith("fund_account") || value.startsWith("fund_")) return "资金业务";
+  if (value.startsWith("project")) return "项目业务";
+  if (value.startsWith("expense")) return "费用报销";
+  if (value.startsWith("spot_procurement")) return "零星采购";
+  if (value.startsWith("general_procurement")) return "综合采购";
+  if (value.startsWith("outbound_loan") || value.startsWith("loan_")) return "对外出借";
   return "业务事项";
 }
 
 /**
  * Formats an audit row into a safe, plain-Chinese event description using ONLY
- * allowlisted business metadata fields (never exposing tokens, URLs, or object keys).
+ * allowlisted business metadata fields (never exposing tokens, URLs, raw phones, or object keys).
  */
 export function formatAuditPlainChineseSummary(input: {
   actor: string;
@@ -254,6 +419,67 @@ export function formatAuditPlainChineseSummary(input: {
     const sizeText = formatBytesReadable(totalBytes);
     const countText = fileCount !== undefined ? `${fileCount} 份文件` : "多份文件";
     return `安全告警：${actor} 在 ${windowMinutes} 分钟内高频下载 ${countText}${sizeText ? `（累计 ${sizeText}）` : ""}，已触发实时预警`;
+  }
+
+  if (action === "file.access.denied" || action === "file.download.denied") {
+    const reasonText = resolveDeniedFileReasonLabel(stringFromMetadata(metadata, "reasonCode"));
+    const operation = stringFromMetadata(metadata, "operation");
+    const opText = operation ? (DENIED_OPERATION_LABELS[operation] ?? "访问文件") : "访问文件";
+    const fileCount = numberFromMetadata(metadata, "fileCount");
+    const countText = fileCount !== undefined && fileCount > 1 ? `（涉及 ${fileCount} 份）` : "";
+    return `已拦截 ${actor} 的越权${opText}请求${countText}：${reasonText}`;
+  }
+
+  if (action === "permission.user.create" || action === "permission.user.update") {
+    const targetName =
+      stringFromMetadata(metadata, "targetUserName") ??
+      stringFromMetadata(metadata, "userName") ??
+      stringFromMetadata(metadata, "name");
+    const departmentName = stringFromMetadata(metadata, "departmentName");
+    const details = [targetName ? `人员：${targetName}` : "", departmentName ? `部门：${departmentName}` : ""]
+      .filter(Boolean)
+      .join("，");
+    return `${actor} ${actionLabel}${details ? `（${details}）` : ""}`;
+  }
+
+  if (action === "permission.role.add" || action === "permission.role.remove") {
+    const targetName =
+      stringFromMetadata(metadata, "targetUserName") ??
+      stringFromMetadata(metadata, "userName");
+    const roleLabel =
+      stringFromMetadata(metadata, "positionName") ??
+      stringFromMetadata(metadata, "roleName") ??
+      stringFromMetadata(metadata, "positionKey");
+    const details = [targetName ? `人员：${targetName}` : "", roleLabel ? `岗位：${roleLabel}` : ""]
+      .filter(Boolean)
+      .join("，");
+    return `${actor} ${actionLabel}${details ? `（${details}）` : ""}`;
+  }
+
+  if (action === "permission.department.create" || action === "permission.department.update") {
+    const departmentName =
+      stringFromMetadata(metadata, "departmentName") ??
+      stringFromMetadata(metadata, "name");
+    return `${actor} ${actionLabel}${departmentName ? `（${departmentName}）` : ""}`;
+  }
+
+  if (action === "auth.password.change" || action === "password.change") {
+    return `${actor} 修改了本人登录密码`;
+  }
+
+  if (action === "auth.profile.update") {
+    return `${actor} 更新了个人资料`;
+  }
+
+  if (
+    action === "approval.delegation.create" ||
+    action === "approval.delegation.revoke" ||
+    action === "delegation.create" ||
+    action === "delegation.revoke"
+  ) {
+    const toUserName = stringFromMetadata(metadata, "toUserName") ?? stringFromMetadata(metadata, "delegateeName");
+    const verb = action.endsWith(".revoke") ? "撤销" : "创建";
+    return `${actor} ${verb}了审批委托${toUserName ? `（被委托人：${toUserName}）` : ""}`;
   }
 
   if (action === "archive.bundle.download") {
@@ -380,7 +606,12 @@ export function formatAuditPlainChineseSummary(input: {
     return `${actor} 退出登录`;
   }
 
-  const businessCode = stringFromMetadata(metadata, "businessCode") ?? stringFromMetadata(metadata, "code");
+  const businessCode =
+    stringFromMetadata(metadata, "businessCode") ??
+    stringFromMetadata(metadata, "code") ??
+    stringFromMetadata(metadata, "contractCode") ??
+    stringFromMetadata(metadata, "settlementCode") ??
+    stringFromMetadata(metadata, "paymentCode");
   const targetSuffix = businessCode
     ? `（${businessCode}）`
     : businessTarget && businessTarget !== "—" && businessTarget !== "相关业务"
