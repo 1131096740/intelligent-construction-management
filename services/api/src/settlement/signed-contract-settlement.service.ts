@@ -227,19 +227,19 @@ export class SignedContractSettlementService {
   async submit(projectId: string, id: string, actor: string, revision: number) {
     const unavailable = "已签结算草稿提交暂不可用";
     const key = draftWriteWitnessKey(unavailable);
-    if (typeof (this.prisma as unknown as { signedContractSettlement?: { findFirst?: unknown } })?.signedContractSettlement?.findFirst === "function") {
-      const row = await this.prisma.signedContractSettlement.findFirst({
-        where: { id, projectId },
-        select: { id: true, state: true, revision: true, ownerUserId: true, amountYuan: true }
-      });
-      if (row && row.ownerUserId === actor && (row.state === "draft" || row.state === "returned") && row.revision === revision && row.amountYuan !== null && row.amountYuan !== undefined) {
-        assertValidSignedSettlementAmount(new Prisma.Decimal(row.amountYuan.toString()));
-      }
-    }
     try {
       let noticeQueued = false;
       const submitted = await this.prisma.$transaction(async (tx) => {
         noticeQueued = false;
+        if (typeof tx.signedContractSettlement?.findFirst === "function") {
+          const row = await tx.signedContractSettlement.findFirst({
+            where: { id, projectId },
+            select: { id: true, state: true, revision: true, ownerUserId: true, amountYuan: true }
+          });
+          if (row && row.ownerUserId === actor && (row.state === "draft" || row.state === "returned") && row.revision === revision && row.amountYuan !== null && row.amountYuan !== undefined) {
+            assertValidSignedSettlementAmount(new Prisma.Decimal(row.amountYuan.toString()));
+          }
+        }
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
           "signed_settlement_draft_submit_v1", database, role, xid, backend, expires, projectId, id, actor, revision.toString()
@@ -248,6 +248,10 @@ export class SignedContractSettlementService {
           SELECT public.jg_submit_signed_settlement_draft_v1(${projectId},${id},${actor},${revision}::integer,${expires},${proof}) AS submitted
         `;
         if (!result?.submitted) throw new ServiceUnavailableException(unavailable);
+        if (typeof result.submitted.amountYuan === "string" && result.submitted.amountYuan.trim()) {
+          // Re-check under the SQL routine's FOR UPDATE lock so concurrent saves cannot slip past pre-check.
+          assertValidSignedSettlementAmount(new Prisma.Decimal(result.submitted.amountYuan));
+        }
         if (this.notifications) {
           const directors = await loadEffectiveProjectApprovalAssignments(
             tx,
@@ -293,6 +297,9 @@ export class SignedContractSettlementService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.authorize(tx, projectId, actor);
+        if (typeof tx.$queryRaw === "function") {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM public."SignedContractSettlement" WHERE "id" = ${id} AND "projectId" = ${projectId} FOR UPDATE`);
+        }
         const row = await tx.signedContractSettlement.findFirst({
           where: { id, projectId },
           select: {
@@ -343,7 +350,7 @@ export class SignedContractSettlementService {
       if (isSettlementDraftSerializationConflict(error)) {
         throw new ConflictException("已签结算遇到并发操作，请刷新后重试");
       }
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010" && error.meta?.code === "42501") {
+      if (isPermissionDeniedError(error)) {
         throw new ServiceUnavailableException("当前数据库权限暂不支持直接删除已签结算草稿，请联系管理员");
       }
       throw error;
@@ -354,6 +361,9 @@ export class SignedContractSettlementService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.authorize(tx, projectId, actor);
+        if (typeof tx.$queryRaw === "function") {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM public."SignedContractSettlement" WHERE "id" = ${id} AND "projectId" = ${projectId} FOR UPDATE`);
+        }
         const row = await tx.signedContractSettlement.findFirst({
           where: { id, projectId },
           select: {
@@ -429,7 +439,7 @@ export class SignedContractSettlementService {
       if (isSettlementDraftSerializationConflict(error)) {
         throw new ConflictException("已签结算遇到并发操作，请刷新后重试");
       }
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010" && error.meta?.code === "42501") {
+      if (isPermissionDeniedError(error)) {
         throw new ServiceUnavailableException("当前数据库权限暂不支持直接撤回待复核结算，请联系管理员");
       }
       throw error;
@@ -718,6 +728,28 @@ function isOperatingSettlement(reviewed: Prisma.JsonObject): boolean {
     typeof contractTypeKey === "string" &&
     isDownstreamSettlementCostType(contractTypeKey)
   );
+}
+
+function isPermissionDeniedError(error: unknown): boolean {
+  if (
+    error instanceof BadRequestException ||
+    error instanceof ConflictException ||
+    error instanceof ForbiddenException ||
+    error instanceof NotFoundException
+  ) {
+    return false;
+  }
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010" && error.meta?.code === "42501") {
+    return true;
+  }
+  if (
+    error instanceof Prisma.PrismaClientUnknownRequestError ||
+    error instanceof Prisma.PrismaClientKnownRequestError ||
+    error instanceof Error
+  ) {
+    return /\bpermission denied\b|\b42501\b/i.test(error.message);
+  }
+  return false;
 }
 
 function assertValidSignedSettlementAmount(amount: Prisma.Decimal) {

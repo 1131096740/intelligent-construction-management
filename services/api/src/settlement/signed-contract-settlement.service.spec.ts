@@ -749,30 +749,20 @@ describe("已签结算金额边界与草稿删除/待复核撤回", () => {
     ).resolves.toMatchObject({ id: "s1" });
   });
 
-  it("提交待复核前拦截 0 与 0.0049 草稿金额", async () => {
-    const { tx, visibility, auth } = fixture();
-    const prisma = {
-      signedContractSettlement: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: "settlement",
-          state: "draft",
-          revision: 1,
-          ownerUserId: "staff",
-          amountYuan: new Prisma.Decimal("0.0049")
-        })
-      },
-      $transaction: jest.fn(async (cb: (client: typeof tx) => unknown) => cb(tx))
-    };
-    const svc = new SignedContractSettlementService(
-      prisma as unknown as PrismaService,
-      visibility as unknown as ProjectVisibilityService,
-      auth as unknown as AuthService
-    );
+  it("提交待复核在事务内拦截 0 与 0.0049 草稿金额，且复核 SQL 返回值防并发 TOCTOU 绕过", async () => {
+    const { svc, tx } = fixture();
+    tx.signedContractSettlement.findFirst.mockResolvedValueOnce({
+      ...base,
+      state: "draft",
+      revision: 1,
+      ownerUserId: "staff",
+      amountYuan: new Prisma.Decimal("0.0049")
+    });
     await expect(svc.submit("project", "settlement", "staff", 1)).rejects.toThrow("不能小于 0.01 元");
     expect(tx.$queryRaw).not.toHaveBeenCalled();
 
-    prisma.signedContractSettlement.findFirst.mockResolvedValueOnce({
-      id: "settlement",
+    tx.signedContractSettlement.findFirst.mockResolvedValueOnce({
+      ...base,
       state: "draft",
       revision: 1,
       ownerUserId: "staff",
@@ -780,6 +770,20 @@ describe("已签结算金额边界与草稿删除/待复核撤回", () => {
     });
     await expect(svc.submit("project", "settlement", "staff", 1)).rejects.toThrow("不能为 0");
     expect(tx.$queryRaw).not.toHaveBeenCalled();
+
+    // 模拟预检通过但并发修改后，SQL 函数 FOR UPDATE 锁下返回 0.0049 -> 抛 400 回滚整笔事务
+    const binding = { database: "isolated", role: "runtime", xid: "88", backend: "5", expires: "1795370000" };
+    tx.signedContractSettlement.findFirst.mockResolvedValueOnce({
+      ...base,
+      state: "draft",
+      revision: 1,
+      ownerUserId: "staff",
+      amountYuan: new Prisma.Decimal("100.0000")
+    });
+    tx.$queryRaw
+      .mockResolvedValueOnce([binding])
+      .mockResolvedValueOnce([{ submitted: { id: "settlement", state: "pending_review", revision: 2, amountYuan: "0.0049" } }]);
+    await expect(svc.submit("project", "settlement", "staff", 1)).rejects.toThrow("不能小于 0.01 元");
   });
 
   it("原制单人可删除草稿并清理附件与写审计，非本人/待复核/已确认/旧版本均拦截", async () => {
@@ -815,6 +819,8 @@ describe("已签结算金额边界与草稿删除/待复核撤回", () => {
       state: "draft"
     });
     expect(attachmentDeleteMany).toHaveBeenCalledWith({ where: { settlementId: "s-draft" } });
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(attachmentDeleteMany.mock.invocationCallOrder[0]);
     expect(auditCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         actorUserId: "staff",
@@ -889,5 +895,27 @@ describe("已签结算金额边界与草稿删除/待复核撤回", () => {
       revision: 1
     });
     await expect(svc.withdraw("project", "s-draft", "staff", 1)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("deleteDraft 与 withdraw 遇到非 P2010 的数据库 permission denied / 42501 错误时返回中文 503", async () => {
+    const { svc, tx } = fixture();
+    const permErr = new Prisma.PrismaClientUnknownRequestError(
+      'permission denied for table "SignedContractSettlement"',
+      { clientVersion: "test" }
+    );
+    tx.$queryRaw.mockRejectedValueOnce(permErr);
+    await expect(svc.deleteDraft("project", "s-draft", "staff", 1)).rejects.toThrow(
+      "当前数据库权限暂不支持直接删除已签结算草稿"
+    );
+
+    tx.$queryRaw.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("ERROR: 42501 insufficient privilege", {
+        code: "P2028",
+        clientVersion: "test"
+      })
+    );
+    await expect(svc.withdraw("project", "s-pending", "staff", 1)).rejects.toThrow(
+      "当前数据库权限暂不支持直接撤回待复核结算"
+    );
   });
 });
