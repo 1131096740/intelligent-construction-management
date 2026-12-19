@@ -56,21 +56,136 @@
             <t-input
               v-model="amount"
               v-input-mode="'decimal'"
-              placeholder="最多四位小数，可填负数"
-              :tips="formatMoneyInputRmbHint(amount)"
+              placeholder="例如：30000.00（须不低于 0.01 元）"
+              :status="amountValidationError ? 'error' : 'default'"
+              :tips="amountValidationError || formatMoneyInputRmbHint(amount)"
               :disabled="busy || readOnly"
             />
           </t-form-item>
         </div>
         <div v-if="overview" class="signed-settlements__facts">
           <p>签约双方：{{ overview.party }}、{{ overview.counterparty }}</p>
-          <p>已确认累计：{{ overview.confirmedYuan }} 元<span v-if="expectedYuan"> · 预计累计：{{ expectedYuan }} 元</span></p>
+          <p>已确认累计：{{ formatYuanDisplay(overview.confirmedYuan) }}<span v-if="expectedYuan"> · 预计累计：{{ formatYuanDisplay(expectedYuan) }}</span></p>
         </div>
+        <div class="signed-settlements__aux">
+          <div class="signed-settlements__aux-header">
+            <div class="signed-settlements__aux-title">
+              <strong>结算分类与扣款/质保金辅助核算（选填）</strong>
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="auxSummaryText ? 'primary' : 'default'"
+              >
+                {{ settlementCategoryLabel }}
+              </t-tag>
+            </div>
+            <t-button
+              size="small"
+              variant="text"
+              theme="primary"
+              :aria-expanded="auxExpanded"
+              @click="auxExpanded = !auxExpanded"
+            >
+              {{ auxExpanded ? "收起核算明细" : "展开分类与扣款备注" }}
+            </t-button>
+          </div>
+          <p
+            v-if="!auxExpanded && auxSummaryText"
+            class="signed-settlements__aux-preview"
+          >
+            {{ auxSummaryText }}
+          </p>
+          <div
+            v-if="auxExpanded"
+            class="signed-settlements__aux-body"
+          >
+            <div class="signed-settlements__fields">
+              <t-form-item label="结算分类">
+                <t-radio-group
+                  v-model="settlementCategory"
+                  :disabled="busy || readOnly"
+                >
+                  <t-radio value="progress">
+                    进度结算
+                  </t-radio>
+                  <t-radio value="final">
+                    完工结算
+                  </t-radio>
+                </t-radio-group>
+              </t-form-item>
+              <t-form-item label="扣款金额（元，选填）">
+                <t-input
+                  v-model="deductionAmountYuan"
+                  v-input-mode="'decimal'"
+                  placeholder="例如：500.00"
+                  :disabled="busy || readOnly"
+                />
+              </t-form-item>
+              <t-form-item label="质保金扣留（元，选填）">
+                <t-input
+                  v-model="retentionAmountYuan"
+                  v-input-mode="'decimal'"
+                  placeholder="例如：1500.00"
+                  :disabled="busy || readOnly"
+                />
+              </t-form-item>
+            </div>
+            <t-form-item label="扣款 / 质保金及核算备注">
+              <t-textarea
+                v-model="auxDetailNote"
+                :disabled="busy || readOnly"
+                :maxlength="500"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+                placeholder="可填写计量周期、扣款原因或质保期说明"
+              />
+            </t-form-item>
+            <div
+              v-if="auxSummaryText"
+              class="signed-settlements__aux-summary"
+            >
+              <p>核算摘要：{{ auxSummaryText }}</p>
+              <p v-if="auxNetAmountDisplay">
+                扣后参考净额：<strong>{{ auxNetAmountDisplay }}</strong>
+              </p>
+              <t-button
+                size="small"
+                variant="outline"
+                @click="copyAuxSummary"
+              >
+                复制核算摘要
+              </t-button>
+            </div>
+            <p class="signed-settlements__aux-hint">
+              说明：此处为制单辅助分类与核算留存，不改变既有已签结算提交必填契约。
+            </p>
+          </div>
+        </div>
+        <JgInvoiceSlotCard
+          v-model="invoiceSlotDraft"
+          :reference-amount-yuan="amount"
+          :disabled="busy"
+          :readonly="readOnly"
+        />
       </section>
       <section class="signed-settlements__section" aria-labelledby="signed-settlement-files">
         <h2 id="signed-settlement-files">签署文件</h2>
         <t-form-item label="双方已签附件">
           <div class="signed-settlements__files">
+            <t-alert
+              v-if="!projectId"
+              theme="info"
+              message="请先在上方选择「项目」与「合同」，选定后即可在此上传双方已签 PDF 或照片并启用保存、提交按钮。"
+            />
+            <t-alert
+              v-else-if="!contractKey"
+              theme="info"
+              message="请先在上方选择「合同」；系统将自动加载签约双方、已确认累计金额、附件上传入口与提交操作。"
+            />
+            <t-alert
+              v-else-if="overview && !overview.canRegister && !readOnly"
+              theme="warning"
+              message="当前账号对该合同暂无已签结算登记权限，如需补录或上传附件请联系本项目合同员或合同部主管。"
+            />
             <span
               v-if="overview?.canRegister"
               class="jg-file-trigger"
@@ -115,11 +230,23 @@
         </t-form-item>
       </section>
       <div v-if="!readOnly" class="signed-settlements__actions">
+        <p
+          v-if="!overview?.canRegister"
+          class="signed-settlements__actions-guide"
+        >
+          {{
+            !projectId
+              ? "请先选择项目与关联合同，随后将显示「保存草稿 / 提交主管复核」操作按钮。"
+              : !contractKey
+                ? "请选择关联合同以开启「保存草稿 / 提交主管复核」操作按钮。"
+                : "当前账号暂无登记权限，仅供查阅。"
+          }}
+        </p>
         <t-form-item v-if="overview?.canRegister">
           <t-space break-line>
             <t-button
               variant="outline"
-              :disabled="!contractKey"
+              :disabled="!contractKey || Boolean(amountValidationError)"
               :loading="busy"
               @click="save(false)"
             >
@@ -127,13 +254,20 @@
             </t-button>
             <t-button
               theme="primary"
-              :disabled="!contractKey"
+              :disabled="!contractKey || Boolean(amountValidationError)"
               :loading="busy"
               @click="save(true)"
             >
               提交主管复核
             </t-button>
           </t-space>
+          <p
+            v-if="amountValidationError"
+            class="signed-settlements__inline-error"
+            role="alert"
+          >
+            {{ amountValidationError }}
+          </p>
         </t-form-item>
       </div>
       <section v-if="selected?.canReview" class="signed-settlements__section" aria-label="主管复核">
@@ -219,29 +353,51 @@
       :confirm-text="reviewDialogDecision === 'confirm' ? '确认通过并入账' : '确认驳回'"
       :confirm-theme="reviewDialogDecision === 'confirm' ? 'primary' : 'danger'"
       :require-reason="
-        reviewDialogDecision === 'return'
-          ? !reason.trim()
-          : Boolean(selected?.selfReview) && !reason.trim()
+        reviewDialogDecision === 'confirm' && Boolean(selected?.selfReview) && !reason.trim()
       "
       :require-password="reviewDialogDecision === 'confirm'"
-      :reason-label="reviewDialogDecision === 'return' ? '驳回原因' : '自审原因'"
+      reason-label="自审原因"
       :loading="busy"
       :error="reviewDialogError"
       @update:model-value="(visible) => { if (!visible) closeReviewConfirm(); }"
       @cancel="closeReviewConfirm"
       @confirm="confirmReview"
-    />
+    >
+      <label
+        v-if="reviewDialogDecision === 'return' && !reason.trim()"
+        class="signed-settlements__dialog-reason"
+      >
+        <span>驳回原因 <b aria-hidden="true">*</b></span>
+        <t-textarea
+          v-model="rejectDialogReason"
+          :disabled="busy"
+          :status="rejectDialogReasonError ? 'error' : 'default'"
+          :autosize="{ minRows: 3, maxRows: 5 }"
+          placeholder="说明本次驳回原因"
+        />
+        <span
+          v-if="rejectDialogReasonError"
+          class="signed-settlements__inline-error"
+          role="alert"
+        >{{ rejectDialogReasonError }}</span>
+      </label>
+    </SensitiveActionDialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgInvoiceSlotCard, {
+  createEmptyInvoiceSlotDraft,
+  formatInvoiceSlotSummary,
+  type InvoiceSlotDraft
+} from "../../components/JgInvoiceSlotCard.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { useAuthStore } from "../../auth/auth.store";
@@ -250,7 +406,8 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { vInputMode } from "../../lib/input-mode";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import { formatYuanDisplay } from "../../lib/money";
+import { formatMoneyInputRmbHint, parseYuanToTenThousandthsBigInt } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   fetchSignedSettlementContracts, fetchSignedSettlementOverview, fetchSignedSettlements,
@@ -279,11 +436,22 @@ const overview = ref<Awaited<ReturnType<typeof fetchSignedSettlementOverview>>>(
 const reason = ref("");
 const reviewDialogDecision = ref<"confirm" | "return" | null>(null);
 const reviewDialogError = ref("");
+const rejectDialogReason = ref("");
+const rejectDialogReasonError = ref("");
+const auxExpanded = ref(false);
+const settlementCategory = ref<"progress" | "final">("progress");
+const deductionAmountYuan = ref("");
+const retentionAmountYuan = ref("");
+const auxDetailNote = ref("");
+const invoiceSlotDraft = ref<InvoiceSlotDraft>(createEmptyInvoiceSlotDraft());
 const error = ref("");
 const notice = ref("");
 const busy = ref(false);
 const statusLabel = { draft: "草稿", pending_review: "待复核", returned: "已驳回", confirmed: "已确认" };
 const relationshipLabel = { inside: "表内", outside: "表外", upward: "对上" };
+const settlementCategoryLabel = computed(() =>
+  settlementCategory.value === "final" ? "完工结算" : "进度结算"
+);
 const key = (option: SignedContractOption) => `${option.kind}:${option.id}`;
 const contractOptions = computed(() => contracts.value.map(option => ({
   label: `${relationshipLabel[option.relationship]} · ${option.label}`, value: key(option)
@@ -293,6 +461,80 @@ const readOnly = computed(() => !!selected.value && !selected.value.canUpdate);
 function scaledAmount(value: string) {
   const normalized = normalizeBusinessAmount(value, { allowNegative: true });
   return normalized === null ? 0n : BigInt(normalized.replace(".", ""));
+}
+
+const amountValidationError = computed(() => {
+  const raw = amount.value.trim();
+  if (!raw) return "";
+  const normalized = normalizeBusinessAmount(raw, { allowNegative: true });
+  if (normalized === null) {
+    return "请输入有效的结算金额（最多支持 4 位小数）";
+  }
+  const units = BigInt(normalized.replace(".", ""));
+  if (units < 0n) {
+    return "本期结算金额必须大于 0（不可填写负数），请核对后重新输入";
+  }
+  if (units === 0n) {
+    return "本期结算金额不能为 0 元，请填写不低于 0.01 元的有效金额";
+  }
+  if (units < 100n) {
+    return "本期结算金额不足 1 分（0.01 元），请核对并填写不低于 0.01 元的金额";
+  }
+  return "";
+});
+
+function formatTenThousandthsYuan(units: bigint): string {
+  const negative = units < 0n;
+  const absolute = negative ? -units : units;
+  const raw = `${negative ? "-" : ""}${absolute / 10000n}.${String(absolute % 10000n).padStart(4, "0")}`;
+  return formatYuanDisplay(raw);
+}
+
+const auxNetAmountDisplay = computed(() => {
+  const baseUnits = parseYuanToTenThousandthsBigInt(amount.value);
+  if (baseUnits === null || baseUnits <= 0n) return "";
+  const deductionUnits = deductionAmountYuan.value.trim()
+    ? parseYuanToTenThousandthsBigInt(deductionAmountYuan.value)
+    : 0n;
+  const retentionUnits = retentionAmountYuan.value.trim()
+    ? parseYuanToTenThousandthsBigInt(retentionAmountYuan.value)
+    : 0n;
+  if (deductionUnits === null || retentionUnits === null) return "";
+  if (deductionUnits === 0n && retentionUnits === 0n) return "";
+  return formatTenThousandthsYuan(baseUnits - deductionUnits - retentionUnits);
+});
+
+const auxSummaryText = computed(() => {
+  const parts = [`分类：${settlementCategoryLabel.value}`];
+  if (deductionAmountYuan.value.trim()) {
+    parts.push(`扣款：${formatYuanDisplay(deductionAmountYuan.value)}`);
+  }
+  if (retentionAmountYuan.value.trim()) {
+    parts.push(`质保金扣留：${formatYuanDisplay(retentionAmountYuan.value)}`);
+  }
+  if (auxDetailNote.value.trim()) {
+    parts.push(`说明：${auxDetailNote.value.trim()}`);
+  }
+  const invoiceSummary = formatInvoiceSlotSummary(invoiceSlotDraft.value);
+  if (invoiceSummary) {
+    parts.push(invoiceSummary);
+  }
+  if (parts.length === 1 && !auxExpanded.value) return "";
+  return parts.join("；");
+});
+
+watch(rejectDialogReason, (val) => {
+  if (val.trim()) rejectDialogReasonError.value = "";
+});
+
+async function copyAuxSummary() {
+  if (!auxSummaryText.value) return;
+  try {
+    await navigator.clipboard.writeText(auxSummaryText.value);
+    notice.value = "核算摘要已复制到剪贴板。";
+  } catch {
+    error.value = "当前浏览器不支持自动复制，请手动选中核算摘要复制。";
+  }
 }
 
 const expectedYuan = computed(() => {
@@ -330,7 +572,10 @@ async function run(operation: () => Promise<void>) {
   busy.value = true;
   error.value = "";
   try { await operation(); }
-  catch (failure) { error.value = formatUnknownApiError(failure, "办理结算失败"); }
+  catch (failure) {
+    notice.value = "";
+    error.value = formatUnknownApiError(failure, "办理结算失败");
+  }
   finally { busy.value = false; }
 }
 
@@ -343,6 +588,14 @@ function clearForm() {
   reason.value = "";
   reviewDialogDecision.value = null;
   reviewDialogError.value = "";
+  rejectDialogReason.value = "";
+  rejectDialogReasonError.value = "";
+  auxExpanded.value = false;
+  settlementCategory.value = "progress";
+  deductionAmountYuan.value = "";
+  retentionAmountYuan.value = "";
+  auxDetailNote.value = "";
+  invoiceSlotDraft.value = createEmptyInvoiceSlotDraft();
   notice.value = "";
   attachments.value = [];
   localFilesByFileId.value = {};
@@ -383,6 +636,8 @@ function show(row: SignedSettlementRow) {
   reason.value = "";
   reviewDialogDecision.value = null;
   reviewDialogError.value = "";
+  rejectDialogReason.value = "";
+  rejectDialogReasonError.value = "";
   notice.value = row.reviewReason ?? "";
 }
 
@@ -523,6 +778,16 @@ function removeFile(id: string) {
 function save(submit: boolean) {
   return run(async () => {
     if (!overview.value?.canRegister) return;
+    if (amountValidationError.value) {
+      notice.value = "";
+      error.value = amountValidationError.value;
+      return;
+    }
+    if (submit && !amount.value.trim()) {
+      notice.value = "";
+      error.value = "请先填写本期结算金额（须不低于 0.01 元）";
+      return;
+    }
     const option = contracts.value.find(item => key(item) === contractKey.value);
     if (!option) return;
     const saved = await saveSignedSettlement(projectId.value, {
@@ -553,11 +818,11 @@ const reviewConfirmFacts = computed<SensitiveActionFact[]>(() => {
   facts.push({ label: "结算编号", value: number.value.trim() || row.number || "未填写编号" });
   facts.push({
     label: "本期结算金额",
-    value: `¥${amount.value.trim() || row.amountYuan || "0.00"}`,
+    value: formatYuanDisplay(amount.value.trim() || row.amountYuan || "0.00"),
     emphasis: true
   });
   if (expectedYuan.value) {
-    facts.push({ label: "入账后预计累计", value: `¥${expectedYuan.value}` });
+    facts.push({ label: "入账后预计累计", value: formatYuanDisplay(expectedYuan.value) });
   }
   if (reason.value.trim()) {
     facts.push({
@@ -571,23 +836,35 @@ const reviewConfirmFacts = computed<SensitiveActionFact[]>(() => {
 function openReviewConfirm(decision: "confirm" | "return") {
   if (!selected.value?.canReview || busy.value) return;
   reviewDialogError.value = "";
+  rejectDialogReason.value = "";
+  rejectDialogReasonError.value = "";
   reviewDialogDecision.value = decision;
 }
 
 function closeReviewConfirm() {
   if (busy.value) return;
   reviewDialogError.value = "";
+  rejectDialogReason.value = "";
+  rejectDialogReasonError.value = "";
   reviewDialogDecision.value = null;
 }
 
 async function confirmReview(values: { reason: string; password: string }) {
   const decision = reviewDialogDecision.value;
   if (!decision || !selected.value?.canReview || busy.value) return;
+  const finalReason =
+    decision === "return"
+      ? (reason.value.trim() || rejectDialogReason.value.trim() || values.reason.trim())
+      : (values.reason.trim() || reason.value.trim());
+  if (decision === "return" && !finalReason) {
+    rejectDialogReasonError.value = "请填写驳回原因";
+    return;
+  }
   busy.value = true;
   reviewDialogError.value = "";
+  rejectDialogReasonError.value = "";
   error.value = "";
   try {
-    const finalReason = values.reason.trim() || reason.value.trim();
     if (decision === "confirm" && !selected.value.selfReview) {
       await auth.verifyUnlockPassword(values.password);
     }
@@ -599,6 +876,7 @@ async function confirmReview(values: { reason: string; password: string }) {
       decision === "confirm" ? values.password : ""
     );
     reason.value = "";
+    rejectDialogReason.value = "";
     reviewDialogDecision.value = null;
     notice.value = decision === "confirm" ? "已确认入账" : "已驳回给原制单人";
     rows.value = await fetchSignedSettlements(projectId.value);
@@ -698,6 +976,71 @@ async function confirmReview(values: { reason: string; password: string }) {
 
 .signed-settlements__actions {
   margin-block-start: var(--jg-space-md);
+}
+
+.signed-settlements__actions-guide {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.signed-settlements__inline-error {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+}
+
+.signed-settlements__aux {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
+}
+
+.signed-settlements__aux-header,
+.signed-settlements__aux-title,
+.signed-settlements__aux-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.signed-settlements__aux-header {
+  justify-content: space-between;
+}
+
+.signed-settlements__aux-body {
+  display: grid;
+  gap: var(--jg-space-md);
+  padding-top: var(--jg-space-xs);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+
+.signed-settlements__aux-preview,
+.signed-settlements__aux-hint,
+.signed-settlements__aux-summary p {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
+}
+
+.signed-settlements__dialog-reason {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.signed-settlements__dialog-reason > span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.signed-settlements__dialog-reason b {
+  color: var(--jg-color-danger);
 }
 
 .signed-settlements__files input {

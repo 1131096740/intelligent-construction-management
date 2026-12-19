@@ -32,7 +32,7 @@
       :state="messageState"
       :title="messageTitle"
       :description="message"
-      :action-label="messageState === 'error' ? '重新读取项目' : undefined"
+      :action-label="messageState === 'error' && messageErrorSource === 'projects' ? '重新读取项目' : undefined"
       @action="loadProjects"
     />
 
@@ -493,6 +493,14 @@
       </div>
     </section>
 
+    <JgInvoiceSlotCard
+      v-if="selectedContract"
+      v-model="invoiceSlotDraft"
+      :reference-amount-yuan="createForm.requestedAmountYuan"
+      :payment-agreement-text="agreementTextForInvoiceCheck"
+      :structured-requires-invoice="structuredRequiresInvoiceFlag"
+    />
+
     <PaymentConfirmationSummary
       v-if="selectedContract"
       :items="confirmationItems"
@@ -502,7 +510,7 @@
     <footer id="payment-request-review" class="create-actions">
       <div>
         <strong>提交前检查</strong>
-        <span>{{ submitDisabledReason || "信息已具备，可以提交并完成最终校验。" }}</span>
+        <span :class="{ 'create-actions__blocked': Boolean(submitDisabledReason) }">{{ submitDisabledReason || "信息已具备，可以提交并完成最终校验。" }}</span>
       </div>
       <t-button
         variant="outline"
@@ -565,6 +573,11 @@ import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgDuplicateRadarAlert from "../../components/JgDuplicateRadarAlert.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import JgInvoiceSlotCard, {
+  createEmptyInvoiceSlotDraft,
+  resolveInvoiceRequirementLabel,
+  type InvoiceSlotDraft
+} from "../../components/JgInvoiceSlotCard.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import PaymentConfirmationSummary from "../../components/PaymentConfirmationSummary.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -606,6 +619,8 @@ const createBusy = ref(false);
 const previewBusy = ref(false);
 const message = ref("");
 const messageState = ref<"success" | "error" | "info">("info");
+const messageErrorSource = ref<"projects" | "contracts" | "preview" | "submit">("projects");
+const invoiceSlotDraft = ref<InvoiceSlotDraft>(createEmptyInvoiceSlotDraft());
 const projects = ref<ProjectOptionReadModel[]>([]);
 const contracts = ref<ContractBusinessOptionReadModel[]>([]);
 const loadingProjects = ref(false);
@@ -1280,11 +1295,41 @@ const submitDisabledReason = computed(() => {
     }
   }
   try {
-    if (yuanTextToCentsText(createForm.requestedAmountYuan) === "0") return "申请金额必须大于 0。";
+    const requestedCentsText = yuanTextToCentsText(createForm.requestedAmountYuan);
+    if (requestedCentsText === "0") return "申请金额必须大于 0。";
+    const cap = getCurrentMaxRequestableCents();
+    if (cap.known && cap.cents !== null && BigInt(cap.cents) >= 0n) {
+      if (BigInt(requestedCentsText) > BigInt(cap.cents)) {
+        return `申请金额（${formatCents(requestedCentsText)}）超过当前可申请额度（${formatCents(cap.cents)}），请调整申请金额后再提交。`;
+      }
+    }
   } catch {
     return "申请金额必须是非负数字，最多保留两位小数。";
   }
   return "";
+});
+const agreementTextForInvoiceCheck = computed(() =>
+  [
+    textAgreement.value?.agreementText ?? "",
+    signedSettlementBasis.value?.paymentAgreementText ?? "",
+    visibleContractPaymentPreview.value?.paymentAgreementText ?? ""
+  ]
+    .filter(Boolean)
+    .join("；")
+);
+const structuredRequiresInvoiceFlag = computed<boolean | null>(() => {
+  if (contractPaymentRoute.value === "generic_direct" && resolvedDirectStage.value) {
+    return resolvedDirectStage.value.requiresInvoice;
+  }
+  const rows =
+    visibleContractPaymentPreview.value?.sections.flatMap((section) => section.rows) ?? [];
+  if (rows.length > 0 && rows.every((row) => row.invoiceRequirement === "不要求发票")) {
+    return false;
+  }
+  if (rows.some((row) => row.invoiceRequirement === "需提供发票")) {
+    return true;
+  }
+  return null;
 });
 const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
   const preview = visibleContractPaymentPreview.value;
@@ -1296,9 +1341,16 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
   const directStageCapacity = contractPaymentRoute.value === "generic_direct"
     ? resolvedDirectStage.value?.maxRequestableCents
     : undefined;
-  const directStageInvoiceRequirement = contractPaymentRoute.value === "generic_direct" && resolvedDirectStage.value
-    ? resolvedDirectStage.value.requiresInvoice ? "需提供发票" : "不要求发票"
-    : "";
+  const directStageInvoiceInfo = contractPaymentRoute.value === "generic_direct" && resolvedDirectStage.value
+    ? resolveInvoiceRequirementLabel(
+        resolvedDirectStage.value.requiresInvoice ? "需提供发票" : "不要求发票",
+        agreementTextForInvoiceCheck.value
+      )
+    : null;
+  const resolvedListInvoiceInfo = invoiceRequirements
+    ? resolveInvoiceRequirementLabel(invoiceRequirements, agreementTextForInvoiceCheck.value)
+    : resolveInvoiceRequirementLabel("", agreementTextForInvoiceCheck.value);
+  const effectiveInvoiceText = directStageInvoiceInfo?.label || resolvedListInvoiceInfo.label;
   const signedCapacity = createForm.sourceType === "signed_settlement" && !isAffiliateContractFact.value
     ? signedSettlementBasis.value?.downstreamCapacity ?? null
     : null;
@@ -1395,12 +1447,10 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
     { label: "本次申请金额", value: formatInputAmount(createForm.requestedAmountYuan) },
     {
       label: "附件或发票要求",
-      value: directStageInvoiceRequirement
-        ? `发票：${directStageInvoiceRequirement}；附件要求待补充`
-        : invoiceRequirements
-        ? `发票：${invoiceRequirements}；附件要求待补充`
+      value: effectiveInvoiceText
+        ? `发票：${effectiveInvoiceText}；附件要求待补充`
         : "",
-      missing: !directStageInvoiceRequirement && !invoiceRequirements
+      missing: !effectiveInvoiceText
     },
     { label: "付款用途", value: paymentSourceLabel(createForm.sourceType) }
   ];
@@ -1502,6 +1552,7 @@ async function loadContractPaymentPreview() {
     contractPaymentPreview.value = null;
     previewContractVersionId.value = "";
     const reason = formatUnknownApiError(error, "未知错误");
+    messageErrorSource.value = "preview";
     message.value = `可付款额度校验失败：${reason}。当前无法确认可申请金额，请核对合同状态和权限后重试。`;
     messageState.value = "error";
   } finally {
@@ -1656,6 +1707,7 @@ async function loadProjects() {
     if (createForm.projectId) await loadPaymentContracts();
   } catch (error) {
     const reason = formatUnknownApiError(error, "未知错误");
+    messageErrorSource.value = "projects";
     message.value = `未能加载项目与合同：${reason}。请检查网络与账号项目权限后重试。`;
     messageState.value = "error";
   } finally {
@@ -1696,6 +1748,7 @@ async function loadPaymentContracts() {
   } catch (error) {
     contractsLoadError.value = true;
     const reason = formatUnknownApiError(error, "未知错误");
+    messageErrorSource.value = "contracts";
     message.value = `未能加载项目合同：${reason}。请确认项目权限后重试。`;
     messageState.value = "error";
   } finally {
@@ -1752,6 +1805,7 @@ async function executeCreatePayment() {
     await router.push(`/payments/${payment.code}`);
   } catch (error) {
     const reason = formatUnknownApiError(error, "未知错误");
+    messageErrorSource.value = "submit";
     message.value = `付款申请未创建：${reason}。已保留本页填写内容，请修正后再次提交。`;
     messageState.value = "error";
   } finally {
@@ -2076,6 +2130,11 @@ onMounted(async () => {
 .create-actions span {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.create-actions span.create-actions__blocked {
+  color: var(--jg-color-danger);
+  font-weight: var(--jg-font-weight-medium);
 }
 
 :deep(.t-button:focus-visible),

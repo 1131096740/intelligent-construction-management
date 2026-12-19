@@ -1,0 +1,26 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const page = readFileSync(
+  new URL("./ContractTakeoverPage.vue", import.meta.url),
+  "utf8"
+);
+
+describe("ContractTakeoverPage tax facts loop closure", () => {
+  it("surfaces frozen tax facts and read-only revision history on confirmed takeovers without 409 dead-ends", () => {
+    expect(page).toContain('title="历史合同税务资料与修订留痕"');
+    expect(page).toContain("loadTakeoverTaxFacts(");
+    expect(page).toContain("/tax-fact-revisions");
+    expect(page).toContain("当前发票类型");
+    expect(page).toContain("计税方式 / 税率");
+    expect(page).toContain("重新读取");
+    expect(page).toContain("避免重复 409 提示");
+    expect(page).toContain("打开合同详情");
+  });
+
+  it("does not invoke retired legacy contract-tax-facts write wrappers directly", () => {
+    expect(page).not.toContain("contract-tax-facts.api");
+    expect(page).not.toContain("createContractTaxFactRevision");
+    expect(page).not.toContain("confirmContractTaxFactRevision");
+  });
+});

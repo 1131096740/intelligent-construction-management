@@ -648,6 +648,112 @@
         />
 
         <t-card
+          v-if="currentStatus === 'confirmed' && snapshot"
+          title="历史合同税务资料与修订留痕"
+          :bordered="true"
+        >
+          <template #actions>
+            <t-button
+              size="small"
+              variant="outline"
+              :loading="taxFactsLoading"
+              @click="reloadTakeoverTaxFacts"
+            >
+              重新读取
+            </t-button>
+          </template>
+
+          <t-alert
+            v-if="taxFactsError"
+            theme="warning"
+            class="tax-facts-alert"
+            :message="taxFactsError"
+          />
+
+          <dl class="summary-grid">
+            <div>
+              <dt>当前发票类型</dt>
+              <dd>{{ takeoverTaxInvoiceLabel }}</dd>
+            </div>
+            <div>
+              <dt>计税方式 / 税率</dt>
+              <dd>{{ takeoverTaxModeLabel }} · {{ takeoverTaxRateDisplay }}</dd>
+            </div>
+            <div>
+              <dt>税务事实状态</dt>
+              <dd>
+                <t-tag
+                  size="small"
+                  variant="light"
+                  :theme="takeoverTaxStatusTheme"
+                >
+                  {{ takeoverTaxStatusLabel }}
+                </t-tag>
+              </dd>
+            </div>
+            <div>
+              <dt>冻结与确认记录</dt>
+              <dd>{{ takeoverTaxFrozenText }}</dd>
+            </div>
+          </dl>
+
+          <div
+            v-if="taxFactRevisions.length"
+            class="tax-facts-revisions"
+          >
+            <h4>税务修订历史（{{ taxFactRevisions.length }} 条）</h4>
+            <ul>
+              <li
+                v-for="rev in taxFactRevisions"
+                :key="rev.id"
+              >
+                <div class="tax-facts-revision-head">
+                  <t-tag
+                    size="small"
+                    variant="light"
+                    :theme="taxRevisionStatusTheme(rev.status)"
+                  >
+                    {{ taxRevisionStatusLabel(rev.status) }}
+                  </t-tag>
+                  <strong>第 {{ rev.revisionNo }} 次 · {{ rev.kind === "supplement" ? "补录" : "更正" }}</strong>
+                  <span>{{ formatTaxInvoiceType(rev.invoiceType) }} · {{ rev.defaultTaxRatePercent ? `${rev.defaultTaxRatePercent}%` : "税率未变更" }}</span>
+                </div>
+                <p v-if="rev.confirmationExplanation">
+                  说明：{{ rev.confirmationExplanation }}
+                </p>
+                <p v-if="rev.financeReviewComment">
+                  财务复核意见：{{ rev.financeReviewComment }}
+                </p>
+                <p v-if="rev.contractReviewComment">
+                  合同主管确认意见：{{ rev.contractReviewComment }}
+                </p>
+              </li>
+            </ul>
+          </div>
+          <p
+            v-else-if="!taxFactsLoading && !taxFactsError"
+            class="opening-hint"
+          >
+            当前暂无额外税务修订记录，以归档冻结的发票类型与税率为准。
+          </p>
+
+          <t-alert
+            theme="info"
+            class="tax-facts-alert"
+            message="如需调整已归档历史合同的发票类型或税率，请前往合同详情页发起正式变更或已签补充协议；当前工作台支持完整查阅税务口径与修订留痕，避免重复 409 提示。"
+          >
+            <template #operation>
+              <JgBusinessRecordLink
+                business-type="contract"
+                :record-id="snapshot.contract.id"
+                label="打开合同详情"
+                :new-tab="true"
+              />
+            </template>
+          </t-alert>
+        </t-card>
+
+        <t-card
           title="已签合同扫描件核验"
           :bordered="true"
         >
@@ -840,8 +946,9 @@ import {
   type NotionBillDocument
 } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
+import { apiFetch } from "../../api/api-fetch";
 import { saveBlob } from "../../api/core-flow-read.api";
-import { formatUnknownApiError } from "../../api/error-message";
+import { formatApiErrorMessage, formatUnknownApiError } from "../../api/error-message";
 import {
   fetchProjectOperatingProfile,
   resolveProjectContractingMode,
@@ -1065,6 +1172,155 @@ const pendingScans = ref<Array<{ id: string; file: File }>>([]);
 const historicalSettledYuan = ref(0);
 const historicalPaidYuan = ref(0);
 const savedAt = ref("");
+
+interface TakeoverTaxFactSummary {
+  invoiceType: string | null;
+  taxMode: string | null;
+  defaultTaxRatePercent: string | null;
+  status: string | null;
+  source: string | null;
+  revision: number | null;
+}
+
+interface TakeoverTaxFactRevisionRow {
+  id: string;
+  revisionNo: number;
+  kind: string;
+  status: string;
+  invoiceType: string | null;
+  defaultTaxRatePercent: string | null;
+  confirmationExplanation: string | null;
+  financeReviewComment: string | null;
+  contractReviewComment: string | null;
+}
+
+const taxFactsLoading = ref(false);
+const taxFactsError = ref("");
+const taxFactCurrent = ref<TakeoverTaxFactSummary | null>(null);
+const taxFactRevisions = ref<TakeoverTaxFactRevisionRow[]>([]);
+let taxFactsLoadSequence = 0;
+
+function formatTaxInvoiceType(raw: string | null | undefined): string {
+  if (raw === "vat_special" || raw === "增值税专用发票") return "增值税专用发票";
+  if (raw === "vat_general" || raw === "增值税普通发票") return "增值税普通发票";
+  if (raw === "none" || raw === "无需发票") return "暂无需发票";
+  return raw?.trim() || "默认增值税专用发票";
+}
+
+function taxRevisionStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    draft: "草稿",
+    pending_finance_review: "待财务复核",
+    pending_contract_confirmation: "待主管确认",
+    confirmed: "已确认生效",
+    rejected: "已驳回",
+    abandoned: "已放弃"
+  };
+  return labels[status] ?? formatLedgerStatusToken(status, "处理中");
+}
+
+function taxRevisionStatusTheme(status: string): "success" | "warning" | "danger" | "primary" | "default" {
+  if (status === "confirmed") return "success";
+  if (status === "pending_finance_review" || status === "pending_contract_confirmation") return "primary";
+  if (status === "rejected") return "danger";
+  if (status === "draft") return "warning";
+  return "default";
+}
+
+const takeoverTaxInvoiceLabel = computed(() =>
+  formatTaxInvoiceType(taxFactCurrent.value?.invoiceType ?? form.value.invoiceType)
+);
+
+const takeoverTaxModeLabel = computed(() => {
+  const modeValue = taxFactCurrent.value?.taxMode;
+  if (modeValue === "multiple_rate") return "特殊多税率";
+  if (modeValue === "single_rate") return "单一税率";
+  const billRates = notionBillTaxRates(notionBill.value);
+  return billRates.length > 1 ? "特殊多税率" : "单一税率";
+});
+
+const takeoverTaxRateDisplay = computed(() => {
+  const fromServer = taxFactCurrent.value?.defaultTaxRatePercent;
+  if (fromServer !== null && fromServer !== undefined && String(fromServer).trim()) {
+    return `${String(fromServer).trim()}%`;
+  }
+  if (form.value.taxRatePercent?.trim()) {
+    return `${form.value.taxRatePercent.trim()}%`;
+  }
+  const billRates = notionBillTaxRates(notionBill.value);
+  if (billRates.length === 1) return `${billRates[0]}%`;
+  if (billRates.length > 1) return `清单多税率（${billRates.map((rate) => `${rate}%`).join(" / ")}）`;
+  return "默认税率（按开票依据核定）";
+});
+
+const takeoverTaxStatusLabel = computed(() => {
+  const statusValue = taxFactCurrent.value?.status;
+  if (statusValue === "confirmed") return "已确认";
+  if (statusValue === "pending") return "待核对";
+  return snapshot.value?.version.taxFactsFrozenAt ? "已归档冻结" : "待核对";
+});
+
+const takeoverTaxStatusTheme = computed<"success" | "warning">(() =>
+  taxFactCurrent.value?.status === "confirmed" || Boolean(snapshot.value?.version.taxFactsFrozenAt)
+    ? "success"
+    : "warning"
+);
+
+const takeoverTaxFrozenText = computed(() => {
+  const parts: string[] = [];
+  const frozenAt = snapshot.value?.version.taxFactsFrozenAt;
+  if (frozenAt) {
+    parts.push(`冻结于 ${formatBeijingDateTime(frozenAt)}`);
+  }
+  if (typeof taxFactCurrent.value?.revision === "number") {
+    parts.push(`v${taxFactCurrent.value.revision}`);
+  }
+  return parts.length ? parts.join(" · ") : "以归档版本为准";
+});
+
+function reloadTakeoverTaxFacts() {
+  const current = snapshot.value;
+  if (!current) return;
+  void loadTakeoverTaxFacts(current.takeover.projectId, current.takeover.id);
+}
+
+async function loadTakeoverTaxFacts(targetProjectId: string, targetTakeoverId: string) {
+  const sequence = ++taxFactsLoadSequence;
+  taxFactsLoading.value = true;
+  taxFactsError.value = "";
+  try {
+    const response = await apiFetch(
+      `/projects/${encodeURIComponent(targetProjectId)}/contract-takeovers/${encodeURIComponent(targetTakeoverId)}/tax-fact-revisions`
+    );
+    if (sequence !== taxFactsLoadSequence) return;
+    if (!response.ok) {
+      const fallback = "暂未能读取税务修订记录，当前展示归档时保存的税务口径。";
+      let serverMessage = "";
+      try {
+        const body = (await response.clone().json()) as { message?: string | string[] };
+        serverMessage = Array.isArray(body.message) ? (body.message[0] ?? "") : (body.message ?? "");
+      } catch {
+        // Keep safe Chinese fallback text.
+      }
+      taxFactsError.value = formatApiErrorMessage(serverMessage, response.status, fallback);
+      return;
+    }
+    const payload = (await response.json()) as {
+      current?: TakeoverTaxFactSummary | null;
+      revisions?: TakeoverTaxFactRevisionRow[];
+    };
+    if (sequence !== taxFactsLoadSequence) return;
+    taxFactCurrent.value = payload.current ?? null;
+    taxFactRevisions.value = Array.isArray(payload.revisions) ? payload.revisions : [];
+  } catch (failure) {
+    if (sequence !== taxFactsLoadSequence) return;
+    taxFactsError.value = formatUnknownApiError(failure, "暂未能读取税务修订记录，当前展示归档时保存的税务口径。");
+  } finally {
+    if (sequence === taxFactsLoadSequence) {
+      taxFactsLoading.value = false;
+    }
+  }
+}
 const savedTakeoverSignature = ref("");
 const currentTakeoverSignature = computed(() =>
   JSON.stringify({
@@ -1496,6 +1752,12 @@ async function openRecord(id: string) {
     pendingScans.value = [];
     step.value = data.canFinanceReview || data.canReview || data.takeover.takeoverStatus === "confirmed" ? 2 : 1;
     void loadProjectPartyAProfile(data.takeover.projectId, false);
+    taxFactCurrent.value = null;
+    taxFactRevisions.value = [];
+    taxFactsError.value = "";
+    if (data.takeover.takeoverStatus === "confirmed") {
+      void loadTakeoverTaxFacts(data.takeover.projectId, data.takeover.id);
+    }
   } catch (failure) {
     if (sequence !== openRecordSequence) return;
     error.value = formatUnknownApiError(failure, "读取历史合同接管详情失败");
@@ -1510,6 +1772,9 @@ async function refreshConfirmedSnapshot() {
     const data = await fetchSimpleTakeover(takeoverId.value);
     if (data.takeover.id === takeoverId.value) {
       applySnapshot(data);
+      if (data.takeover.takeoverStatus === "confirmed") {
+        void loadTakeoverTaxFacts(data.takeover.projectId, data.takeover.id);
+      }
     }
   } catch (failure) {
     error.value = formatUnknownApiError(failure, "刷新历史合同接管详情失败");
@@ -1956,6 +2221,13 @@ onMounted(async () => {
 .summary-grid dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); margin-bottom: var(--jg-space-xs); }
 .summary-grid dd { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); }
 .amount-num { font-variant-numeric: tabular-nums; }
+.tax-facts-alert { margin-block: var(--jg-space-sm); }
+.tax-facts-revisions { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
+.tax-facts-revisions h4 { margin: 0; font-size: var(--jg-font-size-body); color: var(--jg-color-text-primary); }
+.tax-facts-revisions ul { display: grid; gap: var(--jg-space-sm); margin: 0; padding: 0; list-style: none; }
+.tax-facts-revisions li { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-sm-plus) var(--jg-space-md); background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control); }
+.tax-facts-revisions p { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
+.tax-facts-revision-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs) var(--jg-space-sm); font-size: var(--jg-font-size-body); color: var(--jg-color-text-primary); }
 .finance-badge { margin-inline-start: var(--jg-space-xs); color: var(--jg-color-success); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-regular); }
 .bottom-actions { justify-content: flex-end; padding: var(--jg-space-md) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }

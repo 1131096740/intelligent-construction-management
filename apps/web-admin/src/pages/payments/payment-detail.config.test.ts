@@ -148,4 +148,31 @@ describe("payment detail page configuration", () => {
     const executionCodeCol = paymentExecutionCoverageColumns.find((col) => col.colKey === "executionCode");
     expect(executionCodeCol?.width).toBeGreaterThanOrEqual(164);
   });
+
+  it("advances currentNode away from 已批待付 when the payment reaches a terminal paid state", () => {
+    expect(
+      buildPaymentDetailHeader(
+        "FK-2026-0393",
+        "FK-2026-0393 · 完工结算付款",
+        [
+          { label: "审批状态", value: "已通过", tone: "success" },
+          { label: "实付状态", value: "已付款", tone: "success" },
+          { label: "责任部门", value: "财务部" },
+          { label: "下一步动作", value: "归档查阅", tone: "default" }
+        ],
+        [
+          { label: "已批待付", status: "当前状态", owner: "财务部", tone: "warning" },
+          { label: "付款完成", status: "已完成", owner: "系统", tone: "success" }
+        ]
+      )
+    ).toEqual({
+      businessCode: "FK-2026-0393",
+      title: "完工结算付款",
+      status: "已付款",
+      statusTone: "success",
+      owner: "财务部",
+      currentNode: "付款完成",
+      nextStep: "归档查阅"
+    });
+  });
 });

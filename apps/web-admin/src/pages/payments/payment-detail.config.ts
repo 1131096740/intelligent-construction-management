@@ -125,9 +125,17 @@ export function buildPaymentDetailHeader(
     : paymentStatus;
   const nextStep = pickMetaItem(meta, "下一步动作");
   const owner = pickMetaItem(meta, "责任部门");
-  const currentStep = executionSteps.find((step) =>
-    step.status === "当前状态" || ["warning", "primary"].includes(step.tone)
+  const isTerminalPaidOrEnded = /^(?:已付款|已实付|已完成|已结束|已作废|已放弃)$/u.test(
+    visibleStatus.value.trim()
   );
+  const completedStep = isTerminalPaidOrEnded
+    ? [...executionSteps].reverse().find((step) => step.tone === "success" || /完成|结束/u.test(step.label))
+    : undefined;
+  const currentStep = isTerminalPaidOrEnded
+    ? undefined
+    : executionSteps.find((step) =>
+        step.status === "当前状态" || ["warning", "primary"].includes(step.tone)
+      );
   const normalizedTitle = title.startsWith(`${businessCode} · `)
     ? title.slice(`${businessCode} · `.length)
     : title;
@@ -138,7 +146,9 @@ export function buildPaymentDetailHeader(
     status: visibleStatus.value,
     statusTone: visibleStatus.tone ?? "default",
     owner: owner.value,
-    currentNode: currentStep?.label ?? nextStep.value,
+    currentNode: isTerminalPaidOrEnded
+      ? (completedStep?.label ?? (nextStep.value && nextStep.value !== "-" ? nextStep.value : visibleStatus.value))
+      : (currentStep?.label ?? nextStep.value),
     nextStep: nextStep.value
   };
 }

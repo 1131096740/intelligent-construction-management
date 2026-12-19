@@ -4,23 +4,34 @@
     aria-label="付款概览"
   >
     <section
-      v-if="businessEntryHistory.length"
+      v-if="latestSnapshotSummaryItems.length"
       class="content-panel"
       aria-label="付款申请提交记录"
     >
       <header class="section-heading">
         <div>
-          <h2>提交记录</h2>
-          <p>按付款申请创建时冻结的字段定义和值展示。</p>
+          <h2>提交冻结核心摘要</h2>
+          <p>按付款申请创建时冻结的关键业务字段精简展示（已自动过滤内部标识占位词）。</p>
         </div>
       </header>
-      <BusinessEntryGrid
-        v-for="snapshot in businessEntryHistory"
-        :key="`${snapshot.sceneKey}:${snapshot.revision}:${snapshot.frozenAt}`"
-        :definition="snapshot.definition"
-        :model-value="[frozenSnapshotDraft(snapshot)]"
-        :readonly="true"
-      />
+      <dl class="snapshot-summary-grid">
+        <div
+          v-for="item in latestSnapshotSummaryItems"
+          :key="item.key"
+          :class="{ 'snapshot-summary-grid__wide': item.wide }"
+        >
+          <dt>{{ item.label }}</dt>
+          <dd>
+            <JgCopyText
+              v-if="item.copyable"
+              :text="item.value"
+              :label="item.label"
+              :mono="item.mono"
+            />
+            <span v-else>{{ item.value }}</span>
+          </dd>
+        </div>
+      </dl>
     </section>
 
     <section class="content-panel content-panel--plain">
@@ -61,7 +72,7 @@
         </header>
         <dl class="info-list">
           <template
-            v-for="item in baseInfo"
+            v-for="item in normalizedBaseInfo"
             :key="item.label"
           >
             <dt>{{ item.label }}</dt>
@@ -72,6 +83,15 @@
                 :label="item.label"
                 :mono="isMonoPaymentLabel(item.label)"
               />
+              <template v-else-if="item.hasInvoiceConflict">
+                <t-tag
+                  size="small"
+                  variant="light"
+                  theme="warning"
+                >
+                  {{ item.value }}
+                </t-tag>
+              </template>
               <template v-else>{{ item.value }}</template>
             </dd>
           </template>
@@ -105,9 +125,25 @@
 </template>
 
 <script setup lang="ts">
-import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot } from "@jiangkong/shared-domain";
-import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
+import { computed } from "vue";
+import type { BusinessEntryFrozenSnapshot } from "@jiangkong/shared-domain";
 import JgCopyText from "../../../components/JgCopyText.vue";
+import { resolveInvoiceRequirementLabel } from "../../../components/JgInvoiceSlotCard.vue";
+import { formatYuanDisplay } from "../../../lib/money";
+import type { PaymentDetailMetaItem } from "../payment-detail.config";
+
+const props = defineProps<{
+  businessEntryHistory: BusinessEntryFrozenSnapshot[];
+  overviewMeta: PaymentDetailMetaItem[];
+  baseInfo: Array<{ label: string; value: string }>;
+  traceRules: string[];
+  executionBlockMessage: string;
+}>();
+
+const PLACEHOLDER_LABEL_PATTERN =
+  /^已选(?:已签结算|结算|合同|合同版本|付款条款|付款阶段)$/u;
+const UUID_VALUE_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function isCopyablePaymentLabel(label: string) {
   return /(?:银行账号|账号|开户行|统一社会信用代码|税号|编号|单号)/.test(label);
@@ -116,31 +152,106 @@ function isCopyablePaymentLabel(label: string) {
 function isMonoPaymentLabel(label: string) {
   return /(?:银行账号|账号|统一社会信用代码|税号|编号|单号)/.test(label);
 }
-import type { PaymentDetailMetaItem } from "../payment-detail.config";
 
-defineProps<{
-  businessEntryHistory: BusinessEntryFrozenSnapshot[];
-  overviewMeta: PaymentDetailMetaItem[];
-  baseInfo: Array<{ label: string; value: string }>;
-  traceRules: string[];
-  executionBlockMessage: string;
-}>();
+const agreementText = computed(() =>
+  props.baseInfo
+    .filter((item) => item.label.includes("付款约定"))
+    .map((item) => item.value)
+    .join("；")
+);
 
-function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEntryDraftPayload {
-  return {
-    sceneKey: snapshot.sceneKey,
-    definitionVersion: snapshot.definitionVersion,
-    target: snapshot.target,
-    expectedRevision: snapshot.revision,
-    values: snapshot.values
-  };
-}
+const normalizedBaseInfo = computed(() =>
+  props.baseInfo.map((item) => {
+    if (item.label !== "发票要求") {
+      return { ...item, hasInvoiceConflict: false };
+    }
+    const resolved = resolveInvoiceRequirementLabel(item.value, agreementText.value);
+    return {
+      ...item,
+      value: resolved.label,
+      hasInvoiceConflict: resolved.hasConflict
+    };
+  })
+);
+
+const latestSnapshotSummaryItems = computed(() => {
+  const snapshot = props.businessEntryHistory[props.businessEntryHistory.length - 1];
+  if (!snapshot) return [];
+  const fields = [...(snapshot.definition?.fields ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const items: Array<{
+    key: string;
+    label: string;
+    value: string;
+    wide: boolean;
+    copyable: boolean;
+    mono: boolean;
+  }> = [];
+
+  for (const field of fields) {
+    const rawValue = snapshot.values?.[field.key];
+    if (rawValue === null || rawValue === undefined || rawValue === "") continue;
+    let displayText = "";
+    if (field.type === "single_select") {
+      const matchedOption = field.options?.find((opt) => opt.value === String(rawValue));
+      const optionLabel = matchedOption?.label?.trim() ?? "";
+      if (PLACEHOLDER_LABEL_PATTERN.test(optionLabel)) continue;
+      if (!optionLabel && UUID_VALUE_PATTERN.test(String(rawValue).trim())) continue;
+      displayText = optionLabel || String(rawValue).trim();
+    } else if (field.type === "money") {
+      displayText = formatYuanDisplay(String(rawValue));
+    } else {
+      const text = String(rawValue).trim();
+      if (!text || PLACEHOLDER_LABEL_PATTERN.test(text) || UUID_VALUE_PATTERN.test(text)) continue;
+      displayText = text;
+    }
+    items.push({
+      key: field.key,
+      label: field.label,
+      value: displayText,
+      wide: field.type === "long_text",
+      copyable: field.key === "code",
+      mono: field.key === "code"
+    });
+  }
+  return items;
+});
 </script>
 
 <style scoped>
 .content-panel,
 .content-panel--plain {
   overflow: hidden;
+}
+
+.snapshot-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-lg);
+  margin: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.snapshot-summary-grid__wide {
+  grid-column: 1 / -1;
+}
+
+.snapshot-summary-grid dt {
+  margin: 0;
+  color: var(--jg-color-text-muted);
+  font-size: var(--jg-font-size-meta);
+}
+
+.snapshot-summary-grid dd {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .overview-grid {

@@ -1,0 +1,149 @@
+/* eslint-disable vue/one-component-per-file */
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { describe, expect, it } from "vitest";
+import JgInvoiceSlotCard, {
+  DEFAULT_VAT_RATE_OPTIONS,
+  UNSTRUCTURED_INVOICE_REQUIREMENT_LABEL,
+  calculateVatBreakdown,
+  createEmptyInvoiceSlotDraft,
+  formatInvoiceSlotSummary,
+  hasInvoiceAgreementConflict,
+  mergeVatRateOptions,
+  resolveInvoiceRequirementLabel
+} from "./JgInvoiceSlotCard.vue";
+
+function renderSlot(props: Record<string, unknown>) {
+  const app = createSSRApp({
+    render: () => h(JgInvoiceSlotCard, props)
+  });
+  app.component(
+    "TTag",
+    defineComponent({
+      props: { theme: String, variant: String },
+      setup(tagProps, { slots }) {
+        return () =>
+          h(
+            "span",
+            { "data-theme": tagProps.theme, "data-variant": tagProps.variant },
+            slots.default?.()
+          );
+      }
+    })
+  );
+  app.component(
+    "TButton",
+    defineComponent({
+      setup(_, { slots }) {
+        return () => h("button", slots.default?.());
+      }
+    })
+  );
+  app.component(
+    "TAlert",
+    defineComponent({
+      props: { theme: String, message: String },
+      setup(alertProps) {
+        return () =>
+          h("div", { "data-alert": alertProps.theme }, alertProps.message);
+      }
+    })
+  );
+  app.component("TSelect", defineComponent({ setup: () => () => h("div") }));
+  app.component("TInput", defineComponent({ setup: () => () => h("input") }));
+  app.component("TTextarea", defineComponent({ setup: () => () => h("textarea") }));
+  return renderToString(app);
+}
+
+describe("JgInvoiceSlotCard helpers and component", () => {
+  it("provides statutory default VAT rate options and merges enabled API options without duplicates", () => {
+    expect(DEFAULT_VAT_RATE_OPTIONS.map((item) => item.value)).toEqual([
+      "13",
+      "9",
+      "6",
+      "3",
+      "1",
+      "0"
+    ]);
+    expect(mergeVatRateOptions([])).toEqual(DEFAULT_VAT_RATE_OPTIONS);
+    const merged = mergeVatRateOptions([
+      { rateValue: "13.00", label: "增值税 13%", enabled: true, sortOrder: 1 },
+      { rateValue: "5", label: "征收率", enabled: true, sortOrder: 2 },
+      { rateValue: "17", label: "停用旧税率", enabled: false, sortOrder: 3 }
+    ]);
+    expect(merged[0]).toEqual({ value: "13", label: "增值税 13%" });
+    expect(merged[1]).toEqual({ value: "5", label: "5%（征收率）" });
+    expect(merged.some((item) => item.value === "17")).toBe(false);
+    expect(merged.some((item) => item.value === "9")).toBe(true);
+    expect(merged.some((item) => item.value === "0")).toBe(true);
+  });
+
+  it("computes tax-exclusive amount and tax amount with exact BigInt cent reconciliation", () => {
+    const r13 = calculateVatBreakdown("10000.00", "13");
+    expect(r13).not.toBeNull();
+    expect(r13!.taxInclusiveFormatted).toBe("¥10,000.00");
+    expect(r13!.taxExclusiveFormatted).toBe("¥8,849.56");
+    expect(r13!.taxAmountFormatted).toBe("¥1,150.44");
+    expect(r13!.taxExclusiveCents + r13!.taxAmountCents).toBe(r13!.taxInclusiveCents);
+
+    const r9 = calculateVatBreakdown("10900", "9");
+    expect(r9?.taxExclusiveFormatted).toBe("¥10,000.00");
+    expect(r9?.taxAmountFormatted).toBe("¥900.00");
+
+    const r0 = calculateVatBreakdown("5000.55", "0");
+    expect(r0?.taxExclusiveFormatted).toBe("¥5,000.55");
+    expect(r0?.taxAmountFormatted).toBe("¥0.00");
+
+    const subCent = calculateVatBreakdown("1000.005", "13");
+    expect(subCent?.taxInclusiveCents).toBe(100001n);
+    expect(subCent!.taxExclusiveCents + subCent!.taxAmountCents).toBe(100001n);
+
+    expect(calculateVatBreakdown("0", "13")).toBeNull();
+    expect(calculateVatBreakdown("-100", "13")).toBeNull();
+  });
+
+  it("detects contradiction between payment agreement invoice text and structured 不要求发票", () => {
+    expect(hasInvoiceAgreementConflict(false, "验收合格后凭增值税专用发票付款")).toBe(true);
+    expect(hasInvoiceAgreementConflict("不要求发票", "开具 13% 专票后支付")).toBe(true);
+    expect(hasInvoiceAgreementConflict("不要求发票", "验收后30日支付")).toBe(false);
+    expect(hasInvoiceAgreementConflict(true, "凭增值税专用发票付款")).toBe(false);
+
+    expect(
+      resolveInvoiceRequirementLabel("不要求发票", "凭增值税专用发票付款")
+    ).toEqual({
+      label: UNSTRUCTURED_INVOICE_REQUIREMENT_LABEL,
+      hasConflict: true
+    });
+    expect(resolveInvoiceRequirementLabel("不要求发票", "月结30天")).toEqual({
+      label: "不要求发票",
+      hasConflict: false
+    });
+  });
+
+  it("formats compact summary and renders collapsed conflict warning without blocking", async () => {
+    const draft = {
+      ...createEmptyInvoiceSlotDraft(),
+      invoiceType: "vat_special" as const,
+      invoiceNumber: "24440001",
+      taxRatePercent: "13",
+      taxInclusiveAmountYuan: "10000.00",
+      attachmentNote: "已附数电专票"
+    };
+    const summary = formatInvoiceSlotSummary(draft);
+    expect(summary).toContain("增值税专用发票");
+    expect(summary).toContain("24440001");
+    expect(summary).toContain("不含税 ¥8,849.56");
+    expect(summary).toContain("税额 ¥1,150.44");
+
+    const html = await renderSlot({
+      modelValue: draft,
+      structuredRequiresInvoice: false,
+      paymentAgreementText: "凭增值税专用发票付款",
+      defaultExpanded: false
+    });
+    expect(html).toContain("待核对发票约定");
+    expect(html).toContain(UNSTRUCTURED_INVOICE_REQUIREMENT_LABEL);
+    expect(html).toContain("展开填写 / 演算税额");
+    expect(html).toContain("增值税专用发票");
+  });
+});
