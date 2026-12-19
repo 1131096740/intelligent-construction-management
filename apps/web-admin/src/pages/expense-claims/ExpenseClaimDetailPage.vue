@@ -146,6 +146,7 @@ const loading = ref(false);
 const loadError = ref("");
 const actionError = ref("");
 const submitting = ref(false);
+const resubmittingAfterDraftSave = ref(false);
 const abandonVisible = ref(false);
 const abandonError = ref("");
 const abandonTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string } | null>(null);
@@ -577,13 +578,44 @@ usePageTitle(
 function formatPaymentMethodLabel(value: string | null | undefined) {
   return formatExpensePaymentMethodLabel(value);
 }
+const PERSON_ROLE_PREFIX_RE =
+  /^(?:董事长|总经理|副总经理|副总|项目经理|财务主管|财务总监|综合部主管|综合主管|合同主管|预算主管|材料主管|工程部主管|工程主管|部门主管|技术负责人|安全员|施工员|材料员|预算员|合同员|资料员|质检员|会计|出纳|工长|主管|总监|经理|经办人|申请人)[\s·/\-—]+/u;
+
+function normalizeExpensePersonName(value: string | null | undefined): string {
+  const base = (value ?? "")
+    .normalize("NFKC")
+    .trim()
+    .replace(/\s+/gu, " ");
+  if (!base) return "";
+  const stripped = base.replace(PERSON_ROLE_PREFIX_RE, "").trim();
+  return stripped || base;
+}
+
+function isSameExpensePerson(
+  left: string | null | undefined,
+  right: string | null | undefined
+): boolean {
+  const normalizedLeft = normalizeExpensePersonName(left);
+  const normalizedRight = normalizeExpensePersonName(right);
+  return Boolean(normalizedLeft && normalizedRight && normalizedLeft === normalizedRight);
+}
+
 const resolvedPayeeDisplay = computed(() => resolveExpensePayeeDisplay(detail.value, ""));
-const detailHeaderOwner = computed(() =>
-  formatExpenseOwnerDisplay(detail.value?.applicantNameSnapshot, detail.value?.handledByNameSnapshot)
-);
-const isProxySubmission = computed(() =>
-  isExpenseProxySubmission(detail.value?.applicantNameSnapshot, detail.value?.handledByNameSnapshot)
-);
+const detailHeaderOwner = computed(() => {
+  const applicant = detail.value?.applicantNameSnapshot;
+  const handler = detail.value?.handledByNameSnapshot;
+  // 规范化岗位前缀（如「工长 蒋工」与「蒋工」）后视为同一人，避免误标代办。
+  if (isSameExpensePerson(applicant, handler)) {
+    return (applicant ?? handler ?? "").trim();
+  }
+  return formatExpenseOwnerDisplay(applicant, handler);
+});
+const isProxySubmission = computed(() => {
+  const applicant = detail.value?.applicantNameSnapshot;
+  const handler = detail.value?.handledByNameSnapshot;
+  if (isSameExpensePerson(applicant, handler)) return false;
+  return isExpenseProxySubmission(applicant, handler);
+});
 
 async function copyBankAccount(accountNumber: string | null | undefined) {
   const text = accountNumber?.trim();
@@ -1173,11 +1205,21 @@ function openReturnedDraftEditor() {
   if (!detail.value || !detail.value.canEditReturnedDraft) return;
   void router.push(`${detailPagePath.value}/修改草稿`);
 }
-async function saveReturnedDraft() {
+async function saveReturnedDraft(resubmitAfterSave = false) {
+  const shouldResubmit = resubmitAfterSave === true;
   const target = draftEditTarget.value;
   const row = detail.value;
   if (!target || !row || submitting.value || !matchesExpenseActor(target.claimId, target.actorId)) return;
+  if (shouldResubmit && attachmentUploading.value) {
+    draftWriteError.value = "附件正在上传中，请等待上传完成后再保存并提交审批";
+    return;
+  }
+  if (shouldResubmit && failedAttachmentFiles.value.length > 0) {
+    draftWriteError.value = "仍有未上传成功的附件，请先重试上传或清除失败记录后再保存并提交审批";
+    return;
+  }
   submitting.value = true;
+  resubmittingAfterDraftSave.value = shouldResubmit;
   draftWriteError.value = "";
   try {
     const {
@@ -1290,6 +1332,16 @@ async function saveReturnedDraft() {
       });
     }
     await editReturnedExpenseClaimWithCapability(target.claimId, payload, target);
+    if (shouldResubmit) {
+      try {
+        await submitExpenseClaimWithCapability(target.claimId, target.actorId);
+        void MessagePlugin.success("修改已保存并已重新提交审批");
+      } catch (submitError) {
+        void MessagePlugin.warning(
+          `修改已保存，但重新提交审批未完成：${formatUnknownApiError(submitError, "请在详情页核对后点击提交审批")}`
+        );
+      }
+    }
     if (draftEditTarget.value === target) draftEditorVisible.value = false;
     if (props.actionPage === "edit-draft") {
       bypassActionLeaveGuard = true;
@@ -1300,7 +1352,10 @@ async function saveReturnedDraft() {
     }
   } catch (error) {
     if (draftEditTarget.value === target) draftWriteError.value = formatUnknownApiError(error, "修改费用草稿失败");
-  } finally { submitting.value = false; }
+  } finally {
+    submitting.value = false;
+    resubmittingAfterDraftSave.value = false;
+  }
 }
 function isReviewTargetCurrent(target: NonNullable<typeof reviewTarget.value>) {
   return reviewVisible.value && reviewTarget.value === target &&
@@ -2579,14 +2634,24 @@ watch(
             >
               取消并返回
             </JgActionButton>
-            <t-button
-              v-if="actionPage === 'edit-draft' && detail.canEditReturnedDraft"
-              theme="primary"
-              :loading="submitting"
-              @click="saveReturnedDraft"
-            >
-              保存修改
-            </t-button>
+            <template v-if="actionPage === 'edit-draft' && detail.canEditReturnedDraft">
+              <t-button
+                variant="outline"
+                :loading="submitting && !resubmittingAfterDraftSave"
+                :disabled="submitting"
+                @click="saveReturnedDraft(false)"
+              >
+                保存修改
+              </t-button>
+              <t-button
+                theme="primary"
+                :loading="submitting && resubmittingAfterDraftSave"
+                :disabled="submitting || attachmentUploading"
+                @click="saveReturnedDraft(true)"
+              >
+                保存并重新提交审批
+              </t-button>
+            </template>
             <t-button
               v-else-if="actionPage === 'adjust-payment-subject' && detail.paymentSubjectPermissions.canAdjust"
               theme="primary"

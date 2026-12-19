@@ -442,5 +442,38 @@ describe("JgLedgerTable", () => {
     expect(sfcSource).toContain('setAttribute("scope", th.colSpan > 1 ? "colgroup" : "col")');
     expect(sfcSource).toContain("--jg-color-bg-zebra");
     expect(sfcSource).toContain("--jg-color-bg-table-hover");
+    expect(sfcSource).toContain("jg-ledger-table__row--keyboard-active");
+    expect(sfcSource).toContain("useListKeyboardNav");
+    expect(sfcSource).toContain("JgCopyText");
+  });
+
+  it("auto-attaches JgCopyText only for plain code/money columns without custom slots", async () => {
+    const container = makeNode("root");
+    const app = testRenderer.createApp({
+      render: () =>
+        h(
+          JgLedgerTable,
+          {
+            data: [{ id: "r1", code: "HT-2026-001", amount: "¥100.00", remark: "备注" }],
+            columns: [
+              { colKey: "code", title: "合同编号", className: "jg-col-role--code" },
+              { colKey: "amount", title: "金额", className: "jg-col-role--money" },
+              { colKey: "remark", title: "备注" }
+            ]
+          },
+          {
+            amount: ({ row }: { row: { amount: string } }) => h("span", `自定义:${row.amount}`)
+          }
+        )
+    });
+    registerTDesignStubs(app);
+    app.mount(container);
+    await nextTick();
+
+    const tTable = findNodes(container, (node) => node.tag === "TTable")[0];
+    const resolvedCols = tTable.props.columns as Array<{ colKey: string; cell?: unknown }>;
+    expect(typeof resolvedCols.find((c) => c.colKey === "code")?.cell).toBe("function");
+    expect(resolvedCols.find((c) => c.colKey === "amount")?.cell).toBeUndefined();
+    expect(resolvedCols.find((c) => c.colKey === "remark")?.cell).toBeUndefined();
   });
 });

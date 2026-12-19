@@ -7,8 +7,51 @@ import {
   type AdminNavigationItem
 } from "../routes/route-records";
 import type { JgNavIconName } from "../components/JgNavIcon.vue";
+import { matchesPinyinQuery, toPinyinInitials } from "./pinyin-match";
 
-export type CommandPaletteItemKind = "navigation" | "quick_create" | "recent" | "global_search";
+export type CommandPaletteItemKind =
+  | "navigation"
+  | "quick_create"
+  | "recent"
+  | "business_record"
+  | "global_search";
+
+export interface CommandPaletteBusinessRecordInput {
+  contracts?: ReadonlyArray<{
+    id: string;
+    contractId?: string;
+    contractVersionId?: string;
+    originalSignedNumberState?: "available" | "unavailable";
+    contractNo: string;
+    name: string;
+    project: string;
+    counterparty: string;
+    amount: string;
+    currentNode: string;
+  }>;
+  settlements?: ReadonlyArray<{
+    id: string;
+    settlementNo: string;
+    contractNo: string;
+    contractName?: string;
+    counterparty?: string;
+    project: string;
+    period: string;
+    amount: string;
+    currentNode: string;
+  }>;
+  payments?: ReadonlyArray<{
+    id: string;
+    paymentNo: string;
+    settlementNo: string;
+    contractNo: string;
+    contractName?: string;
+    project: string;
+    requestedAmount: string;
+    approvalStatus: string;
+    paymentStatus: string;
+  }>;
+}
 
 export interface CommandPaletteItem {
   id: string;
@@ -314,10 +357,99 @@ export function clearRecentCommandRecords(
   }
 }
 
+export function buildBusinessRecordCommandItems(
+  input: CommandPaletteBusinessRecordInput
+): CommandPaletteItem[] {
+  const items: CommandPaletteItem[] = [];
+
+  for (const row of input.contracts ?? []) {
+    const directVersion =
+      (row.originalSignedNumberState === "available" || row.originalSignedNumberState === "unavailable") &&
+      row.contractId &&
+      row.contractVersionId
+        ? `${encodeURIComponent(row.contractId)}?versionId=${encodeURIComponent(row.contractVersionId)}`
+        : null;
+    items.push({
+      id: `biz:contract:${directVersion ?? row.id}`,
+      kind: "business_record",
+      title: `${row.contractNo} · ${row.name}`,
+      subtitle: `合同 · ${row.project} · ${row.counterparty} · ${row.amount} · ${row.currentNode}`,
+      path: `/合同管理/${directVersion ?? encodeURIComponent(row.id)}`,
+      icon: "contract",
+      keywords: [row.contractNo, row.name, row.project, row.counterparty, row.amount, row.currentNode, "合同"].join(" "),
+      openInNewTab: false
+    });
+  }
+
+  for (const row of input.settlements ?? []) {
+    items.push({
+      id: `biz:settlement:${row.id}`,
+      kind: "business_record",
+      title: `${row.settlementNo} · ${row.project}`,
+      subtitle: `结算 · ${row.contractNo}${row.period ? ` · ${row.period}` : ""} · ${row.amount} · ${row.currentNode}`,
+      path: `/结算管理/${encodeURIComponent(row.id)}`,
+      icon: "settlement",
+      keywords: [
+        row.settlementNo,
+        row.contractNo,
+        row.contractName ?? "",
+        row.counterparty ?? "",
+        row.project,
+        row.period,
+        row.amount,
+        row.currentNode,
+        "结算"
+      ].join(" "),
+      openInNewTab: false
+    });
+  }
+
+  for (const row of input.payments ?? []) {
+    items.push({
+      id: `biz:payment:${row.id}`,
+      kind: "business_record",
+      title: `${row.paymentNo} · ${row.project}`,
+      subtitle: `付款 · ${row.settlementNo || row.contractNo} · ${row.requestedAmount} · ${row.paymentStatus}`,
+      path: `/付款管理/${encodeURIComponent(row.id)}`,
+      icon: "payment",
+      keywords: [
+        row.paymentNo,
+        row.settlementNo,
+        row.contractNo,
+        row.contractName ?? "",
+        row.project,
+        row.requestedAmount,
+        row.approvalStatus,
+        row.paymentStatus,
+        "付款"
+      ].join(" "),
+      openInNewTab: false
+    });
+  }
+
+  return items;
+}
+
+export function filterBusinessRecordCommandItems(
+  items: readonly CommandPaletteItem[],
+  rawQuery: string,
+  limit = 8
+): CommandPaletteItem[] {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return [];
+  return items
+    .map((item) => ({ item, score: scoreCommandMatch(item, trimmed) }))
+    .filter((entry) => entry.score > 0)
+    .sort((left, right) => right.score - left.score)
+    .slice(0, limit)
+    .map((entry) => entry.item);
+}
+
 export function buildAuthorizedCommandItems(options: {
   roleKeys: readonly RoleKey[] | undefined;
   globalRoleKeys?: readonly RoleKey[];
   recentRecords?: readonly RecentSessionRecord[];
+  businessRecords?: readonly CommandPaletteItem[];
   query?: string;
 }): CommandPaletteItem[] {
   const globalRoles = options.globalRoleKeys ?? [];
@@ -382,6 +514,13 @@ export function buildAuthorizedCommandItems(options: {
     .sort((left, right) => right.score - left.score)
     .map((entry) => entry.item);
 
+  const matchedBusinessRecords = options.businessRecords?.length
+    ? filterBusinessRecordCommandItems(options.businessRecords, trimmedQuery, 8)
+    : [];
+  if (matchedBusinessRecords.length) {
+    ranked.push(...matchedBusinessRecords);
+  }
+
   if (canGlobalSearch) {
     ranked.push({
       id: `global-search:${trimmedQuery}`,
@@ -421,11 +560,22 @@ export function scoreCommandMatch(item: CommandPaletteItem, rawQuery: string): n
   if (title.includes(query)) return 85;
   if (corpus.includes(query)) return 70;
 
-  if (tokens.length > 1 && tokens.every((token) => corpus.includes(token))) {
+  const compactQuery = query.replace(/\s+/gu, "");
+  const titleInitials = toPinyinInitials(item.title);
+  if (compactQuery && titleInitials) {
+    if (titleInitials === compactQuery) return 92;
+    if (titleInitials.startsWith(compactQuery)) return 80;
+    if (titleInitials.includes(compactQuery)) return 64;
+  }
+
+  if (tokens.length > 1 && tokens.every((token) => corpus.includes(token) || matchesPinyinQuery(corpus, token))) {
     return 60;
   }
 
-  const compactQuery = query.replace(/\s+/gu, "");
+  if (compactQuery.length >= 2 && matchesPinyinQuery(corpus, compactQuery)) {
+    return 52;
+  }
+
   if (compactQuery.length >= 2 && isSubsequence(compactQuery, title)) {
     return 45;
   }
@@ -444,6 +594,7 @@ export interface CommandPaletteSection {
 
 const SECTION_LABELS: Record<CommandPaletteItemKind, string> = {
   recent: "最近访问单据",
+  business_record: "业务单据直达",
   quick_create: "快捷新建单据",
   navigation: "业务导航",
   global_search: "全局搜索"
@@ -451,6 +602,7 @@ const SECTION_LABELS: Record<CommandPaletteItemKind, string> = {
 
 const SECTION_ORDER: readonly CommandPaletteItemKind[] = [
   "recent",
+  "business_record",
   "quick_create",
   "navigation",
   "global_search"

@@ -3,7 +3,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { useRouter } from "vue-router";
 import {
+  fetchContractLedger,
+  fetchPaymentLedger,
+  fetchSettlementLedger
+} from "../api/core-flow-read.api";
+import {
   buildAuthorizedCommandItems,
+  buildBusinessRecordCommandItems,
   groupCommandPaletteItems,
   isCommandPaletteShortcut,
   readRecentCommandRecords,
@@ -30,6 +36,12 @@ const emit = defineEmits<{
 const router = useRouter();
 const searchQuery = ref("");
 const activeIndex = ref(0);
+const businessRecords = ref<CommandPaletteItem[]>([]);
+const businessSearchLoading = ref(false);
+let businessRecordsLoaded = false;
+let businessSearchTimer: ReturnType<typeof setTimeout> | undefined;
+let businessSearchRequestId = 0;
+const BUSINESS_SEARCH_DEBOUNCE_MS = 250;
 const paletteRef = ref<HTMLElement | null>(null);
 const inputWrapRef = ref<HTMLElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
@@ -53,9 +65,52 @@ const items = computed(() =>
     roleKeys: props.roleKeys,
     globalRoleKeys: props.globalRoleKeys,
     recentRecords: recentRecords.value,
+    businessRecords: businessRecords.value,
     query: searchQuery.value
   })
 );
+
+function shouldTriggerBusinessSearch(rawQuery: string): boolean {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return false;
+  if (/[\u4e00-\u9fff]/u.test(trimmed)) return true;
+  return trimmed.length >= 2;
+}
+
+function clearBusinessSearchTimer() {
+  if (businessSearchTimer) {
+    clearTimeout(businessSearchTimer);
+    businessSearchTimer = undefined;
+  }
+}
+
+async function ensureBusinessRecordsLoaded(requestId: number) {
+  if (businessRecordsLoaded || !isPaletteOpen.value) return;
+  businessSearchLoading.value = true;
+  try {
+    const [contractsRes, settlementsRes, paymentsRes] = await Promise.allSettled([
+      fetchContractLedger(),
+      fetchSettlementLedger(),
+      fetchPaymentLedger()
+    ]);
+    if (requestId !== businessSearchRequestId || !isPaletteOpen.value) return;
+    businessRecords.value = buildBusinessRecordCommandItems({
+      contracts: contractsRes.status === "fulfilled" ? contractsRes.value.rows : [],
+      settlements: settlementsRes.status === "fulfilled" ? settlementsRes.value.rows : [],
+      payments: paymentsRes.status === "fulfilled" ? paymentsRes.value.rows : []
+    });
+    businessRecordsLoaded = true;
+  } catch {
+    // 无权或网络异常时静默降级，保证路由导航搜索始终瞬时可用。
+    if (requestId === businessSearchRequestId) {
+      businessRecords.value = [];
+    }
+  } finally {
+    if (requestId === businessSearchRequestId) {
+      businessSearchLoading.value = false;
+    }
+  }
+}
 
 const groupedPalette = computed(() => groupCommandPaletteItems(items.value));
 const groupedSections = computed(() => groupedPalette.value.sections);
@@ -76,17 +131,40 @@ watch(visualItems, (nextItems) => {
   }
 });
 
-watch(searchQuery, () => {
+watch(searchQuery, (nextQuery) => {
   activeIndex.value = 0;
+  clearBusinessSearchTimer();
+  if (!isPaletteOpen.value || businessRecordsLoaded || !shouldTriggerBusinessSearch(nextQuery)) {
+    return;
+  }
+  const requestId = ++businessSearchRequestId;
+  businessSearchTimer = setTimeout(() => {
+    businessSearchTimer = undefined;
+    void ensureBusinessRecordsLoaded(requestId);
+  }, BUSINESS_SEARCH_DEBOUNCE_MS);
 });
 
 watch(
   isPaletteOpen,
   (open) => {
+    clearBusinessSearchTimer();
+    businessSearchRequestId += 1;
+    businessSearchLoading.value = false;
     if (open) {
       searchQuery.value = "";
       activeIndex.value = 0;
     }
+  }
+);
+
+watch(
+  () => props.userId,
+  () => {
+    clearBusinessSearchTimer();
+    businessSearchRequestId += 1;
+    businessRecordsLoaded = false;
+    businessRecords.value = [];
+    businessSearchLoading.value = false;
   }
 );
 
@@ -171,6 +249,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearBusinessSearchTimer();
+  businessSearchRequestId += 1;
   window.removeEventListener("keydown", handleGlobalKeydown);
 });
 </script>
@@ -216,7 +296,7 @@ onBeforeUnmount(() => {
           aria-expanded="true"
           aria-controls="jg-cmd-listbox"
           :aria-activedescendant="activeOptionId"
-          placeholder="搜索菜单、新建单据、最近访问，或回车直达全局搜索…"
+          placeholder="搜索菜单（支持拼音如 ht / fk）、项目、合同/结算/付款编号…"
         />
         <t-button
           variant="text"
@@ -236,6 +316,13 @@ onBeforeUnmount(() => {
         role="listbox"
         aria-label="快捷跳转候选列表"
       >
+        <div
+          v-if="businessSearchLoading"
+          class="jg-cmd__loading"
+          role="status"
+        >
+          正在检索可访问的项目与业务单据…
+        </div>
         <template v-if="groupedSections.length">
           <section
             v-for="section in groupedSections"
@@ -285,10 +372,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <footer class="jg-cmd__footer">
+      <footer
+        class="jg-cmd__footer"
+        aria-label="键盘快捷键速查"
+      >
         <span>↑↓ 选择</span>
         <span>Enter 打开</span>
         <span>Esc 关闭</span>
+        <span>台账页 j/k 移动</span>
+        <span>/ 聚焦搜索</span>
+        <span>? 快捷键提示</span>
       </footer>
     </div>
   </t-dialog>
@@ -396,6 +489,12 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.jg-cmd__loading {
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .jg-cmd__empty {

@@ -72,4 +72,12 @@ describe("JgBusinessGrid editor registry", () => {
       expect(procurementSource).toContain(`${field}: row.${field} ?? ""`);
     }
   });
+
+  it("enables column resizing and hides third-party RevoGrid attribution", () => {
+    const gridSource = readFileSync(new URL("./JgBusinessGrid.vue", import.meta.url), "utf8");
+    expect(gridSource).toContain(':resize="true"');
+    expect(gridSource).toContain(':hide-attribution="true"');
+    expect(gridSource).toContain(":deep(revogr-attribution)");
+    expect(gridSource).toContain('a[href*="rv-grid.com"]');
+  });
 });

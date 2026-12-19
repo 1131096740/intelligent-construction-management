@@ -7,6 +7,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import * as ledgerTotalsModule from "../lib/ledger-totals";
+import * as listKeyboardNavModule from "../lib/use-list-keyboard-nav";
 import * as ledgerTableConfigModule from "./jg-ledger-table.config";
 
 function compileClientLedgerTable(): Vue.Component {
@@ -30,6 +31,8 @@ function compileClientLedgerTable(): Vue.Component {
   const deps: Record<string, unknown> = {
     vue: Vue,
     "../lib/ledger-totals": ledgerTotalsModule,
+    "../lib/use-list-keyboard-nav": listKeyboardNavModule,
+    "./JgCopyText.vue": { default: defineComponent({ setup: () => () => h("span") }) },
     "./LedgerColumnSettings.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "./jg-ledger-table.config": ledgerTableConfigModule
   };

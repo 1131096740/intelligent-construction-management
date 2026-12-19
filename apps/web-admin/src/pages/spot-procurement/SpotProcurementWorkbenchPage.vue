@@ -9,6 +9,7 @@ import {
 } from "../../lib/ledger-totals";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
+import { createPinyinSelectFilter } from "../../lib/pinyin-match";
 import { useAuthStore } from "../../auth/auth.store";
 import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -105,7 +106,24 @@ const entryDefinitions = ref<SpotProcurementApplicationDefinitionsReadModel | nu
 const capabilityBusy = ref(false);
 const createVisible = ref(false);
 const createBusy = ref(false);
+const createRedirectToSubmit = ref(false);
 const createError = ref("");
+const createFieldTouched = reactive({
+  projectId: false,
+  estimatedTotalAmount: false
+});
+const pinyinSelectFilter = createPinyinSelectFilter();
+const createProjectFieldError = computed(() =>
+  createFieldTouched.projectId && !createForm.projectId ? "请选择项目后再保存或提交审批。" : ""
+);
+const createAmountFieldError = computed(() => {
+  if (!createFieldTouched.estimatedTotalAmount) return "";
+  const raw = createForm.estimatedTotalAmount?.trim() ?? "";
+  if (!raw) return "";
+  return /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/u.test(raw) && Number(raw) >= 0
+    ? ""
+    : "预计总金额格式不正确，请填写非负数字（最多两位小数）或留空。";
+});
 type SavedRequestDraft = {id: string; versionId: string; revision: number};
 const savedRequestDraft = ref<SavedRequestDraft | undefined>();
 const createSaveStatus = ref("");
@@ -793,9 +811,17 @@ async function loadCapabilities(projectId: string) {
   }
 }
 
-function saveDraft() { return persistDraft(false); }
+function saveDraft(redirectToSubmit = false) {
+  createFieldTouched.projectId = true;
+  createFieldTouched.estimatedTotalAmount = true;
+  if (createAmountFieldError.value) {
+    createError.value = createAmountFieldError.value;
+    return;
+  }
+  return persistDraft(false, redirectToSubmit === true);
+}
 
-async function persistDraft(automatic: boolean) {
+async function persistDraft(automatic: boolean, redirectToSubmit = false) {
   await nextTick();
   if (createEditorPending.value && createEditorBuffered.value) {
     createError.value = "请先按Tab或Enter确认当前单元格，填写仍保留，本次尚未保存";
@@ -809,6 +835,7 @@ async function persistDraft(automatic: boolean) {
     return;
   }
   createBusy.value = true;
+  createRedirectToSubmit.value = !automatic && redirectToSubmit;
   createSaveStatus.value = "保存中";
   createError.value = "";
   creationRequestStarted = false;
@@ -892,7 +919,11 @@ async function persistDraft(automatic: boolean) {
     submissionUncertain.value = false;
     createVisible.value = false;
     resetCreateForm();
-    await MessagePlugin.success(`零星材料采购草稿已保存，采购申请单号为 ${result.code}。`);
+    await MessagePlugin.success(
+      redirectToSubmit
+        ? `草稿已保存（${result.code}），正在打开详情页供核对并提交审批。`
+        : `零星材料采购草稿已保存，采购申请单号为 ${result.code}。`
+    );
     await router.push(`/零星采购/${encodeURIComponent(result.procurementId)}`);
     });
   } catch (error) {
@@ -903,6 +934,7 @@ async function persistDraft(automatic: boolean) {
     if (creationRequestStarted && (status === 409 || !status || status >= 500)) {submissionUncertain.value = true; createSaveStatus.value = "保存结果待核对，请保留当前填写并核对服务器最新内容"; persistRecovery();}
   } finally {
     createBusy.value = false;
+    createRedirectToSubmit.value = false;
     if (createVisible.value && !submissionUncertain.value && JSON.stringify(createForm) !== requestedSignature) queueCreateSave();
   }
 }
@@ -990,6 +1022,8 @@ function resetCreateForm() {
   savedCreateSignature = "";
   createSaveStatus.value = "";
   createForm.projectId = "";
+  createFieldTouched.projectId = false;
+  createFieldTouched.estimatedTotalAmount = false;
   createForm.applicationDepartment = "";
   createForm.applicationName = "";
   createForm.requestedArrivalAt = "";
@@ -1134,7 +1168,9 @@ onMounted(() => {
             <t-select
               v-model="filters.projectId"
               :options="projectOptions"
-              placeholder="全部项目"
+              filterable
+              :filter="pinyinSelectFilter"
+              placeholder="全部项目（支持拼音）"
             />
           </label>
         </template>
@@ -1407,11 +1443,33 @@ onMounted(() => {
       :close-btn="!createBusy"
       :close-on-esc-keydown="false"
       destroy-on-close
-      :confirm-btn="{ content: '保存草稿', theme: 'primary', loading: createBusy, disabled: Boolean(createDisabledReason) }"
-      :cancel-btn="{ content: '取消', disabled: createBusy }"
-      @confirm="saveDraft"
       @close="closeCreate"
     >
+      <template #footer>
+        <t-button
+          variant="outline"
+          :disabled="createBusy"
+          @click="closeCreate"
+        >
+          取消
+        </t-button>
+        <t-button
+          variant="outline"
+          :loading="createBusy && !createRedirectToSubmit"
+          :disabled="createBusy || Boolean(createDisabledReason)"
+          @click="saveDraft(false)"
+        >
+          保存草稿
+        </t-button>
+        <t-button
+          theme="primary"
+          :loading="createBusy && createRedirectToSubmit"
+          :disabled="createBusy || Boolean(createDisabledReason)"
+          @click="saveDraft(true)"
+        >
+          保存并前往提交审批
+        </t-button>
+      </template>
       <p role="status">
         {{ createSaveStatus }}
       </p>
@@ -1445,9 +1503,17 @@ onMounted(() => {
               :value="createForm.projectId"
               :options="createProjectOptions"
               :disabled="projectLockedByAttachments || submissionUncertain || !recoveryReady"
-              placeholder="请选择项目"
+              filterable
+              :filter="pinyinSelectFilter"
+              placeholder="请选择项目（支持拼音搜索）"
               @change="handleCreateProjectChange"
+              @blur="createFieldTouched.projectId = true"
             />
+            <small
+              v-if="createProjectFieldError"
+              class="create-field-error"
+              role="alert"
+            >{{ createProjectFieldError }}</small>
             <small v-if="projectLockedByAttachments">附件属于当前项目；请先保存草稿，或移除附件后再切换项目。</small>
           </label>
           <label class="form-field">
@@ -1493,7 +1559,12 @@ onMounted(() => {
           <label class="form-field form-field--wide"><span>申请预计总金额（元，可空）</span><t-input
             v-model="createForm.estimatedTotalAmount"
             placeholder="未确定请留空；仅供采购核对"
-          /></label>
+            @blur="createFieldTouched.estimatedTotalAmount = true"
+          /><small
+            v-if="createAmountFieldError"
+            class="create-field-error"
+            role="alert"
+          >{{ createAmountFieldError }}</small></label>
           <label class="form-field form-field--wide">
             <span>物资用途及采购原因（可空）</span>
             <t-textarea
@@ -1696,6 +1767,10 @@ onMounted(() => {
 .form-field b {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.form-field > small.create-field-error {
+  color: var(--jg-color-danger);
 }
 
 .form-grid {

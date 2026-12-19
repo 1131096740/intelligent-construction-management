@@ -34,6 +34,7 @@ import {
   findSameNameSystemUser
 } from "../../lib/external-loan-borrower";
 import { normalizeDateOnlyInput } from "../../lib/business-entry-adapters";
+import { createPinyinSelectFilter } from "../../lib/pinyin-match";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
@@ -73,10 +74,63 @@ const auth = useAuthStore();
 const workbenchPath = "/费用与报销工作台";
 
 const options = ref<ExpenseClaimCreateOptions | null>(null);
+const pinyinSelectFilter = createPinyinSelectFilter();
 const loadingOptions = ref(false);
 const saving = ref(false);
 const submittingAfterSave = ref(false);
 const error = ref("");
+const fieldErrors = reactive({
+  reason: "",
+  applicantName: "",
+  applicantUserId: "",
+  paymentSubjectChoice: "",
+  incidentalExpenseCategory: ""
+});
+
+function validateReasonOnBlur() {
+  fieldErrors.reason = form.reason.trim()
+    ? ""
+    : form.claimType === "loan"
+      ? "请填写借款事由"
+      : "请填写报销事由";
+}
+
+function validateApplicantNameOnBlur() {
+  fieldErrors.applicantName =
+    form.applicantMode === "no_account" && !form.applicantName.trim()
+      ? form.claimType === "loan"
+        ? "请填写借款人姓名"
+        : "请填写报销人姓名"
+      : "";
+}
+
+function validateApplicantUserOnBlur() {
+  fieldErrors.applicantUserId =
+    form.applicantMode === "system_user" && !form.applicantUserId
+      ? "请选择实际报销人或借款人"
+      : "";
+}
+
+function validatePaymentSubjectOnBlur() {
+  if (form.claimType === "loan") {
+    fieldErrors.paymentSubjectChoice = "";
+    return;
+  }
+  fieldErrors.paymentSubjectChoice = resolvedPaymentSubject.value.kind
+    ? !form.projectId && resolvedPaymentSubject.value.kind === "pending"
+      ? "公司日常费用请明确付款公司或公共现金"
+      : ""
+    : form.projectId
+      ? "请选择拟付款主体"
+      : "请选择承担与付款主体";
+}
+
+function validateCategoryOnBlur() {
+  fieldErrors.incidentalExpenseCategory =
+    form.claimType === "incidental_expense" && !form.incidentalExpenseCategory
+      ? "请选择费用分类"
+      : "";
+}
 const leaveConfirmVisible = ref(false);
 const pendingLeaveTarget = ref<RouteLocationRaw | null>(null);
 let bypassLeaveGuard = false;
@@ -1386,11 +1440,17 @@ onBeforeUnmount(() => {
                 v-if="form.claimType === 'incidental_expense'"
                 label="费用分类"
                 required-mark
+                :status="fieldErrors.incidentalExpenseCategory ? 'error' : undefined"
+                :tips="fieldErrors.incidentalExpenseCategory || undefined"
               >
                 <t-select
                   v-model="form.incidentalExpenseCategory"
                   :options="incidentalExpenseCategoryOptions"
-                  placeholder="选择非材料临时服务、临时机械台班、零星用工等分类"
+                  filterable
+                  :filter="pinyinSelectFilter"
+                  placeholder="选择非材料临时服务、临时机械台班、零星用工等分类（支持拼音）"
+                  @change="validateCategoryOnBlur"
+                  @blur="validateCategoryOnBlur"
                 />
               </t-form-item>
 
@@ -1418,7 +1478,9 @@ onBeforeUnmount(() => {
                     :key="`${form.claimType}:${isSelfApplicant}`"
                     :value="form.projectId"
                     :options="projectOptions"
-                    placeholder="选择所属项目，或不选走公司日常"
+                    filterable
+                    :filter="pinyinSelectFilter"
+                    placeholder="选择所属项目（支持拼音搜索），或不选走公司日常"
                     @change="handleProjectSelect"
                   />
                 </t-form-item>
@@ -1426,11 +1488,17 @@ onBeforeUnmount(() => {
                   v-if="form.claimType !== 'loan'"
                   :label="form.projectId ? '拟付款主体' : '承担与付款主体'"
                   required-mark
+                  :status="fieldErrors.paymentSubjectChoice ? 'error' : undefined"
+                  :tips="fieldErrors.paymentSubjectChoice || undefined"
                 >
                   <t-select
                     v-model="form.paymentSubjectChoice"
                     :options="paymentSubjectOptions"
+                    filterable
+                    :filter="pinyinSelectFilter"
                     :placeholder="form.projectId ? '选择我方公司、公共现金或待付款时确定' : '选择主体公司或公共现金'"
+                    @change="validatePaymentSubjectOnBlur"
+                    @blur="validatePaymentSubjectOnBlur"
                   />
                 </t-form-item>
                 <t-form-item
@@ -1485,13 +1553,18 @@ onBeforeUnmount(() => {
                   v-if="form.applicantMode === 'system_user'"
                   label="选择同事"
                   required-mark
+                  :status="fieldErrors.applicantUserId ? 'error' : undefined"
+                  :tips="fieldErrors.applicantUserId || undefined"
                 >
                   <t-select
                     v-model="form.applicantUserId"
                     :options="applicantOptions"
                     :disabled="lockedToSelfApplicant"
                     filterable
-                    placeholder="请选择实际报销人/借款人"
+                    :filter="pinyinSelectFilter"
+                    placeholder="请选择实际报销人/借款人（支持拼音）"
+                    @change="validateApplicantUserOnBlur"
+                    @blur="validateApplicantUserOnBlur"
                   />
                 </t-form-item>
               </div>
@@ -1509,6 +1582,8 @@ onBeforeUnmount(() => {
                 <t-form-item
                   :label="form.claimType === 'loan' ? '借款人姓名' : '报销人姓名'"
                   required-mark
+                  :status="fieldErrors.applicantName ? 'error' : undefined"
+                  :tips="fieldErrors.applicantName || undefined"
                 >
                   <t-auto-complete
                     v-model="form.applicantName"
@@ -1518,6 +1593,7 @@ onBeforeUnmount(() => {
                     clearable
                     :placeholder="form.claimType === 'loan' ? '可从已有非系统内借款人选择，或直接输入新姓名' : '可从已有非系统内人员选择，或直接输入姓名'"
                     @select="handleSelectExternalLoanBorrower"
+                    @blur="validateApplicantNameOnBlur"
                   />
                 </t-form-item>
                 <t-form-item label="联系电话（选填）">
@@ -1553,10 +1629,14 @@ onBeforeUnmount(() => {
                 <t-form-item
                   label="报销事由"
                   required-mark
+                  :status="fieldErrors.reason ? 'error' : undefined"
+                  :tips="fieldErrors.reason || undefined"
                 >
                   <t-textarea
                     v-model="form.reason"
                     placeholder="简要说明本次报销的主要事项，例如：某项目出差交通与住宿报销"
+                    @blur="validateReasonOnBlur"
+                    @change="() => { if (fieldErrors.reason) validateReasonOnBlur(); }"
                   />
                 </t-form-item>
               </t-form>
