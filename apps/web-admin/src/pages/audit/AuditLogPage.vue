@@ -46,6 +46,27 @@
         </t-tabs>
       </div>
 
+      <div
+        v-if="activeProjectFilterLabel"
+        class="audit-project-banner"
+        role="status"
+      >
+        <t-tag
+          size="small"
+          theme="primary"
+          variant="light"
+        >
+          项目筛选：{{ activeProjectFilterLabel }}
+        </t-tag>
+        <t-button
+          variant="text"
+          size="small"
+          @click="clearProjectFilter"
+        >
+          清除项目筛选
+        </t-button>
+      </div>
+
       <section
         v-if="activeTab === 'recent'"
         class="audit-tab-pane"
@@ -55,44 +76,50 @@
         <h2 id="recent-audit-title" class="sr-only">
           近期审计日志
         </h2>
-        <dl class="audit-kpi-strip">
-          <div
+        <div
+          class="audit-kpi-strip"
+          role="group"
+          aria-label="日志分类统计"
+        >
+          <t-button
             v-for="item in summaryValues"
-            :key="item.label"
+            :key="item.key"
+            variant="text"
+            size="small"
             class="audit-kpi-item"
+            :class="{ 'audit-kpi-item--active': recentFilters.actionCategory === item.key }"
+            :aria-pressed="recentFilters.actionCategory === item.key"
+            @click="selectActionCategory(item.key)"
           >
-            <dt>{{ item.label }}</dt>
-            <dd>{{ item.value }}</dd>
-          </div>
-        </dl>
+            <span class="audit-kpi-item__label">{{ item.label }}</span>
+            <span class="audit-kpi-item__value">{{ item.value }}</span>
+          </t-button>
+        </div>
         <div
           class="jg-ledger-card__toolbar recent-filter-bar"
           role="group"
           aria-label="近期审计筛选"
         >
           <t-select
+            v-model="recentFilters.actionCategory"
+            size="small"
+            aria-label="动作分类"
+            placeholder="全部类别"
+            :options="auditActionCategoryOptions"
+          />
+          <t-input
             v-model="recentFilters.actor"
             size="small"
             clearable
             aria-label="操作人"
-            placeholder="全部操作人"
-            :options="recentActorOptions"
+            placeholder="操作人姓名"
           />
-          <t-select
-            v-model="recentFilters.action"
+          <t-input
+            v-model="recentFilters.projectId"
             size="small"
             clearable
-            aria-label="动作类型"
-            placeholder="全部动作类型"
-            :options="recentActionOptions"
-          />
-          <t-select
-            v-model="recentFilters.businessType"
-            size="small"
-            clearable
-            aria-label="业务类型"
-            placeholder="全部业务类型"
-            :options="recentBusinessTypeOptions"
+            aria-label="项目筛选"
+            placeholder="项目编号 / 名称"
           />
           <t-date-picker
             v-model="recentFilters.dateFrom"
@@ -115,7 +142,7 @@
             size="small"
             clearable
             aria-label="搜索审计日志"
-            placeholder="搜索操作人 / 业务对象 / IP / 追溯信息"
+            placeholder="搜索动作 / 业务编号 / 操作人 / IP / 摘要"
           />
           <div class="filter-actions">
             <t-button
@@ -135,14 +162,14 @@
             正在读取审计日志…
           </p>
           <t-empty
-            v-else-if="!pagedAuditRows.length"
+            v-else-if="!sortedAuditRows.length"
             title="暂无审计日志"
           />
           <BusinessRecordCard
-            v-for="row in pagedAuditRows"
+            v-for="row in sortedAuditRows"
             :key="row.id"
-            :title="row.action || '—'"
-            :context="[row.actor || '—', row.businessType || '—', row.businessTarget || '—', formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
+            :title="row.summary || row.action || '—'"
+            :context="[row.actor || '—', sanitizeLedgerDisplayText(row.action, '—'), row.businessTarget || '—', formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
           >
             <template #status>
               <t-tag
@@ -178,7 +205,7 @@
                     {{ row.deviceLabel }}
                   </t-tag>
                 </dd>
-                <dt>操作说明</dt><dd>{{ row.summary || row.trace || '—' }}</dd>
+                <dt>业务类型</dt><dd>{{ sanitizeLedgerDisplayText(row.businessType, '—') }}</dd>
               </dl>
             </template>
             <template #actions>
@@ -198,7 +225,7 @@
             table-width-mode="wide"
             scroll-mode="viewport"
             :preferences="recentTablePrefs"
-            :data="pagedAuditRows"
+            :data="sortedAuditRows"
             empty="暂无审计日志"
             empty-cell-text="—"
             :loading="loading"
@@ -206,7 +233,7 @@
             @reset-preferences="handleRecentResetPreferences"
           >
             <template #toolbar-left>
-              <span class="audit-table-count">共 {{ sortedAuditRows.length }} 条日志</span>
+              <span class="audit-table-count">共 {{ recentTotal }} 条日志</span>
             </template>
             <template #occurredAt="{ row }">
               <div
@@ -219,6 +246,9 @@
                   class="audit-time__clock"
                 >{{ auditTimeParts(row.occurredAt)?.time }}</span>
               </div>
+            </template>
+            <template #summary="{ row }">
+              <JgLedgerSummaryCell :text="row.summary || row.trace || '—'" />
             </template>
             <template #action="{ row }">
               <t-tag
@@ -264,9 +294,6 @@
                 {{ row.resultRisk }}
               </t-tag>
             </template>
-            <template #trace="{ row }">
-              <JgLedgerSummaryCell :text="row.summary || row.trace || '—'" />
-            </template>
             <template #operation="{ row }">
               <t-link
                 theme="primary"
@@ -278,15 +305,15 @@
           </JgLedgerTable>
         </div>
         <div
-          v-if="filteredAuditRows.length"
+          v-if="recentTotal > 0"
           class="jg-ledger-card__footer audit-pagination"
         >
-          <span class="audit-pagination__summary">共 {{ filteredAuditRows.length }} 条</span>
+          <span class="audit-pagination__summary">共 {{ recentTotal }} 条</span>
           <t-pagination
             v-model:current="recentPage"
             v-model:page-size="recentPageSize"
             size="small"
-            :total="filteredAuditRows.length"
+            :total="recentTotal"
             :page-size-options="[20, 50, 100]"
             show-page-size
           />
@@ -302,14 +329,14 @@
         <h2 id="file-audit-title" class="sr-only">
           文件下载审计
         </h2>
-        <dl class="audit-kpi-strip">
+        <dl class="audit-kpi-strip audit-kpi-strip--static">
           <div
             v-for="item in fileDownloadMetrics"
             :key="item.label"
-            class="audit-kpi-item"
+            class="audit-kpi-item audit-kpi-item--static"
           >
-            <dt>{{ item.label }}</dt>
-            <dd>{{ item.value }}</dd>
+            <dt class="audit-kpi-item__label">{{ item.label }}</dt>
+            <dd class="audit-kpi-item__value">{{ item.value }}</dd>
           </div>
         </dl>
         <div class="jg-ledger-card__toolbar download-filter-bar">
@@ -333,6 +360,13 @@
             clearable
             aria-label="下载原因"
             placeholder="下载原因"
+          />
+          <t-input
+            v-model="fileDownloadFilters.projectId"
+            size="small"
+            clearable
+            aria-label="项目筛选"
+            placeholder="项目编号 / 名称"
           />
           <t-date-picker
             v-model="fileDownloadFilters.dateFrom"
@@ -375,11 +409,11 @@
             正在读取文件下载审计…
           </p>
           <t-empty
-            v-else-if="!pagedFileDownloadRows.length"
+            v-else-if="!sortedFileDownloadRows.length"
             title="暂无文件下载审计"
           />
           <BusinessRecordCard
-            v-for="row in pagedFileDownloadRows"
+            v-for="row in sortedFileDownloadRows"
             :key="row.id"
             :title="row.fileName || '—'"
             :context="[row.actor || '—', row.downloadReason || '—', formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
@@ -387,7 +421,7 @@
             <template #status>
               <t-tag
                 size="small"
-                :theme="row.actionKind === 'download' ? 'warning' : 'primary'"
+                :theme="downloadActionTagTheme(row)"
                 variant="light"
               >
                 {{ sanitizeLedgerDisplayText(row.action, "—") }}
@@ -430,7 +464,7 @@
             table-width-mode="wide"
             scroll-mode="viewport"
             :preferences="downloadTablePrefs"
-            :data="pagedFileDownloadRows"
+            :data="sortedFileDownloadRows"
             empty="暂无文件下载审计"
             empty-cell-text="—"
             :loading="fileDownloadLoading"
@@ -438,7 +472,7 @@
             @reset-preferences="handleDownloadResetPreferences"
           >
             <template #toolbar-left>
-              <span class="audit-table-count">共 {{ sortedFileDownloadRows.length }} 条下载记录</span>
+              <span class="audit-table-count">共 {{ downloadTotal }} 条下载记录</span>
             </template>
             <template #occurredAt="{ row }">
               <div
@@ -455,7 +489,7 @@
             <template #action="{ row }">
               <t-tag
                 size="small"
-                :theme="row.actionKind === 'download' ? 'warning' : 'primary'"
+                :theme="downloadActionTagTheme(row)"
                 variant="light"
               >
                 {{ sanitizeLedgerDisplayText(row.action, "—") }}
@@ -490,15 +524,15 @@
           </JgLedgerTable>
         </div>
         <div
-          v-if="filteredFileDownloadRows.length"
+          v-if="downloadTotal > 0"
           class="jg-ledger-card__footer audit-pagination"
         >
-          <span class="audit-pagination__summary">共 {{ filteredFileDownloadRows.length }} 条</span>
+          <span class="audit-pagination__summary">共 {{ downloadTotal }} 条</span>
           <t-pagination
             v-model:current="downloadPage"
             v-model:page-size="downloadPageSize"
             size="small"
-            :total="filteredFileDownloadRows.length"
+            :total="downloadTotal"
             :page-size-options="[20, 50, 100]"
             show-page-size
           />
@@ -606,8 +640,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
-import { fetchAuditLogs, fetchFileDownloadAudits } from "../../api/core-flow-read.api";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import {
+  fetchAuditLogs,
+  fetchFileDownloadAudits,
+  type AuditLogProjectContext
+} from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
@@ -623,6 +662,7 @@ import { resolveAuditBusinessRoute } from "../../lib/business-record-route";
 import { formatBeijingDateTime, splitBeijingDateTime } from "../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import type {
+  AuditActionCategory,
   AuditLogClientFilters,
   AuditLogRow,
   AuditTone,
@@ -632,21 +672,26 @@ import type {
 import {
   AUDIT_LEDGER_COLUMN_DEFINITIONS,
   AUDIT_LEDGER_DEFAULT_SORT,
+  auditActionCategoryOptions,
   auditRequiredActions,
   auditSummaryItems,
   emptyAuditLogClientFilters,
   emptyFileDownloadAuditFilters,
   FILE_DOWNLOAD_AUDIT_COLUMN_DEFINITIONS,
-  filterAuditLogRows,
-  filterFileDownloadAuditRows,
+  normalizeAuditActionCategoryQuery,
+  readRouteProjectFilter,
   resolveNextAuditTableSort,
   sortAuditLogRows,
   sortFileDownloadAuditRows
 } from "./audit-log.config";
 
+const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const loadError = ref("");
-const activeTab = ref<"recent" | "download">("recent");
+const activeTab = ref<"recent" | "download">(
+  route.query?.tab === "download" ? "download" : "recent"
+);
 const traceDialogVisible = ref(false);
 const activeTraceRow = ref<AuditLogRow | null>(null);
 const pageRef = ref<HTMLElement | null>(null);
@@ -655,12 +700,31 @@ const loading = ref(false);
 const fileDownloadLoading = ref(false);
 const auditRows = ref<AuditLogRow[]>([]);
 const fileDownloadRows = ref<FileDownloadAuditRow[]>([]);
-const recentFilters = reactive<AuditLogClientFilters>(emptyAuditLogClientFilters());
+const resolvedProject = ref<AuditLogProjectContext | null>(null);
+
+const initialProjectFilter = readRouteProjectFilter((route.query ?? {}) as Record<string, unknown>);
+const initialKeyword = typeof route.query?.keyword === "string" ? route.query.keyword.trim() : "";
+const initialCategory = normalizeAuditActionCategoryQuery(route.query?.actionCategory);
+
+const recentFilters = reactive<AuditLogClientFilters>({
+  ...emptyAuditLogClientFilters(),
+  projectId: initialProjectFilter,
+  keyword: initialKeyword,
+  actionCategory: initialCategory
+});
 const recentPage = ref(1);
 const recentPageSize = ref(20);
-const fileDownloadFilters = reactive<FileDownloadAuditFilters>(emptyFileDownloadAuditFilters());
+const recentTotal = ref(0);
+
+const fileDownloadFilters = reactive<FileDownloadAuditFilters>({
+  ...emptyFileDownloadAuditFilters(),
+  projectId: initialProjectFilter,
+  keyword: initialKeyword
+});
 const downloadPage = ref(1);
 const downloadPageSize = ref(20);
+const downloadTotal = ref(0);
+
 const summary = ref({
   total: 0,
   login: 0,
@@ -673,6 +737,24 @@ const fileDownloadSummary = ref({
   ticket: 0,
   downloaded: 0,
   missingReason: 0
+});
+
+const activeProjectFilterText = computed(() =>
+  (activeTab.value === "download" ? fileDownloadFilters.projectId : recentFilters.projectId).trim()
+);
+
+const activeProjectFilterLabel = computed(() => {
+  const raw = activeProjectFilterText.value;
+  if (!raw) return "";
+  if (
+    resolvedProject.value &&
+    (resolvedProject.value.id === raw ||
+      resolvedProject.value.code === raw ||
+      resolvedProject.value.name === raw)
+  ) {
+    return `${resolvedProject.value.code} · ${resolvedProject.value.name}`;
+  }
+  return raw;
 });
 
 const fileDownloadMetrics = computed(() => [
@@ -695,7 +777,7 @@ const summaryValues = computed(() => {
 
 const recentTablePrefs = useTablePreferences<AuditLogRow>({
   pageId: "audit-recent-ledger",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: AUDIT_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: AUDIT_LEDGER_DEFAULT_SORT
@@ -715,82 +797,167 @@ let lastAppliedDownloadSort: PersonalTableSort | null = downloadTablePrefs.sort.
   ? { ...downloadTablePrefs.sort.value }
   : { ...AUDIT_LEDGER_DEFAULT_SORT };
 
-const recentActorOptions = computed(() =>
-  Array.from(new Set(auditRows.value.map((row) => row.actor).filter(Boolean)))
-    .map((value) => ({ label: value, value }))
-);
-
-const recentActionOptions = computed(() =>
-  Array.from(new Set(auditRows.value.map((row) => row.action).filter(Boolean)))
-    .map((value) => ({ label: value, value }))
-);
-
-const recentBusinessTypeOptions = computed(() =>
-  Array.from(new Set(auditRows.value.map((row) => row.businessType).filter(Boolean)))
-    .map((value) => ({ label: value, value }))
-);
-
-const filteredAuditRows = computed(() =>
-  filterAuditLogRows(auditRows.value, recentFilters)
-);
-
 const sortedAuditRows = computed(() =>
   sortAuditLogRows(
-    filteredAuditRows.value,
+    auditRows.value,
     recentTablePrefs.sort.value ?? AUDIT_LEDGER_DEFAULT_SORT
   )
 );
 
-const pagedAuditRows = computed(() => {
-  const start = (recentPage.value - 1) * recentPageSize.value;
-  return sortedAuditRows.value.slice(start, start + recentPageSize.value);
-});
-
-const filteredFileDownloadRows = computed(() =>
-  filterFileDownloadAuditRows(fileDownloadRows.value, fileDownloadFilters)
-);
-
 const sortedFileDownloadRows = computed(() =>
   sortFileDownloadAuditRows(
-    filteredFileDownloadRows.value,
+    fileDownloadRows.value,
     downloadTablePrefs.sort.value ?? AUDIT_LEDGER_DEFAULT_SORT
   )
 );
 
-const pagedFileDownloadRows = computed(() => {
-  const start = (downloadPage.value - 1) * downloadPageSize.value;
-  return sortedFileDownloadRows.value.slice(start, start + downloadPageSize.value);
-});
+let recentReloadTimer: ReturnType<typeof setTimeout> | null = null;
+let downloadReloadTimer: ReturnType<typeof setTimeout> | null = null;
+let fileDownloadTabLoaded = false;
+let isSyncingFromRoute = false;
+
+function scheduleRecentReload(resetPage = true) {
+  if (resetPage) recentPage.value = 1;
+  if (recentReloadTimer) clearTimeout(recentReloadTimer);
+  recentReloadTimer = setTimeout(() => {
+    recentReloadTimer = null;
+    syncUrlQuery();
+    void loadAuditLogs();
+  }, 220);
+}
+
+function scheduleDownloadReload(resetPage = true) {
+  if (resetPage) downloadPage.value = 1;
+  if (downloadReloadTimer) clearTimeout(downloadReloadTimer);
+  downloadReloadTimer = setTimeout(() => {
+    downloadReloadTimer = null;
+    syncUrlQuery();
+    void loadFileDownloadAudits();
+  }, 220);
+}
+
+function syncUrlQuery() {
+  if (typeof router?.replace !== "function") return;
+  const projectId = activeProjectFilterText.value;
+  const nextQuery: Record<string, string> = {};
+  if (activeTab.value === "download") nextQuery.tab = "download";
+  if (projectId) nextQuery.projectId = projectId;
+  const kw = (activeTab.value === "download" ? fileDownloadFilters.keyword : recentFilters.keyword).trim();
+  if (kw) nextQuery.keyword = kw;
+  if (activeTab.value === "recent" && recentFilters.actionCategory !== "all") {
+    nextQuery.actionCategory = recentFilters.actionCategory;
+  }
+  const currentQuery = (route.query ?? {}) as Record<string, unknown>;
+  const unchanged =
+    Object.keys(nextQuery).length === Object.keys(currentQuery).length &&
+    Object.entries(nextQuery).every(([key, value]) => currentQuery[key] === value);
+  if (unchanged) return;
+  void router.replace({ query: nextQuery });
+}
 
 watch(
   () => [
+    recentFilters.actionCategory,
     recentFilters.actor,
+    recentFilters.projectId,
     recentFilters.action,
     recentFilters.businessType,
     recentFilters.dateFrom,
     recentFilters.dateTo,
-    recentFilters.keyword,
-    recentPageSize.value
+    recentFilters.keyword
   ],
   () => {
-    recentPage.value = 1;
+    if (isSyncingFromRoute) return;
+    if (recentFilters.projectId !== fileDownloadFilters.projectId) {
+      fileDownloadFilters.projectId = recentFilters.projectId;
+    }
+    scheduleRecentReload(true);
   }
 );
 
+watch([recentPage, recentPageSize], ([page, size], [prevPage, prevSize]) => {
+  if (size !== prevSize && page !== 1) {
+    recentPage.value = 1;
+    return;
+  }
+  if (page === prevPage && size === prevSize) return;
+  void loadAuditLogs();
+});
+
 watch(
   () => [
+    fileDownloadFilters.projectId,
     fileDownloadFilters.actor,
     fileDownloadFilters.fileName,
     fileDownloadFilters.downloadReason,
     fileDownloadFilters.dateFrom,
     fileDownloadFilters.dateTo,
-    fileDownloadFilters.keyword,
-    downloadPageSize.value
+    fileDownloadFilters.keyword
   ],
   () => {
-    downloadPage.value = 1;
+    if (isSyncingFromRoute) return;
+    if (fileDownloadFilters.projectId !== recentFilters.projectId) {
+      recentFilters.projectId = fileDownloadFilters.projectId;
+    }
+    if (!fileDownloadTabLoaded) return;
+    scheduleDownloadReload(true);
   }
 );
+
+watch([downloadPage, downloadPageSize], ([page, size], [prevPage, prevSize]) => {
+  if (size !== prevSize && page !== 1) {
+    downloadPage.value = 1;
+    return;
+  }
+  if (page === prevPage && size === prevSize) return;
+  if (!fileDownloadTabLoaded) return;
+  void loadFileDownloadAudits();
+});
+
+watch(
+  () => route.query,
+  (nextQuery) => {
+    const queryObj = (nextQuery ?? {}) as Record<string, unknown>;
+    const nextProject = readRouteProjectFilter(queryObj);
+    const nextKeyword = typeof queryObj.keyword === "string" ? queryObj.keyword.trim() : "";
+    const nextCategory = normalizeAuditActionCategoryQuery(queryObj.actionCategory);
+    const nextTab = queryObj.tab === "download" ? "download" : "recent";
+    const changed =
+      nextProject !== recentFilters.projectId ||
+      nextProject !== fileDownloadFilters.projectId ||
+      nextKeyword !== recentFilters.keyword ||
+      nextCategory !== recentFilters.actionCategory ||
+      nextTab !== activeTab.value;
+    if (!changed) return;
+    isSyncingFromRoute = true;
+    recentFilters.projectId = nextProject;
+    fileDownloadFilters.projectId = nextProject;
+    if (nextKeyword) {
+      recentFilters.keyword = nextKeyword;
+      fileDownloadFilters.keyword = nextKeyword;
+    }
+    recentFilters.actionCategory = nextCategory;
+    activeTab.value = nextTab;
+    recentPage.value = 1;
+    downloadPage.value = 1;
+    isSyncingFromRoute = false;
+    void loadAuditLogs();
+    void loadFileDownloadAudits({ summaryOnly: nextTab !== "download" && !fileDownloadTabLoaded });
+  }
+);
+
+function selectActionCategory(category: AuditActionCategory) {
+  recentFilters.actionCategory = category;
+}
+
+function clearProjectFilter() {
+  recentFilters.projectId = "";
+  fileDownloadFilters.projectId = "";
+  resolvedProject.value = null;
+  if (fileDownloadTabLoaded) {
+    scheduleDownloadReload(true);
+  }
+}
 
 function handleRecentSortChange() {
   const nextSort = resolveNextAuditTableSort(
@@ -836,12 +1003,20 @@ function handleDownloadResetPreferences() {
 
 function resetRecentFilters() {
   Object.assign(recentFilters, emptyAuditLogClientFilters());
+  fileDownloadFilters.projectId = "";
+  resolvedProject.value = null;
   recentPage.value = 1;
+  syncUrlQuery();
+  void loadAuditLogs();
+  if (fileDownloadTabLoaded) {
+    void loadFileDownloadAudits();
+  } else {
+    void loadFileDownloadAudits({ summaryOnly: true });
+  }
 }
 
-let fileDownloadTabLoaded = false;
-
 watch(activeTab, (tab) => {
+  syncUrlQuery();
   if (tab === "download" && !fileDownloadTabLoaded) {
     fileDownloadTabLoaded = true;
     void loadFileDownloadAudits();
@@ -850,14 +1025,42 @@ watch(activeTab, (tab) => {
 
 onMounted(() => {
   void loadAuditLogs();
+  if (activeTab.value === "download") {
+    fileDownloadTabLoaded = true;
+    void loadFileDownloadAudits();
+  } else {
+    void loadFileDownloadAudits({ summaryOnly: true });
+  }
+});
+
+onBeforeUnmount(() => {
+  if (recentReloadTimer) clearTimeout(recentReloadTimer);
+  if (downloadReloadTimer) clearTimeout(downloadReloadTimer);
 });
 
 async function loadAuditLogs() {
   loading.value = true;
   try {
-    const result = await fetchAuditLogs();
+    const result = await fetchAuditLogs({
+      page: recentPage.value,
+      pageSize: recentPageSize.value,
+      projectId: recentFilters.projectId,
+      actionCategory: recentFilters.actionCategory,
+      actor: recentFilters.actor,
+      action: recentFilters.action,
+      businessType: recentFilters.businessType,
+      dateFrom: recentFilters.dateFrom,
+      dateTo: recentFilters.dateTo,
+      keyword: recentFilters.keyword
+    });
     auditRows.value = result.rows as AuditLogRow[];
     summary.value = result.summary;
+    recentTotal.value = result.total ?? result.summary?.total ?? result.rows.length;
+    if (result.project) {
+      resolvedProject.value = result.project;
+    } else if (!recentFilters.projectId.trim()) {
+      resolvedProject.value = null;
+    }
     loadError.value = "";
   } catch (error) {
     loadError.value = formatUnknownApiError(error, "读取审计日志失败");
@@ -866,23 +1069,50 @@ async function loadAuditLogs() {
   }
 }
 
-async function loadFileDownloadAudits() {
-  fileDownloadLoading.value = true;
+async function loadFileDownloadAudits(options: { summaryOnly?: boolean } = {}) {
+  const summaryOnly = options.summaryOnly === true;
+  if (!summaryOnly) {
+    fileDownloadLoading.value = true;
+  }
   try {
-    const result = await fetchFileDownloadAudits();
-    fileDownloadRows.value = result.rows as FileDownloadAuditRow[];
+    const result = await fetchFileDownloadAudits({
+      page: summaryOnly ? 1 : downloadPage.value,
+      pageSize: summaryOnly ? 1 : downloadPageSize.value,
+      projectId: fileDownloadFilters.projectId,
+      actor: fileDownloadFilters.actor,
+      fileName: fileDownloadFilters.fileName,
+      downloadReason: fileDownloadFilters.downloadReason,
+      dateFrom: fileDownloadFilters.dateFrom,
+      dateTo: fileDownloadFilters.dateTo,
+      keyword: fileDownloadFilters.keyword
+    });
     fileDownloadSummary.value = result.summary;
-    loadError.value = "";
+    downloadTotal.value = result.total ?? result.summary?.total ?? result.rows.length;
+    if (result.project) {
+      resolvedProject.value = result.project;
+    }
+    if (!summaryOnly) {
+      fileDownloadRows.value = result.rows as FileDownloadAuditRow[];
+      loadError.value = "";
+    }
   } catch (error) {
-    loadError.value = formatUnknownApiError(error, "读取文件下载审计失败");
+    if (!summaryOnly) {
+      loadError.value = formatUnknownApiError(error, "读取文件下载审计失败");
+    }
   } finally {
-    fileDownloadLoading.value = false;
+    if (!summaryOnly) {
+      fileDownloadLoading.value = false;
+    }
   }
 }
 
 function resetFileDownloadFilters() {
   Object.assign(fileDownloadFilters, emptyFileDownloadAuditFilters());
+  recentFilters.projectId = "";
+  resolvedProject.value = null;
   downloadPage.value = 1;
+  syncUrlQuery();
+  void loadFileDownloadAudits();
 }
 
 function auditTimeParts(value: string) {
@@ -926,6 +1156,12 @@ function statusTagTheme(tone: AuditTone) {
 
   return themeByTone[tone];
 }
+
+function downloadActionTagTheme(row: FileDownloadAuditRow) {
+  if (row.action.includes("拦截")) return "danger";
+  if (row.actionKind === "download") return "warning";
+  return "primary";
+}
 </script>
 
 <style scoped>
@@ -936,9 +1172,19 @@ function statusTagTheme(tone: AuditTone) {
   min-width: 0;
 }
 
+.audit-project-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-xs) var(--jg-space-md);
+  border-bottom: 1px solid var(--jg-color-border);
+  background: var(--jg-color-bg-muted);
+}
+
 .recent-filter-bar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(140px, 180px)) repeat(2, minmax(136px, 160px)) minmax(180px, 1fr) auto;
+  grid-template-columns: repeat(3, minmax(128px, 160px)) repeat(2, minmax(130px, 150px)) minmax(180px, 1fr) auto;
   gap: var(--jg-space-sm);
   align-items: center;
 }
@@ -1074,9 +1320,9 @@ function statusTagTheme(tone: AuditTone) {
 .audit-kpi-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 28px;
+  gap: var(--jg-space-xs) var(--jg-space-md);
   margin: 0;
-  padding: 12px 16px;
+  padding: var(--jg-space-sm) var(--jg-space-md);
   border-bottom: 1px solid var(--jg-color-border);
   background: var(--jg-color-bg-panel);
 }
@@ -1084,15 +1330,39 @@ function statusTagTheme(tone: AuditTone) {
 .audit-kpi-item {
   display: inline-flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--jg-radius-control);
+  background: transparent;
+  transition: background-color var(--jg-duration-fast) ease, border-color var(--jg-duration-fast) ease;
 }
 
-.audit-kpi-item dt {
+.audit-kpi-item:hover {
+  background: var(--jg-color-bg-muted);
+}
+
+.audit-kpi-item--active {
+  border-color: var(--jg-color-brand);
+  background: var(--jg-color-bg-brand-soft);
+}
+
+.audit-kpi-item--static {
+  cursor: default;
+  padding-inline: var(--jg-space-xs);
+}
+
+.audit-kpi-item--static:hover {
+  background: transparent;
+}
+
+.audit-kpi-item__label {
   color: var(--jg-color-text-secondary);
-  font-size: 12px;
+  font-size: var(--jg-font-size-meta);
+  margin-right: var(--jg-space-xs);
 }
 
-.audit-kpi-item dd {
+.audit-kpi-item__value {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
@@ -1102,7 +1372,7 @@ function statusTagTheme(tone: AuditTone) {
 
 .download-filter-bar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(130px, 1fr)) repeat(2, minmax(136px, 160px)) minmax(160px, 1fr) auto;
+  grid-template-columns: repeat(4, minmax(120px, 1fr)) repeat(2, minmax(130px, 150px)) minmax(160px, 1fr) auto;
   gap: var(--jg-space-sm);
   align-items: center;
 }
@@ -1137,17 +1407,11 @@ function statusTagTheme(tone: AuditTone) {
   gap: var(--jg-space-xs);
 }
 
-.audit-summary-text {
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-meta);
-  line-height: 1.5;
-}
-
 .audit-cards { display: grid; gap: 10px; min-width: 0; padding: 12px; }
 
-@container jg-page (max-width: 960px) {
+@container jg-page (max-width: 1120px) {
   .download-filter-bar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .filter-actions { grid-column: 1 / -1; }
 }

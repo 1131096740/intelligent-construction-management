@@ -3,6 +3,7 @@ import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 
 export type AuditTone = "default" | "primary" | "warning" | "danger" | "success";
+export type AuditActionCategory = "all" | "login" | "approval" | "file" | "security";
 
 export interface AuditFilterField {
   key: string;
@@ -12,6 +13,7 @@ export interface AuditFilterField {
 }
 
 export interface AuditSummaryItem {
+  key: AuditActionCategory;
   label: string;
   value: string;
   tone: AuditTone;
@@ -56,6 +58,8 @@ export interface FileDownloadAuditRow {
 }
 
 export interface AuditLogClientFilters {
+  projectId: string;
+  actionCategory: AuditActionCategory;
   actor?: string;
   action: string;
   businessType: string;
@@ -65,6 +69,7 @@ export interface AuditLogClientFilters {
 }
 
 export interface FileDownloadAuditFilters {
+  projectId: string;
   actor: string;
   fileName: string;
   downloadReason: string;
@@ -72,6 +77,14 @@ export interface FileDownloadAuditFilters {
   dateTo?: string;
   keyword: string;
 }
+
+export const auditActionCategoryOptions: Array<{ label: string; value: AuditActionCategory }> = [
+  { label: "全部类别", value: "all" },
+  { label: "登录与账号", value: "login" },
+  { label: "审批动作", value: "approval" },
+  { label: "文件操作", value: "file" },
+  { label: "权限与安全", value: "security" }
+];
 
 export const auditFilterFields: AuditFilterField[] = [
   {
@@ -107,11 +120,11 @@ export const auditFilterFields: AuditFilterField[] = [
 ];
 
 export const auditSummaryItems: AuditSummaryItem[] = [
-  { label: "全部日志", value: "0", tone: "default" },
-  { label: "登录日志", value: "0", tone: "primary" },
-  { label: "审批动作", value: "0", tone: "success" },
-  { label: "文件操作", value: "0", tone: "warning" },
-  { label: "权限/安全", value: "0", tone: "danger" }
+  { key: "all", label: "全部日志", value: "0", tone: "default" },
+  { key: "login", label: "登录日志", value: "0", tone: "primary" },
+  { key: "approval", label: "审批动作", value: "0", tone: "success" },
+  { key: "file", label: "文件操作", value: "0", tone: "warning" },
+  { key: "security", label: "权限/安全", value: "0", tone: "danger" }
 ];
 
 export const AUDIT_LEDGER_DEFAULT_SORT: PersonalTableSort = {
@@ -124,41 +137,56 @@ export const AUDIT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<
     key: "occurredAt",
     label: "操作时间（北京时间）",
     required: true,
-    defaultWidth: 188,
-    minWidth: 172,
+    defaultWidth: 176,
+    minWidth: 164,
     cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "summary",
+    label: "操作摘要",
+    required: true,
+    defaultWidth: 320,
+    minWidth: 220,
+    cellRole: "summary"
+  },
+  {
+    key: "action",
+    label: "动作类型",
+    defaultWidth: 148,
+    minWidth: 116,
+    cellRole: "short",
     sortable: true
   },
   {
     key: "actor",
     label: "操作人",
-    defaultWidth: 132,
-    minWidth: 108,
-    cellRole: "short",
-    sortable: true
-  },
-  {
-    key: "action",
-    label: "动作类型",
-    defaultWidth: 132,
-    minWidth: 112,
-    cellRole: "short",
-    sortable: true
-  },
-  {
-    key: "businessType",
-    label: "业务类型",
-    defaultWidth: 132,
-    minWidth: 112,
+    defaultWidth: 108,
+    minWidth: 92,
     cellRole: "short",
     sortable: true
   },
   {
     key: "businessTarget",
     label: "业务对象",
-    defaultWidth: 200,
-    minWidth: 164,
+    defaultWidth: 164,
+    minWidth: 136,
     cellRole: "full-name"
+  },
+  {
+    key: "resultRisk",
+    label: "结果/风险",
+    defaultWidth: 98,
+    minWidth: 88,
+    cellRole: "short"
+  },
+  {
+    key: "businessType",
+    label: "业务类型",
+    defaultWidth: 128,
+    minWidth: 108,
+    cellRole: "short",
+    sortable: true
   },
   {
     key: "ipAddress",
@@ -168,26 +196,12 @@ export const AUDIT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<
     cellRole: "full-name"
   },
   {
-    key: "resultRisk",
-    label: "结果/风险",
-    defaultWidth: 108,
-    minWidth: 96,
-    cellRole: "short"
-  },
-  {
-    key: "trace",
-    label: "追溯信息",
-    defaultWidth: 260,
-    minWidth: 200,
-    cellRole: "summary"
-  },
-  {
     key: "operation",
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 104,
-    minWidth: 96,
+    defaultWidth: 96,
+    minWidth: 88,
     cellRole: "actions",
     resizable: false
   }
@@ -198,24 +212,24 @@ export const FILE_DOWNLOAD_AUDIT_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefi
     key: "occurredAt",
     label: "操作时间（北京时间）",
     required: true,
-    defaultWidth: 188,
-    minWidth: 172,
+    defaultWidth: 176,
+    minWidth: 164,
     cellRole: "time",
     sortable: true
   },
   {
     key: "actor",
     label: "操作人",
-    defaultWidth: 112,
-    minWidth: 96,
+    defaultWidth: 108,
+    minWidth: 92,
     cellRole: "short",
     sortable: true
   },
   {
     key: "action",
     label: "动作",
-    defaultWidth: 116,
-    minWidth: 100,
+    defaultWidth: 132,
+    minWidth: 108,
     cellRole: "short",
     sortable: true
   },
@@ -238,8 +252,8 @@ export const FILE_DOWNLOAD_AUDIT_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefi
   {
     key: "businessTarget",
     label: "业务对象",
-    defaultWidth: 176,
-    minWidth: 144,
+    defaultWidth: 172,
+    minWidth: 140,
     cellRole: "full-name"
   },
   {
@@ -291,6 +305,8 @@ export const auditRequiredActions = [
 
 export function emptyAuditLogClientFilters(): AuditLogClientFilters {
   return {
+    projectId: "",
+    actionCategory: "all",
     actor: "",
     action: "",
     businessType: "",
@@ -298,6 +314,21 @@ export function emptyAuditLogClientFilters(): AuditLogClientFilters {
     dateTo: "",
     keyword: ""
   };
+}
+
+export function normalizeAuditActionCategoryQuery(raw: unknown): AuditActionCategory {
+  if (raw === "login" || raw === "approval" || raw === "file" || raw === "security") {
+    return raw;
+  }
+  return "all";
+}
+
+export function readRouteProjectFilter(query: Record<string, unknown>): string {
+  const projectId = query.projectId;
+  if (typeof projectId === "string" && projectId.trim()) return projectId.trim();
+  const project = query.project;
+  if (typeof project === "string" && project.trim()) return project.trim();
+  return "";
 }
 
 export function filterAuditLogRows(
@@ -334,6 +365,7 @@ export function filterAuditLogRows(
 
 export function emptyFileDownloadAuditFilters(): FileDownloadAuditFilters {
   return {
+    projectId: "",
     actor: "",
     fileName: "",
     downloadReason: "",

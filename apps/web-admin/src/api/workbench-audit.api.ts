@@ -101,12 +101,76 @@ export function fetchDraftRetentionPreview() {
   return readJson<DraftRetentionPreviewReadModel>("/draft-retention/preview");
 }
 
-export function fetchAuditLogs() {
-  return readJson<AuditLogListReadModel>("/audit-logs");
+export interface AuditLogQueryParams {
+  limit?: number;
+  page?: number;
+  pageSize?: number;
+  projectId?: string;
+  keyword?: string;
+  actionCategory?: "all" | "login" | "approval" | "file" | "security";
+  actor?: string;
+  action?: string;
+  businessType?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
-export function fetchFileDownloadAudits() {
-  return readJson<FileDownloadAuditListReadModel>("/audit-logs/file-downloads");
+export interface FileDownloadAuditQueryParams {
+  limit?: number;
+  page?: number;
+  pageSize?: number;
+  projectId?: string;
+  keyword?: string;
+  actor?: string;
+  fileName?: string;
+  downloadReason?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface AuditLogProjectContext {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export type AuditLogPageResponse = AuditLogListReadModel & {
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  project?: AuditLogProjectContext;
+};
+
+export type FileDownloadAuditPageResponse = FileDownloadAuditListReadModel & {
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  project?: AuditLogProjectContext;
+};
+
+function appendAuditQueryParams(params: URLSearchParams, query?: object) {
+  if (!query) return;
+  for (const [key, rawValue] of Object.entries(query)) {
+    if (rawValue === undefined || rawValue === null) continue;
+    const text = String(rawValue).trim();
+    if (!text) continue;
+    if (key === "actionCategory" && text === "all") continue;
+    params.set(key, text);
+  }
+}
+
+export function fetchAuditLogs(query?: AuditLogQueryParams) {
+  const params = new URLSearchParams();
+  appendAuditQueryParams(params, query);
+  const suffix = params.size ? `?${params.toString()}` : "";
+  return readJson<AuditLogPageResponse>(`/audit-logs${suffix}`);
+}
+
+export function fetchFileDownloadAudits(query?: FileDownloadAuditQueryParams) {
+  const params = new URLSearchParams();
+  appendAuditQueryParams(params, query);
+  const suffix = params.size ? `?${params.toString()}` : "";
+  return readJson<FileDownloadAuditPageResponse>(`/audit-logs/file-downloads${suffix}`);
 }
 
 export interface ArchiveSearchFilters {
