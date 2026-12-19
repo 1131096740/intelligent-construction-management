@@ -19,34 +19,43 @@ describe("navigation entry access matrix", () => {
     }
   });
 
-  it("普通员工不获得管理、审计、档案、资金与项目经营入口", () => {
+  it("普通员工仅见首页、审批中心与报销/采购入口，不获得管理、台账、审计、档案、资金与项目经营入口", () => {
     const employee = visible("employee");
     for (const denied of [
+      "global_search",
+      "approval_archive",
+      "approval_delegation",
       "archives",
       "audit_logs",
       "employee_management",
+      "organization_governance",
       "fund_account",
       "project_workbench",
+      "contract_workbench",
+      "settlement_workbench",
       "signed_contract_record",
+      "settlement_template_workbench",
       "company_entity",
+      "business_parties",
+      "system_settings",
       "correction_center",
       "company_transfer_ledger",
-      "fund_execution_cases"
-    ] as NavigationEntryKey[]) {
-      expect(employee.has(denied)).toBe(false);
-    }
-    for (const allowed of [
-      "home",
-      "approval_center",
-      "approval_delegation",
-      "spot_procurement_workbench",
-      "receipt_confirmation_workbench",
-      "expense_claim_workbench",
+      "fund_execution_cases",
       "ledger_contract",
       "ledger_settlement",
       "ledger_payment"
     ] as NavigationEntryKey[]) {
-      expect(employee.has(allowed)).toBe(true);
+      expect(employee.has(denied), `employee 不应可见 ${denied}`).toBe(false);
+    }
+    for (const allowed of [
+      "home",
+      "approval_center",
+      "spot_procurement_workbench",
+      "general_procurement_request",
+      "receipt_confirmation_workbench",
+      "expense_claim_workbench"
+    ] as NavigationEntryKey[]) {
+      expect(employee.has(allowed), `employee 应可见 ${allowed}`).toBe(true);
     }
   });
 
@@ -127,20 +136,53 @@ describe("navigation entry access matrix", () => {
     }
   });
 
-  it("董事长看到审计、档案与组织管理，但技术管理员不因技术身份获得业务动作入口", () => {
+  it("董事长看到审计、档案与组织管理，但技术管理员回归运维视角且不获得业务动作与业务审批入口", () => {
     const chairman = visible("chairman");
-    for (const allowed of ["audit_logs", "archives", "employee_management", "company_entity"] as NavigationEntryKey[]) {
+    for (const allowed of [
+      "audit_logs",
+      "archives",
+      "employee_management",
+      "organization_governance",
+      "company_entity",
+      "approval_center",
+      "approval_delegation",
+      "project_workbench"
+    ] as NavigationEntryKey[]) {
       expect(chairman.has(allowed)).toBe(true);
     }
     const superAdmin = visible("super_admin");
-    expect(superAdmin.has("audit_logs")).toBe(true);
-    expect(superAdmin.has("employee_management")).toBe(true);
-    for (const actionOnly of [
+    for (const allowed of [
+      "home",
+      "global_search",
+      "audit_logs",
+      "employee_management",
+      "organization_governance",
+      "settlement_template_workbench",
+      "archives",
+      "system_settings",
+      "jxc_integration"
+    ] as NavigationEntryKey[]) {
+      expect(superAdmin.has(allowed), `super_admin 应可见 ${allowed}`).toBe(true);
+    }
+    for (const denied of [
+      "approval_center",
+      "approval_archive",
+      "approval_delegation",
+      "project_workbench",
+      "contract_workbench",
+      "settlement_workbench",
+      "ledger_contract",
+      "ledger_settlement",
+      "ledger_payment",
+      "spot_procurement_workbench",
+      "general_procurement_request",
+      "expense_claim_workbench",
+      "business_parties",
       "fund_handling_workbench",
       "signed_contract_record",
       "historical_contract_takeover"
     ] as NavigationEntryKey[]) {
-      expect(superAdmin.has(actionOnly)).toBe(false);
+      expect(superAdmin.has(denied), `super_admin 不应可见 ${denied}`).toBe(false);
     }
     expect(Object.keys(NAVIGATION_ENTRY_ACCESS)).not.toContain("wage_assumption");
     expect(Object.keys(NAVIGATION_ENTRY_ACCESS)).not.toContain("payable_settlement_workbench");
@@ -158,11 +200,13 @@ describe("navigation entry access matrix", () => {
     expect(union).not.toContain("audit_logs");
   });
 
-  it("未登录或空岗位不获得任何受限入口，只保留公开入口", () => {
+  it("未登录或空岗位不获得任何受限入口，仅保留首页入口", () => {
     const anonymous = new Set(visibleNavigationEntryKeys([]));
     expect(anonymous.has("home")).toBe(true);
-    expect(anonymous.has("approval_center")).toBe(true);
+    expect(anonymous.has("approval_center")).toBe(false);
     expect(anonymous.has("contract_workbench")).toBe(false);
+    expect(anonymous.has("business_parties")).toBe(false);
+    expect(anonymous.has("system_settings")).toBe(false);
     expect(anonymous.has("audit_logs")).toBe(false);
   });
 

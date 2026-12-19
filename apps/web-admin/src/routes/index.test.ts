@@ -775,9 +775,11 @@ describe("web admin routes", () => {
     expect(String(childRoute("项目经营")?.component)).toContain("ProjectOperatingOverviewPage.vue");
   });
 
-  it("replaces 历史经营接管 with 业主结算与收款 in sidebar nav while keeping /历史经营接管 as an unlisted fallback route", () => {
+  it("surfaces 历史经营接管, 结算模板工作台, and 组织权限 into formal role-scoped sidebar navigation", () => {
     const ownerLedgerRoute = childRoute("业主结算与收款");
     const takeoverRoute = childRoute("历史经营接管");
+    const settlementTemplateRoute = childRoute("结算模板工作台");
+    const orgRoute = childRoute("组织权限");
 
     expect(String(ownerLedgerRoute?.component)).toContain("OwnerSettlementPaymentPage.vue");
     expect(ownerLedgerRoute?.meta).toMatchObject({
@@ -785,8 +787,12 @@ describe("web admin routes", () => {
       title: "业主结算与收款"
     });
     expect(String(takeoverRoute?.component)).toContain("ProjectOperatingTakeoverPage.vue");
+    expect(String(settlementTemplateRoute?.component)).toContain("SettlementTemplateListPage.vue");
+    expect(String(orgRoute?.component)).toContain("OrganizationManagementPage.vue");
     expect(adminNavigationItems.some((item) => item.path === "/业主结算与收款")).toBe(true);
-    expect(adminNavigationItems.some((item) => item.path === "/历史经营接管")).toBe(false);
+    expect(adminNavigationItems.some((item) => item.path === "/历史经营接管")).toBe(true);
+    expect(adminNavigationItems.some((item) => item.path === "/结算模板工作台")).toBe(true);
+    expect(adminNavigationItems.some((item) => item.path === "/组织权限")).toBe(true);
 
     const allowedRoles = [
       "chairman",
@@ -815,6 +821,12 @@ describe("web admin routes", () => {
         `${role} 不应看到业主结算与收款导航`
       ).not.toContain("/业主结算与收款");
     }
+    for (const role of ["contract_staff", "contract_director", "finance_accountant", "finance_director"] as const) {
+      expect(visibleAdminNavigationItems([role], [role]).map((item) => item.path)).toContain("/历史经营接管");
+    }
+    for (const denied of ["employee", "super_admin", "chairman"] as const) {
+      expect(visibleAdminNavigationItems([denied], [denied]).map((item) => item.path)).not.toContain("/历史经营接管");
+    }
   });
 
   it("exposes project expense approval detail without the funds overview role allowlist", () => {
@@ -831,51 +843,54 @@ describe("web admin routes", () => {
     expect(String(childRoute("历史合同接管")?.component)).toContain("ContractTakeoverPage.vue");
   });
 
-  it("uses Chinese top-level navigation labels and paths", () => {
+  it("uses Chinese top-level navigation labels and paths across 6 consolidated groups", () => {
     expect(adminNavigationItems.map((item) => ({ label: item.label, path: item.path }))).toEqual([
       { label: "首页", path: "/首页" },
-      { label: "全局搜索", path: "/全局搜索" },
       { label: "审批中心", path: "/审批中心" },
+      { label: "全局搜索", path: "/全局搜索" },
       { label: "审批单留存", path: "/审批单留存" },
       { label: "审批委托", path: "/委托台账" },
-      { label: "项目工作台", path: "/项目经营" },
-      { label: "业主结算与收款", path: "/业主结算与收款" },
-      { label: "历史费用核实入账", path: "/历史费用核实入账" },
+      { label: "合同工作台", path: "/合同工作台" },
+      { label: "结算工作台", path: "/结算工作台" },
+      { label: "已签合同补录", path: "/合同工作台/已签补录" },
+      { label: "历史合同接管", path: "/历史合同接管" },
+      { label: "合同台账", path: "/合同台账" },
+      { label: "结算台账", path: "/结算台账" },
+      { label: "老板财务报表中心", path: "/财务报表中心" },
+      { label: "内部银行总表", path: "/资金账户/内部银行总表" },
+      { label: "资金办理工作台", path: "/统一资金办理工作台" },
+      { label: "资金账户", path: "/资金账户" },
+      { label: "付款台账", path: "/付款管理" },
+      { label: "付款工作台", path: "/付款工作台" },
+      { label: "项目资金计划", path: "/项目资金计划" },
+      { label: "资金流水明细账", path: "/资金流水" },
+      { label: "公司互转台账", path: "/公司互转台账" },
+      { label: "统一借款总台账", path: "/借款总台账" },
+      { label: "待补合同暂付款", path: "/待补合同暂付款" },
       { label: "清分工作台", path: "/清分工作台" },
       { label: "必要费用准备", path: "/必要费用准备" },
       { label: "一般争议资金", path: "/一般争议资金" },
-      { label: "历史全局发票记录", path: "/全局发票与清分分配" },
-      { label: "合同工作台", path: "/合同工作台" },
-      { label: "已签合同补录", path: "/合同工作台/已签补录" },
-      { label: "历史合同接管", path: "/历史合同接管" },
-      { label: "结算工作台", path: "/结算工作台" },
-      { label: "合同模板库", path: "/合同模板库" },
-      { label: "零星材料采购", path: "/零星采购工作台" },
-      { label: "建材进销存", path: "#external/jxc-sso" },
-      { label: "综合采购申请", path: "/综合采购申请" },
-      { label: "费用与报销工作台", path: "/费用与报销工作台" },
-      { label: "老板财务报表中心", path: "/财务报表中心" },
-      { label: "内部银行总表", path: "/资金账户/内部银行总表" },
-      { label: "资金账户", path: "/资金账户" },
-      { label: "资金流水明细账", path: "/资金流水" },
-      { label: "公司互转台账", path: "/公司互转台账" },
-      { label: "项目资金计划", path: "/项目资金计划" },
-      { label: "付款工作台", path: "/付款工作台" },
-      { label: "资金办理工作台", path: "/统一资金办理工作台" },
-      { label: "待补合同暂付款", path: "/待补合同暂付款" },
-      { label: "统一借款总台账", path: "/借款总台账" },
-      { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
       { label: "统一财务更正", path: "/更正中心" },
       { label: "资金执行案件", path: "/资金执行案件" },
+      { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
+      { label: "历史费用核实入账", path: "/历史费用核实入账" },
+      { label: "历史全局发票记录", path: "/全局发票与清分分配" },
       { label: "资金移动（历史只读归档）", path: "/资金移动工作台" },
-      { label: "合同台账", path: "/合同台账" },
-      { label: "结算台账", path: "/结算台账" },
-      { label: "付款台账", path: "/付款管理" },
+      { label: "项目经营", path: "/项目经营" },
+      { label: "业主结算与收款", path: "/业主结算与收款" },
+      { label: "历史经营接管", path: "/历史经营接管" },
+      { label: "费用与报销工作台", path: "/费用与报销工作台" },
+      { label: "综合采购申请", path: "/综合采购申请" },
+      { label: "零星材料采购", path: "/零星采购工作台" },
+      { label: "建材进销存", path: "#external/jxc-sso" },
+      { label: "合同模板库", path: "/合同模板库" },
+      { label: "结算模板工作台", path: "/结算模板工作台" },
       { label: "资料库", path: "/资料库" },
+      { label: "员工管理", path: "/员工管理" },
+      { label: "组织权限", path: "/组织权限" },
       { label: "审计日志", path: "/审计日志" },
       { label: "我方公司主体", path: "/我方公司主体" },
       { label: "合作单位档案", path: "/合作单位档案" },
-      { label: "员工管理", path: "/员工管理" },
       { label: "系统配置", path: "/系统配置" }
     ]);
     const uniquePaths = new Set(adminNavigationItems.map((item) => item.path));
@@ -912,23 +927,16 @@ describe("web admin routes", () => {
     }
   });
 
-  it("groups navigation by position workbench, 5 finance main domains, and independent ledgers", () => {
+  it("groups navigation into 6 business domains ordered and collapsed by role persona", () => {
     expect(adminNavigationGroups.map((group) => group.label)).toEqual([
-      "工作入口",
-      "项目",
-      "合同岗",
-      "物资岗",
-      "物资与进销存",
-      "综合岗",
-      "老板财务总表",
-      "资金与内部银行",
-      "统一付款办理",
-      "往来与借款总账",
-      "更正与历史归档",
-      "独立台账",
-      "资料与治理",
-      "系统管理"
+      "工作台与协同",
+      "合同与结算",
+      "资金与财务",
+      "项目与采购",
+      "模板与资料",
+      "组织与运维"
     ]);
+    expect(adminNavigationGroups.length).toBeLessThanOrEqual(6);
     expect(adminNavigationGroups.flatMap((group) => group.items.map((item) => item.label))).toEqual(
       adminNavigationItems.map((item) => item.label)
     );
@@ -937,81 +945,116 @@ describe("web admin routes", () => {
     }
   });
 
-  it("keeps navigation groups that still contain public business entries after role filtering", () => {
+  it("prioritizes role-specific groups, restricts employee to 2 groups / 5 items, and strips business noise from super_admin", () => {
     expect(visibleAdminNavigationGroups(undefined).map((group) => group.label)).toEqual([
-      "工作入口",
-      "物资岗",
-      "综合岗",
-      "系统管理"
+      "工作台与协同"
     ]);
-    expect(visibleAdminNavigationGroups(["finance_staff"]).map((group) => group.label)).toEqual([
-      "工作入口",
-      "项目",
-      "合同岗",
-      "物资岗",
-      "物资与进销存",
-      "综合岗",
-      "老板财务总表",
-      "资金与内部银行",
-      "统一付款办理",
-      "往来与借款总账",
-      "更正与历史归档",
-      "独立台账",
-      "资料与治理",
-      "系统管理"
+
+    const employeeGroups = visibleAdminNavigationGroups(["employee"]);
+    expect(employeeGroups.map((group) => group.label)).toEqual(["工作台与协同", "项目与采购"]);
+    expect(employeeGroups.flatMap((group) => group.items.map((item) => item.path))).toEqual([
+      "/首页",
+      "/审批中心",
+      "/费用与报销工作台",
+      "/综合采购申请",
+      "/零星采购工作台"
     ]);
-    const financeDomainLabels = new Set([
-      "老板财务总表",
-      "资金与内部银行",
-      "统一付款办理",
-      "往来与借款总账",
-      "更正与历史归档"
-    ]);
+
+    const financeGroups = visibleAdminNavigationGroups(["finance_staff"], ["finance_staff"]);
+    expect(financeGroups[0]?.label).toBe("资金与财务");
+    expect(financeGroups[0]?.defaultCollapsed).toBe(false);
+    expect(financeGroups[1]?.label).toBe("工作台与协同");
+    expect(financeGroups[2]?.defaultCollapsed).toBe(true);
+
+    const executiveGroups = visibleAdminNavigationGroups(["chairman"], ["chairman"]);
+    expect(executiveGroups.slice(0, 2).map((group) => group.label)).toEqual(["工作台与协同", "资金与财务"]);
+    expect(executiveGroups.slice(2).every((group) => group.defaultCollapsed)).toBe(true);
+
+    const superAdminGroups = visibleAdminNavigationGroups(["super_admin"], ["super_admin"]);
+    expect(superAdminGroups[0]?.label).toBe("组织与运维");
+    expect(superAdminGroups[0]?.defaultCollapsed).toBe(false);
+    const superAdminPaths = superAdminGroups.flatMap((group) => group.items.map((item) => item.path));
+    expect(superAdminPaths).toEqual(
+      expect.arrayContaining(["/员工管理", "/组织权限", "/审计日志", "/系统配置", "/结算模板工作台", "/资料库"])
+    );
+    for (const noise of [
+      "/审批中心",
+      "/项目经营",
+      "/合同工作台",
+      "/结算工作台",
+      "/付款管理",
+      "/零星采购工作台",
+      "/综合采购申请",
+      "/费用与报销工作台",
+      "/合作单位档案"
+    ]) {
+      expect(superAdminPaths).not.toContain(noise);
+    }
+
     expect(
       visibleAdminNavigationGroups(["contract_staff"])
-        .filter((group) => financeDomainLabels.has(group.label))
-        .flatMap((group) => group.items.map((item) => item.label))
-    ).toEqual(["公司互转台账", "项目资金计划", "付款工作台", "待补合同暂付款", "统一财务更正"]);
+        .find((group) => group.label === "资金与财务")
+        ?.items.map((item) => item.label)
+    ).toEqual([
+      "付款台账",
+      "付款工作台",
+      "项目资金计划",
+      "公司互转台账",
+      "待补合同暂付款",
+      "一般争议资金",
+      "统一财务更正"
+    ]);
     expect(
       visibleAdminNavigationGroups(["finance_staff"])
-        .filter((group) => financeDomainLabels.has(group.label))
-        .flatMap((group) => group.items.map((item) => item.label))
+        .find((group) => group.label === "资金与财务")
+        ?.items.map((item) => item.label)
     ).toEqual([
       "老板财务报表中心",
       "内部银行总表",
+      "资金办理工作台",
       "资金账户",
+      "付款台账",
+      "付款工作台",
+      "项目资金计划",
       "资金流水明细账",
       "公司互转台账",
-      "项目资金计划",
-      "付款工作台",
-      "资金办理工作台",
-      "待补合同暂付款",
       "统一借款总台账",
-      "老项目旧欠抵扣台账",
+      "待补合同暂付款",
       "统一财务更正",
-      "资金执行案件"
+      "资金执行案件",
+      "老项目旧欠抵扣台账"
     ]);
     expect(
       visibleAdminNavigationGroups(["finance_accountant"])
-        .filter((group) => financeDomainLabels.has(group.label))
-        .flatMap((group) => group.items.map((item) => item.label))
+        .find((group) => group.label === "资金与财务")
+        ?.items.map((item) => item.label)
     ).toEqual([
       "老板财务报表中心",
       "内部银行总表",
       "资金账户",
+      "付款台账",
+      "付款工作台",
+      "项目资金计划",
       "资金流水明细账",
       "公司互转台账",
-      "项目资金计划",
-      "付款工作台",
-      "待补合同暂付款",
       "统一借款总台账",
-      "老项目旧欠抵扣台账",
+      "待补合同暂付款",
+      "清分工作台",
+      "必要费用准备",
+      "一般争议资金",
       "统一财务更正",
+      "老项目旧欠抵扣台账",
+      "历史费用核实入账",
+      "历史全局发票记录",
       "资金移动（历史只读归档）"
     ]);
     const shellChildren = webAdminRoutes.find((route) => route.path === "/")?.children ?? [];
     expect(shellChildren.some((route) => route.path === "工资承担工作台")).toBe(false);
     expect(shellChildren.some((route) => route.path === "工资应付核销工作台")).toBe(false);
+    expect(childRoute("审计日志")?.meta).toMatchObject({
+      accessMode: "role_scoped",
+      requiredGlobalRoleKeys: ["chairman", "finance_director", "super_admin"]
+    });
   });
 
   it("mounts /财务报表中心 with exact backend role guards and keeps /合同台账/老项目旧欠抵扣 redirectable", () => {
@@ -1153,7 +1196,7 @@ describe("web admin routes", () => {
     expect(String(record?.component)).toContain("LoanLedgerPage.vue");
   });
 
-  it("shows 物资与进销存 -> 建材进销存 external entry only to authorized roles", () => {
+  it("shows 建材进销存 external entry only to authorized roles inside 项目与采购", () => {
     const allowedRoles = [
       "super_admin",
       "chairman",
@@ -1165,16 +1208,22 @@ describe("web admin routes", () => {
       "material_staff"
     ] as const;
     for (const role of allowedRoles) {
-      const group = visibleAdminNavigationGroups([role], [role]).find((g) => g.label === "物资与进销存");
-      expect(group?.items.map((item) => ({ label: item.label, externalAction: item.externalAction }))).toEqual([
-        { label: "建材进销存", externalAction: "jxc_sso" }
-      ]);
+      const entry = visibleAdminNavigationGroups([role], [role])
+        .flatMap((g) => g.items)
+        .find((item) => item.externalAction === "jxc_sso");
+      expect(entry).toMatchObject({ label: "建材进销存", externalAction: "jxc_sso" });
     }
     for (const role of ["employee", "contract_staff", "contract_director", "project_manager", "budget_director", "comprehensive_director"] as const) {
-      const group = visibleAdminNavigationGroups([role], [role]).find((g) => g.label === "物资与进销存");
-      expect(group).toBeUndefined();
+      const entry = visibleAdminNavigationGroups([role], [role])
+        .flatMap((g) => g.items)
+        .find((item) => item.externalAction === "jxc_sso");
+      expect(entry).toBeUndefined();
     }
-    expect(visibleAdminNavigationGroups(undefined).find((g) => g.label === "物资与进销存")).toBeUndefined();
+    expect(
+      visibleAdminNavigationGroups(undefined)
+        .flatMap((g) => g.items)
+        .find((item) => item.externalAction === "jxc_sso")
+    ).toBeUndefined();
   });
 
   it("keeps old create routes as redirects to the dedicated workbenches", () => {
@@ -1267,9 +1316,9 @@ describe("web admin routes", () => {
     expect(visibleAdminNavigationItems(["budget_staff"]).map((item) => item.path)).not.toContain("/历史合同接管");
     expect(
       visibleAdminNavigationGroups(["contract_staff"])
-        .find((group) => group.label === "合同岗")
+        .find((group) => group.label === "合同与结算")
         ?.items.map((item) => item.label)
-    ).toEqual(["合同工作台", "已签合同补录", "历史合同接管", "结算工作台", "合同模板库"]);
+    ).toEqual(["合同工作台", "结算工作台", "已签合同补录", "历史合同接管", "合同台账", "结算台账"]);
     expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).toContain("/合同工作台/已签补录");
     expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).not.toContain("/项目经营");
     expect(visibleAdminNavigationItems(["finance_staff"]).map((item) => item.path)).not.toContain("/合同工作台/已签补录");
@@ -1499,8 +1548,9 @@ describe("web admin routes", () => {
     })).toEqual({ path: "/首页" });
   });
 
-  it("keeps settlement-template governance directly reachable but outside the primary navigation", () => {
+  it("exposes settlement-template workbench in formal nav strictly to global contract_director and super_admin", () => {
     const governanceRoute = childRoute("结算模板库");
+    const workbenchRoute = childRoute("结算模板工作台");
     const routeAccessInput = {
       meta: governanceRoute?.meta ?? {},
       fullPath: "/结算模板库"
@@ -1509,12 +1559,21 @@ describe("web admin routes", () => {
     expect(governanceRoute?.meta).toMatchObject({
       requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys
     });
+    expect(workbenchRoute?.meta).toMatchObject({
+      requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys
+    });
     expect(visibleAdminNavigationItems(["contract_director"])).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ path: "/结算模板库" })])
+      expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })])
     );
     expect(
       visibleAdminNavigationItems(["contract_director"], ["contract_director"])
-    ).not.toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板库" })]));
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
+    expect(
+      visibleAdminNavigationItems(["super_admin"], ["super_admin"])
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
+    expect(
+      visibleAdminNavigationItems(["employee"], ["employee"])
+    ).not.toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
     expect(
       resolveRouteAccess(routeAccessInput, {
         isAuthenticated: true,

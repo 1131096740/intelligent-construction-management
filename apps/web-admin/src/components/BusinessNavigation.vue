@@ -33,20 +33,70 @@ function prefetchNavigationRoute(path: string) {
   }
 }
 
-function buildInitialCollapsedGroups(): Record<string, boolean> {
-  return {};
+function buildInitialCollapsedGroups(
+  groups: readonly AdminNavigationGroup[],
+  activePath: string
+): Record<string, boolean> {
+  const initial: Record<string, boolean> = {};
+  for (const group of groups) {
+    const containsActive = group.items.some((item) => item.path === activePath);
+    initial[group.label] = containsActive ? false : Boolean(group.defaultCollapsed);
+  }
+  return initial;
 }
 
-const collapsedGroups = ref<Record<string, boolean>>(buildInitialCollapsedGroups());
+const collapsedGroups = ref<Record<string, boolean>>(
+  buildInitialCollapsedGroups(props.groups, props.activePath)
+);
+const expandedLowFrequencyGroups = ref<Record<string, boolean>>({});
+
+function lowFrequencyCount(group: AdminNavigationGroup): number {
+  return group.items.filter((item) => item.lowFrequency).length;
+}
+
+function isItemVisible(group: AdminNavigationGroup, item: AdminNavigationItem): boolean {
+  if (!item.lowFrequency || props.collapsed) return true;
+  if (expandedLowFrequencyGroups.value[group.label]) return true;
+  return item.path === props.activePath;
+}
+
+function toggleLowFrequency(label: string) {
+  expandedLowFrequencyGroups.value = {
+    ...expandedLowFrequencyGroups.value,
+    [label]: !expandedLowFrequencyGroups.value[label]
+  };
+}
+
 watch(
   () => [props.compactDrawer, props.activePath, props.groups] as const,
   () => {
-    if (!props.compactDrawer) return;
+    const nextCollapsed = { ...collapsedGroups.value };
+    let collapsedChanged = false;
+    for (const group of props.groups) {
+      if (!(group.label in nextCollapsed)) {
+        nextCollapsed[group.label] = Boolean(group.defaultCollapsed);
+        collapsedChanged = true;
+      }
+    }
     const activeGroup = props.groups.find((group) =>
       group.items.some((item) => item.path === props.activePath)
     );
-    if (activeGroup && collapsedGroups.value[activeGroup.label] !== false) {
-      collapsedGroups.value = { ...collapsedGroups.value, [activeGroup.label]: false };
+    if (activeGroup && nextCollapsed[activeGroup.label] !== false) {
+      nextCollapsed[activeGroup.label] = false;
+      collapsedChanged = true;
+    }
+    if (collapsedChanged) {
+      collapsedGroups.value = nextCollapsed;
+    }
+    if (
+      activeGroup &&
+      activeGroup.items.some((item) => item.lowFrequency && item.path === props.activePath) &&
+      !expandedLowFrequencyGroups.value[activeGroup.label]
+    ) {
+      expandedLowFrequencyGroups.value = {
+        ...expandedLowFrequencyGroups.value,
+        [activeGroup.label]: true
+      };
     }
   }
 );
@@ -63,7 +113,7 @@ function iconForPath(path: string): JgNavIconName {
   if (path === "/业主结算与收款") return "settlement";
   if (path === "/合同工作台" || path === "/历史合同接管" || path === "/合同管理/老项目旧欠抵扣") return "contract";
   if (path === "/结算工作台") return "settlement";
-  if (path === "/合同模板库") return "template";
+  if (path === "/合同模板库" || path === "/结算模板工作台") return "template";
   if (path === "/零星采购工作台" || path === "/综合采购申请") return "procurement";
   if (path === "/费用与报销工作台" || path === "/历史费用核实入账") return "expense";
   if (path === "/项目资金计划" || path === "/付款工作台" || path === "/其他项目付款" || path === "/待补合同暂付款") return "payment";
@@ -124,6 +174,7 @@ function iconForPath(path: string): JgNavIconName {
         >
           <t-button
             v-if="item.externalAction"
+            v-show="isItemVisible(group, item)"
             variant="text"
             class="business-navigation__item business-navigation__external"
             :title="collapsed ? item.label : undefined"
@@ -142,6 +193,7 @@ function iconForPath(path: string): JgNavIconName {
           </t-button>
           <router-link
             v-else
+            v-show="isItemVisible(group, item)"
             :to="item.path"
             :title="collapsed ? (counts[item.path] > 0 ? `${item.label}（${counts[item.path] > 99 ? '99+' : counts[item.path]}）` : item.label) : undefined"
             :aria-label="collapsed ? item.label : undefined"
@@ -163,6 +215,27 @@ function iconForPath(path: string): JgNavIconName {
             />
           </router-link>
         </template>
+        <t-button
+          v-if="!collapsed && lowFrequencyCount(group) > 0"
+          variant="text"
+          class="business-navigation__more-toggle"
+          :aria-expanded="Boolean(expandedLowFrequencyGroups[group.label])"
+          @click="toggleLowFrequency(group.label)"
+        >
+          <span>
+            {{
+              expandedLowFrequencyGroups[group.label]
+                ? "收起专项与历史"
+                : `更多专项与历史（${lowFrequencyCount(group)}）`
+            }}
+          </span>
+          <JgNavIcon
+            :class="{ 'is-open': Boolean(expandedLowFrequencyGroups[group.label]) }"
+            class="business-navigation__chevron"
+            name="chevron-right"
+            :size="12"
+          />
+        </t-button>
       </div>
     </section>
   </nav>
@@ -251,6 +324,24 @@ function iconForPath(path: string): JgNavIconName {
 }
 .business-navigation__badge {
   flex: 0 0 auto;
+}
+.business-navigation__more-toggle {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--jg-space-xs) 0 var(--jg-space-sm-plus);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.business-navigation__more-toggle :deep(.t-button__text) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: var(--jg-space-xs);
+}
+.business-navigation__more-toggle:hover {
+  color: var(--jg-color-text-primary);
 }
 .business-navigation__item:hover {
   background: var(--jg-color-bg-hover);
