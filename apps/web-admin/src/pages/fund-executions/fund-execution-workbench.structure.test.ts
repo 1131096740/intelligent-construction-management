@@ -9,6 +9,10 @@ const routes = readFileSync(
   new URL("../../routes/route-records.ts", import.meta.url),
   "utf8"
 );
+const navMenu = readFileSync(
+  new URL("../../routes/navigation-menu.ts", import.meta.url),
+  "utf8"
+);
 
 describe("fund execution workbench structure", () => {
   it("renders only server Chinese summaries and keeps technical ids out of fields", () => {
@@ -40,8 +44,8 @@ describe("fund execution workbench structure", () => {
   });
 
   it("registers a role-controlled route without putting a case identifier in the URL", () => {
-    expect(routes).toContain('label: "资金执行案件"');
-    expect(routes).toContain('path: "/资金执行案件"');
+    expect(navMenu).toContain('label: "资金执行案件"');
+    expect(navMenu).toContain('path: "/资金执行案件"');
     expect(routes).toContain('path: "资金执行案件"');
     expect(routes).not.toContain('path: "资金执行案件/:caseId"');
   });
@@ -61,5 +65,12 @@ describe("fund execution workbench structure", () => {
     expect(page).toContain("JgLedgerSummaryCell");
     expect(page).toContain('{ key: "createdAt", label: "提交时间"');
     expect(page).not.toContain('title: "更新时间"');
+  });
+
+  it("hides 新建流水认领单 and skips finance-only option probes for read-only executives", () => {
+    expect(page).toContain("FUND_EXECUTION_READ_ROLE_KEYS");
+    expect(page).toContain("if (canManageFundExecution.value)");
+    expect(page).toContain('v-if="canCreateExecution"');
+    expect(page).toContain("if (!canCreateExecution.value) return;");
   });
 });

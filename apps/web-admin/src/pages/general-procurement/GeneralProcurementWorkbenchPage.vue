@@ -15,10 +15,9 @@ import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   downloadProcurementLedger,
   fetchProcurementList,
-  fetchProcurementOptions,
-  type ProcurementListItem,
-  type ProcurementOptions
+  type ProcurementListItem
 } from "../../api/general-procurement.api";
+import { fetchProjects } from "../../api/project-operating.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
@@ -59,7 +58,25 @@ const generalProcurementLeaveGuard = useUnsavedChangesGuard({
 watch(createVisible, (open) => {
   if (open) generalProcurementLeaveGuard.resetSubmitted();
 });
-const options = ref<ProcurementOptions | null>(null);
+const filterProjects = ref<Array<{ id: string; name: string }>>([]);
+let filterProjectsLoaded = false;
+let filterProjectsRequest: Promise<void> | null = null;
+async function ensureFilterProjects() {
+  if (filterProjectsLoaded) return;
+  if (filterProjectsRequest) return filterProjectsRequest;
+  filterProjectsRequest = fetchProjects()
+    .then((list) => {
+      filterProjects.value = Array.isArray(list) ? list : [];
+      filterProjectsLoaded = true;
+    })
+    .catch(() => {
+      // Keep the ledger list usable even if optional project filter dropdown fails.
+    })
+    .finally(() => {
+      filterProjectsRequest = null;
+    });
+  return filterProjectsRequest;
+}
 const total = ref(0);
 const currentPage = ref(1);
 const pageSize = 20;
@@ -337,7 +354,7 @@ const exportVisibleColumnKeys = computed(() =>
 
 const exportFilters = computed(() => {
   const filters: Array<{ label: string; value: string }> = [];
-  const project = options.value?.projects.find((item) => item.id === projectFilter.value);
+  const project = filterProjects.value.find((item) => item.id === projectFilter.value);
   if (project) filters.push({ label: "项目", value: project.name });
   if (dateFrom.value) filters.push({ label: "开始日期", value: dateFrom.value });
   if (dateTo.value) filters.push({ label: "结束日期", value: dateTo.value });
@@ -436,16 +453,12 @@ async function load(page = 1) {
   loading.value = true;
   error.value = "";
   try {
-    const [list, optionList] = await Promise.all([
-      fetchProcurementList(queryParams(page)),
-      options.value ? Promise.resolve(options.value) : fetchProcurementOptions()
-    ]);
+    const list = await fetchProcurementList(queryParams(page));
     if (generation !== loadGeneration) return;
     rows.value = list.items;
     total.value = list.total;
     currentPage.value = list.page;
-    options.value = optionList;
-    canCreate.value = optionList.canCreate;
+    canCreate.value = Boolean(auth.user);
   } catch (cause) {
     if (generation === loadGeneration) {
       error.value = formatUnknownApiError(cause, "采购申请读取失败");
@@ -526,7 +539,10 @@ watch([statusFilter, scopeFilter, projectFilter, dateFrom, dateTo], () => {
   clearSelection();
   if (!syncingExternalQuery) void load(1);
 });
-onMounted(() => void load(currentPage.value));
+onMounted(() => {
+  if (projectFilter.value) void ensureFilterProjects();
+  void load(currentPage.value);
+});
 </script>
 
 <template>
@@ -587,8 +603,9 @@ onMounted(() => void load(currentPage.value));
             <span class="sr-only">项目</span>
             <t-select
               v-model="projectFilter"
-              :options="[{ label: '全部项目', value: '' }, ...(options?.projects ?? []).map((project) => ({ label: project.name, value: project.id }))]"
+              :options="[{ label: '全部项目', value: '' }, ...filterProjects.map((project) => ({ label: project.name, value: project.id }))]"
               placeholder="全部项目"
+              @popup-visible-change="(visible: boolean) => visible && void ensureFilterProjects()"
             />
           </label>
           <label class="procurement-filters__keyword">

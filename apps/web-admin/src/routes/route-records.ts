@@ -4,11 +4,20 @@ import {
   COMPANY_ENTITY_READER_ROLES,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
-  hasNavigationEntryAccess,
   navigationEntryRoleKeys,
-  type NavigationEntryKey,
   type RoleKey
 } from "@jiangkong/shared-domain";
+export {
+  adminNavigationGroups,
+  adminNavigationItems,
+  hasAnyRole,
+  resolveRolePersona,
+  visibleAdminNavigationGroups,
+  visibleAdminNavigationItems,
+  type AdminNavigationGroup,
+  type AdminNavigationItem,
+  type RolePersonaId
+} from "./navigation-menu";
 
 /**
  * 固定入口的岗位可见性不再在 Web 手写 role 列表（Issue #423）。
@@ -65,177 +74,6 @@ export const financeReportsRoleKeys = [
   "finance_accountant",
   "comprehensive_director"
 ] as const satisfies readonly RoleKey[];
-
-export interface AdminNavigationItem {
-  label: string;
-  path: string;
-  /** 入口能力 key；岗位可见性全部由 shared-domain 矩阵展开。 */
-  access: NavigationEntryKey;
-  /** 外部独立系统免登动作（点击后在新窗口打开，不走站内路由）。 */
-  externalAction?: "jxc_sso";
-}
-
-export interface AdminNavigationGroup {
-  label: string;
-  items: AdminNavigationItem[];
-}
-
-/**
- * UI-02：按岗位放合同/物资/综合/财务工作台，独立台账、资金、档案与管理入口就近可发现。
- * 分组只是信息架构；可见性由 `access` 决定，不在本文件写 role。
- */
-export const adminNavigationGroups: AdminNavigationGroup[] = [
-  {
-    label: "工作入口",
-    items: [
-      { label: "首页", path: "/首页", access: "home" },
-      { label: "全局搜索", path: "/全局搜索", access: "global_search" },
-      { label: "审批中心", path: "/审批中心", access: "approval_center" },
-      { label: "审批单留存", path: "/审批单留存", access: "approval_archive" },
-      { label: "审批委托", path: "/委托台账", access: "approval_delegation" }
-    ]
-  },
-  {
-    label: "项目",
-    items: [
-      { label: "项目工作台", path: "/项目经营", access: "project_workbench" },
-      { label: "业主结算与收款", path: "/业主结算与收款", access: "owner_settlement_payments" },
-      { label: "历史费用核实入账", path: "/历史费用核实入账", access: "historical_expense" },
-      { label: "清分工作台", path: "/清分工作台", access: "clearing_workbench" },
-      { label: "必要费用准备", path: "/必要费用准备", access: "necessary_expense_reserve" },
-      { label: "一般争议资金", path: "/一般争议资金", access: "project_fund_dispute" },
-      { label: "历史全局发票记录", path: "/全局发票与清分分配", access: "global_invoice_allocation" }
-    ]
-  },
-  {
-    label: "合同岗",
-    items: [
-      { label: "合同工作台", path: "/合同工作台", access: "contract_workbench" },
-      { label: "已签合同补录", path: "/合同工作台/已签补录", access: "signed_contract_record" },
-      { label: "历史合同接管", path: "/历史合同接管", access: "historical_contract_takeover" },
-      { label: "结算工作台", path: "/结算工作台", access: "settlement_workbench" },
-      { label: "合同模板库", path: "/合同模板库", access: "contract_template_library" }
-    ]
-  },
-  {
-    label: "物资岗",
-    items: [
-      { label: "零星材料采购", path: "/零星采购工作台", access: "spot_procurement_workbench" }
-    ]
-  },
-  {
-    label: "物资与进销存",
-    items: [
-      {
-        label: "建材进销存",
-        path: "#external/jxc-sso",
-        access: "jxc_integration",
-        externalAction: "jxc_sso"
-      }
-    ]
-  },
-  {
-    label: "综合岗",
-    items: [
-      { label: "综合采购申请", path: "/综合采购申请", access: "general_procurement_request" },
-      { label: "费用与报销工作台", path: "/费用与报销工作台", access: "expense_claim_workbench" }
-    ]
-  },
-  {
-    label: "老板财务总表",
-    items: [
-      { label: "老板财务报表中心", path: "/财务报表中心", access: "loan_ledger" },
-      { label: "内部银行总表", path: "/资金账户/内部银行总表", access: "loan_ledger" }
-    ]
-  },
-  {
-    label: "资金与内部银行",
-    items: [
-      { label: "资金账户", path: "/资金账户", access: "fund_account" },
-      { label: "资金流水明细账", path: "/资金流水", access: "fund_flow" },
-      { label: "公司互转台账", path: "/公司互转台账", access: "company_transfer_ledger" }
-    ]
-  },
-  {
-    label: "统一付款办理",
-    items: [
-      { label: "项目资金计划", path: "/项目资金计划", access: "project_fund_plan" },
-      { label: "付款工作台", path: "/付款工作台", access: "payment_workbench" },
-      { label: "资金办理工作台", path: "/统一资金办理工作台", access: "fund_handling_workbench" },
-      { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance" }
-    ]
-  },
-  {
-    label: "往来与借款总账",
-    items: [
-      { label: "统一借款总台账", path: "/借款总台账", access: "loan_ledger" },
-      { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣", access: "loan_ledger" }
-    ]
-  },
-  {
-    label: "更正与历史归档",
-    items: [
-      { label: "统一财务更正", path: "/更正中心", access: "correction_center" },
-      { label: "资金执行案件", path: "/资金执行案件", access: "fund_execution_cases" },
-      { label: "资金移动（历史只读归档）", path: "/资金移动工作台", access: "fund_movement_workbench" }
-    ]
-  },
-  {
-    label: "独立台账",
-    items: [
-      { label: "合同台账", path: "/合同台账", access: "ledger_contract" },
-      { label: "结算台账", path: "/结算台账", access: "ledger_settlement" },
-      { label: "付款台账", path: "/付款管理", access: "ledger_payment" }
-    ]
-  },
-  {
-    label: "资料与治理",
-    items: [
-      { label: "资料库", path: "/资料库", access: "archives" },
-      { label: "审计日志", path: "/审计日志", access: "audit_logs" }
-    ]
-  },
-  {
-    label: "系统管理",
-    items: [
-      { label: "我方公司主体", path: "/我方公司主体", access: "company_entity" },
-      { label: "合作单位档案", path: "/合作单位档案", access: "business_parties" },
-      { label: "员工管理", path: "/员工管理", access: "employee_management" },
-      { label: "系统配置", path: "/系统配置", access: "system_settings" }
-    ]
-  }
-];
-
-export const adminNavigationItems: AdminNavigationItem[] = adminNavigationGroups.flatMap(
-  (group) => group.items
-);
-
-export function hasAnyRole(userRoleKeys: readonly RoleKey[] | undefined, requiredRoleKeys?: readonly RoleKey[]) {
-  return !requiredRoleKeys?.length || requiredRoleKeys.some((role) => userRoleKeys?.includes(role));
-}
-
-export function visibleAdminNavigationItems(
-  userRoleKeys: readonly RoleKey[] | undefined,
-  userGlobalRoleKeys: readonly RoleKey[] = []
-) {
-  return adminNavigationItems.filter((item) =>
-    hasNavigationEntryAccess(item.access, userRoleKeys, userGlobalRoleKeys)
-  );
-}
-
-export function visibleAdminNavigationGroups(
-  userRoleKeys: readonly RoleKey[] | undefined,
-  userGlobalRoleKeys: readonly RoleKey[] = []
-) {
-  return adminNavigationGroups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) =>
-        hasNavigationEntryAccess(item.access, userRoleKeys, userGlobalRoleKeys)
-      )
-    }))
-    .filter((group) => group.items.length > 0);
-}
 
 interface RedirectTarget {
   params: Record<string, unknown>;
@@ -1256,7 +1094,11 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "审计日志",
         component: () => import("../pages/audit/AuditLogPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "审计日志" }
+        meta: {
+          accessMode: "role_scoped",
+          requiredGlobalRoleKeys: navigationEntryRoleKeys("audit_logs"),
+          title: "审计日志"
+        }
       },
       {
         path: "我方公司主体",

@@ -433,7 +433,7 @@
       tabindex="-1"
       business-type="project_expense_request"
       :business-id="String(route.params.expenseRequestId ?? '')"
-      :refresh-key="JSON.stringify(detail)"
+      :refresh-key="`${detail?.id ?? ''}:${detail?.lifecycleUpdatedAt ?? ''}:${detail?.status ?? ''}:${detail?.approvalTimeline.length ?? 0}`"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar

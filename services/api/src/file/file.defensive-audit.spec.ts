@@ -33,7 +33,8 @@ describe("Private file defensive boundaries", () => {
         token: ""
       })).rejects.toBeInstanceOf(ForbiddenException);
       expect(read).not.toHaveBeenCalled();
-      expect(audit.record).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download" }));
+      expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
     }
   );
 

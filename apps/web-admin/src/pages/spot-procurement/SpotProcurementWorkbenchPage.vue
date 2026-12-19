@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpotProcurementStatus } from "@jiangkong/shared-domain";
+import { canPerform, type SpotProcurementStatus } from "@jiangkong/shared-domain";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
 import { MessagePlugin } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
@@ -76,6 +76,12 @@ const activeWorkbenchTab = computed(() =>
   route.query.tab === "payments" ? "payments" : "requests"
 );
 const auth = useAuthStore();
+const canCreateSpotProcurement = computed(() =>
+  canPerform("spot_procurement.create", [
+    ...(auth.user?.roleKeys ?? []),
+    ...(auth.user?.globalRoleKeys ?? [])
+  ])
+);
 const isCompact = useCompactViewport();
 const quotationPicker = ref<InstanceType<typeof DurableFilePicker>>();
 const photoPicker = ref<InstanceType<typeof DurableFilePicker>>();
@@ -686,6 +692,7 @@ function changeLifecycleView() {
 }
 
 async function openCreate() {
+  if (!canCreateSpotProcurement.value) return;
   const generation = ++createOpenGeneration;
   createEditorPending.value = false;
   createEditorBuffered.value = false;
@@ -1053,6 +1060,7 @@ onMounted(() => {
           导出当前筛选
         </t-button>
         <t-button
+          v-if="canCreateSpotProcurement"
           theme="primary"
           size="small"
           @click="openCreate"
@@ -1352,7 +1360,7 @@ onMounted(() => {
         >
           <JgResultState
             empty-title="当前条件下暂无零星采购"
-            empty-description="可调整筛选条件，或点击右上角“新建采购申请”开始填写。"
+            :empty-description="canCreateSpotProcurement ? '可调整筛选条件，或点击右上角“新建采购申请”开始填写。' : '可调整筛选条件查看已有零星采购记录。'"
           />
         </div>
         <footer class="jg-ledger-card__footer spot-procurement-footer">

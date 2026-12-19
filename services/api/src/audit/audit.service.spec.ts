@@ -767,4 +767,140 @@ describe("AuditService", () => {
       ["a-deleted", null]
     ]);
   });
+
+  it("maps previously unmapped and drifted audit actions (permission, password, delegation, file denied) into plain-Chinese labels and sanitized summaries", async () => {
+    const prisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "a-perm-create",
+            actorUserId: "u-boss",
+            action: "permission.user.create",
+            businessType: "user",
+            businessId: "u-new",
+            metadata: { targetUserName: "李工", departmentName: "工程部", phone: "13900001234" },
+            createdAt: new Date("2026-12-18T10:00:00.000Z")
+          },
+          {
+            id: "a-pwd",
+            actorUserId: "u-boss",
+            action: "auth.password.change",
+            businessType: "user",
+            businessId: "u-boss",
+            metadata: {},
+            createdAt: new Date("2026-12-18T09:59:00.000Z")
+          },
+          {
+            id: "a-dlg",
+            actorUserId: "u-boss",
+            action: "approval.delegation.create",
+            businessType: "approval_delegation",
+            businessId: "dlg-1",
+            metadata: { toUserName: "王副总" },
+            createdAt: new Date("2026-12-18T09:58:00.000Z")
+          },
+          {
+            id: "a-denied",
+            actorUserId: "u-emp",
+            action: "file.access.denied",
+            businessType: "file_object",
+            businessId: "f-secret",
+            metadata: { reasonCode: "access_denied", operation: "download_ticket", objectKey: "uploads/secret.pdf" },
+            createdAt: new Date("2026-12-18T09:57:00.000Z")
+          },
+          {
+            id: "a-arch-up",
+            actorUserId: "u-boss",
+            action: "contract.archive.upload",
+            businessType: "contract_version",
+            businessId: "cv-9",
+            metadata: { contractCode: "HT-2026-099" },
+            createdAt: new Date("2026-12-18T09:56:00.000Z")
+          },
+          {
+            id: "a-pay-voucher",
+            actorUserId: "u-boss",
+            action: "payment.execution.voucher.attach",
+            businessType: "payment",
+            businessId: "pay-9",
+            metadata: { code: "FK-2026-099" },
+            createdAt: new Date("2026-12-18T09:55:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-boss", name: "张董事长" },
+          { id: "u-emp", name: "普通员工" }
+        ])
+      }
+    };
+    const result = await new AuditService(prisma as never).listRecent("10");
+    expect(result.rows.map((row) => row.action)).toEqual([
+      "新增人员账号",
+      "修改登录密码",
+      "创建审批委托",
+      "越权下载拦截",
+      "上传合同归档文件",
+      "补充上传付款凭证"
+    ]);
+    expect(result.rows[0].summary).toBe("张董事长 新增人员账号（人员：李工，部门：工程部）");
+    expect(result.rows[0].summary).not.toContain("13900001234");
+    expect(result.rows[1].summary).toBe("张董事长 修改了本人登录密码");
+    expect(result.rows[2].summary).toBe("张董事长 创建了审批委托（被委托人：王副总）");
+    expect(result.rows[2].businessType).toBe("审批委托");
+    expect(result.rows[3]).toMatchObject({ actionTone: "danger", riskTone: "danger", resultRisk: "已拦截" });
+    expect(result.rows[3].summary).toContain("已拦截 普通员工 的越权申请下载请求");
+    expect(result.rows[3].summary).not.toContain("uploads/secret.pdf");
+  });
+
+  it("supports server-side pagination beyond 200 rows, projectId/name drilldown, keyword and actionCategory filters", async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: "audit-p11",
+        actorUserId: "u-1",
+        action: "contract.approval.approve",
+        businessType: "contract",
+        businessId: "contract-1",
+        metadata: { projectId: "proj-uuid-1", code: "HT-2026-001" },
+        createdAt: new Date("2026-12-18T10:00:00.000Z")
+      }
+    ]);
+    const count = jest.fn()
+      .mockResolvedValueOnce(280) // listWhere total
+      .mockResolvedValueOnce(320) // scopeWhere total
+      .mockResolvedValueOnce(15) // login
+      .mockResolvedValueOnce(280) // approval
+      .mockResolvedValueOnce(18) // file
+      .mockResolvedValueOnce(7); // security
+    const prisma = {
+      auditLog: { findMany, count },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "周工" }]) },
+      project: {
+        findFirst: jest.fn().mockResolvedValue({ id: "proj-uuid-1", code: "JGXM-001", name: "生态河道治理工程" })
+      },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "contract-1" }]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const result = await new AuditService(prisma as never).listRecent(undefined, {
+      page: 11,
+      pageSize: 25,
+      projectId: "生态河道治理工程",
+      actionCategory: "approval",
+      keyword: "HT-2026"
+    });
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 250,
+      take: 25,
+      orderBy: { createdAt: "desc" }
+    }));
+    expect(result.total).toBe(280);
+    expect(result.page).toBe(11);
+    expect(result.pageSize).toBe(25);
+    expect(result.project).toEqual({ id: "proj-uuid-1", code: "JGXM-001", name: "生态河道治理工程" });
+    expect(result.summary).toEqual({ total: 320, login: 15, approval: 280, file: 18, security: 7 });
+  });
 });

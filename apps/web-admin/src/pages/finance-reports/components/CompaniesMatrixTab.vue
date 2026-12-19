@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -12,20 +13,84 @@ import {
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgResultState from "../../../components/JgResultState.vue";
+import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
   buildCompanyMatrixGridRows,
+  buildReportDrilldownQuery,
   findPairDirectedBreakdown,
   formatNetPairHeadline,
   formatReportYuan,
   isNonZeroYuan,
   reportAmountToneClass,
+  sumReportYuanStrings,
   type CompanyMatrixGridRow
 } from "../finance-reports.helpers";
+
+const route = useRoute();
+const router = useRouter();
+const projectIdFilter = ref("");
+
+useUrlTableQuery({
+  route,
+  router,
+  projectId: projectIdFilter,
+  onExternalSync: () => {
+    void loadReport();
+  }
+});
 
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
 const report = ref<CompaniesMatrixResponse | null>(null);
+
+interface CompanyKpiCard {
+  label: string;
+  value: string;
+  tone: string;
+  hint: string;
+  to: RouteLocationRaw;
+}
+
+const summaryCards = computed<CompanyKpiCard[]>(() => {
+  if (!report.value) return [];
+  const companies = report.value.companies;
+  const projectQuery = buildReportDrilldownQuery({ projectId: projectIdFilter.value });
+  const totalBalance = sumReportYuanStrings(companies.map((item) => item.registeredBalanceYuan));
+  const totalProfit = sumReportYuanStrings(companies.map((item) => item.operatingProfitYuan));
+  const totalUnpaid = sumReportYuanStrings(companies.map((item) => item.unpaidPayableYuan));
+  const totalNetDebt = sumReportYuanStrings(report.value.netPairs.map((pair) => pair.netAmountYuan));
+  return [
+    {
+      label: "银行实盘余额合计",
+      value: formatReportYuan(totalBalance),
+      tone: "fr-amount--brand",
+      hint: "查看内部银行",
+      to: { path: "/资金账户/内部银行总表", query: projectQuery }
+    },
+    {
+      label: "各公司经营毛利合计",
+      value: formatReportYuan(totalProfit, { signed: true }),
+      tone: reportAmountToneClass(totalProfit),
+      hint: "多项目经营对比",
+      to: { path: "/财务报表中心", query: { tab: "projects", ...projectQuery } }
+    },
+    {
+      label: "应付未付合计",
+      value: formatReportYuan(totalUnpaid),
+      tone: reportAmountToneClass(totalUnpaid, { invert: true }),
+      hint: "钻取付款台账",
+      to: { path: "/付款管理", query: projectQuery }
+    },
+    {
+      label: "法人间待轧差总额",
+      value: formatReportYuan(totalNetDebt),
+      tone: isNonZeroYuan(totalNetDebt) ? "fr-amount--negative" : "fr-amount--neutral",
+      hint: "查看公司互转",
+      to: { path: "/公司互转台账", query: projectQuery }
+    }
+  ];
+});
 
 const companyColumns: PrimaryTableCol<CompanySubledgerSummaryRow>[] = [
   { colKey: "companyName", title: "我方公司主体", minWidth: 196, fixed: "left" },
@@ -146,6 +211,40 @@ onMounted(() => {
     />
 
     <template v-else>
+      <section
+        v-if="report"
+        class="fr-kpi-grid fr-kpi-grid--four"
+        aria-label="公司分账汇总指标"
+      >
+        <RouterLink
+          v-for="item in summaryCards"
+          :key="item.label"
+          :to="item.to"
+          class="fr-kpi-link"
+          :aria-label="`${item.label} ${item.value}，${item.hint}`"
+        >
+          <t-card
+            class="fr-kpi-card fr-kpi-card--interactive"
+            :bordered="true"
+          >
+            <div class="fr-kpi-card__head">
+              <span class="fr-kpi-card__label">{{ item.label }}</span>
+              <span
+                class="fr-kpi-card__arrow"
+                aria-hidden="true"
+              >→</span>
+            </div>
+            <div
+              class="fr-kpi-card__value fr-mono"
+              :class="item.tone"
+            >
+              {{ item.value }}
+            </div>
+            <div class="fr-kpi-card__hint">{{ item.hint }}</div>
+          </t-card>
+        </RouterLink>
+      </section>
+
       <JgLedgerCard
         title="一、各公司主体独立分账汇总"
         description="净内部应收 / 应付为正表示其他我方公司净欠本公司，为负表示本公司净欠其他我方公司。"
@@ -369,6 +468,88 @@ onMounted(() => {
   gap: var(--jg-space-lg);
 }
 
+.fr-kpi-grid {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.fr-kpi-grid--four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.fr-kpi-link {
+  display: block;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--jg-radius-panel);
+}
+
+.fr-kpi-card--interactive {
+  height: 100%;
+  cursor: pointer;
+  transition:
+    border-color var(--jg-duration-fast) var(--jg-ease-standard),
+    background-color var(--jg-duration-fast) var(--jg-ease-standard),
+    transform var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.fr-kpi-link:hover .fr-kpi-card--interactive,
+.fr-kpi-link:focus-visible .fr-kpi-card--interactive {
+  border-color: var(--jg-color-brand);
+  background: var(--jg-color-bg-subtle);
+  transform: translateY(-1px);
+}
+
+.fr-kpi-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-xs);
+}
+
+.fr-kpi-card__label {
+  font-size: var(--jg-font-size-summary-label);
+  color: var(--jg-color-text-secondary);
+}
+
+.fr-kpi-card__arrow {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  transition:
+    transform var(--jg-duration-fast) var(--jg-ease-standard),
+    color var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.fr-kpi-link:hover .fr-kpi-card__arrow,
+.fr-kpi-link:focus-visible .fr-kpi-card__arrow {
+  color: var(--jg-color-brand);
+  transform: translateX(2px);
+}
+
+.fr-kpi-card__value {
+  font-size: var(--jg-font-size-summary-value);
+  font-weight: var(--jg-font-weight-bold);
+  line-height: var(--jg-line-height-tight);
+  color: var(--jg-color-text-primary);
+}
+
+.fr-kpi-card__hint {
+  margin-top: var(--jg-space-xs);
+  font-size: var(--jg-font-size-mini);
+  color: var(--jg-color-text-tertiary);
+}
+
+.fr-kpi-link:hover .fr-kpi-card__hint,
+.fr-kpi-link:focus-visible .fr-kpi-card__hint {
+  color: var(--jg-color-brand);
+}
+
+.fr-amount--brand {
+  color: var(--jg-color-brand);
+}
+
 .fr-action-strip {
   display: flex;
   flex-wrap: wrap;
@@ -490,13 +671,15 @@ onMounted(() => {
 }
 
 @media (max-width: 1280px) {
-  .fr-pair-grid {
+  .fr-pair-grid,
+  .fr-kpi-grid--four {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 767px) {
-  .fr-pair-grid {
+  .fr-pair-grid,
+  .fr-kpi-grid--four {
     grid-template-columns: minmax(0, 1fr);
   }
 }

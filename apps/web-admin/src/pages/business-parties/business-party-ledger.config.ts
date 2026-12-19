@@ -62,16 +62,16 @@ export const BUSINESS_PARTY_LEDGER_COLUMNS: JgLedgerColumnDefinition<BusinessPar
   {
     key: "createdAt",
     label: "创建时间",
-    defaultWidth: 168,
-    minWidth: 156,
+    defaultWidth: 184,
+    minWidth: 168,
     cellRole: "time",
     sortable: true
   },
   {
     key: "updatedAt",
     label: "更新时间",
-    defaultWidth: 168,
-    minWidth: 156,
+    defaultWidth: 184,
+    minWidth: 168,
     cellRole: "time",
     sortable: true
   },

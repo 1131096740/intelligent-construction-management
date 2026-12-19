@@ -869,7 +869,9 @@ describePostgres("基础资料公开 HTTP / PostgreSQL 16", () => {
     "finance_director", "budget_director", "material_director", "contract_director", "super_admin"
   ])("%s 无法签发或提交合作单位创建", async (role) => {
     const accessToken = await actor(role);
-    expect((await request("/business-parties/create-capability", "GET", undefined, accessToken)).status).toBe(403);
+    const capability = await request("/business-parties/create-capability", "GET", undefined, accessToken);
+    expect(capability.status).toBe(200);
+    expect(capability.body).toEqual({ canCreate: false, availableActions: [] });
     expect((await request("/business-entry-definitions/business-party/create/probe", "POST", {
       idempotencyKey: randomUUID(), fingerprint: "a".repeat(64)
     }, accessToken)).status).toBe(403);

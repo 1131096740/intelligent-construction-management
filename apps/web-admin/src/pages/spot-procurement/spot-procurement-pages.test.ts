@@ -1314,4 +1314,11 @@ describe("spot procurement web pages", () => {
     expect(combined).toContain("SensitiveActionDialog");
     expect(combined).not.toMatch(/element-plus|ant-design-vue|naive-ui/iu);
   });
+
+  it("hides 新建采购申请 from roles without spot_procurement.create permission", () => {
+    const workbench = pageSource("SpotProcurementWorkbenchPage.vue");
+    expect(workbench).toContain('canPerform("spot_procurement.create"');
+    expect(workbench).toContain('v-if="canCreateSpotProcurement"');
+    expect(workbench).toContain("if (!canCreateSpotProcurement.value) return;");
+  });
 });

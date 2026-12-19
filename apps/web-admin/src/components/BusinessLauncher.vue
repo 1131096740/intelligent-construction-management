@@ -7,9 +7,13 @@ import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgNavIcon, { type JgNavIconName } from "./JgNavIcon.vue";
 
 const auth = useAuthStore();
-const tasks = computed(() => visibleBusinessTasks(
-  visibleAdminNavigationGroups(auth.user?.roleKeys, auth.user?.globalRoleKeys)
-));
+const tasks = computed(() =>
+  visibleBusinessTasks(
+    visibleAdminNavigationGroups(auth.user?.roleKeys, auth.user?.globalRoleKeys),
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
 
 function taskIcon(path: string): JgNavIconName {
   if (path === "/零星采购工作台" || path === "/综合采购申请") return "procurement";
@@ -17,9 +21,9 @@ function taskIcon(path: string): JgNavIconName {
   if (path === "/费用与报销工作台" || path === "/历史费用核实入账") return "expense";
   if (path === "/合同工作台") return "contract";
   if (path === "/结算工作台") return "settlement";
-  if (path === "/资金账户" || path === "/统一资金办理工作台") return "fund";
-  if (path === "/资金流水" || path === "/清分工作台") return "flow";
-  if (path === "/公司互转台账") return "transfer";
+  if (path === "/资金账户" || path === "/资金账户/内部银行总表" || path === "/统一资金办理工作台") return "fund";
+  if (path === "/财务报表中心" || path === "/资金流水" || path === "/清分工作台") return "flow";
+  if (path === "/公司互转台账" || path === "/借款总台账") return "transfer";
   if (path === "/项目经营") return "project";
   return "ledger";
 }
@@ -27,6 +31,7 @@ function taskIcon(path: string): JgNavIconName {
 
 <template>
   <section
+    v-if="tasks.length"
     class="business-launcher jg-surface-panel"
     aria-labelledby="business-launcher-title"
   >

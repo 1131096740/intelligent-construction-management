@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import { resolveCanonicalProjectIdQuery } from "../../lib/use-url-table-query";
 import CompaniesMatrixTab from "./components/CompaniesMatrixTab.vue";
 import CompanyOverheadTab from "./components/CompanyOverheadTab.vue";
 import CounterpartyGlobalLedgerTab from "./components/CounterpartyGlobalLedgerTab.vue";
@@ -34,13 +35,25 @@ const activeTabMeta = computed(
     FINANCE_REPORT_TAB_OPTIONS[0]
 );
 
+const internalBankLocation = computed(() => {
+  const projectId = resolveCanonicalProjectIdQuery(route.query);
+  return projectId
+    ? { path: "/资金账户/内部银行总表", query: { projectId } }
+    : "/资金账户/内部银行总表";
+});
+
 function handleTabChange(nextValue: string | number) {
   const normalized = normalizeFinanceReportTab(String(nextValue));
   activeTab.value = normalized;
   if (route.query.tab !== normalized) {
+    const nextQuery = { ...route.query } as Record<string, unknown>;
+    const projectId = resolveCanonicalProjectIdQuery(route.query);
+    delete nextQuery.project;
+    if (projectId) nextQuery.projectId = projectId;
+    nextQuery.tab = normalized;
     void router.replace({
       path: "/财务报表中心",
-      query: { ...route.query, tab: normalized }
+      query: nextQuery as Record<string, string>
     });
   }
 }
@@ -49,14 +62,14 @@ function handleTabChange(nextValue: string | number) {
 <template>
   <JgWorkbenchShell
     title="老板财务报表中心"
-    subtitle="五大核心财务决策总表闭环：供应商全局对账、多项目经营对比、三家公司分账矩阵、公司日常费用与集团资金池内部银行。"
+    subtitle="五大核心财务决策总表闭环：点击任意汇总指标卡片即可穿透核查对应台账与明细。"
     skeleton="ledger"
   >
     <template #actions>
       <JgBusinessRecordLink
-        to="/资金账户/内部银行总表"
-        appearance="button-outline"
-        label="打开集团资金池与内部银行总表"
+        :to="internalBankLocation"
+        appearance="button-primary"
+        label="进入内部银行总表 →"
       />
     </template>
 
@@ -67,18 +80,19 @@ function handleTabChange(nextValue: string | number) {
       >
         <div class="fr-internal-bank-banner__content">
           <div class="fr-internal-bank-banner__copy">
-            <div class="fr-internal-bank-banner__eyebrow">老板五张决策总表 · 资金实盘底座</div>
-            <div class="fr-internal-bank-banner__title">
+            <span class="fr-internal-bank-banner__eyebrow">资金实盘底座</span>
+            <span class="fr-internal-bank-banner__title">
               集团资金池与项目内部银行总表
-            </div>
-            <p class="fr-internal-bank-banner__desc">
-              实时核对三家公司对公户与公共现金实盘余额，一屏掌握每个项目存池结余与占用资金池净头寸，并支持账实勾稽一键导出。
-            </p>
+            </span>
+            <span class="fr-internal-bank-banner__desc">
+              实时核对三家公司对公户余额、项目存池结余与占用净头寸。
+            </span>
           </div>
           <JgBusinessRecordLink
-            to="/资金账户/内部银行总表"
-            appearance="button-primary"
-            label="进入内部银行总表 →"
+            :to="internalBankLocation"
+            appearance="button-outline"
+            size="small"
+            label="查看对账总表 →"
           />
         </div>
       </t-card>

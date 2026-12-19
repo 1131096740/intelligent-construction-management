@@ -11,6 +11,7 @@ import {
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
+import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import {
   type DiskOrMemoryUploadedFile,
@@ -34,18 +35,7 @@ export class ContractLegacyDebtOffsetController {
   constructor(private readonly offsets: ContractLegacyDebtOffsetService) {}
 
   @Get()
-  @RequireGlobalPositions(
-    "comprehensive_director",
-    "comprehensive_staff",
-    "contract_director",
-    "contract_staff",
-    "finance_staff",
-    "finance_accountant",
-    "finance_director",
-    "chairman",
-    "general_manager",
-    "deputy_general_manager"
-  )
+  @ServiceScopedAuth("服务层按老项目旧欠抵扣核销查看权返回台账；无查看权岗位返回空只读结果以避免工作台探针 403")
   list(
     @CurrentUser() actor: AuthenticatedUser,
     @Query() query: ListContractLegacyDebtOffsetsQueryDto

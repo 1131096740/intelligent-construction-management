@@ -19,4 +19,13 @@ describe("self-service account settings", () => {
     expect(settingsPage).toContain("auth.logout()");
     expect(settingsPage).toContain("退出登录");
   });
+
+  it("separates personal settings from super_admin-only system operations and health diagnostics", () => {
+    expect(settingsPage).toContain('label: "个人设置"');
+    expect(settingsPage).toContain('label: "系统运维"');
+    expect(settingsPage).toContain('v-if="isSuperAdmin" v-show="activeTab === \'health\'"');
+    expect(settingsPage).toContain('const isSuperAdmin = computed(() => auth.user?.globalRoleKeys?.includes("super_admin") === true);');
+    expect(settingsPage).not.toContain("SYSTEM_HEALTH_ROLES");
+    expect(settingsPage).not.toContain("canViewSystemHealth");
+  });
 });

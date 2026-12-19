@@ -481,6 +481,122 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
     expect(leakedStream.destroyed).toBe(true);
   });
 
+  it("does not consume jti or record download audit when storage read fails on openPrivateFileDownload", async () => {
+    const storage = new PrivateFileStorage();
+    const fileRecord = {
+      id: "file-missing-storage",
+      bucket: "local-private",
+      objectKey: "uploads/missing.pdf",
+      originalName: "缺失文件.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 5,
+      uploadedByUserId: "actor-1",
+      storageStatus: "active",
+      contentSha256: createHash("sha256").update("%PDF-").digest("hex")
+    };
+    const tx = {
+      fileObject: { findUnique: jest.fn().mockResolvedValue(fileRecord) },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
+      contractArchiveEvidenceFile: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx)),
+      ...tx
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new FileService(
+      prisma as unknown as PrismaService,
+      audit as unknown as AuditService,
+      storage
+    );
+    jest.spyOn(service as unknown as { verifyDownloadToken: () => boolean }, "verifyDownloadToken").mockReturnValue(true);
+    jest.spyOn(service as unknown as { assertCanDownloadFileObject: () => Promise<undefined> }, "assertCanDownloadFileObject").mockResolvedValue(undefined);
+    const openSpy = jest.spyOn(service as unknown as { openVerifiedFileReadStream: () => Promise<Readable> }, "openVerifiedFileReadStream")
+      .mockRejectedValueOnce(new Error("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储"))
+      .mockResolvedValueOnce(Readable.from([Buffer.from("%PDF-")]));
+
+    const ticketInput = {
+      actorUserId: "actor-1",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      jti: "jti-survives-storage-error",
+      token: "valid-token",
+      downloadReason: "核对"
+    };
+
+    await expect(service.openPrivateFileDownload("file-missing-storage", ticketInput))
+      .rejects.toThrow("资料文件暂时无法读取");
+    expect(audit.record).not.toHaveBeenCalled();
+
+    // Retry with the exact same jti succeeds once storage is readable again.
+    const retry = await service.openPrivateFileDownload("file-missing-storage", ticketInput);
+    expect(retry.mode).toBe("stream");
+    expect(openSpy).toHaveBeenCalledTimes(2);
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: "file.download" }));
+
+    // Subsequent replay with the same jti is now rejected.
+    await expect(service.openPrivateFileDownload("file-missing-storage", ticketInput))
+      .rejects.toThrow("下载链接已使用或已失效");
+  });
+
+  it("defers file.package.download audit until all entries succeed and aborts without fake audit when storage is missing", async () => {
+    const storage = new PrivateFileStorage();
+    const payload = Buffer.from("%PDF-1.4\npackage-ok");
+    const okFile = {
+      id: "pkg-ok",
+      bucket: "local-private",
+      objectKey: "uploads/pkg-ok.pdf",
+      originalName: "正常文件.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: payload.length,
+      uploadedByUserId: "actor-1",
+      storageStatus: "active",
+      contentSha256: createHash("sha256").update(payload).digest("hex")
+    };
+    const missingFile = {
+      ...okFile,
+      id: "pkg-missing",
+      objectKey: "uploads/pkg-missing.pdf",
+      originalName: "缺失文件.pdf"
+    };
+    const tx = {
+      fileObject: { findMany: jest.fn().mockResolvedValue([okFile, missingFile]) },
+      contractArchiveEvidenceFile: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx))
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new FileService(
+      prisma as unknown as PrismaService,
+      audit as unknown as AuditService,
+      storage
+    );
+    jest.spyOn(service as unknown as { assertCanDownloadFileObject: () => Promise<undefined> }, "assertCanDownloadFileObject").mockResolvedValue(undefined);
+    jest.spyOn(storage, "assertReadable").mockImplementation(async (objectKey: string) => {
+      if (objectKey === missingFile.objectKey) {
+        throw new Error("本地文件读取失败");
+      }
+    });
+
+    await expect(service.createDownloadPackageStream(["pkg-ok", "pkg-missing"], "actor-1"))
+      .rejects.toThrow("本地文件读取失败");
+    expect(audit.record).not.toHaveBeenCalled();
+
+    // Now test happy path: audit runs only after ZIP stream finalizes.
+    tx.fileObject.findMany.mockResolvedValue([okFile]);
+    jest.spyOn(storage, "assertReadable").mockResolvedValue(undefined);
+    jest.spyOn(service as unknown as { openVerifiedFileReadStream: () => Promise<Readable> }, "openVerifiedFileReadStream")
+      .mockResolvedValue(Readable.from([payload]));
+    const result = await service.createDownloadPackageStream(["pkg-ok"], "actor-1");
+    expect(audit.record).not.toHaveBeenCalled();
+    const zipBuffer = await collectReadableToBuffer(result.stream);
+    expect(zipBuffer.subarray(0, 2).toString()).toBe("PK");
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: "file.package.download",
+      businessType: "file_package"
+    }));
+  });
+
   it("signs Content-MD5 and x-cos-server-side-encryption AES256 on streaming COS PUT uploads (#673)", async () => {
     process.env.FILE_STORAGE_DRIVER = "cos";
     process.env.COS_BUCKET = "jiangkong-private-1250000000";

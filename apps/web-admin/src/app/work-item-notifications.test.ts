@@ -80,4 +80,13 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     expect(source).toContain('role="dialog"');
     expect(source).toContain('aria-modal="true"');
   });
+
+  it("renders a numeric TDesign t-badge showing total pending count instead of a 6px dot", async () => {
+    const fs = await import("node:fs");
+    const source = fs.readFileSync(new URL("./WorkItemNotifications.vue", import.meta.url), "utf8");
+    expect(source).toContain("<t-badge");
+    expect(source).toContain(':count="count"');
+    expect(source).toContain(':max-count="99"');
+    expect(source).not.toContain("work-notices__dot");
+  });
 });

@@ -287,6 +287,17 @@ export interface FundAccount {
   canReview: boolean;
 }
 export interface FundAccountsReadModel { accounts: FundAccount[]; projects: Array<{ id: string; name: string }>; notice: string }
+export interface FundAccountTabBadgeCounts { pending: number; returned: number }
+export interface FundAccountTabBadges {
+  offlineBackfills: FundAccountTabBadgeCounts;
+  cashReturns: FundAccountTabBadgeCounts;
+  advances: FundAccountTabBadgeCounts;
+  nonOpIncomes: FundAccountTabBadgeCounts;
+  companyPoolReceipts: FundAccountTabBadgeCounts;
+  legacyDebtOffsets: { pending: number };
+  principalBackfills: FundAccountTabBadgeCounts;
+  bankFees: FundAccountTabBadgeCounts;
+}
 export interface FundReviewCommandInput { expectedApprovalInstanceId: string; idempotencyKey: string; reviewNote: string; selfReviewReason?: string; confirmationPassword?: string }
 export interface RegisterFundBalanceInput {
   coveredExecutionIds?: string[];
@@ -392,6 +403,9 @@ export async function exportFundAccountLedgerExcel(
 export async function fetchFundAccounts(responseIsCurrent?: () => boolean, options?: { includeSourceOwnership: boolean }) {
   const path = options?.includeSourceOwnership ? "/fund-accounts?includeSourceOwnership=true" : "/fund-accounts";
   return result<FundAccountsReadModel>(await apiFetch(path, { responseIsCurrent }));
+}
+export async function fetchFundAccountTabBadges(responseIsCurrent?: () => boolean) {
+  return result<FundAccountTabBadges>(await apiFetch("/fund-accounts/tab-badges", { responseIsCurrent }));
 }
 export async function registerFundOpening(input: RegisterFundBalanceInput) { return result<FundBalanceRegistration>(await apiFetch("/fund-accounts/openings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
 export async function requestFundCorrection(input: RegisterFundBalanceInput) { return result<FundBalanceRegistration>(await apiFetch("/fund-accounts/corrections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }

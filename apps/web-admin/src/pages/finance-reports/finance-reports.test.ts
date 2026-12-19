@@ -3,13 +3,16 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   buildCompanyMatrixGridRows,
+  buildOverheadPeriodDateRange,
   buildOverheadYearOptions,
+  buildReportDrilldownQuery,
   findPairDirectedBreakdown,
   formatNetPairHeadline,
   formatReportYuan,
   internalBankPositionTag,
   normalizeFinanceReportTab,
-  reportAmountToneClass
+  reportAmountToneClass,
+  sumReportYuanStrings
 } from "./finance-reports.helpers";
 
 function readLocal(relativePath: string): string {
@@ -133,6 +136,27 @@ describe("finance-reports helpers", () => {
     expect(breakdown.bToA?.proxyPaymentYuan).toBe("30000.00");
     expect(buildOverheadYearOptions(2026)[0]).toEqual({ label: "2027 年", value: 2027 });
   });
+
+  it("computes overhead period ranges, canonical drilldown queries, and exact yuan sums", () => {
+    expect(buildOverheadPeriodDateRange(2026, "")).toEqual({
+      dateFrom: "2026-01-01",
+      dateTo: "2026-12-31"
+    });
+    expect(buildOverheadPeriodDateRange(2024, 2)).toEqual({
+      dateFrom: "2024-02-01",
+      dateTo: "2024-02-29"
+    });
+    expect(
+      buildReportDrilldownQuery({
+        projectId: "proj-1",
+        project: "legacy-ignored",
+        q: "  钢筋 ",
+        empty: "   ",
+        missing: undefined
+      })
+    ).toEqual({ projectId: "proj-1", q: "钢筋" });
+    expect(sumReportYuanStrings(["¥1,000.10", "250.25", "-50.35", null])).toBe("1200.00");
+  });
 });
 
 describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", () => {
@@ -196,5 +220,20 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(overheadSource).toContain(
       'isNonZeroYuan(s.badDebtLossYuan) ? "fr-amount--negative" : "fr-amount--muted"'
     );
+  });
+
+  it("wires useUrlTableQuery and clickable RouterLink KPI drill-downs across all 4 tabs", () => {
+    for (const tabSource of [counterpartiesSource, projectsSource, companiesSource, overheadSource]) {
+      expect(tabSource).toContain("useUrlTableQuery");
+      expect(tabSource).toContain("<RouterLink");
+      expect(tabSource).toContain("fr-kpi-card--interactive");
+      expect(tabSource).toContain("fr-kpi-card__arrow");
+      expect(tabSource).toContain("var(--jg-duration-fast)");
+      expect(tabSource).not.toContain("--jg-motion-fast");
+    }
+    expect(counterpartiesSource).toContain("全部往来");
+    expect(projectsSource).toContain("applyModePreset");
+    expect(overheadSource).toContain("本月");
+    expect(overheadSource).toContain("重置筛选");
   });
 });

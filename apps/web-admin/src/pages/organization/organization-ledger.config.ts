@@ -54,22 +54,22 @@ export const ORGANIZATION_USER_COLUMNS: JgLedgerColumnDefinition<OrganizationDir
   {
     key: "globalPositions",
     label: "全局岗位",
-    defaultWidth: 180,
-    minWidth: 140,
+    defaultWidth: 240,
+    minWidth: 180,
     cellRole: "full-name"
   },
   {
     key: "rosterProjects",
     label: "项目归属",
-    defaultWidth: 190,
-    minWidth: 140,
+    defaultWidth: 220,
+    minWidth: 160,
     cellRole: "full-name"
   },
   {
     key: "projectPositions",
     label: "项目岗位",
-    defaultWidth: 220,
-    minWidth: 160,
+    defaultWidth: 260,
+    minWidth: 200,
     cellRole: "full-name"
   },
   {
@@ -77,8 +77,8 @@ export const ORGANIZATION_USER_COLUMNS: JgLedgerColumnDefinition<OrganizationDir
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 152,
-    minWidth: 136,
+    defaultWidth: 160,
+    minWidth: 140,
     cellRole: "actions",
     resizable: false
   }

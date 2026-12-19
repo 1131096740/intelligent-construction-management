@@ -113,10 +113,10 @@
             </t-tag>
           </template>
           <template #updatedAt="{ row }">
-            <span class="jg-mono-code">{{ formatPartyTime(row.updatedAt) }}</span>
+            <span class="jg-mono-code party-time-cell">{{ formatPartyTime(row.updatedAt) }}</span>
           </template>
           <template #createdAt="{ row }">
-            <span class="jg-mono-code">{{ formatPartyTime(row.createdAt) }}</span>
+            <span class="jg-mono-code party-time-cell">{{ formatPartyTime(row.createdAt) }}</span>
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
@@ -269,7 +269,12 @@ const loading = ref(false);
 const message = ref("");
 const tone = ref<"danger" | "warning">("danger");
 const createActions = ref<string[]>([]);
-const canCreate = computed(() => createActions.value.includes("business_party.create"));
+const serverCanCreate = ref<boolean | null>(null);
+const canCreate = computed(() =>
+  serverCanCreate.value !== null
+    ? serverCanCreate.value
+    : createActions.value.includes("business_party.create")
+);
 
 const compactRecords = useCompactViewport();
 
@@ -290,10 +295,20 @@ async function loadParties() {
 
 async function loadCreateCapability() {
   try {
-    const capability = await getBusinessPartyCreateCapability();
-    createActions.value = capability.availableActions;
+    const capability = (await getBusinessPartyCreateCapability()) as {
+      canCreate?: boolean;
+      availableActions?: string[];
+    };
+    createActions.value = Array.isArray(capability.availableActions)
+      ? capability.availableActions
+      : [];
+    serverCanCreate.value =
+      typeof capability.canCreate === "boolean"
+        ? capability.canCreate
+        : createActions.value.includes("business_party.create");
   } catch {
     createActions.value = [];
+    serverCanCreate.value = false;
   }
 }
 
@@ -358,6 +373,10 @@ onMounted(() => {
 .party-empty-tag {
   color: var(--jg-color-text-secondary);
   font-size: 12px;
+}
+
+.party-time-cell {
+  white-space: nowrap;
 }
 
 .party-link {

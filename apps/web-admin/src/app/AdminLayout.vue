@@ -22,6 +22,7 @@
         />
       </div>
       <BusinessNavigation
+        :key="`desktop:${navigationResetKey}`"
         :groups="adminNavigationGroups"
         :active-path="activePath"
         :counts="navigationBadgeCounts"
@@ -64,6 +65,7 @@
         </header>
         <BusinessNavigation
           id="compact-business-navigation"
+          :key="`compact:${navigationResetKey}`"
           :groups="adminNavigationGroups"
           :active-path="activePath"
           :counts="navigationBadgeCounts"
@@ -281,6 +283,7 @@
           </span>
         </t-button>
         <t-button
+          v-if="canViewApprovalCenter"
           variant="text"
           :class="{ 'is-active': activePath === '/审批中心' }"
           :aria-current="activePath === '/审批中心' ? 'page' : undefined"
@@ -401,7 +404,7 @@ import {
   recordRecentCommandRecord
 } from "../lib/command-palette";
 import { roleLabels } from "../pages/settings/approval-flow-readonly.config";
-import { visibleAdminNavigationGroups, type AdminNavigationItem } from "../routes/route-records";
+import { resolveRolePersona, visibleAdminNavigationGroups, type AdminNavigationItem } from "../routes/route-records";
 import {
   AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY,
   COMPACT_NAVIGATION_MEDIA_QUERY,
@@ -540,6 +543,9 @@ const activeNoticeKeys = new Set<string>();
 let noticeIndex: WorkItemNoticeIndex | null = null;
 const seenNotices = new Set<string>();
 const adminNavigationGroups = computed(() => visibleAdminNavigationGroups(auth.user?.roleKeys, auth.user?.globalRoleKeys));
+const navigationResetKey = computed(() =>
+  `${auth.user?.id ?? "anon"}:${resolveRolePersona(auth.user?.roleKeys, auth.user?.globalRoleKeys)}`
+);
 const items = computed(() => adminNavigationGroups.value.flatMap((group) => group.items));
 const activePath = computed(() => {
   const explicitPath = typeof route.meta.activeNavigationPath === "string" ? route.meta.activeNavigationPath : "";
@@ -560,6 +566,7 @@ const activeTitle = computed(() => {
 const activeGroupLabel = computed(() =>
   adminNavigationGroups.value.find((group) => group.items.some((item) => item.path === activePath.value))?.label ?? ""
 );
+const canViewApprovalCenter = computed(() => items.value.some((item) => item.path === "/审批中心"));
 const canViewProjects = computed(() => items.value.some((item) => item.path === "/项目经营"));
 const currentUserText = computed(() => {
   if (!auth.user) return "未登录";

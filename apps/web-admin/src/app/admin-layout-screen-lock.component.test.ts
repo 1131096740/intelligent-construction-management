@@ -202,6 +202,7 @@ const AdminLayout = compileClientSfc("./AdminLayout.vue", {
     roleLabels: { finance_director: "财务总监", employee: "员工" }
   },
   "../routes/route-records": {
+    resolveRolePersona: () => "employee",
     visibleAdminNavigationGroups: () => [
       { key: "home", label: "工作台", items: [{ path: "/首页", label: "首页" }] }
     ]

@@ -637,6 +637,54 @@ export class PrivateFileStorage implements OnModuleInit {
   }
 
   /**
+   * Checks that a stored object exists and is readable without downloading its full payload.
+   * Used before returning streaming package ZIP responses so missing storage files fail cleanly.
+   */
+  async assertReadable(objectKey: string, options: { signal?: AbortSignal } = {}): Promise<void> {
+    this.resolveObjectKey(objectKey);
+    if (this.useCos()) {
+      const response = await this.cosResponse("HEAD", objectKey, undefined, undefined, options.signal);
+      await response.body?.cancel().catch(() => undefined);
+      return;
+    }
+
+    const { target } = await this.resolveLocalTarget(objectKey, false, "read");
+    let canonicalTarget: string;
+    try {
+      const targetStat = await lstat(target);
+      if (targetStat.isSymbolicLink()) {
+        throw new InvalidPrivateFilePathError();
+      }
+      if (!targetStat.isFile()) {
+        throw new Error("本地文件读取失败");
+      }
+      canonicalTarget = await realpath(target);
+    } catch (error) {
+      if (error instanceof InvalidPrivateFilePathError) throw error;
+      throw new Error("本地文件读取失败");
+    }
+
+    await this.assertCanonicalLocalPath(target, canonicalTarget, false);
+
+    let handle: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      handle = await open(canonicalTarget, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+      const openedStat = await handle.stat();
+      if (!openedStat.isFile()) {
+        throw new Error("本地文件读取失败");
+      }
+    } catch (error) {
+      if (hasErrorCode(error, "ELOOP")) {
+        throw new InvalidPrivateFilePathError();
+      }
+      if (error instanceof InvalidPrivateFilePathError) throw error;
+      throw new Error("本地文件读取失败");
+    } finally {
+      await handle?.close().catch(() => undefined);
+    }
+  }
+
+  /**
    * Generates a short-lived Tencent COS presigned GET URL (60-300s) with response headers.
    * Caller MUST complete real-time authorization and write audit logs before invoking this.
    */
@@ -1075,7 +1123,7 @@ export class PrivateFileStorage implements OnModuleInit {
     await response.body?.cancel().catch(() => undefined);
   }
 
-  private async cosResponse(method: "DELETE" | "GET" | "PUT", objectKey: string, body?: Buffer,
+  private async cosResponse(method: "DELETE" | "GET" | "HEAD" | "PUT", objectKey: string, body?: Buffer,
     versioned?: { generation?: string }, externalSignal?: AbortSignal) {
     // ponytail: direct COS XML operations; switch to SDK when multipart/resumable upload matters.
     const bucket = this.requiredEnv("COS_BUCKET");
@@ -1151,7 +1199,7 @@ export class PrivateFileStorage implements OnModuleInit {
         objectKeyFingerprint: this.objectKeyFingerprint(objectKey)
       });
       if (response.status === 451) {
-        const operation = method === "PUT" ? "上传" : method === "GET" ? "读取资料" : "删除资料";
+        const operation = method === "PUT" ? "上传" : method === "GET" || method === "HEAD" ? "读取资料" : "删除资料";
         const message = `资料存储服务当前受限，暂时无法${operation}。请联系管理员检查服务状态，恢复后重试。`;
         if (method === "PUT") throw new RejectedPrivateFileUploadException(message);
         throw new ServiceUnavailableException(message);
@@ -1175,16 +1223,16 @@ export class PrivateFileStorage implements OnModuleInit {
     return token;
   }
 
-  private cosFailureMessage(method: "DELETE" | "GET" | "PUT") {
+  private cosFailureMessage(method: "DELETE" | "GET" | "HEAD" | "PUT") {
     return method === "PUT"
       ? "私有文件上传到对象存储失败，请稍后重试或联系管理员"
-      : method === "GET"
+      : method === "GET" || method === "HEAD"
         ? "资料文件暂时无法从对象存储读取，请稍后重试或联系管理员"
         : "私有文件从对象存储删除失败，请稍后重试或联系管理员";
   }
 
-  private cosOperationName(method: "DELETE" | "GET" | "PUT") {
-    return method === "PUT" ? "上传" : method === "GET" ? "读取" : "删除";
+  private cosOperationName(method: "DELETE" | "GET" | "HEAD" | "PUT") {
+    return method === "PUT" ? "上传" : method === "GET" || method === "HEAD" ? "读取" : "删除";
   }
 
   private objectKeyFingerprint(objectKey: string) {
@@ -1233,7 +1281,7 @@ export class PrivateFileStorage implements OnModuleInit {
   }
 
   private cosAuthorization(
-    method: "DELETE" | "GET" | "PUT",
+    method: "DELETE" | "GET" | "HEAD" | "PUT",
     pathname: string,
     signedHeaders: Record<string, string>,
     encodedGeneration?: string
@@ -1881,23 +1929,28 @@ export class FileService {
       accessMode,
       accessMode === "preview" ? "已签结算附件在线预览" : "已签结算附件下载"
     );
-    return this.prisma.$transaction(async tx => {
-      const file = await this.signedSettlementDownloadFile(tx, scope, input.actorUserId);
-      const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-      const jti = randomUUID();
-      const token = this.signDownloadToken(file.id, input.actorUserId, expiresAt, downloadReason, accessMode, undefined, scope, jti);
-      await this.audit.record(tx, {
-        actorUserId: input.actorUserId,
-        action: accessMode === "preview" ? "file.preview.ticket" : "file.download.ticket",
-        businessType: "file_object",
-        businessId: file.id,
-        metadata: { expiresAt, downloadReason, ...(accessMode === "preview" ? { accessMode } : {}) }
-      });
-      const query = new URLSearchParams({ expiresAt, downloadReason, accessMode, jti, token });
-      const path = `/projects/${encodeURIComponent(scope.projectId)}/signed-contract-settlements/${encodeURIComponent(scope.settlementId)}/attachments/${encodeURIComponent(file.id)}/download`;
-      return { fileId: file.id, fileName: file.originalName, mimeType: file.mimeType, sizeBytes: file.sizeBytes,
-        expiresAt, downloadUrl: `${path}?${query}` };
-    });
+    return this.withDeniedFileAccessAudit(
+      scope.fileId,
+      input.actorUserId,
+      () => this.prisma.$transaction(async tx => {
+        const file = await this.signedSettlementDownloadFile(tx, scope, input.actorUserId);
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+        const jti = randomUUID();
+        const token = this.signDownloadToken(file.id, input.actorUserId, expiresAt, downloadReason, accessMode, undefined, scope, jti);
+        await this.audit.record(tx, {
+          actorUserId: input.actorUserId,
+          action: accessMode === "preview" ? "file.preview.ticket" : "file.download.ticket",
+          businessType: "file_object",
+          businessId: file.id,
+          metadata: { expiresAt, downloadReason, ...(accessMode === "preview" ? { accessMode } : {}) }
+        });
+        const query = new URLSearchParams({ expiresAt, downloadReason, accessMode, jti, token });
+        const path = `/projects/${encodeURIComponent(scope.projectId)}/signed-contract-settlements/${encodeURIComponent(scope.settlementId)}/attachments/${encodeURIComponent(file.id)}/download`;
+        return { fileId: file.id, fileName: file.originalName, mimeType: file.mimeType, sizeBytes: file.sizeBytes,
+          expiresAt, downloadUrl: `${path}?${query}` };
+      }),
+      { operation: "signed_settlement_ticket" }
+    );
   }
 
   async readSignedSettlementFile(scope: SignedSettlementDownloadScope, input: ReadPrivateFileInput) {
@@ -1919,15 +1972,21 @@ export class FileService {
     if (!this.verifyDownloadToken(scope.fileId, input.actorUserId, input.expiresAt, downloadReason, accessMode, undefined, input.token, scope, input.jti)) {
       throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
-    const file = await this.prisma.$transaction(tx => this.signedSettlementDownloadFile(tx, scope, input.actorUserId));
+    const file = await this.withDeniedFileAccessAudit(
+      scope.fileId,
+      input.actorUserId,
+      () => this.prisma.$transaction(tx => this.signedSettlementDownloadFile(tx, scope, input.actorUserId)),
+      { operation: "signed_settlement_download" }
+    );
     if (!file.contentSha256 || file.bucket !== this.storage.bucketName()) {
       throw new ServiceUnavailableException("资料文件版本或完整性暂无法核对，请保留原件");
     }
-    await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
+    this.assertInMemoryDownloadTicketJtiUnused(input.jti, input.expiresAt);
     const buffer = await this.readVerifiedFileBuffer(file);
     if (buffer.length !== file.sizeBytes) {
       throw new ServiceUnavailableException("资料文件版本或完整性暂无法核对，请保留原件");
     }
+    await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
     await this.prisma.$transaction(tx => this.audit.record(tx, {
       actorUserId: input.actorUserId, action: accessMode === "preview" ? "file.preview" : "file.download",
       businessType: "file_object", businessId: file.id,
@@ -2027,7 +2086,7 @@ export class FileService {
             : ""
         }&jti=${encodeURIComponent(jti)}&token=${encodeURIComponent(token)}`
       };
-    }));
+    }), { operation: "download_ticket" });
   }
 
   async getDownloadTicketCapability(
@@ -2055,27 +2114,32 @@ export class FileService {
           enabled: true as const
         }
       };
-    }));
+    }), { operation: "ticket_capability" });
   }
 
   async getDownloadPackageCapability(fileIds: readonly string[], actorUserId: string) {
     const ids = normalizePackageFileIds(fileIds);
     assertArchivePackageSelection(ids.map((id) => ({ id, sizeBytes: 0 })));
-    const checked = await this.prisma.$transaction(async (tx) => {
-      const files = await tx.fileObject.findMany({ where: { id: { in: ids } } });
-      const ordered = orderPackageFiles(ids, files);
-      assertArchivePackageSelection(ordered);
-      for (const file of ordered) {
-        const access = await this.assertCanDownloadFileObject(tx, file, actorUserId, undefined, "ticket");
-        await this.archiveDownloadGeneration(
-          tx, file, actorUserId, "ticket", access?.businessType === "contract_economic_review"
-        );
-      }
-      return {
-        fileCount: ordered.length,
-        totalBytes: ordered.reduce((total, file) => total + file.sizeBytes, 0)
-      };
-    });
+    const checked = await this.withDeniedFileAccessAudit(
+      ids.length === 1 ? ids[0]! : null,
+      actorUserId,
+      () => this.prisma.$transaction(async (tx) => {
+        const files = await tx.fileObject.findMany({ where: { id: { in: ids } } });
+        const ordered = orderPackageFiles(ids, files);
+        assertArchivePackageSelection(ordered);
+        for (const file of ordered) {
+          const access = await this.assertCanDownloadFileObject(tx, file, actorUserId, undefined, "ticket");
+          await this.archiveDownloadGeneration(
+            tx, file, actorUserId, "ticket", access?.businessType === "contract_economic_review"
+          );
+        }
+        return {
+          fileCount: ordered.length,
+          totalBytes: ordered.reduce((total, file) => total + file.sizeBytes, 0)
+        };
+      }),
+      { operation: "package_capability", businessType: "file_package", fileCount: ids.length }
+    );
     return {
       availableActions: ["download_archive_package" as const],
       action: {
@@ -2093,22 +2157,27 @@ export class FileService {
     }
     const ids = normalizePackageFileIds(fileIds);
     assertArchivePackageSelection(ids.map((id) => ({ id, sizeBytes: 0 })));
-    const checked = await this.prisma.$transaction(async (tx) => {
-      const files = await tx.fileObject.findMany({ where: { id: { in: ids } } });
-      const ordered = orderPackageFiles(ids, files);
-      assertArchivePackageSelection(ordered);
-      const generations = new Map<string, string | null>();
-      for (const file of ordered) {
-        const access = await this.assertCanDownloadFileObject(tx, file, actorUserId, undefined, "ticket");
-        generations.set(
-          file.id,
-          await this.archiveDownloadGeneration(
-            tx, file, actorUserId, "consume", access?.businessType === "contract_economic_review"
-          )
-        );
-      }
-      return { ordered, generations };
-    });
+    const checked = await this.withDeniedFileAccessAudit(
+      ids.length === 1 ? ids[0]! : null,
+      actorUserId,
+      () => this.prisma.$transaction(async (tx) => {
+        const files = await tx.fileObject.findMany({ where: { id: { in: ids } } });
+        const ordered = orderPackageFiles(ids, files);
+        assertArchivePackageSelection(ordered);
+        const generations = new Map<string, string | null>();
+        for (const file of ordered) {
+          const access = await this.assertCanDownloadFileObject(tx, file, actorUserId, undefined, "ticket");
+          generations.set(
+            file.id,
+            await this.archiveDownloadGeneration(
+              tx, file, actorUserId, "consume", access?.businessType === "contract_economic_review"
+            )
+          );
+        }
+        return { ordered, generations };
+      }),
+      { operation: "package_download", businessType: "file_package", fileCount: ids.length }
+    );
     const entries: Array<{ fileName: string; buffer: Buffer }> = [];
     for (const file of checked.ordered) {
       const generation = checked.generations.get(file.id) ?? null;
@@ -2166,25 +2235,39 @@ export class FileService {
     }
     const ids = normalizePackageFileIds(fileIds);
     assertArchivePackageSelection(ids.map((id) => ({ id, sizeBytes: 0 })));
-    const checked = await this.prisma.$transaction(async (tx) => {
-      const files = await tx.fileObject.findMany({ where: { id: { in: ids } } });
-      const ordered = orderPackageFiles(ids, files);
-      assertArchivePackageSelection(ordered);
-      const generations = new Map<string, string | null>();
-      for (const file of ordered) {
-        if (file.storageStatus !== "active") {
-          throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
+    const checked = await this.withDeniedFileAccessAudit(
+      ids.length === 1 ? ids[0]! : null,
+      actorUserId,
+      () => this.prisma.$transaction(async (tx) => {
+        const files = await tx.fileObject.findMany({ where: { id: { in: ids } } });
+        const ordered = orderPackageFiles(ids, files);
+        assertArchivePackageSelection(ordered);
+        const generations = new Map<string, string | null>();
+        for (const file of ordered) {
+          if (file.storageStatus !== "active") {
+            throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
+          }
+          const access = await this.assertCanDownloadFileObject(tx, file, actorUserId, undefined, "ticket");
+          generations.set(
+            file.id,
+            await this.archiveDownloadGeneration(
+              tx, file, actorUserId, "consume", access?.businessType === "contract_economic_review"
+            )
+          );
         }
-        const access = await this.assertCanDownloadFileObject(tx, file, actorUserId, undefined, "ticket");
-        generations.set(
-          file.id,
-          await this.archiveDownloadGeneration(
-            tx, file, actorUserId, "consume", access?.businessType === "contract_economic_review"
-          )
-        );
+        return { ordered, generations };
+      }),
+      { operation: "package_download", businessType: "file_package", fileCount: ids.length }
+    );
+
+    if (typeof this.storage.assertReadable === "function") {
+      for (const file of checked.ordered) {
+        const generation = checked.generations.get(file.id) ?? null;
+        if (generation === null) {
+          await this.storage.assertReadable(file.objectKey, { signal: options.signal });
+        }
       }
-      return { ordered, generations };
-    });
+    }
 
     const releaseGate = await zipExportConcurrencyGate.acquire({ signal: options.signal });
     const fileName = archivePackageFileName();
@@ -2192,27 +2275,6 @@ export class FileService {
     const packageId = randomUUID();
 
     try {
-      await this.prisma.$transaction((tx) => this.audit.record(tx, {
-        actorUserId,
-        action: "file.package.download",
-        businessType: "file_package",
-        businessId: packageId,
-        metadata: {
-          packageId,
-          fileName,
-          fileCount: checked.ordered.length,
-          totalBytes,
-          fileIds: checked.ordered.map((file) => file.id)
-        }
-      }));
-      this.notifyDownloadAnomalyMonitor({
-        actorUserId,
-        fileCount: checked.ordered.length,
-        totalBytes,
-        source: "file_package",
-        targetLabel: fileName
-      });
-
       const stream = createArchivePackageStream(
         checked.ordered.map((file) => {
           const generation = checked.generations.get(file.id) ?? null;
@@ -2230,6 +2292,28 @@ export class FileService {
         }),
         {
           signal: options.signal,
+          onComplete: async () => {
+            await this.prisma.$transaction((tx) => this.audit.record(tx, {
+              actorUserId,
+              action: "file.package.download",
+              businessType: "file_package",
+              businessId: packageId,
+              metadata: {
+                packageId,
+                fileName,
+                fileCount: checked.ordered.length,
+                totalBytes,
+                fileIds: checked.ordered.map((file) => file.id)
+              }
+            }));
+            this.notifyDownloadAnomalyMonitor({
+              actorUserId,
+              fileCount: checked.ordered.length,
+              totalBytes,
+              source: "file_package",
+              targetLabel: fileName
+            });
+          },
           onFinally: releaseGate
         }
       );
@@ -2294,7 +2378,7 @@ export class FileService {
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
       );
       return { file: found, access, generation };
-    }));
+    }), { operation: "presigned_download" });
 
     const { file, access, generation } = authorized;
     const effectiveName = access?.businessType === "contract_economic_review" ? access.fileName : file.originalName;
@@ -2398,6 +2482,30 @@ export class FileService {
   }) {
     if (!this.downloadAnomalyMonitor) return;
     void this.downloadAnomalyMonitor.recordDownloadAndInspect(input).catch(() => undefined);
+  }
+
+  private assertInMemoryDownloadTicketJtiUnused(jti: string | undefined, expiresAt: string): void {
+    if (typeof jti !== "string" || !jti.trim() || jti.length > 128) {
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
+    }
+    const expiresAtMs = Date.parse(expiresAt);
+    if (Number.isNaN(expiresAtMs) || expiresAtMs < Date.now()) {
+      throw new BadRequestException("下载链接已过期，请重新申请下载");
+    }
+    const authRateLimit = (
+      this.prisma as unknown as {
+        authRateLimit?: {
+          create?: (args: { data: { key: string; hits: number; expiresAt: Date } }) => Promise<unknown>;
+        };
+      }
+    )?.authRateLimit;
+    if (typeof authRateLimit?.create === "function") {
+      return;
+    }
+    const existingExpiry = this.consumedDownloadJtis.get(jti);
+    if (existingExpiry !== undefined && existingExpiry >= Date.now()) {
+      throw new BadRequestException("下载链接已使用或已失效，请重新申请下载");
+    }
   }
 
   private async consumeDownloadTicketJti(jti: string | undefined, expiresAt: string): Promise<void> {
@@ -2541,11 +2649,10 @@ export class FileService {
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
       );
       return { file: found, access, generation };
-    }));
-
-    await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
+    }), { operation: "download" });
 
     const { file, access, generation } = authorized;
+    this.assertInMemoryDownloadTicketJtiUnused(input.jti, input.expiresAt);
     const effectiveFile = access?.businessType === "contract_economic_review"
       ? { ...file, originalName: access.fileName }
       : file;
@@ -2558,6 +2665,7 @@ export class FileService {
         officePreviewExtension,
         generation
       );
+      await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
       const previewFile: FileObject = {
         ...effectiveFile,
         mimeType: "application/pdf",
@@ -2572,6 +2680,7 @@ export class FileService {
 
     if (generation !== null) {
       const buffer = await this.readPinnedArchiveBuffer(file, generation);
+      await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
       await this.recordPrivateFileDownloadAudit(
         input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason
       );
@@ -2591,6 +2700,7 @@ export class FileService {
         accessMode
       });
       if (presigned) {
+        await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
         await this.recordPrivateFileDownloadAudit(
           input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, "presigned_cos"
         );
@@ -2606,6 +2716,7 @@ export class FileService {
 
     const stream = await this.openVerifiedFileReadStream(file, { signal: options.signal });
     try {
+      await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
       await this.recordPrivateFileDownloadAudit(
         input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, "stream"
       );
@@ -2683,10 +2794,9 @@ export class FileService {
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
       );
       return { file: found, access, generation };
-    }));
+    }), { operation: "download" });
     const { file, access, generation } = authorized;
-
-    await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
+    this.assertInMemoryDownloadTicketJtiUnused(input.jti, input.expiresAt);
 
     const effectiveFile = access?.businessType === "contract_economic_review"
       ? { ...file, originalName: access.fileName }
@@ -2708,6 +2818,7 @@ export class FileService {
         ? await this.readVerifiedFileBuffer(file)
         : await this.readPinnedArchiveBuffer(file, generation);
     }
+    await this.consumeDownloadTicketJti(input.jti, input.expiresAt);
     await this.prisma.$transaction((tx) =>
       this.audit.record(tx, {
         actorUserId: input.actorUserId,
@@ -6285,10 +6396,23 @@ export class FileService {
     return roleKeys.some((role) => allowedRoles.includes(role));
   }
 
+  private resolveDeniedFileReasonCode(
+    error: ForbiddenException,
+    context: { operation?: string; businessType?: "file_object" | "file_package" }
+  ): string {
+    const message = typeof error.message === "string" ? error.message : "";
+    if (message.includes("已停用") || message.includes("不存在")) return "actor_inactive";
+    if (message.includes("修改初始密码")) return "must_change_password";
+    if (context.businessType === "file_package") return "package_access_denied";
+    if (context.operation?.startsWith("signed_settlement_")) return "signed_settlement_access_denied";
+    return "access_denied";
+  }
+
   private async withDeniedFileAccessAudit<T>(
-    fileId: string,
+    fileId: string | null,
     actorUserId: string,
-    operation: () => Promise<T>
+    operation: () => Promise<T>,
+    context: { operation?: string; businessType?: "file_object" | "file_package"; fileCount?: number } = {}
   ): Promise<T> {
     try {
       return await operation();
@@ -6309,6 +6433,24 @@ export class FileService {
           }
         }));
         throw error;
+      }
+      if (error instanceof ForbiddenException && typeof this.prisma?.$transaction === "function") {
+        const sanitizedActorId = actorUserId.trim() ? actorUserId : null;
+        try {
+          await this.prisma.$transaction((tx) => this.audit.record(tx, {
+            actorUserId: sanitizedActorId,
+            action: "file.access.denied",
+            businessType: context.businessType ?? "file_object",
+            businessId: fileId,
+            metadata: {
+              reasonCode: this.resolveDeniedFileReasonCode(error, context),
+              ...(context.operation ? { operation: context.operation } : {}),
+              ...(context.fileCount !== undefined ? { fileCount: context.fileCount } : {})
+            }
+          }));
+        } catch {
+          // Never mask the 403 ForbiddenException if audit logging fails.
+        }
       }
       throw error;
     }

@@ -65,6 +65,7 @@ import {
   isSafeInternalHref,
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
+import { FUND_EXECUTION_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { getActivePinia } from "pinia";
 import { useAuthStore } from "../../auth/auth.store";
 
@@ -74,6 +75,15 @@ function resolveOptionalAuthUserId(): string | null {
     return useAuthStore().user?.id ?? null;
   } catch {
     return null;
+  }
+}
+
+function resolveOptionalGlobalRoleKeys(): string[] {
+  if (!getActivePinia()) return [];
+  try {
+    return useAuthStore().user?.globalRoleKeys ?? [];
+  } catch {
+    return [];
   }
 }
 
@@ -142,6 +152,12 @@ const submitting = ref(false);
 const optionLoading = ref(false);
 const errorMessage = ref("");
 const cases = ref<FundExecutionCaseListItem[]>([]);
+const canCreateExecution = ref(false);
+const canManageFundExecution = computed(() =>
+  resolveOptionalGlobalRoleKeys().some((role) =>
+    (FUND_EXECUTION_READ_ROLE_KEYS as readonly string[]).includes(role)
+  )
+);
 const observationOptions = ref<FundExecutionObservationOption[]>([]);
 const reversalObservations = ref<FundExecutionObservationOption[]>([]);
 const reversalOptions = ref<FundExecutionReversalOption[]>([]);
@@ -454,16 +470,29 @@ async function loadWorkbench() {
   loading.value = true;
   errorMessage.value = "";
   try {
-    const [caseRows, observations, reversalBankOptions, reversals] = await Promise.all([
-      fetchFundExecutionCases(),
-      fetchFundExecutionObservationOptions("fund_execution_case"),
-      fetchFundExecutionObservationOptions("fund_execution_reversal"),
-      fetchFundExecutionReversalOptions()
-    ]);
+    if (canManageFundExecution.value) {
+      const [caseRows, capability, observations, reversalBankOptions, reversals] = await Promise.all([
+        fetchFundExecutionCases(),
+        fetchFundExecutionCapabilities(),
+        fetchFundExecutionObservationOptions("fund_execution_case"),
+        fetchFundExecutionObservationOptions("fund_execution_reversal"),
+        fetchFundExecutionReversalOptions()
+      ]);
+      cases.value = caseRows;
+      canCreateExecution.value = Boolean(capability.createCase || capability.createReversal);
+      observationOptions.value = observations;
+      reversalObservations.value = reversalBankOptions;
+      reversalOptions.value = reversals;
+      refreshSelectedCase(caseRows);
+      syncRecordIdFromRoute(caseRows);
+      return;
+    }
+    const caseRows = await fetchFundExecutionCases();
     cases.value = caseRows;
-    observationOptions.value = observations;
-    reversalObservations.value = reversalBankOptions;
-    reversalOptions.value = reversals;
+    canCreateExecution.value = false;
+    observationOptions.value = [];
+    reversalObservations.value = [];
+    reversalOptions.value = [];
     refreshSelectedCase(caseRows);
     syncRecordIdFromRoute(caseRows);
   } catch (error) {
@@ -945,6 +974,7 @@ const isMobile = useCompactViewport();
 
 const createDrawerVisible = ref(false);
 function openCreateDrawer() {
+  if (!canCreateExecution.value) return;
   createDrawerVisible.value = true;
 }
 
@@ -973,6 +1003,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
         :refresh-key="selectedCase.approvalStatusLabel"
       />
       <t-button
+        v-if="canCreateExecution"
         theme="primary"
         size="medium"
         @click="openCreateDrawer"
@@ -1047,7 +1078,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
         :has-results="filteredCases.length > 0"
         :error="''"
         empty-title="暂无资金执行案件"
-        empty-description="请从已核验且尚未认领的银行流水候选创建案件，或调整筛选条件。"
+        :empty-description="canCreateExecution ? '请从已核验且尚未认领的银行流水候选创建案件，或调整筛选条件。' : '当前岗位为只读/审批查看，暂无可查阅的资金执行案件，或可调整筛选条件。'"
         @retry="loadWorkbench"
       >
         <div

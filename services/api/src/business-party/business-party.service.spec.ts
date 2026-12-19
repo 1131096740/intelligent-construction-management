@@ -33,6 +33,7 @@ describe("BusinessPartyService", () => {
     );
 
     await expect(service.getCreateCapability("staff-1")).resolves.toEqual({
+      canCreate: true,
       availableActions: ["business_party.create"]
     });
     expect(resolveActiveRoleScopes).toHaveBeenCalledWith("staff-1");
@@ -72,9 +73,53 @@ describe("BusinessPartyService", () => {
       { assertCanWrite } as never
     );
     await expect(service.getCreateCapability("comp-staff-1")).resolves.toEqual({
+      canCreate: true,
       availableActions: ["business_party.create"]
     });
     expect(assertCanWrite).toHaveBeenCalledWith("master_data");
+  });
+
+  it("returns 200-ready empty create capability without invoking write freeze for unauthorized or project-only active users, while keeping maintenance-capability forbidden", async () => {
+    const assertCanWrite = jest.fn();
+    const unauthorizedService = new BusinessPartyService(
+      { user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) } } as unknown as PrismaService,
+      audit as never,
+      { resolveActiveRoleScopes: jest.fn().mockResolvedValue(["contract_staff"]) } as never,
+      undefined,
+      { assertCanWrite } as never
+    );
+
+    await expect(unauthorizedService.getCreateCapability("contract-1")).resolves.toEqual({
+      canCreate: false,
+      availableActions: []
+    });
+    expect(assertCanWrite).not.toHaveBeenCalled();
+    await expect(unauthorizedService.getMaintenanceCapability("party-1", "contract-1")).rejects.toThrow(
+      "只有公司级综合部主管、综合部综合员和董事长"
+    );
+
+    const projectOnlyService = new BusinessPartyService(
+      { user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) } } as unknown as PrismaService,
+      audit as never,
+      { resolveActiveRoleScopes: jest.fn().mockRejectedValue(new Error("当前账号不可用或岗位数据异常")) } as never,
+      undefined,
+      { assertCanWrite } as never
+    );
+    await expect(projectOnlyService.getCreateCapability("proj-only-1")).resolves.toEqual({
+      canCreate: false,
+      availableActions: []
+    });
+
+    const inactiveService = new BusinessPartyService(
+      { user: { findUnique: jest.fn().mockResolvedValue({ isActive: false }) } } as unknown as PrismaService,
+      audit as never,
+      { resolveActiveRoleScopes: jest.fn().mockRejectedValue(new Error("当前账号不可用或岗位数据异常")) } as never,
+      undefined,
+      { assertCanWrite } as never
+    );
+    await expect(inactiveService.getCreateCapability("inactive-1")).rejects.toThrow(
+      "当前账号不可用"
+    );
   });
 
   it("returns only the completed party id for the current actor and company scope", async () => {

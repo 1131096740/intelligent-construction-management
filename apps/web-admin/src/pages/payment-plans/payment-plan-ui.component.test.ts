@@ -665,8 +665,8 @@ describe("PaymentPlanMobileItemCards compact 3-layer mobile experience", () => {
 
 describe("Project fund plan routes, navigation, approval center, and cashier source tags", () => {
   it("registers navigation entry, routes, business-record-route, home/approval labels, and badge mapping", () => {
-    const paymentGroup = adminNavigationGroups.find((g) => g.label === "统一付款办理");
-    expect(paymentGroup?.items[0]).toEqual({
+    const financeGroup = adminNavigationGroups.find((g) => g.label === "资金与财务");
+    expect(financeGroup?.items).toContainEqual({
       label: "项目资金计划",
       path: "/项目资金计划",
       access: "project_fund_plan"

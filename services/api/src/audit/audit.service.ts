@@ -3,16 +3,24 @@ import type { Prisma } from "@prisma/client";
 import { formatUserAgentLabel, getCurrentRequestContext, normalizeUserAgent } from "../common/request-id";
 import { PrismaService } from "../database/prisma.service";
 import {
+  AUDIT_FILE_ACTION_TOKENS,
+  AUDIT_SECURITY_ACTION_TOKENS,
   DRAFT_DELETION_ACTION_LABELS,
   exportRowCountFromMetadata,
   FILE_DOWNLOAD_AUDIT_ACTION_LABELS,
   formatAuditPlainChineseSummary,
   formatBytesReadable,
   jsonObject,
+  matchesAuditActionCategory,
+  normalizeAuditActionCategory,
   numberFromMetadata,
+  resolveAuditActionKeysByLabelOrKeyword,
   resolveAuditActionLabel,
+  resolveAuditBusinessTypeKeysByLabelOrKeyword,
   resolveAuditBusinessTypeLabel,
-  stringFromMetadata
+  resolveDeniedFileReasonLabel,
+  stringFromMetadata,
+  type AuditActionCategory
 } from "./audit-format";
 
 type AuditLogClient = Pick<Prisma.TransactionClient, "auditLog">;
@@ -25,6 +33,97 @@ export interface RecordAuditLogInput {
   ipAddress?: string | null;
   userAgent?: string | null;
   metadata?: Prisma.InputJsonValue;
+}
+
+export interface AuditLogListQuery {
+  limit?: string | number;
+  page?: string | number;
+  pageSize?: string | number;
+  projectId?: string;
+  keyword?: string;
+  actionCategory?: string;
+  actor?: string;
+  action?: string;
+  businessType?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface FileDownloadAuditListQuery {
+  limit?: string | number;
+  page?: string | number;
+  pageSize?: string | number;
+  projectId?: string;
+  keyword?: string;
+  actor?: string;
+  fileName?: string;
+  downloadReason?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface ResolvedAuditProject {
+  id: string;
+  code: string;
+  name: string;
+}
+
+const RELATED_PROJECT_ENTITY_LIMIT = 500;
+const MATCHED_ACTOR_LIMIT = 50;
+const KEYWORD_METADATA_PATHS = [
+  "businessCode",
+  "code",
+  "contractCode",
+  "settlementCode",
+  "paymentCode",
+  "originalName",
+  "fileName",
+  "downloadReason",
+  "projectName",
+  "projectCode",
+  "reason",
+  "targetUserName",
+  "departmentName"
+] as const;
+
+const FILE_DOWNLOAD_TICKET_ACTIONS = ["file.download.ticket", "file.preview.ticket"] as const;
+const FILE_DOWNLOAD_DENIED_ACTIONS = ["file.access.denied", "file.download.denied"] as const;
+const FILE_DOWNLOAD_READ_ACTIONS = [
+  "file.download",
+  "file.preview",
+  "approval.form.preview",
+  "archive.bundle.download",
+  "file.download.package",
+  "file.package.download",
+  "approval.form.batch_download",
+  "contract.rich_body.pdf.read",
+  "contract.rich_body.counterparty_scan.read",
+  "contract.counterparty_statement.pdf",
+  "contract_takeover.simple.file.read",
+  "contract.simple.file.read",
+  "settlement.attachment_template.download",
+  "settlement.import.template.download",
+  "settlement.import.errors.download",
+  "settlement.import.result.download"
+] as const;
+
+function mergeWhere(
+  ...conditions: Array<Prisma.AuditLogWhereInput | undefined>
+): Prisma.AuditLogWhereInput | undefined {
+  const active = conditions.filter(
+    (condition): condition is Prisma.AuditLogWhereInput =>
+      Boolean(condition && Object.keys(condition).length > 0)
+  );
+  if (active.length === 0) return undefined;
+  if (active.length === 1) return active[0];
+  return { AND: active };
+}
+
+function parseBeijingDateBoundary(raw: string | undefined, endOfDay: boolean): Date | undefined {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return undefined;
+  const suffix = endOfDay ? "T23:59:59.999+08:00" : "T00:00:00.000+08:00";
+  const ms = Date.parse(`${raw.trim()}${suffix}`);
+  return Number.isFinite(ms) ? new Date(ms) : undefined;
 }
 
 @Injectable()
@@ -48,15 +147,43 @@ export class AuditService {
     });
   }
 
-  async listRecent(rawLimit?: string | number) {
+  async listRecent(rawLimit?: string | number, query?: AuditLogListQuery) {
     if (!this.prisma) {
       throw new Error("Prisma service is required to list audit logs");
     }
-    const take = this.limit(rawLimit);
-    const logs = await this.prisma.auditLog.findMany({
-      take,
-      orderBy: { createdAt: "desc" }
+    const hasPagination =
+      query !== undefined &&
+      (this.hasPositiveParam(query.page) || this.hasPositiveParam(query.pageSize));
+    const page = hasPagination ? this.parsePage(query?.page) : 1;
+    const pageSize = hasPagination
+      ? this.limit(query?.pageSize ?? rawLimit ?? 20)
+      : this.limit(rawLimit ?? query?.limit);
+    const skip = hasPagination ? (page - 1) * pageSize : 0;
+
+    const category = normalizeAuditActionCategory(query?.actionCategory);
+    const projectFilter = query?.projectId?.trim() || "";
+    const resolvedProject = projectFilter ? await this.resolveProject(projectFilter) : null;
+
+    const scopeWhere = await this.buildCommonFilterWhere({
+      projectFilter,
+      resolvedProject,
+      actor: query?.actor,
+      action: query?.action,
+      businessType: query?.businessType,
+      dateFrom: query?.dateFrom,
+      dateTo: query?.dateTo,
+      keyword: query?.keyword
     });
+    const listWhere = mergeWhere(scopeWhere, this.categoryWhere(category));
+
+    const findArgs: Prisma.AuditLogFindManyArgs = {
+      take: pageSize,
+      orderBy: { createdAt: "desc" },
+      ...(skip > 0 ? { skip } : {}),
+      ...(listWhere ? { where: listWhere } : {})
+    };
+    const logs = await this.prisma.auditLog.findMany(findArgs);
+
     const actorIds = [...new Set(logs.map((log) => log.actorUserId).filter(Boolean))] as string[];
     const users = actorIds.length
       ? await this.prisma.user.findMany({ where: { id: { in: actorIds } } })
@@ -102,33 +229,91 @@ export class AuditService {
       };
     });
 
+    const canCount = typeof this.prisma.auditLog.count === "function";
+    if (canCount) {
+      const [total, scopeTotal, login, approval, file, security] = await Promise.all([
+        this.prisma.auditLog.count(listWhere ? { where: listWhere } : undefined),
+        listWhere === scopeWhere
+          ? this.prisma.auditLog.count(scopeWhere ? { where: scopeWhere } : undefined)
+          : this.prisma.auditLog.count(scopeWhere ? { where: scopeWhere } : undefined),
+        this.prisma.auditLog.count({ where: mergeWhere(scopeWhere, this.categoryWhere("login")) }),
+        this.prisma.auditLog.count({ where: mergeWhere(scopeWhere, this.categoryWhere("approval")) }),
+        this.prisma.auditLog.count({ where: mergeWhere(scopeWhere, this.categoryWhere("file")) }),
+        this.prisma.auditLog.count({ where: mergeWhere(scopeWhere, this.categoryWhere("security")) })
+      ]);
+      return {
+        rows,
+        total,
+        page,
+        pageSize,
+        summary: {
+          total: scopeTotal,
+          login,
+          approval,
+          file,
+          security
+        },
+        ...(resolvedProject ? { project: resolvedProject } : {})
+      };
+    }
+
     return {
       rows,
+      total: rows.length,
+      page,
+      pageSize,
       summary: {
         total: rows.length,
-        login: logs.filter((log) => log.action.startsWith("auth.")).length,
-        approval: logs.filter((log) => log.action.includes(".approval.")).length,
-        file: logs.filter((log) => /file|archive|pdf|voucher|download|export/.test(log.action)).length,
-        security: logs.filter((log) => /permission|delegation|password|void|reject|security|denied|freeze/.test(log.action)).length
-      }
+        login: logs.filter((log) => matchesAuditActionCategory(log.action, "login")).length,
+        approval: logs.filter((log) => matchesAuditActionCategory(log.action, "approval")).length,
+        file: logs.filter((log) => matchesAuditActionCategory(log.action, "file")).length,
+        security: logs.filter((log) => matchesAuditActionCategory(log.action, "security")).length
+      },
+      ...(resolvedProject ? { project: resolvedProject } : {})
     };
   }
 
-  async listFileDownloads(rawLimit?: string | number) {
+  async listFileDownloads(rawLimit?: string | number, query?: FileDownloadAuditListQuery) {
     if (!this.prisma) {
       throw new Error("Prisma service is required to list file download audit logs");
     }
-    const take = this.limit(rawLimit);
-    const logs = await this.prisma.auditLog.findMany({
-      take,
-      orderBy: { createdAt: "desc" },
-      where: {
-        OR: [
-          { action: { in: Object.keys(FILE_DOWNLOAD_AUDIT_ACTION_LABELS) } },
-          { action: { endsWith: ".export" } }
-        ]
-      }
+    const hasPagination =
+      query !== undefined &&
+      (this.hasPositiveParam(query.page) || this.hasPositiveParam(query.pageSize));
+    const page = hasPagination ? this.parsePage(query?.page) : 1;
+    const pageSize = hasPagination
+      ? this.limit(query?.pageSize ?? rawLimit ?? 20)
+      : this.limit(rawLimit ?? query?.limit);
+    const skip = hasPagination ? (page - 1) * pageSize : 0;
+
+    const baseFileDownloadWhere: Prisma.AuditLogWhereInput = {
+      OR: [
+        { action: { in: Object.keys(FILE_DOWNLOAD_AUDIT_ACTION_LABELS) } },
+        { action: { endsWith: ".export" } }
+      ]
+    };
+
+    const projectFilter = query?.projectId?.trim() || "";
+    const resolvedProject = projectFilter ? await this.resolveProject(projectFilter) : null;
+    const commonWhere = await this.buildCommonFilterWhere({
+      projectFilter,
+      resolvedProject,
+      actor: query?.actor,
+      dateFrom: query?.dateFrom,
+      dateTo: query?.dateTo,
+      keyword: query?.keyword
     });
+    const extraFileWhere = this.buildFileDownloadExtraWhere(query?.fileName, query?.downloadReason);
+    const where = mergeWhere(baseFileDownloadWhere, commonWhere, extraFileWhere) ?? baseFileDownloadWhere;
+
+    const findArgs: Prisma.AuditLogFindManyArgs = {
+      take: pageSize,
+      orderBy: { createdAt: "desc" },
+      where,
+      ...(skip > 0 ? { skip } : {})
+    };
+    const logs = await this.prisma.auditLog.findMany(findArgs);
+
     const actorIds = [...new Set(logs.map((log) => log.actorUserId).filter(Boolean))] as string[];
     const fileIds = [
       ...new Set(
@@ -167,6 +352,7 @@ export class AuditService {
           : undefined) ??
         (metadataFileId ? fileById.get(metadataFileId) : undefined) ??
         null;
+      const isDenied = this.isDeniedFileAction(log.action);
       const isExportOrBundle =
         log.action === "archive.bundle.download" ||
         log.action === "file.download.package" ||
@@ -174,17 +360,18 @@ export class AuditService {
         log.action === "approval.form.batch_download" ||
         log.action.endsWith(".export");
       const isPdfOrAttachmentRead = this.isPdfOrAttachmentReadAction(log.action);
-      const downloadReason =
-        stringFromMetadata(metadata, "downloadReason") ||
-        (log.action === "file.preview" ||
-        log.action === "file.preview.ticket" ||
-        log.action === "approval.form.preview"
-          ? "在线预览"
-          : isExportOrBundle
-            ? this.exportOrBundleReason(log.action, metadata)
-            : isPdfOrAttachmentRead
-              ? this.pdfOrAttachmentReadReason(log.action)
-              : "未记录原因");
+      const downloadReason = isDenied
+        ? resolveDeniedFileReasonLabel(stringFromMetadata(metadata, "reasonCode"))
+        : stringFromMetadata(metadata, "downloadReason") ||
+          (log.action === "file.preview" ||
+          log.action === "file.preview.ticket" ||
+          log.action === "approval.form.preview"
+            ? "在线预览"
+            : isExportOrBundle
+              ? this.exportOrBundleReason(log.action, metadata)
+              : isPdfOrAttachmentRead
+                ? this.pdfOrAttachmentReadReason(log.action)
+                : "未记录原因");
       const metadataFileName =
         stringFromMetadata(metadata, "originalName") ??
         (!isExportOrBundle ? stringFromMetadata(metadata, "fileName") : undefined);
@@ -192,14 +379,15 @@ export class AuditService {
       const businessTypeLabel = resolveAuditBusinessTypeLabel(log.businessType);
       const ipAddress = log.ipAddress ?? "-";
       const deviceLabel = formatUserAgentLabel(log.userAgent);
-      const fileName =
-        file?.originalName ??
-        metadataFileName ??
-        (isExportOrBundle
-          ? this.exportOrBundleDisplayName(log.action, metadata)
-          : isPdfOrAttachmentRead
-            ? this.pdfOrAttachmentDisplayName(log.action)
-            : "受控文件");
+      const fileName = isDenied
+        ? (file?.originalName ?? "受控文件")
+        : file?.originalName ??
+          metadataFileName ??
+          (isExportOrBundle
+            ? this.exportOrBundleDisplayName(log.action, metadata)
+            : isPdfOrAttachmentRead
+              ? this.pdfOrAttachmentDisplayName(log.action)
+              : "受控文件");
       const businessTarget = this.businessTarget(log);
       const summary = formatAuditPlainChineseSummary({
         actor: actorName,
@@ -228,21 +416,71 @@ export class AuditService {
         ipAddress,
         deviceLabel,
         summary,
-        auditNote: "已按权限记录，未返回文件链接或访问凭证"
+        auditNote: isDenied
+          ? "已拦截越权访问，未返回文件链接或对象路径"
+          : "已按权限记录，未返回文件链接或访问凭证"
       };
     });
 
+    const missingReason = rows.filter((row) => row.downloadReason === "未记录原因").length;
+    const canCount = typeof this.prisma.auditLog.count === "function";
+    if (canCount) {
+      const [total, ticket, downloaded] = await Promise.all([
+        this.prisma.auditLog.count({ where }),
+        this.prisma.auditLog.count({
+          where: mergeWhere(where, { action: { in: [...FILE_DOWNLOAD_TICKET_ACTIONS] } })
+        }),
+        this.prisma.auditLog.count({
+          where: mergeWhere(where, {
+            OR: [
+              { action: { in: [...FILE_DOWNLOAD_READ_ACTIONS] } },
+              { action: { endsWith: ".export" } }
+            ]
+          })
+        })
+      ]);
+      return {
+        rows,
+        total,
+        page,
+        pageSize,
+        summary: {
+          total,
+          ticket,
+          downloaded,
+          missingReason
+        },
+        ...(resolvedProject ? { project: resolvedProject } : {})
+      };
+    }
+
     return {
       rows,
+      total: rows.length,
+      page,
+      pageSize,
       summary: {
         total: rows.length,
         ticket: logs.filter(
           (log) => log.action === "file.download.ticket" || log.action === "file.preview.ticket"
         ).length,
         downloaded: logs.filter((log) => this.isFileDownloadReadAction(log.action)).length,
-        missingReason: rows.filter((row) => row.downloadReason === "未记录原因").length
-      }
+        missingReason
+      },
+      ...(resolvedProject ? { project: resolvedProject } : {})
     };
+  }
+
+  private hasPositiveParam(raw: string | number | undefined): boolean {
+    if (raw === undefined || raw === null) return false;
+    if (typeof raw === "number") return Number.isFinite(raw) && raw > 0;
+    return raw.trim().length > 0 && Number.isFinite(Number(raw)) && Number(raw) > 0;
+  }
+
+  private parsePage(raw: string | number | undefined): number {
+    const parsed = typeof raw === "number" ? raw : Number(raw ?? 1);
+    if (!Number.isFinite(parsed)) return 1;
+    return Math.max(Math.trunc(parsed), 1);
   }
 
   private limit(rawLimit?: string | number) {
@@ -251,12 +489,258 @@ export class AuditService {
     return Math.min(Math.max(Math.trunc(parsed), 1), 200);
   }
 
+  private categoryWhere(category: AuditActionCategory): Prisma.AuditLogWhereInput | undefined {
+    if (category === "all") return undefined;
+    if (category === "login") {
+      return { action: { startsWith: "auth." } };
+    }
+    if (category === "approval") {
+      return {
+        OR: [
+          { action: { contains: ".approval." } },
+          { action: { startsWith: "approval." } },
+          { action: { startsWith: "delegation." } },
+          { action: { endsWith: ".approve" } },
+          { action: { endsWith: ".reject" } },
+          { action: { endsWith: ".return" } },
+          { action: { endsWith: ".withdraw" } },
+          { action: { endsWith: ".submit" } },
+          { action: { endsWith: ".resubmit" } },
+          { action: { endsWith: ".attest" } },
+          { action: { endsWith: ".confirm" } }
+        ]
+      };
+    }
+    if (category === "file") {
+      return {
+        OR: AUDIT_FILE_ACTION_TOKENS.map((token) => ({ action: { contains: token } }))
+      };
+    }
+    return {
+      OR: AUDIT_SECURITY_ACTION_TOKENS.map((token) => ({ action: { contains: token } }))
+    };
+  }
+
+  private async resolveProject(projectFilter: string): Promise<ResolvedAuditProject | null> {
+    const delegate = (
+      this.prisma as unknown as {
+        project?: {
+          findFirst?: (args: {
+            where: Prisma.ProjectWhereInput;
+            select: { id: true; code: true; name: true };
+          }) => Promise<ResolvedAuditProject | null>;
+        };
+      }
+    )?.project;
+    if (typeof delegate?.findFirst !== "function") {
+      return null;
+    }
+    try {
+      return await delegate.findFirst({
+        where: {
+          OR: [
+            { id: projectFilter },
+            { code: projectFilter },
+            { name: projectFilter }
+          ]
+        },
+        select: { id: true, code: true, name: true }
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  private async buildProjectWhere(
+    rawFilter: string,
+    resolved: ResolvedAuditProject | null
+  ): Promise<Prisma.AuditLogWhereInput | undefined> {
+    const value = rawFilter.trim();
+    if (!value) return undefined;
+    const targetId = resolved?.id ?? value;
+    const or: Prisma.AuditLogWhereInput[] = [
+      { businessType: "project", businessId: targetId },
+      { metadata: { path: ["projectId"], equals: targetId } }
+    ];
+    if (resolved?.code) {
+      or.push({ metadata: { path: ["projectCode"], equals: resolved.code } });
+    } else {
+      or.push({ metadata: { path: ["projectCode"], equals: value } });
+    }
+    if (resolved?.name) {
+      or.push({ metadata: { path: ["projectName"], equals: resolved.name } });
+    } else {
+      or.push({ metadata: { path: ["projectName"], equals: value } });
+    }
+
+    if (resolved) {
+      const db = this.prisma as unknown as {
+        contract?: { findMany?: (args: unknown) => Promise<Array<{ id: string }>> };
+        settlement?: { findMany?: (args: unknown) => Promise<Array<{ id: string }>> };
+        paymentRequest?: { findMany?: (args: unknown) => Promise<Array<{ id: string }>> };
+      };
+      const [contracts, settlements, payments] = await Promise.all([
+        typeof db.contract?.findMany === "function"
+          ? db.contract.findMany({ where: { projectId: resolved.id }, select: { id: true }, take: RELATED_PROJECT_ENTITY_LIMIT }).catch(() => [])
+          : Promise.resolve([]),
+        typeof db.settlement?.findMany === "function"
+          ? db.settlement.findMany({ where: { projectId: resolved.id }, select: { id: true }, take: RELATED_PROJECT_ENTITY_LIMIT }).catch(() => [])
+          : Promise.resolve([]),
+        typeof db.paymentRequest?.findMany === "function"
+          ? db.paymentRequest.findMany({ where: { projectId: resolved.id }, select: { id: true }, take: RELATED_PROJECT_ENTITY_LIMIT }).catch(() => [])
+          : Promise.resolve([])
+      ]);
+      const contractIds = contracts.map((row) => row.id);
+      const settlementIds = settlements.map((row) => row.id);
+      const paymentIds = payments.map((row) => row.id);
+      if (contractIds.length) {
+        or.push({ businessType: "contract", businessId: { in: contractIds } });
+      }
+      if (settlementIds.length) {
+        or.push({ businessType: "settlement", businessId: { in: settlementIds } });
+      }
+      if (paymentIds.length) {
+        or.push({
+          businessType: { in: ["payment", "payment_request"] },
+          businessId: { in: paymentIds }
+        });
+      }
+    }
+
+    return { OR: or };
+  }
+
+  private async buildCommonFilterWhere(input: {
+    projectFilter?: string;
+    resolvedProject?: ResolvedAuditProject | null;
+    actor?: string;
+    action?: string;
+    businessType?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    keyword?: string;
+  }): Promise<Prisma.AuditLogWhereInput | undefined> {
+    const conditions: Array<Prisma.AuditLogWhereInput | undefined> = [];
+
+    if (input.projectFilter?.trim()) {
+      conditions.push(await this.buildProjectWhere(input.projectFilter, input.resolvedProject ?? null));
+    }
+
+    const actorText = input.actor?.trim();
+    if (actorText) {
+      if (actorText === "系统") {
+        conditions.push({ actorUserId: null });
+      } else {
+        const userIds = await this.findMatchingUserIds(actorText);
+        conditions.push({ actorUserId: { in: userIds } });
+      }
+    }
+
+    const actionText = input.action?.trim();
+    if (actionText) {
+      const matchedActionKeys = resolveAuditActionKeysByLabelOrKeyword(actionText, true);
+      conditions.push({
+        action: { in: matchedActionKeys.length ? matchedActionKeys : [actionText] }
+      });
+    }
+
+    const businessTypeText = input.businessType?.trim();
+    if (businessTypeText) {
+      const matchedTypes = resolveAuditBusinessTypeKeysByLabelOrKeyword(businessTypeText, true);
+      conditions.push({
+        businessType: { in: matchedTypes.length ? matchedTypes : [businessTypeText] }
+      });
+    }
+
+    const gte = parseBeijingDateBoundary(input.dateFrom, false);
+    const lte = parseBeijingDateBoundary(input.dateTo, true);
+    if (gte || lte) {
+      conditions.push({
+        createdAt: {
+          ...(gte ? { gte } : {}),
+          ...(lte ? { lte } : {})
+        }
+      });
+    }
+
+    const keyword = input.keyword?.trim();
+    if (keyword) {
+      const matchedActionKeys = resolveAuditActionKeysByLabelOrKeyword(keyword, false);
+      const matchedTypeKeys = resolveAuditBusinessTypeKeysByLabelOrKeyword(keyword, false);
+      const matchedUserIds = await this.findMatchingUserIds(keyword);
+      const or: Prisma.AuditLogWhereInput[] = [
+        { action: { contains: keyword, mode: "insensitive" } },
+        { businessType: { contains: keyword, mode: "insensitive" } },
+        { businessId: { contains: keyword, mode: "insensitive" } },
+        { ipAddress: { contains: keyword, mode: "insensitive" } },
+        { userAgent: { contains: keyword, mode: "insensitive" } },
+        ...KEYWORD_METADATA_PATHS.map((field) => ({
+          metadata: { path: [field], string_contains: keyword }
+        }))
+      ];
+      if (matchedActionKeys.length) {
+        or.push({ action: { in: matchedActionKeys } });
+      }
+      if (matchedTypeKeys.length) {
+        or.push({ businessType: { in: matchedTypeKeys } });
+      }
+      if (matchedUserIds.length) {
+        or.push({ actorUserId: { in: matchedUserIds } });
+      }
+      conditions.push({ OR: or });
+    }
+
+    return mergeWhere(...conditions);
+  }
+
+  private buildFileDownloadExtraWhere(
+    fileName?: string,
+    downloadReason?: string
+  ): Prisma.AuditLogWhereInput | undefined {
+    const conditions: Prisma.AuditLogWhereInput[] = [];
+    const nameText = fileName?.trim();
+    if (nameText) {
+      conditions.push({
+        OR: [
+          { metadata: { path: ["originalName"], string_contains: nameText } },
+          { metadata: { path: ["fileName"], string_contains: nameText } }
+        ]
+      });
+    }
+    const reasonText = downloadReason?.trim();
+    if (reasonText) {
+      conditions.push({
+        metadata: { path: ["downloadReason"], string_contains: reasonText }
+      });
+    }
+    return mergeWhere(...conditions);
+  }
+
+  private async findMatchingUserIds(keyword: string): Promise<string[]> {
+    const delegate = this.prisma?.user;
+    if (typeof delegate?.findMany !== "function") return [];
+    try {
+      const users = await delegate.findMany({
+        where: { name: { contains: keyword, mode: "insensitive" } },
+        select: { id: true },
+        take: MATCHED_ACTOR_LIMIT
+      });
+      return users.map((user) => user.id);
+    } catch {
+      return [];
+    }
+  }
+
   private fileDownloadActionLabel(action: string) {
     const explicit =
       FILE_DOWNLOAD_AUDIT_ACTION_LABELS[action as keyof typeof FILE_DOWNLOAD_AUDIT_ACTION_LABELS];
     if (explicit) return explicit;
     if (action.endsWith(".export")) return "导出业务台账";
     return "敏感文件下载";
+  }
+
+  private isDeniedFileAction(action: string): boolean {
+    return (FILE_DOWNLOAD_DENIED_ACTIONS as readonly string[]).includes(action);
   }
 
   private isPdfOrAttachmentReadAction(action: string): boolean {
@@ -274,17 +758,7 @@ export class AuditService {
   }
 
   private isFileDownloadReadAction(action: string): boolean {
-    return (
-      action === "file.download" ||
-      action === "file.preview" ||
-      action === "approval.form.preview" ||
-      action === "archive.bundle.download" ||
-      action === "file.download.package" ||
-      action === "file.package.download" ||
-      action === "approval.form.batch_download" ||
-      this.isPdfOrAttachmentReadAction(action) ||
-      action.endsWith(".export")
-    );
+    return (FILE_DOWNLOAD_READ_ACTIONS as readonly string[]).includes(action) || action.endsWith(".export");
   }
 
   private fileDownloadActionKind(action: string): "ticket" | "download" | "other" {
@@ -459,28 +933,39 @@ export class AuditService {
     const explicitCode =
       stringFromMetadata(metadata, "businessCode") ??
       stringFromMetadata(metadata, "code") ??
-      stringFromMetadata(metadata, "contractCode");
+      stringFromMetadata(metadata, "contractCode") ??
+      stringFromMetadata(metadata, "settlementCode") ??
+      stringFromMetadata(metadata, "paymentCode") ??
+      stringFromMetadata(metadata, "claimCode") ??
+      stringFromMetadata(metadata, "planCode") ??
+      stringFromMetadata(metadata, "caseKey") ??
+      stringFromMetadata(metadata, "projectCode") ??
+      stringFromMetadata(metadata, "projectName") ??
+      stringFromMetadata(metadata, "targetUserName") ??
+      stringFromMetadata(metadata, "departmentName");
     if (explicitCode) return explicitCode;
     return log.businessId ? "相关业务" : "—";
   }
 
   private actionTone(action: string) {
-    if (action === "security.mass_download_alert" || action === "file.access.denied") return "danger";
+    if (action === "security.mass_download_alert" || this.isDeniedFileAction(action)) return "danger";
     if (action.startsWith("auth.")) return "primary";
-    if (action.includes(".approval.")) return "success";
+    if (matchesAuditActionCategory(action, "approval")) return "success";
     if (/file|archive|pdf|voucher|download|export/.test(action)) return "warning";
-    if (/permission|password|delegation|freeze/.test(action)) return "danger";
+    if (/permission|password|delegation|freeze|void|reverse|abandon|denied/.test(action)) return "danger";
     return "default";
   }
 
   private riskTone(action: string) {
-    if (action === "security.mass_download_alert" || action === "file.access.denied") return "danger";
-    return /reject|withdraw|void|download|export|permission|password|freeze/.test(action) ? "warning" : "success";
+    if (action === "security.mass_download_alert" || this.isDeniedFileAction(action)) return "danger";
+    return /reject|withdraw|void|download|export|permission|password|freeze|reverse|abandon|denied/.test(action)
+      ? "warning"
+      : "success";
   }
 
   private resultRisk(action: string) {
     if (action === "security.mass_download_alert") return "高风险预警";
-    if (action === "file.access.denied") return "已拦截";
+    if (this.isDeniedFileAction(action)) return "已拦截";
     return this.riskTone(action) === "warning" ? "需复核" : "已记录";
   }
 

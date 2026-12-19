@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreFlowApiError } from "./core-flow-http.helpers";
 import {
   exportFundAccountLedgerExcel,
+  fetchFundAccountTabBadges,
   fetchUpwardRemittanceCompanyContext
 } from "./fund-account.api";
 
@@ -121,6 +122,25 @@ describe("fund-account.api upward remittance company context", () => {
     await expect(exportFundAccountLedgerExcel()).rejects.toMatchObject({
       status: 403,
       code: "FORBIDDEN"
+    });
+  });
+
+  it("queries GET /fund-accounts/tab-badges and returns structured badge counts", async () => {
+    const badges = {
+      offlineBackfills: { pending: 1, returned: 0 },
+      cashReturns: { pending: 2, returned: 1 },
+      advances: { pending: 0, returned: 0 },
+      nonOpIncomes: { pending: 3, returned: 0 },
+      companyPoolReceipts: { pending: 0, returned: 0 },
+      legacyDebtOffsets: { pending: 1 },
+      principalBackfills: { pending: 2, returned: 1 },
+      bankFees: { pending: 0, returned: 2 }
+    };
+    apiFetch.mockResolvedValueOnce(Response.json(badges));
+
+    await expect(fetchFundAccountTabBadges()).resolves.toEqual(badges);
+    expect(apiFetch).toHaveBeenCalledWith("/fund-accounts/tab-badges", {
+      responseIsCurrent: undefined
     });
   });
 });

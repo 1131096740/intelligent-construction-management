@@ -11,6 +11,7 @@ import { JXC_INTEGRATION_ALLOWED_ROLE_KEYS } from "./jxc-integration";
 import {
   GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
+  ROLE_KEYS,
   type RoleKey
 } from "./roles";
 
@@ -120,6 +121,60 @@ export const ORGANIZATION_DIRECTORY_READ_ROLE_KEYS = [
   "super_admin"
 ] as const satisfies readonly RoleKey[];
 
+/** 结算模板治理（`/结算模板工作台`）的全局维护岗位。 */
+export const SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS = [
+  "contract_director",
+  "super_admin"
+] as const satisfies readonly RoleKey[];
+
+/** 非技术管理员的业务岗位集合（避免 `super_admin` 混入业务审批与日常办理侧栏）。 */
+const BUSINESS_SIDEBAR_ROLE_KEYS = ROLE_KEYS.filter(
+  (role) => role !== "super_admin"
+) as readonly RoleKey[];
+
+/** 需在侧栏展示业务留存/台账的非员工业务岗位集合。 */
+const NON_EMPLOYEE_BUSINESS_SIDEBAR_ROLE_KEYS = BUSINESS_SIDEBAR_ROLE_KEYS.filter(
+  (role) => role !== "employee"
+) as readonly RoleKey[];
+
+/** 具备合同/结算/付款台账侧栏入口的业务岗位（不含普通员工与技术管理员）。 */
+const CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS = CONTRACT_LEDGER_READ_ROLE_KEYS.filter(
+  (role) => role !== "super_admin" && role !== "employee"
+) as readonly RoleKey[];
+
+/** 具备项目经营看板侧栏入口的业务岗位（排除无接口权限的 `super_admin`）。 */
+const PROJECT_OVERVIEW_SIDEBAR_ROLE_KEYS = PROJECT_OVERVIEW_READ_ROLE_KEYS.filter(
+  (role) => role !== "super_admin"
+) as readonly RoleKey[];
+
+/** 具备审批委托侧栏入口的审批岗位集合（排除无审批委托职责的普通员工与技术管理员）。 */
+const APPROVAL_DELEGATION_SIDEBAR_ROLE_KEYS = Array.from(
+  new Set<RoleKey>([
+    ...ACTION_REQUIRED_ROLES["contract.approve"],
+    ...ACTION_REQUIRED_ROLES["settlement.approve"],
+    ...ACTION_REQUIRED_ROLES["payment.approve"],
+    ...ACTION_REQUIRED_ROLES["payment_plan.approve"],
+    ...ACTION_REQUIRED_ROLES["spot_procurement.approve"],
+    ...ACTION_REQUIRED_ROLES["general_procurement.approve"],
+    ...ACTION_REQUIRED_ROLES["expense_claim.approve"],
+    ...ACTION_REQUIRED_ROLES["project_expense.approve"]
+  ])
+).filter((role) => role !== "super_admin" && role !== "employee") as readonly RoleKey[];
+
+/** 具备合作单位档案侧栏入口的岗位（排除无权读取的 `super_admin` 及一线普通员工/施工技术岗）。 */
+const BUSINESS_PARTY_SIDEBAR_ROLE_KEYS = BUSINESS_SIDEBAR_ROLE_KEYS.filter(
+  (role) =>
+    role !== "employee" &&
+    role !== "engineering_foreman" &&
+    role !== "engineering_tech" &&
+    role !== "engineering_department_member"
+) as readonly RoleKey[];
+
+/** 具备全局搜索侧栏入口的岗位（普通员工可直接使用顶栏 ⌘K 搜索）。 */
+const GLOBAL_SEARCH_SIDEBAR_ROLE_KEYS = ROLE_KEYS.filter(
+  (role) => role !== "employee"
+) as readonly RoleKey[];
+
 /**
  * 固定业务入口 → 所需岗位/能力。
  *
@@ -137,12 +192,12 @@ export type NavigationAccessRule =
 
 export const NAVIGATION_ENTRY_ACCESS = {
   home: { kind: "authenticated" },
-  global_search: { kind: "authenticated" },
-  approval_center: { kind: "authenticated" },
-  approval_archive: { kind: "authenticated" },
-  approval_delegation: { kind: "authenticated" },
+  global_search: { kind: "positions", roles: GLOBAL_SEARCH_SIDEBAR_ROLE_KEYS },
+  approval_center: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
+  approval_archive: { kind: "positions", roles: NON_EMPLOYEE_BUSINESS_SIDEBAR_ROLE_KEYS },
+  approval_delegation: { kind: "positions", roles: APPROVAL_DELEGATION_SIDEBAR_ROLE_KEYS },
 
-  project_workbench: { kind: "positions", roles: PROJECT_OVERVIEW_READ_ROLE_KEYS },
+  project_workbench: { kind: "positions", roles: PROJECT_OVERVIEW_SIDEBAR_ROLE_KEYS },
   owner_settlement_payments: {
     kind: "positions",
     roles: OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS
@@ -171,9 +226,14 @@ export const NAVIGATION_ENTRY_ACCESS = {
   project_fund_dispute: { kind: "actions", actions: ["project_fund_dispute.read"] },
   global_invoice_allocation: { kind: "actions", actions: ["clearing.read"] },
   employee_management: { kind: "positions", roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS },
+  organization_governance: {
+    kind: "positions",
+    roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
+    globalOnly: true
+  },
 
-  // 合同/结算工作台同时是只读台账入口：后端台账读取岗位即可进入，写动作仍由接口单独校验。
-  contract_workbench: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
+  // 合同/结算工作台同时是只读台账入口：普通员工与技术管理员不展示侧栏噪音，写动作仍由接口单独校验。
+  contract_workbench: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
   signed_contract_record: {
     kind: "actions",
     actions: [
@@ -193,7 +253,12 @@ export const NAVIGATION_ENTRY_ACCESS = {
     kind: "actions",
     actions: ["contract.create", "contract.submit"]
   },
-  settlement_workbench: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
+  settlement_template_workbench: {
+    kind: "positions",
+    roles: SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS,
+    globalOnly: true
+  },
+  settlement_workbench: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
   project_fund_plan: {
     kind: "actions",
     actions: ["payment_plan.read"]
@@ -221,11 +286,11 @@ export const NAVIGATION_ENTRY_ACCESS = {
     ]
   },
 
-  spot_procurement_workbench: { kind: "authenticated" },
-  spot_material_payment_workbench: { kind: "authenticated" },
-  receipt_confirmation_workbench: { kind: "authenticated" },
-  general_procurement_request: { kind: "authenticated" },
-  expense_claim_workbench: { kind: "authenticated" },
+  spot_procurement_workbench: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
+  spot_material_payment_workbench: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
+  receipt_confirmation_workbench: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
+  general_procurement_request: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
+  expense_claim_workbench: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
   other_project_payment: {
     kind: "actions",
     actions: [
@@ -258,9 +323,9 @@ export const NAVIGATION_ENTRY_ACCESS = {
   fund_flow: { kind: "actions", actions: ["fund_flow.read"] },
   fund_movement_workbench: { kind: "actions", actions: ["payment.finance_record"] },
 
-  ledger_contract: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
-  ledger_settlement: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
-  ledger_payment: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
+  ledger_contract: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
+  ledger_settlement: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
+  ledger_payment: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
   /** @deprecated 侧栏「独立台账」已收口为合同/结算/付款三项，保留 key 仅作兼容。 */
   ledger_spot_procurement: { kind: "authenticated" },
   /** @deprecated 侧栏「独立台账」已收口为合同/结算/付款三项，保留 key 仅作兼容。 */
@@ -272,8 +337,8 @@ export const NAVIGATION_ENTRY_ACCESS = {
   audit_logs: { kind: "positions", roles: AUDIT_READ_ROLE_KEYS },
 
   company_entity: { kind: "positions", roles: COMPANY_ENTITY_READER_ROLES, globalOnly: true },
-  business_parties: { kind: "authenticated" },
-  system_settings: { kind: "authenticated" },
+  business_parties: { kind: "positions", roles: BUSINESS_PARTY_SIDEBAR_ROLE_KEYS },
+  system_settings: { kind: "positions", roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS },
   jxc_integration: { kind: "positions", roles: JXC_INTEGRATION_ALLOWED_ROLE_KEYS }
 } as const satisfies Record<string, NavigationAccessRule>;
 

@@ -105,10 +105,12 @@ function handleNoticeLinkClick() {
               :size="15"
             />
             <span class="work-notices__label">消息</span>
-            <span
-              v-if="newestCount"
-              class="work-notices__dot"
-              aria-hidden="true"
+            <t-badge
+              v-if="count > 0"
+              class="work-notices__count-badge"
+              :count="count"
+              :max-count="99"
+              size="small"
             />
           </span>
         </template>
@@ -271,16 +273,22 @@ function handleNoticeLinkClick() {
   border: 0;
 }
 .work-notices__trigger {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--jg-space-xs);
   line-height: 1;
 }
-.work-notices__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--jg-color-danger);
+.work-notices__count-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+.work-notices__count-badge :deep(.t-badge--circle),
+.work-notices__count-badge :deep(.t-badge--round) {
+  position: static;
+  transform: none;
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 767px) {
   .work-notices {
@@ -307,6 +315,16 @@ function handleNoticeLinkClick() {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .work-notices--header .work-notices__trigger {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .work-notices--header .work-notices__count-badge {
+    position: absolute;
+    top: 4px;
+    inset-inline-end: 2px;
   }
 }
 </style>

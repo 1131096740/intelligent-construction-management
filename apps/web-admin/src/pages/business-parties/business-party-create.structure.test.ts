@@ -5,6 +5,7 @@ const page = readFileSync(new URL("./BusinessPartyCreatePage.vue", import.meta.u
 const editor = readFileSync(new URL("./BusinessPartyEditorPage.vue", import.meta.url), "utf8");
 const list = readFileSync(new URL("./BusinessPartyListPage.vue", import.meta.url), "utf8");
 const routes = readFileSync(new URL("../../routes/route-records.ts", import.meta.url), "utf8");
+const navMenu = readFileSync(new URL("../../routes/navigation-menu.ts", import.meta.url), "utf8");
 const contractWorkbenchApi = readFileSync(new URL("../../api/contract-workbench.api.ts", import.meta.url), "utf8");
 const pageActionRegistry = JSON.parse(
   readFileSync(
@@ -31,10 +32,10 @@ describe("business-party creation entry", () => {
     expect(routes).toContain('path: "business-parties/new", redirect: "/合作单位档案/新建"');
     expect(routes).toContain("businessPartyCreateRoleKeys");
     expect(routes).toContain('requiredServerAction: "business_party.create"');
-    expect(routes).toContain('label: "合作单位档案"');
-    expect(routes).toContain('path: "/合作单位档案"');
-    expect(routes.indexOf('label: "我方公司主体"'))
-      .toBeLessThan(routes.indexOf('label: "合作单位档案"'));
+    expect(navMenu).toContain('label: "合作单位档案"');
+    expect(navMenu).toContain('path: "/合作单位档案"');
+    expect(navMenu.indexOf('label: "我方公司主体"'))
+      .toBeLessThan(navMenu.indexOf('label: "合作单位档案"'));
   });
 
   it("uses the fixed server-owned two-field form and the complete fail-closed chain", () => {

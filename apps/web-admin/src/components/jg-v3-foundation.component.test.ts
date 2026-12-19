@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
 import { webAdminRoutes } from "../routes/route-records";
 import JgLedgerCard from "./JgLedgerCard.vue";
+import JgResultState from "./JgResultState.vue";
 import JgMoneyInput from "./JgMoneyInput.vue";
 import JgActionButton from "./JgActionButton.vue";
 import JgBrandMark from "./JgBrandMark.vue";
@@ -49,6 +50,7 @@ function registerCommonTDesignStubs(app: ReturnType<typeof createSSRApp>) {
   app.component("TTag", createStub("TTag", "span"));
   app.component("TTooltip", createStub("TTooltip", "div"));
   app.component("TPopup", createStub("TPopup", "div"));
+  app.component("TSkeleton", createStub("TSkeleton", "div"));
 }
 
 async function renderComponent(
@@ -203,6 +205,66 @@ describe("V3 foundation components", () => {
     expect(html).toContain("表格主体");
     expect(html).toContain("移动卡片");
     expect(html).toContain("分页汇总");
+  });
+
+  it("JgLedgerCard shows skeleton and hides empty/zero slots and countText when loading without data", async () => {
+    const { html: loadingHtml } = await renderComponent(
+      JgLedgerCard,
+      {
+        title: "资金台账",
+        countText: "共 0 条 · ¥0.00",
+        loading: true,
+        hasData: false,
+        skeletonVariant: "table",
+        skeletonRows: 4
+      },
+      {
+        default: () => h("div", "¥0.00 占位空态"),
+        mobile: () => h("div", "移动空态卡片")
+      }
+    );
+    expect(loadingHtml).toContain("jg-ledger-card-v3__skeleton");
+    expect(loadingHtml).toContain('aria-busy="true"');
+    expect(loadingHtml).not.toContain("共 0 条 · ¥0.00");
+    expect(loadingHtml).not.toContain("¥0.00 占位空态");
+    expect(loadingHtml).not.toContain("移动空态卡片");
+
+    const { html: refreshingHtml } = await renderComponent(
+      JgLedgerCard,
+      {
+        title: "资金台账",
+        countText: "共 12 条",
+        loading: true,
+        hasData: true
+      },
+      {
+        default: () => h("div", "已有真实数据")
+      }
+    );
+    expect(refreshingHtml).not.toContain("jg-ledger-card-v3__skeleton");
+    expect(refreshingHtml).toContain("已有真实数据");
+  });
+
+  it("JgResultState renders skeleton placeholders instead of empty state when loading without results", async () => {
+    const { html: tableHtml } = await renderComponent(JgResultState, {
+      loading: true,
+      hasResults: false,
+      emptyTitle: "暂无单据",
+      skeletonVariant: "table",
+      skeletonRows: 4
+    });
+    expect(tableHtml).toContain("jg-result-state__loading");
+    expect(tableHtml).toContain("正在读取结果");
+    expect(tableHtml).not.toContain("暂无单据");
+
+    const { html: cardsHtml } = await renderComponent(JgResultState, {
+      loading: true,
+      hasResults: false,
+      emptyTitle: "暂无卡片",
+      skeletonVariant: "cards"
+    });
+    expect(cardsHtml).toContain("jg-result-state__skeleton-cards");
+    expect(cardsHtml).not.toContain("暂无卡片");
   });
 
   it("JgMoneyInput renders currency prefix, thousand separators, RMB uppercase hint, and error state", async () => {

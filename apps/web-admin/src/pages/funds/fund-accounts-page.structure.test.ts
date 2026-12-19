@@ -44,6 +44,7 @@ async function flush() {
 
 function compileFundAccountsPage(mocks: {
   fetchFundAccounts: ReturnType<typeof vi.fn>;
+  fetchFundAccountTabBadges?: ReturnType<typeof vi.fn>;
   fetchFundReview: ReturnType<typeof vi.fn>;
   fetchOfflinePaidBackfills?: ReturnType<typeof vi.fn>;
   fetchProjectCashReturns?: ReturnType<typeof vi.fn>;
@@ -66,6 +67,16 @@ function compileFundAccountsPage(mocks: {
   const noop = defineComponent({ render: () => null });
   const shell = defineComponent({ setup(_props, { slots }) { return () => h("div", { class: "shell" }, slots.default?.()); } });
   const exports = {} as { default: Vue.Component };
+  const defaultTabBadges = vi.fn().mockResolvedValue({
+    offlineBackfills: { pending: mocks.fetchOfflinePaidBackfills ? 1 : 0, returned: 0 },
+    cashReturns: { pending: mocks.fetchProjectCashReturns ? 1 : 0, returned: 0 },
+    advances: { pending: mocks.fetchFundAdvances ? 1 : 0, returned: 0 },
+    nonOpIncomes: { pending: mocks.fetchNonOperatingIncomes ? 1 : 0, returned: mocks.fetchNonOperatingIncomes ? 1 : 0 },
+    companyPoolReceipts: { pending: mocks.fetchCompanyPoolReceipts ? 1 : 0, returned: 0 },
+    legacyDebtOffsets: { pending: mocks.fetchContractLegacyDebtOffsets ? 1 : 0 },
+    principalBackfills: { pending: mocks.fetchPrincipalRepaymentBackfills ? 1 : 0, returned: mocks.fetchPrincipalRepaymentBackfills ? 1 : 0 },
+    bankFees: { pending: mocks.fetchBankFees ? 1 : 0, returned: mocks.fetchBankFees ? 1 : 0 }
+  });
   new Function("require", "exports", compiled)((name: string) => {
     if (name === "vue") return Vue;
     if (name === "vue-router") return { useRoute: () => ({ params: mocks.routeParams ?? {}, query: mocks.routeQuery ?? {} }), useRouter: () => ({ push: vi.fn() }) };
@@ -73,6 +84,7 @@ function compileFundAccountsPage(mocks: {
     if (name === "../../api/fund-account.api") {
       return {
         fetchFundAccounts: mocks.fetchFundAccounts,
+        fetchFundAccountTabBadges: mocks.fetchFundAccountTabBadges ?? defaultTabBadges,
         fetchFundReview: mocks.fetchFundReview,
         fetchFundAccount: vi.fn(),
         fetchFundBalanceRegistration: vi.fn(),
@@ -254,7 +266,7 @@ function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
   });
   for (const name of [
     "TAlert", "TButton", "TCard", "TCheckbox", "TCheckboxGroup", "TDatePicker", "TDialog",
-    "TForm", "TFormItem", "TInput", "TSelect", "TTabPanel", "TTabs", "TTag", "TTextarea"
+    "TForm", "TFormItem", "TInput", "TSelect", "TSkeleton", "TTabPanel", "TTabs", "TTag", "TTextarea"
   ]) {
     app.component(name, passthrough(name));
   }
@@ -729,6 +741,94 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     (companyTabBtn.props.onClick as () => void)();
     await flush();
     expect(collectText(root)).toContain("登记银行扣费");
+    app.unmount();
+  });
+
+  it("首屏仅发起 2 个聚合请求（零隐藏页签全量列表预拉），展开待办后仅按需拉取非零类别", async () => {
+    const fetchFundAccounts = vi.fn().mockResolvedValue(makeReadModel());
+    const fetchFundAccountTabBadges = vi.fn().mockResolvedValue({
+      offlineBackfills: { pending: 1, returned: 0 },
+      cashReturns: { pending: 0, returned: 0 },
+      advances: { pending: 0, returned: 0 },
+      nonOpIncomes: { pending: 0, returned: 0 },
+      companyPoolReceipts: { pending: 0, returned: 0 },
+      legacyDebtOffsets: { pending: 0 },
+      principalBackfills: { pending: 0, returned: 0 },
+      bankFees: { pending: 0, returned: 0 }
+    });
+    const fetchOfflinePaidBackfills = vi.fn().mockResolvedValue({ items: [], canCreate: true });
+    const fetchProjectCashReturns = vi.fn().mockResolvedValue({ items: [] });
+    const fetchFundAdvances = vi.fn().mockResolvedValue({ items: [] });
+    const fetchNonOperatingIncomes = vi.fn().mockResolvedValue({ items: [] });
+    const fetchCompanyPoolReceipts = vi.fn().mockResolvedValue({ items: [] });
+    const fetchContractLegacyDebtOffsets = vi.fn().mockResolvedValue({ items: [] });
+    const fetchPrincipalRepaymentBackfills = vi.fn().mockResolvedValue({ items: [], readOnly: true });
+    const fetchBankFees = vi.fn().mockResolvedValue({ items: [] });
+
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts,
+      fetchFundAccountTabBadges,
+      fetchFundReview: vi.fn(),
+      fetchOfflinePaidBackfills,
+      fetchProjectCashReturns,
+      fetchFundAdvances,
+      fetchNonOperatingIncomes,
+      fetchCompanyPoolReceipts,
+      fetchContractLegacyDebtOffsets,
+      fetchPrincipalRepaymentBackfills,
+      fetchBankFees
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    expect(fetchFundAccounts).toHaveBeenCalledTimes(1);
+    expect(fetchFundAccountTabBadges).toHaveBeenCalledTimes(1);
+    expect(fetchOfflinePaidBackfills).not.toHaveBeenCalled();
+    expect(fetchProjectCashReturns).not.toHaveBeenCalled();
+    expect(fetchFundAdvances).not.toHaveBeenCalled();
+    expect(fetchNonOperatingIncomes).not.toHaveBeenCalled();
+    expect(fetchCompanyPoolReceipts).not.toHaveBeenCalled();
+    expect(fetchContractLegacyDebtOffsets).not.toHaveBeenCalled();
+    expect(fetchPrincipalRepaymentBackfills).not.toHaveBeenCalled();
+    expect(fetchBankFees).not.toHaveBeenCalled();
+
+    const summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(collectText(summaryBar)).toContain("2 条待财务主管复核");
+    const expandBtn = findNodes(summaryBar, (node) => node.tag === "TButton" && collectText(node).includes("展开待办明细"))[0];
+    (expandBtn.props.onClick as () => void)();
+    await flush();
+
+    expect(fetchOfflinePaidBackfills).toHaveBeenCalledTimes(1);
+    expect(fetchOfflinePaidBackfills).toHaveBeenCalledWith({ status: "pending_review" });
+    expect(fetchProjectCashReturns).not.toHaveBeenCalled();
+    expect(fetchFundAdvances).not.toHaveBeenCalled();
+    expect(fetchBankFees).not.toHaveBeenCalled();
+    app.unmount();
+  });
+
+  it("首屏加载中（accounts 为空）展示骨架屏且不渲染空账户卡片", async () => {
+    let resolveAccounts!: (val: FundAccountsReadModel) => void;
+    const fetchFundAccounts = vi.fn(() => new Promise<FundAccountsReadModel>((resolve) => { resolveAccounts = resolve; }));
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts,
+      fetchFundReview: vi.fn()
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    expect(findNodes(root, (node) => node.tag === "TSkeleton")).toHaveLength(1);
+    expect(findNodes(root, (node) => node.tag === "article")).toHaveLength(0);
+
+    resolveAccounts(makeReadModel());
+    await flush();
+    expect(findNodes(root, (node) => node.tag === "TSkeleton")).toHaveLength(0);
+    expect(findNodes(root, (node) => node.tag === "article").length).toBeGreaterThan(0);
     app.unmount();
   });
 });

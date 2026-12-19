@@ -13,7 +13,11 @@ const props = withDefaults(defineProps<JgLedgerCardProps>(), {
   title: "",
   countText: "",
   tableWidthMode: "auto",
-  ariaLabel: undefined
+  ariaLabel: undefined,
+  loading: false,
+  hasData: undefined,
+  skeletonVariant: "table",
+  skeletonRows: 5
 });
 
 const emit = defineEmits<{
@@ -28,12 +32,38 @@ const isCompact = useCompactViewport();
 const headingId = nextLedgerCardHeadingId();
 const hasTabs = computed(() => Boolean(props.tabs && props.tabs.length > 0));
 const showHeaderRow = computed(() => Boolean(hasTabs.value || props.title || props.countText));
+const showSkeleton = computed(() => Boolean(props.loading) && props.hasData !== true);
+const skeletonRowCount = computed(() => Math.max(2, Math.min(10, Math.round(props.skeletonRows))));
+const tableSkeletonRowCol = computed(() => [
+  [
+    { width: "16%", height: "16px" },
+    { width: "26%", height: "16px" },
+    { width: "20%", height: "16px" },
+    { width: "16%", height: "16px" },
+    { width: "12%", height: "16px" }
+  ],
+  ...Array.from({ length: skeletonRowCount.value }, () => [
+    { width: "16%", height: "14px" },
+    { width: "28%", height: "14px" },
+    { width: "18%", height: "14px" },
+    { width: "16%", height: "14px" },
+    { width: "12%", height: "14px" }
+  ])
+]);
+const cardSkeletonRowCol = [
+  { width: "42%", height: "18px" },
+  { width: "68%", height: "28px" },
+  { width: "100%", height: "14px" },
+  { width: "76%", height: "14px" }
+];
 const showDesktopTable = computed(() => {
+  if (showSkeleton.value) return false;
   if (!slots.default) return false;
   if (!slots.mobile || !isBrowserViewport) return true;
   return !isCompact.value;
 });
 const showMobileCards = computed(() => {
+  if (showSkeleton.value) return false;
   if (!slots.mobile) return false;
   if (!slots.default || !isBrowserViewport) return true;
   return isCompact.value;
@@ -58,6 +88,7 @@ function handleTabChange(next: string | number) {
 <template>
   <section
     class="jg-ledger-card"
+    :aria-busy="loading || undefined"
     :aria-label="ariaLabel || undefined"
     :aria-labelledby="!ariaLabel && title ? headingId : undefined"
   >
@@ -92,7 +123,7 @@ function handleTabChange(next: string | number) {
         class="jg-ledger-card-v3__header-extra"
       >
         <span
-          v-if="countText"
+          v-if="countText && !showSkeleton"
           class="jg-ledger-card-v3__count"
         >{{ countText }}</span>
         <slot name="tabs-extra" />
@@ -111,6 +142,37 @@ function handleTabChange(next: string | number) {
       class="jg-ledger-card-v3__banners"
     >
       <slot name="banners" />
+    </div>
+
+    <div
+      v-if="showSkeleton"
+      class="jg-ledger-card-v3__skeleton"
+      role="status"
+      aria-label="正在加载数据"
+    >
+      <div
+        v-if="skeletonVariant === 'cards'"
+        class="jg-ledger-card-v3__skeleton-cards"
+      >
+        <div
+          v-for="idx in 3"
+          :key="idx"
+          class="jg-ledger-card-v3__skeleton-card"
+        >
+          <t-skeleton
+            animation="gradient"
+            :loading="true"
+            :row-col="cardSkeletonRowCol"
+          />
+        </div>
+      </div>
+      <t-skeleton
+        v-else
+        animation="gradient"
+        :loading="true"
+        :row-col="tableSkeletonRowCol"
+      />
+      <span class="sr-only">正在加载数据…</span>
     </div>
 
     <div
@@ -194,6 +256,23 @@ function handleTabChange(next: string | number) {
 
 .jg-ledger-card-v3__mobile {
   padding: var(--jg-space-md);
+}
+
+.jg-ledger-card-v3__skeleton {
+  padding: var(--jg-space-md) var(--jg-space-lg);
+}
+
+.jg-ledger-card-v3__skeleton-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--jg-space-md);
+}
+
+.jg-ledger-card-v3__skeleton-card {
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-subtle);
 }
 
 .sr-only {

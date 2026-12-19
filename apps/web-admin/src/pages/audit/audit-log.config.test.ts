@@ -12,6 +12,8 @@ import {
   fileDownloadAuditColumns,
   filterAuditLogRows,
   filterFileDownloadAuditRows,
+  normalizeAuditActionCategoryQuery,
+  readRouteProjectFilter,
   resolveNextAuditTableSort,
   sortAuditLogRows,
   sortFileDownloadAuditRows,
@@ -40,16 +42,16 @@ describe("audit log page configuration", () => {
     ]);
   });
 
-  it("shows actor, action, business relation, network, and trace columns", () => {
+  it("shows plain-Chinese summary in the first screen alongside time, action, actor, business object, risk, and trace action", () => {
     expect(auditLedgerColumns.map((column) => column.title)).toEqual([
       "操作时间（北京时间）",
-      "操作人",
+      "操作摘要",
       "动作类型",
-      "业务类型",
+      "操作人",
       "业务对象",
-      "IP地址",
       "结果/风险",
-      "追溯信息",
+      "业务类型",
+      "IP地址",
       "操作"
     ]);
   });
@@ -311,6 +313,17 @@ describe("audit log page configuration", () => {
     expect(pageSource).toContain("recentFilters.dateTo");
     expect(pageSource).toContain("fileDownloadFilters.dateFrom");
     expect(pageSource).toContain("fileDownloadFilters.dateTo");
+    expect(pageSource).toContain("<t-pagination");
+    expect(pageSource).toContain("readRouteProjectFilter");
+    expect(pageSource).toContain("summaryOnly: true");
+  });
+
+  it("reads projectId and legacy project query parameters and normalizes actionCategory", () => {
+    expect(readRouteProjectFilter({ projectId: "proj-uuid-1", project: "旧参数" })).toBe("proj-uuid-1");
+    expect(readRouteProjectFilter({ project: "生态河道治理工程" })).toBe("生态河道治理工程");
+    expect(readRouteProjectFilter({})).toBe("");
+    expect(normalizeAuditActionCategoryQuery("approval")).toBe("approval");
+    expect(normalizeAuditActionCategoryQuery("unknown")).toBe("all");
   });
 });
 
