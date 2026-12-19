@@ -212,6 +212,43 @@ describe("use-url-table-query", () => {
     scope.stop();
   });
 
+  it("keeps ?project= name filter isolated from projectId when normalizeLegacyProject returns empty with stripLegacyProjectAlias false", async () => {
+    const route = reactive({
+      path: "/审批中心",
+      query: { project: "某项目" } as LocationQuery,
+      hash: ""
+    });
+    const replace = vi.fn((target: { query?: LocationQuery }) => {
+      route.query = { ...(target.query ?? {}) };
+      return Promise.resolve();
+    });
+
+    const projectName = ref("某项目");
+    const projectId = ref("");
+
+    const scope = effectScope();
+    scope.run(() => {
+      useUrlTableQuery({
+        route,
+        router: { replace } as unknown as Parameters<typeof useUrlTableQuery>[0]["router"],
+        projectId,
+        stripLegacyProjectAlias: false,
+        normalizeLegacyProject: () => "",
+        fields: {
+          project: { type: "string", state: projectName, debounceMs: 0 }
+        }
+      });
+    });
+
+    await nextTick();
+    expect(projectName.value).toBe("某项目");
+    expect(projectId.value).toBe("");
+    expect(route.query).toEqual({ project: "某项目" });
+    expect(replace).not.toHaveBeenCalled();
+
+    scope.stop();
+  });
+
   it("is wired into ContractListPage, SettlementListPage, ApprovalCenterPage, and finance-reports tabs", () => {
     const targets = [
       "pages/contracts/ContractListPage.vue",

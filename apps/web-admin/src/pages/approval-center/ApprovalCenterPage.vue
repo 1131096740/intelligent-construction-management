@@ -676,9 +676,12 @@ import {
   saveApprovalQueueEntries,
   saveContinuousApprovalPreference
 } from "../../lib/approval-queue";
-import { createReturnFocusRefreshController } from "../../lib/new-tab-navigation";
+import {
+  createReturnFocusRefreshController,
+  readSingleRouteQuery
+} from "../../lib/new-tab-navigation";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
-import { resolveCanonicalProjectIdQuery, useUrlTableQuery } from "../../lib/use-url-table-query";
+import { useUrlTableQuery } from "../../lib/use-url-table-query";
 import { useWorkItemsStore } from "../../stores/work-items.store";
 import {
   APPROVAL_CENTER_COLUMNS,
@@ -798,7 +801,7 @@ const syncedApprovalOverdue = computed<"0" | "1">({
     filters.value = { ...filters.value, overdueOnly: value === "1" };
   }
 });
-const syncedApprovalProjectId = ref(resolveCanonicalProjectIdQuery(route.query));
+const syncedApprovalProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 
 const approvalUrlQuery = useUrlTableQuery({
   route,
@@ -808,6 +811,7 @@ const approvalUrlQuery = useUrlTableQuery({
   keywordQueryKey: "keyword",
   projectId: syncedApprovalProjectId,
   stripLegacyProjectAlias: false,
+  normalizeLegacyProject: () => "",
   fields: {
     view: {
       type: "enum",

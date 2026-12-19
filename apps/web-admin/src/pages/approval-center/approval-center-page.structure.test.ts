@@ -10,6 +10,8 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     expect(source).toContain("只看逾期");
     expect(source).toContain("待复核/归档");
     expect(source).toContain("重置筛选");
+    expect(source).toContain('readSingleRouteQuery(route.query, "projectId")');
+    expect(source).toContain('normalizeLegacyProject: () => ""');
   });
 
   it("reorders default visible columns so key decision fields fit within 1440px first screen", () => {
