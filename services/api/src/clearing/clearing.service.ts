@@ -153,7 +153,22 @@ export class ClearingService {
   ) {}
 
   async capabilities(actorUserId: string) {
-    const roles = await this.roles.resolveActiveRoleScopes(actorUserId);
+    let roles: Awaited<ReturnType<CompanyRoleResolverService["resolveActiveRoleScopes"]>>;
+    try {
+      roles = await this.roles.resolveActiveRoleScopes(actorUserId);
+    } catch {
+      return {
+        availableActions: [] as BusinessAction[],
+        read: false,
+        prepare: false,
+        submit: false,
+        attest: false,
+        confirm: false,
+        return: false,
+        reopen: false,
+        reconciliationReverse: false
+      };
+    }
     const actionAllowed = (action: BusinessAction) => canPerform(action, roles);
     const availableActions = ([
       "clearing.read",
@@ -828,14 +843,26 @@ export class ClearingService {
       const event = await this.lockEvent(tx, eventId);
       assertRevision(event.revision, input.expectedRevision);
       if (event.workflowStatus !== "submitted") {
-        throw new ConflictException("只有已提交的 B 级证据可以实名 attest");
+        throw new ConflictException("只有已提交的 B 级证据可以实名核验");
       }
       const version = await this.currentVersion(tx, event);
       if (version.workflowStatus !== "submitted" || version.evidenceLevel !== "B") {
-        throw new BadRequestException("只有当前 B 级已提交版本可以实名 attest");
+        throw new BadRequestException("只有当前 B 级已提交版本可以实名核验");
       }
       if (reconciliationIntentFrom(version.payloadSnapshot)) {
         assertExactVersionCommand(input, version.id, version.fingerprint);
+      }
+      const preparedOrSubmittedActorIds = mergeActorIds(
+        actorIds(version.actorSetSnapshot),
+        [event.createdByUserId, version.createdByUserId].filter(
+          (id): id is string => typeof id === "string" && id.length > 0
+        )
+      );
+      const handledBy = new Set(preparedOrSubmittedActorIds);
+      if (identity.actorIds.some((id) => handledBy.has(id))) {
+        throw new ConflictException(
+          "B级证据须由另一位有权限的同事独立核验，创建人或提交人不能自行核验"
+        );
       }
       await this.revalidateIdentity(
         identity,
@@ -846,7 +873,7 @@ export class ClearingService {
       const existing = await tx.clearingEvidenceAttestation.findUnique({
         where: { eventVersionId: version.id }
       });
-      if (existing) throw new ConflictException("当前 B 级版本已经完成实名 attest");
+      if (existing) throw new ConflictException("当前 B 级版本已经完成实名核验");
       await tx.clearingEvidenceAttestation.create({
         data: {
           eventVersionId: version.id,
@@ -2642,7 +2669,12 @@ export class ClearingService {
   }
 
   private async assertDirectAction(actorUserId: string, action: BusinessAction) {
-    const roles = await this.roles.resolveActiveRoleScopes(actorUserId);
+    let roles: Awaited<ReturnType<CompanyRoleResolverService["resolveActiveRoleScopes"]>>;
+    try {
+      roles = await this.roles.resolveActiveRoleScopes(actorUserId);
+    } catch {
+      throw new ForbiddenException("当前账号缺少访问清分工作台所需的公司级岗位");
+    }
     if (!canPerform(action, roles)) throw new ForbiddenException("当前公司岗位无权访问清分工作台");
   }
 

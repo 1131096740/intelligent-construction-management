@@ -2011,4 +2011,89 @@ describe("ClearingService", () => {
       })
     ).rejects.toThrow("自营总包项目无外部施工企业，不支持施工企业扣款对账与清分");
   });
+
+  it("enforces strict separation of duties on B-level attestEvent so creator/submitter cannot self-attest", async () => {
+    const tx = {
+      clearingCommandReceipt: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn()
+      },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "event-1" }]),
+      clearingEvent: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "event-1",
+          clearingCaseId: "case-1",
+          kind: "final_confirmed",
+          workflowStatus: "submitted",
+          revision: 2,
+          currentVersionNo: 2,
+          createdByUserId: "finance-1"
+        })
+      },
+      clearingEventVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "version-2",
+          clearingEventId: "event-1",
+          clearingCaseId: "case-1",
+          versionNo: 2,
+          workflowStatus: "submitted",
+          amountCents: 100n,
+          evidenceLevel: "B",
+          actorSetSnapshot: ["creator-1", "submitter-1"],
+          createdByUserId: "submitter-1"
+        })
+      },
+      clearingEvidenceAttestation: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn()
+      }
+    };
+    const { service } = serviceWith({
+      tx,
+      roleScopesByUser: {
+        "finance-1": ["finance_director"],
+        "creator-1": ["finance_director"],
+        "submitter-1": ["finance_director"]
+      }
+    });
+
+    for (const actor of ["finance-1", "creator-1", "submitter-1"]) {
+      await expect(
+        service.attestEvent(actor, "event-1", {
+          idempotencyKey: COMMAND_ID,
+          expectedRevision: 2
+        })
+      ).rejects.toThrow("B级证据须由另一位有权限的同事独立核验，创建人或提交人不能自行核验");
+    }
+    expect(tx.clearingEvidenceAttestation.create).not.toHaveBeenCalled();
+  });
+
+  it("handles users without global company roles gracefully in capabilities and list/detail (no HTTP 500)", async () => {
+    const roles = {
+      resolveActiveRoleScopes: jest.fn().mockRejectedValue(new Error("当前账号缺少有效的公司岗位"))
+    };
+    const prisma = {
+      clearingCase: { findMany: jest.fn(), findUnique: jest.fn() }
+    };
+    const service = new ClearingService(prisma as never, roles as never, {} as never, {} as never);
+
+    await expect(service.capabilities("u-project-only")).resolves.toEqual({
+      availableActions: [],
+      read: false,
+      prepare: false,
+      submit: false,
+      attest: false,
+      confirm: false,
+      return: false,
+      reopen: false,
+      reconciliationReverse: false
+    });
+    await expect(service.list("u-project-only")).rejects.toThrow(
+      "当前账号缺少访问清分工作台所需的公司级岗位"
+    );
+    await expect(service.detail("u-project-only", "case-1")).rejects.toThrow(
+      "当前账号缺少访问清分工作台所需的公司级岗位"
+    );
+    expect(prisma.clearingCase.findMany).not.toHaveBeenCalled();
+  });
 });
