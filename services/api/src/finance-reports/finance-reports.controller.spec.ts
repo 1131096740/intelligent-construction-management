@@ -26,8 +26,7 @@ describe("FinanceReportsController", () => {
     "finance_director",
     "finance_staff",
     "finance_accountant",
-    "comprehensive_director",
-    "super_admin"
+    "comprehensive_director"
   ];
 
   it("enforces exact @RequireGlobalPositions metadata on every single endpoint", () => {
@@ -44,6 +43,7 @@ describe("FinanceReportsController", () => {
     ];
 
     expect([...FINANCE_REPORTS_READ_ROLE_KEYS].sort()).toEqual([...expectedRoles].sort());
+    expect(FINANCE_REPORTS_READ_ROLE_KEYS).not.toContain("super_admin");
 
     for (const methodName of methods) {
       const positions = Reflect.getMetadata(

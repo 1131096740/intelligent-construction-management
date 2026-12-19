@@ -944,7 +944,7 @@ describe("InternalBankLedgerService projection & reconciliation", () => {
       expect(roles).toContain("chairman");
       expect(roles).toContain("general_manager");
       expect(roles).toContain("deputy_general_manager");
-      expect(roles).toContain("super_admin");
+      expect(roles).not.toContain("super_admin");
       expect(roles).not.toContain("employee");
       expect(roles).not.toContain("project_manager");
       expect(roles).not.toContain("contract_staff");
@@ -966,6 +966,108 @@ describe("InternalBankLedgerService projection & reconciliation", () => {
     };
     const service = new InternalBankLedgerService(mockPrisma as never);
     await expect(service.getSummary("u-emp")).rejects.toBeInstanceOf(ForbiddenException);
+
+    // Service-level authorization also denies super_admin
+    const saTx = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "u-sa",
+          isActive: true,
+          userPositions: [{ position: { key: "super_admin", isActive: true } }]
+        })
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const saService = new InternalBankLedgerService({
+      $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(saTx))
+    } as never);
+    await expect(saService.getSummary("u-sa")).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("flags active accounts with never-registered opening balance as unknown and never fakes isBalanced=true", () => {
+    const projected = projectInternalBankLedger({
+      accounts: [
+        {
+          scopeKey: "company:co-opened",
+          accountName: "华东贸易有限公司",
+          accountKind: "company",
+          companyEntityId: "co-opened",
+          active: true,
+          custodianLabel: "财务",
+          liveAvailableBalanceYuan: "500000.0000",
+          heldTransferAmountYuan: "0.0000",
+          registrations: [
+            {
+              id: "reg-open-1",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              asOfDate: "2026-12-01",
+              balanceYuan: "500000.0000",
+              sources: [{ amountYuan: "500000.0000", projectStatus: "pending", projectId: null }]
+            }
+          ],
+          ledgerEntries: []
+        },
+        {
+          scopeKey: "company:co-unopened",
+          accountName: "建工智管建设有限公司",
+          accountKind: "company",
+          companyEntityId: "co-unopened",
+          active: true,
+          custodianLabel: "财务",
+          liveAvailableBalanceYuan: null,
+          heldTransferAmountYuan: "0.0000",
+          registrations: [],
+          ledgerEntries: []
+        }
+      ],
+      projects: []
+    });
+
+    expect(projected.response.reconciliation.unknownBalanceAccountNames).toEqual([
+      "建工智管建设有限公司"
+    ]);
+    expect(projected.response.reconciliation.reconciliationDiffYuan).toBe("0.00");
+    expect(projected.response.reconciliation.isBalanced).toBe(false);
+    expect(projected.response.reconciliation.statusLabel).toContain("1 个未核对余额账户");
+    expect(
+      projected.response.reconciliation.diffReasons.some((r) => r.includes("建工智管建设有限公司"))
+    ).toBe(true);
+  });
+
+  it("does not flag a company that genuinely opened after a historical asOfDate cutoff as unknown", () => {
+    const projected = projectInternalBankLedger({
+      asOfDate: "2026-11-30",
+      accounts: [
+        {
+          scopeKey: "company:co-later",
+          accountName: "后期开户公司",
+          accountKind: "company",
+          companyEntityId: "co-later",
+          active: true,
+          custodianLabel: "财务",
+          liveAvailableBalanceYuan: "100000.0000",
+          heldTransferAmountYuan: "0.0000",
+          registrations: [
+            {
+              id: "reg-later",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              asOfDate: "2026-12-05",
+              balanceYuan: "100000.0000",
+              sources: [{ amountYuan: "100000.0000", projectStatus: "pending", projectId: null }]
+            }
+          ],
+          ledgerEntries: []
+        }
+      ],
+      projects: []
+    });
+
+    expect(projected.response.reconciliation.unknownBalanceAccountNames).toEqual([]);
+    expect(projected.response.reconciliation.isBalanced).toBe(true);
   });
 
   it("sets standard Excel download headers with Cache-Control no-store on controller export", async () => {

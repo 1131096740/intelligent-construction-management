@@ -57,8 +57,7 @@ export const FINANCE_REPORTS_READ_ROLE_KEYS: readonly RoleKey[] = [
   "finance_director",
   "finance_staff",
   "finance_accountant",
-  "comprehensive_director",
-  "super_admin"
+  "comprehensive_director"
 ];
 
 const HUNDRED = new Prisma.Decimal(100);
@@ -86,6 +85,8 @@ export interface CounterpartySummaryRow {
   contractCount: number;
   contractAmountYuan: string;
   settledYuan: string;
+  payableYuan?: string;
+  retentionWithheldYuan?: string;
   paidCashYuan: string;
   paidLoanOffsetYuan: string;
   paidTotalYuan: string;
@@ -105,6 +106,8 @@ export interface CounterpartiesReportResponse {
     counterpartyCount: number;
     totalContractAmountYuan: string;
     totalSettledYuan: string;
+    totalPayableYuan?: string;
+    totalRetentionWithheldYuan?: string;
     totalPaidYuan: string;
     totalUnpaidPayableYuan: string;
     totalLegacyDebtOffsetYuan: string;
@@ -126,6 +129,8 @@ export interface CounterpartyDetailContractItem {
   companyName: string;
   contractAmountYuan: string;
   settledYuan: string;
+  payableYuan?: string;
+  retentionWithheldYuan?: string;
   paidCashYuan: string;
   paidLoanOffsetYuan: string;
   paidTotalYuan: string;
@@ -410,6 +415,7 @@ interface MutableCounterpartyBucket {
   contractCount: number;
   contractAmountCents: bigint;
   settledCents: bigint;
+  payableCents: bigint;
   paidCashCents: bigint;
   paidLoanOffsetCents: bigint;
   legacyDebtOffsetCents: bigint;
@@ -476,6 +482,7 @@ export class FinanceReportsService {
     const rows: CounterpartySummaryRow[] = [];
     let totalContractAmountCents = 0n;
     let totalSettledCents = 0n;
+    let totalPayableCents = 0n;
     let totalPaidCents = 0n;
     let totalUnpaidPayableCents = 0n;
     let totalLegacyDebtOffsetCents = 0n;
@@ -488,12 +495,12 @@ export class FinanceReportsService {
       const aPaidTotal = a.paidCashCents + a.paidLoanOffsetCents;
       const bPaidTotal = b.paidCashCents + b.paidLoanOffsetCents;
       const aScore =
-        absBigInt(a.settledCents - aPaidTotal) +
+        absBigInt(a.payableCents - aPaidTotal) +
         absBigInt(a.outboundLoanReceivableCents) +
         absBigInt(a.inboundAdvancePayableCents) +
         absBigInt(a.spotSupplierBalanceCents);
       const bScore =
-        absBigInt(b.settledCents - bPaidTotal) +
+        absBigInt(b.payableCents - bPaidTotal) +
         absBigInt(b.outboundLoanReceivableCents) +
         absBigInt(b.inboundAdvancePayableCents) +
         absBigInt(b.spotSupplierBalanceCents);
@@ -511,7 +518,8 @@ export class FinanceReportsService {
       }
 
       const paidTotalCents = bucket.paidCashCents + bucket.paidLoanOffsetCents;
-      const unpaidPayableCents = bucket.settledCents - paidTotalCents;
+      const unpaidPayableCents = bucket.payableCents - paidTotalCents;
+      const retentionWithheldCents = bucket.settledCents - bucket.payableCents;
       const uninvoicedCents = maxZero(paidTotalCents - bucket.invoicedCents);
 
       const hasAnyBalance =
@@ -536,6 +544,7 @@ export class FinanceReportsService {
 
       totalContractAmountCents += bucket.contractAmountCents;
       totalSettledCents += bucket.settledCents;
+      totalPayableCents += bucket.payableCents;
       totalPaidCents += paidTotalCents;
       totalUnpaidPayableCents += unpaidPayableCents;
       totalLegacyDebtOffsetCents += bucket.legacyDebtOffsetCents;
@@ -551,6 +560,8 @@ export class FinanceReportsService {
         contractCount: bucket.contractCount,
         contractAmountYuan: centsToYuan(bucket.contractAmountCents),
         settledYuan: centsToYuan(bucket.settledCents),
+        payableYuan: centsToYuan(bucket.payableCents),
+        retentionWithheldYuan: centsToYuan(retentionWithheldCents),
         paidCashYuan: centsToYuan(bucket.paidCashCents),
         paidLoanOffsetYuan: centsToYuan(bucket.paidLoanOffsetCents),
         paidTotalYuan: centsToYuan(paidTotalCents),
@@ -571,6 +582,8 @@ export class FinanceReportsService {
         counterpartyCount: rows.length,
         totalContractAmountYuan: centsToYuan(totalContractAmountCents),
         totalSettledYuan: centsToYuan(totalSettledCents),
+        totalPayableYuan: centsToYuan(totalPayableCents),
+        totalRetentionWithheldYuan: centsToYuan(totalSettledCents - totalPayableCents),
         totalPaidYuan: centsToYuan(totalPaidCents),
         totalUnpaidPayableYuan: centsToYuan(totalUnpaidPayableCents),
         totalLegacyDebtOffsetYuan: centsToYuan(totalLegacyDebtOffsetCents),
@@ -721,6 +734,7 @@ export class FinanceReportsService {
             contractCount: 0,
             contractAmountCents: 0n,
             settledCents: 0n,
+            payableCents: 0n,
             paidCashCents: 0n,
             paidLoanOffsetCents: 0n,
             legacyDebtOffsetCents: 0n,
@@ -1016,12 +1030,15 @@ export class FinanceReportsService {
         const contractPaymentRequests = paymentRequestsByContractId.get(contract.id) ?? [];
 
         let settledCents = 0n;
+        let payableCents = 0n;
         const seenSettlementCodes = new Set<string>();
         if (takeover && takeover.historicalSettledCents > 0n) {
           settledCents += takeover.historicalSettledCents;
+          payableCents += takeover.historicalSettledCents;
         }
         for (const s of contractSettlements) {
           settledCents += s.amountCents;
+          payableCents += s.payableAmountCents ?? s.amountCents;
           seenSettlementCodes.add(s.code);
         }
         for (const ss of contractSignedSettlements) {
@@ -1029,7 +1046,9 @@ export class FinanceReportsService {
             ss.number?.trim() || `YSJS-${ss.confirmationNo?.toString() ?? ss.id.slice(0, 6)}`;
           if (seenSettlementCodes.has(code)) continue;
           seenSettlementCodes.add(code);
-          settledCents += decimalOrStringToCents(ss.amountYuan);
+          const signedCents = decimalOrStringToCents(ss.amountYuan);
+          settledCents += signedCents;
+          payableCents += signedCents;
         }
 
         let paidCashCents = 0n;
@@ -1098,11 +1117,13 @@ export class FinanceReportsService {
         }
 
         const paidTotalCents = paidCashCents + paidLoanOffsetCents;
-        const unpaidPayableCents = settledCents - paidTotalCents;
+        const unpaidPayableCents = payableCents - paidTotalCents;
+        const retentionWithheldCents = settledCents - payableCents;
         const contractLegacyOffsetCents = legacyOffsetCentsByContractId.get(contract.id) ?? 0n;
 
         bucket.contractAmountCents += contractAmountCents;
         bucket.settledCents += settledCents;
+        bucket.payableCents += payableCents;
         bucket.paidCashCents += paidCashCents;
         bucket.paidLoanOffsetCents += paidLoanOffsetCents;
         bucket.invoicedCents += contractInvoicedCents;
@@ -1128,6 +1149,8 @@ export class FinanceReportsService {
           companyName,
           contractAmountYuan: centsToYuan(contractAmountCents),
           settledYuan: centsToYuan(settledCents),
+          payableYuan: centsToYuan(payableCents),
+          retentionWithheldYuan: centsToYuan(retentionWithheldCents),
           paidCashYuan: centsToYuan(paidCashCents),
           paidLoanOffsetYuan: centsToYuan(paidLoanOffsetCents),
           paidTotalYuan: centsToYuan(paidTotalCents),

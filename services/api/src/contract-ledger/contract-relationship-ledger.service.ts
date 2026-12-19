@@ -859,8 +859,15 @@ export function summarizeRelationshipLedger(rows: ContractRelationshipLedgerRow[
     group.count += 1;
     if (row.amountCents !== null) group.knownAmountCents += BigInt(row.amountCents);
     if (row.amountYuan !== undefined) {
-      group.hasPrecise = true;
-      group.preciseUnits += BigInt(row.amountYuan.replace(".", ""));
+      const units = scaledYuan4(row.amountYuan);
+      if (units !== null) {
+        group.hasPrecise = true;
+        group.preciseUnits += units;
+      } else if (row.amountCents === null) {
+        group.unknownAmountCount += 1;
+      } else {
+        group.preciseUnits += BigInt(row.amountCents) * 100n;
+      }
     } else if (row.amountCents === null) {
       group.unknownAmountCount += 1;
     } else {
@@ -871,9 +878,12 @@ export function summarizeRelationshipLedger(rows: ContractRelationshipLedgerRow[
   const groupsInOrder = [...groups.values()].sort((a, b) =>
     Object.keys(CONTRACT_RELATIONSHIP_LABELS).indexOf(a.relationship) - Object.keys(CONTRACT_RELATIONSHIP_LABELS).indexOf(b.relationship));
   const totals = groupsInOrder.map(({ preciseUnits, hasPrecise, knownAmountCents, ...group }) => {
-    const absolute = preciseUnits < 0n ? -preciseUnits : preciseUnits;
-    return { ...group, knownAmountCents: knownAmountCents.toString(),
-      ...(hasPrecise ? { knownAmountYuan: `${preciseUnits < 0n ? "-" : ""}${absolute / 10000n}.${String(absolute % 10000n).padStart(4, "0")}` } : {}) };
+    const reconciledKnownAmountCents =
+      hasPrecise && preciseUnits % 100n === 0n
+        ? preciseUnits / 100n
+        : knownAmountCents;
+    return { ...group, knownAmountCents: reconciledKnownAmountCents.toString(),
+      ...(hasPrecise ? { knownAmountYuan: formatYuan4(preciseUnits) } : {}) };
   });
   return { readAt: new Date().toISOString(), rows, totals,
     notice: `按完整授权范围分项汇总${section === "contracts" ? "已确认/生效合同" : "已确认事实"}。对上、业主与下游分别列示，不相加；缺失金额不作为零。办理中的单据请查看下方原业务台账。` };

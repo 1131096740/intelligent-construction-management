@@ -1257,7 +1257,7 @@ describe("FinanceReportsService", () => {
     });
 
     it("supports legacy V1 archived general procurement and negative netCompanyOverheadYuan when income exceeds expenses", async () => {
-      const tx = makeBaseTx(["super_admin"]);
+      const tx = makeBaseTx(["finance_director"]);
       (tx.generalProcurement as Record<string, jest.Mock>).findMany.mockResolvedValue([
         {
           id: "gp-v1",
@@ -1548,6 +1548,68 @@ describe("FinanceReportsService", () => {
       expect(e4.buffer.length).toBeGreaterThan(0);
       expect(auditMock.record).toHaveBeenCalledTimes(4);
       expect(monitorMock.recordDownloadAndInspect).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  describe("P0-03 payable basis & super_admin isolation", () => {
+    it("computes unpaidPayableYuan from payableAmountCents minus paidTotalCents and exposes retentionWithheldYuan separately", async () => {
+      const tx = makeBaseTx(["finance_director"]);
+      (tx.project as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "p-jgxm", code: "JGXM-001", name: "测试项目" }
+      ]);
+      (tx.contract as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "c-1", projectId: "p-jgxm", code: "HT-2026-001", name: "钢材采购", counterparty: "供应商甲", contractTypeKey: "material_purchase", companyEntityName: "建工智管" }
+      ]);
+      (tx.contractVersion as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "cv-1", contractId: "c-1", versionNo: 1, status: "effective", amountCents: 1_290_000_00n, signingSubjectType: "our_company", companyEntityIdSnapshot: "co-a", companyEntityNameSnapshot: "建工智管", draftData: {} }
+      ]);
+      (tx.settlement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "st-1", contractId: "c-1", code: "JS-2026-018", amountCents: 320_000_00n, payableAmountCents: 256_000_00n, sourceType: "system", sourceTakeoverId: null }
+      ]);
+      (tx.signedContractSettlement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "ss-1", contractId: "c-1", number: "JS-001", confirmationNo: 1, amountYuan: new Prisma.Decimal("20000.1234") },
+        { id: "ss-2", contractId: "c-1", number: "JS-002-NEG", confirmationNo: 2, amountYuan: new Prisma.Decimal("-5000.1234") },
+        { id: "ss-3", contractId: "c-1", number: "HT2-JS-001", confirmationNo: 3, amountYuan: new Prisma.Decimal("20000.0000") }
+      ]);
+      (tx.paymentRequest as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "pr-1", contractId: "c-1", code: "FK-2026-006" },
+        { id: "pr-2", contractId: "c-1", code: "FK-2026-0393" }
+      ]);
+      (tx.paymentExecution as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "exec-1", paymentRequestId: "pr-1", amountCents: 128_000_00n, paidAt: new Date("2026-12-01T00:00:00Z") },
+        { id: "exec-2", paymentRequestId: "pr-2", amountCents: 10_000_00n, paidAt: new Date("2026-12-02T00:00:00Z") }
+      ]);
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+      const report = await service.getCounterpartiesReport("u-boss", {}, fixedNow);
+      expect(report.rows[0]).toMatchObject({
+        settledYuan: "355000.00",
+        payableYuan: "291000.00",
+        retentionWithheldYuan: "64000.00",
+        paidTotalYuan: "138000.00",
+        unpaidPayableYuan: "153000.00"
+      });
+      expect(report.summary).toMatchObject({
+        totalSettledYuan: "355000.00",
+        totalPayableYuan: "291000.00",
+        totalRetentionWithheldYuan: "64000.00",
+        totalPaidYuan: "138000.00",
+        totalUnpaidPayableYuan: "153000.00"
+      });
+    });
+
+    it("denies super_admin from reading finance reports", async () => {
+      const tx = makeBaseTx(["super_admin"]);
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+      await expect(service.getCounterpartiesReport("u-sa")).rejects.toBeInstanceOf(ForbiddenException);
+      expect(FINANCE_REPORTS_READ_ROLE_KEYS).not.toContain("super_admin");
     });
   });
 });
