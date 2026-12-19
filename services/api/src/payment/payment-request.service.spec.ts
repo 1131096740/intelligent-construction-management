@@ -1,3 +1,4 @@
+import * as signedSettlementPaymentCapacity from "./signed-settlement-payment-capacity";
 import { Test } from "@nestjs/testing";
 import { Prisma } from "@prisma/client";
 import { PaymentController } from "./payment.controller";
@@ -11613,7 +11614,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         $queryRaw: jest.fn().mockResolvedValue([])
       };
       jest.spyOn(
-        require("./signed-settlement-payment-capacity"),
+        signedSettlementPaymentCapacity,
         "loadSignedSettlementPaymentBasis"
       ).mockResolvedValueOnce({
         latestConfirmed: { id: "ss-2", confirmationNo: 1n, amountYuan: "1000.0000" },

@@ -423,6 +423,33 @@ it("无资质亦可用已保存回传件提交，退回或撤回后编辑并产�
   expect(round.paymentTerms).toMatchObject({ stages: [] });
 });
 
+it("CON-15：保存核心字段与正文后，无需上传乙方盖章回传件即可满足提审就绪条件", async () => {
+  const { workbench, documents, submissions, tx, version } = fixture();
+  await workbench.create(actor, { ...minimal, partyB: { name: "供货商" }, amountYuan: 120 });
+  await documents.generate(versionId, actor, {});
+  const generated = await documents.generatePdf(versionId, actor);
+  const ready = await workbench.get(versionId, actor);
+  expect(ready.readiness).toMatchObject({
+    hasCoreFields: true,
+    hasRichBody: true,
+    hasCounterpartyScan: false,
+    canSubmitApproval: true,
+    missingForApproval: []
+  });
+  const submitted = await submissions.submit(versionId, actor, {
+    richBody: true,
+    submissionProtocolVersion: 2,
+    idempotencyKey: randomUUID(),
+    expectedRevision: version.draftRevision,
+    documentContentRevision: generated.revision,
+    documentContentFingerprint: generated.contentSha256
+  });
+  expect(submitted.status).toBe("in_approval");
+  expect(tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes[0].submissionSnapshot).toMatchObject({
+    counterpartySignedFiles: []
+  });
+});
+
 it("规范映射通用合同为 other、支持无票(none)与多税率，拦截非表内关系与非法清单值", async () => {
   const { workbench, tx, version, contractBillRows, paymentTermsStages } = fixture();
   await expect(workbench.create(actor, { ...minimal, contractRelationship: "affiliate" }))

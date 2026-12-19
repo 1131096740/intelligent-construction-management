@@ -225,7 +225,7 @@ export class ContractV2SubmissionService {
       || typeof intent.documentContentFingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(intent.documentContentFingerprint)
       || (!rich && (typeof snapshot.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(snapshot.sourceSha256)
         || typeof snapshot.generatedDocumentId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(snapshot.generatedDocumentId)))
-      || (rich && (!Array.isArray(snapshot.counterpartySignedFiles) || !snapshot.counterpartySignedFiles.length ||
+      || (rich && (!Array.isArray(snapshot.counterpartySignedFiles) ||
         !Array.isArray(snapshot.files) || snapshot.files.length !== 1))
       || typeof snapshot.formalCode !== "string" || !snapshot.formalCode.trim() || receipt.formalCode !== snapshot.formalCode) return null;
     const requestSha256 = hash(JSON.stringify({ contractVersionId, actorUserId, ...intent }));

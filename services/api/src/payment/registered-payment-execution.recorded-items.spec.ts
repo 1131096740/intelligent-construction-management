@@ -1,3 +1,4 @@
+import * as registeredPaymentDomain from "./registered-payment-domain";
 import { RegisteredPaymentExecutionService } from "./registered-payment-execution.service";
 
 describe("RegisteredPaymentExecutionService.recordedItems legacy compatibility (P0-22)", () => {
@@ -49,7 +50,7 @@ describe("RegisteredPaymentExecutionService.recordedItems legacy compatibility (
     const service = new RegisteredPaymentExecutionService(prisma as never);
     jest.spyOn(service as never, "canRegister" as never).mockResolvedValue(true as never);
     jest
-      .spyOn(require("./registered-payment-domain"), "currentRegisteredPaymentDomain")
+      .spyOn(registeredPaymentDomain, "currentRegisteredPaymentDomain")
       .mockResolvedValue({ supportedDomain: true });
 
     const result = await service.recordedItems("cashier-1");

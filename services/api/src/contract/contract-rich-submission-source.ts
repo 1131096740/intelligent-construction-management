@@ -32,8 +32,8 @@ export async function readRichSubmissionFiles(
     where: { contractVersionId: versionId, slotKey: CONTRACT_COUNTERPARTY_SCAN_SLOT },
     orderBy: { displayOrder: "asc" }
   })).map(row => row.fileId));
-  if (!ids.length || ids.length > CONTRACT_COUNTERPARTY_SCAN_LIMIT || new Set(ids).size !== ids.length) {
-    throw new ConflictException("请上传 1 至 20 份不同的乙方盖章回传件");
+  if (ids.length > CONTRACT_COUNTERPARTY_SCAN_LIMIT || new Set(ids).size !== ids.length) {
+    throw new ConflictException("乙方盖章回传件最多上传 20 份且不能重复");
   }
   const pdfId = document.pdfFileId;
   if (ids.includes(pdfId)) throw new ConflictException("乙方盖章回传件须与合同正文 PDF 分开上传");
