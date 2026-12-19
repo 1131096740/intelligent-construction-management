@@ -679,7 +679,7 @@ const paymentUrlSync = useUrlQuerySync({
       debounceMs: 0
     },
     q: { type: "string", state: toRef(paymentFilters, "keyword") },
-    projectId: { type: "string", queryKey: "project", state: toRef(paymentFilters, "projectId"), debounceMs: 0 },
+    projectId: { type: "string", state: toRef(paymentFilters, "projectId"), debounceMs: 0 },
     status: { type: "string", state: toRef(paymentFilters, "status"), debounceMs: 0 },
     dateFrom: { type: "string", state: toRef(paymentFilters, "dateFrom"), debounceMs: 0 },
     dateTo: { type: "string", state: toRef(paymentFilters, "dateTo"), debounceMs: 0 },
@@ -799,7 +799,9 @@ function optionsForFilter(key: PaymentFilterKey) {
 }
 
 const createWorkbenchLocation = computed(() => {
-  const project = typeof route.query.project === "string" ? route.query.project.trim() : "";
+  const project =
+    (typeof route.query.projectId === "string" ? route.query.projectId.trim() : "") ||
+    (typeof route.query.project === "string" ? route.query.project.trim() : "");
   return project
     ? { path: "/付款工作台/新建", query: { project } }
     : "/付款工作台/新建";
@@ -966,7 +968,17 @@ watch(
       : { ...DEFAULT_PAYMENT_LEDGER_SORT };
   }
 );
-watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
+watch(
+  () => [route.query.projectId, route.query.project] as const,
+  ([projectIdQuery, legacyProjectQuery]) => {
+    if (typeof projectIdQuery === "string" && projectIdQuery.trim()) {
+      paymentFilters.projectId = projectIdQuery.trim();
+    } else {
+      applyRouteProjectFilter(legacyProjectQuery);
+    }
+  },
+  { immediate: true }
+);
 watch(activeView, () => {
   if (syncingExternalPaymentQuery) return;
   lifecycleMeta.value.page = 1;
@@ -990,6 +1002,8 @@ onMounted(async () => {
       ? { ...returnPosition.sort }
       : { ...DEFAULT_PAYMENT_LEDGER_SORT };
     lifecycleMeta.value.page = returnPosition.page;
+  } else if (typeof route.query.projectId === "string" && route.query.projectId.trim()) {
+    paymentFilters.projectId = route.query.projectId.trim();
   } else {
     applyRouteProjectFilter(route.query.project);
   }

@@ -107,7 +107,11 @@ function createWindowStub() {
   });
 }
 
-async function renderComponent(component: object, roleKeys: string[] = ["finance_staff"]) {
+async function renderComponent(
+  component: object,
+  roleKeys: string[] = ["finance_staff"],
+  initialRoute = "/付款管理"
+) {
   const captured: CapturedCall[] = [];
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -128,7 +132,7 @@ async function renderComponent(component: object, roleKeys: string[] = ["finance
     history: createMemoryHistory(),
     routes: webAdminRoutes
   });
-  await router.push("/付款管理");
+  await router.push(initialRoute);
   await router.isReady();
 
   const createStub = (name: string, tag = "div") =>
@@ -236,7 +240,7 @@ async function renderComponent(component: object, roleKeys: string[] = ["finance
   }
 
   const html = await renderToString(app);
-  return { html, captured };
+  return { html, captured, router };
 }
 
 describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () => {
@@ -449,5 +453,27 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
 
     const contractView = await renderComponent(PaymentListPage, ["contract_staff"]);
     expect(contractView.html).toContain("新建付款申请");
+  });
+
+  it("preserves canonical ?projectId= query filter and still resolves legacy ?project= name on initial load", async () => {
+    const canonical = await renderComponent(PaymentListPage, ["contract_staff"], "/付款管理?projectId=proj-1");
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ projectId: "proj-1" })
+    );
+    expect(canonical.router.currentRoute.value.query.projectId).toBe("proj-1");
+    expect(canonical.html).toContain("project=proj-1");
+
+    const legacy = await renderComponent(PaymentListPage, ["contract_staff"], "/付款管理?project=西山区示范项目");
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ projectId: "proj-1" })
+    );
+    expect(legacy.router.currentRoute.value.query.projectId).toBe("proj-1");
+    expect(legacy.html).toContain("project=proj-1");
   });
 });
