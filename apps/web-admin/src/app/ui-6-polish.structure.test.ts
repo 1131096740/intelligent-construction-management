@@ -40,7 +40,7 @@ describe("高 ROI P2 质感抛光、手写签名防误触与审计前端分页�
     const audit = readSrc("pages/audit/AuditLogPage.vue");
     expect(audit).toContain("<t-pagination");
     expect(audit).toContain('empty-cell-text="—"');
-    expect(audit).toContain("filterAuditLogRows");
+    expect(audit).toContain("fetchAuditLogs");
     expect(audit).toContain("原始 UTC");
 
     const footer = readSrc("components/SiteFilingFooter.vue");

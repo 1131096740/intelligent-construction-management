@@ -133,25 +133,25 @@ async function load() {
 }
 async function resubmit() {
   if (busy.value || !application.value) return;
+  if (!getApplicationSessionToken()) { missingSession.value = true; message.value = ""; return; }
   busy.value = true;
   try { application.value = await resubmitWithCapability(application.value.revision); message.value = ""; } catch (error) { message.value = formatUnknownApiError(error, "重新提交失败"); } finally { busy.value = false; }
 }
 async function savePassword() {
   if (busy.value) return;
+  if (!getApplicationSessionToken()) { missingSession.value = true; message.value = ""; return; }
   if (newPassword.value.length < 8 || newPassword.value !== confirmation.value) { message.value = "密码至少8位，两次输入必须一致"; return; }
   busy.value = true;
   try { const session = await changePasswordWithCapability(); saveApplicationSession(session); application.value = session.application; newPassword.value = ""; confirmation.value = ""; message.value = ""; }
   catch (error) { message.value = formatUnknownApiError(error, "密码保存失败"); } finally { busy.value = false; }
 }
 async function resubmitWithCapability(revision: number) {
-  if (!getApplicationSessionToken()) throw new Error("未检测到入职申请查询会话，请先登录后查看");
   const capability = await fetchMyApplication();
   const operationAllowed = capability.canResubmit;
   if (!operationAllowed) throw new Error("当前申请不能重新提交，请刷新查看最新结果");
   return resubmitApplication(name.value.trim(), revision);
 }
 async function changePasswordWithCapability() {
-  if (!getApplicationSessionToken()) throw new Error("未检测到入职申请查询会话，请先登录后查看");
   const capability = await fetchMyApplication();
   const operationAllowed = capability.canChangePassword;
   if (!operationAllowed) throw new Error("当前申请无需修改临时密码，请刷新");

@@ -68,6 +68,20 @@ const emptyTabBadges = (): FundAccountTabBadges => ({
   principalBackfills: { pending: 0, returned: 0 },
   bankFees: { pending: 0, returned: 0 }
 });
+const normalizeTabBadges = (raw?: Partial<FundAccountTabBadges> | null): FundAccountTabBadges => {
+  const base = emptyTabBadges();
+  if (!raw || typeof raw !== "object") return base;
+  return {
+    offlineBackfills: { pending: raw.offlineBackfills?.pending ?? 0, returned: raw.offlineBackfills?.returned ?? 0 },
+    cashReturns: { pending: raw.cashReturns?.pending ?? 0, returned: raw.cashReturns?.returned ?? 0 },
+    advances: { pending: raw.advances?.pending ?? 0, returned: raw.advances?.returned ?? 0 },
+    nonOpIncomes: { pending: raw.nonOpIncomes?.pending ?? 0, returned: raw.nonOpIncomes?.returned ?? 0 },
+    companyPoolReceipts: { pending: raw.companyPoolReceipts?.pending ?? 0, returned: raw.companyPoolReceipts?.returned ?? 0 },
+    legacyDebtOffsets: { pending: raw.legacyDebtOffsets?.pending ?? 0 },
+    principalBackfills: { pending: raw.principalBackfills?.pending ?? 0, returned: raw.principalBackfills?.returned ?? 0 },
+    bankFees: { pending: raw.bankFees?.pending ?? 0, returned: raw.bankFees?.returned ?? 0 }
+  };
+};
 const tabBadges = ref<FundAccountTabBadges>(emptyTabBadges());
 const todoDetailsLoaded = ref(false);
 const todoDetailsLoading = ref(false);
@@ -520,13 +534,12 @@ async function load() {
       targetReview.value = receipt;
       data.value = { accounts: [receipt.account], projects: receipt.projects ?? [], notice: "本页仅显示本次复核和所需原有效登记，其他账户及无关历史不在本次办理范围内。" };
     } else {
-      const [response, badges] = await Promise.all([
-        fetchFundAccounts(),
-        fetchFundAccountTabBadges().catch(() => emptyTabBadges())
-      ]);
+      const badgesPromise = fetchFundAccountTabBadges().catch(() => emptyTabBadges());
+      const response = await fetchFundAccounts();
+      if (ownLoad === loadRevision && !isTargetReview.value) data.value = response;
+      const badges = await badgesPromise;
       if (ownLoad !== loadRevision || isTargetReview.value) return;
-      data.value = response;
-      tabBadges.value = badges ?? emptyTabBadges();
+      tabBadges.value = normalizeTabBadges(badges);
       if (todoBannerExpanded.value) {
         await loadTodoDetails(tabBadges.value);
       } else {

@@ -1981,7 +1981,7 @@ export class FileService {
     if (!file.contentSha256 || file.bucket !== this.storage.bucketName()) {
       throw new ServiceUnavailableException("资料文件版本或完整性暂无法核对，请保留原件");
     }
-    await this.assertDownloadTicketJtiUnused(input.jti, input.expiresAt);
+    this.assertInMemoryDownloadTicketJtiUnused(input.jti, input.expiresAt);
     const buffer = await this.readVerifiedFileBuffer(file);
     if (buffer.length !== file.sizeBytes) {
       throw new ServiceUnavailableException("资料文件版本或完整性暂无法核对，请保留原件");
@@ -2484,7 +2484,7 @@ export class FileService {
     void this.downloadAnomalyMonitor.recordDownloadAndInspect(input).catch(() => undefined);
   }
 
-  private async assertDownloadTicketJtiUnused(jti: string | undefined, expiresAt: string): Promise<void> {
+  private assertInMemoryDownloadTicketJtiUnused(jti: string | undefined, expiresAt: string): void {
     if (typeof jti !== "string" || !jti.trim() || jti.length > 128) {
       throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
@@ -2492,26 +2492,16 @@ export class FileService {
     if (Number.isNaN(expiresAtMs) || expiresAtMs < Date.now()) {
       throw new BadRequestException("下载链接已过期，请重新申请下载");
     }
-
     const authRateLimit = (
       this.prisma as unknown as {
         authRateLimit?: {
-          findUnique?: (args: { where: { key: string }; select: { key: true } }) => Promise<{ key: string } | null>;
+          create?: (args: { data: { key: string; hits: number; expiresAt: Date } }) => Promise<unknown>;
         };
       }
     )?.authRateLimit;
-
-    if (typeof authRateLimit?.findUnique === "function") {
-      const existing = await authRateLimit.findUnique({
-        where: { key: `${FILE_DOWNLOAD_JTI_KEY_PREFIX}${jti}` },
-        select: { key: true }
-      });
-      if (existing) {
-        throw new BadRequestException("下载链接已使用或已失效，请重新申请下载");
-      }
+    if (typeof authRateLimit?.create === "function") {
       return;
     }
-
     const existingExpiry = this.consumedDownloadJtis.get(jti);
     if (existingExpiry !== undefined && existingExpiry >= Date.now()) {
       throw new BadRequestException("下载链接已使用或已失效，请重新申请下载");
@@ -2662,7 +2652,7 @@ export class FileService {
     }), { operation: "download" });
 
     const { file, access, generation } = authorized;
-    await this.assertDownloadTicketJtiUnused(input.jti, input.expiresAt);
+    this.assertInMemoryDownloadTicketJtiUnused(input.jti, input.expiresAt);
     const effectiveFile = access?.businessType === "contract_economic_review"
       ? { ...file, originalName: access.fileName }
       : file;
@@ -2806,7 +2796,7 @@ export class FileService {
       return { file: found, access, generation };
     }), { operation: "download" });
     const { file, access, generation } = authorized;
-    await this.assertDownloadTicketJtiUnused(input.jti, input.expiresAt);
+    this.assertInMemoryDownloadTicketJtiUnused(input.jti, input.expiresAt);
 
     const effectiveFile = access?.businessType === "contract_economic_review"
       ? { ...file, originalName: access.fileName }

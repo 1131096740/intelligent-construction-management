@@ -42,12 +42,12 @@ const emit = defineEmits<{
             class="home-role-overview__greeting"
           >你好，{{ userName }}</span>
         </div>
-        <h2
+        <p
           id="home-role-overview-title"
           class="home-role-overview__title"
         >
           {{ profile.title }}
-        </h2>
+        </p>
         <p class="home-role-overview__subtitle">
           {{ profile.subtitle }}
         </p>

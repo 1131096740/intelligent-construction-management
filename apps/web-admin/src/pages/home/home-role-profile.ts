@@ -4,7 +4,7 @@ import {
   resolveRolePersona,
   visibleAdminNavigationItems,
   type RolePersonaId
-} from "../../routes/route-records";
+} from "../../routes/navigation-menu";
 
 export interface RoleHomeQuickAction {
   path: string;

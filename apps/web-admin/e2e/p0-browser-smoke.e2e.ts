@@ -1008,6 +1008,18 @@ test("registered payment shows SMS retry only for the selected authorized failed
     } }));
   }
   await page.route(match("/api/fund-accounts"), route => route.fulfill({ json: { accounts: [], projects: [], notice: "" } }));
+  await page.route(match("/api/fund-accounts/tab-badges"), route => route.fulfill({
+    json: {
+      offlineBackfills: { pending: 0, returned: 0 },
+      cashReturns: { pending: 0, returned: 0 },
+      advances: { pending: 0, returned: 0 },
+      nonOpIncomes: { pending: 0, returned: 0 },
+      companyPoolReceipts: { pending: 0, returned: 0 },
+      legacyDebtOffsets: { pending: 0 },
+      principalBackfills: { pending: 0, returned: 0 },
+      bankFees: { pending: 0, returned: 0 }
+    }
+  }));
   await page.route(match("/api/payment-executions/work-items"), route => route.fulfill({ json: { items: [work] } }));
   await page.route(match("/api/payment-executions/recorded-items"), route => route.fulfill({ json: { items: [] } }));
   await page.route(match(routePath + "/registration-options"), route => route.fulfill({ json: {
@@ -1173,6 +1185,18 @@ test("fund account transfer SMS retry stays with the current eligible transfer",
   });
   await routeCoreDetailMocks(page);
   await page.route(match("/api/fund-accounts"), route => route.fulfill({ json: { accounts: [], projects: [], notice: "" } }));
+  await page.route(match("/api/fund-accounts/tab-badges"), route => route.fulfill({
+    json: {
+      offlineBackfills: { pending: 0, returned: 0 },
+      cashReturns: { pending: 0, returned: 0 },
+      advances: { pending: 0, returned: 0 },
+      nonOpIncomes: { pending: 0, returned: 0 },
+      companyPoolReceipts: { pending: 0, returned: 0 },
+      legacyDebtOffsets: { pending: 0 },
+      principalBackfills: { pending: 0, returned: 0 },
+      bankFees: { pending: 0, returned: 0 }
+    }
+  }));
   await page.route(match("/api/offline-paid-backfills"), route => route.fulfill({ json: { items: [], canCreate: false } }));
   await page.route(match("/api/project-cash-returns"), route => route.fulfill({ json: { items: [] } }));
   await page.route(match("/api/fund-account-advance-receipts"), route => route.fulfill({ json: { items: [] } }));
@@ -1440,6 +1464,7 @@ test("independent reviews retry only their own current SMS attempt and balance r
   });
   await respond("/api/contract-relationship-ledger", { rows: [], totals: [], companies: [], asOf: "2026-11-18", readAt: "2026-11-18T00:00:00Z" });
   await page.route(match("/api/operating-projections/project/review-project"), route => route.fulfill({ status: 404, json: {} }));
+  await respond("/api/projects/review-project/operating-profile", { participatingCompanies: [], constructionEnterprise: null });
   await respond("/api/contract-bank-verifications", { rows: [], companies: [] });
   await respond("/api/contract-proxy-executions", {
     canReview: true, entries: [{ id: "proxy-review", canConfirm: true, status: "pending_confirm", entryKind: "payment", amountCents: "500",

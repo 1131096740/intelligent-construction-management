@@ -3,7 +3,7 @@ import {
   resolveRolePersona,
   type AdminNavigationGroup,
   type RolePersonaId
-} from "../routes/route-records";
+} from "../routes/navigation-menu";
 
 const tasks = [
   { path: "/零星采购工作台", label: "零星材料采购", description: "申请材料、发起付款审批与补传发票" },
