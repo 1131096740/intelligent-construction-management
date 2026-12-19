@@ -64,7 +64,7 @@ describe("template governance separates public reading and role-bound maintenanc
       expect(routes).toContain(page.replace(/^\.\//, "../pages/"));
     }
     const authorizedEditors = [...routes.matchAll(
-      /\{\s*path: "([^"]+)",\s*component: \(\) => import\("\.\.\/pages\/(?:contract-templates|settlement-templates)\/(LayoutTemplateManagementPage|LayoutTemplateEditorPage|SettlementTemplateEditorPage)\.vue"\),\s*meta: \{ requiredGlobalRoleKeys: (\["contract_director"\]|settlementTemplateAdminRoleKeys), title: "[^"]+" \}\s*\}/gu
+      /\{\s*path: "([^"]+)",\s*component: \(\) => import\("\.\.\/pages\/(?:contract-templates|settlement-templates)\/(LayoutTemplateManagementPage|LayoutTemplateEditorPage|SettlementTemplateEditorPage)\.vue"\),\s*meta: \{ accessMode: "role_scoped", requiredGlobalRoleKeys: (\["contract_director"\]|settlementTemplateAdminRoleKeys), title: "[^"]+" \}\s*\}/gu
     )];
     expect(authorizedEditors.map(match => match.slice(1, 4))).toEqual([
       ["合同模板库/主管维护", "LayoutTemplateManagementPage", '["contract_director"]'],

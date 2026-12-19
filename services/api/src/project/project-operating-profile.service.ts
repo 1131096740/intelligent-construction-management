@@ -13,6 +13,7 @@ import {
   type ProjectContractingMode
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
+import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { PrismaService } from "../database/prisma.service";
 import { invalidateProjectCloseForParticipationChange } from "../project-close-profit/project-close-impact-invalidation";
 import { translateOperatingProfileConstraint } from "./project-operating-constraint";
@@ -226,13 +227,16 @@ export class ProjectOperatingProfileService {
     }
 
     const canManage = await this.isProjectFinanceManager(actorUserId, projectId);
-    const canManageMasterData = await this.masterDataAccess.canMaintain(actorUserId);
-    const entrySnapshots = await this.prisma.businessEntrySubmissionSnapshot.findMany({
-      where: { projectId, sceneKey: { in: ["project_create", PARTICIPANT_DEACTIVATION_DEFINITION.key] } },
-      select: { sceneKey: true, entityId: true, revision: true, definitionVersion: true,
-        valuesSnapshot: true, frozenAt: true },
-      orderBy: { frozenAt: "asc" }
-    });
+    const hasOverviewAccess = canManage || await this.hasOverviewReadRole(actorUserId, projectId);
+    const canManageMasterData = hasOverviewAccess ? await this.masterDataAccess.canMaintain(actorUserId) : false;
+    const entrySnapshots = hasOverviewAccess
+      ? await this.prisma.businessEntrySubmissionSnapshot.findMany({
+          where: { projectId, sceneKey: { in: ["project_create", PARTICIPANT_DEACTIVATION_DEFINITION.key] } },
+          select: { sceneKey: true, entityId: true, revision: true, definitionVersion: true,
+            valuesSnapshot: true, frozenAt: true },
+          orderBy: { frozenAt: "asc" }
+        })
+      : [];
     return {
       ...toProfileReadModel(project),
       contractingMode,
@@ -265,7 +269,10 @@ export class ProjectOperatingProfileService {
             }
           : null,
       generalContractorCompany,
-      participatingCompanies: participatingCompanies.map(toParticipatingCompanyReadModel)
+      participatingCompanies: participatingCompanies.map((participant) => {
+        const model = toParticipatingCompanyReadModel(participant);
+        return hasOverviewAccess ? model : { ...model, changeReason: "" };
+      })
     };
   }
 
@@ -812,6 +819,34 @@ export class ProjectOperatingProfileService {
       : [];
     return [...projectMembers.map((row) => row.positionKey), ...positions.map((row) => row.key)]
       .some((key) => key === "finance_accountant" || key === "finance_director");
+  }
+
+  private async hasOverviewReadRole(
+    actorUserId: string,
+    projectId: string,
+    client: Prisma.TransactionClient | PrismaService = this.prisma
+  ) {
+    const allowed = new Set<string>(PROJECT_OVERVIEW_READ_POSITION_KEYS);
+    const [scopedPositions, projectMembers] = await Promise.all([
+      client.userPosition.findMany({
+        where: { userId: actorUserId, OR: [{ projectId: null }, { projectId }] },
+        select: { positionId: true }
+      }),
+      client.projectMember.findMany({
+        where: { userId: actorUserId, projectId },
+        select: { positionKey: true }
+      })
+    ]);
+    if (projectMembers.some((row) => allowed.has(row.positionKey))) {
+      return true;
+    }
+    const positionIds = [...new Set(scopedPositions.map((row) => row.positionId))];
+    if (!positionIds.length) return false;
+    const positions = await client.position.findMany({
+      where: { id: { in: positionIds } },
+      select: { key: true }
+    });
+    return positions.some((row) => allowed.has(row.key));
   }
 }
 

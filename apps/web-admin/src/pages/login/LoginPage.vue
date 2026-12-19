@@ -205,6 +205,7 @@ async function completeLoginNavigation(mustChangePassword: boolean) {
 }
 
 async function submitLogin() {
+  if (submitting.value) return;
   errorMessage.value = "";
   submitting.value = true;
 

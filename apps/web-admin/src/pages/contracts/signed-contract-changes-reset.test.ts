@@ -1,0 +1,204 @@
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as sharedDomain from "@jiangkong/shared-domain";
+import {
+  fetchSignedContractChanges,
+  submitSignedContractChange,
+  uploadPrivateFile
+} from "../../api/core-flow-read.api";
+import * as errorMessageModule from "../../api/error-message";
+import * as balanceWarningModule from "./signed-change-balance";
+
+const coreFlowReadApi = {
+  fetchSignedContractChanges,
+  submitSignedContractChange,
+  uploadPrivateFile
+};
+
+function compileClientSignedChanges(): Vue.Component {
+  const file = "./SignedContractChanges.vue";
+  const { descriptor } = parse(readFileSync(new URL(file, import.meta.url), "utf8"));
+  const client = compileScript(descriptor, { id: file, inlineTemplate: true });
+  const compiled = ts.transpileModule(client.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports = {} as { default: Vue.Component };
+  const deps: Record<string, unknown> = {
+    vue: Vue,
+    "@jiangkong/shared-domain": sharedDomain,
+    "../../api/error-message": errorMessageModule,
+    "../../components/JgInlineFileGallery.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../lib/use-unsaved-changes-guard": {
+      useUnsavedChangesGuard: () => ({ requestClose: async () => true })
+    },
+    "../../api/core-flow-read.api": coreFlowReadApi,
+    "./signed-change-balance": balanceWarningModule
+  };
+  new Function("require", "exports", compiled)((name: string) => {
+    if (Object.hasOwn(deps, name)) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  }, exports);
+  return exports.default;
+}
+
+const SignedContractChanges = compileClientSignedChanges();
+
+interface StubNode {
+  tag: string;
+  props: Record<string, unknown>;
+  text: string;
+  children: StubNode[];
+  parent: StubNode | null;
+}
+
+function mk(tag: string, text = ""): StubNode {
+  return { tag, props: {}, text, children: [], parent: null };
+}
+
+const renderer = createRenderer<StubNode, StubNode>({
+  createElement: mk,
+  createText: (t) => mk("text", t),
+  createComment: (t) => mk("comment", t),
+  insert(el, parent, anchor) {
+    el.parent = parent;
+    const idx = anchor ? parent.children.indexOf(anchor) : -1;
+    if (idx >= 0) parent.children.splice(idx, 0, el);
+    else parent.children.push(el);
+  },
+  remove(el) {
+    if (el.parent) el.parent.children = el.parent.children.filter((c) => c !== el);
+  },
+  setText(n, t) { n.text = t; },
+  setElementText(n, t) { n.text = t; },
+  parentNode: (n) => n.parent,
+  nextSibling: (n) => {
+    if (!n.parent) return null;
+    const idx = n.parent.children.indexOf(n);
+    return idx >= 0 ? n.parent.children[idx + 1] ?? null : null;
+  },
+  patchProp(el, key, _prev, next) { el.props[key] = next; }
+});
+
+function walk(node: StubNode): StubNode[] {
+  return [node, ...node.children.flatMap(walk)];
+}
+
+async function flush() {
+  await nextTick();
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+}
+
+describe("SignedContractChanges submit reset (P0-23)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("resets delta, summary, agreement, and uploaded file immediately after successful submit", async () => {
+    const baseDetail = {
+      baseVersionId: "ver-1",
+      originalAmountYuan: "100000.0000",
+      effectiveAmountYuan: "100000.0000",
+      currentPaymentAgreementText: null,
+      canSubmit: true,
+      canReview: false,
+      canDownloadOriginals: false,
+      changes: []
+    };
+    vi.spyOn(coreFlowReadApi, "fetchSignedContractChanges")
+      .mockResolvedValueOnce(baseDetail as never)
+      .mockResolvedValueOnce(baseDetail as never);
+    vi.spyOn(coreFlowReadApi, "uploadPrivateFile").mockResolvedValue({ id: "file-1" } as never);
+    const submitSpy = vi
+      .spyOn(coreFlowReadApi, "submitSignedContractChange")
+      .mockResolvedValue({ id: "chg-1" } as never);
+
+    const root = mk("root");
+    const app = renderer.createApp(SignedContractChanges, { versionId: "ver-1" });
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      setup(_, { slots, emit }) {
+        return () => h("button", { onClick: () => emit("click") }, slots.default?.());
+      }
+    }));
+    app.component("t-dialog", defineComponent({
+      props: { visible: Boolean },
+      setup(props, { slots }) {
+        return () => (props.visible ? h("div", { class: "dialog" }, slots.default?.()) : null);
+      }
+    }));
+    app.component("t-alert", defineComponent({
+      props: { message: { type: String, default: "" } },
+      setup(props) { return () => h("div", props.message); }
+    }));
+    app.component("t-upload", defineComponent({
+      props: { modelValue: { type: Array, default: () => [] } },
+      emits: ["update:modelValue"],
+      setup(props, { emit }) {
+        return () => h("upload", { modelValue: props.modelValue, "onUpdate:modelValue": (v: unknown) => emit("update:modelValue", v) });
+      }
+    }));
+    app.component("t-textarea", defineComponent({
+      props: { modelValue: { type: String, default: "" } },
+      emits: ["update:modelValue"],
+      setup(props, { emit }) {
+        return () => h("textarea", { modelValue: props.modelValue, "onUpdate:modelValue": (v: unknown) => emit("update:modelValue", v) });
+      }
+    }));
+    app.component("t-input", defineComponent({
+      props: { modelValue: { type: String, default: "" }, placeholder: { type: String, default: "" } },
+      emits: ["update:modelValue"],
+      setup(props, { emit }) {
+        return () => h("input", {
+          modelValue: props.modelValue,
+          placeholder: props.placeholder,
+          "onUpdate:modelValue": (v: unknown) => emit("update:modelValue", v)
+        });
+      }
+    }));
+    app.component("t-select", defineComponent({ setup: () => () => h("select") }));
+    app.component("JgInlineFileGallery", defineComponent({ setup: () => () => h("div") }));
+    app.mount(root);
+
+    // Open dialog
+    const openBtn = walk(root).find((n) => n.tag === "button")!;
+    (openBtn.props.onClick as () => void)();
+    await flush();
+
+    // Populate upload, summary, delta, and agreement
+    const uploadNode = walk(root).find((n) => n.tag === "upload")!;
+    (uploadNode.props["onUpdate:modelValue"] as (v: unknown) => void)([
+      { raw: new File(["%PDF-1.4"], "supplement.pdf", { type: "application/pdf" }), name: "supplement.pdf" }
+    ]);
+    const textareas = walk(root).filter((n) => n.tag === "textarea");
+    (textareas[0]!.props["onUpdate:modelValue"] as (v: string) => void)("增加钢材工程量");
+    (textareas[1]!.props["onUpdate:modelValue"] as (v: string) => void)("补充付款约定");
+    const deltaInput = walk(root).find((n) => n.tag === "input" && String(n.props.placeholder).includes("增项填正数"))!;
+    (deltaInput.props["onUpdate:modelValue"] as (v: string) => void)("50000.2500");
+    await nextTick();
+
+    // Submit form
+    const form = walk(root).find((n) => n.tag === "form")!;
+    await (form.props.onSubmit as (e: { preventDefault(): void }) => Promise<void>)({ preventDefault() {} });
+    await flush();
+
+    expect(submitSpy).toHaveBeenCalledWith("ver-1", {
+      fileId: "file-1",
+      summary: "增加钢材工程量",
+      amountDeltaYuan: "50000.2500",
+      paymentAgreementText: "补充付款约定"
+    });
+    const resetDeltaInput = walk(root).find((n) => n.tag === "input" && String(n.props.placeholder).includes("增项填正数"))!;
+    expect(resetDeltaInput.props.modelValue).toBe("0");
+    const resetTextareas = walk(root).filter((n) => n.tag === "textarea");
+    expect(resetTextareas[0]!.props.modelValue).toBe("");
+    expect(resetTextareas[1]!.props.modelValue).toBe("");
+    const resetUpload = walk(root).find((n) => n.tag === "upload")!;
+    expect(resetUpload.props.modelValue).toEqual([]);
+    app.unmount();
+  });
+});

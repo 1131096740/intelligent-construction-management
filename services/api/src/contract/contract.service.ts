@@ -50,7 +50,7 @@ import {
 import { clearApprovalRoundSignatureSnapshots, snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { isLegacyContractParallelRound, readLegacyContractSignature } from "./contract-approval-cutover";
 import { approvalEvidenceMetadata, finalApprovalEvidence } from "../approval/approval-evidence";
-import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { contractRoundSubmissionSnapshot } from "./contract-parallel-duty-access";
 import { lockApprovalReviewRow } from "../approval/approval-review-lock";
 import { AuditService } from "../audit/audit.service";
@@ -3645,11 +3645,11 @@ export class ContractService {
       });
 
       if (!version) {
-        throw new Error("未找到要催办的合同审批任务，请刷新审批中心后重试");
+        throw new NotFoundException("未找到要催办的合同审批任务，请刷新审批中心后重试");
       }
 
       if (version.status !== "in_approval") {
-        throw new Error("当前合同不在审批中，不能发起催办");
+        throw new ConflictException("当前合同不在审批中，不能发起催办");
       }
 
       const instance = await tx.approvalInstance.findFirst({
@@ -3662,11 +3662,11 @@ export class ContractService {
       });
 
       if (!instance) {
-        throw new Error("未找到进行中的合同审批流程，请刷新审批中心后重试");
+        throw new ConflictException("未找到进行中的合同审批流程，请刷新审批中心后重试");
       }
 
       if (instance.applicantUserId !== actorUserId) {
-        throw new Error("只有合同审批申请人可以发起催办");
+        throw new ForbiddenException("只有合同审批申请人可以发起催办");
       }
 
       const lastRemind = await tx.approvalActionLog.findFirst({
@@ -3683,7 +3683,7 @@ export class ContractService {
           now
         })
       ) {
-        throw new Error("当前合同审批还未达到催办时间，请稍后再试");
+        throw new ConflictException("当前合同审批还未达到催办时间，请稍后再试");
       }
 
       const nodes = instance.frozenNodes as unknown as typeof CONTRACT_APPROVAL_NODES;
@@ -4266,7 +4266,7 @@ export class ContractService {
     input: AssignContractApprovalDto
   ) {
     if (!input.toUserId || input.toUserId === actorUserId) {
-      throw new Error("请选择有效的审批接收人，不能选择当前操作人");
+      throw new BadRequestException("请选择有效的审批接收人，不能选择当前操作人");
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -4276,11 +4276,11 @@ export class ContractService {
       });
 
       if (!version) {
-        throw new Error("未找到要处理的合同审批任务，请刷新审批中心后重试");
+        throw new NotFoundException("未找到要处理的合同审批任务，请刷新审批中心后重试");
       }
 
       if (version.status !== "in_approval") {
-        throw new Error("当前合同不在审批中，不能转交或委托审批");
+        throw new ConflictException("当前合同不在审批中，不能转交或委托审批");
       }
 
       await lockApprovalReviewRow(tx, Prisma.sql`
@@ -4299,17 +4299,20 @@ export class ContractService {
       });
 
       if (!instance) {
-        throw new Error("未找到进行中的合同审批流程，请刷新审批中心后重试");
+        throw new ConflictException("未找到进行中的合同审批流程，请刷新审批中心后重试");
       }
 
       const nodes = instance.frozenNodes as unknown as ContractApprovalNode[];
       if (isLegacyContractParallelRound(instance.frozenNodes)) {
         throw new BadRequestException("恢复接续的合同审批须由原冻结审批人办理");
       }
+      if (isParallelApprovalRound(instance.frozenNodes)) {
+        throw new ConflictException("并联合同审批需按当前职责办理，暂不支持旧转审入口");
+      }
       const currentNode = nodes[instance.currentNodeIndex];
 
       if (!currentNode) {
-        throw new Error("当前合同审批节点异常，请刷新后重试");
+        throw new ConflictException("当前合同审批节点异常，请刷新后重试");
       }
 
       const actorRoles = await this.loadActorRoleKeys(tx, actorUserId, version.contractId);
@@ -4323,7 +4326,7 @@ export class ContractService {
         legacyContractRoute: true
       });
       if (!identity || identity.viaAssignment || identity.representedUserId !== actorUserId) {
-        throw new Error("当前账号无权转交或委托该合同审批节点");
+        throw new ForbiddenException("当前账号无权转交或委托该合同审批节点");
       }
       if (instance.applicantUserId === input.toUserId) {
         throw new ForbiddenException("不能将审批委托或转交给单据申请人本人");

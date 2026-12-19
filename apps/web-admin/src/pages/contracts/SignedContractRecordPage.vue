@@ -379,12 +379,14 @@ onMounted(() => {
 
 .signed-record-tabs-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
   padding: var(--jg-space-md);
   background: var(--jg-color-bg-panel);
   border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   min-width: 0;
+  overflow: hidden;
 }
 
 .signed-record-empty,

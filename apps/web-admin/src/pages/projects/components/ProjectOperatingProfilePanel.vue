@@ -34,6 +34,37 @@
           保存经营档案
         </t-button>
       </t-form>
+      <div
+        v-else-if="profile"
+        class="profile-readonly"
+      >
+        <t-descriptions
+          :column="2"
+          bordered
+        >
+          <t-descriptions-item label="经营账生效日">
+            {{ profile.operatingLedgerEffectiveDate || "未启用（待财务主管开启）" }}
+          </t-descriptions-item>
+          <t-descriptions-item label="接管完成日">
+            {{ profile.takeoverCompletedDate || "未完成" }}
+          </t-descriptions-item>
+          <t-descriptions-item label="经营接管状态">
+            {{ PROJECT_OPERATING_TAKEOVER_STATUS_LABELS[profile.takeoverStatus] || profile.takeoverStatus }}
+          </t-descriptions-item>
+          <t-descriptions-item label="承包模式">
+            {{ PROJECT_CONTRACTING_MODE_LABELS[effectiveContractingMode] }}
+          </t-descriptions-item>
+        </t-descriptions>
+        <t-alert
+          theme="info"
+          message="当前账号仅具备只读查看权限。如需开启项目经营账或维护经营接管日期，请联系本项目已入组的财务主管办理。"
+        />
+      </div>
+      <t-alert
+        v-else-if="!loading"
+        theme="info"
+        message="暂无可展示的项目经营档案信息，请稍后重试或联系项目管理员。"
+      />
     </t-card>
     <t-alert
       theme="info"
@@ -272,7 +303,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
-import { PROJECT_OPERATING_TAKEOVER_STATUSES, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
+import {
+  PROJECT_CONTRACTING_MODE_LABELS,
+  PROJECT_OPERATING_TAKEOVER_STATUS_LABELS,
+  PROJECT_OPERATING_TAKEOVER_STATUSES,
+  type BusinessEntryDraftPayload,
+  type BusinessEntrySceneDefinition
+} from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import { formatUnknownApiError } from "../../../api/error-message";
@@ -591,4 +628,4 @@ async function saveSelfOperatedGeneralContractor() {
 watch(() => props.projectId, () => { projectGeneration += 1; resetProjectForms(); load(); }); onMounted(load);
 </script>
 
-<style scoped>.profile-panel{display:flex;width:100%;padding-top:var(--jg-space-md)}.mode-switch{margin-bottom:var(--jg-space-md)}.construction-form{display:grid;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}.protected-participant-note{color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-meta)}.inline-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}@container jg-page (max-width:840px){.inline-form{grid-template-columns:1fr}}</style>
+<style scoped>.profile-panel{display:flex;width:100%;padding-top:var(--jg-space-md)}.profile-readonly{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--jg-space-md)}.mode-switch{margin-bottom:var(--jg-space-md)}.construction-form{display:grid;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}.protected-participant-note{color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-meta)}.inline-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}@container jg-page (max-width:840px){.inline-form{grid-template-columns:1fr}}</style>

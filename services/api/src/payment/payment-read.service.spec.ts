@@ -3834,4 +3834,91 @@ describe("PaymentReadService", () => {
     expect(joined).toContain("四川建工智管工程有限公司");
     expect(joined).not.toContain("待确定");
   });
+
+  it("advances executionSteps past 已批待付 for partially_paid/paid and routes approval_form PDFs away from generic download (P0-22)", async () => {
+    const service = new PaymentReadService(
+      {
+        $queryRaw: jest.fn().mockResolvedValue([
+          { id: "pdf-approval", fileId: "file-approval-1", templateKey: "approval_form", createdAt: new Date("2026-12-20T01:00:00.000Z") },
+          { id: "pdf-settlement", fileId: "file-settlement-1", templateKey: "settlement_approval_latest", createdAt: new Date("2026-12-20T01:01:00.000Z") },
+          { id: "pdf-spot", fileId: "file-spot-1", templateKey: "spot_procurement_approval_original_v1", createdAt: new Date("2026-12-20T01:02:00.000Z") }
+        ]),
+        fileObject: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "file-approval-1",
+              originalName: "FK-2026-0393-审批单.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: 4096,
+              uploadedByUserId: "u-1",
+              createdAt: new Date("2026-12-20T01:00:00.000Z")
+            },
+            {
+              id: "file-settlement-1",
+              originalName: "JS-审批单.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: 2048,
+              uploadedByUserId: "u-1",
+              createdAt: new Date("2026-12-20T01:01:00.000Z")
+            },
+            {
+              id: "file-spot-1",
+              originalName: "LXCG-审批单.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: 2048,
+              uploadedByUserId: "u-1",
+              createdAt: new Date("2026-12-20T01:02:00.000Z")
+            }
+          ])
+        },
+        user: {
+          findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "系统生成" }])
+        }
+      } as never
+    );
+
+    const internals = service as unknown as {
+      executionSteps: (
+        status: string,
+        paidAmountCents: bigint,
+        payableAmountCents: bigint,
+        financeRecordedAmountCents?: bigint
+      ) => Array<{ label: string; status: string; tone: string }>;
+      paymentEvidenceFiles: (
+        payment: { id: string; projectId: string; contractId: string },
+        executions: Array<{ id: string; voucherFileId: string | null }>
+      ) => Promise<Array<{ purpose: string; canDownload: boolean; disabledReason: string | null }>>;
+    };
+
+    const paidSteps = internals.executionSteps("paid", 1000000n, 1000000n, 0n);
+    expect(paidSteps[0]).toMatchObject({ label: "已批待付", status: "已完成", tone: "success" });
+    expect(paidSteps[1]).toMatchObject({ label: "出纳付款登记", status: "已完成", tone: "success" });
+    expect(paidSteps[4]).toMatchObject({ label: "付款完成", status: "已完成", tone: "success" });
+
+    const partialSteps = internals.executionSteps("partially_paid", 600000n, 1000000n, 0n);
+    expect(partialSteps[0]).toMatchObject({ label: "已批待付", status: "已完成", tone: "success" });
+    expect(partialSteps[1]).toMatchObject({ label: "出纳付款登记", status: "已部分登记", tone: "primary" });
+
+    const evidence = await internals.paymentEvidenceFiles(
+      { id: "p-1", projectId: "proj-1", contractId: "c-1" },
+      []
+    );
+    expect(evidence).toEqual([
+      expect.objectContaining({
+        purpose: "付款审批单 PDF",
+        canDownload: false,
+        disabledReason: "请通过「下载审批单 PDF」专用入口下载"
+      }),
+      expect.objectContaining({
+        purpose: "结算审批单 PDF",
+        canDownload: false,
+        disabledReason: "请通过「下载审批单 PDF」专用入口下载"
+      }),
+      expect.objectContaining({
+        purpose: "零星采购审批单 PDF",
+        canDownload: false,
+        disabledReason: "请通过「下载审批单 PDF」专用入口下载"
+      })
+    ]);
+  });
 });

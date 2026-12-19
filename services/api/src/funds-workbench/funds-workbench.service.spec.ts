@@ -309,6 +309,7 @@ describe("FundsWorkbenchService", () => {
     prisma.$queryRaw
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "spot-paid" }]);
+    prisma.paymentRequest.findMany.mockResolvedValue([]);
     prisma.spotProcurementPayment.findMany.mockResolvedValue([
         { id: "spot-paid", code: "LS-PAID", projectId: "project-1", procurementId: "procurement-1", procurementVersionId: "version-1", status: "paid", createdAt: new Date("2026-07-23T09:00:00.000Z"), companyPaymentAmountCents: 5000n, paidAmountCents: 5000n, paymentNote: "水泥", payeeNameSnapshot: "供应商", payerCompanyNameSnapshot: "建工", updatedAt: new Date("2026-07-23T11:00:00.000Z") }
       ]);
@@ -1410,5 +1411,147 @@ describe("FundsWorkbenchService", () => {
       applicantName: "林计划",
       canRecordPayment: true
     });
+  });
+
+  it("uses PaymentExecution net paid and payment.paidAmountCents when operating projection lacks contract outflows, and routes completed and missing-voucher executions accurately", async () => {
+    const tx = {
+      ...prisma,
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-global-finance" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-global-finance", key: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", code: "JGXM-001", name: "测试项目" }]) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-fk0393",
+            code: "FK-2026-0393",
+            projectId: "project-1",
+            settlementId: null,
+            sourceType: "signed_settlement",
+            status: "paid",
+            requestedAmountCents: 1_000_000n,
+            paidAmountCents: 1_000_000n,
+            updatedAt: new Date("2026-12-20T01:00:00.000Z")
+          },
+          {
+            id: "pay-fk006",
+            code: "FK-2026-006",
+            projectId: "project-1",
+            settlementId: null,
+            sourceType: "settlement",
+            status: "partially_paid",
+            requestedAmountCents: 25_600_000n,
+            paidAmountCents: 12_800_000n,
+            updatedAt: new Date("2026-12-20T02:00:00.000Z")
+          },
+          {
+            id: "pay-done-with-voucher",
+            code: "FK-2026-DONE",
+            projectId: "project-1",
+            settlementId: null,
+            sourceType: "settlement",
+            status: "paid",
+            requestedAmountCents: 500_000n,
+            paidAmountCents: 500_000n,
+            updatedAt: new Date("2026-12-20T03:00:00.000Z")
+          }
+        ])
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exec-393-1", paymentRequestId: "pay-fk0393", amountCents: 600_000n, paidAt: new Date("2026-12-20T00:00:00.000Z"), voucherFileId: null },
+          { id: "exec-393-2", paymentRequestId: "pay-fk0393", amountCents: 500_000n, paidAt: new Date("2026-12-20T00:30:00.000Z"), voucherFileId: null },
+          { id: "exec-done-1", paymentRequestId: "pay-done-with-voucher", amountCents: 500_000n, paidAt: new Date("2026-12-20T02:30:00.000Z"), voucherFileId: null }
+        ])
+      },
+      registeredPaymentVoucher: {
+        findMany: jest.fn().mockResolvedValue([
+          { executionId: "exec-done-1", fileId: "file-voucher-active" }
+        ])
+      },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "exec-393-2", amountCents: 100_000n }
+        ])
+      },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementDiscrepancy: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecutionVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([{ id: "file-voucher-active" }]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementation(
+      async (_actorUserId, _input, readAdditional) => ({
+        integrity: { moneyComplete: true },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(tx, ["project-1"], {
+          readAt: new Date("2026-12-20T04:00:00.000Z"),
+          moneyComplete: true,
+          sourceReferenceTotals: []
+        })
+      })
+    );
+    me.getFundsPendingBusinessIdsInTransaction.mockResolvedValue({
+      contractPaymentIds: [],
+      spotPaymentIds: [],
+      executionCapabilities: {
+        isPublicCashCustodian: false,
+        needsPublicCashCustodianSetup: false,
+        hasGlobalFinanceStaff: true,
+        financeStaffProjectIds: ["project-1"],
+        executableContractPaymentProjectIds: ["project-1"]
+      }
+    });
+
+    const all = await service.list("finance-1", { view: "all" });
+    expect(all.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        code: "FK-2026-0393",
+        paidAmountCents: "1000000",
+        remainingAmountCents: "0",
+        pendingEvidence: true,
+        statusLabel: "待补凭证",
+        canRecordPayment: false
+      }),
+      expect.objectContaining({
+        code: "FK-2026-006",
+        paidAmountCents: "12800000",
+        remainingAmountCents: "12800000",
+        pendingEvidence: false,
+        statusLabel: "部分支付",
+        canRecordPayment: true
+      }),
+      expect.objectContaining({
+        code: "FK-2026-DONE",
+        paidAmountCents: "500000",
+        remainingAmountCents: "0",
+        pendingEvidence: false,
+        statusLabel: "已完成",
+        canRecordPayment: false
+      })
+    ]));
+    expect(all.viewCounts).toMatchObject({
+      all: 3,
+      pending_evidence: 1,
+      completed: 1,
+      partial_payment: 1
+    });
+
+    const evidence = await service.list("finance-1", { view: "pending_evidence" });
+    expect(evidence.items.map((item) => item.code)).toEqual(["FK-2026-0393"]);
+
+    const completed = await service.list("finance-1", { view: "completed" });
+    expect(completed.items.map((item) => item.code)).toEqual(["FK-2026-DONE"]);
+
+    const countSql = tx.$queryRaw.mock.calls.map(([query]) =>
+      (query as { strings: readonly string[] }).strings.join(" ")
+    ).find((sql) => sql.includes("contract_evidence_payments"));
+    expect(countSql).toContain("contract_exec_net");
+    expect(countSql).toContain('payment."paidAmountCents" > 0');
+    expect(countSql).toContain('RegisteredPaymentVoucher');
   });
 });

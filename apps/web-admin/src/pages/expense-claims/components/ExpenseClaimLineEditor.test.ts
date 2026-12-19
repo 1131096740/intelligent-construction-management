@@ -37,6 +37,10 @@ describe("ExpenseClaimLineEditor mobile card inputs", () => {
     const capturedSelects: Array<{
       onChange?: (val: unknown) => void;
     }> = [];
+    const capturedDatePickers: Array<{
+      value: string;
+      onChange?: (val: unknown) => void;
+    }> = [];
 
     const app = createSSRApp({
       setup() {
@@ -88,6 +92,22 @@ describe("ExpenseClaimLineEditor mobile card inputs", () => {
     );
 
     app.component(
+      "TDatePicker",
+      defineComponent({
+        props: {
+          value: { type: String, default: "" },
+          onChange: { type: Function, default: undefined }
+        },
+        setup(props) {
+          capturedDatePickers.push({
+            value: props.value,
+            onChange: props.onChange as ((val: unknown) => void) | undefined
+          });
+          return () => h("input", { value: props.value });
+        }
+      })
+    );
+    app.component(
       "TButton",
       defineComponent({
         setup(_, { slots }) {
@@ -123,5 +143,10 @@ describe("ExpenseClaimLineEditor mobile card inputs", () => {
     expect(evidenceSelect?.onChange).toBeTypeOf("function");
     evidenceSelect!.onChange!("none");
     expect(lines.value[0]?.evidenceType).toBe("none");
+
+    const datePicker = capturedDatePickers[0];
+    expect(datePicker?.onChange).toBeTypeOf("function");
+    datePicker!.onChange!("2026-12-20");
+    expect(lines.value[0]?.occurredOn).toBe("2026-12-20");
   });
 });

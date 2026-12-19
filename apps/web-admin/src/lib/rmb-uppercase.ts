@@ -37,6 +37,30 @@ function normalizeYuanText(amount: string | number | bigint): string | null {
 }
 
 /**
+ * 将元金额安全解析为「毫」（1/10000 元）的 BigInt，最多允许四位小数（元/角/分/厘/毫）。
+ * 非法格式或超出 16 位整数（兆级）返回 null。
+ */
+export function parseYuanToTenThousandthsBigInt(amount: string | number | bigint): bigint | null {
+  const normalized = normalizeYuanText(amount);
+  if (!normalized) return null;
+
+  const match = /^([+-])?(?:(\d+)(?:\.(\d*))?|\.(\d+))$/.exec(normalized);
+  if (!match) return null;
+
+  const sign = match[1] === "-" ? -1n : 1n;
+  const integerPart = (match[2] ?? "0").replace(/^0+(?=\d)/, "");
+  const fractionPart = match[3] ?? match[4] ?? "";
+
+  if (fractionPart.length > 4 || integerPart.length > MAX_INTEGER_DIGITS) {
+    return null;
+  }
+
+  const paddedFraction = fractionPart.padEnd(4, "0");
+  const units = BigInt(integerPart) * 10_000n + BigInt(paddedFraction);
+  return units === 0n ? 0n : sign * units;
+}
+
+/**
  * 将元金额安全解析为「分」的 BigInt，避免浮点乘除带来的精度漂移。
  * 最多允许两位小数；非法格式或超出 16 位整数（兆级）返回 null。
  */
@@ -96,36 +120,7 @@ function convertFourDigitGroup(groupText: string): string {
   return result;
 }
 
-/**
- * 将以「分」表示的整数金额转换为中文大写（如：壹拾贰万伍仟元整）。
- */
-export function formatRmbUppercaseFromCents(centsInput: string | number | bigint): string | null {
-  const cents = parseCentsBigInt(centsInput);
-  if (cents === null) return null;
-
-  const negative = cents < 0n;
-  const absCents = negative ? -cents : cents;
-  const yuan = absCents / 100n;
-  const wholeText = yuan.toString();
-  if (wholeText.length > MAX_INTEGER_DIGITS) return null;
-
-  if (absCents === 0n) {
-    return "零元整";
-  }
-
-  const jiao = Number((absCents / 10n) % 10n);
-  const fen = Number(absCents % 10n);
-
-  if (yuan === 0n) {
-    if (jiao > 0 && fen === 0) {
-      return `${negative ? "负" : ""}${DIGITS[jiao]}角整`;
-    }
-    if (jiao === 0 && fen > 0) {
-      return `${negative ? "负" : ""}${DIGITS[fen]}分`;
-    }
-    return `${negative ? "负" : ""}${DIGITS[jiao]}角${DIGITS[fen]}分`;
-  }
-
+function formatIntegerChinese(wholeText: string): string {
   const groups: string[] = [];
   for (let end = wholeText.length; end > 0; end -= 4) {
     const start = Math.max(0, end - 4);
@@ -154,29 +149,101 @@ export function formatRmbUppercaseFromCents(centsInput: string | number | bigint
     needZeroBeforeNextGroup = false;
   }
 
-  const yuanLabel = `${integerChinese}元`;
-  let fractionLabel = "";
+  return integerChinese;
+}
 
-  if (jiao === 0 && fen === 0) {
-    fractionLabel = "整";
-  } else if (jiao > 0 && fen === 0) {
-    fractionLabel = `${DIGITS[jiao]}角`;
-  } else if (jiao === 0 && fen > 0) {
-    fractionLabel = `${DIGITS[0]}${DIGITS[fen]}分`;
-  } else {
-    fractionLabel = `${DIGITS[jiao]}角${DIGITS[fen]}分`;
+function formatFractionChinese(
+  digits: readonly [number, number, number, number],
+  hasYuan: boolean
+): string {
+  const units = ["角", "分", "厘", "毫"] as const;
+  let lastNonZero = -1;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    if (digits[i] > 0) {
+      lastNonZero = i;
+      break;
+    }
+  }
+  if (lastNonZero === -1) {
+    return "整";
   }
 
-  return `${negative ? "负" : ""}${yuanLabel}${fractionLabel}`;
+  let result = "";
+  let started = hasYuan;
+  let pendingZero = false;
+
+  for (let i = 0; i <= lastNonZero; i += 1) {
+    const digit = digits[i];
+    if (digit === 0) {
+      if (started) {
+        pendingZero = true;
+      }
+      continue;
+    }
+    if (pendingZero && started) {
+      result += DIGITS[0];
+      pendingZero = false;
+    }
+    result += `${DIGITS[digit]}${units[i]}`;
+    started = true;
+  }
+
+  if (lastNonZero === 0) {
+    return hasYuan ? result : `${result}整`;
+  }
+  return result;
 }
 
 /**
- * 将以「元」表示的金额转换为中文大写（零浮点漂移）。
+ * 将以「毫」（1/10000 元）表示的整数金额转换为中文大写，支持角/分/厘/毫四位小数。
+ */
+export function formatRmbUppercaseFromTenThousandths(
+  unitsInput: string | number | bigint
+): string | null {
+  const units = parseCentsBigInt(unitsInput);
+  if (units === null) return null;
+
+  const negative = units < 0n;
+  const absUnits = negative ? -units : units;
+  const yuan = absUnits / 10_000n;
+  const wholeText = yuan.toString();
+  if (wholeText.length > MAX_INTEGER_DIGITS) return null;
+
+  if (absUnits === 0n) {
+    return "零元整";
+  }
+
+  const jiao = Number((absUnits / 1000n) % 10n);
+  const fen = Number((absUnits / 100n) % 10n);
+  const li = Number((absUnits / 10n) % 10n);
+  const hao = Number(absUnits % 10n);
+  const prefix = negative ? "负" : "";
+
+  if (yuan === 0n) {
+    return `${prefix}${formatFractionChinese([jiao, fen, li, hao], false)}`;
+  }
+
+  const integerChinese = formatIntegerChinese(wholeText);
+  const fractionLabel = formatFractionChinese([jiao, fen, li, hao], true);
+  return `${prefix}${integerChinese}元${fractionLabel}`;
+}
+
+/**
+ * 将以「分」表示的整数金额转换为中文大写（如：壹拾贰万伍仟元整）。
+ */
+export function formatRmbUppercaseFromCents(centsInput: string | number | bigint): string | null {
+  const cents = parseCentsBigInt(centsInput);
+  if (cents === null) return null;
+  return formatRmbUppercaseFromTenThousandths(cents * 100n);
+}
+
+/**
+ * 将以「元」表示的金额转换为中文大写（零浮点漂移，支持最多 4 位小数：角/分/厘/毫）。
  */
 export function formatRmbUppercase(amount: string | number | bigint): string | null {
-  const cents = parseYuanToCentsBigInt(amount);
-  if (cents === null) return null;
-  return formatRmbUppercaseFromCents(cents);
+  const units = parseYuanToTenThousandthsBigInt(amount);
+  if (units === null) return null;
+  return formatRmbUppercaseFromTenThousandths(units);
 }
 
 function formatScaledUnits(absCents: bigint, divisorToHundredths: bigint, unitLabel: string, negative: boolean): string {
@@ -216,17 +283,23 @@ export function formatMoneyInputRmbHint(
 ): string {
   if (amount === null || amount === undefined || amount === "") return "";
   const unit = options.unit ?? "yuan";
-  const cents = unit === "cents" ? parseCentsBigInt(amount) : parseYuanToCentsBigInt(amount);
-  if (cents === null) return "";
+  const units =
+    unit === "cents"
+      ? (() => {
+          const parsed = parseCentsBigInt(amount);
+          return parsed === null ? null : parsed * 100n;
+        })()
+      : parseYuanToTenThousandthsBigInt(amount);
+  if (units === null) return "";
 
   const minAbsYuan = options.minAbsYuan ?? 1000;
-  const absCents = cents < 0n ? -cents : cents;
-  if (absCents < BigInt(Math.max(0, Math.floor(minAbsYuan))) * 100n) {
+  const absUnits = units < 0n ? -units : units;
+  if (absUnits < BigInt(Math.max(0, Math.floor(minAbsYuan))) * 10_000n) {
     return "";
   }
 
-  const uppercase = formatRmbUppercaseFromCents(cents);
+  const uppercase = formatRmbUppercaseFromTenThousandths(units);
   if (!uppercase) return "";
-  const scaleHint = formatMoneyScaleHintFromCents(cents);
+  const scaleHint = formatMoneyScaleHintFromCents(units / 100n);
   return scaleHint ? `人民币大写：${uppercase} · ${scaleHint}` : `人民币大写：${uppercase}`;
 }

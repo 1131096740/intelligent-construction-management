@@ -4,7 +4,9 @@ import {
   formatMoneyScaleHintFromCents,
   formatRmbUppercase,
   formatRmbUppercaseFromCents,
-  parseYuanToCentsBigInt
+  formatRmbUppercaseFromTenThousandths,
+  parseYuanToCentsBigInt,
+  parseYuanToTenThousandthsBigInt
 } from "./rmb-uppercase";
 
 describe("rmb-uppercase", () => {
@@ -55,15 +57,38 @@ describe("rmb-uppercase", () => {
     );
   });
 
-  it("rejects sub-cent floats, non-finite numbers, and overflow values", () => {
+  it("rejects 5-decimal floats, non-finite numbers, and overflow values", () => {
     expect(formatRmbUppercase(1e-7)).toBeNull();
-    expect(formatRmbUppercase(0.001)).toBeNull();
+    expect(formatRmbUppercase("0.00001")).toBeNull();
+    expect(formatRmbUppercase("12.34567")).toBeNull();
     expect(formatRmbUppercase("0.0000001")).toBeNull();
     expect(formatRmbUppercase(Number.NaN)).toBeNull();
     expect(formatRmbUppercase(Number.POSITIVE_INFINITY)).toBeNull();
     expect(formatRmbUppercase(Number.NEGATIVE_INFINITY)).toBeNull();
     expect(formatRmbUppercase(1e16)).toBeNull();
     expect(formatRmbUppercase("10000000000000000")).toBeNull();
+  });
+
+  it("supports 4-decimal yuan amounts with li and hao (NUM-01)", () => {
+    expect(parseYuanToTenThousandthsBigInt("300000.1234")).toBe(3_000_001_234n);
+    expect(parseYuanToTenThousandthsBigInt("-0.0005")).toBe(-5n);
+    expect(parseYuanToTenThousandthsBigInt("12.34567")).toBeNull();
+    expect(formatRmbUppercase(0.001)).toBe("壹厘");
+    expect(formatRmbUppercase("0.0001")).toBe("壹毫");
+    expect(formatRmbUppercase("0.0034")).toBe("叁厘肆毫");
+    expect(formatRmbUppercase("10.005")).toBe("壹拾元零伍厘");
+    expect(formatRmbUppercase("10.0005")).toBe("壹拾元零伍毫");
+    expect(formatRmbUppercase("10.103")).toBe("壹拾元壹角零叁厘");
+    expect(formatRmbUppercase("10.1204")).toBe("壹拾元壹角贰分零肆毫");
+    expect(formatRmbUppercase("10.0304")).toBe("壹拾元零叁分零肆毫");
+    expect(formatRmbUppercase("0.503")).toBe("伍角零叁厘");
+    expect(formatRmbUppercase("100.1234")).toBe("壹佰元壹角贰分叁厘肆毫");
+    expect(formatRmbUppercaseFromTenThousandths(3_000_001_234n)).toBe(
+      "叁拾万元壹角贰分叁厘肆毫"
+    );
+    expect(formatMoneyInputRmbHint("300000.1234")).toBe(
+      "人民币大写：叁拾万元壹角贰分叁厘肆毫 · 约 30.00 万元"
+    );
   });
 
   it("formats quiet RMB hint with wan/yi scale starting at >= 1000 yuan", () => {

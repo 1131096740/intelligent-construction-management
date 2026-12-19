@@ -1349,7 +1349,7 @@ onBeforeUnmount(() => {
 
               <t-form-item
                 v-if="form.claimType === 'reimbursement'"
-                label="关联原采购申请（员工垫付报销，可选，支持同项目同类型多单合并）"
+                label="关联原采购申请（选填）"
               >
                 <LinkedProcurementMultiSelect
                   v-model="form.linkedProcurementKeys"
@@ -1357,7 +1357,7 @@ onBeforeUnmount(() => {
                   :loading="selectableBatchLoading"
                 />
                 <p class="expense-claim-create__hint">
-                  {{ selectableBatchMessage || "关联综合采购的员工垫付报销包含副总经理审批环节；关联零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
+                  {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
                 </p>
                 <t-alert
                   v-if="excludedQueryProcurementIds.length > 0"
@@ -1437,9 +1437,14 @@ onBeforeUnmount(() => {
                   v-if="form.claimType === 'loan'"
                   label="预计清账日期（选填）"
                 >
-                  <t-input
+                  <t-date-picker
                     v-model="form.loanExpectedClearanceOn"
-                    type="date"
+                    value-type="YYYY-MM-DD"
+                    format="YYYY-MM-DD"
+                    clearable
+                    allow-input
+                    placeholder="选择或输入预计清账日期"
+                    class="expense-claim-create__date-picker"
                   />
                 </t-form-item>
               </div>
@@ -1830,13 +1835,38 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
+  min-width: 0;
   padding: var(--jg-space-xl);
+}
+
+.expense-claim-create :deep(.t-form__item),
+.expense-claim-create :deep(.t-form__controls),
+.expense-claim-create :deep(.t-form__controls-content) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.expense-claim-create :deep(.t-form__label) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.expense-claim-create :deep(.t-form__controls-content) {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.expense-claim-create__date-picker {
+  width: 100%;
+  min-width: 0;
 }
 
 .expense-claim-create__card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
+  min-width: 0;
   padding: var(--jg-space-lg);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);

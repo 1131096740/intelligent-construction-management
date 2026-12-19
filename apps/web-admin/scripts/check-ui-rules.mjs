@@ -322,7 +322,7 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
     violations.push({ file: relative, message: "颜色必须来自设计 token" });
   }
 
-  // 3. 卡片 hover-shadow / shadow 零容忍
+  // 3. 卡片 hover-shadow / shadow 零容忍 + <t-form @submit.prevent> 零容忍
   if (isVue) {
     const tCardTags = cleanTemplate.matchAll(/<t-card\b[^>]*>/gi);
     for (const match of tCardTags) {
@@ -330,6 +330,16 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
         violations.push({
           file: relative,
           message: "卡片禁止使用 hover-shadow 或 shadow 投影属性，请保持平整 1px 边框"
+        });
+        break;
+      }
+    }
+    const tFormTags = cleanTemplate.matchAll(/<t-form\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi);
+    for (const match of tFormTags) {
+      if (/\s(?:@|v-on:)submit\.prevent(?:\s*=|\s|\/?>)/i.test(match[0])) {
+        violations.push({
+          file: relative,
+          message: "禁止在 <t-form> 上使用 @submit.prevent（会导致按钮失效或回车崩溃），请改用 @submit=\"handler\""
         });
         break;
       }
@@ -589,9 +599,19 @@ const businessDrawerAllowlistedFiles = new Set([
   "src/main.ts"
 ]);
 
+// Owner decision #5: pre-authorize the sole standardized JgSlideDrawer wrapper
+// (without tripping stale-registry checks before Batch 4 introduces the file).
+const optionalBusinessDrawerAllowlistedFiles = new Set([
+  "src/components/JgSlideDrawer.vue"
+]);
+
 export function findBusinessDrawerViolations(filePath, source, rootDir = ROOT) {
   const relative = relativePath(filePath, rootDir);
-  if (businessDrawerAllowlistedFiles.has(relative) || /\.test\.[cm]?[jt]s$/.test(relative)) {
+  if (
+    businessDrawerAllowlistedFiles.has(relative) ||
+    optionalBusinessDrawerAllowlistedFiles.has(relative) ||
+    /\.test\.[cm]?[jt]s$/.test(relative)
+  ) {
     return [];
   }
 
@@ -600,13 +620,13 @@ export function findBusinessDrawerViolations(filePath, source, rootDir = ROOT) {
   if (/<t-drawer\b/i.test(template) || /<Drawer\b/.test(template)) {
     violations.push({
       file: relative,
-      message: "业务页面禁止使用右侧抽屉 <t-drawer>/<Drawer>，请改用独立全屏路由或 JgFullscreenActionPage（仅 AdminLayout.vue 移动端导航抽屉例外）"
+      message: "业务页面禁止裸用 <t-drawer>/<Drawer>，请使用统一封装 JgSlideDrawer 或独立全屏页 JgFullscreenActionPage（仅 AdminLayout.vue 与 JgSlideDrawer.vue 例外）"
     });
   }
   if (/import\s*\{[^}]*\bDrawer\b[^}]*\}\s*from\s*["']tdesign-vue-next["']/s.test(source)) {
     violations.push({
       file: relative,
-      message: "业务代码禁止导入 tdesign-vue-next 的 Drawer 组件，请改用独立全屏页面或 JgFullscreenActionPage"
+      message: "业务代码禁止直接导入 tdesign-vue-next 的 Drawer 组件，请使用统一封装 JgSlideDrawer 或独立全屏页 JgFullscreenActionPage"
     });
   }
   return violations;
@@ -993,6 +1013,7 @@ export function runSelfTest() {
     [
       "<template>",
       '  <t-card hover-shadow :style="{ color: activeColor }">',
+      '    <t-form\n      label-align="top"\n      @submit.prevent="save"\n    />',
       "    <t-button>刷新台账</t-button>",
       "  </t-card>",
       "</template>",
@@ -1009,6 +1030,8 @@ export function runSelfTest() {
     [
       "<template>",
       '  <t-card :bordered="true" :style="{ width: `${pct}%`, transform: `scale(${z})` }">',
+      '    <t-form label-align="top" @submit="save" />',
+      '    <form @submit.prevent="nativeSave" />',
       "    <!-- ui-rules-ignore: async-status-poll -->",
       "    <t-button>刷新进度</t-button>",
       "    <t-button>刷新短信状态</t-button>",
@@ -1120,6 +1143,14 @@ export function runSelfTest() {
     path.join(ROOT, "src/app/AdminLayout.vue"),
     '<template><t-drawer class="navigation-drawer" :visible="true" /></template>'
   );
+  const slideDrawerOk = findBusinessDrawerViolations(
+    path.join(ROOT, "src/components/JgSlideDrawer.vue"),
+    '<script setup lang="ts">import { Drawer } from \'tdesign-vue-next\';</script><template><t-drawer :visible="true" /></template>'
+  );
+  const otherComponentDrawerBad = findBusinessDrawerViolations(
+    path.join(ROOT, "src/components/OtherDrawer.vue"),
+    '<template><t-drawer :visible="true" /></template>'
+  );
   const staleRegistryBad = findStaleRegistryEntryViolations(ROOT, [
     ["p0BusinessLanguageFiles", new Set(["src/pages/does-not-exist/GhostPage.vue"])]
   ]);
@@ -1133,6 +1164,7 @@ export function runSelfTest() {
     annotated.some((v) => v.message === "颜色必须来自设计 token"),
     annotated.some((v) => v.message === "阴影必须来自设计 token"),
     zeroToleranceBad.some((v) => v.message.includes("hover-shadow")),
+    zeroToleranceBad.some((v) => v.message.includes("@submit.prevent")),
     zeroToleranceBad.some((v) => v.message.includes("小于 11px")),
     zeroToleranceBad.some((v) => v.message.includes("大于 4px")),
     zeroToleranceBad.some((v) => v.message.includes(".filter-field--keyword")),
@@ -1157,6 +1189,8 @@ export function runSelfTest() {
     businessDrawerBad.length === 1,
     businessNamedDrawerBad.length === 2,
     navDrawerOk.length === 0,
+    slideDrawerOk.length === 0,
+    otherComponentDrawerBad.length === 1,
     staleRegistryBad.length === 1 && staleRegistryBad[0].message.includes("GhostPage.vue")
   ];
 

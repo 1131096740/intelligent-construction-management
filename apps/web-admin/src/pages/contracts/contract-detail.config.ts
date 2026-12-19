@@ -388,6 +388,16 @@ function valueFor(
   );
 }
 
+export function matchesContractIdentity(
+  capability: { id?: string | null; contractId?: string | null },
+  requestedId: string | null | undefined
+): boolean {
+  const target = typeof requestedId === "string" ? requestedId.trim() : "";
+  if (!target) return false;
+  if (capability.id === target) return true;
+  return Boolean(capability.contractId && capability.contractId === target);
+}
+
 function compactContractTitle(title: string, businessCode: string) {
   const prefix = `${businessCode} · `;
   return title.startsWith(prefix) ? title.slice(prefix.length) : title;

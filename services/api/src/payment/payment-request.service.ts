@@ -140,7 +140,7 @@ export class PaymentRequestService {
 
   assertSettlementEffective(status: SettlementStatus): void {
     if (!canCreatePaymentFromSettlementStatus(status)) {
-      throw new Error("当前结算尚未归档生效，不能发起付款申请");
+      throw new ConflictException("当前结算尚未归档生效，不能发起付款申请");
     }
   }
 

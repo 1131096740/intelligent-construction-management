@@ -55,10 +55,12 @@ function makeSqlAndJsParityHarness(
   const txReadOnlyCalls: string[] = [];
   const txIsolationLevels: unknown[] = [];
   const executedSqls: string[] = [];
+  const executedSqlValues: unknown[] = [];
 
   function evaluateFiltered(query: Prisma.Sql) {
     const sqlText = query.strings.join(" ");
     executedSqls.push(sqlText);
+    executedSqlValues.push(...query.values);
     const values = query.values;
     // Filter rows using the same predicates passed to buildSqlPushdownBaseCtes
     const dateFromIdx = query.strings.findIndex((s) => s.includes('f."occurredAt" >='));
@@ -345,7 +347,7 @@ function makeSqlAndJsParityHarness(
     downloadAnomalyMonitor as never
   );
 
-  return { sqlService, jsService, txReadOnlyCalls, txIsolationLevels, executedSqls, audit, downloadAnomalyMonitor };
+  return { sqlService, jsService, txReadOnlyCalls, txIsolationLevels, executedSqls, executedSqlValues, jsPrisma, audit, downloadAnomalyMonitor };
 }
 
 describe("FND-23 资金流水可见范围", () => {
@@ -756,5 +758,57 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
       paymentRequestId: null,
       targetPath: null
     });
+  });
+
+  it("includes public_cash_funds_increase in both SQL pushdown and JS read cash impact kinds", async () => {
+    const reversalFact: MockFact = {
+      id: "f-pub-rev",
+      projectId: "p1",
+      sourceType: "expense_claim_payment_execution",
+      sourceBusinessCode: "BX-REV-001",
+      factKind: "payment_execution",
+      occurredAt: new Date("2026-12-15T02:00:00.000Z"),
+      affiliateNameSnapshot: "建工",
+      subjectSnapshot: {},
+      impacts: [
+        {
+          id: "imp-pub-rev",
+          impactKind: "public_cash_funds_increase",
+          amountCents: 3000n,
+          direction: "increase",
+          subjectKind: "public_cash",
+          subjectId: "public_cash",
+          description: "冲销公共现金实付"
+        }
+      ]
+    };
+    const harness = makeSqlAndJsParityHarness([reversalFact]);
+    await harness.sqlService.list(null, "u-1", {});
+    expect(harness.executedSqlValues).toContain("public_cash_funds_increase");
+
+    const jsResult = await harness.jsService.list(null, "u-1", {});
+    expect(harness.jsPrisma.operatingFact.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          impacts: {
+            some: {
+              impactKind: {
+                in: expect.arrayContaining(["public_cash_funds_increase", "public_cash_funds_decrease"])
+              }
+            }
+          }
+        })
+      })
+    );
+    expect(jsResult.rows).toEqual([
+      expect.objectContaining({
+        factId: "f-pub-rev",
+        holderKind: "public_cash",
+        holderName: "公共现金",
+        direction: "in",
+        directionLabel: "流入",
+        amountCents: "3000"
+      })
+    ]);
   });
 });

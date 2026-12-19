@@ -13,6 +13,7 @@ import { OperatingProjectionService } from "../operating-projection/operating-pr
 import { SPOT_PROCUREMENT_BUSINESS_TYPES } from "../spot-procurement/spot-procurement.constants";
 import { executionHasActiveVoucher } from "../spot-procurement/spot-payment-voucher";
 import { spotPaymentRefundOwnerId } from "../spot-procurement/spot-payment-refund-owner";
+import { resolveCorrectionState } from "../payment/payment-correction.service";
 
 const FUNDS_WORKBENCH_READ_ROLES = new Set<RoleKey>([
   "finance_staff",
@@ -176,7 +177,7 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, settlementId: true, contractId: true, contractVersionId: true,
                 affiliateContractFactId: true, paymentPlanId: true, paymentMatter: true, sourceType: true, status: true,
-                requestedAmountCents: true, createdAt: true, updatedAt: true
+                requestedAmountCents: true, paidAmountCents: true, createdAt: true, updatedAt: true
               },
               take: remaining + 1
             }))
@@ -519,9 +520,72 @@ export class FundsWorkbenchService {
                 take: remaining + 1
               }))
             : [];
+          const contractPaymentIds = payments.map((payment) => payment.id);
+          const contractExecutions =
+            contractPaymentIds.length && typeof tx.paymentExecution?.findMany === "function"
+              ? await collectFundsInBatches(contractPaymentIds, queryBudget, (ids, _index, remaining) =>
+                  tx.paymentExecution.findMany({
+                    where: { paymentRequestId: { in: ids } },
+                    select: {
+                      id: true,
+                      paymentRequestId: true,
+                      amountCents: true,
+                      paidAt: true,
+                      voucherFileId: true
+                    },
+                    take: remaining + 1
+                  })
+                )
+              : [];
+          const contractExecutionIds = contractExecutions.map((execution) => execution.id);
+          const [
+            registeredContractVouchers,
+            contractExecutionRefunds,
+            contractExecutionCorrections
+          ] = contractExecutionIds.length
+            ? await Promise.all([
+                typeof tx.registeredPaymentVoucher?.findMany === "function"
+                  ? collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
+                      tx.registeredPaymentVoucher.findMany({
+                        where: { executionId: { in: ids } },
+                        select: { executionId: true, fileId: true },
+                        take: remaining + 1
+                      })
+                    )
+                  : Promise.resolve([]),
+                typeof tx.paymentExecutionRefund?.findMany === "function"
+                  ? collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
+                      tx.paymentExecutionRefund.findMany({
+                        where: { paymentExecutionId: { in: ids } },
+                        select: { paymentExecutionId: true, amountCents: true },
+                        take: remaining + 1
+                      })
+                    )
+                  : Promise.resolve([]),
+                typeof tx.paymentExecutionCorrection?.findMany === "function"
+                  ? collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
+                      tx.paymentExecutionCorrection.findMany({
+                        where: { paymentExecutionId: { in: ids }, status: "confirmed" },
+                        orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }],
+                        select: {
+                          paymentExecutionId: true,
+                          originalAmountCents: true,
+                          correctedAmountCents: true,
+                          amountDeltaCents: true,
+                          originalPaidAt: true,
+                          correctedPaidAt: true
+                        },
+                        take: remaining + 1
+                      })
+                    )
+                  : Promise.resolve([])
+              ])
+            : [[], [], []];
           const voucherFileIds = [...new Set([
             ...executions.map((execution) => execution.voucherFileId),
-            ...executionVouchers.map((voucher) => voucher.fileId)
+            ...executionVouchers.map((voucher) => voucher.fileId),
+            ...contractExecutions.map((execution) => execution.voucherFileId),
+            ...registeredContractVouchers.map((voucher) => voucher.fileId)
           ].filter((fileId): fileId is string => Boolean(fileId)))];
           const activeVoucherFileIds = voucherFileIds.length
             ? new Set((await collectFundsInBatches(voucherFileIds, queryBudget, (ids, _index, remaining) =>
@@ -667,6 +731,10 @@ export class FundsWorkbenchService {
             awaitingRefundDiscrepancies,
             executions,
             executionVouchers,
+            contractExecutions,
+            registeredContractVouchers,
+            contractExecutionRefunds,
+            contractExecutionCorrections,
             activeVoucherFileIds,
             pendingContractPaymentIds,
             pendingSpotPaymentIds,
@@ -701,6 +769,10 @@ export class FundsWorkbenchService {
       awaitingRefundDiscrepancies,
       executions,
       executionVouchers,
+      contractExecutions,
+      registeredContractVouchers,
+      contractExecutionRefunds,
+      contractExecutionCorrections,
       activeVoucherFileIds,
       pendingContractPaymentIds,
       pendingSpotPaymentIds,
@@ -734,6 +806,50 @@ export class FundsWorkbenchService {
         .filter((execution) => !executionHasActiveVoucher(execution, activeVoucherFileIds, vouchersByExecutionId))
         .map((execution) => execution.paymentId)
     ]);
+    const registeredContractVoucherByExecId = new Map(
+      registeredContractVouchers.map((voucher) => [voucher.executionId, voucher.fileId])
+    );
+    const contractRefundByExecId = new Map<string, bigint>();
+    for (const refund of contractExecutionRefunds) {
+      if (!refund.paymentExecutionId) continue;
+      contractRefundByExecId.set(
+        refund.paymentExecutionId,
+        (contractRefundByExecId.get(refund.paymentExecutionId) ?? 0n) + refund.amountCents
+      );
+    }
+    const contractCorrectionsByExecId = new Map<string, typeof contractExecutionCorrections>();
+    for (const correction of contractExecutionCorrections) {
+      contractCorrectionsByExecId.set(correction.paymentExecutionId, [
+        ...(contractCorrectionsByExecId.get(correction.paymentExecutionId) ?? []),
+        correction
+      ]);
+    }
+    const contractExecNetByPaymentId = new Map<string, bigint>();
+    const pendingEvidenceContractPaymentIds = new Set<string>();
+    for (const execution of contractExecutions) {
+      const execCorrections = contractCorrectionsByExecId.get(execution.id) ?? [];
+      const effectiveAmountCents = execCorrections.length
+        ? resolveCorrectionState(
+            { amountCents: execution.amountCents, paidAt: execution.paidAt },
+            execCorrections
+          ).amountCents
+        : execution.amountCents;
+      const refundedCents = contractRefundByExecId.get(execution.id) ?? 0n;
+      const netExecutionCents =
+        effectiveAmountCents > refundedCents ? effectiveAmountCents - refundedCents : 0n;
+      contractExecNetByPaymentId.set(
+        execution.paymentRequestId,
+        (contractExecNetByPaymentId.get(execution.paymentRequestId) ?? 0n) + netExecutionCents
+      );
+      const registeredFileId = registeredContractVoucherByExecId.get(execution.id) ?? null;
+      const hasActiveVoucher = Boolean(
+        (execution.voucherFileId && activeVoucherFileIds.has(execution.voucherFileId)) ||
+          (registeredFileId && activeVoucherFileIds.has(registeredFileId))
+      );
+      if (netExecutionCents > 0n && !hasActiveVoucher) {
+        pendingEvidenceContractPaymentIds.add(execution.paymentRequestId);
+      }
+    }
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
     const settlementById = new Map(settlements.map((settlement) => [settlement.id, settlement]));
@@ -777,7 +893,13 @@ export class FundsWorkbenchService {
     );
     const rows: FundRow[] = [
       ...payments.map((payment) => {
-        const paid = projectedPaid(payment.id, payment.projectId);
+        const paid = contractExecNetByPaymentId.has(payment.id)
+          ? contractExecNetByPaymentId.get(payment.id)!
+          : payment.paidAmountCents !== undefined &&
+              payment.paidAmountCents !== null &&
+              payment.paidAmountCents > 0n
+            ? payment.paidAmountCents
+            : projectedPaid(payment.id, payment.projectId);
         const canRecordPayment =
           ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
           (paid === null || payment.requestedAmountCents > paid) &&
@@ -795,6 +917,7 @@ export class FundsWorkbenchService {
           paymentPlanItemByRequestId,
           paymentApplicantIdByPaymentId,
           userNameById,
+          pendingEvidenceContractPaymentIds.has(payment.id),
           pendingContractPaymentIds.has(payment.id),
           canRecordPayment
         );
@@ -932,6 +1055,7 @@ export class FundsWorkbenchService {
       sourceType: string;
       status: string;
       requestedAmountCents: bigint;
+      paidAmountCents?: bigint | null;
       createdAt?: Date;
       updatedAt: Date;
     },
@@ -990,6 +1114,7 @@ export class FundsWorkbenchService {
     >,
     paymentApplicantIdByPaymentId: Map<string, string>,
     userNameById: Map<string, string>,
+    pendingEvidence: boolean,
     pendingMyAction: boolean,
     canRecordPayment: boolean
   ): FundRow {
@@ -1068,6 +1193,7 @@ export class FundsWorkbenchService {
       requested: payment.requestedAmountCents,
       paid: paidAmountCents,
       status: payment.status,
+      pendingEvidence,
       pendingMyAction,
       canRecordPayment,
       createdAt: payment.createdAt ?? payment.updatedAt,
@@ -1448,8 +1574,11 @@ function fundSourceEnabled(
   view: FundView
 ): boolean {
   if (source && candidate !== source) return false;
-  if (["pending_refund", "pending_evidence"].includes(view)) {
+  if (view === "pending_refund") {
     return candidate === "spot_procurement_payment";
+  }
+  if (view === "pending_evidence") {
+    return candidate === "contract_payment" || candidate === "spot_procurement_payment";
   }
   if (view === "pending_action") {
     return candidate === "contract_payment" || candidate === "spot_procurement_payment";
@@ -1688,18 +1817,86 @@ async function countFundsViewsInTransaction(
               AND legacy_file."storageStatus" = 'active'
           )
         )
+    ), contract_exec_refunds AS (
+      SELECT
+        refund."paymentExecutionId",
+        SUM(refund."amountCents")::bigint AS "refundedCents"
+      FROM "PaymentExecutionRefund" AS refund
+      JOIN "PaymentExecution" AS exec ON exec.id = refund."paymentExecutionId"
+      JOIN "PaymentRequest" AS payment ON payment.id = exec."paymentRequestId"
+      WHERE refund."paymentExecutionId" IS NOT NULL
+        AND payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
+      GROUP BY refund."paymentExecutionId"
+    ), contract_exec_corrections AS (
+      SELECT DISTINCT ON (corr."paymentExecutionId")
+        corr."paymentExecutionId",
+        corr."correctedAmountCents"
+      FROM "PaymentExecutionCorrection" AS corr
+      JOIN "PaymentExecution" AS exec ON exec.id = corr."paymentExecutionId"
+      JOIN "PaymentRequest" AS payment ON payment.id = exec."paymentRequestId"
+      WHERE corr.status = 'confirmed'
+        AND payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
+      ORDER BY corr."paymentExecutionId", corr."confirmedAt" DESC NULLS LAST, corr."createdAt" DESC, corr.id DESC
+    ), contract_exec_net AS (
+      SELECT
+        exec."paymentRequestId",
+        GREATEST(
+          SUM(
+            GREATEST(
+              COALESCE(corr."correctedAmountCents", exec."amountCents") - COALESCE(ref."refundedCents", 0),
+              0
+            )
+          ),
+          0
+        )::bigint AS "netPaidCents"
+      FROM "PaymentExecution" AS exec
+      JOIN "PaymentRequest" AS payment ON payment.id = exec."paymentRequestId"
+      LEFT JOIN contract_exec_corrections AS corr ON corr."paymentExecutionId" = exec.id
+      LEFT JOIN contract_exec_refunds AS ref ON ref."paymentExecutionId" = exec.id
+      WHERE payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
+      GROUP BY exec."paymentRequestId"
+    ), contract_evidence_payments AS (
+      SELECT DISTINCT exec."paymentRequestId" AS id
+      FROM "PaymentExecution" AS exec
+      JOIN "PaymentRequest" AS payment ON payment.id = exec."paymentRequestId"
+      LEFT JOIN contract_exec_corrections AS corr ON corr."paymentExecutionId" = exec.id
+      LEFT JOIN contract_exec_refunds AS ref ON ref."paymentExecutionId" = exec.id
+      WHERE payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
+        AND (COALESCE(corr."correctedAmountCents", exec."amountCents") - COALESCE(ref."refundedCents", 0)) > 0
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "FileObject" AS direct_file
+          WHERE direct_file.id = exec."voucherFileId"
+            AND direct_file."storageStatus" = 'active'
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "RegisteredPaymentVoucher" AS reg_voucher
+          JOIN "FileObject" AS reg_file
+            ON reg_file.id = reg_voucher."fileId"
+           AND reg_file."storageStatus" = 'active'
+          WHERE reg_voucher."executionId" = exec.id
+        )
     ), normalized AS (
       SELECT
         'contract_payment'::text AS source,
         payment.status,
-        CASE WHEN ${moneyComplete}
-          THEN GREATEST(payment."requestedAmountCents" - COALESCE(projected."paidCents", 0), 0)
-          ELSE NULL END AS remaining,
+        CASE
+          WHEN exec_net."paymentRequestId" IS NOT NULL THEN GREATEST(payment."requestedAmountCents" - exec_net."netPaidCents", 0)
+          WHEN payment."paidAmountCents" > 0 THEN GREATEST(payment."requestedAmountCents" - payment."paidAmountCents", 0)
+          WHEN ${moneyComplete} THEN GREATEST(payment."requestedAmountCents" - COALESCE(projected."paidCents", 0), 0)
+          ELSE NULL
+        END AS remaining,
         FALSE AS "pendingRefund",
-        FALSE AS "pendingEvidence",
+        EXISTS (SELECT 1 FROM contract_evidence_payments AS evidence WHERE evidence.id = payment.id) AS "pendingEvidence",
         (${pendingContractSql}) AS "pendingMyAction"
       FROM "PaymentRequest" AS payment
       LEFT JOIN projected_outflows AS projected ON projected.id = payment.id
+      LEFT JOIN contract_exec_net AS exec_net ON exec_net."paymentRequestId" = payment.id
       WHERE payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
         AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
       UNION ALL

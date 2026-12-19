@@ -62,8 +62,8 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     expect(source).toContain("jg-money--outflow");
     expect(source).toContain("jg-money--risk");
     expect(source).not.toContain("jg-ledger-summary-bar");
-    expect(source).toContain('value: `+${amount(value.inflowCents)}`');
-    expect(source).toContain('value: `-${amount(value.outflowCents)}`');
+    expect(source).toContain('value: formatSignedAmount(value.inflowCents, "+")');
+    expect(source).toContain('value: formatSignedAmount(value.outflowCents, "-")');
     expect(source).not.toMatch(/\.flow-amount--strong\s*\{[^}]*color\s*:/s);
     expect(source).not.toMatch(/\.flow-amount\s*\{[^}]*color\s*:/s);
   });

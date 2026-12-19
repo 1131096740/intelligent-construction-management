@@ -8,7 +8,7 @@ import {
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import { randomUUID } from "node:crypto";
 import { paymentApprovalAmountEntryValues } from "./payment-approval-amount-business-entry-definition";
-import { BadRequestException, ConflictException, ForbiddenException, Logger } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { Prisma } from "@prisma/client";
 import {
@@ -111,20 +111,20 @@ export interface PaymentApprovalNode {
 
 function requireApprovalCommentForReturn(decision: ReviewPaymentApprovalDto["decision"], comment?: string) {
   if (decision !== "approve" && !comment?.trim()) {
-    throw new Error("请填写审批意见，说明驳回或退回原因");
+    throw new BadRequestException("请填写审批意见，说明驳回或退回原因");
   }
 }
 
 export async function withdrawApproval(deps: Pick<PaymentRequestDependencies, "audit" | "prisma">, paymentId: string, actorUserId: string, expectedApprovalInstanceId?: string) {
   if (!deps.prisma) {
-    throw new Error("付款审批撤回服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("付款审批撤回服务暂不可用，请稍后重试或联系管理员");
   }
 
   return deps.prisma.$transaction(async (tx) => {
     const payment = await lockPaymentRequestForUpdate(tx, paymentId);
 
     if (!payment) {
-      throw new Error("未找到付款申请，请刷新付款台账后重试");
+      throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
     if (typeof tx.paymentRequest?.findUnique === "function") {
       const paymentPlanCheck = await tx.paymentRequest.findUnique({
@@ -136,7 +136,7 @@ export async function withdrawApproval(deps: Pick<PaymentRequestDependencies, "a
       }
     }
     if (payment.status !== "approval_pending") {
-      throw new Error("当前付款申请已离开审批中，不能撤回");
+      throw new ConflictException("当前付款申请已离开审批中，不能撤回");
     }
 
     await lockApprovalReviewRow(tx, Prisma.sql`
@@ -155,11 +155,11 @@ export async function withdrawApproval(deps: Pick<PaymentRequestDependencies, "a
     });
 
     if (!instance) {
-      throw new Error("未找到进行中的付款审批，请刷新后重试");
+      throw new ConflictException("未找到进行中的付款审批，请刷新后重试");
     }
 
     if (instance.applicantUserId !== actorUserId) {
-      throw new Error("只有付款申请人可以撤回审批");
+      throw new ForbiddenException("只有付款申请人可以撤回审批");
     }
 
     const parallel = isOrdinaryPaymentParallelRound(instance.frozenNodes);
@@ -219,7 +219,7 @@ export async function abandonReturnedRequest(
   input: AbandonPaymentRequestDto
 ) {
   if (!deps.prisma) {
-    throw new Error("付款申请放弃服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("付款申请放弃服务暂不可用，请稍后重试或联系管理员");
   }
 
   const expectedUpdatedAt = new Date(input.expectedUpdatedAt);
@@ -231,12 +231,12 @@ export async function abandonReturnedRequest(
   return deps.prisma.$transaction(async (tx) => {
     const payment = await lockPaymentRequestForUpdate(tx, paymentId);
     if (!payment) {
-      throw new Error("未找到付款申请，请刷新付款台账后重试");
+      throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
 
     const current = await tx.paymentRequest.findUnique({ where: { id: payment.id } });
     if (!current) {
-      throw new Error("未找到付款申请，请刷新付款台账后重试");
+      throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
     if (current.paymentPlanId) {
       throw new ConflictException("该付款申请属于项目资金计划表统一管理，请在对应项目资金计划表内删改或作废");
@@ -390,7 +390,7 @@ export async function abandonReturnedRequest(
 
     const abandoned = await tx.paymentRequest.findUnique({ where: { id: payment.id } });
     if (!abandoned) {
-      throw new Error("付款申请放弃结果未找到，请刷新付款台账后重试");
+      throw new NotFoundException("付款申请放弃结果未找到，请刷新付款台账后重试");
     }
     return paymentPostResponseToApi(abandoned);
   });
@@ -399,7 +399,7 @@ export async function abandonReturnedRequest(
 // 超时催办：申请人督促当前冻结节点（董事长/总经理）处理；超时/重复节流由 shared-domain 判定。
 export async function remindApproval(deps: Pick<PaymentRequestDependencies, "audit" | "prisma">, paymentId: string, actorUserId: string, now: Date = new Date()) {
   if (!deps.prisma) {
-    throw new Error("付款审批催办服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("付款审批催办服务暂不可用，请稍后重试或联系管理员");
   }
 
   return deps.prisma.$transaction(async (tx) => {
@@ -408,11 +408,11 @@ export async function remindApproval(deps: Pick<PaymentRequestDependencies, "aud
     });
 
     if (!payment) {
-      throw new Error("未找到付款申请，请刷新付款台账后重试");
+      throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
 
     if (payment.status !== "approval_pending") {
-      throw new Error("当前付款申请已离开审批中，不能催办");
+      throw new ConflictException("当前付款申请已离开审批中，不能催办");
     }
 
     const instance = await tx.approvalInstance.findFirst({
@@ -425,11 +425,11 @@ export async function remindApproval(deps: Pick<PaymentRequestDependencies, "aud
     });
 
     if (!instance) {
-      throw new Error("未找到进行中的付款审批，请刷新后重试");
+      throw new ConflictException("未找到进行中的付款审批，请刷新后重试");
     }
 
     if (instance.applicantUserId !== actorUserId) {
-      throw new Error("只有付款申请人可以催办审批");
+      throw new ForbiddenException("只有付款申请人可以催办审批");
     }
 
     const lastRemind = await tx.approvalActionLog.findFirst({
@@ -446,7 +446,7 @@ export async function remindApproval(deps: Pick<PaymentRequestDependencies, "aud
         now
       })
     ) {
-      throw new Error("当前付款审批还未达到催办时间，请稍后再试");
+      throw new ConflictException("当前付款审批还未达到催办时间，请稍后再试");
     }
 
     const nodes = instance.frozenNodes as unknown as Array<{ name: string }>;
@@ -560,14 +560,14 @@ export async function reviewApproval(
   input: ReviewPaymentApprovalDto
 ) {
   if (!deps.prisma) {
-    throw new Error("付款审批服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("付款审批服务暂不可用，请稍后重试或联系管理员");
   }
   if (
     !["approve", "reject", "reject_previous", "return_to_applicant"].includes(
       input.decision
     )
   ) {
-    throw new Error("不支持的付款审批处理方式");
+    throw new BadRequestException("不支持的付款审批处理方式");
   }
   requireApprovalCommentForReturn(input.decision, input.comment);
   const expectedPaymentUpdatedAt = new Date(input.expectedPaymentUpdatedAt);
@@ -590,7 +590,7 @@ export async function reviewApproval(
     });
 
     if (!payment) {
-      throw new Error("未找到付款申请，请刷新付款台账后重试");
+      throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
 
     if (payment.paymentPlanId) {
@@ -657,7 +657,7 @@ export async function reviewApproval(
     const currentNode = nodes[nodeIndex];
 
     if (!currentNode) {
-      throw new Error("当前付款审批节点异常，请刷新后重试");
+      throw new ConflictException("当前付款审批节点异常，请刷新后重试");
     }
 
     const actorRoleScopes = parallel ? await loadActorRoleScopes(tx, actorUserId, payment.projectId) : undefined;
@@ -730,7 +730,7 @@ export async function reviewApproval(
 
     if (input.decision === "reject_previous") {
       if (instance.currentNodeIndex === 0) {
-        throw new Error("当前已经是第一个审批节点，不能退回上一节点");
+        throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
       }
 
       const previousNodeIndex = instance.currentNodeIndex - 1;
@@ -904,7 +904,7 @@ export async function reviewApproval(
       requestedApprovedAmountCents !== undefined &&
       requestedApprovedAmountCents > payment.requestedAmountCents
     ) {
-      throw new Error(
+      throw new BadRequestException(
         `批准付款金额不能超过申请金额，当前最多可批准 ${formatYuan(
           payment.requestedAmountCents
         )} 元`
@@ -927,7 +927,7 @@ export async function reviewApproval(
     const approvedAmountCents = requestedApprovedAmountCents ?? payment.requestedAmountCents;
 
     if (!flowCompleted && input.approvedAmountCents !== undefined) {
-      throw new Error("只有最后一个付款审批节点才能调整批准金额");
+      throw new BadRequestException("只有最后一个付款审批节点才能调整批准金额");
     }
     const payerFacts = lockedPayment ??
       (payment as typeof payment & {
@@ -1123,11 +1123,11 @@ async function assignApproval(
   input: DelegatePaymentApprovalDto
 ) {
   if (!deps.prisma) {
-    throw new Error("付款审批转交服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("付款审批转交服务暂不可用，请稍后重试或联系管理员");
   }
 
   if (!input.toUserId || input.toUserId === actorUserId) {
-    throw new Error("请选择有效的审批接收人，不能选择当前操作人");
+    throw new BadRequestException("请选择有效的审批接收人，不能选择当前操作人");
   }
 
   let noticePaymentId: string | undefined;
@@ -1138,7 +1138,7 @@ async function assignApproval(
     });
 
     if (!payment) {
-      throw new Error("未找到付款申请，请刷新付款台账后重试");
+      throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
 
     if (payment.paymentPlanId) {
@@ -1146,7 +1146,7 @@ async function assignApproval(
     }
 
     if (payment.status !== "approval_pending") {
-      throw new Error("当前付款申请已离开审批中，不能转交或委托审批");
+      throw new ConflictException("当前付款申请已离开审批中，不能转交或委托审批");
     }
 
     await lockApprovalReviewRow(tx, Prisma.sql`
@@ -1165,7 +1165,7 @@ async function assignApproval(
     });
 
     if (!instance) {
-      throw new Error("未找到进行中的付款审批，请刷新后重试");
+      throw new ConflictException("未找到进行中的付款审批，请刷新后重试");
     }
     const parallel = isOrdinaryPaymentParallelRound(instance.frozenNodes);
     if (hasOrdinaryPaymentParallelMarker(instance.frozenNodes) && (!parallel || kind !== "delegate")) {
@@ -1184,7 +1184,7 @@ async function assignApproval(
     const currentNode = nodes[nodeIndex];
 
     if (!currentNode) {
-      throw new Error("当前付款审批节点异常，请刷新后重试");
+      throw new ConflictException("当前付款审批节点异常，请刷新后重试");
     }
 
     const actorRoleScopes = parallel ? await loadActorRoleScopes(tx, actorUserId, payment.projectId) : undefined;
@@ -1203,7 +1203,7 @@ async function assignApproval(
       throw new ForbiddenException("仅当前岗位审批人可以委托，申请人不能参与委托");
     }
     if (!identity || identity.viaAssignment || identity.representedUserId !== actorUserId) {
-      throw new Error(`当前账号不能转交或委托“${currentNode.name}”付款审批节点`);
+      throw new ForbiddenException(`当前账号不能转交或委托“${currentNode.name}”付款审批节点`);
     }
     if (instance.applicantUserId === input.toUserId) {
       throw new ForbiddenException("不能将审批委托或转交给单据申请人本人");

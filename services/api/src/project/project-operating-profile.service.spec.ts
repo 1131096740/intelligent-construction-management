@@ -589,4 +589,55 @@ describe("ProjectOperatingProfileService", () => {
       jest.useRealTimers();
     }
   });
+
+  it("returns minimal signing-party metadata without entry snapshots or changeReason for contract_staff only", async () => {
+    const entryFindMany = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      businessEntrySubmissionSnapshot: { findMany: entryFindMany },
+      project: { findUnique: jest.fn().mockResolvedValue({
+        id: "project-1",
+        operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z"),
+        takeoverCompletedDate: null,
+        takeoverStatus: "preparing",
+        constructionEnterpriseLockedAt: null,
+        contractingMode: "external_construction_enterprise"
+      }) },
+      projectAffiliateAssignment: { findFirst: jest.fn().mockResolvedValue({
+        id: "assignment-1",
+        businessPartyId: "party-1",
+        businessPartyVersionId: "party-version-1",
+        affiliateNameSnapshot: "施工企业一",
+        affiliateCreditCodeSnapshot: "91310000BUILD01",
+        effectiveFrom: new Date("2026-07-01T00:00:00.000Z")
+      }) },
+      projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([{
+        id: "participant-1",
+        companyEntityId: "company-1",
+        companyNameSnapshot: "项目公司一",
+        companyCreditCodeSnapshot: "91310000COMPANY01",
+        effectiveFrom: new Date("2026-08-01T00:00:00.000Z"),
+        endedAt: null,
+        changeReason: "敏感变更依据"
+      }]) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "staff-1", isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "contract_staff" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const service = new ProjectOperatingProfileService(prisma as never);
+    const result = await service.getProfile("project-1", "staff-1");
+    expect(result.canManage).toBe(false);
+    expect(result.canManageMasterData).toBe(false);
+    expect(result.deactivationDefinition).toBeNull();
+    expect(result.entrySnapshots).toEqual([]);
+    expect(entryFindMany).not.toHaveBeenCalled();
+    expect(result.constructionEnterprise).toMatchObject({ name: "施工企业一" });
+    expect(result.participatingCompanies).toEqual([
+      expect.objectContaining({
+        companyEntityId: "company-1",
+        companyName: "项目公司一",
+        changeReason: ""
+      })
+    ]);
+  });
 });

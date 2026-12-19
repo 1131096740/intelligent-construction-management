@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { fetchContractDiff, type ContractDiffReadModel } from "../api/approval-insights.api";
+import { formatUnknownApiError } from "../api/error-message";
 import { computeTextDiffSegments } from "../lib/contract-diff";
 
 const props = withDefaults(
@@ -21,6 +22,8 @@ const props = withDefaults(
 
 const diff = ref<ContractDiffReadModel | null>(props.preloaded ?? null);
 const loading = ref(false);
+const loadFailed = ref(false);
+const errorMessage = ref("");
 const onlyChanged = ref(false);
 let abortController: AbortController | null = null;
 
@@ -28,15 +31,21 @@ async function loadDiff() {
   if (props.preloaded) {
     diff.value = props.preloaded;
     loading.value = false;
+    loadFailed.value = false;
+    errorMessage.value = "";
     return;
   }
   if (!props.contractId) {
     diff.value = null;
+    loadFailed.value = false;
+    errorMessage.value = "";
     return;
   }
   abortController?.abort();
   abortController = new AbortController();
   loading.value = true;
+  loadFailed.value = false;
+  errorMessage.value = "";
   try {
     diff.value = await fetchContractDiff(
       props.contractId,
@@ -49,6 +58,8 @@ async function loadDiff() {
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return;
     diff.value = null;
+    loadFailed.value = true;
+    errorMessage.value = formatUnknownApiError(error, "合同变更对照加载失败，请重试");
   } finally {
     loading.value = false;
   }
@@ -278,6 +289,38 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
       </ul>
     </div>
   </section>
+  <section
+    v-else-if="loadFailed"
+    class="jg-contract-diff jg-surface-panel"
+    aria-label="合同版本与补充协议红绿对照加载失败"
+    role="alert"
+  >
+    <header class="jg-contract-diff__header">
+      <div class="jg-contract-diff__heading">
+        <h2>合同版本变更对照</h2>
+        <t-tag
+          size="small"
+          theme="warning"
+          variant="light"
+        >
+          加载失败
+        </t-tag>
+      </div>
+    </header>
+    <div class="jg-contract-diff__error">
+      <t-alert
+        theme="warning"
+        :message="errorMessage || '合同变更对照加载失败，暂无法核对版本差异，请重试。'"
+      />
+      <t-button
+        size="small"
+        variant="outline"
+        @click="loadDiff"
+      >
+        重试
+      </t-button>
+    </div>
+  </section>
 </template>
 
 <style scoped>
@@ -318,6 +361,20 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+
+.jg-contract-diff__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+}
+
+.jg-contract-diff__error :deep(.t-alert) {
+  flex: 1 1 280px;
+  min-width: 0;
 }
 
 .jg-contract-diff__fields,

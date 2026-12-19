@@ -89,7 +89,11 @@ export class RegisteredPaymentExecutionService {
     return runReadOnlyTransaction(this.prisma, async tx=>{
       if (!(await this.canRegister(tx,actorUserId))) throw new ForbiddenException("只有当前财务人员或综合部主管可以查看已登记实付");
       const funding = await tx.registeredPaymentFunding.findMany();
-      const executions = funding.length ? await tx.paymentExecution.findMany({where:{id:{in:funding.map(row=>row.executionId)},...(paymentId ? {paymentRequestId:paymentId} : {})},orderBy:{createdAt:"desc"}}) : [];
+      const fundingByExecutionId = new Map(funding.map(row => [row.executionId, row]));
+      const executions = await tx.paymentExecution.findMany({
+        where: paymentId ? { paymentRequestId: paymentId } : undefined,
+        orderBy: { createdAt: "desc" }
+      });
       const projectNameCache = new Map<string, string | null>();
       const items = [];
       for (const execution of executions) {
@@ -97,9 +101,15 @@ export class RegisteredPaymentExecutionService {
         if (!request) continue;
         if (!(await currentRegisteredPaymentDomain(tx,request.id)).supportedDomain) continue;
         const actor = await tx.user.findUnique({where:{id:execution.executedByUserId},select:{name:true}});
-        const receipt = funding.find(row=>row.executionId === execution.id);
+        const receipt = fundingByExecutionId.get(execution.id);
         const snapshot = receipt?.actualPayerSnapshot;
-        const actualPayerName = receipt?.actualPayerKind === "public_cash" ? "\u516c\u5171\u73b0\u91d1" : snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) && typeof snapshot.name === "string" && snapshot.name.trim() ? snapshot.name : "\u4ed8\u6b3e\u8d44\u91d1\u8d44\u6599\u5f85\u6838\u5bf9";
+        const actualPayerName = receipt
+          ? (receipt.actualPayerKind === "public_cash"
+              ? "\u516c\u5171\u73b0\u91d1"
+              : snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) && typeof snapshot.name === "string" && snapshot.name.trim()
+                ? snapshot.name
+                : "\u4ed8\u6b3e\u8d44\u91d1\u8d44\u6599\u5f85\u6838\u5bf9")
+          : (execution.companyEntityNameSnapshot?.trim() || "历史实付账户待核对");
         const voucherPending = (await paymentExecutionVoucherFileId(tx,execution)) === null;
         if (!projectNameCache.has(request.projectId)) {
           projectNameCache.set(request.projectId, await this.readProjectName(tx, request.projectId));

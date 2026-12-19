@@ -92,6 +92,40 @@ describe("跨页面统一签约关系台账", () => {
     expect(result.rows.find(r => r.id === "signed")).toMatchObject({ amountYuan: "-8.0001", amountCents: null, reference: "纸质编号", name: "确认时合同名", signingParty: "历史付款主体", counterparty: "历史供应商" });
     expect(result.totals).toEqual([expect.objectContaining({ knownAmountCents: "1000", knownAmountYuan: "1.9999", count: 2, unknownAmountCount: 0 })]);
   });
+  it("当精确4位元合计恰为整分时同步更新 knownAmountCents，消除同 JSON 34000000 vs 355000.0000 矛盾", async () => {
+    const { service, tx } = harness();
+    tx.settlement.findMany.mockResolvedValue([
+      { id: "js-18", contractId: "c", contractVersionId: "v2", code: "JS-2026-018", amountCents: 32_000_000n, createdAt: date },
+      { id: "js-ht2", contractId: "c", contractVersionId: "v2", code: "HT2-JS-001", amountCents: 2_000_000n, createdAt: date }
+    ]);
+    tx.$queryRaw.mockResolvedValueOnce([{ database: "local", role: "application", xid: "1", backend: "2", expires: "1234567890" }]);
+    tx.$queryRaw.mockResolvedValueOnce([{ rows: [
+      { id: "signed-1", projectId: "p", contractKind: "downstream", number: "JS-001", reviewedAt: date.toISOString(),
+        confirmedContractSource: {
+          relationship: "inside", sourceRecordId: "confirmed-version", sourceVersion: 2, contractTypeKey: "material_purchase",
+          name: "钢材合同", signingParty: "建工智管", counterparty: "供应商甲", companyEntityId: "origin-company",
+          payerKind: "participating_company", payerVersionId: "company-version", counterpartyKind: "downstream_counterparty",
+          counterpartyVersionId: null, affiliateAssignmentId: null, affiliateBusinessPartyVersionId: null
+        }, amountYuan: "20000.1234" },
+      { id: "signed-2", projectId: "p", contractKind: "downstream", number: "JS-002-NEG", reviewedAt: date.toISOString(),
+        confirmedContractSource: {
+          relationship: "inside", sourceRecordId: "confirmed-version", sourceVersion: 2, contractTypeKey: "material_purchase",
+          name: "钢材合同", signingParty: "建工智管", counterparty: "供应商甲", companyEntityId: "origin-company",
+          payerKind: "participating_company", payerVersionId: "company-version", counterpartyKind: "downstream_counterparty",
+          counterpartyVersionId: null, affiliateAssignmentId: null, affiliateBusinessPartyVersionId: null
+        }, amountYuan: "-5000.1234" }
+    ] }]);
+    const result = await service.list("actor", { section: "settlements" });
+    expect(result.totals).toEqual([
+      expect.objectContaining({
+        relationship: "inside",
+        knownAmountCents: "35500000",
+        knownAmountYuan: "355000.0000",
+        count: 4,
+        unknownAmountCount: 0
+      })
+    ]);
+  });
   it("支付分类跟随签约版本；历史实付保留，未找到生效版本的金额进入待确认", async () => {
     const { service, tx } = harness();
     tx.paymentRequest.findMany.mockResolvedValue([{ id: "pr", contractId: "c", contractVersionId: "v2", code: "FK1" }]);

@@ -219,16 +219,17 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
     { allocateDaily: async () => "HT-001" } as never, auditor as never, auth as never, notifications);
   const intent = { bodySource: "rich_html_pdf" as const, submissionProtocolVersion: 2 as const, idempotencyKey: randomUUID(),
     expectedRevision: version.draftRevision, documentContentFingerprint: generated.contentSha256, documentContentRevision: generated.revision };
-  await expect(submissions.submit(versionId, "handler", intent, "lease")).rejects.toThrow(/乙方盖章回传件/u);
-  expect(round).toBeUndefined();
+  // CON-15: 提交内部审批时不强制要求预先上传乙方盖章回传件；若传了重复回传件仍严格拦截。
   const scan = addFile(`${contractCounterpartyScanObjectPrefix(versionId)}party-b.pdf`, "乙方盖章.pdf");
   attachments.push({ contractVersionId: versionId, slotKey: "counterparty_signed", fileId: scan.id, displayOrder: 0, createdByUserId: "handler" });
-  const payload = { ...intent, counterpartySignedFileIds: [scan.id] };
+  await expect(submissions.submit(versionId, "handler", { ...intent, counterpartySignedFileIds: [scan.id, scan.id] }, "lease")).rejects.toThrow(/最多上传 20 份且不能重复/u);
+  expect(round).toBeUndefined();
+  const payload = { ...intent, counterpartySignedFileIds: [] as string[] };
   const receipt = await submissions.submit(versionId, "handler", payload, "lease");
   await drain.mock.results.at(-1)?.value;
   expect(receipt).toMatchObject({ status: "in_approval", formalCode: "HT-001" });
   expect(await submissions.submit(versionId, "handler", payload)).toEqual(receipt);
-  expect(await submissions.getSubmissionResult(versionId, "handler", intent.idempotencyKey)).toMatchObject({ status: "submitted", intent: { bodySource: "rich_html_pdf", counterpartySignedFileIds: [scan.id] } });
+  expect(await submissions.getSubmissionResult(versionId, "handler", intent.idempotencyKey)).toMatchObject({ status: "submitted", intent: { bodySource: "rich_html_pdf", counterpartySignedFileIds: [] } });
   expect(sendDutyIntent).toHaveBeenCalledWith(users.reviewer, expect.objectContaining({ dutyName: "合同部主管" }));
 
   const approvalForm = new ApprovalFormService(prisma as never, fileService as never, auditor as never, auth as never);
@@ -270,9 +271,9 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
   const signed = addFile("signed", "双方盖章.pdf");
   // Ordinary contract_staff cannot bypass contract_director dual-control confirmation (#515-B2).
   await expect(archives.archive(versionId, "handler", { ...archiveIntent, fileIds: [signed.id] })).rejects.toThrow(/合同部主管二次确认/u);
-  for (const fileId of [generated.pdfFileId, scan.id]) {
-    await expect(archives.submitForDirectorConfirm(versionId, "handler", { ...coordinates, fileIds: [fileId], confirmedMatchingSignedDocument: true })).rejects.toThrow(/分开上传/u);
-  }
+  // CON-15: 双方已签归档确认环节仍严格强制上传至少 1 份双方盖章扫描件。
+  await expect(archives.submitForDirectorConfirm(versionId, "handler", { ...coordinates, fileIds: [], confirmedMatchingSignedDocument: true })).rejects.toThrow(/1 至 20 份不同的双方盖章扫描件/u);
+  await expect(archives.submitForDirectorConfirm(versionId, "handler", { ...coordinates, fileIds: [generated.pdfFileId], confirmedMatchingSignedDocument: true })).rejects.toThrow(/分开上传/u);
   const firstSubmitted = await archives.submitForDirectorConfirm(versionId, "handler", {
     ...coordinates,
     fileIds: [signed.id],

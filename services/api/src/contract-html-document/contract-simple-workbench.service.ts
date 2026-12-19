@@ -220,9 +220,8 @@ function workbenchReadiness(
   return {
     canSaveDraft: editable && Boolean(form.contractName.trim()), hasCoreFields, hasRichBody, hasCounterpartyScan,
     companySelectionValid,
-    canSubmitApproval: editable && hasCoreFields && hasRichBody && hasCounterpartyScan,
-    missingForApproval: [...missingCore, ...(!hasRichBody ? ["请保存合同正文"] : []),
-      ...(!hasCounterpartyScan ? ["请上传乙方盖章回传件"] : [])]
+    canSubmitApproval: editable && hasCoreFields && hasRichBody,
+    missingForApproval: [...missingCore, ...(!hasRichBody ? ["请保存合同正文"] : [])]
   };
 }
 

@@ -1149,7 +1149,7 @@ async function submitReversePayment() {
       <t-form
         v-if="selected"
         label-align="top"
-        @submit.prevent="submit"
+        @submit="submit"
       >
         <t-form-item
           v-if="selected.kind !== 'act' || selected.action === 'reduce'"
@@ -1240,7 +1240,7 @@ async function submitReversePayment() {
       <t-form
         v-if="reverseTarget"
         label-align="top"
-        @submit.prevent="submitReversePayment"
+        @submit="submitReversePayment"
       >
         <t-form-item
           label="冲销原因"

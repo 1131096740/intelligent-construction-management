@@ -1590,4 +1590,24 @@ describe("SettlementReadService", () => {
       currentHandlerSubtitle: "待合同主管审批"
     });
   });
+
+  it("reports effective progress steps and payment status cleanly for partially_paid and paid settlements (P0-22)", () => {
+    const service = new SettlementReadService({} as never);
+    const internals = service as unknown as {
+      effectivenessSteps: (status: string) => Array<{ label: string; status: string; tone: string }>;
+      defaultPaymentRequestStatus: (status: string) => string;
+      paymentBlockMessage: (status: string) => string;
+    };
+
+    const partialSteps = internals.effectivenessSteps("partially_paid");
+    expect(partialSteps[0]).toMatchObject({ label: "结算审批", status: "已通过", tone: "success" });
+    expect(partialSteps[3]).toMatchObject({ label: "结算生效", status: "部分已付款", tone: "success" });
+    expect(internals.defaultPaymentRequestStatus("partially_paid")).toBe("可创建");
+    expect(internals.paymentBlockMessage("partially_paid")).toContain("已生效且已部分付款");
+
+    const paidSteps = internals.effectivenessSteps("paid");
+    expect(paidSteps[3]).toMatchObject({ label: "结算生效", status: "已付清", tone: "success" });
+    expect(internals.defaultPaymentRequestStatus("paid")).toBe("已付清");
+    expect(internals.paymentBlockMessage("paid")).toContain("已完成全部付款");
+  });
 });

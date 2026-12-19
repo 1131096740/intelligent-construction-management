@@ -52,6 +52,7 @@ const CASH_IMPACT_KINDS = [
   "construction_enterprise_funds_decrease",
   "company_project_funds_increase",
   "company_project_funds_decrease",
+  "public_cash_funds_increase",
   "public_cash_funds_decrease"
 ] as const;
 

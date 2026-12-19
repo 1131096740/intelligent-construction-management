@@ -17,6 +17,7 @@ import {
   contractSettlementBlockMessage,
   detailEvidenceKinds,
   contractOverviewBaseInfo,
+  matchesContractIdentity,
   richContractTypeLabels
 } from "./contract-detail.config";
 
@@ -248,5 +249,26 @@ describe("contract detail page configuration", () => {
 
   it("includes professional_subcontract label in richContractTypeLabels", () => {
     expect(richContractTypeLabels.professional_subcontract).toBe("专业分包合同");
+  });
+
+  it("matches contract capability by either display code or immutable UUID (P0-11)", () => {
+    const capability = { id: "HT-2026-001", contractId: "8b68e094-1111-4222-8333-444455556666" };
+    expect(matchesContractIdentity(capability, "HT-2026-001")).toBe(true);
+    expect(matchesContractIdentity(capability, "8b68e094-1111-4222-8333-444455556666")).toBe(true);
+    expect(matchesContractIdentity(capability, "HT-2026-999")).toBe(false);
+    expect(matchesContractIdentity(capability, "")).toBe(false);
+    expect(matchesContractIdentity({ id: "HT-2026-001" }, "8b68e094-1111-4222-8333-444455556666")).toBe(false);
+
+    const detailPageSource = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
+    expect(detailPageSource).toContain(':business-id="contractDetail.contractId || contractDetail.id"');
+    expect(detailPageSource).toContain(':contract-id="contractDetail.contractId || contractDetail.id"');
+    expect(detailPageSource).toContain("() => contractDetail.value?.contractId || contractDetail.value?.id");
+    expect(
+      detailPageSource.match(/contractId:\s*contractDetail\.value\.contractId\s*\|\|\s*contractDetail\.value\.id/g)
+    ).toHaveLength(2);
+    expect(detailPageSource).not.toContain("contractId: contractDetail.value.id");
+    expect(detailPageSource).not.toContain("capability.id !== routeId");
+    expect(detailPageSource).not.toContain("capability.id !== currentRouteContractId");
+    expect(detailPageSource).not.toContain("capability.id === contractId");
   });
 });

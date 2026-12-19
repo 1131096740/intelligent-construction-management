@@ -225,7 +225,7 @@ export class ContractV2SubmissionService {
       || typeof intent.documentContentFingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(intent.documentContentFingerprint)
       || (!rich && (typeof snapshot.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(snapshot.sourceSha256)
         || typeof snapshot.generatedDocumentId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(snapshot.generatedDocumentId)))
-      || (rich && (!Array.isArray(snapshot.counterpartySignedFiles) || !snapshot.counterpartySignedFiles.length ||
+      || (rich && (!Array.isArray(snapshot.counterpartySignedFiles) ||
         !Array.isArray(snapshot.files) || snapshot.files.length !== 1))
       || typeof snapshot.formalCode !== "string" || !snapshot.formalCode.trim() || receipt.formalCode !== snapshot.formalCode) return null;
     const requestSha256 = hash(JSON.stringify({ contractVersionId, actorUserId, ...intent }));
@@ -344,7 +344,13 @@ export class ContractV2SubmissionService {
         tx.contractPartySnapshot.findMany({ where: { contractVersionId } }), tx.contractBill.findMany({ where: { contractVersionId } }),
         tx.paymentTermsVersion.findFirst({ where: { contractVersionId }, orderBy: { createdAt: "desc" } }), tx.contractDraftAttachment.findMany({ where: { contractVersionId } })
       ]);
-      if (rich && !parties.some(party => party.roleKey === "party_b")) conflict("请先保存合同乙方资料");
+      const partyB = parties.find(party => party.roleKey === "party_b");
+      if (rich && !partyB) conflict("合同缺少有效的乙方相对方快照，请先关联或完善客商档案");
+      if (partyB && !partyB.businessPartyVersionId?.trim()) {
+        const snap = recordValue(partyB.snapshot);
+        const partyBName = typeof snap.name === "string" ? snap.name.trim() : "";
+        if (!partyBName) conflict("合同缺少有效的乙方相对方快照，请先关联或完善客商档案");
+      }
       // Freeze the route's project lock before taking either signing-party lock.
       const route = simple && contract.contractTypeKey === "change_supplement"
         ? (await this.routes.freezeContractChangeRoute(tx, contract, actorUserId)).map(node => ({

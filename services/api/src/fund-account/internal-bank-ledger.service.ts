@@ -40,8 +40,7 @@ export const INTERNAL_BANK_LEDGER_READ_ROLE_KEYS: readonly RoleKey[] = [
   "comprehensive_director",
   "chairman",
   "general_manager",
-  "deputy_general_manager",
-  "super_admin"
+  "deputy_general_manager"
 ];
 
 export const INTERNAL_BANK_CALIBER_NOTE =
@@ -587,7 +586,7 @@ export function projectInternalBankLedger(
       baselineReg !== null && (!asOfDate || baselineReg.asOfDate <= asOfDate);
 
     if (!openedOnOrBeforeCutoff) {
-      if (latestConfirmedReg && !baselineReg) {
+      if (!baselineReg) {
         unknownBalanceAccountNames.push(account.accountName);
       }
       physicalAccounts.push({
@@ -912,10 +911,15 @@ export function projectInternalBankLedger(
     companyPoolAndUnallocatedTotalUnits;
 
   const reconciliationDiffUnits = physicalTotalUnits - sumOfAllInternalPositionsUnits;
-  const isBalanced = reconciliationDiffUnits === 0n;
+  const isBalanced = reconciliationDiffUnits === 0n && unknownBalanceAccountNames.length === 0;
 
   const diffReasons: string[] = [];
-  if (!isBalanced) {
+  if (unknownBalanceAccountNames.length > 0) {
+    diffReasons.push(
+      `以下账户当前余额尚未核对确认（未知余额），未计入物理资金实盘：${unknownBalanceAccountNames.join("、")}。`
+    );
+  }
+  if (reconciliationDiffUnits !== 0n) {
     if (inTransitTransferHeldUnits > 0n) {
       diffReasons.push(
         `当前存在在途内部转款冻结 ${formatMoneyDisplayForReason(inTransitTransferHeldUnits)}（转出账户已扣减、转入账户尚未确认收款），待对方确认入账后总分将自动归零。`
@@ -924,11 +928,6 @@ export function projectInternalBankLedger(
     if (interAccountTransferNetDeltaUnits !== 0n) {
       diffReasons.push(
         `存在跨账户内部转款净时间差 ${formatMoneyDisplayForReason(interAccountTransferNetDeltaUnits)}（如截止日期落在转出与转入之间或单侧账户未纳入池内）。`
-      );
-    }
-    if (unknownBalanceAccountNames.length > 0) {
-      diffReasons.push(
-        `以下账户当前余额尚未核对确认（未知余额），未计入物理资金实盘：${unknownBalanceAccountNames.join("、")}。`
       );
     }
     const explainedDiff = -inTransitTransferHeldUnits + interAccountTransferNetDeltaUnits;
@@ -975,7 +974,9 @@ export function projectInternalBankLedger(
     isBalanced,
     statusLabel: isBalanced
       ? "总分一致 · 账实严丝合缝"
-      : `存在账实差额 ${formatMoneyDisplayForReason(reconciliationDiffUnits)}，请核查下方原因`,
+      : reconciliationDiffUnits === 0n && unknownBalanceAccountNames.length > 0
+        ? `存在 ${unknownBalanceAccountNames.length} 个未核对余额账户，暂不可判定总分一致`
+        : `存在账实差额 ${formatMoneyDisplayForReason(reconciliationDiffUnits)}，请核查下方原因`,
     inTransitTransferHeldYuan: formatInternalBankYuan(inTransitTransferHeldUnits),
     interAccountTransferNetDeltaYuan: formatInternalBankYuan(interAccountTransferNetDeltaUnits),
     unknownBalanceAccountNames,

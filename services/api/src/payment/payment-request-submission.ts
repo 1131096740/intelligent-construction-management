@@ -20,7 +20,7 @@ import {
   PAYMENT_REQUEST_ENTRY_DEFINITION,
   paymentRequestEntryValues
 } from "./payment-request-business-entry-definition";
-import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma, type PaymentRequest } from "@prisma/client";
 import {
   directPaymentAmountNature,
@@ -243,7 +243,7 @@ export async function createPaymentRequest(
   applicantUserId?: string
 ) {
   if (!deps.prisma) {
-    throw new Error("付款申请创建服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("付款申请创建服务暂不可用，请稍后重试或联系管理员");
   }
 
   const normalizedInput: NormalizedCreatePaymentRequest = {
@@ -555,6 +555,44 @@ function persistPaymentSubmission(
   });
 }
 
+async function assertOperatingLedgerCounterpartySnapshot(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  contractVersionId: string | null | undefined
+) {
+  if (
+    !contractVersionId ||
+    typeof tx.project?.findUnique !== "function" ||
+    typeof tx.contractPartySnapshot?.findFirst !== "function"
+  ) {
+    return;
+  }
+  const project = await tx.project.findUnique({
+    where: { id: projectId },
+    select: { operatingLedgerEffectiveDate: true }
+  });
+  if (!project?.operatingLedgerEffectiveDate) return;
+  const partyB = await tx.contractPartySnapshot.findFirst({
+    where: { contractVersionId, roleKey: "party_b" },
+    select: { id: true, businessPartyVersionId: true, snapshot: true },
+    orderBy: { displayOrder: "asc" }
+  });
+  if (partyB === undefined) return;
+  const snapshotRecord =
+    partyB?.snapshot && typeof partyB.snapshot === "object" && !Array.isArray(partyB.snapshot)
+      ? (partyB.snapshot as Record<string, unknown>)
+      : {};
+  const snapshotName = typeof snapshotRecord.name === "string" ? snapshotRecord.name.trim() : "";
+  const hasSnapshot =
+    Boolean(partyB?.businessPartyVersionId?.trim()) ||
+    Boolean(partyB?.id?.trim() && snapshotName);
+  if (!hasSnapshot) {
+    throw new BadRequestException(
+      "当前项目已启用经营账，该合同缺少有效的下游相对方快照，请先关联或完善客商档案后再发起付款"
+    );
+  }
+}
+
 async function finishPaymentSubmission(
   deps: Pick<PaymentRequestDependencies, "approvalNotifications" | "audit" | "businessEntry">,
   tx: Prisma.TransactionClient,
@@ -564,6 +602,7 @@ async function finishPaymentSubmission(
   extraAuditMetadata?: Record<string, unknown>
 ) {
   if (!applicantUserId) return payment;
+  await assertOperatingLedgerCounterpartySnapshot(tx, payment.projectId, payment.contractVersionId);
   let contractTypeKey: string | null | undefined;
   if (payment.contractId && typeof tx.contract?.findUnique === "function") {
     const contract = await tx.contract.findUnique({
@@ -656,7 +695,7 @@ async function submitPaymentRequest(
   }
 
   if (sourceType !== "settlement") {
-    throw new Error("不支持的付款申请来源，请从结算或合同付款入口发起");
+    throw new BadRequestException("不支持的付款申请来源，请从结算或合同付款入口发起");
   }
 
   if (normalizedInput.signedSettlementId) {
@@ -664,7 +703,7 @@ async function submitPaymentRequest(
   }
 
   if (!normalizedInput.settlementId) {
-    throw new Error("请选择已归档生效的结算后再发起付款申请");
+    throw new BadRequestException("请选择已归档生效的结算后再发起付款申请");
   }
 
   let settlement = await tx.settlement.findUnique({
@@ -672,7 +711,7 @@ async function submitPaymentRequest(
   });
 
   if (!settlement) {
-    throw new Error("未找到结算记录，请刷新结算台账后重试");
+    throw new NotFoundException("未找到结算记录，请刷新结算台账后重试");
   }
 
   deps.assertSettlementEffective(settlement.status as SettlementStatus);
@@ -681,7 +720,7 @@ async function submitPaymentRequest(
     where: { id: settlement.id }
   });
   if (!settlement) {
-    throw new Error("未找到结算记录，请刷新结算台账后重试");
+    throw new NotFoundException("未找到结算记录，请刷新结算台账后重试");
   }
   deps.assertSettlementEffective(settlement.status as SettlementStatus);
   const settlementContract = await tx.contract.findUnique({
@@ -689,7 +728,7 @@ async function submitPaymentRequest(
     select: { contractTypeKey: true }
   });
   if (!settlementContract) {
-    throw new Error("未找到关联合同，请刷新合同台账后重试");
+    throw new NotFoundException("未找到关联合同，请刷新合同台账后重试");
   }
   if (!SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(settlementContract.contractTypeKey ?? "")) {
     throw new BadRequestException("该合同类型应从合同已冻结的付款阶段发起付款");
@@ -784,10 +823,10 @@ async function createSignedSettlementPaymentRequest(
     where: { id: input.signedSettlementId }
   });
   if (!signedSettlement) {
-    throw new Error("未找到已签结算记录，请刷新结算台账后重试");
+    throw new NotFoundException("未找到已签结算记录，请刷新结算台账后重试");
   }
   if (signedSettlement.state !== "confirmed") {
-    throw new Error("当前已签结算尚未复核确认，不能发起付款申请");
+    throw new ConflictException("当前已签结算尚未复核确认，不能发起付款申请");
   }
   if (signedSettlement.contractKind === "outside_fact") {
     return createOutsideFactSignedSettlementPaymentRequest(
@@ -808,7 +847,7 @@ async function createSignedSettlementPaymentRequest(
     select: { projectId: true, contractTypeKey: true, voidedAt: true }
   });
   if (!contract) {
-    throw new Error("未找到关联合同，请刷新合同台账后重试");
+    throw new NotFoundException("未找到关联合同，请刷新合同台账后重试");
   }
   if (contract.projectId !== signedSettlement.projectId) {
     throw new BadRequestException("已签结算与关联合同的项目归属不一致，请先核对结算登记");
@@ -826,7 +865,7 @@ async function createSignedSettlementPaymentRequest(
     select: { id: true, signingSubjectType: true, draftData: true }
   });
   if (!contractVersion) {
-    throw new Error("合同尚未归档生效，不能发起付款申请");
+    throw new ConflictException("合同尚未归档生效，不能发起付款申请");
   }
   const paymentTermsVersion = await tx.paymentTermsVersion.findFirst({
     where: { contractId: signedSettlement.contractId, contractVersionId: contractVersion.id, status: "effective" },
@@ -834,7 +873,7 @@ async function createSignedSettlementPaymentRequest(
     select: { id: true }
   });
   if (!paymentTermsVersion) {
-    throw new Error("未找到已生效的付款条款，请先补齐合同付款条款");
+    throw new BadRequestException("未找到已生效的付款条款，请先补齐合同付款条款");
   }
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
@@ -875,6 +914,12 @@ async function createSignedSettlementPaymentRequest(
     );
   }
 
+  const paymentMatter = optionalTrimmedText(input.paymentMatter);
+  const amountCalculationExplanation = optionalTrimmedText(input.amountCalculationExplanation);
+  if ((paymentMatter === null) !== (amountCalculationExplanation === null)) {
+    throw new BadRequestException("本次付款事项和金额计算说明必须同时填写或同时留空");
+  }
+
   const basisAt = new Date();
   const payment = await persistPaymentSubmission(tx, {
     projectId: signedSettlement.projectId,
@@ -895,11 +940,8 @@ async function createSignedSettlementPaymentRequest(
     requestedAmountCents: input.requestedAmountCents,
     approvedAmountCents: null,
     paidAmountCents: 0n,
-    ...(optionalTrimmedText(input.paymentMatter)
-      ? { paymentMatter: optionalTrimmedText(input.paymentMatter) }
-      : {}),
-    ...(optionalTrimmedText(input.amountCalculationExplanation)
-      ? { amountCalculationExplanation: optionalTrimmedText(input.amountCalculationExplanation) }
+    ...(paymentMatter && amountCalculationExplanation
+      ? { paymentMatter, amountCalculationExplanation }
       : {})
   }, revision);
   return finishPaymentSubmission(deps, tx, payment, applicantUserId, revision);
@@ -913,11 +955,11 @@ async function createContractDuePaymentRequest(
   revision?: PaymentRevision
 ) {
   if (input.settlementId) {
-    throw new Error("按合同应付款发起付款时不能选择结算，请从合同付款入口办理");
+    throw new BadRequestException("按合同应付款发起付款时不能选择结算，请从合同付款入口办理");
   }
 
   if (!input.contractVersionId) {
-    throw new Error("请选择已归档生效的合同后再发起付款申请");
+    throw new BadRequestException("请选择已归档生效的合同后再发起付款申请");
   }
 
   const contractVersion = await tx.contractVersion.findUnique({
@@ -939,10 +981,10 @@ async function createContractDuePaymentRequest(
     }
   });
   if (!contractVersion) {
-    throw new Error("未找到合同版本，请刷新合同台账后重试");
+    throw new NotFoundException("未找到合同版本，请刷新合同台账后重试");
   }
   if (contractVersion.status !== "effective") {
-    throw new Error("当前合同尚未归档生效，不能发起付款申请");
+    throw new ConflictException("当前合同尚未归档生效，不能发起付款申请");
   }
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
@@ -954,7 +996,7 @@ async function createContractDuePaymentRequest(
     select: { projectId: true, contractTypeKey: true, voidedAt: true }
   });
   if (!contract) {
-    throw new Error("未找到关联合同，请刷新合同台账后重试");
+    throw new NotFoundException("未找到关联合同，请刷新合同台账后重试");
   }
   // `undefined` only exists in pre-migration test doubles. A persisted legacy
   // value is NULL and must be confirmed before ordinary contract-due payment.
@@ -977,7 +1019,7 @@ async function createContractDuePaymentRequest(
     (revision ? revision.draft.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
       : isConfirmedTextAgreementContract(contract, contractVersion));
   if (!input.paymentTermsStageId && !textAgreement) {
-    throw new Error("请选择合同已冻结的付款阶段");
+    throw new BadRequestException("请选择合同已冻结的付款阶段");
   }
   if (textAgreement) await lockContractAdvancePaymentRows(tx, contractVersion.contractId);
   await assertHistoricalTakeoverPaymentReady(deps, tx, {
@@ -996,7 +1038,11 @@ async function createContractDuePaymentRequest(
     orderBy: { versionNo: "desc" }
   });
   if (!paymentTermsVersion) {
-    throw new Error("未找到已生效的付款条款，请先补齐合同付款条款");
+    throw new BadRequestException("未找到已生效的付款条款，请先补齐合同付款条款");
+  }
+
+  if (textAgreement && !input.paymentTermsVersionId) {
+    throw new BadRequestException("请传入合同当前生效的付款条款版本编号，或刷新合同后重试");
   }
 
   if (textAgreement && paymentTermsVersion.id !== input.paymentTermsVersionId) {
@@ -1098,7 +1144,7 @@ async function createContractAdvancePaymentRequest(
   revision?: PaymentRevision
 ) {
   if (!input.contractVersionId) {
-    throw new Error("请选择已归档生效的合同后再发起付款申请");
+    throw new BadRequestException("请选择已归档生效的合同后再发起付款申请");
   }
 
   const contractVersion = await tx.contractVersion.findUnique({
@@ -1118,13 +1164,13 @@ async function createContractAdvancePaymentRequest(
     }
   });
   if (!contractVersion) {
-    throw new Error("未找到合同版本，请刷新合同台账后重试");
+    throw new NotFoundException("未找到合同版本，请刷新合同台账后重试");
   }
   if (contractVersion.status !== "effective") {
-    throw new Error("当前合同尚未归档生效，不能发起付款申请");
+    throw new ConflictException("当前合同尚未归档生效，不能发起付款申请");
   }
   if (!contractVersion.effectiveAt) {
-    throw new Error("合同生效日期缺失，不能发起预付款申请");
+    throw new ConflictException("合同生效日期缺失，不能发起预付款申请");
   }
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
@@ -1146,7 +1192,7 @@ async function createContractAdvancePaymentRequest(
     select: { projectId: true, contractTypeKey: true, voidedAt: true }
   });
   if (!contract) {
-    throw new Error("未找到关联合同，请刷新合同台账后重试");
+    throw new NotFoundException("未找到关联合同，请刷新合同台账后重试");
   }
   if (contract.voidedAt) {
     throw new BadRequestException("关联合同已作废，不能发起付款申请");
@@ -1169,7 +1215,7 @@ async function createContractAdvancePaymentRequest(
     orderBy: { versionNo: "desc" }
   });
   if (!paymentTermsVersion) {
-    throw new Error("未找到已生效的付款条款，请先补齐合同付款条款");
+    throw new BadRequestException("未找到已生效的付款条款，请先补齐合同付款条款");
   }
 
   const paymentTermsStages = await tx.paymentTermsStage.findMany({
@@ -1324,6 +1370,12 @@ async function createOutsideFactSignedSettlementPaymentRequest(
   }
   assertAffiliateSettlementPaymentCapacity(snapshot, input.requestedAmountCents, "申请");
 
+  const paymentMatter = optionalTrimmedText(input.paymentMatter);
+  const amountCalculationExplanation = optionalTrimmedText(input.amountCalculationExplanation);
+  if ((paymentMatter === null) !== (amountCalculationExplanation === null)) {
+    throw new BadRequestException("本次付款事项和金额计算说明必须同时填写或同时留空");
+  }
+
   const basisAt = new Date();
   const payment = await persistPaymentSubmission(
     tx,
@@ -1352,11 +1404,8 @@ async function createOutsideFactSignedSettlementPaymentRequest(
       requestedAmountCents: input.requestedAmountCents,
       approvedAmountCents: null,
       paidAmountCents: 0n,
-      ...(optionalTrimmedText(input.paymentMatter)
-        ? { paymentMatter: optionalTrimmedText(input.paymentMatter) }
-        : {}),
-      ...(optionalTrimmedText(input.amountCalculationExplanation)
-        ? { amountCalculationExplanation: optionalTrimmedText(input.amountCalculationExplanation) }
+      ...(paymentMatter && amountCalculationExplanation
+        ? { paymentMatter, amountCalculationExplanation }
         : {})
     },
     revision

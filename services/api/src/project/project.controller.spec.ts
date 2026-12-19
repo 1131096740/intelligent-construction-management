@@ -542,7 +542,13 @@ describe("ProjectController authorization wiring", () => {
     ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
   });
 
-  it("adds contract staff to affiliate contract/business read routes while keeping project overview strictly gated (#628)", () => {
+  it("adds contract staff to affiliate contract/business read routes and operating-profile while keeping financial overview strictly gated (#628, P0-09)", () => {
+    expect(
+      Reflect.getMetadata(
+        REQUIRED_POSITIONS_KEY,
+        ProjectController.prototype.getOperatingProfile
+      )
+    ).toEqual([...PROJECT_OVERVIEW_READ_POSITION_KEYS, "contract_staff"]);
     expect(
       Reflect.getMetadata(
         REQUIRED_POSITIONS_KEY,
@@ -559,6 +565,12 @@ describe("ProjectController authorization wiring", () => {
       Reflect.getMetadata(
         REQUIRED_POSITIONS_KEY,
         ProjectController.prototype.operatingFundsOverview
+      )
+    ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
+    expect(
+      Reflect.getMetadata(
+        REQUIRED_POSITIONS_KEY,
+        ProjectController.prototype.constructionEnterprisePaid
       )
     ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
     expect(
