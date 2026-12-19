@@ -463,8 +463,8 @@ function isServiceUnavailableError(error: unknown): boolean {
   const status = (error as { status?: unknown; statusCode?: unknown }).status ??
     (error as { statusCode?: unknown }).statusCode;
   if (status === 503) return true;
-  const message = error instanceof Error ? error.message : String(error);
-  return /\b503\b/u.test(message);
+  const formatted = formatUnknownApiError(error, "");
+  return /\b503\b/u.test(formatted);
 }
 
 function recordLoadError(error: unknown, fallback: string, target: "initial" | "project") {

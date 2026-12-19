@@ -3,7 +3,7 @@ import {
   createRouter,
   createWebHistory
 } from "vue-router";
-import type { RouteLocationNormalized, RouteLocationRaw, RouterHistory, RouterScrollBehavior } from "vue-router";
+import type { RouteLocationNormalized, RouterHistory, RouterScrollBehavior } from "vue-router";
 import { toastWarning } from "../lib/feedback-toast";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { configureApiFetchNavigation } from "../api/api-fetch";
@@ -253,19 +253,6 @@ export function createDecodedPathHistory<T extends RouterHistory>(baseHistory: T
   });
 }
 
-function decodeRouteLocationInput(rawLocation: RouteLocationRaw): RouteLocationRaw {
-  if (typeof rawLocation === "string") {
-    return decodeRoutePathOnly(rawLocation);
-  }
-  if (rawLocation && typeof rawLocation === "object" && "path" in rawLocation && typeof rawLocation.path === "string") {
-    const decodedPath = decodeRoutePathOnly(rawLocation.path);
-    if (decodedPath !== rawLocation.path) {
-      return { ...rawLocation, path: decodedPath };
-    }
-  }
-  return rawLocation;
-}
-
 const browserHistoryScrollRegistry =
   typeof window === "undefined"
     ? null
@@ -288,15 +275,6 @@ export const router = createRouter({
     );
   }
 });
-
-const originalRouterResolve = router.resolve.bind(router);
-router.resolve = ((rawLocation: RouteLocationRaw, currentLocation?: RouteLocationNormalized) =>
-  originalRouterResolve(decodeRouteLocationInput(rawLocation), currentLocation)) as typeof router.resolve;
-const originalRouterPush = router.push.bind(router);
-router.push = ((to: RouteLocationRaw) => originalRouterPush(decodeRouteLocationInput(to))) as typeof router.push;
-const originalRouterReplace = router.replace.bind(router);
-router.replace = ((to: RouteLocationRaw) =>
-  originalRouterReplace(decodeRouteLocationInput(to))) as typeof router.replace;
 
 interface RouteAccessTarget {
   fullPath: string;

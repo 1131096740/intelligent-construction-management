@@ -828,6 +828,16 @@ function resetArchiveFilters() {
   void loadArchives();
 }
 
+async function previewArchiveFileByTicketWithCapability(fileId: string) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes(
+    "create_private_file_download_ticket"
+  );
+  if (!operationAllowed) throw new Error("当前账号无权预览该资料");
+  archiveDownloadAction.value = capability.action;
+  return downloadPrivateFileByTicket(fileId, { accessMode: "preview" }, "preview-blob");
+}
+
 async function createArchiveFileDownloadTicketWithCapability(
   fileId: string,
   accessMode: "preview" | "download"
@@ -871,11 +881,7 @@ async function openFile(row: ArchiveLedgerRow, accessMode: "preview" | "download
   fileBusyId.value = row.fileId;
   try {
     if (accessMode === "preview") {
-      const result = await downloadPrivateFileByTicket(
-        row.fileId,
-        { accessMode: "preview" },
-        "preview-blob"
-      );
+      const result = await previewArchiveFileByTicketWithCapability(row.fileId);
       if (!result) {
         showNotice("该文件暂不支持站内预览，已为您转为安全下载。", "success");
         return;

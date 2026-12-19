@@ -1,6 +1,6 @@
 import { formatUnknownApiError } from "../api/error-message";
-import { attemptStaleChunkReload, isStaleChunkError } from "../app/chunk-reload-guard";
-import { toastError } from "./feedback-toast";
+import { attemptStaleChunkReload, isStaleChunkError } from "./chunk-reload-guard";
+import { toastError } from "../lib/feedback-toast";
 
 export const UNHANDLED_REJECTION_FALLBACK_MESSAGE =
   "操作未能完成，请稍后重试；若持续出现请联系管理员。";
