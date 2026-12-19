@@ -64,6 +64,9 @@ type BalanceGuardBindings = {
     evidence: string;
     password: string;
     idempotencyKey: string;
+    offsetEnabled: boolean;
+    offsetCounterpartyKey: string;
+    offsetAmountYuan: string;
   };
 };
 
@@ -127,6 +130,20 @@ describe("RegisteredPaymentExecutionPanel balance guard & uninitialized accounts
           eligible: true,
           reason: null,
           currentRegistrationId: "reg-low"
+        },
+        {
+          scopeKey: "company:mid",
+          name: "华中建材有限公司",
+          eligible: true,
+          reason: null,
+          currentRegistrationId: "reg-mid"
+        },
+        {
+          scopeKey: "company:two",
+          name: "华西建设有限公司",
+          eligible: true,
+          reason: null,
+          currentRegistrationId: "reg-two"
         }
       ]
     });
@@ -149,6 +166,26 @@ describe("RegisteredPaymentExecutionPanel balance guard & uninitialized accounts
           name: "华东贸易有限公司",
           currentRegistrationId: "reg-low",
           balanceYuan: "3000.00",
+          asOfDate: "2026-12-10",
+          sources: []
+        },
+        {
+          scopeKey: "company:mid",
+          kind: "company",
+          active: true,
+          name: "华中建材有限公司",
+          currentRegistrationId: "reg-mid",
+          balanceYuan: "5000.00",
+          asOfDate: "2026-12-10",
+          sources: []
+        },
+        {
+          scopeKey: "company:two",
+          kind: "company",
+          active: true,
+          name: "华西建设有限公司",
+          currentRegistrationId: "reg-two",
+          balanceYuan: "2000.00",
           asOfDate: "2026-12-10",
           sources: []
         },
@@ -214,6 +251,30 @@ describe("RegisteredPaymentExecutionPanel balance guard & uninitialized accounts
     panel.form.paidAt = "2026-12-09";
     await flush();
     expect(panel.form.treatment).toBe("included");
+    expect(panel.selectedAccountBalanceCheck.value.blocked).toBe(false);
+
+    // Partial outbound-loan offset: remaining 10,000, offset 7,000, actual cash paid 3,000
+    panel.form.paidAt = "2026-12-15";
+    panel.form.offsetEnabled = true;
+    panel.form.offsetAmountYuan = "7000.00";
+    panel.form.amountYuan = "3000.00";
+    panel.form.scopeKey = "company:mid";
+    await flush();
+    expect(panel.selectedAccountBalanceCheck.value.blocked).toBe(false);
+
+    // Insufficient balance against cash portion (2,000 < 3,000 -> deficit ¥1,000.00)
+    panel.form.scopeKey = "company:two";
+    await flush();
+    expect(panel.selectedAccountBalanceCheck.value.blocked).toBe(true);
+    expect(panel.selectedAccountBalanceCheck.value.reason).toBe(
+      "可用余额 ¥2,000.00，本次实际打款 ¥3,000.00，差额 ¥1,000.00，余额不足无法登记实付"
+    );
+
+    // Full zero-cash offset never blocks even on ¥0.00 account
+    panel.form.scopeKey = "company:zero";
+    panel.form.offsetAmountYuan = "10000.00";
+    panel.form.amountYuan = "0";
+    await flush();
     expect(panel.selectedAccountBalanceCheck.value.blocked).toBe(false);
 
     scope.stop();

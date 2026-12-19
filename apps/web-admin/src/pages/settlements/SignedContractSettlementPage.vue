@@ -56,7 +56,7 @@
             <t-input
               v-model="amount"
               v-input-mode="'decimal'"
-              placeholder="例如：30000.00（须不低于 0.01 元）"
+              placeholder="例如：30000.00（负数冲减须 ≤ -0.01 元）"
               :status="amountValidationError ? 'error' : 'default'"
               :tips="amountValidationError || formatMoneyInputRmbHint(amount)"
               :disabled="busy || readOnly"
@@ -471,14 +471,12 @@ const amountValidationError = computed(() => {
     return "请输入有效的结算金额（最多支持 4 位小数）";
   }
   const units = BigInt(normalized.replace(".", ""));
-  if (units < 0n) {
-    return "本期结算金额必须大于 0（不可填写负数），请核对后重新输入";
-  }
   if (units === 0n) {
-    return "本期结算金额不能为 0 元，请填写不低于 0.01 元的有效金额";
+    return "本期结算金额不能为 0 元，请填写至少 0.01 元（负数冲减请至少填写 -0.01 元）";
   }
-  if (units < 100n) {
-    return "本期结算金额不足 1 分（0.01 元），请核对并填写不低于 0.01 元的金额";
+  const absUnits = units < 0n ? -units : units;
+  if (absUnits < 100n) {
+    return "本期结算金额绝对值不能小于 0.01 元（不足 1 分无法登记或冲减）";
   }
   return "";
 });
@@ -785,7 +783,7 @@ function save(submit: boolean) {
     }
     if (submit && !amount.value.trim()) {
       notice.value = "";
-      error.value = "请先填写本期结算金额（须不低于 0.01 元）";
+      error.value = "请先填写本期结算金额（至少 0.01 元，负数冲减须至少 -0.01 元）";
       return;
     }
     const option = contracts.value.find(item => key(item) === contractKey.value);

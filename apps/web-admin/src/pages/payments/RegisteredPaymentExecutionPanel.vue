@@ -306,14 +306,24 @@ const selectedAccountBalanceCheck = computed<{ blocked: boolean; reason: string 
  if (availableUnits === null) {
   return { blocked: false, reason: "" };
  }
- const intendedUnits = form.amountYuan.trim()
-  ? parseYuanToTenThousandthsBigInt(form.amountYuan)
-  : null;
+ const useOffsetCash =
+  form.offsetEnabled &&
+  offsetBreakdown.value.cashPaidCents !== null &&
+  offsetBreakdown.value.cashPaidCents >= 0n;
+ if (useOffsetCash && offsetBreakdown.value.cashPaidCents === 0n) {
+  return { blocked: false, reason: "" };
+ }
+ const intendedUnits = useOffsetCash
+  ? offsetBreakdown.value.cashPaidCents! * 100n
+  : form.amountYuan.trim()
+   ? parseYuanToTenThousandthsBigInt(form.amountYuan)
+   : null;
+ const intendedLabel = useOffsetCash ? "本次实际打款" : "本次拟付";
  if (intendedUnits !== null && intendedUnits > 0n && availableUnits < intendedUnits) {
   const deficitUnits = intendedUnits - availableUnits;
   return {
    blocked: true,
-   reason: `可用余额 ${formatScaled10kYuan(availableUnits)}，本次拟付 ${formatScaled10kYuan(intendedUnits)}，差额 ${formatScaled10kYuan(deficitUnits)}，余额不足无法登记实付`
+   reason: `可用余额 ${formatScaled10kYuan(availableUnits)}，${intendedLabel} ${formatScaled10kYuan(intendedUnits)}，差额 ${formatScaled10kYuan(deficitUnits)}，余额不足无法登记实付`
   };
  }
  if (availableUnits <= 0n) {
