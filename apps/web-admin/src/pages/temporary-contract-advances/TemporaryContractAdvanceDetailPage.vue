@@ -1216,7 +1216,7 @@ onMounted(() => {
             <t-tag
               v-if="item.isOverdue"
               theme="danger"
-              variant="dark"
+              variant="light"
             >
               超期 {{ item.overdueDays }} 天未补签
             </t-tag>

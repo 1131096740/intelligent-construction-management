@@ -193,6 +193,15 @@ const AdminLayout = compileClientSfc("./AdminLayout.vue", {
   },
   "../components/JgIdleLockDialog.vue": { default: JgIdleLockDialog },
   "../components/JgNavIcon.vue": { default: passthrough("icon-stub") },
+  "../components/MobileQuickActionSheet.vue": {
+    default: defineComponent({
+      props: { visible: Boolean },
+      setup(props) {
+        return () => h("quick-action-sheet-stub", { visible: props.visible });
+      }
+    }),
+    resolveMobileQuickActions: () => []
+  },
   "../components/SiteFilingFooter.vue": { default: passthrough("footer-stub") },
   "../integrations/jxc-sso": { canOpenJxcSystem: () => false, openJxcSystem: vi.fn() },
   "../lib/idle-lock": idleLockModule,

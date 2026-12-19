@@ -301,6 +301,22 @@
           </span>
         </t-button>
         <t-button
+          v-if="hasQuickActions"
+          variant="text"
+          class="mobile-bottom__create"
+          aria-label="快速发起业务"
+          :aria-expanded="quickActionOpen"
+          @click="openQuickActions"
+        >
+          <span class="mobile-bottom__item">
+            <span
+              class="mobile-bottom__plus"
+              aria-hidden="true"
+            >＋</span>
+            <span>发起</span>
+          </span>
+        </t-button>
+        <t-button
           v-if="canViewProjects"
           variant="text"
           :class="{ 'is-active': activePath === '/项目经营' }"
@@ -334,6 +350,13 @@
       :role-keys="auth.user?.roleKeys"
       :global-role-keys="auth.user?.globalRoleKeys"
       @launch-external="handleExternalNavigation"
+    />
+    <MobileQuickActionSheet
+      v-if="compactNavigation && hasQuickActions"
+      v-model:visible="quickActionOpen"
+      :role-keys="auth.user?.roleKeys"
+      :global-role-keys="auth.user?.globalRoleKeys"
+      @select="handleQuickActionSelect"
     />
     <JgIdleLockDialog
       v-if="auth.user"
@@ -383,6 +406,10 @@ import JgBrandMark from "../components/JgBrandMark.vue";
 import JgCommandPalette from "../components/JgCommandPalette.vue";
 import JgIdleLockDialog, { type LockDialogMode } from "../components/JgIdleLockDialog.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
+import MobileQuickActionSheet, {
+  resolveMobileQuickActions,
+  type MobileQuickAction
+} from "../components/MobileQuickActionSheet.vue";
 import SiteFilingFooter from "../components/SiteFilingFooter.vue";
 import { canOpenJxcSystem, openJxcSystem } from "../integrations/jxc-sso";
 import {
@@ -429,6 +456,7 @@ const autoCollapseSidebarQuery = window.matchMedia(AUTO_COLLAPSE_SIDEBAR_MEDIA_Q
 const compactNavigation = ref(compactNavigationQuery.matches);
 const homeChrome = computed(() => route.path === "/首页");
 const navigationOpen = ref(false);
+const quickActionOpen = ref(false);
 const commandPaletteOpen = ref(false);
 function safeLocalStorage(): Storage | null {
   try {
@@ -463,6 +491,7 @@ function engageScreenLock(
 ) {
   const { broadcast = true, persist = true } = options;
   commandPaletteOpen.value = false;
+  quickActionOpen.value = false;
   closeNavigation();
   workItemBadgeRequestId += 1;
   lockReason.value = reason;
@@ -568,6 +597,9 @@ const activeGroupLabel = computed(() =>
 );
 const canViewApprovalCenter = computed(() => items.value.some((item) => item.path === "/审批中心"));
 const canViewProjects = computed(() => items.value.some((item) => item.path === "/项目经营"));
+const hasQuickActions = computed(() =>
+  resolveMobileQuickActions(auth.user?.roleKeys, auth.user?.globalRoleKeys).length > 0
+);
 const currentUserText = computed(() => {
   if (!auth.user) return "未登录";
   const roles = auth.user.roleKeys.map((role) => roleLabels[role]).filter(Boolean);
@@ -629,6 +661,7 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   if (!userId) {
     clearRecentCommandRecords();
     commandPaletteOpen.value = false;
+    quickActionOpen.value = false;
     closeNavigation();
     lockReason.value = null;
     idleLockController.stop();
@@ -641,6 +674,7 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   } else {
     if (previousUserId && previousUserId !== userId) {
       commandPaletteOpen.value = false;
+      quickActionOpen.value = false;
       closeNavigation();
       lockReason.value = null;
       idleLockController.stop();
@@ -681,6 +715,7 @@ function toggleSidebarCollapsed() {
   } catch { /* Storage may be unavailable. */ }
 }
 watch(() => [auth.user?.id, route.path], () => {
+  quickActionOpen.value = false;
   closeNavigation();
   if (screenLocked.value) {
     if (recentRecordTimer) clearTimeout(recentRecordTimer);
@@ -753,7 +788,17 @@ async function goHomeFromRecovery() {
 }
 function updateNavigationLayout(event: MediaQueryListEvent) {
   compactNavigation.value = event.matches;
+  quickActionOpen.value = false;
   closeNavigation();
+}
+function openQuickActions() {
+  if (screenLocked.value || !hasQuickActions.value) return;
+  closeNavigation();
+  quickActionOpen.value = true;
+}
+async function handleQuickActionSelect(action: MobileQuickAction) {
+  quickActionOpen.value = false;
+  await go(action.path);
 }
 function updateAutoCollapseSidebar(event: MediaQueryListEvent) {
   if (readExplicitSidebarPreference(auth.user?.id) !== null) return;
@@ -885,6 +930,7 @@ async function logoutAndRedirect() {
     lockReason.value = null;
     idleLockController.stop();
     closeNavigation();
+    quickActionOpen.value = false;
     commandPaletteOpen.value = false;
     clearRecentCommandRecords();
     if (userId) {
@@ -1221,6 +1267,8 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   .mobile-bottom { box-sizing: border-box; flex: 0 0 auto; display: flex; align-items: center; min-height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) calc(var(--jg-space-xs) + env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
   .mobile-bottom .t-button { flex: 1; padding: var(--jg-space-sm) var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
   .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }
+  .mobile-bottom__create { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
+  .mobile-bottom__plus { display: inline-grid; place-items: center; inline-size: 26px; block-size: 26px; border-radius: 50%; background: var(--jg-color-brand); color: var(--jg-color-text-inverse); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-bold); line-height: 1; }
   html[data-keyboard="open"] .mobile-bottom { display: none; }
 }
 .jg-screen-watermark-layer {

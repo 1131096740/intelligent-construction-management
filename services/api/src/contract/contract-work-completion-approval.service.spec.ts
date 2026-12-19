@@ -285,25 +285,49 @@ describe("其他合同履约的三个并联职责", () => {
 
   it("草稿、作废或不适用合同类型直接返回空列表而不触发 SQL 500，缺失版本返 404", async () => {
     const { service, tx } = fixture();
-    const findUnique = jest.fn();
-    Object.assign(tx, { contractVersion: { findUnique } });
+    const versionFindUnique = jest.fn();
+    const contractFindUnique = jest.fn();
+    const projectFindUnique = jest.fn();
+    Object.assign(tx, {
+      contractVersion: { findUnique: versionFindUnique },
+      contract: { findUnique: contractFindUnique },
+      project: { findUnique: projectFindUnique }
+    });
 
-    findUnique.mockResolvedValueOnce(null);
+    versionFindUnique.mockResolvedValueOnce(null);
     await expect(service.view("missing-version", "author")).rejects.toMatchObject({ status: 404 });
 
-    findUnique.mockResolvedValueOnce({
+    versionFindUnique.mockResolvedValueOnce({
       id: "draft-version",
       status: "draft",
-      contract: { voidedAt: null, contractTypeKey: "other", project: { isActive: true } }
+      contractId: "contract-draft"
     });
     await expect(service.view("draft-version", "author")).resolves.toEqual({ canRegister: false, entries: [] });
 
-    findUnique.mockResolvedValueOnce({
+    versionFindUnique.mockResolvedValueOnce({
       id: "material-version",
       status: "effective",
-      contract: { voidedAt: null, contractTypeKey: "material_purchase", project: { isActive: true } }
+      contractId: "contract-material"
+    });
+    contractFindUnique.mockResolvedValueOnce({
+      projectId: "project-1",
+      voidedAt: null,
+      contractTypeKey: "material_purchase"
     });
     await expect(service.view("material-version", "author")).resolves.toEqual({ canRegister: false, entries: [] });
+
+    versionFindUnique.mockResolvedValueOnce({
+      id: "inactive-project-version",
+      status: "effective",
+      contractId: "contract-other"
+    });
+    contractFindUnique.mockResolvedValueOnce({
+      projectId: "project-inactive",
+      voidedAt: null,
+      contractTypeKey: "other"
+    });
+    projectFindUnique.mockResolvedValueOnce({ isActive: false });
+    await expect(service.view("inactive-project-version", "author")).resolves.toEqual({ canRegister: false, entries: [] });
     expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
 

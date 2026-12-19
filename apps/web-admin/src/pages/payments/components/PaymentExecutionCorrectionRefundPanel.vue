@@ -59,6 +59,9 @@ const requestDialogVisible = ref(false);
 const requestTarget = ref<PaymentRefundCapabilityExecution | null>(null);
 const requestBusy = ref(false);
 const requestError = ref("");
+const requestInitialAmountYuan = ref("");
+const requestInitialPaidAt = ref("");
+const requestDirty = ref(false);
 const requestForm = reactive({
   correctedAmountYuan: "",
   correctedPaidAt: "",
@@ -119,8 +122,13 @@ const isReadOnlyViewer = computed(() => {
   );
 });
 
+const requestChanged = computed(() =>
+  requestForm.correctedAmountYuan.trim() !== requestInitialAmountYuan.value.trim() ||
+  requestForm.correctedPaidAt.trim() !== requestInitialPaidAt.value.trim()
+);
+
 const requestImpactPreview = computed(() => {
-  if (!requestTarget.value) return null;
+  if (!requestTarget.value || !requestChanged.value) return null;
   return buildCorrectionImpactPreview(
     requestTarget.value,
     requestForm.correctedAmountYuan,
@@ -219,14 +227,32 @@ watch(
 );
 
 function openRequestDialog(execution: PaymentRefundCapabilityExecution) {
+  const initialAmount = centsToPlainYuanInput(execution.effectiveAmountCents);
   requestTarget.value = execution;
-  requestForm.correctedAmountYuan = centsToPlainYuanInput(execution.effectiveAmountCents);
+  requestInitialAmountYuan.value = initialAmount;
+  requestInitialPaidAt.value = execution.effectivePaidAt;
+  requestDirty.value = false;
+  requestForm.correctedAmountYuan = initialAmount;
   requestForm.correctedPaidAt = execution.effectivePaidAt;
   requestForm.correctionReason = "";
   requestForm.idempotencyKey = crypto.randomUUID();
   requestError.value = "";
   requestDialogVisible.value = true;
 }
+
+watch(
+  () => [requestForm.correctedAmountYuan, requestForm.correctedPaidAt, requestForm.correctionReason],
+  () => {
+    if (!requestDialogVisible.value) return;
+    if (
+      requestForm.correctedAmountYuan.trim() !== requestInitialAmountYuan.value.trim() ||
+      requestForm.correctedPaidAt.trim() !== requestInitialPaidAt.value.trim() ||
+      requestForm.correctionReason.trim().length > 0
+    ) {
+      requestDirty.value = true;
+    }
+  }
+);
 
 const requestValidation = computed(() => {
   const target = requestTarget.value;
@@ -857,8 +883,14 @@ function submitRefund() {
           theme="info"
           :message="`本笔实付关联随单银行手续费 ${formatCentsDisplay(requestTarget.attachedBankFee.amountCents)}（${requestTarget.attachedBankFee.code}），实付更正不会自动冲销手续费，如需调整请单独办理。`"
         />
+        <p
+          v-if="!requestDirty"
+          class="payment-fin-panel__meta-muted"
+        >
+          修改更正后的金额或付款日期并填写更正原因后即可提交财务主管复核。
+        </p>
         <t-alert
-          v-if="!requestValidation.ok && (requestForm.correctionReason.trim() || requestForm.correctedAmountYuan)"
+          v-if="!requestValidation.ok && requestDirty"
           theme="warning"
           :message="requestValidation.error"
         />

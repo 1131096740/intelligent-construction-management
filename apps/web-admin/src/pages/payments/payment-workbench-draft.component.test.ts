@@ -99,6 +99,8 @@ interface WorkbenchBindings {
     restoreFromDraftId: (id: string) => Promise<UserFormDraftDetail | null>;
     consumeDraft: () => Promise<boolean>;
   };
+  submitDisabledReason: { value: string };
+  messageErrorSource: { value: string };
   submitCreatePayment: () => Promise<void>;
 }
 
@@ -433,6 +435,35 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
 
     expect(bindings.showNoPayableContractsNotice.value).toBe(false);
     expect(bindings.selectedContractHint.value).toContain("加载失败");
+
+    scope.stop();
+  });
+
+  it("blocks over-limit payment requests in real time and avoids showing 重新读取项目 on submit errors", async () => {
+    runtime.createPaymentRequest.mockRejectedValue(new Error("额度不足"));
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    bindings.createForm.contractOptionValue = "cv-1";
+    bindings.createForm.sourceType = "settlement";
+    bindings.createForm.settlementOptionValue = "set-1";
+    bindings.createForm.code = "FK-2026-OVER";
+    bindings.createForm.requestedAmountYuan = "3000.01";
+
+    expect(bindings.submitDisabledReason.value).toContain("超过当前可申请额度");
+    expect(bindings.submitDisabledReason.value).toContain("¥3,000.01");
+    expect(bindings.submitDisabledReason.value).toContain("¥3,000.00");
+
+    await bindings.submitCreatePayment();
+    expect(runtime.createPaymentRequest).not.toHaveBeenCalled();
+
+    bindings.createForm.requestedAmountYuan = "2000.00";
+    expect(bindings.submitDisabledReason.value).toBe("");
+    await bindings.submitCreatePayment();
+    expect(bindings.messageErrorSource.value).toBe("submit");
 
     scope.stop();
   });

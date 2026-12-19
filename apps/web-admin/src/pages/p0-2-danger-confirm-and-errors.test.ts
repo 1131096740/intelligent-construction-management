@@ -927,7 +927,7 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     expect(mocks.reviewSignedSettlement).not.toHaveBeenCalled();
 
     const confirmDialog = allNodes(root).find((n) => n.tag === "t-dialog-stub")!;
-    expect(nodeText(confirmDialog)).toContain("¥88000.00");
+    expect(nodeText(confirmDialog)).toContain("¥88,000.00");
     expect(allNodes(confirmDialog).some((n) => n.tag === "t-input-stub" && n.props.type === "password")).toBe(true);
 
     // Close and click "驳回" (must be danger button and require reason)
@@ -953,7 +953,7 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     (confirmRejectBtn.props.onClick as () => void)();
     await nextTick();
     expect(mocks.reviewSignedSettlement).not.toHaveBeenCalled();
-    expect(nodeText(rejectDialog)).toContain("请填写操作原因");
+    expect(nodeText(rejectDialog)).toContain("请填写驳回原因");
   });
 
   it("ExternalContractDetailPage: intercepts abandon (L2 danger), reject (L2 danger), withdraw (L1 popconfirm), and direct archive (L3 password)", async () => {

@@ -1,0 +1,117 @@
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { describe, expect, it } from "vitest";
+import JgMobileRecordCard, { normalizeMobileCardAmount } from "./JgMobileRecordCard.vue";
+
+function createPassthroughStub(name: string, tag = "div") {
+  return defineComponent({
+    name,
+    inheritAttrs: false,
+    setup(_props, { attrs, slots }) {
+      return () => h(tag, { "data-stub": name, ...attrs }, slots.default?.());
+    }
+  });
+}
+
+async function renderCard(
+  props: { title: string } & Record<string, unknown>,
+  slots: Record<string, () => unknown> = {}
+) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/:pathMatch(.*)*", component: { render: () => h("div") } }]
+  });
+  await router.push("/");
+  await router.isReady();
+
+  const app = createSSRApp({
+    render() {
+      return h(JgMobileRecordCard, props, slots);
+    }
+  });
+  app.use(router);
+  app.component("TTag", createPassthroughStub("TTag", "span"));
+  app.component("TTooltip", createPassthroughStub("TTooltip", "span"));
+  app.component("TLink", createPassthroughStub("TLink", "a"));
+  app.component("TButton", createPassthroughStub("TButton", "button"));
+  return renderToString(app);
+}
+
+describe("JgMobileRecordCard", () => {
+  it("renders header title, code, JgStatusTag, formatted JgAmount, 2-column facts grid, and primary route action", async () => {
+    const html = await renderCard({
+      title: "云南钢材供应有限公司",
+      code: "FK-2026-001",
+      subtitle: "西山区示范项目 · 主体钢筋合同",
+      statusLabel: "已批待付",
+      statusTone: "warning",
+      amount: "120000.5",
+      amountLabel: "申请金额",
+      facts: [
+        { key: "initiator", label: "经办人", value: "王经办" },
+        { key: "paid", label: "已实付", amountCents: "5000000" },
+        { key: "matter", label: "付款事由", value: "支付第 2 期钢筋进度款", fullWidth: true }
+      ],
+      primaryActionLabel: "查看原单",
+      primaryActionTo: "/付款管理/FK-2026-001",
+      primaryActionNewTab: true
+    });
+
+    expect(html).toContain("云南钢材供应有限公司");
+    expect(html).toContain("FK-2026-001");
+    expect(html).toContain("西山区示范项目 · 主体钢筋合同");
+    expect(html).toContain("jg-status-tag--warning");
+    expect(html).toContain("已批待付");
+    expect(html).toContain("¥120,000.50");
+    expect(html).toContain("¥50,000.00");
+    expect(html).toContain("jg-mobile-record-card__fact--full");
+    expect(html).toContain("查看原单");
+    expect(html).toContain('href="/付款管理/FK-2026-001"');
+  });
+
+  it("renders custom tags, extra slot, and button-mode action when no route link is provided", async () => {
+    const html = await renderCard(
+      {
+        title: "测试往来单位",
+        statusLabel: "待核对",
+        statusTone: "default",
+        primaryActionLabel: "查看明细"
+      },
+      {
+        tags: () => h("span", { class: "extra-tag" }, "双向往来"),
+        extra: () => h("p", { class: "extra-note" }, "当前待办人：财务总监")
+      }
+    );
+
+    expect(html).toContain("测试往来单位");
+    expect(html).toContain("双向往来");
+    expect(html).toContain("当前待办人：财务总监");
+    expect(html).toContain("查看明细");
+    expect(html).toContain("jg-mobile-record-card__action");
+  });
+
+  it("preserves thousand separators and signs for preformatted yuan strings without duplicating ¥", async () => {
+    expect(normalizeMobileCardAmount("¥1,234,567.89")).toBe("1,234,567.89");
+    expect(normalizeMobileCardAmount("-¥5,000.00")).toBe("-5,000.00");
+    expect(normalizeMobileCardAmount("−¥5,000.00")).toBe("-5,000.00");
+    expect(normalizeMobileCardAmount("¥-5,000.00")).toBe("-5,000.00");
+    expect(normalizeMobileCardAmount("—")).toBe("—");
+
+    const html = await renderCard({
+      title: "预格式化金额回归",
+      amount: "¥1,234,567.89",
+      amountLabel: "合同金额",
+      facts: [
+        { key: "offset", label: "扣减金额", amount: "-¥5,000.00" },
+        { key: "empty", label: "未定价", amount: "—" }
+      ]
+    });
+
+    expect(html).toContain("¥1,234,567.89");
+    expect(html).not.toContain("¥¥");
+    expect(html).not.toContain("¥1234567.89");
+    expect(html).toContain("\u2212¥5,000.00");
+    expect(html).toContain("—");
+  });
+});

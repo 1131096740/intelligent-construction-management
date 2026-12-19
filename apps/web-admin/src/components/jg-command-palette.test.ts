@@ -6,8 +6,10 @@ import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildAuthorizedCommandItems,
+  buildBusinessRecordCommandItems,
   classifyRecentRecordPath,
   clearRecentCommandRecords,
+  filterBusinessRecordCommandItems,
   groupCommandPaletteItems,
   isCommandPaletteShortcut,
   isRichTextEditableTarget,
@@ -16,6 +18,12 @@ import {
   scoreCommandMatch
 } from "../lib/command-palette";
 import JgCommandPalette from "./JgCommandPalette.vue";
+
+vi.mock("../api/core-flow-read.api", () => ({
+  fetchContractLedger: vi.fn().mockResolvedValue({ rows: [] }),
+  fetchSettlementLedger: vi.fn().mockResolvedValue({ rows: [] }),
+  fetchPaymentLedger: vi.fn().mockResolvedValue({ rows: [] })
+}));
 
 vi.mock("vue-router", () => ({
   useRouter: () => ({
@@ -249,5 +257,75 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(paletteSource).toContain('role="dialog"');
     expect(paletteSource).toContain('aria-modal="true"');
     expect(paletteSource).toContain(':close-on-esc-keydown="false"');
+    expect(paletteSource).toContain("台账页 j/k 移动");
+    expect(paletteSource).toContain("/ 聚焦搜索");
+    expect(paletteSource).toContain("? 快捷键提示");
+  });
+
+  it("matches routes by zero-dependency pinyin initials (ht / fk) and ranks live business records for direct detail jump", () => {
+    const htItems = buildAuthorizedCommandItems({
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"],
+      query: "ht"
+    });
+    expect(htItems.some((item) => item.path === "/合同工作台")).toBe(true);
+
+    const fkItems = buildAuthorizedCommandItems({
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"],
+      query: "fk"
+    });
+    expect(fkItems.some((item) => item.path === "/付款管理")).toBe(true);
+
+    const businessRecords = buildBusinessRecordCommandItems({
+      contracts: [
+        {
+          id: "c-88",
+          contractNo: "HT-2026-088",
+          name: "昆明市市政管网合同",
+          project: "昆明市东区管网项目",
+          counterparty: "云建供应商有限公司",
+          amount: "¥120,000.00",
+          currentNode: "已生效"
+        }
+      ],
+      settlements: [
+        {
+          id: "s-12",
+          settlementNo: "JS-2026-012",
+          contractNo: "HT-2026-088",
+          project: "昆明市东区管网项目",
+          period: "一期进度结算",
+          amount: "¥50,000.00",
+          currentNode: "待归档确认"
+        }
+      ],
+      payments: [
+        {
+          id: "p-09",
+          paymentNo: "FK-2026-009",
+          settlementNo: "JS-2026-012",
+          contractNo: "HT-2026-088",
+          project: "昆明市东区管网项目",
+          requestedAmount: "¥20,000.00",
+          approvalStatus: "已审批",
+          paymentStatus: "待出纳付款"
+        }
+      ]
+    });
+
+    expect(filterBusinessRecordCommandItems(businessRecords, "kms")[0]?.path).toBe("/合同管理/c-88");
+    expect(filterBusinessRecordCommandItems(businessRecords, "JS-2026-012")[0]?.path).toBe("/结算管理/s-12");
+    expect(filterBusinessRecordCommandItems(businessRecords, "FK-2026-009")[0]?.path).toBe("/付款管理/p-09");
+    expect(filterBusinessRecordCommandItems(businessRecords, "云建供应商")[0]?.path).toBe("/合同管理/c-88");
+
+    const combined = buildAuthorizedCommandItems({
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"],
+      businessRecords,
+      query: "HT-2026-088"
+    });
+    const { sections } = groupCommandPaletteItems(combined);
+    expect(sections.map((section) => section.kind)).toEqual(["business_record", "global_search"]);
   });
 });

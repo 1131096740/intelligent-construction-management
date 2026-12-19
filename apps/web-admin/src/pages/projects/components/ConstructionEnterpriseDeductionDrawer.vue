@@ -19,7 +19,7 @@ import {
   type RequestConstructionPaymentCorrectionPayload
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 
@@ -59,6 +59,12 @@ const registration = reactive({
   occurredAt: today(),
   evidenceFile: null as File | null
 });
+const isDirty = computed(
+  () =>
+    props.modelValue &&
+    !registrationSubmitting.value &&
+    Boolean(registration.feeName.trim() || registration.amountYuan.trim() || registration.evidenceFile)
+);
 const registrationSubmitting = ref(false);
 const registrationError = ref("");
 const registrationAttempt = ref<{
@@ -392,11 +398,12 @@ async function submitCorrectionConfirmation() {
 </script>
 
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     v-model:visible="visible"
     title="施工企业扣费"
-    back-label="返回项目经营概览"
-    wide
+    size="large"
+    :dirty="isDirty"
+    :busy="registrationSubmitting"
   >
     <div class="construction-deduction-drawer jg-surface-panel">
       <t-alert
@@ -695,7 +702,7 @@ async function submitCorrectionConfirmation() {
         />
       </div>
     </t-dialog>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <style scoped>

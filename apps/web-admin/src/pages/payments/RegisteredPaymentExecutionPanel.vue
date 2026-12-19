@@ -39,7 +39,8 @@ import {
 import { uploadOutboundLoanRepaymentEvidenceFile } from "../../api/outbound-loan.api";
 import { fetchFundAccounts, type FundAccountsReadModel } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToYuanText, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
+import { parseYuanToTenThousandthsBigInt } from "../../lib/rmb-uppercase";
 import { formatBeijingDate } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
@@ -279,6 +280,67 @@ const accountOptions = computed(() =>
   .filter(item => isAccountRoleAllowed(item.scopeKey))
   .map(item => ({ value: item.scopeKey, label: item.name, disabled: !item.eligible }))
 );
+const uninitializedCompanyAccounts = computed(() => {
+ const optionKeys = new Set((selected.value?.accounts ?? []).map(item => item.scopeKey));
+ return funds.value.accounts.filter(item =>
+  item.kind === "company" &&
+  item.active !== false &&
+  !optionKeys.has(item.scopeKey) &&
+  (item.balanceYuan === null || !item.currentRegistrationId)
+ );
+});
+function formatScaled10kYuan(units: bigint): string {
+ const negative = units < 0n;
+ const abs = negative ? -units : units;
+ const raw = `${negative ? "-" : ""}${abs / 10_000n}.${String(abs % 10_000n).padStart(4, "0")}`;
+ return formatYuanDisplay(raw);
+}
+const selectedAccountBalanceCheck = computed<{ blocked: boolean; reason: string }>(() => {
+ if (isZeroCashFullOffset.value || !account.value || form.treatment === "included") {
+  return { blocked: false, reason: "" };
+ }
+ if (account.value.balanceYuan === null) {
+  return { blocked: false, reason: "" };
+ }
+ const availableUnits = parseYuanToTenThousandthsBigInt(account.value.balanceYuan);
+ if (availableUnits === null) {
+  return { blocked: false, reason: "" };
+ }
+ const useOffsetCash =
+  form.offsetEnabled &&
+  offsetBreakdown.value.cashPaidCents !== null &&
+  offsetBreakdown.value.cashPaidCents >= 0n;
+ if (useOffsetCash && offsetBreakdown.value.cashPaidCents === 0n) {
+  return { blocked: false, reason: "" };
+ }
+ const intendedUnits = useOffsetCash
+  ? offsetBreakdown.value.cashPaidCents! * 100n
+  : form.amountYuan.trim()
+   ? parseYuanToTenThousandthsBigInt(form.amountYuan)
+   : null;
+ const intendedLabel = useOffsetCash ? "本次实际打款" : "本次拟付";
+ if (intendedUnits !== null && intendedUnits > 0n && availableUnits < intendedUnits) {
+  const deficitUnits = intendedUnits - availableUnits;
+  return {
+   blocked: true,
+   reason: `可用余额 ${formatScaled10kYuan(availableUnits)}，${intendedLabel} ${formatScaled10kYuan(intendedUnits)}，差额 ${formatScaled10kYuan(deficitUnits)}，余额不足无法登记实付`
+  };
+ }
+ if (availableUnits <= 0n) {
+  return {
+   blocked: true,
+   reason: `当前账户可用余额 ${formatScaled10kYuan(availableUnits)}，余额不足无法登记实付，请更换有可用余额的资金账户或先补充账户资金`
+  };
+ }
+ return { blocked: false, reason: "" };
+});
+const submitBlockedHint = computed(() => {
+ if (selectedAccountBalanceCheck.value.blocked) return selectedAccountBalanceCheck.value.reason;
+ if (crossPartyBlockedForCurrentRole.value) return "跨名抵扣借款需由财务主管办理，当前账号无法提交。";
+ if (basisReadRequired.value) return "资金依据已变化，请先点击上方「重新读取资金资料」后再确认。";
+ if (!registrationAllowed.value) return "当前申请尚未取得实付登记许可，请重新读取原单资料。";
+ return "";
+});
 const selectedAccountKind = computed<"company" | "public_cash" | null>(() => {
  if (!form.scopeKey) return null;
  if (account.value) return account.value.kind;
@@ -844,6 +906,9 @@ function prepare() {
    );
   }
   if (form.treatment === "included" && (!form.reason.trim() || !form.evidence.trim())) throw new Error("已含期初的历史实付请填写期初核对原因和依据");
+  if (form.treatment === "not_included" && selectedAccountBalanceCheck.value.blocked) {
+   throw new Error(selectedAccountBalanceCheck.value.reason);
+  }
   let contractHistoryConfirmation: RegisteredPaymentCommand["contractHistoryConfirmation"];
   if (selected.value.contractHistoryBasis.required) {
    if (form.historyTreatment !== "not_included") throw new Error("请先独立确认本次未计入合同历史已付；已计入、不确定或未选择时，请保留填写并核对原来源");
@@ -1373,19 +1438,38 @@ onMounted(async () => {
         theme="warning"
         message="当前没有可办理的付款资金，请联系财务核对资金登记资料，当前填写已保留。"
       />
+      <div
+        v-if="uninitializedCompanyAccounts.length"
+        class="registered-payment__ineligible-note"
+        role="note"
+      >
+        <span>以下签约/公司账户尚未登记期初余额，暂无法选用：{{ uninitializedCompanyAccounts.map(item => item.name).join("、") }}。</span>
+        <JgBusinessRecordLink
+          to="/资金账户"
+          label="前往资金账户登记期初"
+          :new-tab="true"
+        />
+      </div>
       <p
         v-for="option in selected.accounts.filter(item=>!item.eligible)"
         :key="option.scopeKey"
+        class="registered-payment__ineligible-note"
       >
         {{ option.name }}：{{ option.reason }}
       </p>
       <section
         v-if="account"
         class="registered-payment__basis"
+        :class="{ 'registered-payment__basis--danger': selectedAccountBalanceCheck.blocked }"
         aria-label="资金余额与来源"
       >
-        <strong>{{ account.name }}：{{ account.balanceYuan === null ? '余额待核对（未知）' : `${uncertain ? '提交前读取的登记余额' : '登记余额'} ¥${account.balanceYuan}` }}</strong>
+        <strong>{{ account.name }}：{{ account.balanceYuan === null ? '余额待核对（未知）' : `${uncertain ? '提交前读取的登记余额' : '登记余额'} ${formatYuanDisplay(account.balanceYuan)}` }}</strong>
         <p>核对日期：{{ account.asOfDate || '待核对' }}；未分摊实付：{{ account.unallocatedPaymentAmountYuan ?? '尚未读取' }}元</p>
+        <t-alert
+          v-if="selectedAccountBalanceCheck.blocked && form.treatment !== 'not_included'"
+          theme="error"
+          :message="selectedAccountBalanceCheck.reason"
+        />
         <p v-if="account.currentRegistrationId !== accountOption?.currentRegistrationId">
           余额核对版本不一致，请重新读取并核实，当前填写保留。
         </p>
@@ -1480,23 +1564,32 @@ onMounted(async () => {
         v-if="account && form.treatment === 'not_included'"
         aria-label="明确资金来源分摊"
         class="registered-payment__auto-pool"
+        :class="{ 'registered-payment__auto-pool--danger': selectedAccountBalanceCheck.blocked }"
       >
+        <t-alert
+          v-if="selectedAccountBalanceCheck.blocked"
+          theme="error"
+          :message="selectedAccountBalanceCheck.reason"
+        />
         <div class="registered-payment__auto-pool-head">
           <div>
             <t-tag
               size="small"
               variant="light"
-              :theme="manualSourceMode || form.advanceConfirmed ? 'warning' : isCrossCompanyContractProxy ? 'primary' : 'success'"
+              :theme="selectedAccountBalanceCheck.blocked ? 'danger' : manualSourceMode || form.advanceConfirmed ? 'warning' : isCrossCompanyContractProxy ? 'primary' : 'success'"
             >
-              {{ manualSourceMode || form.advanceConfirmed ? '手工微调来源' : '系统自动扣减' }}
+              {{ selectedAccountBalanceCheck.blocked ? '余额不足 · 无法扣减' : manualSourceMode || form.advanceConfirmed ? '手工微调来源' : '系统自动扣减' }}
             </t-tag>
             <strong v-if="account.kind === 'public_cash'">
-              公共现金当前可用余额 {{ account.balanceYuan === null ? '待核对' : `¥${account.balanceYuan}` }}
+              公共现金当前可用余额 {{ account.balanceYuan === null ? '待核对' : formatYuanDisplay(account.balanceYuan) }}
             </strong>
             <strong v-else>
-              {{ account.name }} · 可用余额 {{ account.balanceYuan === null ? '待核对' : `¥${account.balanceYuan}` }}
+              {{ account.name }} · 可用余额 {{ account.balanceYuan === null ? '待核对' : formatYuanDisplay(account.balanceYuan) }}
             </strong>
-            <p v-if="form.offsetEnabled && offsetBreakdown.cashPaidCents !== null">
+            <p v-if="selectedAccountBalanceCheck.blocked">
+              请更换有足够可用余额的资金账户，或先前往「资金账户」核对并补充资金后再登记本次实付。
+            </p>
+            <p v-else-if="form.offsetEnabled && offsetBreakdown.cashPaidCents !== null">
               本次实际打款 ¥{{ centsTextToYuanText(offsetBreakdown.cashPaidCents.toString()) }}（不含抵扣借款），系统将自动按顺序扣减可用资金来源。
             </p>
             <p v-else-if="account.kind === 'public_cash'">
@@ -1584,14 +1677,28 @@ onMounted(async () => {
           :disabled="locked"
         /></label>
       </div>
-      <t-button
-        theme="primary"
-        :disabled="locked || loading || basisReadRequired || !registrationAllowed || crossPartyBlockedForCurrentRole"
-        :loading="saving"
-        @click="prepare"
-      >
-        {{ submitButtonLabel }}
-      </t-button>
+      <t-alert
+        v-if="error"
+        theme="error"
+        :message="error"
+      />
+      <div class="registered-payment__submit-row">
+        <t-button
+          theme="primary"
+          :disabled="locked || loading || basisReadRequired || !registrationAllowed || crossPartyBlockedForCurrentRole || selectedAccountBalanceCheck.blocked"
+          :loading="saving"
+          @click="prepare"
+        >
+          {{ submitButtonLabel }}
+        </t-button>
+        <span
+          v-if="submitBlockedHint"
+          class="registered-payment__submit-hint"
+          role="alert"
+        >
+          {{ submitBlockedHint }}
+        </span>
+      </div>
     </section>
     <section aria-label="已登记实付">
       <h3>已登记实付</h3>
@@ -1850,6 +1957,11 @@ onMounted(async () => {
 .registered-payment__fields label, .registered-payment__source label { display: grid; gap: var(--jg-space-xs); min-width: 0; }
 .registered-payment__source, .registered-payment__basis { padding: var(--jg-space-md); background: var(--jg-color-bg-muted); margin-block: var(--jg-space-sm); }
 .registered-payment__auto-pool { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); margin-block: var(--jg-space-sm); }
+.registered-payment__auto-pool--danger { border-color: var(--jg-color-danger); background: var(--jg-color-bg-danger-soft); }
+.registered-payment__basis--danger { border: 1px solid var(--jg-color-danger); background: var(--jg-color-bg-danger-soft); }
+.registered-payment__ineligible-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); margin: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.registered-payment__submit-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); margin-top: var(--jg-space-sm); }
+.registered-payment__submit-hint { color: var(--jg-color-danger); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
 .registered-payment__auto-pool-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); flex-wrap: wrap; }
 .registered-payment__auto-pool-head p { margin: var(--jg-space-xs) 0 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .registered-payment__treatment { border: 1px solid var(--jg-color-border); margin-block: var(--jg-space-md); min-width: 0; }

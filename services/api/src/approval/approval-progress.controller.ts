@@ -1,7 +1,7 @@
 import { ApprovalTransitionNotificationService } from "./approval-transition-notification.service";
 import { RetryDutyNotificationDto } from "./retry-duty-notification.dto";
 import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query } from "@nestjs/common";
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsOptional, IsString, IsUUID, Matches } from "class-validator";
+import { ArrayNotEmpty, ArrayUnique, IsArray, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -20,6 +20,11 @@ class RemindApprovalDto {
   @ArrayUnique({ message: "待审批人不能重复选择" })
   @IsString({ each: true, message: "待审批人无效" })
   recipientIds?: string[];
+
+  @IsOptional()
+  @IsString({ message: "催办留言必须是文字" })
+  @MaxLength(100, { message: "催办留言不能超过100个字" })
+  note?: string;
 }
 
 @Controller("approval-progress")
@@ -55,6 +60,6 @@ export class ApprovalProgressController {
 
   @Post(":instanceId/remind")
   remind(@Param("instanceId") id: string, @CurrentUser() user: AuthenticatedUser, @Body() input: RemindApprovalDto) {
-    return this.progress.remind(id, user.id, input.requestId, input.reminderToken, input.recipientIds);
+    return this.progress.remind(id, user.id, input.requestId, input.reminderToken, input.recipientIds, input.note);
   }
 }

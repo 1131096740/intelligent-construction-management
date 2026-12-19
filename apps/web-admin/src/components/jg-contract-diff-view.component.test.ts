@@ -118,8 +118,54 @@ describe("contract diff helper and JgContractDiffView", () => {
     expect(html).toContain("diff-cell--added");
     expect(html).toContain("diff-token--removed");
     expect(html).toContain("diff-token--added");
+    expect(html).toMatch(/<del class="diff-token--removed"[^>]*>/);
+    expect(html).toMatch(/<ins class="diff-token--added"[^>]*>/);
     expect(html).toContain("付款里程碑对照");
     expect(html).toContain("补充备料款");
+  });
+
+  it("renders structured summary cards when sourceKind is signed_change", async () => {
+    const preloaded: ContractDiffReadModel = {
+      contractId: "c-signed",
+      hasDiff: true,
+      sourceKind: "signed_change",
+      baseLabel: "原生效合同",
+      targetLabel: "第 1 次已签补充",
+      changeReason: "增加室外管网工程量",
+      amountDeltaCents: "5000000",
+      amountDeltaPercent: 5,
+      fieldDiffs: [],
+      milestoneDiffs: [],
+      signedChangeDiffs: [
+        {
+          id: "sc-1",
+          sequenceNo: 1,
+          status: "approved",
+          statusLabel: "已确认生效",
+          summary: "增加室外管网及井盖",
+          beforeAmountYuan: "1,000,000.00",
+          afterAmountYuan: "1,050,000.00",
+          deltaAmountYuan: "50,000.00",
+          deltaPercent: 5,
+          beforePaymentAgreement: "完工付至 80%",
+          afterPaymentAgreement: "完工付至 85%",
+          createdAt: "2026-12-10T02:00:00.000Z"
+        }
+      ]
+    };
+    const app = createSSRApp(JgContractDiffView, {
+      contractId: "c-signed",
+      preloaded
+    });
+    app.component("t-tag", TTagStub);
+    app.component("t-checkbox", TCheckboxStub);
+    const html = await renderToString(app);
+    expect(html).toContain("已签变更摘要记录");
+    expect(html).toContain("第 1 次补充 · 增加室外管网及井盖");
+    expect(html).toContain("+5.00%");
+    expect(html).toContain("已确认生效");
+    expect(html).toMatch(/<del class="diff-token--removed"[^>]*>80%<\/del>/);
+    expect(html).toMatch(/<ins class="diff-token--added"[^>]*>85%<\/ins>/);
   });
 
   it("renders nothing when contract has no prior version or signed change", async () => {

@@ -170,6 +170,28 @@ const ACTIONS = {
     loaderName: "readProject",
     wrapperNames: ["reviewSignedSettlement"]
   },
+  "signed-settlement.delete-draft": {
+    page: SIGNED_SETTLEMENT_PAGE,
+    route: SETTLEMENT_ROUTE,
+    element: "t-button",
+    event: "click",
+    handler: "removeDraft",
+    capability: "selected.canUpdate",
+    readName: "fetchSignedSettlements",
+    loaderName: "readProject",
+    wrapperNames: ["deleteSignedSettlement"]
+  },
+  "signed-settlement.withdraw": {
+    page: SIGNED_SETTLEMENT_PAGE,
+    route: SETTLEMENT_ROUTE,
+    element: "t-button",
+    event: "click",
+    handler: "withdrawPending",
+    capability: "overview.canRegister",
+    readName: "fetchSignedSettlementOverview",
+    loaderName: "readOverview",
+    wrapperNames: ["withdrawSignedSettlement"]
+  },
   "signed-settlement.upload-file": {
     page: SIGNED_SETTLEMENT_PAGE,
     route: SETTLEMENT_ROUTE,

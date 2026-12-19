@@ -42,7 +42,7 @@ describe("check-ui-rules.mjs 硬门禁与存量棘轮验证", () => {
     expect(res.stdout).toContain("0 项棘轮超限");
   });
 
-  it("零容忍规则会拦截 hover-shadow、硬编码阴影、<11px 字号、>4px 圆角、无 max-width 搜索框、:style 视觉内联与静态刷新按钮", () => {
+  it("零容忍规则会拦截 hover-shadow、硬编码阴影、<11px 字号、>4px 圆角、无 max-width 搜索框、:style 视觉内联、静态刷新按钮、@submit.prevent 与实心深色 t-tag", () => {
     const { dir, srcDir } = createTempFixture();
     const baselinePath = path.join(dir, "baseline.json");
     fs.writeFileSync(
@@ -68,6 +68,8 @@ describe("check-ui-rules.mjs 硬门禁与存量棘轮验证", () => {
         "<template>",
         '  <main class="jg-responsive-ledger">',
         '    <t-card hover-shadow :style="{ color: activeColor }">',
+        '      <t-form label-align="top" @submit.prevent="save" />',
+        '      <t-tag theme="danger" variant="dark">逾期</t-tag>',
         "      <t-button>刷新台账</t-button>",
         "    </t-card>",
         "  </main>",
@@ -85,12 +87,68 @@ describe("check-ui-rules.mjs 硬门禁与存量棘轮验证", () => {
     const payload = JSON.parse(res.stdout) as { violations: Array<{ message: string }> };
     const messages = payload.violations.map((v) => v.message);
     expect(messages.some((m) => m.includes("hover-shadow"))).toBe(true);
+    expect(messages.some((m) => m.includes("@submit.prevent"))).toBe(true);
+    expect(messages.some((m) => m.includes("<t-tag"))).toBe(true);
     expect(messages.some((m) => m.includes("阴影必须来自设计 token"))).toBe(true);
     expect(messages.some((m) => m.includes("小于 11px"))).toBe(true);
     expect(messages.some((m) => m.includes("大于 4px"))).toBe(true);
     expect(messages.some((m) => m.includes(".filter-field--keyword"))).toBe(true);
     expect(messages.some((m) => m.includes(":style"))).toBe(true);
     expect(messages.some((m) => m.includes("刷新台账"))).toBe(true);
+  });
+
+  it("零容忍规则仅允许 AdminLayout.vue 与 JgSlideDrawer.vue 使用 <t-drawer>，并拦截语义 t-tag 省略 variant", () => {
+    const { dir, srcDir } = createTempFixture();
+    const baselinePath = path.join(dir, "baseline.json");
+    fs.writeFileSync(
+      baselinePath,
+      JSON.stringify({
+        schemaVersion: 1,
+        ratchets: {
+          hardcodedFontSize: {},
+          hardcodedSpacing: {},
+          legacyTokenAlias: {},
+          directTdVar: {},
+          nonstandardBreakpoints: {},
+          deprecatedComponentImports: {},
+          pagesMissingResponsiveSkeleton: []
+        }
+      }),
+      "utf8"
+    );
+
+    fs.mkdirSync(path.join(srcDir, "app"), { recursive: true });
+    fs.mkdirSync(path.join(srcDir, "components"), { recursive: true });
+    fs.writeFileSync(
+      path.join(srcDir, "app/AdminLayout.vue"),
+      '<template><t-drawer :visible="true" /></template>',
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(srcDir, "components/JgSlideDrawer.vue"),
+      '<template><t-drawer :visible="true" /></template>',
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(srcDir, "pages/sample/BadTagAndDrawerPage.vue"),
+      [
+        "<template>",
+        '  <main class="jg-responsive-ledger">',
+        '    <t-drawer :visible="true" />',
+        '    <t-tag theme="warning">缺 variant</t-tag>',
+        "  </main>",
+        "</template>"
+      ].join("\n"),
+      "utf8"
+    );
+
+    const res = runCheckUi(["--root", srcDir, "--baseline", baselinePath, "--json"]);
+    expect(res.status).toBe(1);
+    const payload = JSON.parse(res.stdout) as { violations: Array<{ file: string; message: string }> };
+    expect(payload.violations.some((v) => v.message.includes("<t-drawer>") && v.file.includes("BadTagAndDrawerPage.vue"))).toBe(true);
+    expect(payload.violations.some((v) => v.message.includes("<t-tag") && v.file.includes("BadTagAndDrawerPage.vue"))).toBe(true);
+    expect(payload.violations.some((v) => v.file.includes("AdminLayout.vue"))).toBe(false);
+    expect(payload.violations.some((v) => v.file.includes("JgSlideDrawer.vue"))).toBe(false);
   });
 
   it("棘轮门禁禁止超出基线计数、禁止新增废弃组件 import、禁止新页脱离响应式骨架，且 --update-baseline 拒绝放宽", () => {

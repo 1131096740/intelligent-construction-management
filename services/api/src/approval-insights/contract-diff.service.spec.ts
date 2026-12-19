@@ -306,4 +306,131 @@ describe("ContractDiffService", () => {
       service.getContractDiff("u-fin", "c-draft", { targetVersionId: "v-2-private-draft" })
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it("excludes rejected and voided signed supplemental changes so they cannot override main contract diffs", async () => {
+    const baseVersion = {
+      id: "v-1",
+      versionNo: 1,
+      changeType: "initial",
+      status: "effective",
+      firstSubmittedAt: new Date("2026-10-01T00:00:00Z"),
+      amountCents: 50000000n,
+      amountLimitType: "capped",
+      baseVersionId: null,
+      supersedesVersionId: null,
+      changeReason: null,
+      pricingNature: "fixed_total",
+      taxMode: "single_rate",
+      defaultTaxRatePercent: null,
+      invoiceType: null,
+      paymentAgreementText: "月结 70%",
+      draftData: {},
+      createdAt: new Date("2026-10-01T00:00:00Z")
+    };
+    const prisma = {
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-sc",
+          projectId: "proj-1",
+          ownerUserId: "user-owner",
+          contractTypeKey: "material_purchase",
+          code: "HT-2026-099",
+          name: "防水合同",
+          counterparty: "防水公司"
+        })
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([baseVersion])
+      },
+      contractSignedChange: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "sc-rejected",
+            sequenceNo: 1,
+            status: "rejected",
+            summary: "已驳回增项",
+            paymentAgreementText: "不应生效条款",
+            amountDeltaYuan: { toString: () => "100000.00" },
+            precedingAmountYuan: { toString: () => "500000.00" },
+            effectiveAmountYuan: { toString: () => "600000.00" },
+            baseVersionId: "v-1",
+            createdAt: new Date("2026-11-10T00:00:00Z")
+          },
+          {
+            id: "sc-voided",
+            sequenceNo: 2,
+            status: "voided",
+            summary: "已作废增项",
+            paymentAgreementText: "已作废条款",
+            amountDeltaYuan: { toString: () => "200000.00" },
+            precedingAmountYuan: { toString: () => "500000.00" },
+            effectiveAmountYuan: { toString: () => "700000.00" },
+            baseVersionId: "v-1",
+            createdAt: new Date("2026-11-12T00:00:00Z")
+          }
+        ])
+      }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["chairman"], projectRoleKeys: [] })
+    };
+    const service = new ContractDiffService(prisma as never, visibility as never);
+
+    const onlyInactive = await service.getContractDiff("user-1", "c-sc");
+    expect(prisma.contractSignedChange.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { contractId: "c-sc", status: { notIn: ["rejected", "voided"] } }
+      })
+    );
+    expect(onlyInactive.hasDiff).toBe(false);
+    expect(onlyInactive.sourceKind).toBe("none");
+    expect(onlyInactive.signedChangeDiffs).toEqual([]);
+
+    prisma.contractSignedChange.findMany.mockResolvedValueOnce([
+      {
+        id: "sc-ok",
+        sequenceNo: 1,
+        status: "approved",
+        summary: "生效增项 5 万",
+        paymentAgreementText: "月结 75%",
+        amountDeltaYuan: { toString: () => "50000.00" },
+        precedingAmountYuan: { toString: () => "500000.00" },
+        effectiveAmountYuan: { toString: () => "550000.00" },
+        baseVersionId: "v-1",
+        createdAt: new Date("2026-11-10T00:00:00Z")
+      },
+      {
+        id: "sc-later-rejected",
+        sequenceNo: 2,
+        status: "rejected",
+        summary: "后期被驳回 99 万",
+        paymentAgreementText: "错误条款",
+        amountDeltaYuan: { toString: () => "990000.00" },
+        precedingAmountYuan: { toString: () => "550000.00" },
+        effectiveAmountYuan: { toString: () => "1540000.00" },
+        baseVersionId: "v-1",
+        createdAt: new Date("2026-11-15T00:00:00Z")
+      },
+      {
+        id: "sc-later-voided",
+        sequenceNo: 3,
+        status: "voided",
+        summary: "后期被作废 88 万",
+        paymentAgreementText: "作废条款",
+        amountDeltaYuan: { toString: () => "880000.00" },
+        precedingAmountYuan: { toString: () => "550000.00" },
+        effectiveAmountYuan: { toString: () => "1430000.00" },
+        baseVersionId: "v-1",
+        createdAt: new Date("2026-11-18T00:00:00Z")
+      }
+    ]);
+    const mixed = await service.getContractDiff("user-1", "c-sc");
+    expect(mixed.hasDiff).toBe(true);
+    expect(mixed.sourceKind).toBe("signed_change");
+    expect(mixed.signedChangeDiffs).toHaveLength(1);
+    expect(mixed.signedChangeDiffs[0].id).toBe("sc-ok");
+    expect(mixed.changeReason).toBe("生效增项 5 万");
+    expect(mixed.fieldDiffs.find((f) => f.key === "amount")?.after).toBe("¥550000.00");
+  });
 });

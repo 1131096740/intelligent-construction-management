@@ -180,14 +180,21 @@
         </t-tabs>
       </nav>
 
-      <PaymentDetailOverviewTab
-        v-if="!paymentReviewEnabled && activeTab === 'overview'"
-        :business-entry-history="paymentDetail.businessEntryHistory ?? []"
-        :overview-meta="paymentOverviewMetaView"
-        :base-info="paymentBaseInfoUniqueView"
-        :trace-rules="paymentTraceRulesView"
-        :execution-block-message="paymentExecutionBlockMessageView"
-      />
+      <template v-if="!paymentReviewEnabled && activeTab === 'overview'">
+        <PaymentDetailOverviewTab
+          :business-entry-history="paymentDetail.businessEntryHistory ?? []"
+          :overview-meta="paymentOverviewMetaView"
+          :base-info="paymentBaseInfoUniqueView"
+          :trace-rules="paymentTraceRulesView"
+          :execution-block-message="paymentExecutionBlockMessageView"
+        />
+        <JgInvoiceSlotCard
+          :reference-amount-yuan="paymentRequestedAmountInput"
+          :payment-agreement-text="paymentAgreementTextView"
+          :structured-requires-invoice="paymentStructuredRequiresInvoiceView"
+          title="本单发票信息与税额辅助核对（选填）"
+        />
+      </template>
 
       <section
         v-else-if="activeTab === 'process'"
@@ -830,6 +837,7 @@ import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
+import JgInvoiceSlotCard from "../../components/JgInvoiceSlotCard.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -1163,6 +1171,19 @@ const paymentRequestedAmountView = computed(() =>
 const paymentRequestedAmountInput = computed(() => {
   const value = paymentRequestedAmountView.value.replace(/[¥￥,]/gu, "").trim();
   return /^\d+(?:\.\d{1,2})?$/u.test(value) ? value : "";
+});
+const paymentAgreementTextView = computed(() =>
+  paymentBaseInfoView.value
+    .filter((item) => item.label.includes("付款约定"))
+    .map((item) => item.value)
+    .join("；")
+);
+const paymentStructuredRequiresInvoiceView = computed<boolean | null>(() => {
+  const invoiceItem = paymentBaseInfoView.value.find((item) => item.label === "发票要求");
+  if (!invoiceItem) return null;
+  if (invoiceItem.value.includes("需提供发票")) return true;
+  if (invoiceItem.value.includes("不要求发票")) return false;
+  return null;
 });
 const paymentReviewPayeeView = computed(() =>
   paymentBaseInfoView.value.find((item) => ["收款方", "收款方名称", "收款单位"].includes(item.label))?.value || "未登记"

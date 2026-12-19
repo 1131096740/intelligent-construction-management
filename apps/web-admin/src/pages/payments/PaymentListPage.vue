@@ -166,7 +166,7 @@
       </template>
 
       <div
-        v-if="!errorMessage"
+        v-if="!compactRecords && !errorMessage"
         class="jg-desktop-record-list"
       >
         <JgLedgerTable
@@ -308,67 +308,76 @@
 
       <template #mobile>
         <div
-          v-if="!errorMessage"
+          v-if="compactRecords && !errorMessage"
+          class="payment-mobile-list"
           :aria-busy="ledgerLoading"
         >
-          <article
+          <JgMobileRecordCard
             v-for="row in filteredPaymentLedgerRows"
             :key="row.id"
-            class="payment-record"
+            :title="row.counterparty || row.paymentNo"
+            :code="row.counterparty ? row.paymentNo : undefined"
+            :subtitle="mobilePaymentSubtitle(row)"
+            :status-label="sanitizeLedgerDisplayText(row.paymentStatus, '—')"
+            :status-tone="statusTagTheme(row.paymentTone)"
+            :facts="mobilePaymentFacts(row)"
             :aria-label="row.paymentNo"
           >
-            <div class="payment-record__summary">
-              <div>
-                <strong>{{ row.counterparty || row.paymentNo }}</strong>
-                <span v-if="row.counterparty">{{ row.paymentNo }}</span>
-                <span>{{ row.project }}</span>
-                <span v-if="row.signingParty && row.signingParty !== '待确定'">付款主体：{{ row.signingParty }}</span>
-                <span v-if="row.contractName && row.contractName !== '—'">合同：{{ row.contractName }}</span>
-                <span v-if="row.paymentPlanId">
-                  <JgBusinessRecordLink
-                    :new-tab="true"
-                    business-type="project_fund_plan"
-                    :record-id="row.paymentPlanId"
-                    :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
-                  />
-                </span>
+            <template #tags>
+              <JgStatusTag
+                :label="row.approvalStatus"
+                :tone="statusTagTheme(row.approvalTone)"
+                size="small"
+              />
+              <t-tag
+                v-if="row.sourceLabel"
+                size="small"
+                variant="outline"
+                theme="warning"
+              >
+                {{ row.sourceLabel }}
+              </t-tag>
+            </template>
+            <template #amount>
+              <div class="payment-mobile-amounts">
+                <div>
+                  <span class="payment-mobile-amounts__label">申请金额</span>
+                  <strong class="payment-mobile-amounts__value">
+                    <JgAmount
+                      :value="normalizeMobileCardAmount(row.requestedAmount)"
+                      align="left"
+                    />
+                  </strong>
+                </div>
+                <div>
+                  <span class="payment-mobile-amounts__label">已实付金额</span>
+                  <strong class="payment-mobile-amounts__value">
+                    <JgAmount
+                      :cents="row.paidAmountCents"
+                      align="left"
+                    />
+                  </strong>
+                </div>
+              </div>
+            </template>
+            <template
+              v-if="row.paymentPlanId || row.plannedFundAccountLabel"
+              #extra
+            >
+              <div class="payment-mobile-plan-ref">
+                <JgBusinessRecordLink
+                  v-if="row.paymentPlanId"
+                  :new-tab="true"
+                  business-type="project_fund_plan"
+                  :record-id="row.paymentPlanId"
+                  :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
+                />
                 <span v-if="row.plannedFundAccountLabel">
                   原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel }}
                 </span>
-                <span v-if="row.paymentMatter && row.paymentMatter !== '—'">事由：{{ row.paymentMatter }}</span>
-                <span v-if="row.initiatorName && row.initiatorName !== '—'">经办人：{{ row.initiatorName }}</span>
-                <span v-if="row.createdAt">提交时间：{{ formatPaymentDateTime(row.createdAt) }}</span>
               </div>
-              <dl class="payment-record__amounts">
-                <div><dt>申请金额</dt><dd>{{ row.requestedAmount }}</dd></div>
-                <div><dt>已实付金额</dt><dd>{{ formatPaidAmount(row.paidAmountCents) }}</dd></div>
-              </dl>
-            </div>
-            <div class="payment-record__actions">
-              <div class="payment-record__statuses">
-                <t-tag
-                  v-if="row.sourceLabel"
-                  size="small"
-                  variant="outline"
-                  theme="warning"
-                >
-                  {{ row.sourceLabel }}
-                </t-tag>
-                <t-tag
-                  size="small"
-                  :theme="statusTagTheme(row.approvalTone)"
-                  variant="light"
-                >
-                  {{ row.approvalStatus }}
-                </t-tag>
-                <t-tag
-                  size="small"
-                  :theme="statusTagTheme(row.paymentTone)"
-                  variant="light"
-                >
-                  {{ row.paymentStatus }}
-                </t-tag>
-              </div>
+            </template>
+            <template #actions>
               <JgBusinessRecordLink
                 :new-tab="true"
                 :to="row.detailPath"
@@ -379,8 +388,8 @@
                 :data-payment-detail-id="row.id"
                 :label="row.detailPath ? '查看原单' : '查看详情'"
               />
-            </div>
-          </article>
+            </template>
+          </JgMobileRecordCard>
 
           <JgResultState
             v-if="!ledgerLoading && !filteredPaymentLedgerRows.length"
@@ -492,8 +501,15 @@ import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
+import JgAmount from "../../components/JgAmount.vue";
+import JgMobileRecordCard, {
+  normalizeMobileCardAmount,
+  type JgMobileRecordFact
+} from "../../components/JgMobileRecordCard.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -556,6 +572,7 @@ const ledgerLoading = ref(false);
 let ledgerGeneration = 0;
 const relationshipLedger = ref<{ refresh: () => Promise<void> } | null>(null);
 const showFilters = ref(false);
+const compactRecords = useCompactViewport();
 const showPaymentRules = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
@@ -860,6 +877,31 @@ function changeMobileSort(value: unknown) {
   }
   lifecycleMeta.value.page = 1;
   void loadPaymentLedger();
+}
+
+function mobilePaymentSubtitle(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
+  return [
+    row.project,
+    row.contractName && row.contractName !== "—" ? row.contractName : ""
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function mobilePaymentFacts(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [];
+  if (row.signingParty && row.signingParty !== "待确定") {
+    facts.push({ key: "signingParty", label: "付款主体", value: row.signingParty });
+  }
+  facts.push(
+    { key: "initiatorName", label: "经办人", value: row.initiatorName || "—" },
+    { key: "pendingOwner", label: "当前待办人", value: row.pendingOwner || sanitizeLedgerDisplayText(row.currentNode, "—") },
+    { key: "createdAt", label: "提交时间", value: row.createdAt ? formatPaymentDateTime(row.createdAt) : "—", mono: true }
+  );
+  if (row.paymentMatter && row.paymentMatter !== "—") {
+    facts.push({ key: "paymentMatter", label: "付款事由", value: row.paymentMatter, fullWidth: true });
+  }
+  return facts;
 }
 
 function formatPaidAmount(amountCents: string | undefined) {
@@ -1174,6 +1216,38 @@ onMounted(async () => {
 
 .ledger-summary {
   margin: var(--jg-space-md) var(--jg-space-lg);
+}
+
+.payment-mobile-list {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.payment-mobile-amounts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-md);
+}
+
+.payment-mobile-amounts__label {
+  display: block;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.payment-mobile-amounts__value {
+  display: block;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-mobile-plan-ref {
+  display: grid;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .payment-record {

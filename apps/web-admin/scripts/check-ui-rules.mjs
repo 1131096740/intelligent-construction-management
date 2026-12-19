@@ -344,11 +344,33 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
         break;
       }
     }
+    const tTagTags = cleanTemplate.matchAll(/<t-tag\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi);
+    for (const match of tTagTags) {
+      const tag = match[0];
+      const staticTheme = tag.match(/\stheme\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const staticThemeVal = (staticTheme?.[1] ?? staticTheme?.[2] ?? "").toLowerCase();
+      const hasBoundTheme = /\s(?::|v-bind:)theme\s*=/i.test(tag);
+      const staticVariant = tag.match(/\svariant\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const staticVariantVal = (staticVariant?.[1] ?? staticVariant?.[2] ?? "").toLowerCase();
+      const hasBoundVariant = /\s(?::|v-bind:)variant\s*=/i.test(tag);
+      const isSemanticStaticTheme = ["primary", "success", "warning", "danger"].includes(staticThemeVal);
+      const isSolidDarkVariant = staticVariantVal === "dark";
+      const isMissingVariantOnSemanticTheme =
+        (isSemanticStaticTheme || hasBoundTheme) && !staticVariant && !hasBoundVariant;
+      if (isSolidDarkVariant || isMissingVariantOnSemanticTheme) {
+        violations.push({
+          file: relative,
+          message:
+            '禁止业务页面裸用实心深色 <t-tag theme="primary|success|warning|danger">，请显式设置 variant="light" / "light-outline" / "outline" 或改用 <JgStatusTag>'
+        });
+        break;
+      }
+    }
   }
 
   // 4. 硬编码 box-shadow 零容忍（允许 none/inherit/initial/unset 与 var(--jg-shadow-*)）
   for (const match of cleanStyle.matchAll(/\bbox-shadow\s*:\s*([^;}\n]+)/gi)) {
-    const value = match[1].trim();
+    const value = match[1].trim().replace(/\s*!important\s*$/i, "");
     const isKeyword = /^(?:none|inherit|initial|unset)$/i.test(value);
     const isShadowToken = /^var\(\s*--jg-shadow-[a-z0-9-]+(?:\s*,[^)]+)?\)$/i.test(value);
     if (!isKeyword && !isShadowToken) {
@@ -1014,6 +1036,7 @@ export function runSelfTest() {
       "<template>",
       '  <t-card hover-shadow :style="{ color: activeColor }">',
       '    <t-form\n      label-align="top"\n      @submit.prevent="save"\n    />',
+      '    <t-tag theme="danger" variant="dark">逾期</t-tag>',
       "    <t-button>刷新台账</t-button>",
       "  </t-card>",
       "</template>",
@@ -1031,6 +1054,10 @@ export function runSelfTest() {
       "<template>",
       '  <t-card :bordered="true" :style="{ width: `${pct}%`, transform: `scale(${z})` }">',
       '    <t-form label-align="top" @submit="save" />',
+      '    <t-tag theme="success" variant="light">生效</t-tag>',
+      '    <t-tag theme="warning" variant="light-outline">待复核</t-tag>',
+      '    <t-tag theme="primary" variant="outline">草稿</t-tag>',
+      '    <t-tag theme="default">普通</t-tag>',
       '    <form @submit.prevent="nativeSave" />',
       "    <!-- ui-rules-ignore: async-status-poll -->",
       "    <t-button>刷新进度</t-button>",
@@ -1166,6 +1193,7 @@ export function runSelfTest() {
     annotated.some((v) => v.message === "阴影必须来自设计 token"),
     zeroToleranceBad.some((v) => v.message.includes("hover-shadow")),
     zeroToleranceBad.some((v) => v.message.includes("@submit.prevent")),
+    zeroToleranceBad.some((v) => v.message.includes("<t-tag")),
     zeroToleranceBad.some((v) => v.message.includes("小于 11px")),
     zeroToleranceBad.some((v) => v.message.includes("大于 4px")),
     zeroToleranceBad.some((v) => v.message.includes(".filter-field--keyword")),
@@ -1219,11 +1247,12 @@ function main() {
 
   const rootArgIndex = process.argv.indexOf("--root");
   const sourceDir = rootArgIndex >= 0 ? path.resolve(process.argv[rootArgIndex + 1]) : DEFAULT_SOURCE_DIR;
+  const effectiveRootDir = rootArgIndex >= 0 ? path.dirname(sourceDir) : ROOT;
   const baselineArgIndex = process.argv.indexOf("--baseline");
   const baselinePath =
     baselineArgIndex >= 0 ? path.resolve(process.argv[baselineArgIndex + 1]) : DEFAULT_BASELINE_PATH;
 
-  const ratchetScan = scanUiRatchetMetrics(sourceDir, ROOT);
+  const ratchetScan = scanUiRatchetMetrics(sourceDir, effectiveRootDir);
 
   if (args.has("--update-baseline")) {
     const nextDoc = buildUiBaselineDocument(ratchetScan.observed);
@@ -1250,22 +1279,22 @@ function main() {
     styleAndTemplateFiles.map((filePath) => fs.readFileSync(filePath, "utf8"))
   );
   const uiViolations = styleAndTemplateFiles.flatMap((filePath) =>
-    findUiRuleViolations(filePath, fs.readFileSync(filePath, "utf8"))
+    findUiRuleViolations(filePath, fs.readFileSync(filePath, "utf8"), effectiveRootDir)
   );
   const gridOverflowViolations = styleAndTemplateFiles.flatMap((filePath) =>
     findGridOverflowRuleViolations(filePath, fs.readFileSync(filePath, "utf8"))
   );
   const undefinedTokenViolations = listSourceFiles(sourceDir, /\.(vue|css|ts)$/).flatMap((filePath) =>
-    findUndefinedDesignTokenViolations(filePath, fs.readFileSync(filePath, "utf8"), definedTokens)
+    findUndefinedDesignTokenViolations(filePath, fs.readFileSync(filePath, "utf8"), definedTokens, effectiveRootDir)
   );
   const nativeConfirmationViolations = listSourceFiles(sourceDir, /\.(vue|ts)$/).flatMap((filePath) =>
-    findNativeConfirmationViolations(filePath, fs.readFileSync(filePath, "utf8"))
+    findNativeConfirmationViolations(filePath, fs.readFileSync(filePath, "utf8"), effectiveRootDir)
   );
   const businessLanguageViolations = listSourceFiles(sourceDir, /\.(vue|ts)$/).flatMap((filePath) =>
-    findBusinessLanguageViolations(filePath, fs.readFileSync(filePath, "utf8"))
+    findBusinessLanguageViolations(filePath, fs.readFileSync(filePath, "utf8"), effectiveRootDir)
   );
   const businessDrawerViolations = listSourceFiles(sourceDir, /\.(vue|ts)$/).flatMap((filePath) =>
-    findBusinessDrawerViolations(filePath, fs.readFileSync(filePath, "utf8"))
+    findBusinessDrawerViolations(filePath, fs.readFileSync(filePath, "utf8"), effectiveRootDir)
   );
   const staleRegistryViolations =
     sourceDir === DEFAULT_SOURCE_DIR ? findStaleRegistryEntryViolations(ROOT) : [];

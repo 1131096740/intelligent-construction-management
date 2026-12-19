@@ -12,7 +12,9 @@ import {
 } from "../../../api/finance-reports.api";
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../../components/JgResultState.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
   buildCompanyMatrixGridRows,
@@ -25,6 +27,47 @@ import {
   sumReportYuanStrings,
   type CompanyMatrixGridRow
 } from "../finance-reports.helpers";
+
+const compactRecords = useCompactViewport();
+
+function mobileCompanyFacts(row: CompanySubledgerSummaryRow): JgMobileRecordFact[] {
+  return [
+    {
+      key: "registeredBalance",
+      label: "银行实盘余额",
+      value: row.registeredBalanceYuan !== null ? formatReportYuan(row.registeredBalanceYuan) : "待核对"
+    },
+    { key: "confirmedRevenue", label: "已确认收入", amount: row.confirmedRevenueYuan },
+    { key: "confirmedCost", label: "已确认成本", amount: row.confirmedCostYuan },
+    { key: "operatingProfit", label: "经营毛利", amount: row.operatingProfitYuan, amountTone: "auto" },
+    { key: "unpaidPayable", label: "应付未付", amount: row.unpaidPayableYuan },
+    { key: "invoiced", label: "已收发票", amount: row.invoicedYuan },
+    { key: "uninvoiced", label: "欠票金额", amount: row.uninvoicedYuan }
+  ];
+}
+
+function mobileMatrixRowFacts(row: CompanyMatrixGridRow): JgMobileRecordFact[] {
+  const companies = report.value?.companies ?? [];
+  return companies
+    .filter((company) => row.cells[company.companyId])
+    .map((company) => {
+      const cell = row.cells[company.companyId]!;
+      return {
+        key: company.companyId,
+        label: `欠 ${company.companyName}`,
+        value: `${formatReportYuan(cell.totalDebtYuan)}（互转 ${formatReportYuan(cell.transferLoanYuan)} / 代付 ${formatReportYuan(cell.proxyPaymentYuan)} / 抵扣 ${formatReportYuan(cell.outboundLoanOffsetYuan)}）`,
+        fullWidth: true
+      };
+    });
+}
+
+function mobileMatrixDetailFacts(row: InterCompanyMatrixDetailRow): JgMobileRecordFact[] {
+  return [
+    { key: "transferLoan", label: "互转未还本金", amount: row.transferLoanYuan },
+    { key: "proxyPayment", label: "跨公司代付净额", amount: row.proxyPaymentYuan },
+    { key: "outboundLoanOffset", label: "抵扣出借净额", amount: row.outboundLoanOffsetYuan, fullWidth: true }
+  ];
+}
 
 const route = useRoute();
 const router = useRouter();
@@ -249,7 +292,29 @@ onMounted(() => {
         title="一、各公司主体独立分账汇总"
         description="净内部应收 / 应付为正表示其他我方公司净欠本公司，为负表示本公司净欠其他我方公司。"
       >
+        <div
+          v-if="compactRecords"
+          class="fr-mobile-card-list"
+        >
+          <template v-if="report?.companies.length">
+            <JgMobileRecordCard
+              v-for="row in report.companies"
+              :key="row.companyId"
+              :title="row.companyName"
+              :subtitle="row.asOfDate ? `核对日 ${row.asOfDate}` : undefined"
+              :amount="row.netInterCompanyReceivableYuan"
+              amount-label="净内部应收 / 应付"
+              amount-tone="auto"
+              :facts="mobileCompanyFacts(row)"
+            />
+          </template>
+          <JgResultState
+            v-else
+            empty-title="暂无启用中的我方公司主体"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="companyId"
           :data="report?.companies ?? []"
           :columns="companyColumns"
@@ -381,7 +446,25 @@ onMounted(() => {
         title="三、法人间往来矩阵表（行欠列金额）"
         description="表格按「行公司欠列公司」展示，每个单元格同时拆解互转、代付、抵扣三项来源。"
       >
+        <div
+          v-if="compactRecords"
+          class="fr-mobile-card-list"
+        >
+          <template v-if="matrixGridRows.length">
+            <JgMobileRecordCard
+              v-for="row in matrixGridRows"
+              :key="row.debtorCompanyId"
+              :title="`${row.debtorCompanyName}（欠款方）`"
+              :facts="mobileMatrixRowFacts(row)"
+            />
+          </template>
+          <JgResultState
+            v-else
+            empty-title="暂无公司往来矩阵数据"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="debtorCompanyId"
           :data="matrixGridRows"
           :columns="matrixGridColumns"
@@ -432,7 +515,22 @@ onMounted(() => {
         title="四、法人间往来三项来源明细"
         description="仅列出存在往来余额的定向欠款记录，便于财务逐项核对。"
       >
+        <div
+          v-if="compactRecords"
+          class="fr-mobile-card-list"
+        >
+          <JgMobileRecordCard
+            v-for="row in activeMatrixRows"
+            :key="row.pairKey"
+            :title="`${row.debtorCompanyName} 欠 ${row.creditorCompanyName}`"
+            :amount="row.totalDebtYuan"
+            amount-label="欠款合计"
+            amount-tone="risk"
+            :facts="mobileMatrixDetailFacts(row)"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="pairKey"
           :data="activeMatrixRows"
           :columns="matrixDetailColumns"
@@ -682,5 +780,10 @@ onMounted(() => {
   .fr-kpi-grid--four {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.fr-mobile-card-list {
+  display: grid;
+  gap: var(--jg-space-sm);
 }
 </style>

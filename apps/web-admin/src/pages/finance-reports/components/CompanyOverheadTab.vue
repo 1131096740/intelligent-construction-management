@@ -13,7 +13,9 @@ import {
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../../components/JgResultState.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { isSafeInternalHref } from "../../../lib/new-tab-navigation";
 import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
@@ -25,6 +27,38 @@ import {
   isNonZeroYuan,
   reportAmountToneClass
 } from "../finance-reports.helpers";
+
+const compactRecords = useCompactViewport();
+
+function mobileMonthlyFacts(row: CompanyOverheadMonthlyRow): JgMobileRecordFact[] {
+  return [
+    { key: "reimbursement", label: "日常报销", amount: row.reimbursementExpenseYuan },
+    { key: "generalProcurement", label: "综合采购", amount: row.generalProcurementYuan },
+    { key: "bankFee", label: "银行手续费", amount: row.bankFeeYuan },
+    { key: "cashReturnFee", label: "回流手续费", amount: row.cashReturnFeeYuan },
+    {
+      key: "badDebtLoss",
+      label: "坏账损失",
+      amount: row.badDebtLossYuan,
+      amountTone: isNonZeroYuan(row.badDebtLossYuan) ? "risk" : "neutral"
+    },
+    { key: "totalOverhead", label: "费用小计", amount: row.totalOverheadExpenseYuan },
+    {
+      key: "nonOperatingIncome",
+      label: "营业外收入",
+      amount: row.nonOperatingIncomeYuan,
+      amountTone: isNonZeroYuan(row.nonOperatingIncomeYuan) ? "inflow" : "neutral"
+    }
+  ];
+}
+
+function mobileRecentOverheadFacts(row: CompanyOverheadRecentItem): JgMobileRecordFact[] {
+  return [
+    { key: "occurredOn", label: "发生日期", value: row.occurredOn, mono: true },
+    { key: "categoryLabel", label: "分类", value: row.categoryLabel },
+    { key: "companyOrAccountName", label: "公司 / 账户", value: row.companyOrAccountName, fullWidth: true }
+  ];
+}
 
 const route = useRoute();
 const router = useRouter();
@@ -376,7 +410,28 @@ onMounted(() => {
         title="月度趋势汇总"
         description="按月份统计非项目公司级各项费用、营业外收入及净公司费用，已自动排除作废、冲销与期初防重记录。"
       >
+        <div
+          v-if="compactRecords"
+          class="fr-mobile-card-list"
+        >
+          <template v-if="report?.monthlyRows.length">
+            <JgMobileRecordCard
+              v-for="row in report.monthlyRows"
+              :key="row.month"
+              :title="row.month"
+              :amount="row.netCompanyOverheadYuan"
+              amount-label="净公司费用"
+              amount-tone="auto"
+              :facts="mobileMonthlyFacts(row)"
+            />
+          </template>
+          <JgResultState
+            v-else
+            empty-title="所选期间暂无公司级费用记录"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="month"
           :data="report?.monthlyRows ?? []"
           :columns="monthlyColumns"
@@ -436,7 +491,33 @@ onMounted(() => {
         title="近期公司级费用与营业外收支明细"
         description="点击「查看原单」可直达对应报销单、综合采购单、银行扣费或营业外收入单据核查依据。"
       >
+        <div
+          v-if="compactRecords"
+          class="fr-mobile-card-list"
+        >
+          <template v-if="report?.recentItems.length">
+            <JgMobileRecordCard
+              v-for="row in report.recentItems"
+              :key="row.id"
+              :title="row.summary"
+              :status-label="row.direction === 'income' ? '营业外收入' : '公司支出'"
+              :status-tone="row.direction === 'income' ? 'success' : 'warning'"
+              :amount="row.amountYuan"
+              amount-label="金额"
+              :amount-tone="isNonZeroYuan(row.amountYuan) ? (row.direction === 'income' ? 'inflow' : 'risk') : 'neutral'"
+              :facts="mobileRecentOverheadFacts(row)"
+              :primary-action-label="safeDetailPath(row) ? '查看原单' : undefined"
+              :primary-action-to="safeDetailPath(row)"
+              :primary-action-new-tab="true"
+            />
+          </template>
+          <JgResultState
+            v-else
+            empty-title="所选期间暂无公司级费用明细"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="id"
           :data="report?.recentItems ?? []"
           :columns="recentItemColumns"
@@ -641,5 +722,10 @@ onMounted(() => {
   .fr-kpi-grid--three {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.fr-mobile-card-list {
+  display: grid;
+  gap: var(--jg-space-sm);
 }
 </style>

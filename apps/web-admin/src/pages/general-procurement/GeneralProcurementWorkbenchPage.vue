@@ -12,6 +12,7 @@ import {
   sanitizeLedgerDisplayText
 } from "../../lib/ledger-plain-text";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
+import { createPinyinSelectFilter } from "../../lib/pinyin-match";
 import {
   downloadProcurementLedger,
   fetchProcurementList,
@@ -59,6 +60,7 @@ watch(createVisible, (open) => {
   if (open) generalProcurementLeaveGuard.resetSubmitted();
 });
 const filterProjects = ref<Array<{ id: string; name: string }>>([]);
+const pinyinSelectFilter = createPinyinSelectFilter();
 let filterProjectsLoaded = false;
 let filterProjectsRequest: Promise<void> | null = null;
 async function ensureFilterProjects() {
@@ -604,7 +606,9 @@ onMounted(() => {
             <t-select
               v-model="projectFilter"
               :options="[{ label: '全部项目', value: '' }, ...filterProjects.map((project) => ({ label: project.name, value: project.id }))]"
-              placeholder="全部项目"
+              filterable
+              :filter="pinyinSelectFilter"
+              placeholder="全部项目（支持拼音）"
               @popup-visible-change="(visible: boolean) => visible && void ensureFilterProjects()"
             />
           </label>

@@ -229,7 +229,10 @@ export class ContractDiffService {
     }
 
     const signedChanges = await this.prisma.contractSignedChange.findMany({
-      where: { contractId: contract.id },
+      where: {
+        contractId: contract.id,
+        status: { notIn: ["rejected", "voided"] }
+      },
       orderBy: { sequenceNo: "asc" },
       select: {
         id: true,
@@ -251,6 +254,7 @@ export class ContractDiffService {
     const signedChangeDiffs: ContractSignedChangeDiffItem[] = [];
     let runningAgreement: string | null = versions[0]?.paymentAgreementText ?? null;
     for (const sc of signedChanges) {
+      if (sc.status === "rejected" || sc.status === "voided") continue;
       const baseVer = versionById.get(sc.baseVersionId);
       const beforeAgreement = runningAgreement ?? baseVer?.paymentAgreementText ?? null;
       const afterAgreement = sc.paymentAgreementText ?? beforeAgreement;
@@ -465,9 +469,12 @@ export class ContractDiffService {
       };
     }
 
-    // Fallback: single formal version with offline signed supplemental changes
-    if (signedChangeDiffs.length > 0) {
-      const latest = signedChangeDiffs[signedChangeDiffs.length - 1];
+    // Fallback: single formal version with active offline signed supplemental changes
+    const effectiveSignedChangeDiffs = signedChangeDiffs.filter(
+      (item) => item.status !== "rejected" && item.status !== "voided"
+    );
+    if (effectiveSignedChangeDiffs.length > 0) {
+      const latest = effectiveSignedChangeDiffs[effectiveSignedChangeDiffs.length - 1];
       const fieldDiffs: ContractDiffField[] = [
         {
           key: "amount",

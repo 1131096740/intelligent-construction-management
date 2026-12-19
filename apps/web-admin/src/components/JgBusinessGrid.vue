@@ -386,6 +386,8 @@ defineExpose({
       :editors="gridEditors"
       :source="source"
       :readonly="readonly"
+      :resize="true"
+      :hide-attribution="true"
       :can-focus="true"
       :use-clipboard="!readonly"
       :apply-on-close="true"
@@ -414,6 +416,15 @@ defineExpose({
   --rgHeaderColor: var(--jg-color-text-secondary);
   --rgCellColor: var(--jg-color-text-primary);
   --rgRowHover: var(--jg-color-bg-muted);
+}
+
+.jg-business-grid :deep(revo-grid revogr-attribution),
+.jg-business-grid :deep(revogr-attribution),
+.jg-business-grid :deep(.attribution),
+.jg-business-grid :deep(a[href*="rv-grid.com"]) {
+  display: none;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 @media (max-width: 767px) {

@@ -1,11 +1,11 @@
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     :visible="visible"
     title="岗位管理"
-    back-label="返回组织与人员管理"
+    size="large"
+    :dirty="isDirty"
     :busy="busy"
     :close-on-esc="false"
-    wide
     @close="requestClose"
   >
     <div class="role-drawer jg-surface-panel">
@@ -184,13 +184,13 @@
         </template>
       </section>
     </div>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
 import { formatBeijingDateTime } from "../../../lib/date-display";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { computed, ref, watch } from "vue";
 import {
   applyOrganizationRoleRemoval,
@@ -259,6 +259,9 @@ const impactRows = computed(() =>
   preview.value ? roleRemovalImpactRows(preview.value.impacts, props.positions) : []
 );
 const busy = computed(() => previewing.value || applying.value);
+const isDirty = computed(
+  () => props.visible && !busy.value && Boolean(selectedTarget.value || preview.value || confirmationPassword.value)
+);
 const canConfirmRemoval = computed(() =>
   canConfirmRoleRemoval(selectedTarget.value, preview.value, previewStale.value)
 );

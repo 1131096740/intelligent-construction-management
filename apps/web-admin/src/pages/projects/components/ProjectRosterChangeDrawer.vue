@@ -5,7 +5,7 @@ import { useAuthStore } from "../../../auth/auth.store";
 import { clearPendingPersonnel, loadPendingRoster, savePendingRoster, type PendingRosterChange } from "../../organization/personnel-pending";
 import { previewRosterWithCapability, applyRosterWithCapability } from "../../organization/personnel-authorized-actions";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { OrganizationApiError, fetchPersonnelResult,
   type ProjectRosterChange, type ProjectRosterChangePreview,
@@ -24,6 +24,17 @@ const auth = useAuthStore();
 const restored = loadPendingRoster(auth.user?.id ?? "");
 const phase = ref<"idle" | "reading" | "submitting">("idle");
 const busy = computed(() => phase.value !== "idle");
+const isDirty = computed(
+  () =>
+    props.visible &&
+    phase.value !== "submitting" &&
+    !uncertainChange.value &&
+    Boolean(
+      String(draft.value.values.userId ?? "").trim() ||
+        String(draft.value.values.reason ?? "").trim() ||
+        preview.value
+    )
+);
 const message = ref(restored ? "调整结果尚未确认，请沿原办理编号核对结果，暂不要重复提交。" : "");
 const password = ref("");
 const preview = ref<ProjectRosterChangePreview | null>(null);
@@ -182,10 +193,11 @@ async function repreviewPending() {
 </script>
 
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     :visible="visible"
     :title="actionLabel"
-    back-label="返回项目名册"
+    size="medium"
+    :dirty="isDirty"
     :busy="phase === 'submitting'"
     @close="requestClose"
   >
@@ -296,7 +308,7 @@ async function repreviewPending() {
         取消
       </t-button>
     </div>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <style scoped>

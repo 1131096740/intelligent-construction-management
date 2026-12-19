@@ -50,4 +50,27 @@ describe("第二批：费用报销单屏新建、台账修正、完整卡号复�
     expect(api).not.toContain("${fallback");
     expect(routes).toContain('redirect: "/费用与报销工作台?type=incidental_expense"');
   });
+
+  it("Batch 4-D：费用新建支持拼音筛选与失焦校验，退回编辑支持一步保存并重提且消除岗位前缀误报代办", () => {
+    const createPage = read("./ExpenseClaimCreatePage.vue");
+    const detailPage = read("./ExpenseClaimDetailPage.vue");
+    const spotWorkbench = read("../spot-procurement/SpotProcurementWorkbenchPage.vue");
+    const generalWorkbench = read("../general-procurement/GeneralProcurementWorkbenchPage.vue");
+
+    expect(createPage).toContain("createPinyinSelectFilter");
+    expect(createPage).toContain("validateReasonOnBlur");
+    expect(createPage).toContain("validatePaymentSubjectOnBlur");
+    expect(createPage).toContain("validateCategoryOnBlur");
+
+    expect(detailPage).toContain("保存并重新提交审批");
+    expect(detailPage).toContain("isSameExpensePerson");
+    expect(detailPage).toContain("工长");
+    expect(detailPage).toContain("submitExpenseClaimWithCapability");
+
+    expect(spotWorkbench).toContain("createPinyinSelectFilter");
+    expect(spotWorkbench).toContain("保存并前往提交审批");
+    expect(spotWorkbench).toContain("createProjectFieldError");
+
+    expect(generalWorkbench).toContain("createPinyinSelectFilter");
+  });
 });

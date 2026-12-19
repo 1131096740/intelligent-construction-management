@@ -7,7 +7,7 @@ import { createProcurement, ProcurementHttpError, ProcurementPreflightError, fet
 import { formatUnknownApiError } from "../../../api/error-message";
 import GeneralProcurementRequestGrid from "./GeneralProcurementRequestGrid.vue";
 import LegacyProcurementDraftDrawer from "./LegacyProcurementDraftDrawer.vue";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 const props = defineProps<{ visible: boolean; detail?: ProcurementDetail }>();
 const emit = defineEmits<{ "update:visible": [value: boolean]; saved: [id: string] }>();
 const categoryOptions = computed(() => options.value?.requestEntryDefinition?.fields.find(field => field.key === "category")?.options?.map(item => ({ value: item.value, label: item.label })) ?? []);
@@ -115,14 +115,13 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     @update:visible="emit('update:visible', $event)"
     @saved="emit('saved', $event)"
   />
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     v-else
     :visible="visible"
     :title="detail ? '修改综合采购申请' : '新建综合采购申请'"
     subtitle="先明确需要什么；规格、数量、单价、预计总价、到位日期及说明未定可留空。保存只是草稿，提交后才进入审批。"
-    back-label="返回综合采购"
+    size="large"
     :busy="busy"
-    wide
     @close="close"
   >
     <section class="jg-surface-panel procurement-draft-panel">
@@ -276,7 +275,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
       </div>
       </div>
     </section>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
   <t-dialog
     v-model:visible="closeConfirm"
     header="保留当前填写"

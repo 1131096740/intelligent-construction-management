@@ -1,10 +1,25 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
 import JgActionButton from "./JgActionButton.vue";
 import { fetchApprovalProgress, fetchRelatedApprovals, remindApprovalBySms, ApprovalProgressApiError, type ApprovalProgress, type ApprovalPerson } from "../api/approval-progress.api";
+
+type DelegableMeta = {
+  delegatedByName?: string | null;
+  delegatorName?: string | null;
+  isDelegated?: boolean | null;
+};
+type ApprovalPersonWithDelegation = ApprovalPerson & DelegableMeta;
+type ApprovalSignatureWithDelegation = NonNullable<ApprovalProgress["nodes"][number]["signatures"]>[number] & DelegableMeta;
+type ApprovalHistoryEntryWithDelegation = ApprovalProgress["history"][number] & DelegableMeta;
+type ReminderAwareFlow = ApprovalProgress & {
+  canInAppRemind?: boolean;
+  supportsInAppReminder?: boolean;
+  reminderChannels?: string[];
+};
+type ReminderMode = "sms" | "in_app" | "copy_fallback" | "disabled";
 
 const props = defineProps<{
   instanceId?: string;
@@ -20,14 +35,50 @@ const transitionSmsTypes = new Set([
 ]);
 const correctionStatuses = new Set(["rejected", "returned", "returned_to_applicant"]);
 const progressView = () => props.viewer ? "viewable" as const : "participant" as const;
-const flows = ref<ApprovalProgress[]>([]);
+const flows = ref<ReminderAwareFlow[]>([]);
+const historicalFlows = computed(() => flows.value.slice(1));
+const historyRoundsExpanded = ref(false);
 const loading = ref(false);
 const sending = ref(false);
 const error = ref("");
+const reminderNotes = ref<Record<string, string>>({});
+const reminderFeedback = ref<Record<string, { theme: "success" | "info"; message: string }>>({});
 let generation = 0;
 const requests = new Map<string, { requestId: string; reminderToken: string; recipientIds: string[] }>();
 const selections = ref<Record<string, { token: string; recipientIds: string[] }>>({});
 const names = (people: ApprovalPerson[], fallback = "暂无有效人员") => people.map(p => p.name).join("、") || fallback;
+const delegatorNameOf = (record: DelegableMeta | null | undefined): string => {
+  const raw = record?.delegatedByName ?? record?.delegatorName ?? "";
+  return typeof raw === "string" ? raw.trim() : "";
+};
+const delegationBadgeText = (record: DelegableMeta | null | undefined): string => {
+  const delegator = delegatorNameOf(record);
+  if (delegator) return `受托代办 · 代 ${delegator} 审批`;
+  if (record?.isDelegated) return "受托代办";
+  return "";
+};
+const historyDelegationBadge = (entry: ApprovalHistoryEntryWithDelegation): string =>
+  delegationBadgeText(entry) || delegationBadgeText(entry.actor as ApprovalPersonWithDelegation);
+const nodePeopleItems = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][number]): ApprovalPersonWithDelegation[] => {
+  if (node.rejection) return [node.rejection.actor as ApprovalPersonWithDelegation];
+  if (flow.parallelCompletion && node.signatures?.length) return node.signatures as ApprovalSignatureWithDelegation[];
+  return (node.pending.length ? node.pending : node.participants) as ApprovalPersonWithDelegation[];
+};
+const nodeDelegationBadges = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][number]): string[] => {
+  const badges = nodePeopleItems(flow, node).map(item => delegationBadgeText(item)).filter(Boolean);
+  if (node.rejection) {
+    const rejBadge = delegationBadgeText(node.rejection as DelegableMeta);
+    if (rejBadge) badges.push(rejBadge);
+  }
+  return [...new Set(badges)];
+};
+const roundStatusSummary = (flow: ApprovalProgress): string => {
+  if (flow.status === "returned_to_applicant" || flow.status === "returned") return "已退回修改";
+  if (flow.status === "rejected") return "已驳回";
+  if (flow.status === "withdrawn") return "已撤回";
+  if (flow.status === "approved") return "已通过";
+  return isActiveFlow(flow) ? "处理中" : "已结束";
+};
 const submissionNodeLabel = (flow: ApprovalProgress) =>
   flow.businessType === "payment_request" ? "提交付款申请" : "提交申请";
 const submissionPeopleLabel = (flow: ApprovalProgress) => {
@@ -71,14 +122,14 @@ async function load() {
   error.value = "";
   loading.value = true;
   try {
-    const result: ApprovalProgress[] = [];
-    if (props.instanceId) result.push(await fetchApprovalProgress(props.instanceId, progressView()));
+    const result: ReminderAwareFlow[] = [];
+    if (props.instanceId) result.push(await fetchApprovalProgress(props.instanceId, progressView()) as ReminderAwareFlow);
     else if (props.businessType && props.businessId) {
       let cursor: string | undefined;
       do {
         const page = await fetchRelatedApprovals({ businessType: props.businessType, businessId: props.businessId, cursor, view: progressView() });
         if (own !== generation) return;
-        result.push(...page.items);
+        result.push(...(page.items as ReminderAwareFlow[]));
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
     }
@@ -125,28 +176,106 @@ function selectedRecipients(flow: ApprovalProgress) {
   if (selection?.token === flow.reminderToken) {
     return eligible.filter(user => selection.recipientIds.includes(user.id));
   }
-  // 只有 1 位待办人时默认选中；多位待办人时默认不勾选，避免一键误群发，由发起人点选具体催办对象。
-  return eligible.length === 1 ? eligible : [];
+  // 单人及多位待办人均默认预选全部可催办对象，避免打开弹层后确认按钮默认禁用。
+  return eligible;
 }
 
 function selectRecipients(flow: ApprovalProgress, values: Array<string | number>) {
   selections.value[flow.id] = { token: flow.reminderToken, recipientIds: values.map(String) };
 }
 
+function hasExplicitInAppSupport(flow: ReminderAwareFlow): boolean {
+  return (
+    flow.canInAppRemind === true ||
+    flow.supportsInAppReminder === true ||
+    (Array.isArray(flow.reminderChannels) && flow.reminderChannels.includes("in_app"))
+  );
+}
+
+function isSmsUnavailableReason(reason: string | null | undefined): boolean {
+  return Boolean(reason && /短信服务尚未启用|短信.*未配置|短信.*不可用|未启用短信/.test(reason));
+}
+
+function reminderMode(flow: ReminderAwareFlow): ReminderMode {
+  if (flow.viewerOnly) return "disabled";
+  if (flow.canRemind && eligibleRecipients(flow).length) return "sms";
+  if (!isActiveFlow(flow) || !eligibleRecipients(flow).length || cooldownSeconds(flow.nextRemindAt) > 0) {
+    return "disabled";
+  }
+  if (hasExplicitInAppSupport(flow)) return "in_app";
+  if (isSmsUnavailableReason(flow.reminderUnavailableReason)) return "copy_fallback";
+  return "disabled";
+}
+
+function canTriggerReminder(flow: ReminderAwareFlow): boolean {
+  return reminderMode(flow) !== "disabled";
+}
+
+function remindConfirmText(flow: ReminderAwareFlow): string {
+  const mode = reminderMode(flow);
+  if (mode === "in_app") return "发送站内催办";
+  if (mode === "copy_fallback") return "复制催办提醒";
+  return "立即发送短信";
+}
+
+function buildFallbackReminderText(flow: ReminderAwareFlow, recipients: ApprovalPerson[], note: string): string {
+  const recipientNames = recipients.map(user => user.name).join("、");
+  const currentUrl = typeof window !== "undefined" && window.location ? window.location.href : "";
+  const parts = [
+    `【审批催办】${flow.title}（${flow.businessCode}）`,
+    `当前节点：${flow.currentNodeName}`,
+    `请 ${recipientNames} 及时办理`
+  ];
+  if (note) parts.push(`留言：${note}`);
+  if (currentUrl) parts.push(`办理链接：${currentUrl}`);
+  return parts.join("；");
+}
+
+async function copyReminderMessage(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 class ReminderStateChangedError extends Error {}
 
-async function sendReminderWithCapability(instanceId: string, requestId: string, reminderToken: string, recipientIds: string[]) {
-  const capability = await fetchApprovalProgress(instanceId);
+async function sendReminderWithCapability(instanceId: string, requestId: string, reminderToken: string, recipientIds: string[], note?: string) {
+  const capability = (await fetchApprovalProgress(instanceId)) as ReminderAwareFlow;
   const operationAllowed = capability.canRemind;
   if (!operationAllowed) throw new ReminderStateChangedError("审批状态已变化，请刷新进度");
   // Keep the recipient version confirmed on screen; the POST rejects any intervening change.
-  return remindApprovalBySms(instanceId, requestId, reminderToken, recipientIds);
+  return remindApprovalBySms(instanceId, requestId, reminderToken, recipientIds, note);
 }
 
-async function remind(flow: ApprovalProgress) {
-  if (sending.value || flow.viewerOnly || !flow.canRemind) return;
-  const recipientIds = selectedRecipients(flow).map(user => user.id);
+async function remind(flow: ReminderAwareFlow) {
+  const mode = reminderMode(flow);
+  if (sending.value || flow.viewerOnly || mode === "disabled") return;
+  const recipients = selectedRecipients(flow);
+  const recipientIds = recipients.map(user => user.id);
   if (!recipientIds.length) return;
+  const note = (reminderNotes.value[flow.id] ?? "").trim();
+  const recipientNames = recipients.map(user => user.name).join("、");
+  if (mode === "copy_fallback") {
+    const content = buildFallbackReminderText(flow, recipients, note);
+    const copied = await copyReminderMessage(content);
+    reminderFeedback.value = {
+      ...reminderFeedback.value,
+      [flow.id]: {
+        theme: copied ? "success" : "info",
+        message: copied
+          ? `已复制催办提醒给${recipientNames}${note ? `（留言：${note}）` : ""}，可直接粘贴发送。`
+          : `当前未启用短信服务，请手动复制发送：${content}`
+      }
+    };
+    reminderNotes.value = { ...reminderNotes.value, [flow.id]: "" };
+    return;
+  }
   const own = generation;
   sending.value = true;
   error.value = "";
@@ -154,9 +283,19 @@ async function remind(flow: ApprovalProgress) {
   const request = requests.get(flow.id) ?? { requestId: crypto.randomUUID(), reminderToken: flow.reminderToken, recipientIds };
   requests.set(flow.id, request);
   try {
-    const result = await sendReminderWithCapability(flow.id, request.requestId, request.reminderToken, request.recipientIds);
+    const result = (await sendReminderWithCapability(flow.id, request.requestId, request.reminderToken, request.recipientIds, note || undefined)) as ReminderAwareFlow;
     if (result.reminders.some(reminder => reminder.id === request.requestId)) requests.delete(flow.id);
-    if (own === generation) flows.value = flows.value.map(item => item.id === result.id ? result : item);
+    if (own === generation) {
+      flows.value = flows.value.map(item => item.id === result.id ? result : item);
+      reminderFeedback.value = {
+        ...reminderFeedback.value,
+        [flow.id]: {
+          theme: "success",
+          message: `${mode === "in_app" ? "已发送站内催办" : "已发送催办短信"}给${recipientNames}${note ? `（备注：${note}）` : ""}。`
+        }
+      };
+      reminderNotes.value = { ...reminderNotes.value, [flow.id]: "" };
+    }
   } catch (cause) {
     if (cause instanceof ReminderStateChangedError) {
       // Cooldown may belong to this uncertain request. Refresh before deciding whether its key can be cleared.
@@ -172,9 +311,9 @@ async function remind(flow: ApprovalProgress) {
 const nowMs = ref(Date.now());
 let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 
-function remindDisabledReason(flow: ApprovalProgress): string {
-  if (sending.value) return "正在发送催办短信，请稍候";
-  if (!flow.canRemind) {
+function remindDisabledReason(flow: ReminderAwareFlow): string {
+  if (sending.value) return "正在发送催办提醒，请稍候";
+  if (!canTriggerReminder(flow)) {
     if (flow.reminderUnavailableReason) {
       const remaining = cooldownSeconds(flow.nextRemindAt);
       return remaining > 0
@@ -183,7 +322,7 @@ function remindDisabledReason(flow: ApprovalProgress): string {
     }
     const remaining = cooldownSeconds(flow.nextRemindAt);
     if (remaining > 0) return `催办冷却中，请约 ${remaining} 秒后再试`;
-    return "当前审批状态暂不支持短信催办";
+    return "当前审批状态暂不支持催办提醒";
   }
   if (!eligibleRecipients(flow).length) {
     return "当前节点暂无可催办的待处理人";
@@ -225,6 +364,10 @@ function syncCooldownTimer() {
 watch(flows, () => { syncCooldownTimer(); });
 onBeforeUnmount(() => { stopCooldownTimer(); });
 
+watch(() => [props.instanceId, props.businessType, props.businessId], () => {
+  historyRoundsExpanded.value = false;
+  reminderFeedback.value = {};
+});
 watch(() => [props.instanceId, props.businessType, props.businessId, props.refreshKey, props.viewer], () => { void load(); }, { immediate: true });
 </script>
 
@@ -256,15 +399,52 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
     <p v-else-if="!flows.length && !error">
       暂无已提交且与你相关的审批流程。
     </p>
-    <article
-      v-for="flow in flows"
+    <template
+      v-for="(flow, flowIndex) in flows"
       :key="flow.id"
-      class="approval-progress__flow"
-      :class="{ 'approval-progress__flow--parallel': flow.parallelCompletion }"
-      :style="flow.parallelCompletion ? { '--approval-duty-count': flow.nodes.length } : undefined"
     >
+      <div
+        v-if="flowIndex === 1"
+        class="approval-progress__rounds-toggle"
+      >
+        <t-button
+          variant="outline"
+          size="small"
+          :aria-expanded="historyRoundsExpanded"
+          @click="historyRoundsExpanded = !historyRoundsExpanded"
+        >
+          {{ historyRoundsExpanded ? `收起历史退回轮次（共 ${historicalFlows.length} 轮）` : `查看历史退回轮次（共 ${historicalFlows.length} 轮）` }}
+        </t-button>
+      </div>
+      <article
+        class="approval-progress__flow"
+        :class="{
+          'approval-progress__flow--parallel': flow.parallelCompletion,
+          'approval-progress__flow--historical': flowIndex > 0,
+          'approval-progress__flow--collapsed': flowIndex > 0 && !historyRoundsExpanded
+        }"
+        :style="flow.parallelCompletion ? { '--approval-duty-count': flow.nodes.length } : undefined"
+      >
       <header class="approval-progress__flow-head">
-        <h3>{{ flow.title }} · {{ flow.businessCode }}</h3>
+        <div class="approval-progress__flow-title">
+          <h3>{{ flow.title }} · {{ flow.businessCode }}</h3>
+          <t-tag
+            v-if="historicalFlows.length && flowIndex === 0"
+            size="small"
+            theme="primary"
+            variant="light"
+          >
+            当前轮次
+          </t-tag>
+          <t-tag
+            v-else-if="flowIndex > 0"
+            size="small"
+            theme="warning"
+            variant="light"
+          >
+            历史轮次 · {{ roundStatusSummary(flow) }}
+          </t-tag>
+        </div>
         <div class="approval-progress__flow-actions">
           <ApprovalDocumentDownload
             v-if="flow.businessType && flow.businessId"
@@ -276,38 +456,58 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           <t-popconfirm
             v-if="!flow.viewerOnly"
             placement="bottom-right"
-            :confirm-btn="{ content: '立即发送短信', disabled: !selectedRecipients(flow).length || sending }"
+            :confirm-btn="{ content: remindConfirmText(flow), disabled: !selectedRecipients(flow).length || sending }"
             @confirm="remind(flow)"
           >
             <template #content>
               <div class="approval-progress__remind-content">
-                <p v-if="selectedRecipients(flow).length">将立即向{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}发送催办短信？</p>
-                <p v-else>请勾选需要催办的待处理人（默认不全选，避免打扰他人）</p>
-                <p class="approval-progress__remind-hint">确认后将立即向所选未办理人员发送催办短信，同节点 1 分钟内不可重复催办。</p>
+                <p v-if="selectedRecipients(flow).length && reminderMode(flow) === 'sms'">将立即向{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}发送催办短信？</p>
+                <p v-else-if="selectedRecipients(flow).length && reminderMode(flow) === 'in_app'">将向{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}发送站内催办提醒？</p>
+                <p v-else-if="selectedRecipients(flow).length && reminderMode(flow) === 'copy_fallback'">当前未启用短信服务，点击后将生成并复制催办内容供发给{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}。</p>
+                <p v-else>请至少保留一位需要催办的待处理人</p>
+                <p class="approval-progress__remind-hint">
+                  {{ reminderMode(flow) === 'sms' ? '确认后将立即向所选未办理人员发送催办短信（默认已全选，可按需取消），同节点冷却期内不可重复催办。' : '默认已全选当前待处理人，可按需取消勾选。' }}
+                </p>
                 <t-checkbox-group
-                  v-if="flow.canRemind && eligibleRecipients(flow).length > 1"
+                  v-if="canTriggerReminder(flow) && eligibleRecipients(flow).length > 1"
                   :value="selectedRecipients(flow).map(user => user.id)"
                   :options="eligibleRecipients(flow).map(user => ({label: recipientLabel(flow, user), value: user.id}))"
                   :disabled="sending"
                   aria-label="选择催办对象"
                   @change="selectRecipients(flow, $event)"
                 />
+                <t-textarea
+                  v-if="canTriggerReminder(flow)"
+                  :value="reminderNotes[flow.id] ?? ''"
+                  class="approval-progress__remind-note"
+                  :maxlength="100"
+                  :autosize="{ minRows: 2, maxRows: 3 }"
+                  :disabled="sending"
+                  placeholder="可选：附带简短催办留言（如：节点紧张，请优先审核）"
+                  @change="reminderNotes[flow.id] = String($event ?? '')"
+                />
               </div>
             </template>
             <JgActionButton
               theme="primary"
               variant="outline"
-              :disabled="!flow.canRemind || !eligibleRecipients(flow).length || sending"
+              :disabled="!canTriggerReminder(flow) || !eligibleRecipients(flow).length || sending"
               :disabled-reason="remindDisabledReason(flow)"
               :loading="sending"
             >
-              短信催办
+              {{ reminderMode(flow) === 'in_app' ? '站内催办' : reminderMode(flow) === 'copy_fallback' ? '催办提醒' : '短信催办' }}
             </JgActionButton>
           </t-popconfirm>
         </div>
         <p v-if="!flow.viewerOnly && flow.reminderUnavailableReason" class="approval-progress__remind-status">
           {{ flow.reminderUnavailableReason }}<span v-if="flow.nextRemindAt">（下次可催办：{{ time(flow.nextRemindAt) }}<template v-if="cooldownSeconds(flow.nextRemindAt) > 0">，约 {{ cooldownSeconds(flow.nextRemindAt) }} 秒后</template>）</span>
         </p>
+        <t-alert
+          v-if="reminderFeedback[flow.id]"
+          class="approval-progress__feedback"
+          :theme="reminderFeedback[flow.id]!.theme"
+          :message="reminderFeedback[flow.id]!.message"
+        />
       </header>
       <p v-if="flow.viewerOnly">
         你当前只有查看权。
@@ -374,6 +574,21 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
               <template v-if="!flow.parallelCompletion || node.mode === '会签' || node.participants.length > 1">{{ node.mode }} · </template>
               {{ nodePeople(flow, node) }}
             </p>
+            <div
+              v-if="nodeDelegationBadges(flow, node).length"
+              class="approval-progress__delegation-row"
+            >
+              <t-tag
+                v-for="badge in nodeDelegationBadges(flow, node)"
+                :key="badge"
+                size="small"
+                theme="warning"
+                variant="light"
+                class="approval-progress__delegation-badge"
+              >
+                {{ badge }}
+              </t-tag>
+            </div>
             <span class="approval-progress__node-status">{{ node.status === '处理中' ? (flow.parallelCompletion ? '待审批' : '当前办理') : node.status }}</span>
             <p v-if="node.rejection && flow.parallelCompletion" class="approval-progress__signed-time">
               <time :datetime="node.rejection.actedAt" :title="time(node.rejection.actedAt)">{{ shortTime(node.rejection.actedAt) }}</time>
@@ -437,7 +652,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
       />
       <details
         v-if="flow.history.length"
-        open
+        :open="flowIndex === 0"
       >
         <summary>处理记录</summary>
         <ul>
@@ -445,13 +660,23 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             v-for="entry in flow.history"
             :key="entry.id"
           >
-            {{ time(entry.createdAt) }} · {{ entry.actor.name }} · {{ entry.action }}<span v-if="entry.comment">：{{ entry.comment }}</span>
+            {{ time(entry.createdAt) }} · {{ entry.actor.name }}
+            <t-tag
+              v-if="historyDelegationBadge(entry)"
+              size="small"
+              theme="warning"
+              variant="light"
+              class="approval-progress__delegation-badge"
+            >
+              {{ historyDelegationBadge(entry) }}
+            </t-tag>
+            · {{ entry.action }}<span v-if="entry.comment">：{{ entry.comment }}</span>
           </li>
         </ul>
       </details>
       <details
         v-if="flow.reminders.length"
-        open
+        :open="flowIndex === 0"
       >
         <summary>短信催办记录</summary>
         <ul>
@@ -472,7 +697,8 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           </li>
         </ul>
       </details>
-    </article>
+      </article>
+    </template>
   </section>
 </template>
 
@@ -491,6 +717,43 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   margin-block: var(--jg-space-md);
 }
 .approval-progress__flow-head h3 { margin: 0; }
+.approval-progress__flow-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.approval-progress__rounds-toggle {
+  display: flex;
+  align-items: center;
+  padding-top: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) dashed var(--jg-color-border);
+}
+.approval-progress__flow--historical {
+  background: var(--jg-color-bg-muted);
+  padding: var(--jg-space-md);
+  border-radius: var(--jg-radius-panel);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.approval-progress__flow--collapsed {
+  display: none;
+}
+.approval-progress__delegation-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  grid-column: 1 / -1;
+}
+.approval-progress__delegation-badge {
+  margin-inline: var(--jg-space-xs);
+}
+.approval-progress__feedback {
+  flex-basis: 100%;
+}
+.approval-progress__remind-note {
+  margin-top: var(--jg-space-sm);
+}
 .approval-progress__flow-actions {
   display: flex;
   flex-wrap: wrap;

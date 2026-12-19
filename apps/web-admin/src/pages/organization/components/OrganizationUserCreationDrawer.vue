@@ -1,8 +1,9 @@
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     :visible="visible"
     title="新增人员和账号"
-    back-label="返回组织与人员管理"
+    size="medium"
+    :dirty="isDirty"
     :busy="submitting"
     :close-on-esc="false"
     @close="requestClose"
@@ -113,14 +114,14 @@
         </div>
       </template>
     </div>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
 import { ORGANIZATION_USER_ENTRY_DEFINITION, type BusinessEntryDraftPayload, type RoleKey } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { computed, reactive, ref, watch } from "vue";
 import {
   createOrganizationUser,
@@ -161,6 +162,13 @@ const form = reactive(emptyOrganizationUserCreationForm());
 const submitting = ref(false);
 const message = ref("");
 const createdResult = ref<CreateOrganizationUserResult | null>(null);
+const isDirty = computed(
+  () =>
+    props.visible &&
+    !submitting.value &&
+    !createdResult.value &&
+    Boolean(form.phone.trim() || form.departmentId || form.initialRoleKey || form.projectId)
+);
 const dualScopeRole = computed(() => DUAL_SCOPE_ORGANIZATION_ROLE_KEYS.includes(form.initialRoleKey as RoleKey));
 const requiresProject = computed(
   () =>

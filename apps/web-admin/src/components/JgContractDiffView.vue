@@ -91,6 +91,13 @@ function textSegments(before: string, after: string) {
   return computeTextDiffSegments(before, after);
 }
 
+function formatChangeDate(value: string | null | undefined): string {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" });
+}
+
 function milestoneTag(status: string): { theme: "success" | "danger" | "warning" | "default"; label: string } {
   if (status === "added") return { theme: "success", label: "新增阶段" };
   if (status === "removed") return { theme: "danger", label: "删除阶段" };
@@ -164,14 +171,20 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
           >
             <span class="diff-cell__caption">变更前</span>
             <div
-              v-if="field.kind === 'multiline' && field.changed"
+              v-if="field.changed"
               class="diff-cell__text"
+              :class="{ 'jg-money': field.kind === 'money' }"
             >
-              <span
+              <template
                 v-for="(seg, idx) in textSegments(field.before, field.after).beforeSegments"
                 :key="idx"
-                :class="seg.kind === 'removed' ? 'diff-token--removed' : ''"
-              >{{ seg.text }}</span>
+              >
+                <del
+                  v-if="seg.kind === 'removed'"
+                  class="diff-token--removed"
+                >{{ seg.text }}</del>
+                <span v-else>{{ seg.text }}</span>
+              </template>
             </div>
             <div
               v-else
@@ -188,14 +201,20 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
           >
             <span class="diff-cell__caption">变更后</span>
             <div
-              v-if="field.kind === 'multiline' && field.changed"
+              v-if="field.changed"
               class="diff-cell__text"
+              :class="{ 'jg-money': field.kind === 'money' }"
             >
-              <span
+              <template
                 v-for="(seg, idx) in textSegments(field.before, field.after).afterSegments"
                 :key="idx"
-                :class="seg.kind === 'added' ? 'diff-token--added' : ''"
-              >{{ seg.text }}</span>
+              >
+                <ins
+                  v-if="seg.kind === 'added'"
+                  class="diff-token--added"
+                >{{ seg.text }}</ins>
+                <span v-else>{{ seg.text }}</span>
+              </template>
             </div>
             <div
               v-else
@@ -239,7 +258,25 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
               :class="{ 'diff-cell--removed': m.status === 'removed' || m.status === 'changed' }"
             >
               <span class="diff-cell__caption">旧版约定</span>
-              <div class="diff-cell__text">
+              <div
+                v-if="m.status === 'changed' && m.beforeText && m.afterText"
+                class="diff-cell__text"
+              >
+                <template
+                  v-for="(seg, idx) in textSegments(m.beforeText, m.afterText).beforeSegments"
+                  :key="idx"
+                >
+                  <del
+                    v-if="seg.kind === 'removed'"
+                    class="diff-token--removed"
+                  >{{ seg.text }}</del>
+                  <span v-else>{{ seg.text }}</span>
+                </template>
+              </div>
+              <div
+                v-else
+                class="diff-cell__text"
+              >
                 {{ m.beforeText ?? "—（无此阶段）" }}
               </div>
             </div>
@@ -248,7 +285,25 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
               :class="{ 'diff-cell--added': m.status === 'added' || m.status === 'changed' }"
             >
               <span class="diff-cell__caption">新版约定</span>
-              <div class="diff-cell__text">
+              <div
+                v-if="m.status === 'changed' && m.beforeText && m.afterText"
+                class="diff-cell__text"
+              >
+                <template
+                  v-for="(seg, idx) in textSegments(m.beforeText, m.afterText).afterSegments"
+                  :key="idx"
+                >
+                  <ins
+                    v-if="seg.kind === 'added'"
+                    class="diff-token--added"
+                  >{{ seg.text }}</ins>
+                  <span v-else>{{ seg.text }}</span>
+                </template>
+              </div>
+              <div
+                v-else
+                class="diff-cell__text"
+              >
                 {{ m.afterText ?? "—（已移除）" }}
               </div>
             </div>
@@ -258,11 +313,11 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
     </div>
 
     <div
-      v-if="diff.signedChangeDiffs?.length && diff.sourceKind === 'version'"
+      v-if="diff.signedChangeDiffs?.length"
       class="jg-contract-diff__section"
     >
       <h3 class="jg-contract-diff__sub-title">
-        已签线下补充协议变动记录
+        {{ diff.sourceKind === "signed_change" ? "已签变更摘要记录" : "已签线下补充协议变动记录" }}（共 {{ diff.signedChangeDiffs.length }} 份）
       </h3>
       <ul class="signed-change-diff-list">
         <li
@@ -271,19 +326,73 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
           class="signed-change-diff-item"
         >
           <div class="signed-change-diff-item__head">
-            <strong>第 {{ item.sequenceNo }} 次补充 · {{ item.summary }}</strong>
-            <t-tag
-              size="small"
-              :theme="item.status === 'approved' ? 'success' : item.status === 'rejected' ? 'danger' : 'warning'"
-              variant="light"
-            >
-              {{ item.statusLabel }}
-            </t-tag>
+            <div class="signed-change-diff-item__title">
+              <strong>第 {{ item.sequenceNo }} 次补充 · {{ item.summary }}</strong>
+              <span
+                v-if="formatChangeDate(item.createdAt)"
+                class="signed-change-diff-item__date"
+              >{{ formatChangeDate(item.createdAt) }}</span>
+            </div>
+            <div class="signed-change-diff-item__tags">
+              <t-tag
+                v-if="item.deltaPercent !== null && item.deltaPercent !== undefined"
+                size="small"
+                :theme="item.deltaPercent >= 0 ? 'warning' : 'success'"
+                variant="light"
+                class="jg-money"
+              >
+                {{ item.deltaPercent >= 0 ? `+${item.deltaPercent.toFixed(2)}%` : `${item.deltaPercent.toFixed(2)}%` }}
+              </t-tag>
+              <t-tag
+                size="small"
+                :theme="item.status === 'approved' ? 'success' : item.status === 'rejected' ? 'danger' : 'warning'"
+                variant="light"
+              >
+                {{ item.statusLabel }}
+              </t-tag>
+            </div>
           </div>
           <div class="signed-change-diff-item__amounts jg-money">
-            <span class="diff-token--removed">原金额：{{ item.beforeAmountYuan ? `¥${item.beforeAmountYuan}` : "—" }}</span>
-            <span>→</span>
-            <span class="diff-token--added">变更后：{{ item.afterAmountYuan ? `¥${item.afterAmountYuan}` : "—" }}（增减 ¥{{ item.deltaAmountYuan }}）</span>
+            <del class="diff-token--removed">原金额：{{ item.beforeAmountYuan ? `¥${item.beforeAmountYuan}` : "—" }}</del>
+            <span aria-hidden="true">→</span>
+            <ins class="diff-token--added">变更后：{{ item.afterAmountYuan ? `¥${item.afterAmountYuan}` : "—" }}（增减 ¥{{ item.deltaAmountYuan }}）</ins>
+          </div>
+          <div
+            v-if="item.beforePaymentAgreement || item.afterPaymentAgreement"
+            class="diff-row__columns signed-change-diff-item__agreement"
+          >
+            <div class="diff-cell diff-cell--removed">
+              <span class="diff-cell__caption">原付款约定</span>
+              <div class="diff-cell__text">
+                <template
+                  v-for="(seg, idx) in textSegments(item.beforePaymentAgreement ?? '', item.afterPaymentAgreement ?? '').beforeSegments"
+                  :key="idx"
+                >
+                  <del
+                    v-if="seg.kind === 'removed'"
+                    class="diff-token--removed"
+                  >{{ seg.text }}</del>
+                  <span v-else>{{ seg.text }}</span>
+                </template>
+                <span v-if="!item.beforePaymentAgreement">—</span>
+              </div>
+            </div>
+            <div class="diff-cell diff-cell--added">
+              <span class="diff-cell__caption">新付款约定</span>
+              <div class="diff-cell__text">
+                <template
+                  v-for="(seg, idx) in textSegments(item.beforePaymentAgreement ?? '', item.afterPaymentAgreement ?? '').afterSegments"
+                  :key="idx"
+                >
+                  <ins
+                    v-if="seg.kind === 'added'"
+                    class="diff-token--added"
+                  >{{ seg.text }}</ins>
+                  <span v-else>{{ seg.text }}</span>
+                </template>
+                <span v-if="!item.afterPaymentAgreement">—</span>
+              </div>
+            </div>
           </div>
         </li>
       </ul>
@@ -328,6 +437,8 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
+  container-name: jg-contract-diff;
+  container-type: inline-size;
 }
 
 .jg-contract-diff__header {
@@ -423,13 +534,15 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
 }
 
 .diff-cell--removed {
-  background: var(--jg-color-bg-danger-soft);
-  border-color: var(--jg-color-danger);
+  background: var(--jg-color-bg-surface);
+  border-color: var(--jg-color-border);
+  border-inline-start: var(--jg-border-width-accent) solid var(--jg-color-danger);
 }
 
 .diff-cell--added {
-  background: var(--jg-color-bg-success-soft);
-  border-color: var(--jg-color-success);
+  background: var(--jg-color-bg-surface);
+  border-color: var(--jg-color-border);
+  border-inline-start: var(--jg-border-width-accent) solid var(--jg-color-success);
 }
 
 .diff-cell__caption {
@@ -446,7 +559,7 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
 }
 
 .diff-token--removed {
-  padding: 0 2px;
+  padding-inline: 2px;
   border-radius: 2px;
   background: var(--jg-color-bg-danger-soft);
   color: var(--jg-color-danger);
@@ -454,11 +567,12 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
 }
 
 .diff-token--added {
-  padding: 0 2px;
+  padding-inline: 2px;
   border-radius: 2px;
   background: var(--jg-color-bg-success-soft);
   color: var(--jg-status-success-ink);
   font-weight: var(--jg-font-weight-semibold);
+  text-decoration: none;
 }
 
 .jg-contract-diff__section {
@@ -500,12 +614,39 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
   font-size: var(--jg-font-size-body);
 }
 
+.signed-change-diff-item__title,
+.signed-change-diff-item__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.signed-change-diff-item__date {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
 .signed-change-diff-item__amounts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
   font-size: var(--jg-font-size-meta);
+}
+
+.signed-change-diff-item__agreement {
+  margin-top: var(--jg-space-xs);
+}
+
+@container jg-contract-diff (max-width: 720px) {
+  .diff-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-sm);
+  }
+  .diff-row__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @container jg-page (max-width: 820px) {

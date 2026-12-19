@@ -1,7 +1,16 @@
+<script lang="ts">
+import { ref as moduleRef } from "vue";
+
+const activeKeyboardTableRegistry: symbol[] = [];
+const activeKeyboardToken = moduleRef<symbol | null>(null);
+</script>
+
 <script setup lang="ts" generic="TRow extends TableRowData = TableRowData">
 import {
   computed,
+  h,
   nextTick,
+  onBeforeUnmount,
   onMounted,
   onUpdated,
   provide,
@@ -14,7 +23,9 @@ import {
 } from "vue";
 import type { PrimaryTableCol, TableRowData, TableSort } from "tdesign-vue-next";
 import { LEDGER_VIEWPORT_MAX_HEIGHT } from "../lib/ledger-totals";
+import { useListKeyboardNav } from "../lib/use-list-keyboard-nav";
 import type { PersonalTableDensity } from "../app/personal-table-preferences";
+import JgCopyText from "./JgCopyText.vue";
 import LedgerColumnSettings from "./LedgerColumnSettings.vue";
 import {
   JG_LEDGER_DENSITY_OPTIONS,
@@ -90,6 +101,7 @@ const emit = defineEmits<{
   "active-change": [highlightRowKeys: Array<string | number>, context?: unknown];
   "row-click": [context: unknown];
   "row-dblclick": [context: unknown];
+  "row-activate": [context: { row: TRow; rowIndex: number }];
   "page-change": [pageInfo: unknown, newDataSource?: unknown];
   "change": [data: unknown, context?: unknown];
   "reset-preferences": [];
@@ -124,11 +136,117 @@ const effectiveDensity = computed<PersonalTableDensity>(() => {
 
 provide(JG_LEDGER_TABLE_DENSITY_KEY, effectiveDensity);
 
-const effectiveColumns = computed<PrimaryTableCol<TRow>[]>(() => {
-  if (props.preferences) {
-    return unref(props.preferences.resolvedColumns);
+const COPYABLE_COLUMN_KEY_RE = /(?:^|[_-])(?:code|account|bankAccount)$|(?:No|Number|Code|Account)$/u;
+const instanceKeyboardToken = Symbol("jg-ledger-table-kbd");
+
+function claimKeyboardTableFocus() {
+  activeKeyboardToken.value = instanceKeyboardToken;
+  const idx = activeKeyboardTableRegistry.indexOf(instanceKeyboardToken);
+  if (idx >= 0) {
+    activeKeyboardTableRegistry.splice(idx, 1);
   }
-  return props.columns ?? [];
+  activeKeyboardTableRegistry.unshift(instanceKeyboardToken);
+}
+
+const isActiveKeyboardTable = computed(() => {
+  if (activeKeyboardToken.value === instanceKeyboardToken) return true;
+  if (activeKeyboardTableRegistry.length === 0) return true;
+  return activeKeyboardTableRegistry[0] === instanceKeyboardToken;
+});
+
+function scrollKeyboardActiveRowIntoView() {
+  void nextTick(() => {
+    const root = regionRef.value;
+    if (!root || typeof root.querySelector !== "function") return;
+    const rowEl = root.querySelector<HTMLElement>("tbody tr.jg-ledger-table__row--keyboard-active");
+    rowEl?.scrollIntoView?.({ block: "nearest" });
+  });
+}
+
+function activateKeyboardRow(rowIndex: number) {
+  const row = props.data[rowIndex];
+  if (!row) return;
+  emit("row-activate", { row, rowIndex });
+  const root = regionRef.value;
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  const rows = root.querySelectorAll<HTMLElement>("tbody > tr");
+  const targetRow = rows[rowIndex];
+  if (!targetRow) return;
+  const primaryAction = targetRow.querySelector<HTMLElement>(
+    ".jg-business-record-link, a[href], td.jg-col-role--actions button"
+  );
+  primaryAction?.click();
+}
+
+const { activeIndex: keyboardActiveIndex } = useListKeyboardNav({
+  itemsCount: () => props.data.length,
+  enabled: () => isActiveKeyboardTable.value && !props.loading,
+  onActivate: activateKeyboardRow,
+  onActiveChange: (index) => {
+    if (index >= 0) {
+      scrollKeyboardActiveRowIntoView();
+    }
+  }
+});
+
+const effectiveRowClassName = computed(() => {
+  if (keyboardActiveIndex.value < 0) return props.rowClassName;
+  const activeIdx = keyboardActiveIndex.value;
+  const baseClassName = props.rowClassName;
+  return (context: { row: TRow; rowIndex: number }) => {
+    const base =
+      typeof baseClassName === "function"
+        ? baseClassName(context as never)
+        : baseClassName;
+    if (context.rowIndex !== activeIdx) return base ?? "";
+    if (!base) return "jg-ledger-table__row--keyboard-active";
+    if (Array.isArray(base)) return [...base, "jg-ledger-table__row--keyboard-active"];
+    return `${String(base)} jg-ledger-table__row--keyboard-active`;
+  };
+});
+
+function isCopyableColumn(col: PrimaryTableCol<TRow>): boolean {
+  const key = String(col.colKey ?? "");
+  if (!key || key === "selection" || key === "actions" || key === "operation") return false;
+  const className = typeof col.className === "string" ? col.className : "";
+  if (className.includes("jg-col-role--code") || className.includes("jg-col-role--money")) {
+    return true;
+  }
+  return COPYABLE_COLUMN_KEY_RE.test(key);
+}
+
+const effectiveColumns = computed<PrimaryTableCol<TRow>[]>(() => {
+  const rawColumns = props.preferences
+    ? unref(props.preferences.resolvedColumns)
+    : props.columns ?? [];
+  return rawColumns.map((col) => {
+    const key = String(col.colKey ?? "");
+    if (!isCopyableColumn(col) || col.cell || (key && slots[key])) {
+      return col;
+    }
+    const className = typeof col.className === "string" ? col.className : "";
+    const isMoney = className.includes("jg-col-role--money");
+    const label = typeof col.title === "string" ? col.title : "";
+    return {
+      ...col,
+      cell: (cellH: unknown, context: { row: TRow }) => {
+        const raw = (context.row as Record<string, unknown>)[key];
+        const text = raw === null || raw === undefined ? "" : String(raw).trim();
+        if (!text || text === "—" || text === "-") {
+          const empty = props.cellEmptyContent;
+          if (typeof empty === "function") {
+            return empty(cellH as never, context as never);
+          }
+          return empty ?? props.emptyCellText ?? "—";
+        }
+        return h(JgCopyText, {
+          text,
+          label,
+          mono: !isMoney
+        });
+      }
+    };
+  });
 });
 
 const effectiveSort = computed<TableSort | undefined>(() => {
@@ -309,7 +427,18 @@ function handleTableChange(data: unknown, context?: unknown) {
 }
 
 onMounted(() => {
+  activeKeyboardTableRegistry.push(instanceKeyboardToken);
   applyHeaderScopes();
+});
+
+onBeforeUnmount(() => {
+  const idx = activeKeyboardTableRegistry.indexOf(instanceKeyboardToken);
+  if (idx >= 0) {
+    activeKeyboardTableRegistry.splice(idx, 1);
+  }
+  if (activeKeyboardToken.value === instanceKeyboardToken) {
+    activeKeyboardToken.value = null;
+  }
 });
 
 onUpdated(() => {
@@ -385,6 +514,8 @@ defineExpose({
     <div
       ref="regionRef"
       :class="tableRegionClasses"
+      @pointerdown="claimKeyboardTableFocus"
+      @focusin="claimKeyboardTableFocus"
     >
       <t-table
         ref="tableRef"
@@ -413,7 +544,7 @@ defineExpose({
         :cell-empty-content="effectiveCellEmptyContent"
         :max-height="effectiveMaxHeight"
         :height="height"
-        :row-class-name="rowClassName"
+        :row-class-name="effectiveRowClassName"
         :row-attributes="rowAttributes"
         :pagination="pagination"
         :disable-data-page="disableDataPage"
@@ -495,6 +626,14 @@ defineExpose({
 .jg-ledger-table__region :deep(.t-table tbody > tr:hover > td),
 .jg-ledger-table__region :deep(.t-table tbody > tr.t-table__row--hover > td) {
   background: var(--jg-color-bg-table-hover);
+}
+
+.jg-ledger-table__region :deep(.t-table tbody > tr.jg-ledger-table__row--keyboard-active > td) {
+  background: var(--jg-color-bg-brand-soft);
+}
+
+.jg-ledger-table__region :deep(.t-table tbody > tr.jg-ledger-table__row--keyboard-active > td:first-child) {
+  border-left: 3px solid var(--jg-color-brand);
 }
 
 .jg-ledger-table__region :deep(.t-table tfoot td) {

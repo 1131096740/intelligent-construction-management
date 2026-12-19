@@ -1,7 +1,16 @@
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
 
-export interface ApprovalPerson { id: string; name: string }
+export interface ApprovalPerson {
+  id: string;
+  name: string;
+  isDelegated?: boolean;
+  delegatedByUserId?: string;
+  delegatedByName?: string;
+  actedByUserId?: string;
+  actedByName?: string;
+  delegationNote?: string;
+}
 export interface ApprovalNodeRejection {
   id: string;
   actor: ApprovalPerson;
@@ -46,14 +55,17 @@ export interface ApprovalProgress {
   resultLabel?: string | null;
   rejection?: ApprovalRoundRejection | null;
   nodes: Array<{ name: string; mode: string; status: string; participants: ApprovalPerson[]; pending: ApprovalPerson[]; legacyRoster: boolean;
-    signatures?: Array<{ id: string; name: string; role: string; signedAt: string }>;
+    signatures?: Array<{ id: string; name: string; role: string; signedAt: string; isDelegated?: boolean; delegatedByUserId?: string; delegatedByName?: string; delegationNote?: string }>;
     rejection?: ApprovalNodeRejection | null }>;
-  pendingRecipients: ApprovalPerson[]; remindableRecipients?: ApprovalPerson[]; reminderToken: string; canRemind: boolean; reminderUnavailableReason: string | null; nextRemindAt: string | null;
+  pendingRecipients: ApprovalPerson[]; remindableRecipients?: ApprovalPerson[]; reminderToken: string; canRemind: boolean; canInAppRemind?: boolean; remindChannel?: "sms" | "in_app" | null; reminderUnavailableReason: string | null; smsReminderUnavailableReason?: string | null; inAppReminderUnavailableReason?: string | null; nextRemindAt: string | null;
+  channel?: "sms" | "in_app";
+  remindedCount?: number;
+  message?: string;
   parallelCompletion?: { completed: number; total: number };
   viewerOnly: boolean;
   canHandle: boolean;
-  history: Array<{ id: string; actor: ApprovalPerson; action: string; comment: string | null; createdAt: string }>;
-  reminders: Array<{ id: string; actor: ApprovalPerson; createdAt: string; recipients: ApprovalPerson[]; results: Array<{ userId: string; status: string; message: string }>; pending: boolean }>;
+  history: Array<{ id: string; actor: ApprovalPerson; action: string; comment: string | null; createdAt: string; isDelegated?: boolean; delegatedByUserId?: string; delegatedByName?: string; delegatedToUserId?: string; delegatedToName?: string; delegationNote?: string }>;
+  reminders: Array<{ id: string; actor: ApprovalPerson; createdAt: string; channel?: "sms" | "in_app"; note?: string; recipients: ApprovalPerson[]; results: Array<{ userId: string; status: string; message: string }>; pending: boolean }>;
 }
 
 export type ApprovalProgressItem = ApprovalProgress;
@@ -84,9 +96,11 @@ export async function fetchApprovalProgress(instanceId: string, view: "participa
   return read<ApprovalProgress>(await apiFetch(`/approval-progress/${encodeURIComponent(instanceId)}${query}`));
 }
 
-export async function remindApprovalBySms(instanceId: string, requestId: string, reminderToken: string, recipientIds?: string[]) {
+export async function remindApprovalBySms(instanceId: string, requestId: string, reminderToken: string, recipientIds?: string[], note?: string) {
   return read<ApprovalProgress>(await apiFetch(`/approval-progress/${encodeURIComponent(instanceId)}/remind`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId, reminderToken, recipientIds })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requestId, reminderToken, recipientIds, ...(note !== undefined ? { note } : {}) })
   }));
 }
 
@@ -115,7 +129,8 @@ export interface UserOptionReadModel {
 export type ApprovalDelegationDutyScope =
   | { actionKey: "spot_procurement.approve"; resourceType: "spot_procurement_approval_duty" }
   | { actionKey: "general_procurement.approve"; resourceType: "general_procurement_approval_duty" }
-  | { actionKey: "fund_account.balance.review"; resourceType: "fund_account_balance_review_duty" };
+  | { actionKey: "fund_account.balance.review"; resourceType: "fund_account_balance_review_duty" }
+  | { actionKey: "fund_account.principal_return.review"; resourceType: "registered_principal_return" };
 export type CreateApprovalDelegationPayload = {
   resourceId?: string; toUserId: string; startsAt: string; endsAt: string;
 } & (ApprovalDelegationDutyScope | { actionKey?: never; resourceType?: never });

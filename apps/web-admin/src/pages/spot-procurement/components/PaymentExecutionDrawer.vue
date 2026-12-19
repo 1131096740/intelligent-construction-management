@@ -7,7 +7,7 @@ import type {
   SpotProcurementPaymentMethod
 } from "../../../api/spot-procurement.api";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { centsTextToYuanText } from "../../../lib/money";
 import {
   defaultSpotPaymentExecutionDraft,
@@ -87,6 +87,13 @@ const activeExecutions = computed(() =>
   props.existingExecutions.filter((execution) => execution.active)
 );
 const locked = computed(() => Boolean(props.lockedAttempt));
+const isDirty = computed(
+  () =>
+    props.visible &&
+    !props.busy &&
+    !locked.value &&
+    Boolean(confirming.value || voucherFiles.value.length > 0 || form.confirmationPassword)
+);
 
 watch(
   () => props.visible,
@@ -203,13 +210,14 @@ function setInnerInputLabel(
 </script>
 
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     v-model:visible="drawerVisible"
     title="实际付款与凭证"
     subtitle="每笔实付独立冻结金额、时间、方式、渠道和凭证"
-    back-label="返回零星付款详情"
+    size="medium"
+    :dirty="isDirty"
     :busy="busy"
-    page-class="payment-execution-drawer"
+    drawer-class="payment-execution-drawer"
   >
     <div class="payment-execution-drawer__body jg-surface-panel">
       <t-alert
@@ -323,7 +331,7 @@ function setInnerInputLabel(
         {{ locked && !confirming ? "重试登记" : confirming ? (confirmLabel || "确认登记") : "继续核对" }}
       </t-button>
     </template>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <style scoped>

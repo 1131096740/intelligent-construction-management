@@ -1,11 +1,11 @@
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     :visible="visible"
     title="新增岗位"
-    back-label="返回组织与人员管理"
+    size="large"
+    :dirty="isDirty"
     :busy="busy"
     :close-on-esc="false"
-    wide
     @close="requestClose"
   >
     <div class="addition-drawer jg-surface-panel">
@@ -163,14 +163,14 @@
         />
       </section>
     </div>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
 import { ORGANIZATION_ROLE_ENTRY_DEFINITION, type BusinessEntryDraftPayload, type RoleKey } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { computed, ref, watch } from "vue";
 import {
   applyOrganizationRoleAddition,
@@ -250,6 +250,9 @@ const selectionDisabled = computed(
   () => busy.value || !props.user || props.user.status !== "active"
 );
 const busy = computed(() => previewing.value || applying.value);
+const isDirty = computed(
+  () => props.visible && !busy.value && Boolean(roleKey.value || projectId.value || preview.value)
+);
 const canConfirmAddition = computed(() =>
   canConfirmRoleAddition(selectedTarget.value, preview.value, previewStale.value)
 );

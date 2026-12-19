@@ -86,4 +86,75 @@ describe("payment detail extracted read-only tabs", () => {
     expect(audit.html).toContain('target="_blank"');
     expect(audit.html).toContain('rel="noopener noreferrer"');
   });
+
+  it("replaces placeholder snapshot options with a compact summary and fixes invoice requirement contradiction", async () => {
+    const { html } = await renderPaymentComponent(PaymentDetailOverviewTab, {
+      businessEntryHistory: [
+        {
+          sceneKey: "payment_request",
+          definitionVersion: 1,
+          revision: 1,
+          frozenAt: "2026-12-19T10:00:00.000Z",
+          target: { entityType: "payment_request", entityId: "p-1" },
+          definition: {
+            key: "payment_request",
+            entityType: "payment_request",
+            version: 1,
+            name: "付款申请",
+            description: "",
+            rules: [],
+            fields: [
+              { key: "code", label: "付款编号", type: "text", order: 1, required: true, scope: "header" },
+              {
+                key: "settlementId",
+                label: "关联结算",
+                type: "single_select",
+                order: 2,
+                required: true,
+                scope: "header",
+                options: [{ value: "s-1", label: "已选已签结算" }]
+              },
+              {
+                key: "contractId",
+                label: "关联合同",
+                type: "single_select",
+                order: 3,
+                required: true,
+                scope: "header",
+                options: [{ value: "c-1", label: "已选合同" }]
+              },
+              {
+                key: "requestedAmountYuan",
+                label: "申请金额",
+                type: "money",
+                order: 4,
+                required: true,
+                scope: "header"
+              }
+            ]
+          },
+          values: {
+            code: "FK-2026-0393",
+            settlementId: "s-1",
+            contractId: "c-1",
+            requestedAmountYuan: "10000.00"
+          }
+        }
+      ],
+      overviewMeta: [{ label: "审批状态", value: "已通过", tone: "success" }],
+      baseInfo: [
+        { label: "付款约定原文", value: "验收合格后凭增值税专用发票付款" },
+        { label: "发票要求", value: "不要求发票" }
+      ],
+      traceRules: ["审批通过不等于已付款"],
+      executionBlockMessage: "请由出纳登记实付"
+    });
+
+    expect(html).toContain("提交冻结核心摘要");
+    expect(html).toContain("FK-2026-0393");
+    expect(html).toContain("¥10,000.00");
+    expect(html).not.toContain("已选已签结算");
+    expect(html).not.toContain("已选合同");
+    expect(html).toContain("未单独登记结构化要求（请以付款约定原文为准）");
+  });
 });

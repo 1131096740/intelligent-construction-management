@@ -1,9 +1,9 @@
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     v-model:visible="visible"
     title="主体历史"
     subtitle="不可覆盖的主体版本记录。"
-    back-label="返回我方公司主体"
+    size="medium"
   >
     <section class="jg-surface-panel company-entity-history-panel">
       <BusinessFeedback
@@ -64,7 +64,7 @@
         description="当前主体尚未形成可展示的历史记录。"
       />
     </section>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <script setup lang="ts">
@@ -75,7 +75,7 @@ import {
 } from "../../../api/company-entity.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import {
   companyEntityActionLabel,

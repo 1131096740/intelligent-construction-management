@@ -14,7 +14,9 @@ import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../../components/JgResultState.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
   PROJECT_MODE_FILTER_OPTIONS,
@@ -23,6 +25,26 @@ import {
   internalBankPositionTag,
   reportAmountToneClass
 } from "../finance-reports.helpers";
+
+const compactRecords = useCompactViewport();
+
+function mobileProjectFacts(row: ProjectsOverviewComparisonRow): JgMobileRecordFact[] {
+  return [
+    { key: "ownerContract", label: "业主合同额", amount: row.ownerContractAmountYuan },
+    { key: "ownerSettled", label: "业主已结收入", amount: row.ownerSettledIncomeYuan },
+    { key: "confirmedCost", label: "已确认成本", amount: row.confirmedCostYuan },
+    {
+      key: "operatingProfit",
+      label: "经营毛利",
+      amount: row.operatingProfitYuan,
+      amountTone: "auto"
+    },
+    { key: "grossMargin", label: "毛利率", value: row.grossMarginPercent ?? "—" },
+    { key: "ownerReceived", label: "业主已收款", amount: row.ownerReceivedYuan },
+    { key: "externalPaid", label: "对外实付", amount: row.externalPaidYuan },
+    { key: "unpaidPayable", label: "应付未付", amount: row.unpaidPayableYuan }
+  ];
+}
 
 const route = useRoute();
 const router = useRouter();
@@ -333,7 +355,55 @@ onMounted(() => {
       title="多项目经营盈亏与现金流横向对比"
       description="点击任意项目名称即可直达该项目经营总览；内部银行净头寸为正表示存池结余（绿标），为负表示占用资金池（红标）。"
     >
+      <div
+        v-if="compactRecords"
+        class="fr-mobile-card-list"
+      >
+        <t-loading
+          v-if="loading && !(report?.rows.length)"
+          text="正在读取项目对比表"
+        />
+        <template v-else-if="report?.rows.length">
+          <JgMobileRecordCard
+            v-for="row in report.rows"
+            :key="row.projectId"
+            :title="row.projectName"
+            :code="row.projectCode || undefined"
+            :status-label="internalBankPositionTag(row.internalBankNetPositionYuan).label"
+            :status-tone="internalBankPositionTag(row.internalBankNetPositionYuan).theme"
+            :amount="row.internalBankNetPositionYuan"
+            amount-label="内部银行净头寸"
+            amount-tone="auto"
+            :facts="mobileProjectFacts(row)"
+            primary-action-label="查看项目经营"
+            :primary-action-to="{ path: '/项目经营', query: { projectId: row.projectId } }"
+          >
+            <template #tags>
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="row.executionMode === 'self_operated_general_contractor' ? 'primary' : 'default'"
+              >
+                {{ row.executionModeLabel }}
+              </t-tag>
+              <t-tag
+                v-if="row.dataIncomplete"
+                size="small"
+                variant="light"
+                theme="warning"
+              >
+                数据待补充
+              </t-tag>
+            </template>
+          </JgMobileRecordCard>
+        </template>
+        <JgResultState
+          v-else
+          empty-title="当前筛选条件下暂无可对比项目"
+        />
+      </div>
       <JgLedgerTable
+        v-else
         row-key="projectId"
         :data="report?.rows ?? []"
         :columns="columns"
@@ -591,5 +661,10 @@ onMounted(() => {
   .fr-kpi-grid--five {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.fr-mobile-card-list {
+  display: grid;
+  gap: var(--jg-space-sm);
 }
 </style>
