@@ -537,4 +537,129 @@ describe("ApprovalRiskSummaryService", () => {
     expect(result.counterparty?.bankName).toBeNull();
     expect(result.counterparty?.accountName).toBeNull();
   });
+
+  it("supports project_fund_plan, outbound_loan, and company_transfer risk summaries and blocks super_admin", async () => {
+    const prisma = {
+      paymentPlan: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "plan-1",
+          code: "ZJJH-20261220-01",
+          projectId: "proj-1",
+          title: "12月资金计划",
+          periodType: "weekly",
+          periodStartDate: "2026-12-20",
+          periodEndDate: "2026-12-26",
+          status: "approval_pending",
+          ourCompanyTotalCents: 1000000n,
+          affiliateTotalCents: 500000n,
+          itemCount: 2,
+          createdByUserId: "u-creator",
+          submittedByUserId: "u-creator",
+          project: { name: "昆明示范项目" },
+          items: [
+            {
+              id: "item-1",
+              lineNo: 1,
+              paymentSubjectType: "our_company",
+              contractId: "c-1",
+              affiliateContractLedgerId: null,
+              payeeNameSnapshot: "甲供应商",
+              plannedPayerAccountScopeKey: null,
+              requestedAmountCents: 1000000n,
+              paymentMatter: "材料款",
+              amountCalculationExplanation: "按结算"
+            },
+            {
+              id: "item-2",
+              lineNo: 2,
+              paymentSubjectType: "affiliate",
+              contractId: "c-1",
+              affiliateContractLedgerId: null,
+              payeeNameSnapshot: "甲供应商",
+              plannedPayerAccountScopeKey: null,
+              requestedAmountCents: 500000n,
+              paymentMatter: null,
+              amountCalculationExplanation: null
+            }
+          ]
+        })
+      },
+      outboundLoan: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "loan-1",
+          code: "DWJC-001",
+          status: "approval_pending",
+          borrowerKind: "external",
+          borrowerNameSnapshot: "外部借款单位",
+          projectId: "proj-1",
+          projectNameSnapshot: "昆明示范项目",
+          amountYuan: { toString: () => "12000.5000" },
+          disbursedYuan: { toString: () => "2000.0000" },
+          expectedRepayOn: null,
+          preferredFundingChannel: "public_cash",
+          reason: "临时周转",
+          evidenceFileId: null,
+          createdByUserId: "u-creator"
+        })
+      },
+      companyTransfer: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "tr-1",
+          code: "HZ-001",
+          kind: "proxy_repayment",
+          protocolVersion: 2,
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          sourceProjectId: "proj-1",
+          destinationProjectId: null,
+          sourceAccountLast4: "1234",
+          destinationAccountLast4: "5678",
+          amountCents: 3000000n,
+          reason: "归还代付",
+          evidenceFileId: null,
+          frozenParties: { sourceCompany: { name: "华东贸易" }, destinationCompany: { name: "建工智管" } },
+          requiresParallelRepaymentApproval: true,
+          applicantUserId: "u-creator"
+        })
+      },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["chairman"], projectRoleKeys: [] })
+    };
+    const duplicateRadar = { check: jest.fn() };
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+
+    const planSummary = await service.getRiskSummary("u-chair", "project_fund_plan", "plan-1");
+    expect(planSummary).toMatchObject({
+      businessType: "project_fund_plan",
+      businessCode: "ZJJH-20261220-01",
+      amountCents: "1500000",
+      overallRiskLevel: "warning"
+    });
+    expect(planSummary.riskFlags.map((f) => f.code)).toEqual(
+      expect.arrayContaining(["incomplete_line_basis", "duplicate_plan_payee", "missing_planned_payer_account"])
+    );
+
+    const loanSummary = await service.getRiskSummary("u-chair", "outbound_loan", "loan-1");
+    expect(loanSummary).toMatchObject({
+      businessType: "outbound_loan",
+      amountCents: "1200050",
+      overallRiskLevel: "warning"
+    });
+    expect(loanSummary.progress?.currentCents).toBe("200000");
+
+    const transferSummary = await service.getRiskSummary("u-chair", "company_transfer", "tr-1");
+    expect(transferSummary).toMatchObject({
+      businessType: "company_transfer",
+      amountCents: "3000000",
+      overallRiskLevel: "warning"
+    });
+
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["super_admin"], projectRoleKeys: [] });
+    await expect(service.getRiskSummary("u-admin", "project_fund_plan", "plan-1")).rejects.toThrow(ForbiddenException);
+    await expect(service.getRiskSummary("u-admin", "outbound_loan", "loan-1")).rejects.toThrow(ForbiddenException);
+    await expect(service.getRiskSummary("u-admin", "company_transfer", "tr-1")).rejects.toThrow(ForbiddenException);
+  });
 });

@@ -5852,6 +5852,41 @@ name: "签批人甲",
     expect(audit.record).not.toHaveBeenCalled();
   });
 
+  it("throws HTTP ConflictException instead of raw Error when transferApproval is invoked on a parallel contract round (P0-14)", async () => {
+    const tx = {
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-parallel",
+          contractId: "c-parallel",
+          status: "in_approval"
+        })
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "round-parallel",
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              protocolVersion: 1,
+              executionMode: "parallel",
+              name: "合同部主管",
+              mode: "any",
+              roleKeys: ["contract_director"],
+              approvedRoleKeys: []
+            }
+          ]
+        }),
+        update: jest.fn()
+      },
+      approvalActionLog: { create: jest.fn() }
+    };
+    const prisma = { $transaction: jest.fn(async (cb) => cb(tx)) };
+    const service = new ContractService(prisma as never, audit as never);
+    await expect(
+      service.transferApproval("cv-parallel", "director-1", { toUserId: "user-2" })
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
   it("lets the transferred user approve a contract as the source role", async () => {
     const tx = {
       contractVersion: {

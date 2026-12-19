@@ -11551,5 +11551,133 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         data: { status: "withdrawn" }
       });
     });
+
+    it("returns HTTP 400/409 exceptions instead of raw 500 for draft settlement, half-filled paymentMatter, and missing paymentTermsVersionId (P0-13)", async () => {
+      const amount = new PaymentAmountService();
+      const service = new PaymentRequestService(amount);
+      expect(() => service.assertSettlementEffective("draft" as never)).toThrow(
+        expect.objectContaining({ status: 409 })
+      );
+
+      const signedTx = {
+        signedContractSettlement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "ss-1",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractKind: "inside",
+            state: "draft"
+          })
+        }
+      };
+      const signedService = new PaymentRequestService(amount, {
+        $transaction: jest.fn(async (cb) => cb(signedTx))
+      } as never);
+      await expect(
+        signedService.create({
+          sourceType: "signed_settlement",
+          signedSettlementId: "ss-1",
+          code: "FK-DRAFT-SS",
+          requestedAmountCents: "10000"
+        })
+      ).rejects.toMatchObject({ status: 409 });
+
+      const halfMatterTx = {
+        signedContractSettlement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "ss-2",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractKind: "inside",
+            state: "confirmed"
+          })
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            projectId: "proj-1",
+            contractTypeKey: "material_purchase",
+            voidedAt: null
+          })
+        },
+        contractVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "cv-1",
+            signingSubjectType: "our_company",
+            draftData: {}
+          })
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "ptv-1" })
+        },
+        contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      };
+      jest.spyOn(
+        require("./signed-settlement-payment-capacity"),
+        "loadSignedSettlementPaymentBasis"
+      ).mockResolvedValueOnce({
+        latestConfirmed: { id: "ss-2", confirmationNo: 1n, amountYuan: "1000.0000" },
+        confirmedContractYuan: "1000.0000",
+        occupiedCents: 0n,
+        remainingCents: 100000n
+      });
+      const halfMatterService = new PaymentRequestService(amount, {
+        $transaction: jest.fn(async (cb) => cb(halfMatterTx))
+      } as never);
+      await expect(
+        halfMatterService.create({
+          sourceType: "signed_settlement",
+          signedSettlementId: "ss-2",
+          code: "FK-HALF-MATTER",
+          requestedAmountCents: "10000",
+          paymentMatter: "只填事项不填计算说明"
+        })
+      ).rejects.toMatchObject({ status: 400 });
+
+      const missingTermsTx = {
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "cv-direct",
+            contractId: "c-direct",
+            status: "effective",
+            amountCents: 100000n,
+            amountYuan: "1000.0000",
+            amountLimitType: "capped",
+            effectiveAt: new Date("2026-12-01T00:00:00.000Z"),
+            settlementMode: "direct_payment",
+            settlementModeConfirmedAt: new Date("2026-12-01T00:00:00.000Z"),
+            settlementModeConfirmedByUserId: "director-1",
+            numericProtocolVersion: 2,
+            signingSubjectType: "our_company",
+            draftData: {}
+          })
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            projectId: "proj-1",
+            contractTypeKey: "other",
+            voidedAt: null
+          })
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "ptv-live", originalText: "按约定付款" })
+        },
+        contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      };
+      const missingTermsService = new PaymentRequestService(amount, {
+        $transaction: jest.fn(async (cb) => cb(missingTermsTx))
+      } as never);
+      await expect(
+        missingTermsService.create({
+          sourceType: "contract_due",
+          contractVersionId: "cv-direct",
+          code: "FK-NO-TERMS",
+          requestedAmountCents: "10000",
+          paymentMatter: "付款事项",
+          amountCalculationExplanation: "计算说明"
+        })
+      ).rejects.toMatchObject({ status: 400 });
+    });
   });
 });

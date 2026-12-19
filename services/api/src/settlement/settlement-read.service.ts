@@ -2039,6 +2039,8 @@ export class SettlementReadService {
       archive_pending: "主管确认归档",
       pending_archive_confirm: "主管确认归档",
       effective: "可创建付款申请",
+      partially_paid: "可继续创建付款申请",
+      paid: "已付清",
       rejected: "退回申请人",
       voided: "无"
     };
@@ -2077,12 +2079,12 @@ export class SettlementReadService {
     status: string,
     generationFailed = false
   ): SettlementDetailReadModel["effectivenessSteps"] {
-    if (status === "effective") {
+    if (["effective", "partially_paid", "paid"].includes(status)) {
       return [
         { label: "结算审批", status: "已通过", tone: "success" },
         { label: "签字盖章归档上传", status: "已上传", tone: "success" },
         { label: "合同部主管确认", status: "已确认", tone: "success" },
-        { label: "结算生效", status: "已生效", tone: "success" }
+        { label: "结算生效", status: status === "paid" ? "已付清" : status === "partially_paid" ? "部分已付款" : "已生效", tone: "success" }
       ];
     }
 
@@ -2132,12 +2134,19 @@ export class SettlementReadService {
   }
 
   private defaultPaymentRequestStatus(status: string): string {
-    return status === "effective" ? "可创建" : "未开放";
+    if (status === "paid") return "已付清";
+    return status === "effective" || status === "partially_paid" ? "可创建" : "未开放";
   }
 
   private paymentBlockMessage(status: string): string {
     if (status === "effective") {
       return "结算已生效，可按绑定付款条款版本创建付款申请；付款比例和账期必须追溯当前版本。";
+    }
+    if (status === "partially_paid") {
+      return "结算已生效且已部分付款，可按剩余可付余额继续创建付款申请；付款比例和账期必须追溯当前版本。";
+    }
+    if (status === "paid") {
+      return "结算已生效且已完成全部付款。";
     }
 
     return "结算尚未生效，暂不可创建付款申请；付款比例和账期按绑定的付款条款版本执行。";

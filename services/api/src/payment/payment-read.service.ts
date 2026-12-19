@@ -381,13 +381,18 @@ export class PaymentReadService {
         if (!file) {
           return [];
         }
+        const isApprovalForm = [
+          "approval_form",
+          "spot_procurement_approval_original",
+          "settlement_approval_latest"
+        ].includes(document.templateKey);
 
         return [
           {
             recordId: document.id,
             fileId: file.id,
             fileName: file.originalName,
-            purpose: this.paymentPdfPurposeLabel(document.templateKey),
+            purpose: isApprovalForm ? "付款审批单 PDF" : this.paymentPdfPurposeLabel(document.templateKey),
             mimeType: file.mimeType,
             sizeBytes: file.sizeBytes,
             status: "archived",
@@ -396,8 +401,8 @@ export class PaymentReadService {
             uploadedAt: document.createdAt.toISOString(),
             confirmedByName: null,
             confirmedAt: null,
-            canDownload: true,
-            disabledReason: null
+            canDownload: !isApprovalForm,
+            disabledReason: isApprovalForm ? "请通过「下载审批单 PDF」专用入口下载" : null
           }
         ];
       })
@@ -4177,21 +4182,41 @@ export class PaymentReadService {
     financeRecordedAmountCents = 0n
   ): PaymentDetailReadModel["executionSteps"] {
     const hasPayment = paidAmountCents > 0n;
-    const complete = paidAmountCents >= payableAmountCents && payableAmountCents > 0n;
-    const approved = status === "approved_pending_payment" || hasPayment || complete;
+    const complete = status === "paid" || (paidAmountCents >= payableAmountCents && payableAmountCents > 0n);
+    const approved = status === "approved_pending_payment" || status === "partially_paid" || hasPayment || complete;
     const financeRecorded = hasPayment && financeRecordedAmountCents >= paidAmountCents;
 
     return [
-      { label: "已批待付", status: approved ? "当前状态" : "未到达", owner: "财务部", tone: approved ? "warning" : "default" },
-      { label: "出纳付款登记", status: hasPayment ? "已登记" : "待处理", owner: "出纳/财务", tone: hasPayment ? "success" : "primary" },
-      { label: "付款凭证上传", status: hasPayment ? "已上传" : "待处理", owner: "出纳/财务", tone: hasPayment ? "success" : "default" },
+      {
+        label: "已批待付",
+        status: hasPayment || complete ? "已完成" : approved ? "当前状态" : "未到达",
+        owner: "财务部",
+        tone: hasPayment || complete ? "success" : approved ? "warning" : "default"
+      },
+      {
+        label: "出纳付款登记",
+        status: complete ? "已完成" : hasPayment ? "已部分登记" : approved ? "待处理" : "未开始",
+        owner: "出纳/财务",
+        tone: complete ? "success" : approved ? "primary" : "default"
+      },
+      {
+        label: "付款凭证上传",
+        status: complete ? "已上传" : hasPayment ? "已登记待补或已传" : "待处理",
+        owner: "出纳/财务",
+        tone: complete || hasPayment ? "success" : "default"
+      },
       {
         label: "财务入账",
         status: financeRecorded ? "已入账" : complete ? "待处理" : "未开始",
         owner: "财务部",
         tone: financeRecorded ? "success" : complete ? "primary" : "default"
       },
-      { label: "付款完成", status: complete ? "已完成" : "未完成", owner: "系统", tone: complete ? "success" : "danger" }
+      {
+        label: "付款完成",
+        status: complete ? "已完成" : "未完成",
+        owner: "系统",
+        tone: complete ? "success" : "danger"
+      }
     ];
   }
 

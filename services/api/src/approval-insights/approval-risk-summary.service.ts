@@ -35,8 +35,62 @@ const SUPPORTED_BUSINESS_TYPES = new Set([
   "spot_procurement",
   "spot_procurement_payment",
   "general_procurement",
-  "expense_claim"
+  "expense_claim",
+  "project_fund_plan",
+  "outbound_loan",
+  "company_transfer"
 ]);
+
+const PROJECT_FUND_PLAN_READ_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "contract_director",
+  "contract_staff",
+  "project_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "comprehensive_director",
+  "comprehensive_staff",
+  "material_director"
+]);
+
+const FINANCE_GLOBAL_LEDGER_READ_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "comprehensive_director"
+]);
+
+const COMPANY_TRANSFER_KIND_LABELS: Record<string, string> = {
+  deposit: "资金转存",
+  temporary_loan: "临时借款调剂",
+  loan_repayment: "归还已有往来",
+  proxy_repayment: "同项目代付归还"
+};
+
+const EMPTY_DUPLICATE_RADAR = {
+  hasDuplicates: false,
+  fileHashMatches: [],
+  nearDuplicateMatches: []
+};
+
+function decimalYuanToCentsBigInt(value: { toString(): string } | string | number | null | undefined): bigint {
+  if (value === null || value === undefined) return 0n;
+  const raw = value.toString().trim();
+  const match = /^(-)?(\d+)(?:\.(\d+))?$/u.exec(raw);
+  if (!match) return 0n;
+  const sign = match[1] ? -1n : 1n;
+  const whole = BigInt(match[2]);
+  const frac = (match[3] ?? "").padEnd(3, "0");
+  let cents = whole * 100n + BigInt(frac.slice(0, 2));
+  if (Number(frac[2]) >= 5) cents += 1n;
+  return sign * cents;
+}
 
 const PAYMENT_CONTRACT_OVERVIEW_ROLES = new Set<RoleKey>([
   "chairman",
@@ -132,6 +186,12 @@ export class ApprovalRiskSummaryService {
         return this.buildGeneralProcurementRiskSummary(actorUserId, businessId.trim(), visibleProjectSet);
       case "expense_claim":
         return this.buildExpenseClaimRiskSummary(actorUserId, businessId.trim(), visibleProjectSet);
+      case "project_fund_plan":
+        return this.buildPaymentPlanRiskSummary(actorUserId, businessId.trim(), visibleProjectSet);
+      case "outbound_loan":
+        return this.buildOutboundLoanRiskSummary(actorUserId, businessId.trim(), visibleProjectSet);
+      case "company_transfer":
+        return this.buildCompanyTransferRiskSummary(actorUserId, businessId.trim(), visibleProjectSet);
       default:
         throw new BadRequestException("暂不支持该业务类型的风控摘要");
     }
@@ -1263,6 +1323,370 @@ export class ApprovalRiskSummaryService {
       riskFlags: flags,
       overallRiskLevel: overallRiskOf(flags, duplicateRadar.hasDuplicates),
       duplicateRadar
+    };
+  }
+
+  private async buildPaymentPlanRiskSummary(
+    actorUserId: string,
+    planId: string,
+    visibleProjectSet: Set<string>
+  ): Promise<ApprovalRiskSummaryResult> {
+    const plan = await this.prisma.paymentPlan.findUnique({
+      where: { id: planId },
+      select: {
+        id: true,
+        code: true,
+        projectId: true,
+        title: true,
+        periodType: true,
+        periodStartDate: true,
+        periodEndDate: true,
+        status: true,
+        ourCompanyTotalCents: true,
+        affiliateTotalCents: true,
+        itemCount: true,
+        createdByUserId: true,
+        submittedByUserId: true,
+        project: { select: { name: true } },
+        items: {
+          select: {
+            id: true,
+            lineNo: true,
+            paymentSubjectType: true,
+            contractId: true,
+            affiliateContractLedgerId: true,
+            payeeNameSnapshot: true,
+            plannedPayerAccountScopeKey: true,
+            requestedAmountCents: true,
+            paymentMatter: true,
+            amountCalculationExplanation: true
+          },
+          orderBy: { lineNo: "asc" }
+        }
+      }
+    });
+    if (!plan) throw new NotFoundException("未找到该项目资金计划");
+
+    const scopes = await loadActorRoleScopes(this.visibility, actorUserId, plan.projectId);
+    const isApplicant = plan.createdByUserId === actorUserId || plan.submittedByUserId === actorUserId;
+    const isReviewer = await hasActiveApprovalReviewerAccess(
+      this.prisma,
+      "project_fund_plan",
+      plan.id,
+      actorUserId,
+      scopes
+    );
+    const hasScopedReaderRole =
+      visibleProjectSet.has(plan.projectId) &&
+      scopes.effectiveRoleKeys.some((role) => PROJECT_FUND_PLAN_READ_ROLES.has(role));
+    if (scopes.isGlobalSuperAdmin || (!isApplicant && !isReviewer && !hasScopedReaderRole)) {
+      throw new ForbiddenException("当前账号无权查看该项目资金计划的风控摘要");
+    }
+
+    const totalCents = plan.ourCompanyTotalCents + plan.affiliateTotalCents;
+    const flags: RiskSummaryFlag[] = [];
+    if (plan.items.length === 0) {
+      flags.push({
+        code: "empty_plan_items",
+        level: "warning",
+        title: "本批次资金计划暂无明细行",
+        detail: "请核对计划明细后再行审批"
+      });
+    }
+    const missingBasisCount = plan.items.filter(
+      (item) => !item.paymentMatter?.trim() || !item.amountCalculationExplanation?.trim()
+    ).length;
+    if (missingBasisCount > 0) {
+      flags.push({
+        code: "incomplete_line_basis",
+        level: "warning",
+        title: `有 ${missingBasisCount} 笔明细缺少付款事项或计算说明`,
+        detail: "请审批人结合原合同与结算单核实请款依据"
+      });
+    }
+    const seenContractPayees = new Set<string>();
+    let duplicateLines = 0;
+    for (const item of plan.items) {
+      const refId = item.contractId ?? item.affiliateContractLedgerId ?? "";
+      const payeeKey = normalizeCounterpartyName(item.payeeNameSnapshot);
+      const dedupKey = `${refId}|${payeeKey}`;
+      if (refId && seenContractPayees.has(dedupKey)) {
+        duplicateLines += 1;
+      } else if (refId) {
+        seenContractPayees.add(dedupKey);
+      }
+    }
+    if (duplicateLines > 0) {
+      flags.push({
+        code: "duplicate_plan_payee",
+        level: "warning",
+        title: `同批次存在 ${duplicateLines} 笔相同合同/收款方重复请款`,
+        detail: "请核对是否误将同一笔款项拆分成多行重复申报"
+      });
+    }
+    const missingPayerAccountCount = plan.items.filter(
+      (item) => item.paymentSubjectType === "our_company" && !item.plannedPayerAccountScopeKey?.trim()
+    ).length;
+    if (missingPayerAccountCount > 0) {
+      flags.push({
+        code: "missing_planned_payer_account",
+        level: "info",
+        title: `有 ${missingPayerAccountCount} 笔我方付款明细未指定预计出款账户`,
+        detail: "审批通过后将由出纳在办理实付时核定付款账户"
+      });
+    }
+
+    return {
+      businessType: "project_fund_plan",
+      businessId: plan.id,
+      businessCode: plan.code,
+      title: plan.title || "项目资金计划",
+      projectName: plan.project?.name ?? null,
+      amountCents: totalCents.toString(),
+      amountLabel: "本批计划申请总额",
+      metrics: [
+        { key: "our_company_total", label: "我方签约合计", valueCents: plan.ourCompanyTotalCents.toString() },
+        { key: "affiliate_total", label: "施工企业合计", valueCents: plan.affiliateTotalCents.toString() },
+        { key: "item_count", label: "明细笔数", valueText: `${plan.itemCount || plan.items.length} 笔` },
+        { key: "period", label: "计划周期", valueText: `${plan.periodStartDate} 至 ${plan.periodEndDate}` }
+      ],
+      progress: null,
+      completeness: {
+        archiveStatus: "not_required",
+        archiveLabel: "审批完自动留存批次审批单",
+        invoiceStatus: "not_required",
+        invoiceLabel: "随明细原合同与结算核验"
+      },
+      counterparty: null,
+      riskFlags: flags,
+      overallRiskLevel: overallRiskOf(flags, false),
+      duplicateRadar: EMPTY_DUPLICATE_RADAR
+    };
+  }
+
+  private async buildOutboundLoanRiskSummary(
+    actorUserId: string,
+    loanId: string,
+    visibleProjectSet: Set<string>
+  ): Promise<ApprovalRiskSummaryResult> {
+    const loan = await this.prisma.outboundLoan.findUnique({
+      where: { id: loanId },
+      select: {
+        id: true,
+        code: true,
+        status: true,
+        borrowerKind: true,
+        borrowerNameSnapshot: true,
+        projectId: true,
+        projectNameSnapshot: true,
+        amountYuan: true,
+        disbursedYuan: true,
+        expectedRepayOn: true,
+        preferredFundingChannel: true,
+        reason: true,
+        evidenceFileId: true,
+        createdByUserId: true
+      }
+    });
+    if (!loan) throw new NotFoundException("未找到该对外出借单");
+
+    const scopes = await loadActorRoleScopes(this.visibility, actorUserId, loan.projectId);
+    const isApplicant = loan.createdByUserId === actorUserId;
+    const isReviewer = await hasActiveApprovalReviewerAccess(
+      this.prisma,
+      "outbound_loan",
+      loan.id,
+      actorUserId,
+      scopes
+    );
+    const hasGlobalRead = scopes.globalRoleKeys.some((role) => FINANCE_GLOBAL_LEDGER_READ_ROLES.has(role));
+    const isScopedProjectManager =
+      Boolean(loan.projectId && visibleProjectSet.has(loan.projectId)) &&
+      scopes.projectRoleKeys.includes("project_manager");
+    if (scopes.isGlobalSuperAdmin || (!isApplicant && !isReviewer && !hasGlobalRead && !isScopedProjectManager)) {
+      throw new ForbiddenException("当前账号无权查看该对外出借单的风控摘要");
+    }
+
+    const amountCents = decimalYuanToCentsBigInt(loan.amountYuan);
+    const disbursedCents = decimalYuanToCentsBigInt(loan.disbursedYuan);
+    const flags: RiskSummaryFlag[] = [];
+    if (!loan.evidenceFileId) {
+      flags.push({
+        code: "missing_loan_evidence",
+        level: "warning",
+        title: "暂未上传借款协议或佐证附件",
+        detail: "建议核实借款书面凭据与还款承诺后再放行"
+      });
+    }
+    if (!loan.expectedRepayOn) {
+      flags.push({
+        code: "missing_expected_repay_date",
+        level: "info",
+        title: "未填写预计归还日期",
+        detail: "审批人可向申请人确认预期回款周期"
+      });
+    }
+    if (loan.preferredFundingChannel === "public_cash") {
+      flags.push({
+        code: "public_cash_channel",
+        level: "info",
+        title: "拟从公共现金渠道出借",
+        detail: "审批通过后须由公共现金保管人（综合部主管）办理"
+      });
+    }
+
+    return {
+      businessType: "outbound_loan",
+      businessId: loan.id,
+      businessCode: loan.code,
+      title: loan.reason || "对外出借申请",
+      projectName: loan.projectNameSnapshot ?? null,
+      amountCents: amountCents.toString(),
+      amountLabel: "申请出借金额",
+      metrics: [
+        { key: "borrower", label: "借款对象", valueText: loan.borrowerNameSnapshot },
+        { key: "disbursed", label: "已放款金额", valueCents: disbursedCents.toString() },
+        { key: "expected_repay_on", label: "预计归还日", valueText: loan.expectedRepayOn ?? "未约定" },
+        {
+          key: "funding_channel",
+          label: "预计出款渠道",
+          valueText: loan.preferredFundingChannel === "public_cash" ? "公共现金" : loan.preferredFundingChannel === "company_bank" ? "对公账户" : "待确认"
+        }
+      ],
+      progress: amountCents > 0n && disbursedCents > 0n
+        ? {
+            label: "放款进度",
+            currentCents: disbursedCents.toString(),
+            totalCents: amountCents.toString(),
+            percent: calcPercent(disbursedCents, amountCents),
+            tone: disbursedCents >= amountCents ? "success" : "default"
+          }
+        : null,
+      completeness: {
+        archiveStatus: loan.evidenceFileId ? "complete" : "pending",
+        archiveLabel: loan.evidenceFileId ? "已附借款依据附件" : "未附借款依据附件",
+        invoiceStatus: "not_required",
+        invoiceLabel: "对外出借无需发票"
+      },
+      counterparty: buildCounterparty({
+        name: loan.borrowerNameSnapshot,
+        accountName: null,
+        bankName: null,
+        bankAccount: null
+      }),
+      riskFlags: flags,
+      overallRiskLevel: overallRiskOf(flags, false),
+      duplicateRadar: EMPTY_DUPLICATE_RADAR
+    };
+  }
+
+  private async buildCompanyTransferRiskSummary(
+    actorUserId: string,
+    transferId: string,
+    visibleProjectSet: Set<string>
+  ): Promise<ApprovalRiskSummaryResult> {
+    const transfer = await this.prisma.companyTransfer.findUnique({
+      where: { id: transferId },
+      select: {
+        id: true,
+        code: true,
+        kind: true,
+        protocolVersion: true,
+        sourceCompanyId: true,
+        destinationCompanyId: true,
+        sourceProjectId: true,
+        destinationProjectId: true,
+        sourceAccountLast4: true,
+        destinationAccountLast4: true,
+        amountCents: true,
+        reason: true,
+        evidenceFileId: true,
+        frozenParties: true,
+        requiresParallelRepaymentApproval: true,
+        applicantUserId: true
+      }
+    });
+    if (!transfer) throw new NotFoundException("未找到该公司互转单");
+
+    const contextProjectId = transfer.sourceProjectId ?? transfer.destinationProjectId ?? null;
+    const scopes = await loadActorRoleScopes(this.visibility, actorUserId, contextProjectId);
+    const isApplicant = transfer.applicantUserId === actorUserId;
+    const isReviewer = await hasActiveApprovalReviewerAccess(
+      this.prisma,
+      "company_transfer",
+      transfer.id,
+      actorUserId,
+      scopes
+    );
+    const hasGlobalRead = scopes.globalRoleKeys.some((role) => FINANCE_GLOBAL_LEDGER_READ_ROLES.has(role));
+    const hasProjectManagementRead =
+      ((transfer.sourceProjectId && visibleProjectSet.has(transfer.sourceProjectId)) ||
+        (transfer.destinationProjectId && visibleProjectSet.has(transfer.destinationProjectId))) &&
+      scopes.effectiveRoleKeys.some((role) => FINANCE_GLOBAL_LEDGER_READ_ROLES.has(role));
+    if (scopes.isGlobalSuperAdmin || (!isApplicant && !isReviewer && !hasGlobalRead && !hasProjectManagementRead)) {
+      throw new ForbiddenException("当前账号无权查看该公司互转单的风控摘要");
+    }
+
+    const frozen = recordObj(transfer.frozenParties);
+    const sourceCompanyName =
+      readString(recordObj(frozen.sourceCompany), "name") ??
+      readString(frozen, "sourceCompanyName") ??
+      "转出公司";
+    const destinationCompanyName =
+      readString(recordObj(frozen.destinationCompany), "name") ??
+      readString(frozen, "destinationCompanyName") ??
+      "转入公司";
+    const flags: RiskSummaryFlag[] = [];
+    if (!transfer.evidenceFileId) {
+      flags.push({
+        code: "missing_transfer_evidence",
+        level: "warning",
+        title: "暂未上传互转依据或银行凭据附件",
+        detail: "建议核对双方账户用途与内部调拨说明"
+      });
+    }
+    if (transfer.requiresParallelRepaymentApproval) {
+      flags.push({
+        code: "parallel_repayment_approval",
+        level: "info",
+        title: "涉及跨公司代付归还，须经财务主管与老板并联确认",
+        detail: "请核对原代付挂账金额与本次归还金额是否一致"
+      });
+    }
+
+    return {
+      businessType: "company_transfer",
+      businessId: transfer.id,
+      businessCode: transfer.code,
+      title: transfer.reason || "公司账户互转",
+      projectName: null,
+      amountCents: transfer.amountCents.toString(),
+      amountLabel: "公司互转金额",
+      metrics: [
+        { key: "kind", label: "互转类型", valueText: COMPANY_TRANSFER_KIND_LABELS[transfer.kind] ?? "账户互转" },
+        {
+          key: "source_company",
+          label: "转出方",
+          valueText: transfer.sourceAccountLast4 ? `${sourceCompanyName}（尾号 ${transfer.sourceAccountLast4}）` : sourceCompanyName
+        },
+        {
+          key: "destination_company",
+          label: "转入方",
+          valueText: transfer.destinationAccountLast4 ? `${destinationCompanyName}（尾号 ${transfer.destinationAccountLast4}）` : destinationCompanyName
+        },
+        { key: "protocol", label: "审批协议", valueText: transfer.protocolVersion >= 2 ? "V2 并联审批" : "V1 历史单据" }
+      ],
+      progress: null,
+      completeness: {
+        archiveStatus: transfer.evidenceFileId ? "complete" : "pending",
+        archiveLabel: transfer.evidenceFileId ? "已附互转依据附件" : "未附互转依据附件",
+        invoiceStatus: "not_required",
+        invoiceLabel: "内部账户互转无需发票"
+      },
+      counterparty: null,
+      riskFlags: flags,
+      overallRiskLevel: overallRiskOf(flags, false),
+      duplicateRadar: EMPTY_DUPLICATE_RADAR
     };
   }
 }
