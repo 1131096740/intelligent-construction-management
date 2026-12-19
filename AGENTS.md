@@ -75,14 +75,14 @@ Do not dilute Phase 1 with full material issuing, attendance, HR onboarding/offb
 
 - Contract signing and contract changes require chairman/general manager final approval.
 - Chairman and general manager are an OR-sign node: either one may approve.
-- Major contract changes are initiated by the contract handler (contract staff or contract director), then use contract director -> project manager -> finance director -> chairman/general manager OR-sign; budget director is not a mandatory node.
+- Major contract changes are initiated by the contract handler (contract staff or contract director), then use contract director -> project manager -> finance director -> deputy general manager -> chairman/general manager OR-sign (owner decision #2, 2026-12-20: retain `deputy_general_manager` as a mandatory node in contract & major change approval); budget director is not a mandatory node.
 - Settlement approval does not go through chairman/general manager.
 - Settlement cost-control review is approved by contract director alone; budget roles remain available for optional review but are not mandatory nodes.
 - All payment approvals require chairman/general manager OR-sign approval.
 - Contract archive files (including V2 mutually signed final contract archives) are ordinarily uploaded by contract staff and confirmed by contract director. Only for a mutually signed final contract, the same frozen handler who is currently an active contract director may upload and confirm their own file; this does not authorize another director, a non-handler, or `super_admin`.
 - Settlement archive files are uploaded by contract staff and confirmed by contract director.
 - Finance reads business archive files but does not upload contract/settlement archive files.
-- Approval engine must support instance freezing, conditional nodes, countersign, OR-sign, transfer, delegation, withdrawal, reject to previous node, return to applicant, reminders, and full audit history.
+- Approval engine must support instance freezing, conditional nodes, countersign, OR-sign, transfer, delegation, withdrawal, return to applicant (parallel/frozen rounds return to applicant cleanly for resubmission rather than step-by-step reject to previous node), reminders (SMS or in-app fallback), and full audit history.
 
 ## Key Roles
 
