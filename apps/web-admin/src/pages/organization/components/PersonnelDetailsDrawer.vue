@@ -8,7 +8,7 @@ import { clearPendingPersonnel, loadPendingPersonnel, savePendingPersonnel } fro
 import { previewPersonnelWithCapability, applyPersonnelWithCapability } from "../personnel-authorized-actions";
 import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { formatBeijingDate } from "../../../lib/date-display";
@@ -174,6 +174,13 @@ async function close() {
   password.value = "";
   emit("close");
 }
+function handleDrawerClose() {
+  if (phase.value === "submitting") return;
+  unsavedGuard.markSubmitted();
+  invalidateRead();
+  password.value = "";
+  emit("close");
+}
 function roleDefinition(row: RoleRow) { return { ...ORGANIZATION_ROLE_ENTRY_DEFINITION,
   fields: ORGANIZATION_ROLE_ENTRY_DEFINITION.fields.filter((field) => field.key !== "operation" && (row.scope === "project" || field.key !== "projectId")) }; }
 function roleDraft(row: RoleRow): BusinessEntryDraftPayload { return { sceneKey: ORGANIZATION_ROLE_ENTRY_DEFINITION.key, values: { ...row } }; }
@@ -272,13 +279,13 @@ async function repreviewPending() {
 </script>
 
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     :visible="visible"
     title="员工详情"
-    back-label="返回组织与人员管理"
+    size="large"
+    :dirty="hasUnsavedChanges"
     :busy="phase === 'submitting'"
-    wide
-    @close="close"
+    @close="handleDrawerClose"
   >
     <div class="personnel-details jg-surface-panel">
       <h2>{{ user.name }} · {{ user.phone }}</h2>
@@ -581,7 +588,7 @@ async function repreviewPending() {
         {{ uncertain ? '关闭并保留待核实办理' : '关闭' }}
       </t-button>
     </div>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <style scoped>

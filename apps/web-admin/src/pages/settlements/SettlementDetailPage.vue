@@ -1,6 +1,10 @@
 <template>
   <JgApprovalDetailShell
-    class="settlement-detail-page jg-responsive-flow"
+    :class="[
+      'settlement-detail-page',
+      'jg-responsive-flow',
+      { 'settlement-detail-page--has-mobile-primary': Boolean(settlementDetail && isSettlementActionEnabled('confirm_archive')) }
+    ]"
     :loading="detailLoading && !settlementDetail"
     loading-label="正在读取结算详情"
     loading-description="正在读取结算、审批、归档与付款关联信息，请稍候。"
@@ -60,11 +64,8 @@
 
     <template v-if="settlementDetail">
       <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
-      <JgApprovalRiskSummaryCard
-        business-type="settlement"
-        :business-id="settlementDetail.id"
-        :refresh-key="`${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
-      />
+      <div class="detail-cockpit">
+        <div class="detail-cockpit__main">
       <ApprovalRejectionBanner
         business-type="settlement"
         :business-id="settlementDetail.id"
@@ -601,6 +602,29 @@
           />
         </section>
       </section>
+        </div>
+        <aside
+          class="detail-cockpit__aside"
+          aria-label="结算风控与审批进度驾驶舱"
+        >
+          <JgApprovalRiskSummaryCard
+            business-type="settlement"
+            :business-id="settlementDetail.id"
+            :refresh-key="`${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
+          />
+          <DutySmsStatusPanel
+            v-if="settlementDetail.settlementId && isSettlementActionEnabled('confirm_archive')"
+            domain="settlements"
+            label="结算归档待办短信"
+            :business-id="settlementDetail.settlementId"
+          />
+          <ApprovalProgressPanel
+            business-type="settlement"
+            :business-id="settlementDetail.id"
+            :refresh-key="`${settlementDetail.id ?? ''}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
+          />
+        </aside>
+      </div>
     </template>
 
     <SensitiveActionDialog
@@ -615,17 +639,6 @@
       :loading="Boolean(archiveActionBusy)"
       :error="sensitiveAction.error"
       @confirm="executeSensitiveAction"
-    />
-    <DutySmsStatusPanel
-      v-if="settlementDetail?.settlementId && isSettlementActionEnabled('confirm_archive')"
-      domain="settlements"
-      label="结算归档待办短信"
-      :business-id="settlementDetail.settlementId"
-    />
-    <ApprovalProgressPanel
-      business-type="settlement"
-      :business-id="settlementDetail?.id"
-      :refresh-key="`${settlementDetail?.id ?? ''}:${settlementDetail?.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail?.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
@@ -1346,6 +1359,47 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.settlement-detail-page {
+  max-width: min(100%, var(--jg-layout-detail-max-width));
+}
+
+.detail-cockpit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  align-items: start;
+  min-width: 0;
+}
+
+.detail-cockpit__main,
+.detail-cockpit__aside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  align-content: start;
+  min-width: 0;
+}
+
+@container jg-page (min-width: 960px) {
+  .detail-cockpit {
+    grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr);
+  }
+
+  .detail-cockpit__aside {
+    position: sticky;
+    top: 76px;
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 767px) {
+  .settlement-detail-page--has-mobile-primary :deep(.jg-detail-header__actions > .t-button--theme-primary) {
+    display: none;
+  }
+}
+
 .rule-section {
   min-width: 0;
   padding: var(--jg-space-lg-plus) var(--jg-space-xl);

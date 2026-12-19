@@ -1,8 +1,9 @@
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     v-model:visible="visible"
     :title="entity ? '修改我方公司主体' : '新增我方公司主体'"
-    back-label="返回我方公司主体"
+    size="medium"
+    :dirty="isDirty"
     :busy="saving"
     :close-on-esc="false"
   >
@@ -24,7 +25,7 @@
       <t-button variant="outline" :disabled="saving" @click="visible = false">取消</t-button>
       <t-button theme="primary" :loading="saving" :disabled="!definition" @click="save">保存</t-button>
     </template>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <script setup lang="ts">
@@ -40,26 +41,37 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 
 const props = defineProps<{ modelValue: boolean; entity: CompanyEntityModel | null }>();
 const emit = defineEmits<{ "update:modelValue": [value: boolean]; saved: [warning: string | null] }>();
 const visible = computed({ get: () => props.modelValue, set: (value: boolean) => emit("update:modelValue", value) });
 const draft = ref<BusinessEntryDraftPayload>({ sceneKey: "company_entity", values: {} });
+const initialDraftSnapshot = ref("");
 const definition = shallowRef<BusinessEntrySceneDefinition | null>(null);
 const saving = ref(false);
 const message = ref("");
+const isDirty = computed(() =>
+  props.modelValue &&
+  !saving.value &&
+  Boolean(initialDraftSnapshot.value) &&
+  JSON.stringify(draft.value.values) !== initialDraftSnapshot.value
+);
 let generation = 0;
 
 watch(() => [props.modelValue, props.entity] as const, async ([isVisible, entity]) => {
   const currentGeneration = ++generation;
   definition.value = null;
   message.value = "";
-  if (!isVisible) return;
+  if (!isVisible) {
+    initialDraftSnapshot.value = "";
+    return;
+  }
   draft.value = { sceneKey: "company_entity", values: {
     name: entity?.name ?? "", unifiedSocialCreditCode: entity?.unifiedSocialCreditCode ?? "",
     registeredAddress: entity?.registeredAddress ?? ""
   } };
+  initialDraftSnapshot.value = JSON.stringify(draft.value.values);
   try {
     const capability = await fetchCompanyEntityManagementCapability();
     if (currentGeneration !== generation) return;
@@ -87,6 +99,7 @@ async function save() {
       registeredAddress: String(values.registeredAddress ?? "").trim() || null
     };
     const result = entityId ? await saveCompanyUpdate(entityId, { ...body, expectedVersionNo: expectedVersionNo! }) : await saveCompanyCreate(body);
+    initialDraftSnapshot.value = JSON.stringify(draft.value.values);
     visible.value = false;
     emit("saved", result.warning);
   } catch (error) {

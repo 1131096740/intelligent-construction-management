@@ -234,7 +234,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     failedApp.unmount();
   });
 
-  it("手动短信催办：单人默认选中，多人默认不勾选并展示职责，仅发送给勾选对象", async () => {
+  it("手动短信催办：单人与多人均默认全选并展示职责，取消勾选后仅发送给保留对象；无短信时可复制提醒并展示反馈", async () => {
     const source = readSrc("components/ApprovalProgressPanel.vue");
     const { descriptor } = parse(source, { filename: "ApprovalProgressPanel.vue" });
     const script = compileScript(descriptor, { id: "ApprovalProgressPanel.vue", inlineTemplate: true });
@@ -351,7 +351,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     const Panel = exports.default;
     const Stub = (name: string) => defineComponent({
       name,
-      props: ["confirmBtn", "value", "options", "disabled", "loading", "theme", "variant", "placement", "message"],
+      props: ["confirmBtn", "value", "options", "disabled", "loading", "theme", "variant", "placement", "message", "placeholder", "maxlength", "autosize"],
       emits: ["confirm", "change", "click"],
       setup(props, { slots, emit }) {
         return () => h(name, {
@@ -359,20 +359,20 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
           onConfirm: () => emit("confirm"),
           onChange: (val: unknown) => emit("change", val),
           onClick: () => emit("click")
-        }, [slots.content?.(), slots.default?.()]);
+        }, [name === "TAlert" && props.message ? String(props.message) : null, slots.content?.(), slots.default?.()]);
       }
     });
 
     const mountPanel = async (instanceId: string) => {
       const root = makeNode("root");
       const app = testRenderer.createApp(Panel, { instanceId });
-      for (const name of ["TButton", "TAlert", "TPopconfirm", "TCheckboxGroup"]) app.component(name, Stub(name));
+      for (const name of ["TButton", "TAlert", "TPopconfirm", "TCheckboxGroup", "TTag", "TTextarea"]) app.component(name, Stub(name));
       app.mount(root);
       await flush();
       return { root, app };
     };
 
-    // 1. 单人待办：默认自动选中，直接可发送，且明确提示立即发送催办短信与 1 分钟冷却
+    // 1. 单人待办：默认自动选中，直接可发送，且明确提示立即发送催办短信与冷却期
     const single = await mountPanel("inst-single");
     const singlePop = findNodes(single.root, (item) => item.tag === "TPopconfirm")[0];
     expect((singlePop.props.confirmBtn as { content: string; disabled: boolean })).toEqual({
@@ -380,17 +380,17 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       disabled: false
     });
     expect(collectText(singlePop)).toContain("将立即向财务主管张发送催办短信？");
-    expect(collectText(singlePop)).toContain("确认后将立即向所选未办理人员发送催办短信，同节点 1 分钟内不可重复催办。");
+    expect(collectText(singlePop)).toContain("默认已全选，可按需取消");
     single.app.unmount();
 
-    // 2. 多人待办：默认不全选、确认按钮禁用、展示职责标签，勾选 1 人后仅发送给该人
+    // 2. 多人待办：默认全选、确认按钮可用、展示职责标签；取消勾选至 1 人后仅发送给该人
     const multi = await mountPanel("inst-multi");
     const multiPop = findNodes(multi.root, (item) => item.tag === "TPopconfirm")[0];
-    expect((multiPop.props.confirmBtn as { disabled: boolean }).disabled).toBe(true);
-    expect(collectText(multiPop)).toContain("请勾选需要催办的待处理人（默认不全选，避免打扰他人）");
+    expect((multiPop.props.confirmBtn as { disabled: boolean }).disabled).toBe(false);
+    expect(collectText(multiPop)).toContain("王董事长（董事长/总经理审批）、李总经理（董事长/总经理审批）");
 
     const checkboxGroup = findNodes(multi.root, (item) => item.tag === "TCheckboxGroup")[0];
-    expect(checkboxGroup.props.value).toEqual([]);
+    expect(checkboxGroup.props.value).toEqual(["u-chair", "u-gm"]);
     expect(checkboxGroup.props.options).toEqual([
       { label: "王董事长（董事长/总经理审批）", value: "u-chair" },
       { label: "李总经理（董事长/总经理审批）", value: "u-gm" }
@@ -410,7 +410,30 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(remindApprovalBySms.mock.calls[0][0]).toBe("inst-multi");
     expect(remindApprovalBySms.mock.calls[0][2]).toBe("b".repeat(64));
     expect(remindApprovalBySms.mock.calls[0][3]).toEqual(["u-chair"]);
+    expect(collectText(multi.root)).toContain("已发送催办短信给王董事长");
     multi.app.unmount();
+
+    // 2b. 未启用短信服务时按钮保持可点击，支持附带留言并展示清晰反馈（不假装后端已发短信）
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...singleFlow,
+      id: "inst-no-sms",
+      canRemind: false,
+      reminderUnavailableReason: "短信服务尚未启用"
+    });
+    const noSms = await mountPanel("inst-no-sms");
+    const noSmsBtn = findNodes(noSms.root, (item) => item.tag === "JgActionButton")[0];
+    expect(noSmsBtn?.props.disabled).toBe(false);
+    expect(collectText(noSmsBtn)).toContain("催办提醒");
+    const noteBox = findNodes(noSms.root, (item) => item.tag === "TTextarea")[0];
+    expect(noteBox).toBeDefined();
+    (noteBox.props.onChange as (v: string) => void)("项目急需推进");
+    await flush();
+    const noSmsPop = findNodes(noSms.root, (item) => item.tag === "TPopconfirm")[0];
+    expect((noSmsPop.props.confirmBtn as { content: string; disabled: boolean }).content).toBe("复制催办提醒");
+    (noSmsPop.props.onConfirm as () => void)();
+    await flush();
+    expect(collectText(noSms.root)).toContain("项目急需推进");
+    noSms.app.unmount();
 
     // 3. 冷却中：显示原因、下次可催办时间及剩余秒数提示
     const cooldownTarget = new Date(Date.now() + 45_000).toISOString();
@@ -484,7 +507,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     const mountWithProps = async (props: Record<string, unknown>) => {
       const root = makeNode("root");
       const app = testRenderer.createApp(Panel, props);
-      for (const name of ["TButton", "TAlert", "TPopconfirm", "TCheckboxGroup"]) app.component(name, Stub(name));
+      for (const name of ["TButton", "TAlert", "TPopconfirm", "TCheckboxGroup", "TTag", "TTextarea"]) app.component(name, Stub(name));
       app.mount(root);
       await flush();
       return { root, app };
@@ -579,6 +602,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       expect(list.props["aria-label"]).toBe("审批流程图");
     }
     const serialText = collectText(serial.root);
+    expect(serialText).toContain("查看历史退回轮次（共 1 轮）");
     expect(serialText).toContain("提交申请");
     expect(serialText).not.toContain("提交付款申请");
     expect(serialText).toContain("当前办理");
@@ -588,6 +612,39 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(activeNodes).toHaveLength(1);
     expect(collectText(activeNodes[0])).toContain("财务主管审核");
     serial.app.unmount();
+
+    // 1b. 委托字段在节点参与者与处理记录中展示「受托代办 · 代 XXX 审批」徽章且保留原岗位
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-delegated",
+      businessType: "payment_request",
+      nodes: [
+        {
+          name: "财务主管审核",
+          mode: "或签",
+          status: "处理中",
+          participants: [{ id: "u-sub", name: "周代办", delegatedByName: "桂主管" }],
+          pending: [{ id: "u-sub", name: "周代办", delegatedByName: "桂主管" }],
+          legacyRoster: false
+        }
+      ],
+      history: [
+        {
+          id: "h-del-1",
+          actor: { id: "u-sub", name: "周代办" },
+          delegatorName: "桂主管",
+          action: "同意",
+          comment: "已复核",
+          createdAt: "2026-12-10T02:00:00Z"
+        }
+      ]
+    });
+    const delegated = await mountWithProps({ instanceId: "inst-delegated" });
+    const delegatedText = collectText(delegated.root);
+    expect(delegatedText).toContain("财务主管审核");
+    expect(delegatedText).toContain("周代办");
+    expect(delegatedText).toContain("受托代办 · 代 桂主管 审批");
+    delegated.app.unmount();
 
     // 2. 付款单（payment_request）串行流展示「提交付款申请」，且兼容传入 presentation="diagram"
     fetchApprovalProgress.mockResolvedValueOnce({

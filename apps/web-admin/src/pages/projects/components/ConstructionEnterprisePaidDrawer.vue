@@ -22,7 +22,7 @@ import {
   type RequestConstructionPaymentCorrectionPayload
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
-import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate } from "../../../lib/date-display";
 
@@ -602,11 +602,10 @@ async function submitCorrectionConfirmation() {
 </script>
 
 <template>
-  <JgFullscreenActionPage
+  <JgSlideDrawer
     v-model:visible="visible"
     title="施工企业已付金额"
-    back-label="返回项目经营概览"
-    wide
+    size="large"
   >
     <div class="construction-paid-drawer jg-surface-panel">
       <t-alert
@@ -881,7 +880,7 @@ async function submitCorrectionConfirmation() {
         />
       </div>
     </t-dialog>
-  </JgFullscreenActionPage>
+  </JgSlideDrawer>
 </template>
 
 <style scoped>

@@ -1,6 +1,10 @@
 <template>
   <JgApprovalDetailShell
-    class="contract-detail-page jg-responsive-detail"
+    :class="[
+      'contract-detail-page',
+      'jg-responsive-detail',
+      { 'contract-detail-page--has-mobile-approval': Boolean(contractDetail && contractReviewActionEnabled()) }
+    ]"
     :loading="detailLoading && !contractDetail"
     loading-label="正在读取合同详情"
     loading-description="正在读取合同、审批、归档、结算与付款关联信息，请稍候。"
@@ -190,11 +194,8 @@
 
     <template v-if="contractDetail">
       <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
-      <JgApprovalRiskSummaryCard
-        business-type="contract"
-        :business-id="contractDetail.contractId || contractDetail.id"
-        :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
-      />
+      <div class="detail-cockpit">
+        <div class="detail-cockpit__main">
       <JgContractDiffView
         :contract-id="contractDetail.contractId || contractDetail.id"
         :target-version-id="contractDetail.contractVersionId"
@@ -824,6 +825,23 @@
           />
         </section>
       </section>
+        </div>
+        <aside
+          class="detail-cockpit__aside"
+          aria-label="审批风控与进度驾驶舱"
+        >
+          <JgApprovalRiskSummaryCard
+            business-type="contract"
+            :business-id="contractDetail.contractId || contractDetail.id"
+            :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
+          />
+          <ApprovalProgressPanel
+            business-type="contract_version"
+            :business-id="contractDetail.contractVersionId"
+            :refresh-key="`${contractDetail.contractVersionId ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}`"
+          />
+        </aside>
+      </div>
     </template>
 
     <SensitiveActionDialog
@@ -927,11 +945,6 @@
       @confirm="confirmSigningMaterialChange"
     />
 
-    <ApprovalProgressPanel
-      business-type="contract_version"
-      :business-id="contractDetail?.contractVersionId"
-      :refresh-key="`${contractDetail?.contractVersionId ?? ''}:${contractDetail?.lifecycleUpdatedAt ?? ''}:${contractDetail?.draftRevision ?? ''}:${contractDetail?.contractLifecycleStage ?? ''}:${contractDetail?.approvalTimeline.length ?? 0}`"
-    />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
         :visible="Boolean(contractDetail && contractReviewActionEnabled())"
@@ -3717,6 +3730,47 @@ useUnsavedChangesGuard({
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-xs);
+}
+
+.contract-detail-page {
+  max-width: min(100%, var(--jg-layout-detail-max-width));
+}
+
+.detail-cockpit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  align-items: start;
+  min-width: 0;
+}
+
+.detail-cockpit__main,
+.detail-cockpit__aside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  align-content: start;
+  min-width: 0;
+}
+
+@container jg-page (min-width: 960px) {
+  .detail-cockpit {
+    grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr);
+  }
+
+  .detail-cockpit__aside {
+    position: sticky;
+    top: 76px;
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 767px) {
+  .contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--theme-primary) {
+    display: none;
+  }
 }
 
 @container jg-page (max-width: 960px) {

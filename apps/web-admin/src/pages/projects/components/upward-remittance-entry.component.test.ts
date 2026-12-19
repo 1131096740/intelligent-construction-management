@@ -1167,7 +1167,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
           };
         }
         if (name === "../../../api/error-message") return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
-        if (name === "../../../components/JgFullscreenActionPage.vue") {
+        if (name === "../../../components/JgSlideDrawer.vue") {
           return {
             default: defineComponent({
               props: ["visible", "title"],

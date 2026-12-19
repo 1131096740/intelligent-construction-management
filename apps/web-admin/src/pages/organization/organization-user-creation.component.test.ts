@@ -120,7 +120,7 @@ const OrganizationUserCreationDrawer = compileClientSfc(
         }
       })
     },
-    "../../../components/JgFullscreenActionPage.vue": { default: passthrough("action-page") },
+    "../../../components/JgSlideDrawer.vue": { default: passthrough("slide-drawer") },
     "../../../api/organization.api": organizationApiModule,
     "../organization-user-creation": userCreationModule
   }

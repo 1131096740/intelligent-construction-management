@@ -121,7 +121,7 @@ const PersonnelDetailsDrawer = compile("./components/PersonnelDetailsDrawer.vue"
   },
   "../../../components/approval/ApprovalDocumentDownload.vue": { default: ApprovalDocumentDownloadStub },
   "../../../components/BusinessEntryForm.vue": { default: passthrough("entry-form") },
-  "../../../components/JgFullscreenActionPage.vue": { default: passthrough("fullscreen-page") },
+  "../../../components/JgSlideDrawer.vue": { default: passthrough("slide-drawer") },
   "../../../api/error-message": errorMessage,
   "../../../lib/use-unsaved-changes-guard": {
     useUnsavedChangesGuard: () => ({ resetSubmitted: vi.fn(), markSubmitted: vi.fn(), confirmLeave: vi.fn() })
