@@ -1754,7 +1754,7 @@ const showLegacyDebtDeductStrip = computed(() => {
   return s.confirmedCount > 0 || s.pendingCount > 0 || (isEffectiveContract.value && s.canCreate);
 });
 watch(
-  () => contractDetail.value?.id,
+  () => contractDetail.value?.contractId || contractDetail.value?.id,
   async (nextContractId) => {
     legacyDebtSummary.value = null;
     if (!nextContractId) return;
@@ -1772,7 +1772,7 @@ function openContractLegacyDebtList() {
   if (!contractDetail.value) return;
   const qs = new URLSearchParams({
     ...(contractDetail.value.projectId ? { projectId: contractDetail.value.projectId } : {}),
-    contractId: contractDetail.value.id
+    contractId: contractDetail.value.contractId || contractDetail.value.id
   });
   router.push(`/合同管理/老项目旧欠抵扣?${qs.toString()}`);
 }
@@ -1780,7 +1780,7 @@ function openCreateContractLegacyDebt() {
   if (!contractDetail.value) return;
   const qs = new URLSearchParams({
     ...(contractDetail.value.projectId ? { projectId: contractDetail.value.projectId } : {}),
-    contractId: contractDetail.value.id,
+    contractId: contractDetail.value.contractId || contractDetail.value.id,
     sourceKind: "inside_contract"
   });
   router.push(`/合同管理/老项目旧欠抵扣/新建?${qs.toString()}`);

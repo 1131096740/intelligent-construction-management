@@ -262,6 +262,11 @@ describe("contract detail page configuration", () => {
     const detailPageSource = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
     expect(detailPageSource).toContain(':business-id="contractDetail.contractId || contractDetail.id"');
     expect(detailPageSource).toContain(':contract-id="contractDetail.contractId || contractDetail.id"');
+    expect(detailPageSource).toContain("() => contractDetail.value?.contractId || contractDetail.value?.id");
+    expect(
+      detailPageSource.match(/contractId:\s*contractDetail\.value\.contractId\s*\|\|\s*contractDetail\.value\.id/g)
+    ).toHaveLength(2);
+    expect(detailPageSource).not.toContain("contractId: contractDetail.value.id");
     expect(detailPageSource).not.toContain("capability.id !== routeId");
     expect(detailPageSource).not.toContain("capability.id !== currentRouteContractId");
     expect(detailPageSource).not.toContain("capability.id === contractId");
