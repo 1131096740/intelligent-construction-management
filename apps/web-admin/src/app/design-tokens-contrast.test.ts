@@ -34,4 +34,20 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
   it("includes viewport-fit=cover in index.html for iOS safe-area insets", () => {
     expect(indexHtml).toContain("viewport-fit=cover");
   });
+
+  it("defines 2.0 elevation, radii, motion, zebra/hover table tokens and AA zero-amount ink", () => {
+    expect(tokensCss).toContain("--jg-color-bg-page: #f4f5f7;");
+    expect(tokensCss).toContain("--jg-color-bg-zebra: #fafbfc;");
+    expect(tokensCss).toContain("--jg-color-bg-table-hover: #f0f5ff;");
+    expect(tokensCss).toContain("--jg-radius-control: 6px;");
+    expect(tokensCss).toContain("--jg-radius-panel: 8px;");
+    expect(tokensCss).toContain("--jg-radius-overlay: 10px;");
+    expect(tokensCss).toContain("--jg-shadow-card:");
+    expect(tokensCss).toContain("--jg-transition-fast: 160ms cubic-bezier(0.2, 0, 0, 1);");
+    expect(tokensCss).toContain("--jg-transition-fast: 0.01ms linear;");
+
+    const zeroHex = tokensCss.match(/--jg-color-text-zero:\s*(#[0-9a-fA-F]{6})/)?.[1];
+    expect(zeroHex).toBe("#64748b");
+    expect(contrastRatio(zeroHex!, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  });
 });

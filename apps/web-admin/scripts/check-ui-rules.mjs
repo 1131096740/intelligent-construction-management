@@ -459,11 +459,11 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
   for (const match of cleanStyle.matchAll(/\btransition\s*:\s*([^;}\n]+)/gi)) {
     const val = match[1].trim();
     const isKeyword = /^(?:none|inherit|initial|unset)$/i.test(val);
-    const usesApprovedToken = /var\(\s*--jg-duration-(?:fast|base|slow)\s*\)/.test(val);
+    const usesApprovedToken = /var\(\s*--jg-(?:duration|transition)-(?:fast|base|slow)\s*\)/.test(val);
     if (!isKeyword && !usesApprovedToken) {
       violations.push({
         file: relative,
-        message: "transition 必须使用 --jg-duration-fast/base/slow 与 --jg-ease-standard/exit 动效 Token"
+        message: "transition 必须使用 --jg-duration-fast/base/slow 或 --jg-transition-fast/base/slow 动效 Token"
       });
       break;
     }
@@ -1041,6 +1041,7 @@ export function runSelfTest() {
       "  .dot { border-radius: 50%; }",
       "  .pill { border-radius: 999px; }",
       "  .panel { border-radius: 4px; box-shadow: none; font-size: 12px; transition: opacity var(--jg-duration-base) var(--jg-ease-standard); }",
+      "  .row { transition: background-color var(--jg-transition-fast); }",
       "  .filter-field--keyword { flex: 1 1 280px; max-width: 320px; }",
       "</style>"
     ].join("\n")
