@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min, ValidateIf } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -49,6 +49,13 @@ class UpdateSignedSettlementDto extends SaveSignedSettlementDto {
   @IsInt({ message: "结算版本号必须是整数" })
   @Min(1, { message: "结算版本号无效" })
   revision!: number;
+}
+
+class DeleteSignedSettlementDto {
+  @IsOptional()
+  @IsInt({ message: "结算版本号必须是整数" })
+  @Min(1, { message: "结算版本号无效" })
+  revision?: number;
 }
 
 class SubmitSignedSettlementDto {
@@ -188,9 +195,29 @@ export class SignedContractSettlementController {
     return this.settlements.save(projectId, user.id, body, id, body.revision);
   }
 
+  @Delete(":id")
+  remove(
+    @Param("projectId") projectId: string,
+    @Param("id") id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("revision") revisionQuery?: string,
+    @Body() body?: DeleteSignedSettlementDto
+  ) {
+    const rawRevision = revisionQuery !== undefined ? Number(revisionQuery) : body?.revision;
+    if (typeof rawRevision !== "number" || !Number.isInteger(rawRevision) || rawRevision < 1) {
+      throw new BadRequestException("请提供有效的结算版本号");
+    }
+    return this.settlements.deleteDraft(projectId, id, user.id, rawRevision);
+  }
+
   @Post(":id/submission")
   submit(@Param("projectId") projectId: string, @Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: SubmitSignedSettlementDto) {
     return this.settlements.submit(projectId, id, user.id, body.revision);
+  }
+
+  @Post(":id/withdrawal")
+  withdraw(@Param("projectId") projectId: string, @Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: SubmitSignedSettlementDto) {
+    return this.settlements.withdraw(projectId, id, user.id, body.revision);
   }
 
   @Post(":id/review")

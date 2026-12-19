@@ -108,6 +108,23 @@ describe("ApprovalDelegationService", () => {
     expect(prisma.approvalDelegation.create).not.toHaveBeenCalled();
   });
 
+  it("uses updated plain-Chinese guidance when given an unsupported delegation scope", async () => {
+    const prisma = { approvalDelegation: { create: jest.fn() } };
+    const service = new ApprovalDelegationService(prisma as never, audit as never);
+
+    await expect(
+      service.create("user-a", {
+        toUserId: "user-b",
+        startsAt: "2026-06-23T00:00:00.000Z",
+        endsAt: "2026-07-23T00:00:00.000Z",
+        actionKey: "contract.approve",
+        resourceType: "contract_version",
+        resourceId: "cv-1"
+      })
+    ).rejects.toThrow("当前不支持该委托作用域，请选择需要委托的具体审批职责");
+    expect(prisma.approvalDelegation.create).not.toHaveBeenCalled();
+  });
+
   it("rejects a delegation target outside the delegator visible projects", async () => {
     const prisma = {
       approvalDelegation: { create: jest.fn() },

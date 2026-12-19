@@ -21,6 +21,13 @@
       class="readonly-alert"
     />
 
+    <t-alert
+      v-if="!loading && !duties.length"
+      theme="info"
+      message="当前暂无可委托的待审批职责（仅本人当前待办的零星采购、综合采购、资金余额复核、垫资本金归还审批支持临时委托；其他流程请直接在审批中心办理）。"
+      class="readonly-alert"
+    />
+
     <section
       class="jg-ledger-card delegation-ledger"
       aria-labelledby="delegation-records-title"
@@ -534,13 +541,15 @@ const delegationInput = computed(() => {
   const selected = duties.value.find(option => option.value === draft.resourceId);
   if (!selected) throw new Error("所选职责已不在当前可委托清单，请刷新后重选");
   const { actionKey, resourceType } = selected;
-  if (!((actionKey === "spot_procurement.approve" && resourceType === "spot_procurement_approval_duty") || (actionKey === "fund_account.balance.review" && resourceType === "fund_account_balance_review_duty") || (actionKey === "general_procurement.approve" && resourceType === "general_procurement_approval_duty"))) throw new Error("所选职责范围不完整或不受支持，请刷新后重选");
-  const scope = actionKey === "spot_procurement.approve"
-    ? { actionKey, resourceType: "spot_procurement_approval_duty" as const }
-    : actionKey === "general_procurement.approve"
-      ? { actionKey, resourceType: "general_procurement_approval_duty" as const }
-      : { actionKey, resourceType: "fund_account_balance_review_duty" as const };
-  return { ...scope, toUserId:draft.toUserId,startsAt,endsAt,resourceId:selected.value};
+  const supportedScopes = {
+    "spot_procurement.approve:spot_procurement_approval_duty": { actionKey: "spot_procurement.approve" as const, resourceType: "spot_procurement_approval_duty" as const },
+    "general_procurement.approve:general_procurement_approval_duty": { actionKey: "general_procurement.approve" as const, resourceType: "general_procurement_approval_duty" as const },
+    "fund_account.balance.review:fund_account_balance_review_duty": { actionKey: "fund_account.balance.review" as const, resourceType: "fund_account_balance_review_duty" as const },
+    "fund_account.principal_return.review:registered_principal_return": { actionKey: "fund_account.principal_return.review" as const, resourceType: "registered_principal_return" as const }
+  };
+  const scope = supportedScopes[`${actionKey}:${resourceType}` as keyof typeof supportedScopes];
+  if (!scope) throw new Error("所选职责范围不完整或不受支持，请刷新后重选");
+  return { ...scope, toUserId: draft.toUserId, startsAt, endsAt, resourceId: selected.value };
 });
 async function saveDelegation() {
   if(saving.value)return; createError.value="";

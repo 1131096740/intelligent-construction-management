@@ -46,7 +46,7 @@ export class ApprovalDelegationService {
     const scope = delegationScope(input);
     // Retain the existing clearing creation contract; other historical consumers remain read-compatible.
     if (scope && !(scope.actionKey === "clearing.confirm" && scope.resourceType === "clearing_event")) {
-      throw new BadRequestException("当前不支持该委托作用域，请选择具体的零星申请审批职责");
+      throw new BadRequestException("当前不支持该委托作用域，请选择需要委托的具体审批职责");
     }
 
     if (!input.toUserId || input.toUserId === fromUserId) {

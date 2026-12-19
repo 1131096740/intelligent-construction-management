@@ -94,6 +94,23 @@ export const submitSignedSettlement = (projectId: string, row: SignedSettlementR
     body: JSON.stringify({ revision: row.revision })
   });
 
+export const withdrawSignedSettlement = (projectId: string, row: SignedSettlementRow) =>
+  request<SignedSettlementRow>(`${endpoint(projectId)}/${encodeURIComponent(row.id)}/withdrawal`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ revision: row.revision })
+  });
+
+export const deleteSignedSettlement = (projectId: string, row: SignedSettlementRow) =>
+  request<{ id: string; deleted: boolean; state: SignedSettlementRow["state"] }>(
+    `${endpoint(projectId)}/${encodeURIComponent(row.id)}?revision=${encodeURIComponent(String(row.revision))}`,
+    {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: row.revision })
+    }
+  );
+
 export const reviewSignedSettlement = (projectId: string, row: SignedSettlementRow, decision: "confirm" | "return", reason: string, confirmationPassword: string) =>
   request<SignedSettlementRow>(`${endpoint(projectId)}/${encodeURIComponent(row.id)}/review`, {
     method: "POST",

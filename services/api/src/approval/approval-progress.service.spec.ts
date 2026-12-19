@@ -186,7 +186,58 @@ describe('合同履约三职责与委托', () => {
     const closed = await service.detail('flow', 'stranger');
     expect(closed.pendingRecipients).toEqual([]);
     expect(closed.nodes[0].status).toBe('已通过');
+    expect(closed.nodes[0].participants[0]).toMatchObject({
+      id: 'first',
+      isDelegated: true,
+      delegatedByUserId: 'first',
+      actedByUserId: 'stranger',
+      delegationNote: expect.stringContaining('受托代办')
+    });
+    expect(closed.nodes[0].signatures?.[0]).toMatchObject({
+      id: 'approve-by-delegate',
+      isDelegated: true,
+      delegatedByUserId: 'first',
+      delegationNote: expect.stringContaining('受托代办')
+    });
+    expect(closed.history.find(h => h.id === 'approve-by-delegate')).toMatchObject({
+      isDelegated: true,
+      delegatedByUserId: 'first',
+      delegationNote: expect.stringContaining('受托代办')
+    });
     expect((await service.detail('flow', 'first')).nodes[0].status).toBe('已通过');
+  });
+
+  it('presents submit/resubmit labels and delegation create/revoke audit entries in history', async () => {
+    const { service, db, logs } = fixture();
+    logs.push(
+      { id: 'log-submit', approvalInstanceId: 'flow', actorUserId: 'owner', action: 'submit', comment: null,
+        approvedRoleKey: null, representedUserId: null, signatureFileIdSnapshot: null, signatureSha256Snapshot: null,
+        signatureVersionIdSnapshot: null, metadata: null, createdAt: new Date('2026-12-10T01:00:00Z') } as ApprovalActionLog,
+      { id: 'log-resubmit', approvalInstanceId: 'flow', actorUserId: 'owner', action: 'resubmit', comment: '已补充材料',
+        approvedRoleKey: null, representedUserId: null, signatureFileIdSnapshot: null, signatureSha256Snapshot: null,
+        signatureVersionIdSnapshot: null, metadata: null, createdAt: new Date('2026-12-10T03:00:00Z') } as ApprovalActionLog
+    );
+    Object.assign(db, {
+      auditLog: {
+        findMany: jest.fn(async () => [
+          { id: 'aud-del-1', actorUserId: 'first', action: 'approval.delegation.create', businessType: 'approval_delegation',
+            businessId: 'del-1', metadata: { toUserId: 'stranger', resourceId: 'flow:0', dutyLabel: '综合部主管' },
+            createdAt: new Date('2026-12-10T02:00:00Z') },
+          { id: 'aud-del-2', actorUserId: 'first', action: 'approval.delegation.revoke', businessType: 'approval_delegation',
+            businessId: 'del-1', metadata: { toUserId: 'stranger', resourceId: 'flow:0', dutyLabel: '综合部主管' },
+            createdAt: new Date('2026-12-10T04:00:00Z') }
+        ])
+      }
+    });
+    const detail = await service.detail('flow', 'owner');
+    expect(detail.history.map(item => item.action)).toEqual([
+      '发起申请',
+      '创建审批委托',
+      '重新提交',
+      '撤销审批委托'
+    ]);
+    expect(detail.history[1].comment).toContain('委托给');
+    expect(detail.history[3].comment).toContain('撤销对');
   });
 });
 
@@ -559,11 +610,64 @@ describe('参与范围与节点变化', () => {
     expect(result.reminders[0].results[0].status).toBe('cancelled');
     expect(sms.send).not.toHaveBeenCalled();
   });
-  it('未接通短信时禁止发送并给出明确原因', async () => {
-    const { service, sms } = fixture();
+  it('未接通短信时自动降级为站内催办并写入审计留痕、10分钟限流及留言长度校验', async () => {
+    const { service, db, sms, logs } = fixture();
+    const auditLogs: Array<Record<string, unknown>> = [];
+    Object.assign(db, {
+      auditLog: {
+        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          auditLogs.push(data);
+          return { id: `audit-${auditLogs.length}`, ...data };
+        }),
+        findMany: jest.fn(async () => [])
+      }
+    });
     sms.available = () => false;
-    expect((await service.detail('flow', 'owner')).reminderUnavailableReason).toBe('短信服务尚未启用');
-    await expect(sendReminder(service, 'owner', requestId)).rejects.toThrow('短信服务尚未启用');
+
+    const detail = await service.detail('flow', 'owner');
+    expect(detail).toMatchObject({
+      canRemind: true,
+      canInAppRemind: true,
+      remindChannel: 'in_app',
+      reminderUnavailableReason: null,
+      smsReminderUnavailableReason: '短信服务尚未启用'
+    });
+
+    // 超过 100 字留言拦 400
+    await expect(
+      service.remind('flow', 'owner', requestId, detail.reminderToken, undefined, '催'.repeat(101))
+    ).rejects.toThrow('催办留言不能超过100个字');
+
+    const sent = await service.remind('flow', 'owner', requestId, detail.reminderToken, undefined, '请优先处理');
+    expect(sent).toMatchObject({
+      channel: 'in_app',
+      remindedCount: 1,
+      message: '已发送站内催办提醒'
+    });
+    expect(sms.send).not.toHaveBeenCalled();
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      actorUserId: 'owner',
+      action: 'approval.remind.in_app',
+      metadata: expect.objectContaining({
+        channel: 'in_app',
+        remindedCount: 1,
+        note: '请优先处理'
+      })
+    });
+    expect(sent.history.some(item => item.action === '发送站内催办' && item.comment === '请优先处理')).toBe(true);
+    expect(sent.reminders[0]).toMatchObject({ channel: 'in_app', note: '请优先处理', pending: false });
+
+    // 同 requestId 幂等重放不重复写审计
+    const replay = await service.remind('flow', 'owner', requestId, detail.reminderToken, undefined, '请优先处理');
+    expect(replay).toMatchObject({ channel: 'in_app', remindedCount: 1, message: '已发送站内催办提醒' });
+    expect(auditLogs).toHaveLength(1);
+
+    // 10 分钟内重复催办同一节点拦截
+    const secondId = '22222222-2222-4222-8222-222222222222';
+    expect(await service.detail('flow', 'owner')).toMatchObject({ canInAppRemind: false });
+    await expect(sendReminder(service, 'owner', secondId)).rejects.toThrow('刚刚已催办');
+    expect(logs.filter(l => l.action === 'remind' && (l.metadata as Record<string, unknown>)?.kind === 'in_app_request')).toHaveLength(1);
   });
 });
 

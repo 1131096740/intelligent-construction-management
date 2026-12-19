@@ -24,6 +24,7 @@ import { loadAllPositionsCached, loadPositionsByIdsCached } from "../auth/positi
 import { getRequestAuthContext } from "../auth/request-auth-context";
 import { GLOBAL_BUSINESS_ROLE_KEYS, resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
+import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { frozenCandidateUserIds, isGovernedFrozenApprovalNode, resolveApprovalReviewIdentity, type FrozenApprovalNode, type ApprovalActorRoleScopes } from "./approval-review-identity";
 import { assertOrdinaryApplicantCannotReview } from "./approval-self-review";
@@ -46,6 +47,7 @@ import {
 
 const ACTIVE = new Set(["in_progress", "approval_pending"]);
 const COOLDOWN_MS = 300_000;
+const IN_APP_COOLDOWN_MS = 600_000;
 const REMIND_GLOBAL_LEADER_ROLES = new Set<RoleKey>([
   "chairman",
   "general_manager",
@@ -236,7 +238,7 @@ function resolveExpenseClaimBusinessTypeLabel(row: {
 
 @Injectable()
 export class ApprovalProgressService {
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService, @Optional() private readonly independent?: IndependentApprovalProgressService, @Optional() private readonly pilot?: SpotProcurementPilotService, @Optional() private readonly files?: FileService) {}
+  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService, @Optional() private readonly independent?: IndependentApprovalProgressService, @Optional() private readonly pilot?: SpotProcurementPilotService, @Optional() private readonly files?: FileService, @Optional() private readonly audit: AuditService = new AuditService()) {}
 
   async list(actorId: string, cursor?: string, businessType?: string, businessId?: string, view: "participant" | "viewable" = "participant") {
     const viewable = view === "viewable";
@@ -544,12 +546,16 @@ export class ApprovalProgressService {
     return this.remind(instance.id, actorId, randomUUID(), progress.reminderToken);
   }
 
-  async remind(id: string, actorId: string, requestId: string, expectedToken: string, selectedRecipientIds?: string[]) {
+  async remind(id: string, actorId: string, requestId: string, expectedToken: string, selectedRecipientIds?: string[], note?: string) {
     if (id.startsWith("independent:") && this.independent) return this.independent.remind(id, actorId, requestId, expectedToken, selectedRecipientIds);
     const evidenceId = this.independent ? await this.independentEvidenceId(id) : null;
     if (evidenceId) return this.independent!.remind(evidenceId, actorId, requestId, expectedToken, selectedRecipientIds);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
       throw new BadRequestException("催办请求无效，请刷新后重试");
+    }
+    const normalizedNote = note === undefined ? null : note.trim() || null;
+    if (normalizedNote && normalizedNote.length > 100) {
+      throw new BadRequestException("催办留言不能超过100个字");
     }
     // Reserve durably before crossing the SMS boundary. A lost reply/crash must never automatically resend.
     const reservation = await this.prisma.$transaction(async tx => {
@@ -558,10 +564,13 @@ export class ApprovalProgressService {
       const existing = context.logs.find(l => l.id === requestId);
       if (existing) {
         const metadata = object(existing.metadata);
-        if (existing.actorUserId !== actorId || metadata.kind !== "sms_request") throw new ConflictException("催办请求已被使用，请刷新后重试");
+        if (existing.actorUserId !== actorId || !["sms_request", "in_app_request"].includes(String(metadata.kind))) throw new ConflictException("催办请求已被使用，请刷新后重试");
         if (selectedRecipientIds !== undefined &&
             JSON.stringify([...selectedRecipientIds].sort()) !== JSON.stringify(strings(metadata.recipientIds).sort())) {
           throw new ConflictException("催办请求已绑定不同接收人，请核对原记录");
+        }
+        if (metadata.kind === "in_app_request") {
+          return { mode: "replay_in_app" as const, recipientIds: strings(metadata.recipientIds) };
         }
         return null;
       }
@@ -578,6 +587,41 @@ export class ApprovalProgressService {
       const reimbursementDuties = context.expensePendingByDuty && new Map(recipientIds.map(userId => [
         userId, dutyIndexes.filter(index => progress.nodes[index].pending.some(person => person.id === userId))
       ]));
+      if (!this.sms.available()) {
+        const inAppResults = recipientIds.map(userId => ({ userId, status: "sent", message: "已发送站内催办提醒" }));
+        await tx.approvalActionLog.create({ data: {
+          id: requestId, approvalInstanceId: id, actorUserId: actorId, action: "remind",
+          comment: normalizedNote,
+          metadata: {
+            kind: "in_app_request", channel: "in_app", currentNodeIndex: context.instance.currentNodeIndex, dutyIndexes, recipientIds,
+            ...(normalizedNote ? { note: normalizedNote } : {}),
+            ...(reimbursementDuties ? { reimbursementDutiesByRecipient: Object.fromEntries(reimbursementDuties) } : {})
+          }
+        } });
+        await tx.approvalActionLog.create({ data: {
+          approvalInstanceId: id, actorUserId: actorId, action: "remind",
+          metadata: { kind: "in_app_result", channel: "in_app", requestId, results: inAppResults }
+        } });
+        if (typeof (tx as { auditLog?: { create?: unknown } }).auditLog?.create === "function") {
+          await this.audit.record(tx, {
+            actorUserId: actorId,
+            action: "approval.remind.in_app",
+            businessType: context.instance.businessType,
+            businessId: context.instance.businessId,
+            metadata: {
+              approvalInstanceId: id,
+              requestId,
+              channel: "in_app",
+              currentNodeIndex: context.instance.currentNodeIndex,
+              dutyIndexes,
+              recipientIds,
+              remindedCount: recipientIds.length,
+              ...(normalizedNote ? { note: normalizedNote } : {})
+            }
+          });
+        }
+        return { mode: "in_app" as const, recipientIds };
+      }
       await tx.approvalActionLog.create({ data: {
         id: requestId, approvalInstanceId: id, actorUserId: actorId, action: "remind",
         metadata: {
@@ -585,9 +629,18 @@ export class ApprovalProgressService {
           ...(reimbursementDuties ? { reimbursementDutiesByRecipient: Object.fromEntries(reimbursementDuties) } : {})
         }
       } });
-      return { nodeIndex: context.instance.currentNodeIndex, dutyIndexes, recipientIds, reimbursementDuties };
+      return { mode: "sms" as const, nodeIndex: context.instance.currentNodeIndex, dutyIndexes, recipientIds, reimbursementDuties };
     });
     if (!reservation) return this.detail(id, actorId, true);
+    if (reservation.mode === "in_app" || reservation.mode === "replay_in_app") {
+      const detail = await this.detail(id, actorId, true);
+      return {
+        ...detail,
+        channel: "in_app" as const,
+        remindedCount: reservation.recipientIds.length,
+        message: "已发送站内催办提醒"
+      };
+    }
     const results: Array<{ userId: string; status: string; message: string }> = [];
     for (const userId of reservation.recipientIds) {
       const message = await this.prisma.$transaction(async tx => {
@@ -1767,17 +1820,39 @@ export class ApprovalProgressService {
         instance.businessId,
         projectId ? ({ projectId } as never) : null
       ));
-    return { instance, business, project, targetPath, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, canRemindActor, expensePendingByDuty, currentPendingByDuty };
+    const delegationAuditLogs = !directory && typeof (db as { auditLog?: { findMany?: unknown } }).auditLog?.findMany === "function"
+      ? await db.auditLog.findMany({
+          where: {
+            businessType: "approval_delegation",
+            action: { in: ["approval.delegation.create", "approval.delegation.revoke"] },
+            metadata: { path: ["resourceId"], string_starts_with: `${instance.id}:` }
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+        })
+      : [];
+    return { instance, business, project, targetPath, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, delegationAuditLogs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, canRemindActor, expensePendingByDuty, currentPendingByDuty };
   }
 
   private project(context: Awaited<ReturnType<ApprovalProgressService["context"]>>, actorId: string) {
-    const { instance, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, effectiveApprovals, business, project, targetPath } = context;
+    const { instance, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, delegationAuditLogs, effectiveApprovals, business, project, targetPath } = context;
     const person = (id: string) => ({ id, name: byId.get(id)?.name ?? "历史人员（姓名缺失）" });
     const actorNameForLog = (log: { actorUserId: string; metadata: unknown }) => {
       const frozen = object(log.metadata).approverName;
       return typeof frozen === "string" && frozen.trim() ? frozen : person(log.actorUserId).name;
     };
-    const requests = logs.filter(l => l.action === "remind" && object(l.metadata).kind === "sms_request");
+    const delegationAttribution = (log: { actorUserId: string; representedUserId?: string | null }) => {
+      if (typeof log.representedUserId !== "string" || !log.representedUserId || log.representedUserId === log.actorUserId) {
+        return null;
+      }
+      const principal = person(log.representedUserId);
+      return {
+        isDelegated: true as const,
+        delegatedByUserId: principal.id,
+        delegatedByName: principal.name,
+        delegationNote: `受托代办（代 ${principal.name}）`
+      };
+    };
+    const requests = logs.filter(l => l.action === "remind" && ["sms_request", "in_app_request"].includes(String(object(l.metadata).kind)));
     const active = ACTIVE.has(instance.status);
     const parallel = isParallelApprovalRound(instance.frozenNodes);
     // 当前轮有效记录：活跃轮绝不混入旧轮签字；已结束轮保留本轮签字与最终驳回/退回人及意见。
@@ -1803,21 +1878,26 @@ export class ApprovalProgressService {
     })();
     const signaturesFor = (node: FrozenApprovalNode) => roundApprovals
       .filter(log => strings(node.roleKeys).includes(log.approvedRoleKey ?? ""))
-      .map(log => ({
-        id: log.id,
-        name: actorNameForLog(log),
-        role: log.approvedRoleKey ?? "",
-        signedAt: log.createdAt.toISOString()
-      }));
+      .map(log => {
+        const delegated = delegationAttribution(log);
+        return {
+          id: log.id,
+          name: actorNameForLog(log),
+          role: log.approvedRoleKey ?? "",
+          signedAt: log.createdAt.toISOString(),
+          ...(delegated ?? {})
+        };
+      });
     const pendingByDuty = context.currentPendingByDuty ?? nodeIds.map((ids, index) =>
       (parallel || index === instance.currentNodeIndex) && (!parallel || !isApprovalDutyComplete(rawNodes[index] as unknown as Record<string, unknown>))
         ? pending.filter(user => ids.includes(user.id)) : []);
     const now = Date.now();
     const cooldowns = new Map<number, number>();
     for (const request of requests) {
-      const expiry = request.createdAt.getTime() + COOLDOWN_MS;
-      if (expiry <= now) continue;
       const metadata = object(request.metadata);
+      const cooldownMs = metadata.kind === "in_app_request" ? IN_APP_COOLDOWN_MS : COOLDOWN_MS;
+      const expiry = request.createdAt.getTime() + cooldownMs;
+      if (expiry <= now) continue;
       const duties = Array.isArray(metadata.dutyIndexes) ? metadata.dutyIndexes : [metadata.currentNodeIndex];
       for (const index of duties) {
         if (typeof index === "number" && pendingByDuty[index]?.length) cooldowns.set(index, Math.max(expiry, cooldowns.get(index) ?? 0));
@@ -1966,7 +2046,21 @@ export class ApprovalProgressService {
             const evidence = parallel && isApprovalDutyComplete(node as unknown as Record<string, unknown>)
               ? roundApprovals.find(log => log.action === "approve" && log.actorUserId === id && strings(node.roleKeys).includes(log.approvedRoleKey ?? "")) : null;
             const frozenName = object(evidence?.metadata).approverName;
-            return {id, name: typeof frozenName === "string" && frozenName.trim() ? frozenName : person(id).name};
+            const actorName = typeof frozenName === "string" && frozenName.trim() ? frozenName : person(id).name;
+            const delegated = evidence ? delegationAttribution(evidence) : null;
+            if (delegated) {
+              return {
+                id: delegated.delegatedByUserId,
+                name: delegated.delegatedByName,
+                isDelegated: true,
+                delegatedByUserId: delegated.delegatedByUserId,
+                delegatedByName: delegated.delegatedByName,
+                actedByUserId: id,
+                actedByName: actorName,
+                delegationNote: `受托代办（${actorName} 代 ${delegated.delegatedByName}）`
+              };
+            }
+            return { id, name: actorName };
           }), legacyRoster: !parallel && !isGovernedFrozenApprovalNode(node),
           pending: pendingByDuty[index].map(u => person(u.id))
         };
@@ -1978,25 +2072,96 @@ export class ApprovalProgressService {
       viewerOnly: !context.participant,
       canHandle: active && pending.some(user => user.id === actorId),
       remindableRecipients,
-      canRemind: active && context.canRemindActor && remindableRecipients.length > 0 && this.sms.available(),
-      reminderUnavailableReason: !active ? "流程已结束" : context.retiredReminderReason ?? (!context.canRemindActor ? REMIND_FORBIDDEN_MESSAGE : context.businessUnavailable ? (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? "本项目尚未启用零采试点，暂不能催办" : "当前业务未处于可审批状态，暂不能催办") : !pending.length ? "当前没有有效待审批人" : !this.sms.available() ? "短信服务尚未启用" : !remindableRecipients.length ? "刚刚已催办，请稍后再试" : null),
+      ...(() => {
+        const smsAvailable = this.sms.available();
+        const baseUnavailableReason = !active
+          ? "流程已结束"
+          : context.retiredReminderReason ?? (!context.canRemindActor
+            ? REMIND_FORBIDDEN_MESSAGE
+            : context.businessUnavailable
+              ? (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? "本项目尚未启用零采试点，暂不能催办" : "当前业务未处于可审批状态，暂不能催办")
+              : !pending.length
+                ? "当前没有有效待审批人"
+                : !remindableRecipients.length
+                  ? "刚刚已催办，请稍后再试"
+                  : null);
+        const canInAppRemind = active && context.canRemindActor && !context.retiredReminderReason && !context.businessUnavailable && pending.length > 0 && remindableRecipients.length > 0;
+        const canRemind = canInAppRemind;
+        const remindChannel: "sms" | "in_app" | null = !canInAppRemind ? null : (smsAvailable ? "sms" : "in_app");
+        return {
+          canRemind,
+          canInAppRemind,
+          remindChannel,
+          reminderUnavailableReason: baseUnavailableReason,
+          smsReminderUnavailableReason: baseUnavailableReason ?? (!smsAvailable ? "短信服务尚未启用" : null),
+          inAppReminderUnavailableReason: baseUnavailableReason
+        };
+      })(),
       nextRemindAt,
       reminderToken: createHash("sha256").update(JSON.stringify([
         instance.id, instance.status, instance.currentNodeIndex, instance.updatedAt.toISOString(),
         context.currentPendingByDuty ? pendingByDuty.map(users => users.map(user => user.id).sort()) : pending.map(user => user.id).sort()
       ])).digest("hex"),
-      history: logs.filter(log => !["sms_result", "sms_recipient_result"].includes(String(object(log.metadata).kind)) &&
-        !isRegisteredPaymentExecutionNotificationEvent(log) &&
-        !(isParallelDutyNotificationEvent(log) && ["queued", "dispatch_claimed"].includes(String(object(log.metadata).event)))).map(log => ({ id: log.id,
-        actor: isParallelDutyNotificationEvent(log) ? {id: "system", name: "系统"} : person(log.actorUserId), action: isParallelDutyNotificationEvent(log)
-          ? ({accepted: "已提交审批通知", failed: "审批通知发送失败", unknown: "审批通知结果待核对", cancelled: "审批通知已取消"} as Record<string, string>)[String(object(log.metadata).event)] ?? "审批通知" : ({ approve: "同意", reject: "驳回", reject_previous: "退回上一节点", return_to_applicant: "退回申请人", withdraw: "撤回", transfer: "转审", delegate: "委托", remind: "催办", node_skipped: "节点跳过" } as Record<string, string>)[log.action] ?? "流程记录", comment: isParallelDutyNotificationEvent(log) ? `${String(object(log.metadata).dutyName)} · ${person(String(object(log.metadata).recipientId)).name}` : log.comment, createdAt: log.createdAt.toISOString() })),
+      history: [
+        ...logs.filter(log => !["sms_result", "sms_recipient_result", "in_app_result"].includes(String(object(log.metadata).kind)) &&
+          !isRegisteredPaymentExecutionNotificationEvent(log) &&
+          !(isParallelDutyNotificationEvent(log) && ["queued", "dispatch_claimed"].includes(String(object(log.metadata).event)))).map(log => {
+            const delegated = delegationAttribution(log);
+            const actionKind = object(log.metadata).kind;
+            const actionLabel = isParallelDutyNotificationEvent(log)
+              ? ({ accepted: "已提交审批通知", failed: "审批通知发送失败", unknown: "审批通知结果待核对", cancelled: "审批通知已取消" } as Record<string, string>)[String(object(log.metadata).event)] ?? "审批通知"
+              : actionKind === "in_app_request"
+                ? "发送站内催办"
+                : ({ submit: "发起申请", resubmit: "重新提交", approve: "同意", reject: "驳回", reject_previous: "退回上一节点", return_to_applicant: "退回申请人", withdraw: "撤回", transfer: "转审", delegate: "委托", remind: "催办", node_skipped: "节点跳过" } as Record<string, string>)[log.action] ?? "流程记录";
+            return {
+              id: log.id,
+              actor: isParallelDutyNotificationEvent(log) ? { id: "system", name: "系统" } : person(log.actorUserId),
+              action: actionLabel,
+              comment: isParallelDutyNotificationEvent(log) ? `${String(object(log.metadata).dutyName)} · ${person(String(object(log.metadata).recipientId)).name}` : log.comment,
+              createdAt: log.createdAt.toISOString(),
+              ...(delegated ?? {})
+            };
+          }),
+        ...delegationAuditLogs.map(entry => {
+          const meta = object(entry.metadata);
+          const toUserId = typeof meta.toUserId === "string" ? meta.toUserId : "";
+          const toUserName = toUserId ? person(toUserId).name : "受托人";
+          const principalId = entry.actorUserId ?? "";
+          const principalName = principalId ? person(principalId).name : "委托人";
+          const dutyLabel = typeof meta.dutyLabel === "string" && meta.dutyLabel.trim() ? `（${meta.dutyLabel.trim()}）` : "";
+          const isCreate = entry.action === "approval.delegation.create";
+          return {
+            id: `delegation-audit:${entry.id}`,
+            actor: principalId ? { id: principalId, name: principalName } : { id: "system", name: "系统" },
+            action: isCreate ? "创建审批委托" : "撤销审批委托",
+            comment: isCreate ? `委托给 ${toUserName}${dutyLabel}` : `撤销对 ${toUserName} 的临时委托${dutyLabel}`,
+            createdAt: entry.createdAt.toISOString(),
+            isDelegated: true as const,
+            delegatedByUserId: principalId || undefined,
+            delegatedByName: principalName,
+            ...(toUserId ? { delegatedToUserId: toUserId, delegatedToName: toUserName } : {})
+          };
+        })
+      ].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
       reminders: requests.map(request => {
-        const result = logs.find(log => log.action === "remind" && object(log.metadata).kind === "sms_result" && object(log.metadata).requestId === request.id);
-        const partial = logs.filter(log => object(log.metadata).kind === "sms_recipient_result" && object(log.metadata).requestId === request.id).map(log => {
+        const meta = object(request.metadata);
+        const isInApp = meta.kind === "in_app_request";
+        const resultKind = isInApp ? "in_app_result" : "sms_result";
+        const result = logs.find(log => log.action === "remind" && object(log.metadata).kind === resultKind && object(log.metadata).requestId === request.id);
+        const partial = isInApp ? [] : logs.filter(log => object(log.metadata).kind === "sms_recipient_result" && object(log.metadata).requestId === request.id).map(log => {
           const receipt = object(log.metadata);
           return { userId: String(receipt.userId), status: String(receipt.status), message: String(receipt.message) };
         });
-        return { id: request.id, actor: person(request.actorUserId), createdAt: request.createdAt.toISOString(), recipients: strings(object(request.metadata).recipientIds).map(person), results: Array.isArray(object(result?.metadata).results) ? object(result?.metadata).results as unknown as Array<{ userId: string; status: string; message: string }> : partial, pending: !result };
+        return {
+          id: request.id,
+          actor: person(request.actorUserId),
+          createdAt: request.createdAt.toISOString(),
+          channel: isInApp ? ("in_app" as const) : ("sms" as const),
+          ...(typeof meta.note === "string" && meta.note.trim() ? { note: meta.note.trim() } : {}),
+          recipients: strings(meta.recipientIds).map(person),
+          results: Array.isArray(object(result?.metadata).results) ? object(result?.metadata).results as unknown as Array<{ userId: string; status: string; message: string }> : partial,
+          pending: !result
+        };
       })
     };
   }

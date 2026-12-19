@@ -209,6 +209,62 @@ it("无待审批职责时新建临时委托按钮展示明确的中文禁用原�
   expect(tooltip).toBeDefined();
   const btn = all(tooltip!).find((n) => n.tag === "button" && text(n).includes("新建临时委托"));
   expect(btn?.props.disabled).toBe(true);
+  expect(text(root)).toContain("当前暂无可委托的待审批职责");
+});
+
+it("放行后端已支持的垫资本金归还审批职责临时委托提交", async () => {
+  const posted: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    let value: unknown = [];
+    if (url.includes("capability")) {
+      value = {
+        canDelegate: true,
+        resourceId: "pr-round-1:0",
+        actionKey: "fund_account.principal_return.review",
+        resourceType: "registered_principal_return"
+      };
+    } else if (url.includes("duty-options")) {
+      value = [{
+        value: "pr-round-1:0",
+        label: "张三 · 垫资本金归还审批",
+        actionKey: "fund_account.principal_return.review",
+        resourceType: "registered_principal_return"
+      }];
+    } else if (url.includes("user-options")) {
+      value = [{ id: "delegate", name: "临时接收人" }];
+    } else if (init?.method === "POST") {
+      posted.push(JSON.parse(String(init.body)));
+      value = { id: "delegation-pr-1" };
+    }
+    return new Response(JSON.stringify(value), { status: 200 });
+  });
+  const root = mount();
+  await flush();
+  (all(root).find((n) => n.tag === "button" && text(n).includes("新建临时委托"))!.props.onClick as () => void)();
+  await flush();
+  const select = (placeholder: string, value: string) => {
+    const control = all(root).find((n) => n.tag === "select" && n.props.placeholder === placeholder)!;
+    (control.props["onUpdate:modelValue"] as (v: string) => void)(value);
+    (control.props.onChange as ((v: string) => void) | undefined)?.(value);
+  };
+  select("选择待审批职责", "pr-round-1:0");
+  await flush();
+  select("选择受托人", "delegate");
+  for (const [i, date] of all(root).filter((n) => n.tag === "date").entries()) {
+    (date.props["onUpdate:modelValue"] as (v: string) => void)(i ? "2099-01-02 10:00" : "2099-01-01 10:00");
+  }
+  await nextTick();
+  (all(root).find((n) => n.tag === "button" && text(n).includes("确认委托"))!.props.onClick as () => void)();
+  await flush();
+  expect(posted).toEqual([{
+    toUserId: "delegate",
+    startsAt: "2099-01-01T02:00:00.000Z",
+    endsAt: "2099-01-02T02:00:00.000Z",
+    actionKey: "fund_account.principal_return.review",
+    resourceType: "registered_principal_return",
+    resourceId: "pr-round-1:0"
+  }]);
+  expect(text(root)).toContain("委托已保存");
 });
 
 it("桌面端渲染 JgLedgerTable 并放行本金归还与各类站内原单链接，同时拦截不安全外链", async () => {

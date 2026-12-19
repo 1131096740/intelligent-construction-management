@@ -19,6 +19,7 @@ import { assertNoLegacySettlementForSignedPeriod } from "../operating-ledger/set
 import { SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE } from "./signed-settlement-operating-source.adapter";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
+import { AuditService } from "../audit/audit.service";
 
 export const signedContractKinds = ["downstream", "outside_fact", "upward"] as const;
 export type SignedContractKind = typeof signedContractKinds[number];
@@ -56,7 +57,9 @@ export class SignedContractSettlementService {
     private readonly operatingSources: OperatingSourceAppendPort =
       missingOperatingSourceReplayService(),
     @Optional()
-    private readonly notifications?: IndependentRejectionNotificationService
+    private readonly notifications?: IndependentRejectionNotificationService,
+    @Optional()
+    private readonly audit: AuditService = new AuditService()
   ) {}
 
   async assertProjectAccess(projectId: string, actor: string) {
@@ -170,7 +173,11 @@ export class SignedContractSettlementService {
 
   async save(projectId: string, actor: string, input: SaveSignedSettlementInput, id?: string, revision?: number) {
     const number = input.number?.trim() || null;
-    const amountYuan = normalizeAmount(input.amountYuan)?.toFixed(4) ?? null;
+    const normalizedAmount = normalizeAmount(input.amountYuan);
+    if (normalizedAmount !== null) {
+      assertValidSignedSettlementAmount(normalizedAmount);
+    }
+    const amountYuan = normalizedAmount?.toFixed(4) ?? null;
     const fileIds = input.fileIds ?? [];
     if (new Set(fileIds).size !== fileIds.length) throw new BadRequestException("已签附件不能重复");
     const key = draftWriteWitnessKey("已签结算草稿保存暂不可用");
@@ -220,6 +227,15 @@ export class SignedContractSettlementService {
   async submit(projectId: string, id: string, actor: string, revision: number) {
     const unavailable = "已签结算草稿提交暂不可用";
     const key = draftWriteWitnessKey(unavailable);
+    if (typeof (this.prisma as unknown as { signedContractSettlement?: { findFirst?: unknown } })?.signedContractSettlement?.findFirst === "function") {
+      const row = await this.prisma.signedContractSettlement.findFirst({
+        where: { id, projectId },
+        select: { id: true, state: true, revision: true, ownerUserId: true, amountYuan: true }
+      });
+      if (row && row.ownerUserId === actor && (row.state === "draft" || row.state === "returned") && row.revision === revision && row.amountYuan !== null && row.amountYuan !== undefined) {
+        assertValidSignedSettlementAmount(new Prisma.Decimal(row.amountYuan.toString()));
+      }
+    }
     try {
       let noticeQueued = false;
       const submitted = await this.prisma.$transaction(async (tx) => {
@@ -268,6 +284,153 @@ export class SignedContractSettlementService {
         if (marker.includes("SIGNED_SETTLEMENT_SUBMIT_CAPACITY")) throw new ConflictException("已确认金额不足以冲减，请核对待复核结算");
         if (marker.includes("SIGNED_SETTLEMENT_SUBMIT_FILE")) throw new BadRequestException("请上传可用的已签附件，原件变更时须重新上传");
         if (marker.includes("SIGNED_SETTLEMENT_SUBMIT_REQUIRED")) throw new BadRequestException("请填写结算编号和非零本期金额");
+      }
+      throw error;
+    }
+  }
+
+  async deleteDraft(projectId: string, id: string, actor: string, revision: number) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await this.authorize(tx, projectId, actor);
+        const row = await tx.signedContractSettlement.findFirst({
+          where: { id, projectId },
+          select: {
+            id: true,
+            projectId: true,
+            contractKind: true,
+            contractId: true,
+            ownerUserId: true,
+            number: true,
+            amountYuan: true,
+            state: true,
+            revision: true
+          }
+        });
+        if (!row) throw new NotFoundException("结算记录不存在");
+        if (row.ownerUserId !== actor) throw new ForbiddenException("仅原制单人可删除该已签结算草稿");
+        if (row.state !== "draft" && row.state !== "returned") {
+          throw new ConflictException("仅草稿或已驳回的结算单可删除，待复核请先撤回，已确认结算不能删除");
+        }
+        if (row.revision !== revision) {
+          throw new ConflictException("结算已更新，请刷新后重试");
+        }
+        await tx.signedContractSettlementAttachment.deleteMany({ where: { settlementId: id } });
+        const deleted = await tx.signedContractSettlement.deleteMany({
+          where: { id, projectId, ownerUserId: actor, state: row.state, revision }
+        });
+        if (deleted.count !== 1) {
+          throw new ConflictException("结算已更新，请刷新后重试");
+        }
+        await this.audit.record(tx, {
+          actorUserId: actor,
+          action: "settlement.signed_draft_deleted",
+          businessType: "settlement",
+          businessId: id,
+          metadata: {
+            projectId,
+            contractKind: row.contractKind,
+            contractId: row.contractId,
+            number: row.number,
+            amountYuan: row.amountYuan?.toString() ?? null,
+            previousState: row.state,
+            revision
+          }
+        });
+        return { id, deleted: true, state: row.state };
+      });
+    } catch (error) {
+      if (isSettlementDraftSerializationConflict(error)) {
+        throw new ConflictException("已签结算遇到并发操作，请刷新后重试");
+      }
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010" && error.meta?.code === "42501") {
+        throw new ServiceUnavailableException("当前数据库权限暂不支持直接删除已签结算草稿，请联系管理员");
+      }
+      throw error;
+    }
+  }
+
+  async withdraw(projectId: string, id: string, actor: string, revision: number) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await this.authorize(tx, projectId, actor);
+        const row = await tx.signedContractSettlement.findFirst({
+          where: { id, projectId },
+          select: {
+            id: true,
+            projectId: true,
+            contractKind: true,
+            contractId: true,
+            ownerUserId: true,
+            number: true,
+            amountYuan: true,
+            state: true,
+            revision: true
+          }
+        });
+        if (!row) throw new NotFoundException("结算记录不存在");
+        if (row.ownerUserId !== actor) throw new ForbiddenException("仅原制单人可撤回待复核结算");
+        if (row.state !== "pending_review") {
+          throw new ConflictException("仅待复核状态的结算单可撤回");
+        }
+        if (row.revision !== revision) {
+          throw new ConflictException("结算已更新，请刷新后重试");
+        }
+        const now = new Date();
+        const updated = await tx.signedContractSettlement.updateMany({
+          where: { id, projectId, ownerUserId: actor, state: "pending_review", revision },
+          data: {
+            state: "draft",
+            submittedAt: null,
+            reviewedAt: null,
+            reviewedByUserId: null,
+            reviewReason: null,
+            revision: { increment: 1 },
+            updatedAt: now
+          }
+        });
+        if (updated.count !== 1) {
+          throw new ConflictException("结算已更新，请刷新后重试");
+        }
+        const nextRevision = revision + 1;
+        await this.audit.record(tx, {
+          actorUserId: actor,
+          action: "settlement.signed_withdrawn",
+          businessType: "settlement",
+          businessId: id,
+          metadata: {
+            projectId,
+            contractKind: row.contractKind,
+            contractId: row.contractId,
+            number: row.number,
+            amountYuan: row.amountYuan?.toString() ?? null,
+            previousState: "pending_review",
+            revision,
+            nextRevision
+          }
+        });
+        return {
+          id: row.id,
+          projectId: row.projectId,
+          contractKind: row.contractKind,
+          contractId: row.contractId,
+          ownerUserId: row.ownerUserId,
+          number: row.number,
+          amountYuan: row.amountYuan?.toString() ?? null,
+          state: "draft" as const,
+          revision: nextRevision,
+          submittedAt: null,
+          reviewReason: null,
+          canUpdate: true,
+          canReview: false
+        };
+      });
+    } catch (error) {
+      if (isSettlementDraftSerializationConflict(error)) {
+        throw new ConflictException("已签结算遇到并发操作，请刷新后重试");
+      }
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010" && error.meta?.code === "42501") {
+        throw new ServiceUnavailableException("当前数据库权限暂不支持直接撤回待复核结算，请联系管理员");
       }
       throw error;
     }
@@ -555,6 +718,15 @@ function isOperatingSettlement(reviewed: Prisma.JsonObject): boolean {
     typeof contractTypeKey === "string" &&
     isDownstreamSettlementCostType(contractTypeKey)
   );
+}
+
+function assertValidSignedSettlementAmount(amount: Prisma.Decimal) {
+  if (amount.isZero()) {
+    throw new BadRequestException("本期金额不能为 0，请填写至少 0.01 元（负数冲减请至少填写 -0.01 元）");
+  }
+  if (amount.abs().lt("0.01")) {
+    throw new BadRequestException("本期金额绝对值不能小于 0.01 元（不足 1 分无法登记或冲减）");
+  }
 }
 
 function normalizeAmount(value: string | undefined) {
