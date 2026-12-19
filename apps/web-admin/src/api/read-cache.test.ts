@@ -283,4 +283,44 @@ describe("read-cache", () => {
     expect(await (await preWrite).json()).toEqual({ stale: true });
     expect(await (await postWrite).json()).toEqual({ path: "/me/work-items", fresh: true });
   });
+
+  it("invalidates fund-accounts and contract-relationship-ledger for all listed financial/contract prefixes", async () => {
+    let calls = 0;
+    const rawFetch = vi.fn((path: string, init?: RequestInit) => {
+      calls += 1;
+      if (init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ok: true }, 201));
+      }
+      return Promise.resolve(jsonResponse({ path, calls }));
+    });
+    const cachedFetch = createReadCacheFetch(rawFetch, () => "user-1", {
+      getTransportIdentity: () => "t1"
+    });
+
+    for (const writePath of [
+      "/public-cash-handovers",
+      "/company-transfers",
+      "/other-project-payments",
+      "/upward-receipt-matches",
+      "/project-fund-plans"
+    ]) {
+      await cachedFetch("/fund-accounts");
+      const before = rawFetch.mock.calls.length;
+      await cachedFetch(writePath, { method: "POST" });
+      await cachedFetch("/fund-accounts");
+      expect(rawFetch.mock.calls.length - before, writePath).toBe(2);
+    }
+
+    for (const writePath of [
+      "/other-project-payments",
+      "/upward-receipt-matches",
+      "/upward-contract-amount-revisions"
+    ]) {
+      await cachedFetch("/contract-relationship-ledger");
+      const before = rawFetch.mock.calls.length;
+      await cachedFetch(writePath, { method: "POST" });
+      await cachedFetch("/contract-relationship-ledger");
+      expect(rawFetch.mock.calls.length - before).toBe(2);
+    }
+  });
 });
