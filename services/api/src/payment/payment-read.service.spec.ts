@@ -3839,7 +3839,9 @@ describe("PaymentReadService", () => {
     const service = new PaymentReadService(
       {
         $queryRaw: jest.fn().mockResolvedValue([
-          { id: "pdf-approval", fileId: "file-approval-1", templateKey: "approval_form", createdAt: new Date("2026-12-20T01:00:00.000Z") }
+          { id: "pdf-approval", fileId: "file-approval-1", templateKey: "approval_form", createdAt: new Date("2026-12-20T01:00:00.000Z") },
+          { id: "pdf-settlement", fileId: "file-settlement-1", templateKey: "settlement_approval_latest", createdAt: new Date("2026-12-20T01:01:00.000Z") },
+          { id: "pdf-spot", fileId: "file-spot-1", templateKey: "spot_procurement_approval_original_v1", createdAt: new Date("2026-12-20T01:02:00.000Z") }
         ]),
         fileObject: {
           findMany: jest.fn().mockResolvedValue([
@@ -3850,6 +3852,22 @@ describe("PaymentReadService", () => {
               sizeBytes: 4096,
               uploadedByUserId: "u-1",
               createdAt: new Date("2026-12-20T01:00:00.000Z")
+            },
+            {
+              id: "file-settlement-1",
+              originalName: "JS-审批单.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: 2048,
+              uploadedByUserId: "u-1",
+              createdAt: new Date("2026-12-20T01:01:00.000Z")
+            },
+            {
+              id: "file-spot-1",
+              originalName: "LXCG-审批单.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: 2048,
+              uploadedByUserId: "u-1",
+              createdAt: new Date("2026-12-20T01:02:00.000Z")
             }
           ])
         },
@@ -3888,6 +3906,16 @@ describe("PaymentReadService", () => {
     expect(evidence).toEqual([
       expect.objectContaining({
         purpose: "付款审批单 PDF",
+        canDownload: false,
+        disabledReason: "请通过「下载审批单 PDF」专用入口下载"
+      }),
+      expect.objectContaining({
+        purpose: "结算审批单 PDF",
+        canDownload: false,
+        disabledReason: "请通过「下载审批单 PDF」专用入口下载"
+      }),
+      expect.objectContaining({
+        purpose: "零星采购审批单 PDF",
         canDownload: false,
         disabledReason: "请通过「下载审批单 PDF」专用入口下载"
       })

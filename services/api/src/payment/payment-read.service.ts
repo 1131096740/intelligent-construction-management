@@ -28,6 +28,7 @@ import {
   type PendingHandlerFields
 } from "../approval/pending-handler-display";
 import { ApprovalFormService } from "../approval/approval-form.service";
+import { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "../spot-procurement/spot-procurement-form.constants";
 import { AuditService } from "../audit/audit.service";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { exportBusinessLedger } from "../core-flow/business-ledger-export";
@@ -383,7 +384,7 @@ export class PaymentReadService {
         }
         const isApprovalForm = [
           "approval_form",
-          "spot_procurement_approval_original",
+          SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY,
           "settlement_approval_latest"
         ].includes(document.templateKey);
 
@@ -392,7 +393,7 @@ export class PaymentReadService {
             recordId: document.id,
             fileId: file.id,
             fileName: file.originalName,
-            purpose: isApprovalForm ? "付款审批单 PDF" : this.paymentPdfPurposeLabel(document.templateKey),
+            purpose: this.paymentPdfPurposeLabel(document.templateKey),
             mimeType: file.mimeType,
             sizeBytes: file.sizeBytes,
             status: "archived",
@@ -4043,6 +4044,15 @@ export class PaymentReadService {
   private paymentPdfPurposeLabel(templateKey: string) {
     if (templateKey === "payment_finance_archive") {
       return "付款财务归档 PDF";
+    }
+    if (templateKey === "approval_form") {
+      return "付款审批单 PDF";
+    }
+    if (templateKey === "settlement_approval_latest") {
+      return "结算审批单 PDF";
+    }
+    if (templateKey === SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY) {
+      return "零星采购审批单 PDF";
     }
 
     return `付款归档 PDF（${templateKey}）`;

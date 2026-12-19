@@ -11617,11 +11617,11 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         signedSettlementPaymentCapacity,
         "loadSignedSettlementPaymentBasis"
       ).mockResolvedValueOnce({
-        latestConfirmed: { id: "ss-2", confirmationNo: 1n, amountYuan: "1000.0000" },
-        confirmedContractYuan: "1000.0000",
+        latestConfirmed: { id: "ss-2", confirmationNo: 1n, amountYuan: new Prisma.Decimal("1000.0000") },
+        confirmedContractYuan: new Prisma.Decimal("1000.0000"),
         occupiedCents: 0n,
         remainingCents: 100000n
-      });
+      } as never);
       const halfMatterService = new PaymentRequestService(amount, {
         $transaction: jest.fn(async (cb) => cb(halfMatterTx))
       } as never);

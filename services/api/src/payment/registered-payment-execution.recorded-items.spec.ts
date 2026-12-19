@@ -51,7 +51,7 @@ describe("RegisteredPaymentExecutionService.recordedItems legacy compatibility (
     jest.spyOn(service as never, "canRegister" as never).mockResolvedValue(true as never);
     jest
       .spyOn(registeredPaymentDomain, "currentRegisteredPaymentDomain")
-      .mockResolvedValue({ supportedDomain: true });
+      .mockResolvedValue({ supportedDomain: true } as never);
 
     const result = await service.recordedItems("cashier-1");
     expect(result.total).toBe(1);
