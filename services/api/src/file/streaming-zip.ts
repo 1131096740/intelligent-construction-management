@@ -462,7 +462,7 @@ export class StreamingZipWriter {
     }
   }
 
-  async finalize(signal?: AbortSignal): Promise<void> {
+  async finalize(signal?: AbortSignal, options?: { deferEnd?: boolean }): Promise<void> {
     if (this.finalized) return;
     this.assertWritable(signal);
     const centralDirectoryOffset = this.offset;
@@ -475,7 +475,15 @@ export class StreamingZipWriter {
       signal
     );
     this.finalized = true;
-    this.output.end();
+    if (!options?.deferEnd) {
+      this.output.end();
+    }
+  }
+
+  end(): void {
+    if (!this.aborted && !this.output.writableEnded && !this.output.destroyed) {
+      this.output.end();
+    }
   }
 
   abort(error?: Error): void {

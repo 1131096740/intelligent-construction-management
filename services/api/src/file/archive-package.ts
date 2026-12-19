@@ -128,8 +128,9 @@ export function createArchivePackageStream(
           });
         }
       }
-      await writer.finalize(controller.signal);
+      await writer.finalize(controller.signal, { deferEnd: true });
       await options.onComplete?.();
+      writer.end();
     } catch (error) {
       writer.abort(error instanceof Error ? error : new Error(String(error)));
     } finally {

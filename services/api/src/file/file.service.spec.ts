@@ -996,7 +996,8 @@ describe("FileService", () => {
           downloadReason: "合同审批单复核"
         })
       ).rejects.toThrow("审批单必须通过专用下载入口下载");
-      expect(audit.record).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+      expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
     }
   );
 
@@ -1045,7 +1046,8 @@ describe("FileService", () => {
           downloadReason: "合同审批单复核"
         })
       ).rejects.toThrow("审批单必须通过专用下载入口下载");
-      expect(audit.record).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+      expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
     }
   );
 
@@ -6382,7 +6384,8 @@ describe("FileService", () => {
 
     await expect(result).rejects.toBeInstanceOf(ForbiddenException);
     await expect(result).rejects.toThrow("当前账号无权下载该资料");
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("allows project archive roles to create download tickets for takeover evidence", async () => {
@@ -6511,7 +6514,8 @@ describe("FileService", () => {
       where: { id: "takeover-1" },
       select: { projectId: true }
     });
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it.each([
@@ -6609,7 +6613,8 @@ describe("FileService", () => {
       actorUserId: "unapproved-uploader",
       downloadReason: "复核历史主体更正依据"
     })).rejects.toThrow("当前账号无权下载该历史接管更正依据");
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it.each(["formal", "authorization"])(
@@ -6666,7 +6671,8 @@ describe("FileService", () => {
         downloadReason: "复核历史主体更正依据"
       })).rejects.toThrow("当前账号无权下载该合同签署资料");
       expect(tx.contractTakeoverCorrection.groupBy).not.toHaveBeenCalled();
-      expect(audit.record).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+      expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
     }
   );
 
@@ -6839,7 +6845,8 @@ describe("FileService", () => {
       await expect(service.createDownloadTicket(file.id, request)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(service.readPrivateFile(file.id, issued)).rejects.toBeInstanceOf(ForbiddenException);
       expect(storage.read).not.toHaveBeenCalled();
-      expect(audit.record).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download" }));
+      expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
     }
   );
 
@@ -7190,7 +7197,8 @@ describe("FileService", () => {
     await expect(
       service.createDownloadTicket("file-1", { actorUserId: "finance-1", downloadReason: "资料下载复核" })
     ).rejects.toThrow("当前账号无权下载该资料");
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("allows project finance users to download upstream fund evidence", async () => {
@@ -7299,7 +7307,8 @@ describe("FileService", () => {
         downloadReason: "上游资金依据复核"
       })
     ).rejects.toThrow("当前账号无权下载该上游资金资料");
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("does not grant upstream settlement voucher access through voided records", async () => {
@@ -7354,7 +7363,8 @@ describe("FileService", () => {
       },
       select: { projectId: true }
     });
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("allows approval roles to create download tickets for settlement exception quota attachments", async () => {
@@ -7473,7 +7483,8 @@ describe("FileService", () => {
     await expect(
       service.createDownloadTicket("file-1", { actorUserId: "finance-1", downloadReason: "资料下载复核" })
     ).rejects.toThrow("当前账号无权下载该资料");
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("allows financing approval roles to create download tickets for project financing quota attachments", async () => {
@@ -7594,7 +7605,8 @@ describe("FileService", () => {
     await expect(
       service.createDownloadTicket("file-1", { actorUserId: "finance-staff-1", downloadReason: "资料下载复核" })
     ).rejects.toThrow("当前账号无权下载该资料");
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("allows project expense approvers to create download tickets for request attachments", async () => {
@@ -7864,7 +7876,8 @@ describe("FileService", () => {
       where: { fileId: "file-1", voidedAt: { not: null } },
       select: { id: true }
     });
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("rejects uploader download when the project owner contract file belongs to a voided record", async () => {
@@ -7910,7 +7923,8 @@ describe("FileService", () => {
       where: { fileId: "file-1", voidedAt: { not: null } },
       select: { id: true }
     });
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("blocks raw-file bypass: allows the applicant to download an approval-form PDF", async () => {
@@ -8056,7 +8070,8 @@ describe("FileService", () => {
 
     await expect(service.createDownloadTicket("file-1", { actorUserId: "uploader" }))
       .rejects.toBeInstanceOf(ForbiddenException);
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
 
     tx.projectMember.findMany.mockResolvedValue([{ positionKey: "contract_staff" }]);
     await expect(service.createDownloadTicket("file-1", { actorUserId: "uploader" }))
@@ -8589,7 +8604,8 @@ describe("FileService", () => {
       service.createDownloadPackage(["file-1", "file-2"], "actor-1")
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(read).not.toHaveBeenCalled();
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.package.download" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied", businessType: "file_package" }));
   });
 
   it("rejects an oversized package before any per-file read", async () => {
@@ -8815,7 +8831,8 @@ describe("FileService", () => {
       token: secondUrl.searchParams.get("token") ?? ""
     })).rejects.toThrow("当前账号无权下载该合同签署资料");
     expect(storage.read).not.toHaveBeenCalled();
-    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download" }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
   });
 
   it("rejects a private file whose stored content hash no longer matches", async () => {
