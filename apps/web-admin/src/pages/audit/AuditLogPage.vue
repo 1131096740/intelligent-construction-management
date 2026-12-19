@@ -163,7 +163,6 @@
                     :label="row.businessTarget || '—'"
                   />
                 </dd>
-                <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
                 <dt>IP 与设备</dt>
                 <dd class="audit-network-cell">
                   <JgCopyText
@@ -396,7 +395,6 @@
             </template>
             <template #details>
               <dl>
-                <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
                 <dt>业务对象</dt>
                 <dd>
                   <JgBusinessRecordLink
@@ -520,7 +518,7 @@
       >
         <dl class="audit-trace-dl">
           <div class="audit-trace-dl__row">
-            <dt>发生时间（北京时间 UTC+8）</dt>
+            <dt>操作时间（北京时间）</dt>
             <dd class="jg-mono-code">
               {{ formatAuditTimestamp(activeTraceRow.occurredAt) || "—" }}
             </dd>

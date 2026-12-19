@@ -7,6 +7,9 @@
     :data="lines"
     :scroll="{ x: scrollX }"
   >
+    <template #occurredOn="{ row }">
+      {{ formatBeijingDate(row.occurredOn) }}
+    </template>
     <template #amount="{ row }">
       {{ displayExpenseAmount(row.amountYuan, row.amountCents) }}
     </template>
@@ -37,7 +40,7 @@
       <dl class="expense-claim-detail__line-fields">
         <div>
           <dt>发生日期</dt>
-          <dd>{{ line.occurredOn }}</dd>
+          <dd>{{ formatBeijingDate(line.occurredOn) }}</dd>
         </div>
         <div v-if="detailedMobile">
           <dt>数量</dt>
@@ -65,6 +68,7 @@
 
 <script setup lang="ts">
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
+import { formatBeijingDate } from "../../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../../lib/ledger-plain-text";
 import { displayExpenseAmount } from "../expense-claim-money";
 

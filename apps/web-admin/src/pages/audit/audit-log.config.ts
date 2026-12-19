@@ -122,10 +122,10 @@ export const AUDIT_LEDGER_DEFAULT_SORT: PersonalTableSort = {
 export const AUDIT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<AuditLogRow>[] = [
   {
     key: "occurredAt",
-    label: "发生时间（北京时间 UTC+8）",
+    label: "操作时间（北京时间）",
     required: true,
-    defaultWidth: 184,
-    minWidth: 168,
+    defaultWidth: 188,
+    minWidth: 172,
     cellRole: "time",
     sortable: true
   },
@@ -196,10 +196,10 @@ export const AUDIT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<
 export const FILE_DOWNLOAD_AUDIT_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<FileDownloadAuditRow>[] = [
   {
     key: "occurredAt",
-    label: "发生时间（北京时间 UTC+8）",
+    label: "操作时间（北京时间）",
     required: true,
-    defaultWidth: 184,
-    minWidth: 168,
+    defaultWidth: 188,
+    minWidth: 172,
     cellRole: "time",
     sortable: true
   },

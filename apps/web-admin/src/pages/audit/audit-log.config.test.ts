@@ -42,7 +42,7 @@ describe("audit log page configuration", () => {
 
   it("shows actor, action, business relation, network, and trace columns", () => {
     expect(auditLedgerColumns.map((column) => column.title)).toEqual([
-      "发生时间（北京时间 UTC+8）",
+      "操作时间（北京时间）",
       "操作人",
       "动作类型",
       "业务类型",
@@ -65,7 +65,7 @@ describe("audit log page configuration", () => {
 
   it("shows file download audit columns with reason and safe audit notes", () => {
     expect(fileDownloadAuditColumns.map((column) => column.title)).toEqual([
-      "发生时间（北京时间 UTC+8）",
+      "操作时间（北京时间）",
       "操作人",
       "动作",
       "文件名",

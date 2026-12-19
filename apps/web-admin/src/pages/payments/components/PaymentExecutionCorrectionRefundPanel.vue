@@ -17,7 +17,7 @@ import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../../components/sensitive-action-dialog.config";
-import { formatBeijingDateTime } from "../../../lib/date-display";
+import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
 import {
   buildCorrectionImpactPreview,
   centsToPlainYuanInput,
@@ -565,7 +565,7 @@ function submitRefund() {
                 当前有效 {{ formatCentsDisplay(exec.effectiveAmountCents) }}
               </span>
               <span class="payment-fin-panel__meta-muted">
-                付款日 {{ exec.effectivePaidAt }}
+                付款日 {{ formatBeijingDate(exec.effectivePaidAt) }}
               </span>
               <t-tag
                 v-if="exec.isCorrected"
@@ -573,7 +573,7 @@ function submitRefund() {
                 theme="primary"
                 variant="light"
               >
-                已更正（原 {{ formatCentsDisplay(exec.amountCents) }} / {{ exec.paidAt }}）
+                已更正（原 {{ formatCentsDisplay(exec.amountCents) }} / {{ formatBeijingDate(exec.paidAt) }}）
               </t-tag>
               <t-tag
                 v-if="exec.openingTreatment === 'included'"
@@ -756,7 +756,7 @@ function submitRefund() {
               退款入账
             </t-tag>
             <strong>{{ formatCentsDisplay(refund.amountCents) }}</strong>
-            <span>到账日期：{{ refund.receivedAt }}</span>
+            <span>到账日期：{{ formatBeijingDate(refund.receivedAt) }}</span>
             <span v-if="refund.accountName">收款账户：{{ refund.accountName }}</span>
           </div>
           <div class="payment-fin-panel__meta-grid">
