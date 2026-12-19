@@ -14,12 +14,15 @@ const TTooltipStub = defineComponent({
 
 const TButtonStub = defineComponent({
   name: "TButton",
-  props: { ariaLabel: { type: String, default: "" } },
+  props: {
+    ariaLabel: { type: String, default: "" },
+    title: { type: String, default: "" }
+  },
   setup(props, { slots }) {
     return () =>
       h(
         "span",
-        { class: "t-button-stub", "data-aria-label": props.ariaLabel },
+        { class: "t-button-stub", "data-aria-label": props.ariaLabel, "data-title": props.title },
         slots.default?.()
       );
   }
@@ -89,6 +92,7 @@ describe("clipboard and JgCopyText", () => {
     expect(html).toContain("HT-2026-018");
     expect(html).toContain("jg-mono-code");
     expect(html).toContain('data-aria-label="复制合同编号：HT-2026-018"');
+    expect(html).toContain('data-title="复制合同编号"');
 
     const emptyApp = createSSRApp(JgCopyText, {
       text: "未填写",
@@ -110,5 +114,8 @@ describe("clipboard and JgCopyText", () => {
     expect(source).toContain('copied.value ? "已复制"');
     expect(source).toContain("toastWarning");
     expect(source).toContain("toastSuccess");
+    expect(source).toContain("min-height: 24px;");
+    expect(source).toContain("min-width: 24px;");
+    expect(source).toContain(':title="tooltipContent"');
   });
 });

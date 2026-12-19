@@ -81,6 +81,7 @@ onBeforeUnmount(() => {
         :class="{ 'jg-copy-text__trigger--copied': copied }"
         variant="text"
         size="small"
+        :title="tooltipContent"
         :aria-label="copyAriaLabel"
         @click="handleCopy"
       >
@@ -114,11 +115,12 @@ onBeforeUnmount(() => {
 .jg-copy-text__trigger {
   flex: 0 0 auto;
   height: auto;
-  min-height: 22px;
-  min-width: 22px;
+  min-height: 24px;
+  min-width: 24px;
   padding: 2px var(--jg-space-xs);
   color: var(--jg-color-text-tertiary);
   border-radius: var(--jg-radius-control);
+  transition: color var(--jg-transition-fast), background-color var(--jg-transition-fast);
 }
 
 .jg-copy-text__trigger:hover,
