@@ -157,7 +157,7 @@ const rejectionNotice = computed<ApprovalRejectionNotice | null>(() => {
   const banner = existingDetail.value?.rejectionBanner;
   if (!banner) return null;
   return {
-    nodeName: "资金计划并联审批",
+    nodeName: "资金计划多人审批",
     actorName: banner.rejectedByUserName,
     comment: banner.reason,
     actedAt: banner.rejectedAt,
@@ -570,7 +570,7 @@ async function handleSaveAndSubmit() {
       await serverDraft.consumeDraft();
     }
     editModeUnsavedGuard.markSubmitted();
-    toastSuccess("项目资金计划已提交并联审批");
+    toastSuccess("项目资金计划已提交多人审批");
     await router.push(`/项目资金计划/${encodeURIComponent(submitted.plan.id)}`);
   } catch (error) {
     formError.value = formatUnknownApiError(error, "提交项目资金计划审批失败");
@@ -672,7 +672,7 @@ onMounted(() => {
     :title="isEditMode ? '编辑项目资金计划' : '新建项目资金计划'"
     :subtitle="
       isEditMode
-        ? '可一键调整超限行、移出失效行或增补本项目合同后重新提交并联审批。'
+        ? '可一键调整超限行、移出失效行或增补本项目合同后重新提交多人审批。'
         : '选择项目与周期后批量勾选本项目合同，表内与表外独立小计、绝不混算。'
     "
     :business-code="existingDetail?.plan.code"
@@ -1279,14 +1279,14 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- 并联审批岗位实时预览 -->
+      <!-- 多人审批岗位实时预览 -->
       <section
         v-if="lines.length > 0"
         class="plan-form__roles jg-surface-panel"
-        aria-label="预计并联审批岗位预览"
+        aria-label="预计多人审批岗位预览"
       >
         <div class="plan-form__roles-head">
-          <strong>预计本轮并联审批岗位（自动按合同类型合并并集，每人仅签 1 次）</strong>
+          <strong>预计本轮多人审批岗位（自动按合同类型合并并集，每人仅签 1 次）</strong>
         </div>
         <div class="plan-form__roles-list">
           <t-tag
@@ -1342,7 +1342,7 @@ onMounted(() => {
       </JgActionButton>
       <t-popconfirm
         theme="default"
-        content="提交后将立即锁定关联合同可付额度并启动全体并联审批，确认提交吗？"
+        content="提交后将立即锁定关联合同可付额度并启动全体多人审批，确认提交吗？"
         confirm-btn="确认提交审批"
         cancel-btn="取消"
         @confirm="handleSaveAndSubmit"

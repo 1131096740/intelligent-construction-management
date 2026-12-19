@@ -1622,6 +1622,7 @@ onMounted(async () => {
             </t-tag>
             <t-tag
               v-else
+              variant="light"
               :theme="item.voucherPending ? 'warning' : 'success'"
             >
               {{ item.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}

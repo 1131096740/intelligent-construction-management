@@ -684,7 +684,10 @@ function errorMessage(error: unknown, fallback: string) {
           {{ formatBeijingDate(row.signedAt) }}
         </template>
         <template #status="{ row }">
-          <t-tag :theme="row.status === 'confirmed' ? 'success' : 'warning'">
+          <t-tag
+            variant="light"
+            :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+          >
             {{ statusLabel(row.status) }}
           </t-tag>
         </template>

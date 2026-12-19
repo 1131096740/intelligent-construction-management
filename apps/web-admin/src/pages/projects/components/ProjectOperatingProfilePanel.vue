@@ -219,7 +219,10 @@
           </t-space>
         </template>
         <template #status="{ row }">
-          <t-tag :theme="row.status === 'active' ? 'success' : 'default'">
+          <t-tag
+            variant="light"
+            :theme="row.status === 'active' ? 'success' : 'default'"
+          >
             {{ row.status === "scheduled_active" ? "待生效" : row.status === "active" ? "参与中" : row.status === "scheduled_inactive" ? "已安排停止" : "已停止新增业务" }}
           </t-tag>
         </template>

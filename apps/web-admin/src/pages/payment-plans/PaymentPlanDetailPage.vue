@@ -107,7 +107,7 @@ const rejectionNotice = computed<ApprovalRejectionNotice | null>(() => {
   const banner = detail.value?.rejectionBanner;
   if (!banner) return null;
   return {
-    nodeName: "资金计划并联审批",
+    nodeName: "资金计划多人审批",
     actorName: banner.rejectedByUserName,
     comment: banner.reason,
     actedAt: banner.rejectedAt,
@@ -119,6 +119,26 @@ const canReviewNow = computed(() =>
   Boolean(actions.value?.canApprove || actions.value?.canReject)
 );
 
+const headerCurrentNode = computed(() => {
+  if (!plan.value) return "—";
+  if (plan.value.status === "in_approval") {
+    const progress = detail.value?.approvalProgress as
+      | { nodes?: Array<{ name?: string; completed?: boolean }> }
+      | null
+      | undefined;
+    const pendingNode = progress?.nodes?.find((node) => !node.completed && node.name?.trim());
+    if (pendingNode?.name) {
+      return pendingNode.name.trim();
+    }
+    return "多人审批办理中";
+  }
+  if (plan.value.status === "draft") return "草稿编制";
+  if (plan.value.status === "approved") return "审批已通过";
+  if (plan.value.status === "rejected") return "已退回修改";
+  if (plan.value.status === "withdrawn") return "已撤回";
+  return "计划已作废";
+});
+
 const headerRequestedSummary = computed(() => {
   if (!plan.value) return "";
   if (plan.value.hideAffiliateSection) {
@@ -129,11 +149,11 @@ const headerRequestedSummary = computed(() => {
 
 const headerNextStep = computed(() => {
   if (!plan.value || !actions.value) return "—";
-  if (actions.value.canApprove || actions.value.canReject) return "待你办理并联审批";
-  if (plan.value.status === "draft") return "待编制人提交并联审批";
+  if (actions.value.canApprove || actions.value.canReject) return "待你办理多人审批";
+  if (plan.value.status === "draft") return "待编制人提交多人审批";
   if (plan.value.status === "rejected") return "已退回，可修改明细后重提";
   if (plan.value.status === "withdrawn") return "已撤回，可修改后重新提交";
-  if (plan.value.status === "in_approval") return "等待各并联岗位完成签批";
+  if (plan.value.status === "in_approval") return "等待各审批岗位完成签批";
   if (plan.value.status === "approved") return "已通过，子付款单已分流进入实付链路";
   return "计划已作废";
 });
@@ -300,7 +320,7 @@ async function handleSubmit() {
       expectedUpdatedAt: plan.value.updatedAt
     });
     refreshCounter.value += 1;
-    toastSuccess("已提交项目资金计划并联审批");
+    toastSuccess("已提交项目资金计划多人审批");
   } catch (error) {
     toastError(formatUnknownApiError(error, "提交审批失败"));
   } finally {
@@ -485,7 +505,7 @@ onBeforeUnmount(() => {
     class="plan-detail-page jg-responsive-detail"
     :loading="loading && !detail"
     loading-label="正在读取项目资金计划详情"
-    loading-description="正在读取表内/表外明细、账户余额测算与并联审批进度，请稍候。"
+    loading-description="正在读取表内/表外明细、账户余额测算与多人审批进度，请稍候。"
     :skeleton-tab-count="3"
   >
     <template #header>
@@ -496,7 +516,7 @@ onBeforeUnmount(() => {
         :status="paymentPlanStatusLabel(plan.status)"
         :status-tone="paymentPlanStatusTone(plan.status)"
         :owner="plan.createdByUserName || '—'"
-        :current-node="`${plan.projectName} · ${paymentPlanPeriodLabel(plan.periodType)}（${plan.periodStartDate} 至 ${plan.periodEndDate}）`"
+        :current-node="headerCurrentNode"
         :next-step="headerNextStep"
         :requested-amount="headerRequestedSummary"
         amount-label="本期分板块小计"
@@ -524,7 +544,7 @@ onBeforeUnmount(() => {
           <t-popconfirm
             v-if="actions?.canSubmit"
             theme="default"
-            content="提交后将锁定关联合同可付额度并启动并联审批，确认提交吗？"
+            content="提交后将锁定关联合同可付额度并启动多人审批，确认提交吗？"
             confirm-btn="确认提交"
             cancel-btn="取消"
             @confirm="handleSubmit"
@@ -647,10 +667,12 @@ onBeforeUnmount(() => {
 
       <!-- 计划基本备注与元信息 -->
       <section
-        v-if="plan.remark || plan.voidReason"
         class="plan-detail__meta-panel jg-surface-panel"
-        aria-label="计划补充说明"
+        aria-label="计划范围与补充说明"
       >
+        <p class="plan-detail__remark">
+          <strong>所属项目与周期：</strong>{{ plan.projectName }} · {{ paymentPlanPeriodLabel(plan.periodType) }}（{{ plan.periodStartDate }} 至 {{ plan.periodEndDate }}）
+        </p>
         <p
           v-if="plan.remark"
           class="plan-detail__remark"
@@ -954,14 +976,14 @@ onBeforeUnmount(() => {
         </template>
       </section>
 
-      <!-- 行内并联审批区（支持本人发起密码自审） -->
+      <!-- 行内多人审批区（支持本人发起密码自审） -->
       <div
         v-if="canReviewNow"
         id="plan-approval-panel"
         class="plan-detail__approval-anchor"
       >
         <JgInlineApprovalPanel
-          title="项目资金计划并联审批"
+          title="项目资金计划多人审批"
           node-label="当前待办岗位"
           next-step-hint="表内与表外明细已核对；同意将冻结您的手写签名，任意岗位驳回将整体退回制单人修改后重提。"
           :busy="actionBusy === 'approve' || actionBusy === 'reject'"
@@ -972,7 +994,7 @@ onBeforeUnmount(() => {
           :show-reject="Boolean(actions?.canReject)"
           reject-label="驳回修改"
           :reject-require-confirm="true"
-          reject-confirm-text="驳回将终止本轮并联审批并退回原制单人修改明细，确认驳回吗？"
+          reject-confirm-text="驳回将终止本轮多人审批并退回原制单人修改明细，确认驳回吗？"
           :requires-self-review="detail.requiresSelfPassword"
           test-id="plan-inline-approval-panel"
           @approve="handleApprove"
@@ -980,7 +1002,7 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <!-- 并联审批进度与历史日志 -->
+      <!-- 多人审批进度与历史日志 -->
       <ApprovalProgressPanel
         :business-type="PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE"
         :business-id="plan.id"

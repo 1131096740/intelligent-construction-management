@@ -241,7 +241,7 @@ onMounted(() => {
 <template>
   <JgWorkbenchShell
     title="项目资金计划"
-    subtitle="按单项目打包已签合同付款需求，支持表内与表外独立小计、并联审批与批后分流实付。"
+    subtitle="按单项目打包已签合同付款需求，支持表内与表外独立小计、多人审批与批后分流实付。"
     skeleton="ledger"
   >
     <template #actions>
