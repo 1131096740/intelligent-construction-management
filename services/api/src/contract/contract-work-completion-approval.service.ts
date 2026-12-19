@@ -49,58 +49,58 @@ export class ContractWorkCompletionApprovalService {
       if (!versionId?.trim()) {
         throw new BadRequestException("合同版本参数不能为空");
       }
-      const contractVersionClient = (tx as unknown as {
+      const txClients = tx as unknown as {
         contractVersion?: {
           findUnique?: (args: {
             where: { id: string };
-            select: {
-              id: true;
-              status: true;
-              contract: {
-                select: {
-                  voidedAt: true;
-                  contractTypeKey: true;
-                  project: { select: { isActive: true } };
-                };
-              };
-            };
-          }) => Promise<{
-            id: string;
-            status: string;
-            contract: {
-              voidedAt: Date | null;
-              contractTypeKey: string | null;
-              project: { isActive: boolean };
-            } | null;
-          } | null>;
+            select: { id: true; status: true; contractId: true };
+          }) => Promise<{ id: string; status: string; contractId: string } | null>;
         };
-      }).contractVersion;
-      if (typeof contractVersionClient?.findUnique === "function") {
-        const version = await contractVersionClient.findUnique({
+        contract?: {
+          findUnique?: (args: {
+            where: { id: string };
+            select: { projectId: true; voidedAt: true; contractTypeKey: true };
+          }) => Promise<{ projectId: string; voidedAt: Date | null; contractTypeKey: string | null } | null>;
+        };
+        project?: {
+          findUnique?: (args: {
+            where: { id: string };
+            select: { isActive: true };
+          }) => Promise<{ isActive: boolean } | null>;
+        };
+      };
+      if (typeof txClients.contractVersion?.findUnique === "function") {
+        const version = await txClients.contractVersion.findUnique({
           where: { id: versionId },
-          select: {
-            id: true,
-            status: true,
-            contract: {
-              select: {
-                voidedAt: true,
-                contractTypeKey: true,
-                project: { select: { isActive: true } }
-              }
-            }
-          }
+          select: { id: true, status: true, contractId: true }
         });
         if (!version) {
           throw new NotFoundException("未找到该合同版本");
         }
-        if (
-          version.status !== "effective" ||
-          !version.contract ||
-          version.contract.voidedAt !== null ||
-          !version.contract.project?.isActive ||
-          !["generic_contract", "other"].includes(version.contract.contractTypeKey ?? "")
-        ) {
+        if (version.status !== "effective") {
           return { canRegister: false, entries: [] };
+        }
+        if (typeof txClients.contract?.findUnique === "function") {
+          const contract = await txClients.contract.findUnique({
+            where: { id: version.contractId },
+            select: { projectId: true, voidedAt: true, contractTypeKey: true }
+          });
+          if (
+            !contract ||
+            contract.voidedAt !== null ||
+            !["generic_contract", "other"].includes(contract.contractTypeKey ?? "")
+          ) {
+            return { canRegister: false, entries: [] };
+          }
+          if (typeof txClients.project?.findUnique === "function") {
+            const project = await txClients.project.findUnique({
+              where: { id: contract.projectId },
+              select: { isActive: true }
+            });
+            if (!project?.isActive) {
+              return { canRegister: false, entries: [] };
+            }
+          }
         }
       }
       const key = contractWorkCompletionWitnessKey();

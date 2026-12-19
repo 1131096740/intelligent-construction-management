@@ -202,24 +202,32 @@ export class ApprovalRiskSummaryService {
     paymentId: string,
     visibleProjectSet: Set<string>
   ): Promise<ApprovalRiskSummaryResult> {
-    const payment = await this.prisma.paymentRequest.findUnique({
-      where: { id: paymentId },
-      select: {
-        id: true,
-        projectId: true,
-        contractId: true,
-        contractVersionId: true,
-        settlementId: true,
-        signedSettlementId: true,
-        code: true,
-        status: true,
-        sourceType: true,
-        requestedAmountCents: true,
-        approvedAmountCents: true,
-        paidAmountCents: true,
-        paymentMatter: true
-      }
-    });
+    const paymentSelect = {
+      id: true,
+      projectId: true,
+      contractId: true,
+      contractVersionId: true,
+      settlementId: true,
+      signedSettlementId: true,
+      code: true,
+      status: true,
+      sourceType: true,
+      requestedAmountCents: true,
+      approvedAmountCents: true,
+      paidAmountCents: true,
+      paymentMatter: true
+    } as const;
+    const payment =
+      (await this.prisma.paymentRequest.findUnique({
+        where: { id: paymentId },
+        select: paymentSelect
+      })) ??
+      (typeof this.prisma.paymentRequest.findFirst === "function"
+        ? await this.prisma.paymentRequest.findFirst({
+            where: { code: paymentId },
+            select: paymentSelect
+          })
+        : null);
     if (!payment) throw new NotFoundException("未找到该付款申请");
     const canRead = await canReadPaymentRequestRecord(
       this.prisma,
@@ -721,22 +729,30 @@ export class ApprovalRiskSummaryService {
     settlementId: string,
     visibleProjectSet: Set<string>
   ): Promise<ApprovalRiskSummaryResult> {
-    const settlement = await this.prisma.settlement.findUnique({
-      where: { id: settlementId },
-      select: {
-        id: true,
-        projectId: true,
-        contractId: true,
-        contractVersionId: true,
-        preparedByUserId: true,
-        code: true,
-        periodLabel: true,
-        status: true,
-        amountCents: true,
-        payableAmountCents: true,
-        paidAmountCents: true
-      }
-    });
+    const settlementSelect = {
+      id: true,
+      projectId: true,
+      contractId: true,
+      contractVersionId: true,
+      preparedByUserId: true,
+      code: true,
+      periodLabel: true,
+      status: true,
+      amountCents: true,
+      payableAmountCents: true,
+      paidAmountCents: true
+    } as const;
+    const settlement =
+      (await this.prisma.settlement.findUnique({
+        where: { id: settlementId },
+        select: settlementSelect
+      })) ??
+      (typeof this.prisma.settlement.findFirst === "function"
+        ? await this.prisma.settlement.findFirst({
+            where: { code: settlementId },
+            select: settlementSelect
+          })
+        : null);
     if (!settlement) throw new NotFoundException("未找到该结算单");
     const canRead = await canReadSettlementRecord(
       this.prisma,
