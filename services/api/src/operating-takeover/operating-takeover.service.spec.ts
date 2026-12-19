@@ -1,5 +1,7 @@
 import { OperatingTakeoverService } from "./operating-takeover.service";
+import { OperatingTakeoverSourceAdapter } from "./operating-takeover-source.adapter";
 import { fingerprint } from "./operating-takeover.utils";
+import type { OperatingSourceSnapshot } from "../operating-ledger/operating-source-adapter";
 
 describe("OperatingTakeoverService", () => {
   it("precheck is read-only and rejects no valid historical expense row", async () => {
@@ -717,7 +719,11 @@ describe("OperatingTakeoverService", () => {
       "construction_enterprise_deduction",
       50_000n,
       { deductionType: "temporary_hold", costCategoryCode: "construction_enterprise_deduction" },
-      { costBearingCompany: subject }
+      { costBearingCompany: subject },
+      undefined,
+      undefined,
+      false,
+      "row-hold-1"
     );
     expect(holdImpacts).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -732,7 +738,9 @@ describe("OperatingTakeoverService", () => {
       { deductionType: "return", costCategoryCode: "construction_enterprise_deduction" },
       { costBearingCompany: subject },
       "estimated_clearing_expense",
-      "construction_enterprise_funds_release"
+      "construction_enterprise_funds_release",
+      false,
+      "row-return-1"
     );
     expect(returnImpacts).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -740,6 +748,136 @@ describe("OperatingTakeoverService", () => {
         direction: "increase"
       })
     ]));
+  });
+
+  it("scopes impact idempotencyKey by sourceBusinessId so identical amounts never collide and replay matches 100%", async () => {
+    const prisma = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          operatingLedgerEffectiveDate: new Date("2026-10-16T00:00:00.000Z"),
+          contractingMode: "external_construction_enterprise",
+          generalContractorCompanyEntityId: null
+        })
+      }
+    };
+    const tx = {
+      project: prisma.project,
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "assignment-1",
+          businessPartyId: "ce-1",
+          businessPartyVersionId: "ce-v1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: "91530000CE"
+        })
+      },
+      projectParticipatingCompany: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "ppc-1",
+          companyEntityId: "co-1",
+          companyNameSnapshot: "云南署舜建筑有限公司"
+        })
+      }
+    };
+    const service = new OperatingTakeoverService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+    const adapter = new OperatingTakeoverSourceAdapter();
+    const factInputFn = (service as unknown as {
+      factInput: (
+        t: unknown,
+        pid: string,
+        b: unknown,
+        r: unknown,
+        actor: string
+      ) => Promise<{
+        input: {
+          projectId: string;
+          sourceType: string;
+          sourceBusinessId: string;
+          sourceBusinessCode: string;
+          sourceVersion: number;
+          sourceSnapshot: Record<string, unknown>;
+          impacts: Array<{ idempotencyKey: string; sourceImpactKey: string; amountCents: bigint }>;
+        };
+      }>;
+    }).factInput.bind(service);
+
+    // Same batch, two rows with identical amount (2,000.00)
+    const batch1 = { id: "batch-1", batchNo: "IMP-B01", confirmations: [] };
+    const row1 = {
+      id: "row-same-amt-1",
+      rowNo: 1,
+      sceneKey: "historical_expense",
+      occurredAt: new Date("2026-08-10T00:00:00.000Z"),
+      valuesSnapshot: {
+        businessRef: "EXP-001",
+        costBearingCompanyName: "云南署舜建筑有限公司",
+        costCategoryCode: "other_project_cost",
+        sourceDescription: "第一笔两千元费用"
+      },
+      evidenceLevel: "A",
+      revision: 1,
+      amountCents: 200_000n
+    };
+    const row2 = {
+      ...row1,
+      id: "row-same-amt-2",
+      rowNo: 2,
+      valuesSnapshot: {
+        ...row1.valuesSnapshot,
+        businessRef: "EXP-002",
+        sourceDescription: "第二笔两千元费用"
+      }
+    };
+    // Cross-batch row with the exact same amount (2,000.00)
+    const batch2 = { id: "batch-2", batchNo: "IMP-B02", confirmations: [] };
+    const row3 = {
+      ...row1,
+      id: "row-cross-batch-3",
+      rowNo: 1,
+      valuesSnapshot: {
+        ...row1.valuesSnapshot,
+        businessRef: "EXP-003",
+        sourceDescription: "跨批次两千元费用"
+      }
+    };
+
+    const res1 = await factInputFn(tx, "project-1", batch1, row1, "u-fin");
+    const res2 = await factInputFn(tx, "project-1", batch1, row2, "u-fin");
+    const res3 = await factInputFn(tx, "project-2", batch2, row3, "u-fin");
+
+    expect(res1.input.impacts[0]?.idempotencyKey).toBe("row-same-amt-1:cost:200000");
+    expect(res2.input.impacts[0]?.idempotencyKey).toBe("row-same-amt-2:cost:200000");
+    expect(res3.input.impacts[0]?.idempotencyKey).toBe("row-cross-batch-3:cost:200000");
+
+    const allKeys = [
+      res1.input.impacts[0]?.idempotencyKey,
+      res2.input.impacts[0]?.idempotencyKey,
+      res3.input.impacts[0]?.idempotencyKey
+    ];
+    expect(new Set(allKeys).size).toBe(3);
+
+    // Verify adapter replay matches written impact idempotencyKey 100% identically
+    for (const res of [res1, res2, res3]) {
+      const replayed = adapter.toOperatingFactInput({
+        projectId: res.input.projectId,
+        sourceType: res.input.sourceType,
+        sourceBusinessId: res.input.sourceBusinessId,
+        sourceBusinessCode: res.input.sourceBusinessCode,
+        sourceVersion: res.input.sourceVersion,
+        status: "confirmed",
+        sourceSnapshot: res.input.sourceSnapshot
+      } as unknown as OperatingSourceSnapshot);
+      expect(replayed.input.impacts.map((imp) => imp.idempotencyKey)).toEqual(
+        res.input.impacts.map((imp) => imp.idempotencyKey)
+      );
+    }
   });
 
 });
