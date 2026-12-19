@@ -961,8 +961,7 @@ describe("web admin routes", () => {
       "finance_director",
       "finance_staff",
       "finance_accountant",
-      "comprehensive_director",
-      "super_admin"
+      "comprehensive_director"
     ] as const;
     for (const role of allowedRoles) {
       expect(
@@ -973,7 +972,7 @@ describe("web admin routes", () => {
         `${role} 应能访问 /财务报表中心`
       ).toBe(true);
     }
-    for (const denied of ["employee", "project_manager", "contract_staff", "material_director"] as const) {
+    for (const denied of ["employee", "project_manager", "contract_staff", "material_director", "super_admin"] as const) {
       expect(
         resolveRouteAccess(
           { meta: reportsRoute?.meta ?? {}, fullPath: "/财务报表中心" },
@@ -982,7 +981,53 @@ describe("web admin routes", () => {
         `${denied} 不应访问 /财务报表中心`
       ).toEqual({ path: "/首页" });
     }
+    const internalBankRoute = childRoute("资金账户/内部银行总表");
+    expect(
+      resolveRouteAccess(
+        { meta: internalBankRoute?.meta ?? {}, fullPath: "/资金账户/内部银行总表" },
+        { isAuthenticated: true, roleKeys: ["super_admin"], globalRoleKeys: ["super_admin"] }
+      )
+    ).toEqual({ path: "/首页" });
     expect(redirectOf("合同台账/老项目旧欠抵扣")).toBe("/合同管理/老项目旧欠抵扣");
+  });
+
+  it("declares an explicit, consistent accessMode on every component route (0 missing)", () => {
+    const allowedModes = new Set(["public", "authenticated_any", "role_scoped"]);
+    const missing: string[] = [];
+    const mismatched: string[] = [];
+    let componentRouteCount = 0;
+
+    function checkRoutes(routes: typeof webAdminRoutes, prefix = "") {
+      for (const route of routes) {
+        const fullPath = `${prefix}/${route.path}`.replace(/\/+/g, "/");
+        if (route.component) {
+          componentRouteCount += 1;
+          const meta = (route.meta ?? {}) as Record<string, unknown>;
+          const mode = meta.accessMode;
+          if (typeof mode !== "string" || !allowedModes.has(mode)) {
+            missing.push(fullPath);
+          } else {
+            const isPublic = Boolean(meta.public);
+            const hasRoleKeys =
+              (Array.isArray(meta.requiredRoleKeys) && meta.requiredRoleKeys.length > 0) ||
+              (Array.isArray(meta.requiredGlobalRoleKeys) && meta.requiredGlobalRoleKeys.length > 0) ||
+              Boolean(meta.requiredServerAction);
+            const expected = isPublic ? "public" : hasRoleKeys ? "role_scoped" : "authenticated_any";
+            if (mode !== expected) {
+              mismatched.push(`${fullPath}: expected=${expected} actual=${mode}`);
+            }
+          }
+        }
+        if (route.children?.length) {
+          checkRoutes(route.children, fullPath);
+        }
+      }
+    }
+
+    checkRoutes(webAdminRoutes);
+    expect(componentRouteCount).toBe(130);
+    expect(missing).toEqual([]);
+    expect(mismatched).toEqual([]);
   });
 
   it("derives each fixed entry from backend capabilities instead of a per-entry role list", () => {

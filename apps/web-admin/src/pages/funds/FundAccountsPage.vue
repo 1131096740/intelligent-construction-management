@@ -83,8 +83,7 @@ const canViewInternalBank = computed(() =>
     "comprehensive_director",
     "chairman",
     "general_manager",
-    "deputy_general_manager",
-    "super_admin"
+    "deputy_general_manager"
   ] as const).some((role) => userRoleSet.value.has(role))
 );
 const VALID_FUND_TABS = new Set(["cash", "cash-returns", "advance-receipts", "non-operating-income", "company-pool-receipts", "company", "transfers", "principal-returns", "handover", "history"]);

@@ -235,7 +235,7 @@ describe("internal-bank-ledger helpers & page", () => {
     expect(roles).toContain("finance_director");
     expect(roles).toContain("finance_accountant");
     expect(roles).toContain("chairman");
-    expect(roles).toContain("super_admin");
+    expect(roles).not.toContain("super_admin");
     expect(roles).not.toContain("employee");
   });
 

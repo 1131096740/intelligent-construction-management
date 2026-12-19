@@ -599,9 +599,19 @@ const businessDrawerAllowlistedFiles = new Set([
   "src/main.ts"
 ]);
 
+// Owner decision #5: pre-authorize the sole standardized JgSlideDrawer wrapper
+// (without tripping stale-registry checks before Batch 4 introduces the file).
+const optionalBusinessDrawerAllowlistedFiles = new Set([
+  "src/components/JgSlideDrawer.vue"
+]);
+
 export function findBusinessDrawerViolations(filePath, source, rootDir = ROOT) {
   const relative = relativePath(filePath, rootDir);
-  if (businessDrawerAllowlistedFiles.has(relative) || /\.test\.[cm]?[jt]s$/.test(relative)) {
+  if (
+    businessDrawerAllowlistedFiles.has(relative) ||
+    optionalBusinessDrawerAllowlistedFiles.has(relative) ||
+    /\.test\.[cm]?[jt]s$/.test(relative)
+  ) {
     return [];
   }
 
@@ -610,13 +620,13 @@ export function findBusinessDrawerViolations(filePath, source, rootDir = ROOT) {
   if (/<t-drawer\b/i.test(template) || /<Drawer\b/.test(template)) {
     violations.push({
       file: relative,
-      message: "业务页面禁止使用右侧抽屉 <t-drawer>/<Drawer>，请改用独立全屏路由或 JgFullscreenActionPage（仅 AdminLayout.vue 移动端导航抽屉例外）"
+      message: "业务页面禁止裸用 <t-drawer>/<Drawer>，请使用统一封装 JgSlideDrawer 或独立全屏页 JgFullscreenActionPage（仅 AdminLayout.vue 与 JgSlideDrawer.vue 例外）"
     });
   }
   if (/import\s*\{[^}]*\bDrawer\b[^}]*\}\s*from\s*["']tdesign-vue-next["']/s.test(source)) {
     violations.push({
       file: relative,
-      message: "业务代码禁止导入 tdesign-vue-next 的 Drawer 组件，请改用独立全屏页面或 JgFullscreenActionPage"
+      message: "业务代码禁止直接导入 tdesign-vue-next 的 Drawer 组件，请使用统一封装 JgSlideDrawer 或独立全屏页 JgFullscreenActionPage"
     });
   }
   return violations;
@@ -1133,6 +1143,14 @@ export function runSelfTest() {
     path.join(ROOT, "src/app/AdminLayout.vue"),
     '<template><t-drawer class="navigation-drawer" :visible="true" /></template>'
   );
+  const slideDrawerOk = findBusinessDrawerViolations(
+    path.join(ROOT, "src/components/JgSlideDrawer.vue"),
+    '<script setup lang="ts">import { Drawer } from \'tdesign-vue-next\';</script><template><t-drawer :visible="true" /></template>'
+  );
+  const otherComponentDrawerBad = findBusinessDrawerViolations(
+    path.join(ROOT, "src/components/OtherDrawer.vue"),
+    '<template><t-drawer :visible="true" /></template>'
+  );
   const staleRegistryBad = findStaleRegistryEntryViolations(ROOT, [
     ["p0BusinessLanguageFiles", new Set(["src/pages/does-not-exist/GhostPage.vue"])]
   ]);
@@ -1171,6 +1189,8 @@ export function runSelfTest() {
     businessDrawerBad.length === 1,
     businessNamedDrawerBad.length === 2,
     navDrawerOk.length === 0,
+    slideDrawerOk.length === 0,
+    otherComponentDrawerBad.length === 1,
     staleRegistryBad.length === 1 && staleRegistryBad[0].message.includes("GhostPage.vue")
   ];
 
