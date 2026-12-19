@@ -56,9 +56,11 @@
           theme="file-input"
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           :auto-upload="false"
+          :before-upload="validateSourceUpload"
           :max="1"
           :disabled="Boolean(busyAction) || (!isCreateMode && !governance.canSave)"
-          placeholder="选择 XLSX 模板源文件"
+          placeholder="仅支持 .xlsx 模板源文件"
+          @change="handleSourceFilesChange"
         />
         <t-button
           v-if="isCreateMode"
@@ -313,6 +315,8 @@ import BusinessDraftAction, {
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
+  isValidSettlementTemplateXlsx,
+  SETTLEMENT_TEMPLATE_XLSX_ERROR,
   settlementTemplateFixedRules,
   settlementTemplateGovernance,
   settlementTemplateStatusLabel
@@ -467,6 +471,28 @@ function selectedFile() {
   return raw instanceof File ? raw : null;
 }
 
+function validateSourceUpload(file: UploadFile) {
+  if (!isValidSettlementTemplateXlsx(file)) {
+    showError(SETTLEMENT_TEMPLATE_XLSX_ERROR);
+    return false;
+  }
+  if (messageTone.value === "error" && message.value === SETTLEMENT_TEMPLATE_XLSX_ERROR) {
+    message.value = "";
+  }
+  return true;
+}
+
+function handleSourceFilesChange(files: UploadFile[]) {
+  if (!files.length) return;
+  const invalid = files.find((file) => !isValidSettlementTemplateXlsx(file));
+  if (invalid) {
+    sourceFiles.value = [];
+    showError(SETTLEMENT_TEMPLATE_XLSX_ERROR);
+  } else if (messageTone.value === "error" && message.value === SETTLEMENT_TEMPLATE_XLSX_ERROR) {
+    message.value = "";
+  }
+}
+
 function payloadCompatibility() {
   return {
     compatibleContractTypeKeys: [...form.compatibleContractTypeKeys],
@@ -589,6 +615,7 @@ async function createTemplate() {
   const file = selectedFile();
   if (!form.name.trim() || !form.code.trim()) return showError("请填写模板名称和编码。");
   if (!file) return showError("请选择 XLSX 模板源文件。");
+  if (!isValidSettlementTemplateXlsx(file)) return showError(SETTLEMENT_TEMPLATE_XLSX_ERROR);
   busyAction.value = "save";
   try {
     const body = {
@@ -618,6 +645,10 @@ async function createTemplate() {
 async function saveDraft() {
   const version = currentVersion.value;
   if (!version || busyAction.value || !version.workbenchActions?.includes("save_draft")) return;
+  const pendingFile = selectedFile();
+  if (pendingFile && !isValidSettlementTemplateXlsx(pendingFile)) {
+    return showError(SETTLEMENT_TEMPLATE_XLSX_ERROR);
+  }
   busyAction.value = "save";
   try {
     const file = selectedFile();

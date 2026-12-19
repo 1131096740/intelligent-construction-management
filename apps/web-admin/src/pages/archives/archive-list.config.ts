@@ -2,6 +2,7 @@ import type { PrimaryTableCol } from "tdesign-vue-next";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { isPdfFile, isSafeInlineImage } from "../../lib/inline-file-gallery";
 
 export type ArchiveTone = "default" | "primary" | "warning" | "success";
 
@@ -202,8 +203,8 @@ export const ARCHIVE_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 220,
-    minWidth: 180,
+    defaultWidth: 236,
+    minWidth: 196,
     cellRole: "actions",
     resizable: false
   }
@@ -272,6 +273,40 @@ export function formatArchiveDateTime(value: string | null | undefined): string 
   const trimmed = (value ?? "").trim();
   if (!trimmed || trimmed === "-" || trimmed === "—") return "—";
   return formatBeijingDateTime(trimmed);
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const INTERNAL_FILE_ID_PATTERN = /^(?:seed-file-|file-|tmp-|blob-)/i;
+
+export function isInternalArchiveIdentifier(value: string | null | undefined): boolean {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return false;
+  return UUID_PATTERN.test(trimmed) || INTERNAL_FILE_ID_PATTERN.test(trimmed);
+}
+
+/** 屏蔽资料编号列中裸露的 UUID 与内部文件 ID，优先展示业务单号或友好归档标识。 */
+export function formatArchiveDocumentNo(
+  row: Pick<ArchiveLedgerRow, "documentNo" | "businessRef" | "contractNo">
+): string {
+  const docNo = (row.documentNo ?? "").trim();
+  if (docNo && !isInternalArchiveIdentifier(docNo)) return docNo;
+  const businessRef = (row.businessRef ?? "").trim();
+  if (businessRef && !isInternalArchiveIdentifier(businessRef)) return businessRef;
+  const contractNo = (row.contractNo ?? "").trim();
+  if (contractNo && !isInternalArchiveIdentifier(contractNo)) return contractNo;
+  return "内部归档件";
+}
+
+/** 将资料库“最近操作”里的裸时间戳格式化为北京时区可读时间。 */
+export function formatArchiveLastAction(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed === "-" || trimmed === "—") return "—";
+  if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[ T]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?Z?)?$/.test(trimmed)) {
+    const normalized = trimmed.replaceAll("/", "-");
+    const formatted = formatBeijingDateTime(normalized);
+    if (formatted !== "—") return `更新于 ${formatted}`;
+  }
+  return trimmed;
 }
 
 function parseTimestampMs(value: string | null | undefined): number | null {
@@ -390,7 +425,10 @@ export function archiveDownloadActionDisabledReason(row: Pick<ArchiveLedgerRow, 
 }
 
 export function archiveFileCanPreview(row: Pick<ArchiveLedgerRow, "mimeType" | "fileSource">): boolean {
-  return row.mimeType === "application/pdf" || /\.pdf$/iu.test(row.fileSource);
+  return (
+    isPdfFile(row.fileSource, row.mimeType) ||
+    isSafeInlineImage(row.fileSource, row.mimeType)
+  );
 }
 
 export function archivePackageSelectionMessage(

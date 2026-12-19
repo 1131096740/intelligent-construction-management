@@ -15,4 +15,24 @@ describe("JgSignaturePanel", () => {
     expect(source).toContain("仅影响之后的审批；已办结单据继续使用原快照");
     expect(source).toContain("历史上传签名，仅作只读预览");
   });
+
+  it("supports undo stroke, quadratic bezier smoothing, and pure black ink", () => {
+    expect(source).toContain("撤销上一笔");
+    expect(source).toContain("undoStroke");
+    expect(source).toContain("quadraticCurveTo");
+    expect(source).toContain('ctx.strokeStyle = "black"');
+  });
+
+  it("keeps QR handoff unfolded with countdown, regenerate button, copy link, and matching guide copy", () => {
+    const handoffSource = readFileSync(new URL("./JgSignatureHandoff.vue", import.meta.url), "utf8");
+    const settingsSource = readFileSync(new URL("../pages/settings/SettingsPage.vue", import.meta.url), "utf8");
+    const mobileGuideSource = readFileSync(new URL("../pages/settings/HandwrittenSignaturePage.vue", import.meta.url), "utf8");
+
+    expect(settingsSource).not.toContain('<details class="signature-handoff-option">');
+    expect(settingsSource).toContain("<JgSignatureHandoff");
+    expect(handoffSource).toContain("有效倒计时：");
+    expect(handoffSource).toContain("重新生成二维码");
+    expect(handoffSource).toContain("复制签名链接");
+    expect(mobileGuideSource).toContain("点击「生成手写签名二维码」");
+  });
 });

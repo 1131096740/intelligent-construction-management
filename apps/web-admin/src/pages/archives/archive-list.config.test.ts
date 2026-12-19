@@ -21,6 +21,9 @@ import {
   emptyArchiveLedgerFilters,
   filterArchiveLedgerRows,
   formatArchiveDateTime,
+  formatArchiveDocumentNo,
+  formatArchiveLastAction,
+  isInternalArchiveIdentifier,
   resolveNextArchiveTableSort,
   sortArchiveLedgerRows,
   type ArchiveLedgerRow
@@ -157,10 +160,38 @@ describe("archive ledger page configuration", () => {
     );
   });
 
-  it("offers preview only for PDF files", () => {
+  it("offers inline preview for PDF and safe image files while keeping non-previewable files download-only", () => {
     expect(archiveFileCanPreview(archiveRow({ mimeType: "application/pdf" }))).toBe(true);
     expect(archiveFileCanPreview(archiveRow({ mimeType: "image/png", fileSource: "照片.pdf" }))).toBe(true);
-    expect(archiveFileCanPreview(archiveRow({ mimeType: "image/png", fileSource: "照片.png" }))).toBe(false);
+    expect(archiveFileCanPreview(archiveRow({ mimeType: "image/png", fileSource: "付款凭证.png" }))).toBe(true);
+    expect(archiveFileCanPreview(archiveRow({ mimeType: "image/jpeg", fileSource: "发票.jpg" }))).toBe(true);
+    expect(archiveFileCanPreview(archiveRow({ mimeType: "application/zip", fileSource: "资料.zip" }))).toBe(false);
+    expect(archiveFileCanPreview(archiveRow({ mimeType: "image/svg+xml", fileSource: "icon.svg" }))).toBe(false);
+  });
+
+  it("scrubs raw UUIDs and internal seed file IDs from archive display columns", () => {
+    expect(isInternalArchiveIdentifier("1f8e8cc2-d616-4ceb-ae21-d9c6e28d8907")).toBe(true);
+    expect(isInternalArchiveIdentifier("seed-file-payment-voucher-fk-2026-006")).toBe(true);
+    expect(isInternalArchiveIdentifier("HT-2026-002")).toBe(false);
+
+    expect(formatArchiveDocumentNo({
+      documentNo: "1f8e8cc2-d616-4ceb-ae21-d9c6e28d8907",
+      businessRef: "FK-2026-006"
+    })).toBe("FK-2026-006");
+    expect(formatArchiveDocumentNo({
+      documentNo: "seed-file-payment-voucher-fk-2026-006",
+      businessRef: "1f8e8cc2-d616-4ceb-ae21-d9c6e28d8907",
+      contractNo: "HT-2026-002"
+    })).toBe("HT-2026-002");
+    expect(formatArchiveDocumentNo({
+      documentNo: "seed-file-payment-voucher-fk-2026-006",
+      businessRef: "1f8e8cc2-d616-4ceb-ae21-d9c6e28d8907"
+    })).toBe("内部归档件");
+    expect(formatArchiveDocumentNo({ documentNo: "HT-2026-002", businessRef: "FK-2026-006" })).toBe("HT-2026-002");
+
+    expect(formatArchiveLastAction("2026/12/20 01:44:42")).toContain("更新于 2026-12-20");
+    expect(formatArchiveLastAction("已归档确认")).toBe("已归档确认");
+    expect(formatArchiveLastAction("")).toBe("—");
   });
 
   it("applies the package count and total size limits per selection", () => {

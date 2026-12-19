@@ -50,6 +50,7 @@
         aria-modal="true"
         aria-label="全屏手写签名"
         tabindex="-1"
+        @keydown="handleEditorKeydown"
         @keydown.tab.prevent="cycleFocus"
       >
         <div
@@ -235,6 +236,14 @@
                 方向
               </t-button>
               <t-button
+                variant="outline"
+                aria-label="撤销上一笔"
+                :disabled="!canUndo || preparing"
+                @click="undoStroke"
+              >
+                撤销上一笔
+              </t-button>
+              <t-button
                 :theme="confirmingClear ? 'danger' : 'default'"
                 :variant="confirmingClear ? 'base' : 'outline'"
                 :aria-label="confirmingClear ? '确认重写签名' : '重写'"
@@ -281,14 +290,17 @@ const visible = ref(false);
 const portrait = ref(false);
 const showDirectionGuide = ref(false);
 const hasInk = ref(false);
+const canUndo = ref(false);
 const confirmingClear = ref(false);
 const preparing = ref(false);
 const localError = ref("");
 const draftUrl = ref("");
+type StrokePoint = { x: number; y: number };
+let strokes: StrokePoint[][] = [];
+let activeStroke: StrokePoint[] | null = null;
 let clearConfirmTimer: ReturnType<typeof setTimeout> | null = null;
 let draftFile: File | null = null;
 let activePointer: number | null = null;
-let lastPoint: { x: number; y: number } | null = null;
 let observer: ResizeObserver | null = null;
 let orientation: MediaQueryList | null = null;
 let disposed = false;
@@ -321,6 +333,7 @@ function resizeBoard() {
     boardRatio.value = element.width / element.height;
     setPenStyle();
     canvasReady = true;
+    if (strokes.length > 0) redrawStrokes();
   }
   const nextWidth = Math.min(space.clientWidth, space.clientHeight * boardRatio.value);
   if (Math.abs(nextWidth - boardWidth.value) > 0.5) endStroke();
@@ -335,7 +348,10 @@ function updateOrientation() {
 
 async function open() {
   releasePreview();
+  strokes = [];
+  activeStroke = null;
   hasInk.value = false;
+  canUndo.value = false;
   localError.value = "";
   canvasReady = false;
   boardWidth.value = 0;
@@ -373,7 +389,46 @@ function setPenStyle() {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.lineWidth = 5;
-  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--jg-color-text-primary").trim() || "black";
+  // 固定使用纯黑墨色，避免未来暗色主题将白色笔迹烤入透明签名 PNG。
+  ctx.strokeStyle = "black";
+  ctx.fillStyle = "black";
+}
+
+function drawSmoothStroke(ctx: CanvasRenderingContext2D, points: readonly StrokePoint[]) {
+  if (!points.length) return;
+  if (points.length === 1) {
+    ctx.beginPath();
+    ctx.arc(points[0].x, points[0].y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  if (points.length === 2) {
+    ctx.lineTo(points[1].x, points[1].y);
+    ctx.stroke();
+    return;
+  }
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const midX = (points[index].x + points[index + 1].x) / 2;
+    const midY = (points[index].y + points[index + 1].y) / 2;
+    ctx.quadraticCurveTo(points[index].x, points[index].y, midX, midY);
+  }
+  const tail = points[points.length - 1];
+  const prev = points[points.length - 2];
+  ctx.quadraticCurveTo(prev.x, prev.y, tail.x, tail.y);
+  ctx.stroke();
+}
+
+function redrawStrokes() {
+  const element = canvas.value;
+  if (!element) return;
+  const ctx = context();
+  ctx.clearRect(0, 0, element.width, element.height);
+  setPenStyle();
+  for (const stroke of strokes) {
+    drawSmoothStroke(ctx, stroke);
+  }
 }
 
 function enabledControls() {
@@ -415,29 +470,68 @@ function startStroke(event: PointerEvent) {
   localError.value = "";
   activePointer = event.pointerId;
   try { canvas.value?.setPointerCapture(event.pointerId); } catch { /* 合成指针或旧 WebKit 仍可在画布内书写。 */ }
-  lastPoint = point(event);
-  const ctx = context();
-  ctx.beginPath();
-  ctx.arc(lastPoint.x, lastPoint.y, 2.5, 0, Math.PI * 2);
-  ctx.fillStyle = ctx.strokeStyle;
-  ctx.fill();
+  const start = point(event);
+  activeStroke = [start];
+  setPenStyle();
+  drawSmoothStroke(context(), activeStroke);
   hasInk.value = true;
 }
 
 function continueStroke(event: PointerEvent) {
-  if (activePointer !== event.pointerId || !lastPoint) return;
+  if (activePointer !== event.pointerId || !activeStroke) return;
   const current = point(event);
+  const previous = activeStroke[activeStroke.length - 1];
+  if (Math.hypot(current.x - previous.x, current.y - previous.y) < 1.5) return;
+  activeStroke.push(current);
   const ctx = context();
-  ctx.beginPath();
-  ctx.moveTo(lastPoint.x, lastPoint.y);
-  ctx.lineTo(current.x, current.y);
-  ctx.stroke();
-  lastPoint = current;
+  setPenStyle();
+  if (activeStroke.length === 2) {
+    ctx.beginPath();
+    ctx.moveTo(previous.x, previous.y);
+    ctx.lineTo(current.x, current.y);
+    ctx.stroke();
+  } else {
+    const beforePrev = activeStroke[activeStroke.length - 3];
+    const prevMidX = (beforePrev.x + previous.x) / 2;
+    const prevMidY = (beforePrev.y + previous.y) / 2;
+    const nextMidX = (previous.x + current.x) / 2;
+    const nextMidY = (previous.y + current.y) / 2;
+    ctx.beginPath();
+    ctx.moveTo(prevMidX, prevMidY);
+    ctx.quadraticCurveTo(previous.x, previous.y, nextMidX, nextMidY);
+    ctx.stroke();
+  }
 }
 
 function endStroke() {
+  if (activeStroke && activeStroke.length > 0) {
+    strokes.push(activeStroke);
+    canUndo.value = strokes.length > 0;
+    hasInk.value = true;
+    redrawStrokes();
+  }
   activePointer = null;
-  lastPoint = null;
+  activeStroke = null;
+}
+
+function undoStroke() {
+  if (preparing.value || !strokes.length) return;
+  cancelClearConfirmation();
+  endStroke();
+  strokes.pop();
+  canUndo.value = strokes.length > 0;
+  hasInk.value = strokes.length > 0;
+  localError.value = "";
+  redrawStrokes();
+}
+
+function handleEditorKeydown(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !event.shiftKey) {
+    if (!draftUrl.value && !showDirectionGuide.value && canUndo.value && !preparing.value) {
+      event.preventDefault();
+      undoStroke();
+    }
+  }
 }
 
 function cancelClearConfirmation() {
@@ -464,6 +558,9 @@ function requestClear() {
 function clear() {
   cancelClearConfirmation();
   endStroke();
+  strokes = [];
+  activeStroke = null;
+  canUndo.value = false;
   if (canvas.value) context().clearRect(0, 0, canvas.value.width, canvas.value.height);
   hasInk.value = false;
   localError.value = "";
@@ -589,9 +686,20 @@ onBeforeUnmount(() => {
 .jg-signature-panel__start { position: absolute; left: var(--jg-space-lg); top: 50%; transform: translateY(-50%); color: var(--jg-color-brand); font-size: var(--jg-font-size-meta); }
 .jg-signature-panel__baseline { position: absolute; bottom: var(--jg-space-xxl); left: var(--jg-space-lg); right: var(--jg-space-lg); border-top: var(--jg-border-width-base) dashed var(--jg-color-border-strong); text-align: right; font-size: var(--jg-font-size-mini); }
 .jg-signature-editor__actions { display: flex; justify-content: flex-end; gap: var(--jg-space-sm); flex-shrink: 0; }
-.jg-signature-editor__actions--writing { flex-direction: column; justify-content: flex-start; align-items: stretch; min-height: 0; }
+.jg-signature-editor__actions--writing { flex-direction: column; justify-content: flex-start; align-items: stretch; min-height: 0; gap: var(--jg-space-xs); }
 .jg-signature-editor__actions--writing > .t-button { width: 100%; min-height: calc(var(--jg-layout-control-height) + var(--jg-space-md)); }
 .jg-signature-editor__actions--writing > .t-button:last-child { margin-top: auto; }
+@media (min-width: 1024px) and (orientation: landscape) {
+  .jg-signature-editor__stage--writing {
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    width: min(92vw, 960px);
+    height: min(86dvh, 480px);
+    border: var(--jg-border-width-base) solid var(--jg-color-border);
+    border-radius: var(--jg-radius-panel);
+    background: var(--jg-color-bg-panel);
+  }
+}
 .jg-signature-editor__error { position: absolute; bottom: var(--jg-space-sm); left: var(--jg-space-sm); right: var(--jg-space-sm); }
 .jg-signature-editor__preview-layout { display: grid; place-items: center; flex: 1; min-height: 0; overflow: auto; }
 .jg-signature-editor__preview-space { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; place-items: center; gap: var(--jg-space-sm); box-sizing: border-box; width: min(100%, 640px); height: min(100%, 200px); min-height: 0; border: var(--jg-border-width-base) dashed var(--jg-color-border); border-radius: var(--jg-radius-panel); padding: var(--jg-space-md); }

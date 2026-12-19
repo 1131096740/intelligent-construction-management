@@ -148,6 +148,23 @@ function isRecommendationChoice(
   );
 }
 
+export const SETTLEMENT_TEMPLATE_XLSX_MIME =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const SETTLEMENT_TEMPLATE_XLSX_ERROR =
+  "结算模板源文件仅支持 .xlsx 格式（Excel 2007 及以上），请重新选择。";
+
+export function isValidSettlementTemplateXlsx(
+  file: { name?: string | null; type?: string | null; raw?: { name?: string | null; type?: string | null } | null }
+): boolean {
+  const name = (file.raw?.name ?? file.name ?? "").trim().toLowerCase();
+  if (!name.endsWith(".xlsx")) return false;
+  const mime = (file.raw?.type ?? file.type ?? "").trim().toLowerCase().split(";", 1)[0];
+  if (mime && mime !== SETTLEMENT_TEMPLATE_XLSX_MIME && mime !== "application/octet-stream") {
+    return false;
+  }
+  return true;
+}
+
 export function canApplySettlementTemplateRecommendation(
   requestId: number,
   currentRequestId: number,
