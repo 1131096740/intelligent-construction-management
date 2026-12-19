@@ -3290,8 +3290,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3317,8 +3316,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3344,8 +3342,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3371,8 +3368,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3398,8 +3394,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3425,8 +3420,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3452,8 +3446,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3479,8 +3472,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3506,8 +3498,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3627,8 +3618,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3654,8 +3644,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3681,8 +3670,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -6987,6 +6975,7 @@
         "chairman",
         "comprehensive_director",
         "contract_director",
+        "contract_staff",
         "deputy_general_manager",
         "engineering_department_director",
         "finance_accountant",

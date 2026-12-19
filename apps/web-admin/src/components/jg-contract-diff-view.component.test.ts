@@ -6,11 +6,13 @@ import ts from "typescript";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
 import type { ContractDiffReadModel } from "../api/approval-insights.api";
-import * as approvalInsightsApi from "../api/approval-insights.api";
+import { fetchContractDiff } from "../api/approval-insights.api";
 import * as errorMessageModule from "../api/error-message";
 import * as contractDiffModule from "../lib/contract-diff";
 import { computeTextDiffSegments } from "../lib/contract-diff";
 import JgContractDiffView from "./JgContractDiffView.vue";
+
+const approvalInsightsApi = { fetchContractDiff };
 
 function compileClientDiff(): Vue.Component {
   const file = "./JgContractDiffView.vue";

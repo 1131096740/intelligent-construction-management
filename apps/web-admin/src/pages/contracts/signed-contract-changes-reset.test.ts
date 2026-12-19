@@ -5,9 +5,19 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
-import * as coreFlowReadApi from "../../api/core-flow-read.api";
+import {
+  fetchSignedContractChanges,
+  submitSignedContractChange,
+  uploadPrivateFile
+} from "../../api/core-flow-read.api";
 import * as errorMessageModule from "../../api/error-message";
 import * as balanceWarningModule from "./signed-change-balance";
+
+const coreFlowReadApi = {
+  fetchSignedContractChanges,
+  submitSignedContractChange,
+  uploadPrivateFile
+};
 
 function compileClientSignedChanges(): Vue.Component {
   const file = "./SignedContractChanges.vue";

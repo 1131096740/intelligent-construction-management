@@ -6,9 +6,40 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
-import * as businessEntryApi from "../../../api/business-entry.api";
+import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import * as errorMessageModule from "../../../api/error-message";
-import * as profileApi from "../../../api/project-operating-profile.api";
+import {
+  addProjectParticipatingCompany,
+  assignProjectConstructionEnterprise,
+  assignProjectSelfOperatedGeneralContractor,
+  deactivateProjectParticipatingCompany,
+  fetchProjectConstructionEnterpriseOptions,
+  fetchProjectOperatingProfile,
+  fetchProjectParticipatingCompanyOptions,
+  removeProjectParticipatingCompany,
+  resolveProjectContractingMode,
+  updateProjectOperatingProfile,
+  validateProjectParticipatingCompanyDeactivation
+} from "../../../api/project-operating-profile.api";
+
+const businessEntryApi = {
+  fetchBusinessEntryDefinition,
+  validateBusinessEntryDraft
+};
+
+const profileApi = {
+  addProjectParticipatingCompany,
+  assignProjectConstructionEnterprise,
+  assignProjectSelfOperatedGeneralContractor,
+  deactivateProjectParticipatingCompany,
+  fetchProjectConstructionEnterpriseOptions,
+  fetchProjectOperatingProfile,
+  fetchProjectParticipatingCompanyOptions,
+  removeProjectParticipatingCompany,
+  resolveProjectContractingMode,
+  updateProjectOperatingProfile,
+  validateProjectParticipatingCompanyDeactivation
+};
 
 function compileClientProfilePanel(): Vue.Component {
   const filename = fileURLToPath(new URL("./ProjectOperatingProfilePanel.vue", import.meta.url));

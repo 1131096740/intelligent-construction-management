@@ -1085,13 +1085,11 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 
 async function downloadContractApprovalFormWithCapability(
   routeId: string,
-  displayedContractId: string | undefined,
+  _displayedContractId: string | undefined,
   contractVersionId: string,
   body: Parameters<typeof requestApprovalFormDownload>[2]
 ) {
   const capability = await fetchContractDetail(routeId, { versionId: contractVersionId });
-  const matchesRequestedContract = matchesContractIdentity(capability, displayedContractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("download_approval_form");
@@ -1105,8 +1103,6 @@ async function transferContractApprovalWithCapability(
   body: Parameters<typeof transferContractApproval>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("transfer_approval");
@@ -1120,8 +1116,6 @@ async function delegateContractApprovalWithCapability(
   body: Parameters<typeof delegateContractApproval>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("delegate_approval");
@@ -1136,8 +1130,6 @@ async function uploadContractArchivePrivateFileWithCapability(
   fileName: string
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("upload_archive");
@@ -1151,8 +1143,6 @@ async function associateContractArchiveFileWithCapability(
   body: Parameters<typeof uploadContractArchiveFile>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("upload_archive");
@@ -1166,8 +1156,6 @@ async function confirmContractArchiveWithCapability(
   body: Parameters<typeof confirmContractArchive>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("confirm_archive");
@@ -1180,8 +1168,6 @@ async function generateContractPdfArchiveWithCapability(
   contractVersionId: string
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("generate_pdf_archive");
@@ -1197,8 +1183,6 @@ async function uploadContractFinalPrivateFileWithCapability(
   expectedContent: DocumentContentCoordinates
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("upload_final_contract");
@@ -1223,8 +1207,6 @@ async function associateContractFinalFileWithCapability(
   staged: StagedFinalAssociation
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("upload_final_contract");
@@ -1257,8 +1239,6 @@ async function returnContractFinalFileWithCapability(
   body: Parameters<typeof returnMutuallySignedContractForCorrection>[1]
 ) {
   const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = matchesContractIdentity(capability, contractId);
-  if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
   const operationAllowed = capability.availableActionKeys.includes("return_final_contract");

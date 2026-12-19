@@ -6,11 +6,13 @@ import ts from "typescript";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
 import type { ApprovalRiskSummary } from "../api/approval-insights.api";
-import * as approvalInsightsApi from "../api/approval-insights.api";
+import { fetchApprovalRiskSummary } from "../api/approval-insights.api";
 import * as errorMessageModule from "../api/error-message";
 import * as moneyModule from "../lib/money";
 import * as rmbUppercaseModule from "../lib/rmb-uppercase";
 import JgApprovalRiskSummaryCard from "./JgApprovalRiskSummaryCard.vue";
+
+const approvalInsightsApi = { fetchApprovalRiskSummary };
 
 function compileClientCard(): Vue.Component {
   const file = "./JgApprovalRiskSummaryCard.vue";
