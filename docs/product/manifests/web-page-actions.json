@@ -15239,7 +15239,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 1987,
+        "sourceLine": 2001,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15304,7 +15304,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 1878,
+        "sourceLine": 1892,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15373,7 +15373,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 1885,
+        "sourceLine": 1899,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15442,7 +15442,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1980,
+        "sourceLine": 1994,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15508,7 +15508,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 2001,
+        "sourceLine": 2015,
         "sourceColumn": 6
       },
       "semantic": "business_write",
