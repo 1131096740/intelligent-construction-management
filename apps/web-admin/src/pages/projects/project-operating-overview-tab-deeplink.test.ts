@@ -212,9 +212,47 @@ describe("ProjectOperatingOverviewPage ?tab=affiliate-business deep-link", () =>
       new URL("./ProjectOperatingOverviewPage.vue", import.meta.url),
       "utf8"
     );
-    expect(source).toContain("(activeTab === 'affiliate-business' && Boolean(selectedProjectId))");
+    expect(source).toContain("(activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)");
     expect(source).toContain('value="affiliate-business"');
     expect(source).toContain("visitedTabs.has('affiliate-business')");
     expect(source).toContain("<AffiliateBusinessLedgerPanel");
+  });
+
+  it("moves ContractRelationshipLedger into its own tab and wires clickable KPI drill-downs with canonical ?projectId=", async () => {
+    runtime.route.query.project = "project-2";
+    runtime.route.query.ledgerSection = "inside";
+
+    const { scope, state } = setupOverviewPage();
+    try {
+      const activeTab = state.activeTab as { value: string };
+      const visitedTabs = state.visitedTabs as { value: Set<string> };
+      const selectedProjectId = state.selectedProjectId as { value: string };
+      const loadProjects = state.loadProjects as () => Promise<void>;
+
+      expect(activeTab.value).toBe("relationship-ledger");
+      expect(visitedTabs.value.has("relationship-ledger")).toBe(true);
+
+      await loadProjects();
+      await nextTick();
+      expect(selectedProjectId.value).toBe("project-2");
+    } finally {
+      scope.stop();
+    }
+
+    const source = readFileSync(
+      new URL("./ProjectOperatingOverviewPage.vue", import.meta.url),
+      "utf8"
+    );
+    const tabsCloseIndex = source.indexOf("</t-tabs>");
+    const relationshipLedgerIndex = source.indexOf("<ContractRelationshipLedger");
+    expect(relationshipLedgerIndex).toBeGreaterThan(-1);
+    expect(tabsCloseIndex).toBeGreaterThan(relationshipLedgerIndex);
+    expect(source).toContain('value="relationship-ledger"');
+    expect(source).toContain('label="签约关系对账"');
+    expect(source).toContain("visitedTabs.has('relationship-ledger')");
+    expect(source).toContain("cockpit-kpi-card--interactive");
+    expect(source).toContain("cockpit-kpi-link");
+    expect(source).toContain("path: '/结算台账', query: { projectId: selectedProjectId }");
+    expect(source).not.toContain("path: '/结算工作台', query: { project: selectedProjectId }");
   });
 });

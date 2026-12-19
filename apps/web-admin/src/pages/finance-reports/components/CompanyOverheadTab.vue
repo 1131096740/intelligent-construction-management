@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -14,16 +15,27 @@ import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import { isSafeInternalHref } from "../../../lib/new-tab-navigation";
+import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
   OVERHEAD_MONTH_OPTIONS,
+  buildOverheadPeriodDateRange,
   buildOverheadYearOptions,
+  buildReportDrilldownQuery,
   formatReportYuan,
   isNonZeroYuan,
   reportAmountToneClass
 } from "../finance-reports.helpers";
 
-const currentYear = new Date().getFullYear();
+const route = useRoute();
+const router = useRouter();
+const now = new Date();
+const currentYear = now.getFullYear();
+const currentMonth = now.getMonth() + 1;
+const prevMonthYear = currentMonth === 1 ? currentYear - 1 : currentYear;
+const prevMonthValue = currentMonth === 1 ? 12 : currentMonth - 1;
 const yearOptions = buildOverheadYearOptions(currentYear);
+const allowedYearStrings = yearOptions.map((item) => String(item.value));
+const allowedMonthStrings = ["", ...Array.from({ length: 12 }, (_, idx) => String(idx + 1))];
 
 const filters = reactive<{
   year: number;
@@ -32,51 +44,128 @@ const filters = reactive<{
   year: currentYear,
   month: ""
 });
+const projectIdFilter = ref("");
+
+const yearQuery = computed<string>({
+  get: () => String(filters.year),
+  set: (value) => {
+    const parsed = Number.parseInt(value, 10);
+    if (Number.isInteger(parsed)) filters.year = parsed;
+  }
+});
+const monthQuery = computed<string>({
+  get: () => (filters.month === "" ? "" : String(filters.month)),
+  set: (value) => {
+    if (!value) {
+      filters.month = "";
+      return;
+    }
+    const parsed = Number.parseInt(value, 10);
+    filters.month = Number.isInteger(parsed) && parsed >= 1 && parsed <= 12 ? parsed : "";
+  }
+});
+
+const tableQuery = useUrlTableQuery({
+  route,
+  router,
+  projectId: projectIdFilter,
+  fields: {
+    year: {
+      type: "enum",
+      state: yearQuery,
+      allowed: allowedYearStrings,
+      defaultValue: String(currentYear),
+      debounceMs: 0
+    },
+    month: {
+      type: "enum",
+      state: monthQuery,
+      allowed: allowedMonthStrings,
+      defaultValue: "",
+      debounceMs: 0
+    }
+  },
+  onExternalSync: () => {
+    void loadReport();
+  }
+});
+
+const hasActivePeriodFilter = computed(
+  () => filters.year !== currentYear || filters.month !== "" || Boolean(projectIdFilter.value.trim())
+);
 
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
 const report = ref<CompanyOverheadReportResponse | null>(null);
 
-const summaryCards = computed(() => {
+interface OverheadKpiCard {
+  label: string;
+  value: string;
+  meta: string;
+  tone: string;
+  hint: string;
+  to: RouteLocationRaw;
+}
+
+const summaryCards = computed<OverheadKpiCard[]>(() => {
   const s = report.value?.summary;
   if (!s) return [];
+  const periodRange = buildOverheadPeriodDateRange(filters.year, filters.month);
+  const periodQuery = buildReportDrilldownQuery({
+    projectId: projectIdFilter.value,
+    dateFrom: periodRange.dateFrom,
+    dateTo: periodRange.dateTo
+  });
+  const projectQuery = buildReportDrilldownQuery({ projectId: projectIdFilter.value });
   return [
     {
       label: "公司日常员工报销",
       value: formatReportYuan(s.reimbursementExpenseYuan),
       meta: "无项目员工报销已确认 / 已实付",
-      tone: "fr-amount--neutral"
+      tone: "fr-amount--neutral",
+      hint: "查看报销台账",
+      to: { path: "/费用与报销工作台", query: periodQuery }
     },
     {
       label: "无项目综合采购",
       value: formatReportYuan(s.generalProcurementYuan),
       meta: "办公与公司通用采购费用",
-      tone: "fr-amount--neutral"
+      tone: "fr-amount--neutral",
+      hint: "查看综合采购",
+      to: { path: "/综合采购申请", query: periodQuery }
     },
     {
       label: "公司银行手续费",
       value: formatReportYuan(s.bankFeeYuan),
       meta: "含随单扣费与独立登记银行扣费",
-      tone: "fr-amount--neutral"
+      tone: "fr-amount--neutral",
+      hint: "查看资金流水",
+      to: { path: "/资金流水", query: periodQuery }
     },
     {
       label: "混池回流手续费",
       value: formatReportYuan(s.cashReturnFeeYuan),
       meta: "公司统筹池口径现金回流费用",
-      tone: "fr-amount--neutral"
+      tone: "fr-amount--neutral",
+      hint: "查看内部银行",
+      to: { path: "/资金账户/内部银行总表", query: projectQuery }
     },
     {
       label: "坏账核销损失",
       value: formatReportYuan(s.badDebtLossYuan),
       meta: "无项目对外出借坏账核销",
-      tone: isNonZeroYuan(s.badDebtLossYuan) ? "fr-amount--negative" : "fr-amount--muted"
+      tone: isNonZeroYuan(s.badDebtLossYuan) ? "fr-amount--negative" : "fr-amount--muted",
+      hint: "查看借款总账",
+      to: { path: "/借款总台账", query: projectQuery }
     },
     {
       label: "公司净费用（扣营业外）",
       value: formatReportYuan(s.netCompanyOverheadYuan),
       meta: `总费用 ${formatReportYuan(s.totalOverheadExpenseYuan)} − 营业外收入 ${formatReportYuan(s.nonOperatingIncomeYuan)}`,
-      tone: reportAmountToneClass(s.netCompanyOverheadYuan, { invert: true })
+      tone: reportAmountToneClass(s.netCompanyOverheadYuan, { invert: true }),
+      hint: "核查收支流水",
+      to: { path: "/资金流水", query: periodQuery }
     }
   ];
 });
@@ -123,6 +212,32 @@ async function loadReport() {
   }
 }
 
+function applyPeriodPreset(year: number, month: number | "") {
+  tableQuery.applyPreset(
+    () => {
+      filters.year = year;
+      filters.month = month;
+    },
+    { afterApply: () => void loadReport() }
+  );
+}
+
+function handlePeriodChange() {
+  tableQuery.flush();
+  void loadReport();
+}
+
+function handleResetFilters() {
+  tableQuery.resetFilters(
+    () => {
+      filters.year = currentYear;
+      filters.month = "";
+      projectIdFilter.value = "";
+    },
+    { preserveKeys: ["tab"], afterReset: () => void loadReport() }
+  );
+}
+
 async function handleExportExcel() {
   if (exporting.value) return;
   exporting.value = true;
@@ -153,15 +268,54 @@ onMounted(() => {
           class="fr-period-select"
           :options="yearOptions"
           aria-label="选择年份"
-          @change="loadReport"
+          @change="handlePeriodChange"
         />
         <t-select
           v-model="filters.month"
           class="fr-period-select"
           :options="OVERHEAD_MONTH_OPTIONS"
           aria-label="选择月份"
-          @change="loadReport"
+          @change="handlePeriodChange"
         />
+        <t-space
+          size="small"
+          class="fr-quick-chips"
+          role="group"
+          aria-label="期间快捷筛选"
+        >
+          <t-button
+            size="small"
+            :variant="filters.year === currentYear && filters.month === currentMonth ? 'base' : 'outline'"
+            :theme="filters.year === currentYear && filters.month === currentMonth ? 'primary' : 'default'"
+            @click="applyPeriodPreset(currentYear, currentMonth)"
+          >
+            本月
+          </t-button>
+          <t-button
+            size="small"
+            :variant="filters.year === prevMonthYear && filters.month === prevMonthValue ? 'base' : 'outline'"
+            :theme="filters.year === prevMonthYear && filters.month === prevMonthValue ? 'primary' : 'default'"
+            @click="applyPeriodPreset(prevMonthYear, prevMonthValue)"
+          >
+            上月
+          </t-button>
+          <t-button
+            size="small"
+            :variant="filters.year === currentYear && filters.month === '' ? 'base' : 'outline'"
+            :theme="filters.year === currentYear && filters.month === '' ? 'primary' : 'default'"
+            @click="applyPeriodPreset(currentYear, '')"
+          >
+            本年合计
+          </t-button>
+          <t-button
+            v-if="hasActivePeriodFilter"
+            size="small"
+            variant="text"
+            @click="handleResetFilters"
+          >
+            重置筛选
+          </t-button>
+        </t-space>
       </div>
       <t-button
         theme="primary"
@@ -177,21 +331,35 @@ onMounted(() => {
       class="fr-kpi-grid fr-kpi-grid--three"
       aria-label="公司日常费用汇总指标"
     >
-      <t-card
+      <RouterLink
         v-for="item in summaryCards"
         :key="item.label"
-        class="fr-kpi-card"
-        :bordered="true"
+        :to="item.to"
+        class="fr-kpi-link"
+        :aria-label="`${item.label} ${item.value}，${item.hint}`"
       >
-        <div class="fr-kpi-card__label">{{ item.label }}</div>
-        <div
-          class="fr-kpi-card__value fr-mono"
-          :class="item.tone"
+        <t-card
+          class="fr-kpi-card fr-kpi-card--interactive"
+          :bordered="true"
         >
-          {{ item.value }}
-        </div>
-        <div class="fr-kpi-card__meta">{{ item.meta }}</div>
-      </t-card>
+          <div class="fr-kpi-card__head">
+            <span class="fr-kpi-card__label">{{ item.label }}</span>
+            <span
+              class="fr-kpi-card__arrow"
+              aria-hidden="true"
+            >→</span>
+          </div>
+          <div
+            class="fr-kpi-card__value fr-mono"
+            :class="item.tone"
+          >
+            {{ item.value }}
+          </div>
+          <div class="fr-kpi-card__meta">
+            {{ item.meta }} · <span class="fr-kpi-card__hint">{{ item.hint }}</span>
+          </div>
+        </t-card>
+      </RouterLink>
     </section>
 
     <JgResultState
@@ -356,10 +524,59 @@ onMounted(() => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.fr-quick-chips {
+  flex-wrap: wrap;
+}
+
+.fr-kpi-link {
+  display: block;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--jg-radius-panel);
+}
+
+.fr-kpi-card--interactive {
+  height: 100%;
+  cursor: pointer;
+  transition:
+    border-color var(--jg-duration-fast) var(--jg-ease-standard),
+    background-color var(--jg-duration-fast) var(--jg-ease-standard),
+    transform var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.fr-kpi-link:hover .fr-kpi-card--interactive,
+.fr-kpi-link:focus-visible .fr-kpi-card--interactive {
+  border-color: var(--jg-color-brand);
+  background: var(--jg-color-bg-subtle);
+  transform: translateY(-1px);
+}
+
+.fr-kpi-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-xs);
+}
+
 .fr-kpi-card__label {
   font-size: var(--jg-font-size-summary-label);
   color: var(--jg-color-text-secondary);
-  margin-bottom: var(--jg-space-xs);
+}
+
+.fr-kpi-card__arrow {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  transition:
+    transform var(--jg-duration-fast) var(--jg-ease-standard),
+    color var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.fr-kpi-link:hover .fr-kpi-card__arrow,
+.fr-kpi-link:focus-visible .fr-kpi-card__arrow {
+  color: var(--jg-color-brand);
+  transform: translateX(2px);
 }
 
 .fr-kpi-card__value {
@@ -373,6 +590,15 @@ onMounted(() => {
   margin-top: var(--jg-space-xs);
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
+}
+
+.fr-kpi-card__hint {
+  color: var(--jg-color-text-secondary);
+}
+
+.fr-kpi-link:hover .fr-kpi-card__hint,
+.fr-kpi-link:focus-visible .fr-kpi-card__hint {
+  color: var(--jg-color-brand);
 }
 
 .fr-mono {

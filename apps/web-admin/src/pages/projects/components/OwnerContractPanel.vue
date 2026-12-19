@@ -160,6 +160,7 @@ function resolveContractContractorName(row: ProjectOwnerContractItemReadModel): 
     row.contractorPartyName ||
     row.generalContractorNameSnapshot ||
     row.affiliateNameSnapshot ||
+    contractorPartyDisplayName.value ||
     "—"
   );
 }
@@ -852,6 +853,7 @@ defineExpose({ openRecord, reload: load });
     </div>
 
     <t-loading :loading="loading" :delay="200" show-overlay>
+      <div class="owner-contract-panel__table-wrap">
       <t-table
         row-key="id"
         size="small"
@@ -940,6 +942,7 @@ defineExpose({ openRecord, reload: load });
           </t-space>
         </template>
       </t-table>
+      </div>
 
       <div
         v-if="contractOriginalGalleryItems.length"
@@ -1223,7 +1226,19 @@ defineExpose({ openRecord, reload: load });
 <style scoped>
 .owner-contract-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-md);
+}
+
+.owner-contract-panel :deep(.t-card__body) {
+  min-width: 0;
+}
+
+.owner-contract-panel__table-wrap {
+  min-width: 0;
+  width: 100%;
+  overflow-x: auto;
 }
 
 .owner-contract-panel__header {
@@ -1251,6 +1266,7 @@ defineExpose({ openRecord, reload: load });
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--jg-space-sm);
   margin-block: var(--jg-space-md);
+  min-width: 0;
 }
 
 .owner-contract-panel__metric {
@@ -1260,6 +1276,8 @@ defineExpose({ openRecord, reload: load });
   background: var(--jg-color-bg-panel);
   display: grid;
   gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .owner-contract-panel__metric span {
@@ -1270,6 +1288,7 @@ defineExpose({ openRecord, reload: load });
 .owner-contract-panel__metric strong {
   font-size: 15px;
   color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .owner-contract-panel__sub {

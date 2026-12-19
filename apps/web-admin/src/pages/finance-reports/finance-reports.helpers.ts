@@ -210,3 +210,54 @@ export function findPairDirectedBreakdown(
     ) ?? null;
   return { aToB, bToA };
 }
+
+export function buildOverheadPeriodDateRange(
+  year: number,
+  month: number | ""
+): { dateFrom: string; dateTo: string } {
+  if (month === "") {
+    return {
+      dateFrom: `${year}-01-01`,
+      dateTo: `${year}-12-31`
+    };
+  }
+  const mm = String(month).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    dateFrom: `${year}-${mm}-01`,
+    dateTo: `${year}-${mm}-${String(lastDay).padStart(2, "0")}`
+  };
+}
+
+export function buildReportDrilldownQuery(
+  params: Record<string, string | number | undefined | null>
+): Record<string, string> {
+  const query: Record<string, string> = {};
+  for (const [key, rawValue] of Object.entries(params)) {
+    if (key === "project") continue;
+    if (rawValue === undefined || rawValue === null) continue;
+    const text = String(rawValue).trim();
+    if (text) {
+      query[key] = text;
+    }
+  }
+  return query;
+}
+
+export function sumReportYuanStrings(values: ReadonlyArray<string | null | undefined>): string {
+  let totalMicro = 0n;
+  for (const raw of values) {
+    if (!raw) continue;
+    const cleaned = raw.trim().replace(/[¥￥,\s]/gu, "");
+    const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(cleaned);
+    if (!match) continue;
+    const [, sign, whole, frac = ""] = match;
+    const magnitude = BigInt(whole) * 100n + BigInt(frac.padEnd(2, "0").slice(0, 2));
+    totalMicro += sign === "-" ? -magnitude : magnitude;
+  }
+  const negative = totalMicro < 0n;
+  const abs = negative ? -totalMicro : totalMicro;
+  const whole = abs / 100n;
+  const cents = String(abs % 100n).padStart(2, "0");
+  return `${negative ? "-" : ""}${whole.toString()}.${cents}`;
+}

@@ -146,18 +146,29 @@
       class="cockpit-kpi-strip"
       aria-label="项目核心经营指标"
     >
-      <article
+      <RouterLink
         v-for="kpi in cockpitHeroKpis"
         :key="kpi.label"
-        class="cockpit-kpi-card"
+        :to="kpi.to"
+        class="cockpit-kpi-link"
+        :aria-label="`${kpi.label} ${kpi.value}，${kpi.hint}`"
       >
-        <span class="cockpit-kpi-card__label">{{ kpi.label }}</span>
-        <strong
-          class="cockpit-kpi-card__value jg-money"
-          :class="kpi.tone ? `is-${kpi.tone}` : ''"
-        >{{ kpi.value }}</strong>
-        <span class="cockpit-kpi-card__meta">{{ kpi.meta }}</span>
-      </article>
+        <article class="cockpit-kpi-card cockpit-kpi-card--interactive">
+          <div class="cockpit-kpi-card__head">
+            <span class="cockpit-kpi-card__label">{{ kpi.label }}</span>
+            <span
+              class="cockpit-kpi-card__arrow"
+              aria-hidden="true"
+            >→</span>
+          </div>
+          <strong
+            class="cockpit-kpi-card__value jg-money"
+            :class="kpi.tone ? `is-${kpi.tone}` : ''"
+          >{{ kpi.value }}</strong>
+          <span class="cockpit-kpi-card__meta">{{ kpi.meta }}</span>
+          <span class="cockpit-kpi-card__hint">{{ kpi.hint }}</span>
+        </article>
+      </RouterLink>
     </section>
 
     <t-alert
@@ -183,7 +194,7 @@
     />
 
     <t-tabs
-      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || (activeTab === 'affiliate-business' && Boolean(selectedProjectId)) || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
+      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
       v-model="activeTab"
       scroll-position="center"
       class="project-operating-tabs"
@@ -424,7 +435,7 @@
                   />
                   <JgBusinessRecordLink
                     :new-tab="true"
-                    :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
+                    :to="{ path: '/结算台账', query: { projectId: selectedProjectId } }"
                     label="结算台账"
                   />
                 </div>
@@ -796,6 +807,18 @@
 
       <t-tab-panel
         v-if="selectedProjectId"
+        value="relationship-ledger"
+        label="签约关系对账"
+      >
+        <ContractRelationshipLedger
+          v-if="visitedTabs.has('relationship-ledger')"
+          :project-id="selectedProjectId"
+          :is-self-operated="isSelfOperatedProject"
+        />
+      </t-tab-panel>
+
+      <t-tab-panel
+        v-if="selectedProjectId"
         value="settings"
         label="项目设置"
       >
@@ -805,14 +828,6 @@
         />
       </t-tab-panel>
     </t-tabs>
-
-    <div ref="relationshipLedgerAnchor">
-      <ContractRelationshipLedger
-        v-if="relationshipLedgerMounted && (typeof route.query.projectId !== 'string' || !route.query.projectId || selectedProjectId)"
-        :project-id="selectedProjectId"
-        :is-self-operated="isSelfOperatedProject"
-      />
-    </div>
 
     <t-dialog
       v-if="canExportOperatingProjection && selectedProjectId"
@@ -1125,7 +1140,7 @@
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import {
   OPERATING_PROJECTION_ROW_STATUSES,
   OPERATING_PROJECTION_ROW_STATUS_LABELS,
@@ -1207,6 +1222,7 @@ import JgResultState from "../../components/JgResultState.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { resolveCanonicalProjectIdQuery } from "../../lib/use-url-table-query";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import AffiliateBusinessLedgerPanel from "./components/AffiliateBusinessLedgerPanel.vue";
 import AffiliateCompanyContractPanel from "./components/AffiliateCompanyContractPanel.vue";
@@ -1333,18 +1349,24 @@ const routeContractsQuickAction = computed<"owner" | "outside" | "upward" | "">(
   const raw = typeof route.query.quickAction === "string" ? route.query.quickAction.trim() : "";
   return raw === "owner" || raw === "outside" || raw === "upward" ? raw : "";
 });
+const LOCAL_OPERATING_TABS = new Set([...VALID_OPERATING_TABS, "relationship-ledger"]);
 const routeRequestedTab = computed(() => {
   const raw = typeof route.query.tab === "string" ? route.query.tab.trim() : "";
-  return raw && VALID_OPERATING_TABS.has(raw) ? raw : "";
+  return raw && LOCAL_OPERATING_TABS.has(raw) ? raw : "";
 });
+const routeHasRelationshipLedgerHint = computed(() =>
+  Boolean(route.query.ledgerSection || route.query.contractHandling)
+);
 const activeTab = ref(
   routeAffiliatePaymentRequestId.value
     ? "affiliate-business"
     : routeRequestedTab.value
       ? routeRequestedTab.value
-      : routeContractsQuickAction.value
-        ? "contracts"
-        : "overview"
+      : routeHasRelationshipLedgerHint.value
+        ? "relationship-ledger"
+        : routeContractsQuickAction.value
+          ? "contracts"
+          : "overview"
 );
 
 const loadingProjects = ref(false);
@@ -1522,7 +1544,42 @@ const metricsOverview = computed(() => {
 });
 
 const summaryItems = computed(() => buildSummaryItems(metricsOverview.value));
-const cockpitHeroKpis = computed(() => buildCockpitHeroKpis(metricsOverview.value));
+const cockpitHeroKpis = computed(() => {
+  const rawKpis = buildCockpitHeroKpis(metricsOverview.value);
+  const pid = selectedProjectId.value.trim();
+  const projectQuery = pid ? { projectId: pid } : {};
+  const targets: Array<{ to: RouteLocationRaw; hint: string }> = [
+    {
+      to: { path: "/资金账户/内部银行总表", query: projectQuery },
+      hint: "查看资金池明细"
+    },
+    {
+      to: canOpenFinanceReports.value
+        ? { path: "/财务报表中心", query: { tab: "projects", ...projectQuery } }
+        : { path: route.path, query: { ...projectQuery, tab: "close-profit" } },
+      hint: canOpenFinanceReports.value ? "对比多项目盈亏" : "查看收口与盈亏"
+    },
+    {
+      to: { path: route.path, query: { ...projectQuery, tab: "close-profit" } },
+      hint: "查看收口与可分配上限"
+    },
+    {
+      to: { path: "/付款管理", query: projectQuery },
+      hint: "钻取付款台账"
+    }
+  ];
+  return rawKpis.map((kpi, idx) => {
+    const target = targets[idx] ?? {
+      to: { path: route.path, query: projectQuery },
+      hint: "查看详情"
+    };
+    return {
+      ...kpi,
+      to: target.to,
+      hint: target.hint
+    };
+  });
+});
 const cashWaterfall = computed(() => buildCashWaterfall(metricsOverview.value));
 const cashItems = computed(() => buildCashItems(metricsOverview.value));
 const businessItems = computed(() => buildBusinessItems(metricsOverview.value));
@@ -1805,13 +1862,20 @@ const receiptEntryPayload = computed<BusinessEntryDraftPayload>({
   }
 });
 
-const projectBusinessEntries = computed(() =>
-  buildProjectBusinessEntries(overview.value?.project.name ?? selectedProjectName.value, {
+const projectBusinessEntries = computed(() => {
+  const pid = selectedProjectId.value.trim();
+  const entries = buildProjectBusinessEntries(overview.value?.project.name ?? selectedProjectName.value, {
     contracts: overview.value?.counts.contracts ?? 0,
     settlements: overview.value?.counts.settlements ?? 0,
     payments: overview.value?.counts.payments ?? 0
-  })
-);
+  });
+  if (!pid) return entries;
+  const canonicalQuery = `projectId=${encodeURIComponent(pid)}`;
+  return entries.map((entry) => ({
+    ...entry,
+    path: `${entry.path.split("?")[0]}?${canonicalQuery}`
+  }));
+});
 
 const projectExpenseRows = computed<ProjectExpenseRow[]>(() => projectExpenses.value?.rows ?? []);
 const upstreamFundRows = computed<ProjectUpstreamFundFactReadModel[]>(() => upstreamFundFacts.value);
@@ -2335,19 +2399,21 @@ const canReviewCostAttribution = computed(
 
 function syncOperatingRouteQuery(projectId: string, tab: string) {
   const nextQuery = { ...route.query } as Record<string, unknown>;
+  delete nextQuery.project;
   if (projectId) nextQuery.projectId = projectId;
   else delete nextQuery.projectId;
-  if (tab && tab !== "overview" && VALID_OPERATING_TABS.has(tab)) {
+  if (tab && tab !== "overview" && LOCAL_OPERATING_TABS.has(tab)) {
     nextQuery.tab = tab;
   } else {
     delete nextQuery.tab;
   }
+  const hasLegacyProject = typeof route.query.project === "string" && route.query.project.length > 0;
   const sameProject =
     (typeof route.query.projectId === "string" ? route.query.projectId : "") === (projectId || "");
   const sameTab =
     (typeof route.query.tab === "string" ? route.query.tab : "") ===
-    (tab && tab !== "overview" && VALID_OPERATING_TABS.has(tab) ? tab : "");
-  if (sameProject && sameTab) return;
+    (tab && tab !== "overview" && LOCAL_OPERATING_TABS.has(tab) ? tab : "");
+  if (!hasLegacyProject && sameProject && sameTab) return;
   void router.replace({
     path: route.path,
     query: nextQuery as Record<string, string>,
@@ -2358,11 +2424,6 @@ function syncOperatingRouteQuery(projectId: string, tab: string) {
 const visitedTabs = ref<Set<string>>(new Set(["overview", activeTab.value]));
 const operationsLoadedForProject = ref("");
 const closeProfitLoadedForProject = ref("");
-const relationshipLedgerAnchor = ref<HTMLElement | null>(null);
-const relationshipLedgerMounted = ref(
-  Boolean(route.query.ledgerSection || route.query.contractHandling)
-);
-let relationshipLedgerObserver: IntersectionObserver | null = null;
 let overviewAbortController: AbortController | null = null;
 
 watch(
@@ -2386,22 +2447,27 @@ watch(
 );
 
 watch(
-  () => [route.query.projectId, route.query.tab] as const,
-  ([rawProjectId, rawTab]) => {
+  () => [route.query.projectId, route.query.project, route.query.tab] as const,
+  ([rawProjectId, rawLegacyProject, rawTab]) => {
     if (loadingProjects.value || projectSwitching.value) return;
     const requestedTab = typeof rawTab === "string" ? rawTab.trim() : "";
     const resolvedTab =
-      requestedTab && VALID_OPERATING_TABS.has(requestedTab)
+      requestedTab && LOCAL_OPERATING_TABS.has(requestedTab)
         ? requestedTab
         : routeAffiliatePaymentRequestId.value
           ? "affiliate-business"
-          : routeContractsQuickAction.value
-            ? "contracts"
-            : "overview";
+          : routeHasRelationshipLedgerHint.value
+            ? "relationship-ledger"
+            : routeContractsQuickAction.value
+              ? "contracts"
+              : "overview";
     if (resolvedTab !== activeTab.value) {
       activeTab.value = resolvedTab;
     }
-    const requestedProject = typeof rawProjectId === "string" ? rawProjectId.trim() : "";
+    const requestedProject = resolveCanonicalProjectIdQuery({
+      projectId: rawProjectId,
+      project: rawLegacyProject
+    });
     if (
       requestedProject &&
       requestedProject !== selectedProjectId.value &&
@@ -2414,32 +2480,11 @@ watch(
 
 onMounted(() => {
   void loadProjects();
-  if (
-    !relationshipLedgerMounted.value &&
-    relationshipLedgerAnchor.value &&
-    typeof IntersectionObserver !== "undefined"
-  ) {
-    relationshipLedgerObserver = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          relationshipLedgerMounted.value = true;
-          relationshipLedgerObserver?.disconnect();
-          relationshipLedgerObserver = null;
-        }
-      },
-      { rootMargin: "240px 0px" }
-    );
-    relationshipLedgerObserver.observe(relationshipLedgerAnchor.value);
-  } else {
-    relationshipLedgerMounted.value = true;
-  }
 });
 
 onBeforeUnmount(() => {
   overviewAbortController?.abort();
   overviewAbortController = null;
-  relationshipLedgerObserver?.disconnect();
-  relationshipLedgerObserver = null;
   overviewRequestOwner.invalidate();
 });
 
@@ -2448,15 +2493,22 @@ async function loadProjects() {
   message.value = "";
   try {
     projects.value = await fetchProjects();
-    const requestedProject = typeof route.query.projectId === "string" ? route.query.projectId.trim() : "";
+    const requestedProject = resolveCanonicalProjectIdQuery(route.query);
     selectedProjectId.value = requestedProject
-      ? projects.value.find((project) => project.id === requestedProject)?.id ?? ""
+      ? projects.value.find(
+          (project) =>
+            project.id === requestedProject ||
+            project.code === requestedProject ||
+            project.name === requestedProject
+        )?.id ?? ""
       : projects.value[0]?.id ?? "";
     const requestedTab = typeof route.query.tab === "string" ? route.query.tab.trim() : "";
-    if (requestedTab && VALID_OPERATING_TABS.has(requestedTab)) {
+    if (requestedTab && LOCAL_OPERATING_TABS.has(requestedTab)) {
       activeTab.value = requestedTab;
     } else if (routeAffiliatePaymentRequestId.value) {
       activeTab.value = "affiliate-business";
+    } else if (routeHasRelationshipLedgerHint.value) {
+      activeTab.value = "relationship-ledger";
     }
     if (
       route.query.registerConstructionPayment === "1" &&
@@ -4083,10 +4135,19 @@ function setExpenseActionError(messageText: string) {
   gap: var(--jg-space-sm);
 }
 
+.cockpit-kpi-link {
+  display: block;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--jg-radius-panel);
+}
+
 .cockpit-kpi-card {
   display: grid;
   align-content: start;
   gap: var(--jg-space-xs);
+  height: 100%;
   padding: var(--jg-space-md);
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -4094,9 +4155,55 @@ function setExpenseActionError(messageText: string) {
   min-width: 0;
 }
 
+.cockpit-kpi-card--interactive {
+  cursor: pointer;
+  transition:
+    border-color var(--jg-duration-fast) var(--jg-ease-standard),
+    background-color var(--jg-duration-fast) var(--jg-ease-standard),
+    transform var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.cockpit-kpi-link:hover .cockpit-kpi-card--interactive,
+.cockpit-kpi-link:focus-visible .cockpit-kpi-card--interactive {
+  border-color: var(--jg-color-brand);
+  background: var(--jg-color-bg-brand-soft);
+  transform: translateY(-1px);
+}
+
+.cockpit-kpi-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+
 .cockpit-kpi-card__label {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
+}
+
+.cockpit-kpi-card__arrow {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  transition:
+    color var(--jg-duration-fast) var(--jg-ease-standard),
+    transform var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.cockpit-kpi-link:hover .cockpit-kpi-card__arrow,
+.cockpit-kpi-link:focus-visible .cockpit-kpi-card__arrow {
+  color: var(--jg-color-brand);
+  transform: translateX(2px);
+}
+
+.cockpit-kpi-card__hint {
+  font-size: var(--jg-font-size-mini);
+  color: var(--jg-color-text-tertiary);
+}
+
+.cockpit-kpi-link:hover .cockpit-kpi-card__hint,
+.cockpit-kpi-link:focus-visible .cockpit-kpi-card__hint {
+  color: var(--jg-color-brand);
 }
 
 .cockpit-kpi-card__value {

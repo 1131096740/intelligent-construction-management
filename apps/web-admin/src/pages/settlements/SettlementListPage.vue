@@ -83,6 +83,37 @@
                 @change="submitServerFilters"
               />
             </div>
+            <t-space
+              size="small"
+              class="settlement-quick-chips"
+              role="group"
+              aria-label="结算快捷筛选"
+            >
+              <t-button
+                size="small"
+                :variant="settlementFilters.status === 'approval_pending' ? 'base' : 'outline'"
+                :theme="settlementFilters.status === 'approval_pending' ? 'primary' : 'default'"
+                @click="applySettlementStatusPreset('approval_pending')"
+              >
+                待审批
+              </t-button>
+              <t-button
+                size="small"
+                :variant="settlementFilters.status === 'effective' ? 'base' : 'outline'"
+                :theme="settlementFilters.status === 'effective' ? 'primary' : 'default'"
+                @click="applySettlementStatusPreset('effective')"
+              >
+                已生效
+              </t-button>
+              <t-button
+                size="small"
+                :variant="settlementFilters.archiveStatus === 'pending_archive' ? 'base' : 'outline'"
+                :theme="settlementFilters.archiveStatus === 'pending_archive' ? 'primary' : 'default'"
+                @click="applySettlementArchivePreset('pending_archive')"
+              >
+                待归档
+              </t-button>
+            </t-space>
           </template>
 
           <template #advanced>
@@ -296,6 +327,7 @@ import {
   sumDisplayAmounts
 } from "../../lib/ledger-totals";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
+import { useUrlTableQuery } from "../../lib/use-url-table-query";
 import {
   canExportContractSettlementLedger,
   canManageSettlementRecords
@@ -489,10 +521,33 @@ const syncedSettlementPage = computed({
   }
 });
 
+const pendingLegacyProjectAlias = ref(
+  typeof route.query.project === "string" ? route.query.project.trim() : ""
+);
 let syncingExternalSettlementQuery = false;
-const settlementUrlSync = useUrlQuerySync({
+const settlementUrlSync = useUrlTableQuery({
   route,
   router,
+  syncFn: useUrlQuerySync,
+  keyword: toRef(settlementFilters, "keyword"),
+  projectId: toRef(settlementFilters, "projectId"),
+  page: syncedSettlementPage,
+  stripLegacyProjectAlias: false,
+  normalizeLegacyProject: (raw) => {
+    const matched = projectOptions.value.find(
+      (project) => project.id === raw || project.name === raw
+    );
+    if (matched) {
+      pendingLegacyProjectAlias.value = "";
+      return matched.id;
+    }
+    if (!projectOptions.value.length) {
+      pendingLegacyProjectAlias.value = raw;
+      return /[\u4e00-\u9fff]/u.test(raw) ? "" : raw;
+    }
+    pendingLegacyProjectAlias.value = "";
+    return "";
+  },
   fields: {
     view: {
       type: "enum",
@@ -503,8 +558,6 @@ const settlementUrlSync = useUrlQuerySync({
       keepDefault: true,
       debounceMs: 0
     },
-    q: { type: "string", state: toRef(settlementFilters, "keyword") },
-    projectId: { type: "string", state: toRef(settlementFilters, "projectId"), debounceMs: 0 },
     status: {
       type: "enum",
       state: toRef(settlementFilters, "status"),
@@ -518,8 +571,7 @@ const settlementUrlSync = useUrlQuerySync({
       allowed: ["", ...SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_VALUES],
       defaultValue: "",
       debounceMs: 0
-    },
-    page: { type: "page", state: syncedSettlementPage }
+    }
   },
   onExternalSync: () => {
     syncingExternalSettlementQuery = true;
@@ -545,10 +597,33 @@ function submitServerFilters() {
   void loadSettlementLedger();
 }
 
+function applySettlementStatusPreset(status: string) {
+  const nextStatus = settlementFilters.status === status ? "" : status;
+  settlementUrlSync.applyPreset(
+    () => {
+      settlementFilters.status = nextStatus as typeof settlementFilters.status;
+    },
+    { afterApply: () => void loadSettlementLedger() }
+  );
+}
+
+function applySettlementArchivePreset(archiveStatus: string) {
+  const nextArchive = settlementFilters.archiveStatus === archiveStatus ? "" : archiveStatus;
+  settlementUrlSync.applyPreset(
+    () => {
+      settlementFilters.archiveStatus = nextArchive as typeof settlementFilters.archiveStatus;
+    },
+    { afterApply: () => void loadSettlementLedger() }
+  );
+}
+
 function resetSettlementFilters() {
-  Object.assign(settlementFilters, emptySettlementLedgerFilters());
-  lifecycleMeta.value.page = 1;
-  void loadSettlementLedger();
+  settlementUrlSync.resetFilters(
+    () => {
+      Object.assign(settlementFilters, emptySettlementLedgerFilters());
+    },
+    { preserveKeys: ["view"], afterReset: () => void loadSettlementLedger() }
+  );
 }
 
 function removeFilterChip(key: string) {
@@ -644,15 +719,25 @@ async function loadProjectOptions() {
       name: project.name,
       label: project.code ? `${project.code} · ${project.name}` : project.name
     }));
-    if (typeof route.query.project === "string" && route.query.project.trim()) {
-      const legacyValue = route.query.project.trim();
+    const legacyValue =
+      pendingLegacyProjectAlias.value ||
+      (typeof route.query.project === "string" ? route.query.project.trim() : "");
+    if (legacyValue) {
+      pendingLegacyProjectAlias.value = "";
       const matched = projectOptions.value.find(
         (project) => project.id === legacyValue || project.name === legacyValue
       );
-      if (matched && settlementFilters.projectId !== matched.id) {
+      if (matched) {
+        const changed = settlementFilters.projectId !== matched.id;
         settlementFilters.projectId = matched.id;
-        lifecycleMeta.value.page = 1;
-        void loadSettlementLedger();
+        const nextQuery = { ...route.query } as Record<string, unknown>;
+        delete nextQuery.project;
+        nextQuery.projectId = matched.id;
+        void router.replace({ path: route.path, query: nextQuery as Record<string, string>, hash: route.hash });
+        if (changed) {
+          lifecycleMeta.value.page = 1;
+          void loadSettlementLedger();
+        }
       }
     }
   } catch {
@@ -740,6 +825,10 @@ onMounted(() => {
 
 .settlement-filter-select--status {
   width: 150px;
+}
+
+.settlement-quick-chips {
+  flex-wrap: wrap;
 }
 
 .settlement-advanced-field {

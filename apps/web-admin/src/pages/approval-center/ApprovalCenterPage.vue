@@ -105,6 +105,48 @@
                 aria-label="按状态筛选"
               />
             </div>
+            <t-space
+              size="small"
+              class="approval-quick-chips"
+              role="group"
+              aria-label="审批快捷筛选"
+            >
+              <t-button
+                v-if="isWorkItemView"
+                size="small"
+                :variant="filters.overdueOnly ? 'base' : 'outline'"
+                :theme="filters.overdueOnly ? 'danger' : 'default'"
+                @click="toggleOverduePreset"
+              >
+                只看逾期
+              </t-button>
+              <t-button
+                v-if="activeView === 'pendingApproval'"
+                size="small"
+                :variant="filters.actionGroup === 'approval' ? 'base' : 'outline'"
+                :theme="filters.actionGroup === 'approval' ? 'primary' : 'default'"
+                @click="applyApprovalActionPreset('approval')"
+              >
+                待审批
+              </t-button>
+              <t-button
+                v-if="activeView === 'pendingApproval'"
+                size="small"
+                :variant="filters.actionGroup === 'review' ? 'base' : 'outline'"
+                :theme="filters.actionGroup === 'review' ? 'primary' : 'default'"
+                @click="applyApprovalActionPreset('review')"
+              >
+                待复核/归档
+              </t-button>
+              <t-button
+                v-if="hasAnyFilter"
+                size="small"
+                variant="text"
+                @click="resetFilters"
+              >
+                重置筛选
+              </t-button>
+            </t-space>
           </template>
           <template #advanced>
             <div class="approval-advanced-field">
@@ -636,6 +678,7 @@ import {
 } from "../../lib/approval-queue";
 import { createReturnFocusRefreshController } from "../../lib/new-tab-navigation";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
+import { resolveCanonicalProjectIdQuery, useUrlTableQuery } from "../../lib/use-url-table-query";
 import { useWorkItemsStore } from "../../stores/work-items.store";
 import {
   APPROVAL_CENTER_COLUMNS,
@@ -743,9 +786,28 @@ const syncedApprovalActionGroup = computed<ApprovalActionGroupFilter>({
   }
 });
 
-useUrlQuerySync({
+const syncedApprovalApplicant = computed({
+  get: () => filters.value.applicantName,
+  set: (value: string) => {
+    filters.value = { ...filters.value, applicantName: value };
+  }
+});
+const syncedApprovalOverdue = computed<"0" | "1">({
+  get: () => (filters.value.overdueOnly ? "1" : "0"),
+  set: (value: "0" | "1") => {
+    filters.value = { ...filters.value, overdueOnly: value === "1" };
+  }
+});
+const syncedApprovalProjectId = ref(resolveCanonicalProjectIdQuery(route.query));
+
+const approvalUrlQuery = useUrlTableQuery({
   route,
   router,
+  syncFn: useUrlQuerySync,
+  keyword: syncedApprovalKeyword,
+  keywordQueryKey: "keyword",
+  projectId: syncedApprovalProjectId,
+  stripLegacyProjectAlias: false,
   fields: {
     view: {
       type: "enum",
@@ -754,10 +816,17 @@ useUrlQuerySync({
       defaultValue: "pendingApproval",
       debounceMs: 0
     },
-    keyword: { type: "string", state: syncedApprovalKeyword },
     status: { type: "string", state: syncedApprovalStatus, debounceMs: 0 },
     project: { type: "string", state: syncedApprovalProject, debounceMs: 0 },
     businessType: { type: "string", state: syncedApprovalBusinessType, debounceMs: 0 },
+    applicant: { type: "string", state: syncedApprovalApplicant, debounceMs: 0 },
+    overdue: {
+      type: "enum",
+      state: syncedApprovalOverdue,
+      allowed: ["0", "1"],
+      defaultValue: "0",
+      debounceMs: 0
+    },
     actionGroup: {
       type: "enum",
       state: syncedApprovalActionGroup,
@@ -768,11 +837,60 @@ useUrlQuerySync({
   }
 });
 
+// 1440px 首屏优先列重排：单号、状态/进度、金额、当前待办人、事由、业务类型、提交时间与操作首屏直显（合计 ≤1140px）
+const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
+  Record<
+    string,
+    {
+      label?: string;
+      defaultWidth?: number;
+      minWidth?: number;
+      defaultVisible?: boolean;
+    }
+  >
+> = {
+  businessCode: { label: "单号", defaultWidth: 148, minWidth: 124 },
+  status: { label: "状态 / 进度", defaultWidth: 108, minWidth: 92 },
+  amountText: { defaultWidth: 128, minWidth: 108 },
+  currentNode: { label: "当前待办人", defaultWidth: 132, minWidth: 112 },
+  summary: { defaultWidth: 204, minWidth: 160 },
+  businessTypeLabel: { defaultWidth: 104, minWidth: 92 },
+  submittedAt: { defaultWidth: 138, minWidth: 124 },
+  projectName: { defaultVisible: false, defaultWidth: 180, minWidth: 140 },
+  payeeName: { defaultVisible: false, defaultWidth: 164, minWidth: 132 },
+  handlerName: { defaultVisible: false, defaultWidth: 116, minWidth: 96 },
+  operation: { defaultWidth: 148, minWidth: 136 }
+};
+const APPROVAL_CENTER_FIRST_SCREEN_ORDER = [
+  "businessCode",
+  "status",
+  "amountText",
+  "currentNode",
+  "summary",
+  "businessTypeLabel",
+  "submittedAt",
+  "projectName",
+  "payeeName",
+  "handlerName",
+  "applicantName",
+  "updatedAt",
+  "operation"
+];
+const approvalCenterDesktopColumns = computed(() => {
+  const rank = new Map(APPROVAL_CENTER_FIRST_SCREEN_ORDER.map((key, idx) => [key, idx]));
+  return [...APPROVAL_CENTER_COLUMNS]
+    .map((column) => {
+      const override = APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES[column.key];
+      return override ? { ...column, ...override } : column;
+    })
+    .sort((left, right) => (rank.get(left.key) ?? 99) - (rank.get(right.key) ?? 99));
+});
+
 const tablePrefs = useTablePreferences<ApprovalCenterRow>({
   pageId: "approval-center",
-  schemaVersion: 1,
+  schemaVersion: 2,
   userId: () => auth.user?.id,
-  columns: APPROVAL_CENTER_COLUMNS
+  columns: approvalCenterDesktopColumns.value
 });
 
 const tabSortOverrides = ref<Partial<Record<ApprovalCenterTabKey, PersonalTableSort>>>({});
@@ -1014,8 +1132,28 @@ function removeFilterChip(key: string) {
   else if (key === "overdueOnly") filters.value = { ...filters.value, overdueOnly: false };
 }
 
+function toggleOverduePreset() {
+  approvalUrlQuery.applyPreset(() => {
+    filters.value = { ...filters.value, overdueOnly: !filters.value.overdueOnly };
+  });
+}
+
+function applyApprovalActionPreset(actionGroup: ApprovalActionGroupFilter) {
+  const nextGroup: ApprovalActionGroupFilter =
+    filters.value.actionGroup === actionGroup ? "all" : actionGroup;
+  approvalUrlQuery.applyPreset(() => {
+    filters.value = { ...filters.value, actionGroup: nextGroup };
+  });
+}
+
 function resetFilters() {
-  filters.value = { ...emptyApprovalCenterFilters };
+  approvalUrlQuery.resetFilters(
+    () => {
+      filters.value = { ...emptyApprovalCenterFilters };
+      syncedApprovalProjectId.value = "";
+    },
+    { preserveKeys: ["view"] }
+  );
 }
 
 const progressDrawerRow = ref<ApprovalCenterRow | null>(null);
@@ -1247,6 +1385,10 @@ p {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
+}
+
+.approval-quick-chips {
+  flex-wrap: wrap;
 }
 
 .message,

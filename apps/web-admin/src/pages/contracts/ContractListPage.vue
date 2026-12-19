@@ -152,6 +152,45 @@
                 @change="applyServerFilters"
               />
             </div>
+            <t-space
+              size="small"
+              class="contract-quick-chips"
+              role="group"
+              aria-label="合同快捷筛选"
+            >
+              <t-button
+                size="small"
+                :variant="isContractDatePresetActive('this_month') ? 'base' : 'outline'"
+                :theme="isContractDatePresetActive('this_month') ? 'primary' : 'default'"
+                @click="applyContractDatePreset('this_month')"
+              >
+                本月
+              </t-button>
+              <t-button
+                size="small"
+                :variant="isContractDatePresetActive('last_30_days') ? 'base' : 'outline'"
+                :theme="isContractDatePresetActive('last_30_days') ? 'primary' : 'default'"
+                @click="applyContractDatePreset('last_30_days')"
+              >
+                近30天
+              </t-button>
+              <t-button
+                size="small"
+                :variant="serverFilters.status === 'in_approval' ? 'base' : 'outline'"
+                :theme="serverFilters.status === 'in_approval' ? 'primary' : 'default'"
+                @click="applyContractStatusPreset('in_approval')"
+              >
+                审批中
+              </t-button>
+              <t-button
+                size="small"
+                :variant="serverFilters.status === 'effective' ? 'base' : 'outline'"
+                :theme="serverFilters.status === 'effective' ? 'primary' : 'default'"
+                @click="applyContractStatusPreset('effective')"
+              >
+                已生效
+              </t-button>
+            </t-space>
           </template>
 
           <template #advanced>
@@ -515,6 +554,12 @@ import {
   sumDisplayAmounts
 } from "../../lib/ledger-totals";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
+import {
+  buildDateRangePreset,
+  isDateRangePresetActive,
+  useUrlTableQuery,
+  type DateRangePresetKey
+} from "../../lib/use-url-table-query";
 import ContractEndedRetentionPanel from "./components/ContractEndedRetentionPanel.vue";
 import FullContractLedgerPanel from "./components/FullContractLedgerPanel.vue";
 import ContractWorkbenchClassificationHub, {
@@ -726,16 +771,67 @@ const syncedStatus = computed({
     appliedServerFilters.value = { ...serverFilters };
   }
 });
+const syncedProjectId = computed({
+  get: () => serverFilters.projectId,
+  set: (value: string) => {
+    serverFilters.projectId = value;
+    appliedServerFilters.value = { ...serverFilters };
+  }
+});
+const syncedDateFrom = computed({
+  get: () => serverFilters.dateFrom,
+  set: (value: string) => {
+    serverFilters.dateFrom = value;
+    appliedServerFilters.value = { ...serverFilters };
+  }
+});
+const syncedDateTo = computed({
+  get: () => serverFilters.dateTo,
+  set: (value: string) => {
+    serverFilters.dateTo = value;
+    appliedServerFilters.value = { ...serverFilters };
+  }
+});
+const syncedSort = computed({
+  get: () => serverFilters.sort,
+  set: (value: string) => {
+    serverFilters.sort = value;
+    appliedServerFilters.value = { ...serverFilters };
+  }
+});
 const syncedPage = computed({
   get: () => lifecycleMeta.value.page,
   set: (value: number) => {
     lifecycleMeta.value.page = value;
   }
 });
+const pendingLegacyProjectAlias = ref(
+  typeof route.query.project === "string" ? route.query.project.trim() : ""
+);
 let syncingExternalContractQuery = false;
-const contractUrlSync = useUrlQuerySync({
+const contractUrlSync = useUrlTableQuery({
   route,
   router,
+  syncFn: useUrlQuerySync,
+  keyword: syncedKeyword,
+  projectId: syncedProjectId,
+  page: syncedPage,
+  stripLegacyProjectAlias: false,
+  normalizeLegacyProject: (raw) => {
+    const matched = formalProjectOptions.value.find(
+      (option) => option.value === raw || option.label === raw
+    );
+    if (matched) {
+      pendingLegacyProjectAlias.value = "";
+      return matched.value;
+    }
+    if (!formalProjectOptions.value.length) {
+      pendingLegacyProjectAlias.value = raw;
+      return /[\u4e00-\u9fff]/u.test(raw) ? "" : raw;
+    }
+    pendingLegacyProjectAlias.value = "";
+    return "";
+  },
   fields: {
     ...(props.formalLedgerOnly
       ? {}
@@ -750,9 +846,10 @@ const contractUrlSync = useUrlQuerySync({
             debounceMs: 0
           }
         }),
-    q: { type: "string", state: syncedKeyword },
     status: { type: "string", state: syncedStatus, debounceMs: 0 },
-    page: { type: "page", state: syncedPage }
+    dateFrom: { type: "string", state: syncedDateFrom, debounceMs: 0 },
+    dateTo: { type: "string", state: syncedDateTo, debounceMs: 0 },
+    sort: { type: "string", state: syncedSort, debounceMs: 0 }
   },
   onExternalSync: () => {
     syncingExternalContractQuery = true;
@@ -1022,9 +1119,48 @@ function applyRouteProjectFilter(value: unknown) {
   const matched = formalProjectOptions.value.find(
     (option) => option.value === trimmed || option.label === trimmed
   );
-  serverFilters.projectId = matched ? matched.value : trimmed;
-  appliedServerFilters.value = { ...serverFilters };
-  activeTab.value = "formal_ledger";
+  if (matched) {
+    serverFilters.projectId = matched.value;
+    appliedServerFilters.value = { ...serverFilters };
+    activeTab.value = "formal_ledger";
+  } else if (!formalProjectOptions.value.length && !/[\u4e00-\u9fff]/u.test(trimmed)) {
+    serverFilters.projectId = trimmed;
+    appliedServerFilters.value = { ...serverFilters };
+    activeTab.value = "formal_ledger";
+  }
+}
+
+function isContractDatePresetActive(preset: DateRangePresetKey) {
+  return isDateRangePresetActive(preset, serverFilters.dateFrom, serverFilters.dateTo);
+}
+
+function applyContractDatePreset(preset: DateRangePresetKey) {
+  const active = isContractDatePresetActive(preset);
+  contractUrlSync.applyPreset(
+    () => {
+      if (active) {
+        serverFilters.dateFrom = "";
+        serverFilters.dateTo = "";
+      } else {
+        const range = buildDateRangePreset(preset);
+        serverFilters.dateFrom = range.dateFrom;
+        serverFilters.dateTo = range.dateTo;
+      }
+      appliedServerFilters.value = { ...serverFilters };
+    },
+    { afterApply: () => applyServerFilters() }
+  );
+}
+
+function applyContractStatusPreset(status: string) {
+  const nextStatus = serverFilters.status === status ? "" : status;
+  contractUrlSync.applyPreset(
+    () => {
+      serverFilters.status = nextStatus;
+      appliedServerFilters.value = { ...serverFilters };
+    },
+    { afterApply: () => applyServerFilters() }
+  );
 }
 
 function goNewContract() {
@@ -1203,14 +1339,18 @@ function canDeleteDraftFromLedger(row: ContractLedgerRow & ContractLifecycleLedg
 }
 
 function resetContractFilters() {
-  serverFilters.projectId = "";
-  serverFilters.dateFrom = "";
-  serverFilters.dateTo = "";
-  serverFilters.status = "";
-  serverFilters.keyword = "";
-  serverFilters.sort = "";
-  contractTablePrefs.setSort({ ...CONTRACT_LEDGER_DEFAULT_SORT });
-  applyServerFilters();
+  contractUrlSync.resetFilters(
+    () => {
+      serverFilters.projectId = "";
+      serverFilters.dateFrom = "";
+      serverFilters.dateTo = "";
+      serverFilters.status = "";
+      serverFilters.keyword = "";
+      serverFilters.sort = "";
+      contractTablePrefs.setSort({ ...CONTRACT_LEDGER_DEFAULT_SORT });
+    },
+    { preserveKeys: ["view"], afterReset: () => applyServerFilters() }
+  );
 }
 
 function syncPersistedSortIntoServerFilters() {
@@ -1229,8 +1369,18 @@ function statusTagTheme(tone: ContractStatusTone) {
 async function loadFormalProjects() {
   try {
     formalProjectOptions.value = (await fetchProjects()).map((project) => ({ label: project.name, value: project.id }));
-    if (route.query.project) {
-      applyRouteProjectFilter(route.query.project);
+    const rawAlias =
+      pendingLegacyProjectAlias.value ||
+      (typeof route.query.project === "string" ? route.query.project.trim() : "");
+    if (rawAlias) {
+      applyRouteProjectFilter(rawAlias);
+      pendingLegacyProjectAlias.value = "";
+      if (serverFilters.projectId) {
+        const nextQuery = { ...route.query } as Record<string, unknown>;
+        delete nextQuery.project;
+        nextQuery.projectId = serverFilters.projectId;
+        void router.replace({ path: route.path, query: nextQuery as Record<string, string>, hash: route.hash });
+      }
     }
   } catch (error) {
     if (props.formalLedgerOnly) toastError(formatUnknownApiError(error, "读取授权项目失败"));
@@ -1395,6 +1545,10 @@ onBeforeUnmount(() => {
   align-items: flex-end;
   gap: var(--jg-space-sm);
   min-width: 0;
+}
+
+.contract-quick-chips {
+  flex-wrap: wrap;
 }
 
 .contract-toolbar__actions {

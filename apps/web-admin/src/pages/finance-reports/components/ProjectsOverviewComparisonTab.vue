@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, toRef } from "vue";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -14,12 +15,17 @@ import JgFilterBar from "../../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgResultState from "../../../components/JgResultState.vue";
+import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
   PROJECT_MODE_FILTER_OPTIONS,
+  buildReportDrilldownQuery,
   formatReportYuan,
   internalBankPositionTag,
   reportAmountToneClass
 } from "../finance-reports.helpers";
+
+const route = useRoute();
+const router = useRouter();
 
 const filters = reactive<{
   keyword: string;
@@ -28,6 +34,26 @@ const filters = reactive<{
   keyword: "",
   mode: "all"
 });
+const projectIdFilter = ref("");
+
+const tableQuery = useUrlTableQuery({
+  route,
+  router,
+  keyword: toRef(filters, "keyword"),
+  projectId: projectIdFilter,
+  fields: {
+    mode: {
+      type: "enum",
+      state: toRef(filters, "mode"),
+      allowed: ["all", "external_construction_enterprise", "self_operated_general_contractor"],
+      defaultValue: "all",
+      debounceMs: 0
+    }
+  },
+  onExternalSync: () => {
+    void loadReport();
+  }
+});
 
 const loading = ref(false);
 const exporting = ref(false);
@@ -35,34 +61,99 @@ const loadError = ref("");
 const report = ref<ProjectsOverviewComparisonResponse | null>(null);
 
 const hasActiveFilters = computed(
-  () => Boolean(filters.keyword.trim()) || filters.mode !== "all"
+  () => Boolean(filters.keyword.trim()) || filters.mode !== "all" || Boolean(projectIdFilter.value.trim())
 );
 
-const summaryCards = computed(() => {
+const drilldownProjectId = computed(() => {
+  if (projectIdFilter.value.trim()) return projectIdFilter.value.trim();
+  if (report.value?.rows.length === 1) return report.value.rows[0].projectId;
+  return "";
+});
+
+interface ReportKpiCard {
+  label: string;
+  value: string;
+  tone: string;
+  hint: string;
+  to: RouteLocationRaw;
+}
+
+const summaryCards = computed<ReportKpiCard[]>(() => {
   const s = report.value?.summary;
   if (!s) return [];
+  const pid = drilldownProjectId.value;
+  const projectQuery = buildReportDrilldownQuery({ projectId: pid });
+  const listQuery = buildReportDrilldownQuery({ projectId: pid, q: filters.keyword });
   return [
-    { label: "对比项目数", value: `${s.projectCount} 个`, tone: "fr-amount--brand" },
-    { label: "业主已结收入合计", value: formatReportYuan(s.totalOwnerIncomeYuan), tone: "fr-amount--neutral" },
-    { label: "营业外收入合计", value: formatReportYuan(s.totalNonOperatingIncomeYuan), tone: "fr-amount--neutral" },
-    { label: "已确认成本合计", value: formatReportYuan(s.totalConfirmedCostYuan), tone: "fr-amount--neutral" },
+    {
+      label: "对比项目数",
+      value: `${s.projectCount} 个`,
+      tone: "fr-amount--brand",
+      hint: "进入项目经营",
+      to: { path: "/项目经营", query: projectQuery }
+    },
+    {
+      label: "业主已结收入合计",
+      value: formatReportYuan(s.totalOwnerIncomeYuan),
+      tone: "fr-amount--neutral",
+      hint: "查看业主结算",
+      to: { path: "/业主结算与收款", query: projectQuery }
+    },
+    {
+      label: "营业外收入合计",
+      value: formatReportYuan(s.totalNonOperatingIncomeYuan),
+      tone: "fr-amount--neutral",
+      hint: "查看日常费用表",
+      to: { path: "/财务报表中心", query: { tab: "overhead", ...projectQuery } }
+    },
+    {
+      label: "已确认成本合计",
+      value: formatReportYuan(s.totalConfirmedCostYuan),
+      tone: "fr-amount--neutral",
+      hint: "钻取结算台账",
+      to: { path: "/结算台账", query: listQuery }
+    },
     {
       label: "经营毛利合计",
       value: formatReportYuan(s.totalOperatingProfitYuan, { signed: true }),
-      tone: reportAmountToneClass(s.totalOperatingProfitYuan)
+      tone: reportAmountToneClass(s.totalOperatingProfitYuan),
+      hint: "查看公司分账",
+      to: { path: "/财务报表中心", query: { tab: "companies", ...projectQuery } }
     },
-    { label: "业主已收款合计", value: formatReportYuan(s.totalOwnerReceivedYuan), tone: "fr-amount--neutral" },
-    { label: "施工企业留存合计", value: formatReportYuan(s.totalAffiliateRetainedYuan), tone: "fr-amount--neutral" },
-    { label: "对外实付合计", value: formatReportYuan(s.totalExternalPaidYuan), tone: "fr-amount--neutral" },
+    {
+      label: "业主已收款合计",
+      value: formatReportYuan(s.totalOwnerReceivedYuan),
+      tone: "fr-amount--neutral",
+      hint: "核查收款明细",
+      to: { path: "/业主结算与收款", query: projectQuery }
+    },
+    {
+      label: "施工企业留存合计",
+      value: formatReportYuan(s.totalAffiliateRetainedYuan),
+      tone: "fr-amount--neutral",
+      hint: "查看内部银行",
+      to: { path: "/资金账户/内部银行总表", query: projectQuery }
+    },
+    {
+      label: "对外实付合计",
+      value: formatReportYuan(s.totalExternalPaidYuan),
+      tone: "fr-amount--neutral",
+      hint: "查看已付单据",
+      to: { path: "/付款管理", query: { ...listQuery, status: "paid" } }
+    },
     {
       label: "应付未付合计",
       value: formatReportYuan(s.totalUnpaidPayableYuan),
-      tone: reportAmountToneClass(s.totalUnpaidPayableYuan, { invert: true })
+      tone: reportAmountToneClass(s.totalUnpaidPayableYuan, { invert: true }),
+      hint: "钻取付款台账",
+      to: { path: "/付款管理", query: listQuery }
     },
     {
       label: "内部银行净头寸合计",
       value: formatReportYuan(s.totalInternalBankNetPositionYuan, { signed: true }),
-      tone: reportAmountToneClass(s.totalInternalBankNetPositionYuan)
+      tone: reportAmountToneClass(s.totalInternalBankNetPositionYuan),
+      hint: "查看内部银行",
+      to: { path: "/资金账户/内部银行总表", query: projectQuery }
     }
   ];
 });
@@ -99,10 +190,29 @@ async function loadReport() {
   }
 }
 
-function handleResetFilters() {
-  filters.keyword = "";
-  filters.mode = "all";
+function handleSearchReport() {
+  tableQuery.flush();
   void loadReport();
+}
+
+function applyModePreset(mode: ProjectsOverviewModeFilter) {
+  tableQuery.applyPreset(
+    () => {
+      filters.mode = mode;
+    },
+    { afterApply: () => void loadReport() }
+  );
+}
+
+function handleResetFilters() {
+  tableQuery.resetFilters(
+    () => {
+      filters.keyword = "";
+      filters.mode = "all";
+      projectIdFilter.value = "";
+    },
+    { preserveKeys: ["tab"], afterReset: () => void loadReport() }
+  );
 }
 
 async function handleExportExcel() {
@@ -134,9 +244,10 @@ onMounted(() => {
       :embedded="false"
       keyword-placeholder="搜索项目编号或项目名称"
       :show-search-button="true"
+      :show-reset="true"
       :has-active-filters="hasActiveFilters"
       :loading="loading"
-      @search="loadReport"
+      @search="handleSearchReport"
       @reset="handleResetFilters"
     >
       <t-select
@@ -144,8 +255,25 @@ onMounted(() => {
         class="fr-mode-select"
         :options="PROJECT_MODE_FILTER_OPTIONS"
         aria-label="按工程模式筛选"
-        @change="loadReport"
+        @change="handleSearchReport"
       />
+      <t-space
+        size="small"
+        class="fr-quick-chips"
+        role="group"
+        aria-label="工程模式快捷筛选"
+      >
+        <t-button
+          v-for="option in PROJECT_MODE_FILTER_OPTIONS"
+          :key="option.value"
+          size="small"
+          :variant="filters.mode === option.value ? 'base' : 'outline'"
+          :theme="filters.mode === option.value ? 'primary' : 'default'"
+          @click="applyModePreset(option.value)"
+        >
+          {{ option.value === 'all' ? '全部' : option.value === 'external_construction_enterprise' ? '施工企业' : '我方自营' }}
+        </t-button>
+      </t-space>
       <template #actions>
         <t-button
           theme="primary"
@@ -162,20 +290,33 @@ onMounted(() => {
       class="fr-kpi-grid fr-kpi-grid--five"
       aria-label="多项目经营汇总指标"
     >
-      <t-card
+      <RouterLink
         v-for="item in summaryCards"
         :key="item.label"
-        class="fr-kpi-card"
-        :bordered="true"
+        :to="item.to"
+        class="fr-kpi-link"
+        :aria-label="`${item.label} ${item.value}，${item.hint}`"
       >
-        <div class="fr-kpi-card__label">{{ item.label }}</div>
-        <div
-          class="fr-kpi-card__value fr-mono"
-          :class="item.tone"
+        <t-card
+          class="fr-kpi-card fr-kpi-card--interactive"
+          :bordered="true"
         >
-          {{ item.value }}
-        </div>
-      </t-card>
+          <div class="fr-kpi-card__head">
+            <span class="fr-kpi-card__label">{{ item.label }}</span>
+            <span
+              class="fr-kpi-card__arrow"
+              aria-hidden="true"
+            >→</span>
+          </div>
+          <div
+            class="fr-kpi-card__value fr-mono"
+            :class="item.tone"
+          >
+            {{ item.value }}
+          </div>
+          <div class="fr-kpi-card__hint">{{ item.hint }}</div>
+        </t-card>
+      </RouterLink>
     </section>
 
     <JgResultState
@@ -313,10 +454,59 @@ onMounted(() => {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.fr-quick-chips {
+  flex-wrap: wrap;
+}
+
+.fr-kpi-link {
+  display: block;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--jg-radius-panel);
+}
+
+.fr-kpi-card--interactive {
+  height: 100%;
+  cursor: pointer;
+  transition:
+    border-color var(--jg-duration-fast) var(--jg-ease-standard),
+    background-color var(--jg-duration-fast) var(--jg-ease-standard),
+    transform var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.fr-kpi-link:hover .fr-kpi-card--interactive,
+.fr-kpi-link:focus-visible .fr-kpi-card--interactive {
+  border-color: var(--jg-color-brand);
+  background: var(--jg-color-bg-subtle);
+  transform: translateY(-1px);
+}
+
+.fr-kpi-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-xs);
+}
+
 .fr-kpi-card__label {
   font-size: var(--jg-font-size-summary-label);
   color: var(--jg-color-text-secondary);
-  margin-bottom: var(--jg-space-xs);
+}
+
+.fr-kpi-card__arrow {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  transition:
+    transform var(--jg-duration-fast) var(--jg-ease-standard),
+    color var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.fr-kpi-link:hover .fr-kpi-card__arrow,
+.fr-kpi-link:focus-visible .fr-kpi-card__arrow {
+  color: var(--jg-color-brand);
+  transform: translateX(2px);
 }
 
 .fr-kpi-card__value {
@@ -324,6 +514,17 @@ onMounted(() => {
   font-weight: var(--jg-font-weight-bold);
   line-height: var(--jg-line-height-tight);
   color: var(--jg-color-text-primary);
+}
+
+.fr-kpi-card__hint {
+  margin-top: var(--jg-space-xs);
+  font-size: var(--jg-font-size-mini);
+  color: var(--jg-color-text-tertiary);
+}
+
+.fr-kpi-link:hover .fr-kpi-card__hint,
+.fr-kpi-link:focus-visible .fr-kpi-card__hint {
+  color: var(--jg-color-brand);
 }
 
 .fr-project-cell {
