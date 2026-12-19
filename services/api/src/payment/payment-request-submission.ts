@@ -555,6 +555,44 @@ function persistPaymentSubmission(
   });
 }
 
+async function assertOperatingLedgerCounterpartySnapshot(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  contractVersionId: string | null | undefined
+) {
+  if (
+    !contractVersionId ||
+    typeof tx.project?.findUnique !== "function" ||
+    typeof tx.contractPartySnapshot?.findFirst !== "function"
+  ) {
+    return;
+  }
+  const project = await tx.project.findUnique({
+    where: { id: projectId },
+    select: { operatingLedgerEffectiveDate: true }
+  });
+  if (!project?.operatingLedgerEffectiveDate) return;
+  const partyB = await tx.contractPartySnapshot.findFirst({
+    where: { contractVersionId, roleKey: "party_b" },
+    select: { id: true, businessPartyVersionId: true, snapshot: true },
+    orderBy: { displayOrder: "asc" }
+  });
+  if (partyB === undefined) return;
+  const snapshotRecord =
+    partyB?.snapshot && typeof partyB.snapshot === "object" && !Array.isArray(partyB.snapshot)
+      ? (partyB.snapshot as Record<string, unknown>)
+      : {};
+  const snapshotName = typeof snapshotRecord.name === "string" ? snapshotRecord.name.trim() : "";
+  const hasSnapshot =
+    Boolean(partyB?.businessPartyVersionId?.trim()) ||
+    Boolean(partyB?.id?.trim() && snapshotName);
+  if (!hasSnapshot) {
+    throw new BadRequestException(
+      "当前项目已启用经营账，该合同缺少有效的下游相对方快照，请先关联或完善客商档案后再发起付款"
+    );
+  }
+}
+
 async function finishPaymentSubmission(
   deps: Pick<PaymentRequestDependencies, "approvalNotifications" | "audit" | "businessEntry">,
   tx: Prisma.TransactionClient,
@@ -564,6 +602,7 @@ async function finishPaymentSubmission(
   extraAuditMetadata?: Record<string, unknown>
 ) {
   if (!applicantUserId) return payment;
+  await assertOperatingLedgerCounterpartySnapshot(tx, payment.projectId, payment.contractVersionId);
   let contractTypeKey: string | null | undefined;
   if (payment.contractId && typeof tx.contract?.findUnique === "function") {
     const contract = await tx.contract.findUnique({

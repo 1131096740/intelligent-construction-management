@@ -10,7 +10,8 @@ export class ProjectRosterChangeDto {
   @MaxLength(128, { message: "项目标识超出长度限制" })
   projectId!: string;
 
-  @IsUUID("all", { message: "请选择有效人员" })
+  @IsRequiredText({ requiredMessage: "请选择有效人员", typeMessage: "请选择有效人员", blankMessage: "请选择有效人员" })
+  @MaxLength(128, { message: "人员标识超出长度限制" })
   userId!: string;
 
   @IsString({ message: "请填写调整原因" })

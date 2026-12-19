@@ -282,4 +282,41 @@ describe("其他合同履约的三个并联职责", () => {
     await expect(service.review("version", "report", "manager", rejection)).resolves.toMatchObject({ status: "draft" });
     expect(fact).not.toHaveBeenCalled();
   });
+
+  it("草稿、作废或不适用合同类型直接返回空列表而不触发 SQL 500，缺失版本返 404", async () => {
+    const { service, tx } = fixture();
+    const findUnique = jest.fn();
+    Object.assign(tx, { contractVersion: { findUnique } });
+
+    findUnique.mockResolvedValueOnce(null);
+    await expect(service.view("missing-version", "author")).rejects.toMatchObject({ status: 404 });
+
+    findUnique.mockResolvedValueOnce({
+      id: "draft-version",
+      status: "draft",
+      contract: { voidedAt: null, contractTypeKey: "other", project: { isActive: true } }
+    });
+    await expect(service.view("draft-version", "author")).resolves.toEqual({ canRegister: false, entries: [] });
+
+    findUnique.mockResolvedValueOnce({
+      id: "material-version",
+      status: "effective",
+      contract: { voidedAt: null, contractTypeKey: "material_purchase", project: { isActive: true } }
+    });
+    await expect(service.view("material-version", "author")).resolves.toEqual({ canRegister: false, entries: [] });
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("数据库函数未初始化或参数畸形时返回 503/400 而非原始 500", async () => {
+    const { service, tx } = fixture();
+    tx.$queryRaw.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("missing fn", {
+      code: "P2010", clientVersion: "5.22.0", meta: { code: "42883" }
+    }));
+    await expect(service.view("version", "author")).rejects.toMatchObject({ status: 503 });
+
+    tx.$queryRaw.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("bad syntax", {
+      code: "P2010", clientVersion: "5.22.0", meta: { code: "22P02" }
+    }));
+    await expect(service.view("version", "author")).rejects.toMatchObject({ status: 400 });
+  });
 });

@@ -344,7 +344,13 @@ export class ContractV2SubmissionService {
         tx.contractPartySnapshot.findMany({ where: { contractVersionId } }), tx.contractBill.findMany({ where: { contractVersionId } }),
         tx.paymentTermsVersion.findFirst({ where: { contractVersionId }, orderBy: { createdAt: "desc" } }), tx.contractDraftAttachment.findMany({ where: { contractVersionId } })
       ]);
-      if (rich && !parties.some(party => party.roleKey === "party_b")) conflict("请先保存合同乙方资料");
+      const partyB = parties.find(party => party.roleKey === "party_b");
+      if (rich && !partyB) conflict("合同缺少有效的乙方相对方快照，请先关联或完善客商档案");
+      if (partyB && !partyB.businessPartyVersionId?.trim()) {
+        const snap = recordValue(partyB.snapshot);
+        const partyBName = typeof snap.name === "string" ? snap.name.trim() : "";
+        if (!partyBName) conflict("合同缺少有效的乙方相对方快照，请先关联或完善客商档案");
+      }
       // Freeze the route's project lock before taking either signing-party lock.
       const route = simple && contract.contractTypeKey === "change_supplement"
         ? (await this.routes.freezeContractChangeRoute(tx, contract, actorUserId)).map(node => ({

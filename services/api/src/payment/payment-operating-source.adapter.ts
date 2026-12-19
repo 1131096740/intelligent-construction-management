@@ -262,10 +262,10 @@ export class PaymentExecutionOperatingSourceAdapter
         }),
         tx.contractPartySnapshot.findFirst({
           where: {
-    contractVersionId: request.contractVersionId,
+            contractVersionId: request.contractVersionId,
             roleKey: "party_b"
           },
-          select: { businessPartyVersionId: true, snapshot: true },
+          select: { id: true, businessPartyVersionId: true, snapshot: true },
           orderBy: { displayOrder: "asc" }
         }),
         tx.paymentExecutionAllocation.findMany({
@@ -285,9 +285,27 @@ export class PaymentExecutionOperatingSourceAdapter
         }),
         readOperatingLedgerEffectiveDate(tx, request.projectId)
       ]);
-    if (!version || !counterparty?.businessPartyVersionId) {
-      throw new BadRequestException("付款执行缺少合同主体或下游相对方快照");
+    if (!version) {
+      throw new BadRequestException("付款执行缺少合同主体快照，请先核对合同签约主体");
     }
+    if (!counterparty) {
+      throw new BadRequestException("付款执行缺少下游相对方快照，请先关联或完善客商档案");
+    }
+    const counterpartySnapshotRecord =
+      counterparty.snapshot && typeof counterparty.snapshot === "object" && !Array.isArray(counterparty.snapshot)
+        ? (counterparty.snapshot as Record<string, unknown>)
+        : {};
+    const counterpartySnapshotName =
+      typeof counterpartySnapshotRecord.name === "string" ? counterpartySnapshotRecord.name.trim() : "";
+    const resolvedPayeeVersionId =
+      counterparty.businessPartyVersionId?.trim() ||
+      (typeof counterparty.id === "string" && counterparty.id.trim() && counterpartySnapshotName
+        ? `contract_party_snapshot:${counterparty.id.trim()}`
+        : "");
+    if (!resolvedPayeeVersionId) {
+      throw new BadRequestException("付款执行缺少下游相对方快照，请先关联或完善客商档案");
+    }
+    const usesManualCounterpartySnapshot = !counterparty.businessPartyVersionId?.trim();
     const textAgreement = request.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
     const netExecutionBasis = textAgreement || request.sourceType === "signed_settlement";
     const approvedAmountCents = request.approvedAmountCents ?? request.requestedAmountCents;
@@ -419,7 +437,13 @@ export class PaymentExecutionOperatingSourceAdapter
         ...(outboundLoanOffset ? { outboundLoanOffset: { id: outboundLoanOffset.id, counterpartyKey: outboundLoanOffset.counterpartyKey, cashPaidCents: outboundLoanOffset.cashPaidCents.toString(), offsetAmountCents: outboundLoanOffset.offsetAmountCents.toString(), status: outboundLoanOffset.status } } : {}),
         actualPayerType: actualPayer.type,
         actualPayerId: actualPayer.id,
-        payeeVersionId: counterparty.businessPartyVersionId,
+        payeeVersionId: resolvedPayeeVersionId,
+        ...(usesManualCounterpartySnapshot
+          ? {
+              counterpartySnapshotId: counterparty.id,
+              counterpartyIdentityMode: "contract_party_snapshot"
+            }
+          : {}),
         payableAllocations: payable,
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),
         affiliate

@@ -1,7 +1,7 @@
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { ContractWorkCompletionOperatingSourceAdapter } from "./contract-work-completion-operating-source.adapter";
 import { ContractWorkCompletionNotificationService } from "./contract-work-completion-notification.service";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
@@ -46,6 +46,63 @@ export class ContractWorkCompletionApprovalService {
 
   view(versionId: string, actorId: string) {
     return this.inTransaction(async tx => {
+      if (!versionId?.trim()) {
+        throw new BadRequestException("合同版本参数不能为空");
+      }
+      const contractVersionClient = (tx as unknown as {
+        contractVersion?: {
+          findUnique?: (args: {
+            where: { id: string };
+            select: {
+              id: true;
+              status: true;
+              contract: {
+                select: {
+                  voidedAt: true;
+                  contractTypeKey: true;
+                  project: { select: { isActive: true } };
+                };
+              };
+            };
+          }) => Promise<{
+            id: string;
+            status: string;
+            contract: {
+              voidedAt: Date | null;
+              contractTypeKey: string | null;
+              project: { isActive: boolean };
+            } | null;
+          } | null>;
+        };
+      }).contractVersion;
+      if (typeof contractVersionClient?.findUnique === "function") {
+        const version = await contractVersionClient.findUnique({
+          where: { id: versionId },
+          select: {
+            id: true,
+            status: true,
+            contract: {
+              select: {
+                voidedAt: true,
+                contractTypeKey: true,
+                project: { select: { isActive: true } }
+              }
+            }
+          }
+        });
+        if (!version) {
+          throw new NotFoundException("未找到该合同版本");
+        }
+        if (
+          version.status !== "effective" ||
+          !version.contract ||
+          version.contract.voidedAt !== null ||
+          !version.contract.project?.isActive ||
+          !["generic_contract", "other"].includes(version.contract.contractTypeKey ?? "")
+        ) {
+          return { canRegister: false, entries: [] };
+        }
+      }
       const key = contractWorkCompletionWitnessKey();
       const binding = await fundBalanceWitnessBinding(tx);
       const proof = signFundBalanceWitness(key, ["contract_work_completion_view_v1", binding.database,
@@ -56,7 +113,7 @@ export class ContractWorkCompletionApprovalService {
           applicantUserId: string | null; frozenNodes: unknown; rejectionReason?: string | null }[];
       } | null }[]>`SELECT public.jg_contract_work_completion_view_v1(
         ${versionId}::text,${actorId}::text,${binding.expires}::text,${proof}::text) AS result`;
-      if (!row.result) return { canRegister: false, entries: [] };
+      if (!row?.result) return { canRegister: false, entries: [] };
       const { projectId, entries } = row.result;
       const access = await resolveGovernedFinalArchiveAccess(tx, { actorUserId: actorId, projectId, handlerUserId: actorId });
       const own = (await loadEffectiveProjectApprovalAssignments(tx, projectId, allRoles, actorId, false))
@@ -195,6 +252,10 @@ export class ContractWorkCompletionApprovalService {
         switch (sqlState) {
           case "42501": throw new ForbiddenException("当前账号无权处理该履约登记");
           case "P0002": throw new NotFoundException("未找到履约登记");
+          case "22P02": throw new BadRequestException("合同版本参数格式不正确");
+          case "42883":
+          case "42P01":
+            throw new ServiceUnavailableException("履约登记服务尚未完成数据库初始化，请联系管理员");
           case "23514": {
             const detail = error.meta?.message;
             const subjectError = typeof detail === "string"

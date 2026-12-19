@@ -376,6 +376,49 @@ describe("PaymentExecutionOperatingSourceAdapter", () => {
       })
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it("falls back to contract_party_snapshot identity for manual-entry Party B contracts without businessPartyVersionId", async () => {
+    const adapter = new PaymentExecutionOperatingSourceAdapter();
+    const tx = paymentTx();
+    tx.contractPartySnapshot.findFirst.mockResolvedValue({
+      id: "party-b-snapshot-1",
+      businessPartyVersionId: null,
+      snapshot: { name: "昆明砂石建材有限公司" }
+    });
+
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "execution-1"
+    });
+    expect(snapshot?.sourceSnapshot).toMatchObject({
+      payeeVersionId: "contract_party_snapshot:party-b-snapshot-1",
+      counterpartySnapshotId: "party-b-snapshot-1",
+      counterpartyIdentityMode: "contract_party_snapshot"
+    });
+    expect(adapter.toOperatingFactInput(snapshot!).input.subjects.payee).toEqual({
+      kind: "downstream_counterparty",
+      id: "contract_party_snapshot:party-b-snapshot-1"
+    });
+  });
+
+  it("rejects payment execution when neither businessPartyVersionId nor manual Party B name snapshot exists", async () => {
+    const adapter = new PaymentExecutionOperatingSourceAdapter();
+    const tx = paymentTx();
+    tx.contractPartySnapshot.findFirst.mockResolvedValue({
+      id: "party-b-empty",
+      businessPartyVersionId: null,
+      snapshot: { name: "   " }
+    });
+
+    await expect(
+      adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: adapter.sourceType,
+        sourceBusinessId: "execution-1"
+      })
+    ).rejects.toThrow("请先关联或完善客商档案");
+  });
 });
 
 function paymentTx(executionOverrides: Record<string, unknown> = {}) {
