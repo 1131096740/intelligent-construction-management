@@ -10,7 +10,7 @@ import {
 describe("API error messages", () => {
   it("maps backend permission errors to Chinese business messages", () => {
     expect(formatApiErrorMessage("Missing required project role", 403, "提交失败")).toBe(
-      "当前账号暂无该项目或当前节点的处理权限。"
+      "当前账号暂无该项目或当前审批环节的处理权限。"
     );
     expect(formatApiErrorMessage("Requires global role: contract_director", 403, "保存失败")).toBe(
       "当前账号暂无该功能所需岗位权限。"
@@ -30,12 +30,33 @@ describe("API error messages", () => {
     expect(formatApiErrorMessage("Only the contract draft owner may edit", 403, "保存失败")).toBe(
       "只有当前合同草稿负责人可以编辑。"
     );
-    expect(formatApiErrorMessage("Unexpected backend detail", 400, "提交失败")).toBe("提交失败：400");
+    expect(formatApiErrorMessage("Unexpected backend detail", 400, "提交失败")).toBe(
+      "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+    expect(formatApiErrorMessage("Too Many Requests", 429, "提交失败")).toBe(
+      "操作过于频繁，请稍等几秒后再试。"
+    );
+    expect(formatApiErrorMessage("Service Unavailable", 503, "提交失败")).toBe(
+      "系统服务暂时繁忙，请稍后重试；如持续失败请联系管理员。"
+    );
   });
 
   it("maps internal money units and coordination fields to a safe business fallback", () => {
-    expect(formatApiErrorMessage("核销金额必须按分填写为正整数", 400, "保存失败")).toBe("保存失败：400");
-    expect(formatApiErrorMessage("工资应付案件修订号无效", 409, "保存失败")).toBe("保存失败：409");
+    expect(formatApiErrorMessage("核销金额必须按分填写为正整数", 400, "保存失败")).toBe(
+      "保存失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+    expect(formatApiErrorMessage("金额必须为 PostgreSQL bigint 范围内的正整数分", 400, "保存失败")).toBe(
+      "保存失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+    expect(formatApiErrorMessage("工资应付案件修订号无效", 409, "保存失败")).toBe(
+      "保存失败：当前记录状态已更新或存在重复操作，请刷新页面核对后重试。"
+    );
+    expect(formatApiErrorMessage("新建权威版本的 expectedRevision 必须为 0", 409, "保存失败")).toBe(
+      "保存失败：当前记录状态已更新或存在重复操作，请刷新页面核对后重试。"
+    );
+    expect(formatApiErrorMessage("当前 B 级版本已完成实名 attest", 409, "提交失败")).toBe(
+      "提交失败：当前记录状态已更新或存在重复操作，请刷新页面核对后重试。"
+    );
   });
 
   it("formats insufficient project funding cents into yuan with actionable guidance", () => {
@@ -56,7 +77,9 @@ describe("upload validation messages", () => {
     expect(formatUnknownApiError(new Error(message), "上传失败")).toBe(message);
   });
   it("continues hiding unknown technical details appended to a format message", () => {
-    expect(formatApiErrorMessage(`${message} internalObjectId=123`, 400, "上传失败")).toBe("上传失败：400");
+    expect(formatApiErrorMessage(`${message} internalObjectId=123`, 400, "上传失败")).toBe(
+      "上传失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
   });
 });
 
@@ -99,20 +122,32 @@ describe("narrowed technical filter and X-Request-Id tracing (#673)", () => {
   });
 
   it("still blocks technical jargon, stack details, Prisma/SQL terms, and internal identifiers", () => {
-    expect(formatApiErrorMessage("Invalid status transition", 400, "提交失败")).toBe("提交失败：400");
-    expect(formatApiErrorMessage("保存失败：Prisma P2002 unique constraint", 400, "保存失败")).toBe("保存失败：400");
-    expect(formatApiErrorMessage("参数错误：selectionRef 无效", 400, "提交失败")).toBe("提交失败：400");
-    expect(formatApiErrorMessage("无法定位 paymentExecutionId 对应记录", 400, "提交失败")).toBe("提交失败：400");
+    expect(formatApiErrorMessage("Invalid status transition", 400, "提交失败")).toBe(
+      "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+    expect(formatApiErrorMessage("保存失败：Prisma P2002 unique constraint", 400, "保存失败")).toBe(
+      "保存失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+    expect(formatApiErrorMessage("参数错误：selectionRef 无效", 400, "提交失败")).toBe(
+      "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+    expect(formatApiErrorMessage("无法定位 paymentExecutionId 对应记录", 400, "提交失败")).toBe(
+      "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
     expect(formatApiErrorMessage("系统异常：TypeError 读取失败", 500, "保存失败")).toBe(
       "系统暂时无法完成操作，请稍后重试或联系管理员。"
     );
-    expect(formatApiErrorMessage("单据不存在：UUID 格式错误", 400, "查询失败")).toBe("查询失败：400");
+    expect(formatApiErrorMessage("单据不存在：UUID 格式错误", 400, "查询失败")).toBe(
+      "查询失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
     expect(formatApiErrorMessage("数据库异常：SQL-ERROR", 500, "保存失败")).toBe(
       "系统暂时无法完成操作，请稍后重试或联系管理员。"
     );
-    expect(formatApiErrorMessage("操作失败：INVALID-STATE", 400, "提交失败")).toBe("提交失败：400");
+    expect(formatApiErrorMessage("操作失败：INVALID-STATE", 400, "提交失败")).toBe(
+      "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
     expect(formatApiErrorMessage("服务异常：BAD-GATEWAY", 502, "提交失败")).toBe(
-      "系统暂时无法完成操作，请稍后重试或联系管理员。"
+      "系统服务暂时繁忙，请稍后重试；如持续失败请联系管理员。"
     );
     expect(formatApiErrorMessage("错误：ERR-500-INTERNAL", 500, "提交失败")).toBe(
       "系统暂时无法完成操作，请稍后重试或联系管理员。"

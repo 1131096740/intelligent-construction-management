@@ -4,7 +4,7 @@ const REQUEST_ID_HINT_PATTERN =
 const EMBEDDED_REQ_ID_PATTERN = /\bREQ-(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,32}\b/g;
 
 const INTERNAL_LEAK_MARKER_PATTERN =
-  /(?:按分|整数分|正整数分|修订号|候选引用|幂等键|UUID|selectionRef|paymentExecutionId|payableRef|internalObjectId|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/iu;
+  /(?:按分|整数分|正整数分|修订号|候选引用|幂等键|PostgreSQL|bigint|UUID|selectionRef|expectedRevision|paymentExecutionId|payableRef|internalObjectId|DecisionSeal|ROLE_SUMMARY|coverage_added|add_coverage|reverse_definition|technical_reversal|\battest\b|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/iu;
 
 const TECHNICAL_JARGON_PATTERN =
   /\b(?:Prisma|PrismaClient|TypeError|SyntaxError|ReferenceError|RangeError|EvalError|URIError|Exception|Forbidden|Unauthorized|BadRequest|NotFound|InternalServerError|ECONNREFUSED|ETIMEDOUT|ECONNRESET|SQLSTATE|SELECT|INSERT|UPDATE|DELETE|DROP|TABLE|CONSTRAINT|undefined|null|NaN|stack)\b/i;
@@ -149,7 +149,7 @@ export function formatApiErrorMessage(
   }
 
   if (/Missing required project role|Forbidden|File access denied/i.test(text)) {
-    return "当前账号暂无该项目或当前节点的处理权限。";
+    return "当前账号暂无该项目或当前审批环节的处理权限。";
   }
 
   if (/Missing required position|Requires global role/i.test(text)) {
@@ -170,6 +170,18 @@ export function formatApiErrorMessage(
 
   if (/Authenticated user is required/i.test(text)) {
     return "登录已失效，请重新登录。";
+  }
+
+  if (/Too Many Requests|rate limit/i.test(text)) {
+    return "操作过于频繁，请稍等几秒后再试。";
+  }
+
+  if (/Unauthorized|jwt expired|invalid token/i.test(text)) {
+    return "登录已失效，请重新登录。";
+  }
+
+  if (/Bad Gateway|Service Unavailable|Gateway Timeout/i.test(text)) {
+    return withTrace("系统服务暂时繁忙，请稍后重试；如持续失败请联系管理员。");
   }
 
   if (/Internal server error/i.test(text)) {
@@ -218,6 +230,15 @@ function statusText(status: number, fallback: string): string {
   if (status === 0) {
     return fallback;
   }
+  if (status === 400) {
+    return `${fallback}：填写内容或操作条件未通过校验，请核对后重试。`;
+  }
+  if (status === 408) {
+    return "请求超时，请检查网络或稍后重试。";
+  }
+  if (status === 409) {
+    return `${fallback}：当前记录状态已更新或存在重复操作，请刷新页面核对后重试。`;
+  }
   if (status === 413) {
     return "文件超过上传大小限制，请压缩或分拆后重新选择文件。";
   }
@@ -225,13 +246,22 @@ function statusText(status: number, fallback: string): string {
     return "登录已失效，请重新登录。";
   }
   if (status === 403) {
-    return "当前账号暂无该项目或当前节点的处理权限。";
+    return "当前账号暂无该项目或当前审批环节的处理权限。";
   }
   if (status === 404) {
     return "未找到对应业务单据，请确认单据是否存在或你是否有权查看。";
   }
+  if (status === 422) {
+    return `${fallback}：提交内容未通过校验，请检查填写项后重试。`;
+  }
+  if (status === 429) {
+    return "操作过于频繁，请稍等几秒后再试。";
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return "系统服务暂时繁忙，请稍后重试；如持续失败请联系管理员。";
+  }
   if (status >= 500) {
     return "系统暂时无法完成操作，请稍后重试或联系管理员。";
   }
-  return `${fallback}：${status}`;
+  return `${fallback}：请稍后重试，如持续失败请联系管理员。`;
 }

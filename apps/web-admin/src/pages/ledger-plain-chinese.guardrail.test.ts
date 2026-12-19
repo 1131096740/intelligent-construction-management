@@ -38,7 +38,11 @@ export const BUCKET_2_PAGE_DIRS = [
   "contract-templates",
   "settlement-templates",
   "audit",
-  "settings"
+  "settings",
+  "corrections",
+  "finance-reports",
+  "login"
+  // "payment-plans" pending merge of b2-tags-amounts-dates replacing 17「并联审批」occurrences (#93)
 ] as const;
 
 export interface GuardrailRule {

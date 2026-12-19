@@ -624,7 +624,7 @@ describe("core flow read API client", () => {
     } as Response);
 
     await expect(fetchContractDetail("HT-2026-001")).rejects.toThrow(
-      "当前账号暂无该项目或当前节点的处理权限。"
+      "当前账号暂无该项目或当前审批环节的处理权限。"
     );
   });
 
