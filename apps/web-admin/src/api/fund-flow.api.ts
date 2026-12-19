@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 function saveBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -95,16 +95,48 @@ function queryString(filters: FundFlowFilters): string {
   return text ? `?${text}` : "";
 }
 
+function parseFundFlowErrorResponse(rawBody: string): {
+  message: string;
+  body: unknown;
+} {
+  const trimmed = rawBody.trim();
+  if (!trimmed) return { message: "", body: undefined };
+  try {
+    const parsed = JSON.parse(trimmed) as { message?: unknown; errors?: unknown };
+    if (typeof parsed.message === "string" && parsed.message.trim()) {
+      return { message: parsed.message.trim(), body: parsed };
+    }
+    if (Array.isArray(parsed.message)) {
+      const joined = parsed.message
+        .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+        .map((item) => item.trim())
+        .join("；");
+      if (joined) return { message: joined, body: parsed };
+    }
+    if (Array.isArray(parsed.errors)) {
+      const joined = parsed.errors
+        .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+        .map((item) => item.trim())
+        .join("；");
+      if (joined) return { message: joined, body: parsed };
+    }
+    return { message: "", body: parsed };
+  } catch {
+    return { message: trimmed, body: undefined };
+  }
+}
+
+async function throwFundFlowResponseError(response: Response, fallback: string): Promise<never> {
+  const rawBody = await response.text().catch(() => "");
+  const parsed = parseFundFlowErrorResponse(rawBody);
+  const requestId = extractResponseRequestId(response, parsed.body);
+  throw new Error(formatApiErrorMessage(parsed.message, response.status, fallback, requestId));
+}
+
 export async function fetchFundFlows(filters: FundFlowFilters = {}) {
   const response = await apiFetch(`/fund-flows${queryString(filters)}`);
   if (!response.ok) {
-    throw new Error(
-      formatApiErrorMessage(
-        await response.text().catch(() => ""),
-        response.status,
-        "读取资金流水失败"
-      )
-    );
+    await throwFundFlowResponseError(response, "读取资金流水失败");
   }
   return response.json() as Promise<FundFlowPage>;
 }
@@ -112,13 +144,7 @@ export async function fetchFundFlows(filters: FundFlowFilters = {}) {
 export async function downloadFundFlowExport(filters: FundFlowFilters = {}) {
   const response = await apiFetch(`/fund-flows/export${queryString(filters)}`);
   if (!response.ok) {
-    throw new Error(
-      formatApiErrorMessage(
-        await response.text().catch(() => ""),
-        response.status,
-        "导出资金流水失败"
-      )
-    );
+    await throwFundFlowResponseError(response, "导出资金流水失败");
   }
   const blob = await response.blob();
   const disposition = response.headers.get("Content-Disposition") ?? "";

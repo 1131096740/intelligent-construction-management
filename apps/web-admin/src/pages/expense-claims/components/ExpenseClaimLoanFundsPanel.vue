@@ -1033,9 +1033,12 @@ async function generateFinalDisbursementPdf() {
             label="放款日期"
             required-mark
           >
-            <t-input
+            <t-date-picker
               v-model="disburseForm.paidAt"
-              type="date"
+              value-type="YYYY-MM-DD"
+              format="YYYY-MM-DD"
+              allow-input
+              placeholder="选择或输入放款日期"
             />
           </t-form-item>
         </div>
@@ -1177,9 +1180,12 @@ async function generateFinalDisbursementPdf() {
             label="退还收款日期"
             required-mark
           >
-            <t-input
+            <t-date-picker
               v-model="repayForm.repaidAt"
-              type="date"
+              value-type="YYYY-MM-DD"
+              format="YYYY-MM-DD"
+              allow-input
+              placeholder="选择或输入退还收款日期"
             />
           </t-form-item>
         </div>

@@ -44,4 +44,10 @@ describe("signed contract record dedicated page and three-entry unification (#62
     expect(hubPage).toContain('"历史接管"');
     expect(hubPage).not.toContain("/项目经营");
   });
+
+  it("constrains .signed-record-tabs-panel grid track with minmax(0, 1fr) and overflow hidden (P0-18)", () => {
+    const panelBlock = signedRecordPage.match(/\.signed-record-tabs-panel\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(panelBlock).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(panelBlock).toContain("overflow: hidden");
+  });
 });

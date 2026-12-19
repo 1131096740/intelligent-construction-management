@@ -43,4 +43,10 @@ describe("FND-23 fund flow page", () => {
     expect(routes).toContain("fundFlowRoleKeys");
     expect(navigation).toContain('path: "/资金流水"');
   });
+
+  it("formats zero amounts without a negative sign to eliminate -¥0.00 (P0-26)", () => {
+    expect(source).toContain("formatSignedAmount(value.outflowCents");
+    expect(source).toContain('if (cents === 0n) return "¥0.00"');
+    expect(source).not.toContain('`-${amount(value.outflowCents)}`');
+  });
 });

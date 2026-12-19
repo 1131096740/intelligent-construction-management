@@ -319,9 +319,9 @@ function handlePageChange(pageInfo: { current: number; pageSize: number }) {
 const summary = computed(() => {
   const value = result.value?.summary;
   return value ? [
-    { label: "流入", value: `+${amount(value.inflowCents)}` },
-    { label: "流出", value: `-${amount(value.outflowCents)}` },
-    { label: "退款", value: amount(value.refundCents) },
+    { label: "流入", value: formatSignedAmount(value.inflowCents, "+") },
+    { label: "流出", value: formatSignedAmount(value.outflowCents, "-") },
+    { label: "退款", value: formatSignedAmount(value.refundCents, "") },
     { label: "流水笔数", value: String(value.rowCount) }
   ] : [];
 });
@@ -423,6 +423,14 @@ async function exportRows() {
 
 function amount(value: string) {
   return `¥${centsTextToYuanText(value)}`;
+}
+
+function formatSignedAmount(value: string, sign: "+" | "-" | "") {
+  const cents = parseCentsString(value);
+  if (cents === null) return amount(value);
+  if (cents === 0n) return "¥0.00";
+  const absText = (cents < 0n ? -cents : cents).toString();
+  return `${sign}¥${centsTextToYuanText(absText)}`;
 }
 
 function dateTime(value: string) {
@@ -664,7 +672,7 @@ onBeforeUnmount(() => {
               <span
                 class="flow-amount flow-amount--strong"
                 :class="row.directionLabel === '流入' ? 'jg-money--inflow' : 'jg-money--outflow'"
-              >{{ row.directionLabel === "流入" ? `+${row.amountText}` : `-${row.amountText}` }}</span>
+              >{{ formatSignedAmount(row.amountCents, row.directionLabel === "流入" ? "+" : "-") }}</span>
             </template>
             <template #balanceText="{ row }">
               <span

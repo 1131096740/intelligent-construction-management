@@ -169,10 +169,13 @@ defineExpose({ emptyLine });
           </label>
           <label class="expense-claim-line-editor__field">
             <span>发生日期 *</span>
-            <t-input
+            <t-date-picker
               :value="line.occurredOn"
-              :readonly="readonly"
-              type="date"
+              :disabled="readonly"
+              value-type="YYYY-MM-DD"
+              format="YYYY-MM-DD"
+              allow-input
+              placeholder="选择或输入发生日期"
               @change="updateLineField(index, 'occurredOn', $event)"
             />
           </label>

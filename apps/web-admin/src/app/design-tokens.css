@@ -51,6 +51,8 @@
   --jg-status-success-ink: #00701e;
   --jg-status-warning-ink: #954700;
   --jg-color-danger: #cb2634;
+  --jg-color-danger-hover: #ad1c29;
+  --jg-color-danger-active: #8f1420;
   --jg-color-info: #165dff;
 
   /* Enterprise typography scale */
@@ -167,6 +169,9 @@
   --td-component-border: var(--jg-color-border-strong);
   --td-success-color: var(--jg-color-success);
   --td-warning-color: var(--jg-color-warning);
+  --td-error-color: var(--jg-color-danger);
+  --td-error-color-hover: var(--jg-color-danger-hover);
+  --td-error-color-active: var(--jg-color-danger-active);
   --td-radius-default: var(--jg-radius-control);
   --td-font-family: var(--jg-font-family-sans);
 }
@@ -223,6 +228,10 @@
 
 .t-tag--light.t-tag--danger {
   color: var(--jg-color-danger);
+}
+
+.t-table__empty {
+  color: var(--jg-color-text-tertiary);
 }
 
 @media (max-width: 767px) {

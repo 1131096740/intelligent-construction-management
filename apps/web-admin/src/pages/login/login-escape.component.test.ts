@@ -408,4 +408,46 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     await flush();
     expect(routerReplaceSpy).toHaveBeenCalledWith("/合同工作台/HT-1?tab=bill");
   });
+
+  it("ignores rapid duplicate LoginPage submissions while a login request is in flight (P0-21)", async () => {
+    const auth = useAuthStore();
+    let resolveLogin!: (value: {
+      id: string;
+      name: string;
+      phone: string;
+      mustChangePassword: boolean;
+      roleKeys: ["employee"];
+      globalRoleKeys: ["employee"];
+    }) => void;
+    const loginSpy = vi.spyOn(auth, "login").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveLogin = resolve;
+        })
+    );
+
+    const root = mountPage(LoginPage);
+    setInput(findInput(root, "请输入手机号"), "13800138001");
+    setInput(findInput(root, "请输入密码"), "Pass@2026");
+
+    const form = walk(root).find((node) => node.tag === "form")!;
+    const submit = form.props.onSubmit as (e: { preventDefault(): void }) => void;
+    submit({ preventDefault() {} });
+    submit({ preventDefault() {} });
+    submit({ preventDefault() {} });
+    await nextTick();
+
+    expect(loginSpy).toHaveBeenCalledTimes(1);
+
+    resolveLogin({
+      id: "u1",
+      name: "张三",
+      phone: "13800138001",
+      mustChangePassword: false,
+      roleKeys: ["employee"],
+      globalRoleKeys: ["employee"]
+    });
+    await flush();
+    expect(routerReplaceSpy).toHaveBeenCalledWith("/首页");
+  });
 });
