@@ -92,6 +92,11 @@ const emptyCapabilities: ClearingCapabilities = {
 const loading = ref(false);
 const submitting = ref(false);
 const errorMessage = ref("");
+const retryTarget = ref<"initial" | "project" | null>(null);
+const lastErrorKey = ref("");
+let activeLoadToken = 0;
+let inFlightProjectLoadKey = "";
+let inFlightProjectLoadPromise: Promise<void> | null = null;
 const projects = ref<ProjectOptionReadModel[]>([]);
 const route = useRoute();
 const router = useRouter();
@@ -104,7 +109,9 @@ const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId
 const capabilities = ref<ClearingCapabilities>({ ...emptyCapabilities });
 const selectedProjectProfile = ref<ProjectOperatingProfileReadModel | null>(null);
 const isSelfOperatedProject = computed(
-  () => resolveProjectContractingMode(selectedProjectProfile.value) === "self_operated"
+  () =>
+    Boolean(selectedProjectId.value) &&
+    resolveProjectContractingMode(selectedProjectProfile.value) === "self_operated"
 );
 const cases = ref<ClearingCaseReadModel[]>([]);
 const authorityOptions = ref<import("../../api/clearing.api").AffiliateClearingAuthorityOption[]>([]);
@@ -141,12 +148,13 @@ const confirmationForm = reactive({
   pairedWithheldAmountYuan: ""
 });
 
-const projectOptions = computed(() =>
-  projects.value.map((project) => ({
+const projectOptions = computed(() => [
+  { value: "", label: "全部可见项目" },
+  ...projects.value.map((project) => ({
     value: project.id,
     label: `${project.code} · ${project.name}`
   }))
-);
+]);
 const authorityCaseOptions = computed(() => authorityOptions.value.filter((option) =>
   option.optionKind === "guarantee"
 ));
@@ -450,30 +458,110 @@ function removeFilterChip(key: string) {
 
 onMounted(loadInitial);
 
-async function loadInitial() {
+function isServiceUnavailableError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const status = (error as { status?: unknown; statusCode?: unknown }).status ??
+    (error as { statusCode?: unknown }).statusCode;
+  if (status === 503) return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b503\b/u.test(message);
+}
+
+function recordLoadError(error: unknown, fallback: string, target: "initial" | "project") {
+  const serviceUnavailable = isServiceUnavailableError(error);
+  const message = serviceUnavailable
+    ? "服务暂时繁忙（503），请稍后点击「重试」重新加载"
+    : formatUnknownApiError(error, fallback);
+  errorMessage.value = message;
+  retryTarget.value = target;
+  const dedupeKey = `${target}:${selectedProjectId.value || "all"}:${serviceUnavailable ? "503" : message}`;
+  if (lastErrorKey.value !== dedupeKey) {
+    lastErrorKey.value = dedupeKey;
+    void MessagePlugin.error(message);
+  }
+}
+
+function retryLoad() {
+  lastErrorKey.value = "";
+  if (retryTarget.value === "project" && projects.value.length > 0) {
+    void changeProject();
+    return;
+  }
+  void loadInitial();
+}
+
+function resetCaseForm() {
+  caseForm.projectId = selectedProjectId.value || projects.value[0]?.id || "";
+  caseForm.governedSubjectKey = "";
+  caseForm.category = "management_fee";
+  caseForm.authoritativeGrossCapYuan = "";
+  caseForm.authoritySelectionRef = "";
+  caseForm.guaranteeTrancheYuan = "";
+}
+
+function resetEventForm() {
+  editingEvent.value = null;
+  eventForm.kind = "estimated";
+  eventForm.amountYuan = "";
+  eventForm.businessReason = "";
+  eventForm.evidenceRef = "";
+  editingPayableRef.value = "";
+  editingPayloadSnapshot.value = {};
+}
+
+function handleCaseDialogClosed() {
+  if (!caseDialogVisible.value) resetCaseForm();
+}
+
+function handleEventDialogClosed() {
+  if (!eventDialogVisible.value) resetEventForm();
+}
+
+async function loadInitial(): Promise<void> {
+  const loadKey = `initial:${selectedProjectId.value || "__all__"}`;
+  if (inFlightProjectLoadPromise && inFlightProjectLoadKey === loadKey) {
+    return inFlightProjectLoadPromise;
+  }
+  const token = ++activeLoadToken;
   loading.value = true;
   errorMessage.value = "";
-  try {
-    const [capability, projectRows] = await Promise.all([
-      fetchClearingCapabilities(),
-      fetchProjects()
-    ]);
-    capabilities.value = capability;
-    projects.value = projectRows;
-    if (!selectedProjectId.value && projectRows[0]) selectedProjectId.value = projectRows[0].id;
-    await Promise.all([
-      loadCases(),
-      loadAuthorityOptions(),
-      loadSelectedProjectProfile(selectedProjectId.value)
-    ]);
-    if (routeRecordId.value) {
-      await openCase(routeRecordId.value, { force: true });
+  retryTarget.value = null;
+  const task = (async () => {
+    try {
+      const [capability, projectRows] = await Promise.all([
+        fetchClearingCapabilities(),
+        fetchProjects()
+      ]);
+      if (token !== activeLoadToken) return;
+      capabilities.value = capability;
+      projects.value = projectRows;
+      // 默认展示「全部可见项目」，不再自动筛到首个项目导致其他项目单据被隐藏
+      await Promise.all([
+        loadCases(),
+        loadAuthorityOptions(),
+        loadSelectedProjectProfile(selectedProjectId.value)
+      ]);
+      if (token !== activeLoadToken) return;
+      lastErrorKey.value = "";
+      if (routeRecordId.value) {
+        await openCase(routeRecordId.value, { force: true });
+      }
+    } catch (error) {
+      if (token !== activeLoadToken) return;
+      recordLoadError(error, "加载清分工作台失败", "initial");
+    } finally {
+      if (token === activeLoadToken) {
+        loading.value = false;
+      }
+      if (inFlightProjectLoadKey === loadKey) {
+        inFlightProjectLoadKey = "";
+        inFlightProjectLoadPromise = null;
+      }
     }
-  } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "加载清分工作台失败");
-  } finally {
-    loading.value = false;
-  }
+  })();
+  inFlightProjectLoadKey = loadKey;
+  inFlightProjectLoadPromise = task;
+  return task;
 }
 
 watch(routeRecordId, (nextRecordId) => {
@@ -513,24 +601,43 @@ async function loadSelectedProjectProfile(projectId: string) {
   }
 }
 
-async function changeProject() {
+async function changeProject(): Promise<void> {
+  const loadKey = `project:${selectedProjectId.value || "__all__"}`;
+  if (inFlightProjectLoadPromise && inFlightProjectLoadKey === loadKey) {
+    return inFlightProjectLoadPromise;
+  }
+  const token = ++activeLoadToken;
   detail.value = null;
   allocationOptions.value = [];
   selectedProjectProfile.value = null;
   clearRouteQueryKeys(router, route, ["recordId"]);
   loading.value = true;
   errorMessage.value = "";
-  try {
-    await Promise.all([
-      loadCases(),
-      loadAuthorityOptions(),
-      loadSelectedProjectProfile(selectedProjectId.value)
-    ]);
-  } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "加载清分事项失败");
-  } finally {
-    loading.value = false;
-  }
+  retryTarget.value = null;
+  const task = (async () => {
+    try {
+      await Promise.all([
+        loadCases(),
+        loadAuthorityOptions(),
+        loadSelectedProjectProfile(selectedProjectId.value)
+      ]);
+      if (token === activeLoadToken) lastErrorKey.value = "";
+    } catch (error) {
+      if (token !== activeLoadToken) return;
+      recordLoadError(error, "加载清分事项失败", "project");
+    } finally {
+      if (token === activeLoadToken) {
+        loading.value = false;
+      }
+      if (inFlightProjectLoadKey === loadKey) {
+        inFlightProjectLoadKey = "";
+        inFlightProjectLoadPromise = null;
+      }
+    }
+  })();
+  inFlightProjectLoadKey = loadKey;
+  inFlightProjectLoadPromise = task;
+  return task;
 }
 
 function openCaseRow(context: unknown) {
@@ -953,7 +1060,18 @@ function formatCompactDateTime(value: string | null | undefined) {
       theme="error"
       :close="false"
       :message="errorMessage"
-    />
+    >
+      <template #operation>
+        <t-button
+          size="small"
+          variant="outline"
+          :loading="loading"
+          @click="retryLoad"
+        >
+          重试
+        </t-button>
+      </template>
+    </t-alert>
 
     <JgLedgerCard
       class="clearing-ledger"
@@ -983,7 +1101,7 @@ function formatCompactDateTime(value: string | null | undefined) {
                 size="medium"
                 filterable
                 :disabled="loading"
-                placeholder="选择授权项目"
+                placeholder="全部可见项目"
                 aria-label="按项目筛选"
                 @change="changeProject"
               />
@@ -1305,7 +1423,11 @@ function formatCompactDateTime(value: string | null | undefined) {
       v-model:visible="caseDialogVisible"
       header="新建清分事项"
       :confirm-btn="{ loading: submitting }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="saveCase"
+      @closed="handleCaseDialogClosed"
     >
       <t-form label-align="top">
         <BusinessEntryForm
@@ -1327,7 +1449,11 @@ function formatCompactDateTime(value: string | null | undefined) {
       v-model:visible="eventDialogVisible"
       :header="editingEvent ? '修改扣款对账草稿' : '新增扣款对账草稿'"
       :confirm-btn="{ loading: submitting }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="saveEvent"
+      @closed="handleEventDialogClosed"
     >
       <t-form label-align="top">
         <BusinessEntryForm

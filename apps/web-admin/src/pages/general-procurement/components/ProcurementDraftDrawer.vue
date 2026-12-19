@@ -146,59 +146,81 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         :aria-busy="busy || loading"
         @keydown="keydown"
       >
-      <t-radio-group
-        v-model="scope"
-        :disabled="busy || !!pendingPayload"
-        aria-label="采购范围"
-      >
-        <t-radio value="company_daily">
-          公司日常采购
-        </t-radio><t-radio value="project">
-          项目采购
-        </t-radio>
-      </t-radio-group>
-      <t-select
+      <div class="request-field">
+        <label class="request-field__label">采购范围</label>
+        <t-radio-group
+          v-model="scope"
+          :disabled="busy || !!pendingPayload"
+          aria-label="采购范围"
+        >
+          <t-radio value="company_daily">
+            公司日常采购
+          </t-radio><t-radio value="project">
+            项目采购
+          </t-radio>
+        </t-radio-group>
+      </div>
+      <div
         v-if="scope === 'project'"
-        v-model="projectId"
-        :options="options?.projects.map(item => ({ value: item.id, label: item.name })) ?? []"
-        :disabled="busy || !!pendingPayload"
-        placeholder="请选择所属项目"
-        aria-label="所属项目"
-        filterable
-      />
+        class="request-field"
+      >
+        <label class="request-field__label">所属项目 <span class="request-field__required">*</span></label>
+        <t-select
+          v-model="projectId"
+          :options="options?.projects.map(item => ({ value: item.id, label: item.name })) ?? []"
+          :disabled="busy || !!pendingPayload"
+          placeholder="请选择所属项目"
+          aria-label="所属项目"
+          filterable
+        />
+      </div>
       <t-alert
         v-if="scope === 'project'"
         theme="info"
         message="成本归属：归属本项目（无需指定单一承担公司；后续实际采购和付款时再选择主体公司或公共现金）。"
       />
-      <t-select
+      <div
         v-else
-        v-model="companyEntityId"
-        :options="options?.companies.map(item => ({ value: item.id, label: item.name })) ?? []"
-        :disabled="busy || !!pendingPayload"
-        placeholder="承担公司未定可留空"
-        aria-label="费用承担公司"
-        clearable
-        filterable
-      />
-      <t-select
-        v-model="category"
-        :options="categoryOptions"
-        :disabled="busy || !!pendingPayload"
-        aria-label="采购类别"
-      />
-      <t-input
-        v-model="estimate"
-        :disabled="busy || !!pendingPayload"
-        placeholder="整单独立预计金额（元，最多四位小数），未定可留空"
-        aria-label="整单独立预计金额"
-      />
-      <t-textarea
-        v-model="reason"
-        :disabled="busy || !!pendingPayload"
-        placeholder="用途或补充说明，未定可留空"
-        aria-label="用途说明"
-      />
+        class="request-field"
+      >
+        <label class="request-field__label">费用承担公司</label>
+        <t-select
+          v-model="companyEntityId"
+          :options="options?.companies.map(item => ({ value: item.id, label: item.name })) ?? []"
+          :disabled="busy || !!pendingPayload"
+          placeholder="承担公司未定可留空"
+          aria-label="费用承担公司"
+          clearable
+          filterable
+        />
+      </div>
+      <div class="request-field">
+        <label class="request-field__label">采购类别</label>
+        <t-select
+          v-model="category"
+          :options="categoryOptions"
+          :disabled="busy || !!pendingPayload"
+          aria-label="采购类别"
+        />
+      </div>
+      <div class="request-field">
+        <label class="request-field__label">整单预计金额（元）</label>
+        <t-input
+          v-model="estimate"
+          :disabled="busy || !!pendingPayload"
+          placeholder="整单独立预计金额（元，最多四位小数），未定可留空"
+          aria-label="整单独立预计金额"
+        />
+      </div>
+      <div class="request-field">
+        <label class="request-field__label">用途说明</label>
+        <t-textarea
+          v-model="reason"
+          :disabled="busy || !!pendingPayload"
+          placeholder="用途或补充说明，未定可留空"
+          aria-label="用途说明"
+        />
+      </div>
       <GeneralProcurementRequestGrid
         :definition="options?.requestEntryDefinition"
         :lines="lines"
@@ -236,21 +258,22 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
       <p v-if="editorPending">
         请按回车确认当前单元格的填写，再保存草稿。
       </p>
-      <t-space break-line>
+      <div class="request-form__actions">
         <t-button
-          :loading="busy"
-          :disabled="loading || editorPending"
-          @click="save"
-        >
-          {{ pendingPayload ? '核对并保存同一次草稿' : '保存草稿' }}
-        </t-button><t-button
           theme="default"
           :disabled="busy"
           @click="close"
         >
           取消
         </t-button>
-      </t-space>
+        <t-button
+          :loading="busy"
+          :disabled="loading || editorPending"
+          @click="save"
+        >
+          {{ pendingPayload ? '核对并保存同一次草稿' : '保存草稿' }}
+        </t-button>
+      </div>
       </div>
     </section>
   </JgFullscreenActionPage>
@@ -260,6 +283,9 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     :body="pendingPayload ? '保存结果待核对，请先到台账核对。结束填写不会撤销服务器记录，之后重新新建会是另一笔申请。' : '当前填写尚未保存，离开会丢失页面上的内容。'"
     confirm-btn="继续填写"
     :cancel-btn="pendingPayload ? '已核对，结束填写' : '放弃当前填写'"
+    :close-on-esc-keydown="false"
+    :close-on-overlay-click="false"
+    destroy-on-close
     @confirm="closeConfirm = false"
     @cancel="emit('update:visible', false)"
   />
@@ -268,4 +294,8 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
 .procurement-draft-panel { padding: var(--jg-space-xl); display: grid; gap: var(--jg-space-md); min-width: 0; }
 .request-form { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; gap: var(--jg-space-md); margin-top: var(--jg-space-md); }
 .request-form > * { min-width: 0; max-width: 100%; }
+.request-field { display: grid; gap: var(--jg-space-xs); min-width: 0; }
+.request-field__label { font-size: var(--jg-font-size-body); font-weight: 500; color: var(--jg-color-text-secondary); }
+.request-field__required { color: var(--jg-color-danger); }
+.request-form__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--jg-space-sm); padding-top: var(--jg-space-xs); }
 </style>

@@ -15,6 +15,7 @@ import {
   formatCentsDisplay,
   formatSignedCentsDelta
 } from "../../lib/payment-financial.helpers";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 
 const auth = useAuthStore();
 const isFinanceDirector = computed(() =>
@@ -64,6 +65,32 @@ const types = [
   { label: "已签合同", value: "contract" }
 ];
 
+const businessIdPlaceholder = computed(() =>
+  type.value === "payment_execution"
+    ? "输入付款执行记录编号（可在付款详情「实付与入账」区查看）"
+    : "输入原业务单号，例如 FK-202612-019"
+);
+
+function formatCorrectionStatus(status: string | null | undefined): string {
+  return formatLedgerStatusToken(status, status?.trim() || "状态待核对");
+}
+
+function isBrokenCorrectionTargetPath(path: string | null | undefined): boolean {
+  if (typeof path !== "string") return true;
+  const trimmed = path.trim();
+  if (!trimmed) return true;
+  // /实际采购批次/:id 在前端路由表中不存在，禁止渲染死链
+  return trimmed.startsWith("/实际采购批次/");
+}
+
+function isPrimaryCorrectionAction(index: number): boolean {
+  const actions = capability.value?.actions ?? [];
+  const firstEnabledIndex = actions.findIndex(
+    (item) => item.enabled && !isBrokenCorrectionTargetPath(item.path)
+  );
+  return firstEnabledIndex === index;
+}
+
 let request = 0;
 watch([type, businessId], () => {
   request += 1;
@@ -97,7 +124,7 @@ async function search() {
 
 <template>
   <section class="correction-entry jg-responsive-ledger">
-    <JgPageHeader title="单据纠错中心" />
+    <JgPageHeader title="统一财务更正" />
 
     <section
       v-if="isFinanceDirector"
@@ -231,7 +258,7 @@ async function search() {
           >
             <t-input
               v-model="businessId"
-              placeholder="输入原业务单号，例如 FK-202612-019"
+              :placeholder="businessIdPlaceholder"
               clearable
             />
           </t-form-item>
@@ -263,10 +290,10 @@ async function search() {
             <strong>{{ capability.title }}</strong>
             <t-tag
               size="small"
-              variant="light"
+              variant="light-outline"
               theme="primary"
             >
-              {{ capability.status }}
+              {{ formatCorrectionStatus(capability.status) }}
             </t-tag>
           </div>
           <p class="correction-entry__guidance">{{ capability.guidance }}</p>
@@ -275,13 +302,13 @@ async function search() {
             class="correction-entry__actions"
           >
             <li
-              v-for="action in capability.actions"
+              v-for="(action, index) in capability.actions"
               :key="action.key"
             >
               <JgBusinessRecordLink
-                v-if="action.enabled"
+                v-if="action.enabled && !isBrokenCorrectionTargetPath(action.path)"
                 :to="action.path"
-                appearance="button-primary"
+                :appearance="isPrimaryCorrectionAction(index) ? 'button-primary' : 'button-outline'"
                 size="small"
                 :label="action.label"
               />
@@ -294,14 +321,17 @@ async function search() {
               >
                 {{ action.label }}
               </t-button>
-              <span v-if="action.reason">{{ action.reason }}</span>
+              <span v-if="isBrokenCorrectionTargetPath(action.path)">
+                原独立批次详情页已下线，请前往对应采购工作台查看处理
+              </span>
+              <span v-else-if="action.reason">{{ action.reason }}</span>
             </li>
           </ul>
           <p
             v-else
             class="correction-entry__muted"
           >
-            当前状态没有可执行的更正动作，请从原单据查看处理进度。
+            当前单据状态或您的账号岗位暂无可执行的更正动作，请前往原单据查看处理进度。
           </p>
         </div>
 

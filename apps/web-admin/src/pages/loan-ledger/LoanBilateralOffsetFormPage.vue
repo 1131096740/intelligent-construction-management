@@ -413,8 +413,8 @@ onMounted(initPage);
 
 <template>
   <JgActionPageShell
-    :title="isResubmit ? '修改并重新提交双向显式互抵' : '发起同人双向显式互抵'"
-    subtitle="同人既有对外出借又有外部垫资借入时默认严格独立；此处经显式确认后不动任何资金账户余额，双边同步按 FIFO 自动冲抵。"
+    :title="isResubmit ? '修改并重新提交双方欠款互抵' : '发起双方欠款互抵'"
+    subtitle="同一往来对象既有对外出借又有外部垫资借入时默认分开记账；经双方确认后可不动任何资金账户余额，按借出先后顺序自动对抵。"
     :business-code="editCode"
     back-label="返回借款总台账"
     :busy="submitting"
@@ -443,7 +443,7 @@ onMounted(initPage);
       v-if="!loading && !loadError && !isResubmit && eligibleCandidates.length === 0"
       status="empty"
       title="当前没有可发起双向互抵的往来对象"
-      description="仅当同一往来对象同时存在「对外出借净待还本金 > 0」与「外部垫资借入可抵扣剩余本金 > 0（已扣在途正式归还占额）」时，才允许发起显式双向互抵。"
+      description="需要同一往来对象同时有「未收回的对外出借」和「未结清的可抵扣借入（扣除在途正式归还占额）」两笔余额，才能按借出先后顺序对抵。您可先返回借款总台账登记或核对双方往来。"
     >
       <template #actions>
         <t-button

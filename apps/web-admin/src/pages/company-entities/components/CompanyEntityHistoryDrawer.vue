@@ -34,7 +34,10 @@
               <strong>v{{ item.versionNo }} · {{ item.actionLabel }}</strong>
               <span>{{ item.createdAtLabel }}</span>
             </div>
-            <t-tag :theme="item.isActive ? 'success' : 'default'">
+            <t-tag
+              variant="light-outline"
+              :theme="item.isActive ? 'success' : 'default'"
+            >
               {{ item.isActive ? "启用" : "停用" }}
             </t-tag>
           </header>

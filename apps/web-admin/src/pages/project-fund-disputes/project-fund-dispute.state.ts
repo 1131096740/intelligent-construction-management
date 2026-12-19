@@ -25,8 +25,8 @@ export const projectFundDisputeEntryKindLabels = {
 
 export const projectFundDisputeStatusLabels = {
   draft: "未提交",
-  submitted: "待独立见证",
-  attested: "待财务总监确认",
+  submitted: "待独立核对",
+  attested: "待财务部主管确认",
   confirmed: "已进入正式账",
   returned: "已退回"
 } as const;

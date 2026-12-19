@@ -343,7 +343,7 @@ onMounted(() => void load());
 
 <template>
   <section class="fund-movement-page jg-responsive-ledger">
-    <JgPageHeader title="跨项目挪用与垫资（历史只读归档）" />
+    <JgPageHeader title="资金移动（历史只读归档）" />
 
     <t-alert
       theme="warning"
@@ -573,6 +573,9 @@ onMounted(() => void load());
       :visible="true"
       :header="kindLabel(selectedMovement.kind)"
       :footer="false"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @close="selectedMovement = null"
     >
       <dl class="fund-movement-page__facts">

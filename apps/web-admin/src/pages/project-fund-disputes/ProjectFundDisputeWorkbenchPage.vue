@@ -114,6 +114,35 @@ const draft = reactive({
   revision: 0
 });
 
+const BASE_COUNTERPARTY_KIND_OPTIONS = [
+  { value: "organization", label: "合作单位 / 机构" },
+  { value: "person", label: "个人" },
+  { value: "owner", label: "业主 / 发包方" },
+  { value: "downstream_counterparty", label: "下游供应商 / 分包方" },
+  { value: "participating_company", label: "我方参与公司" }
+];
+const BASE_BASIS_KIND_OPTIONS = [
+  { value: "written_evidence", label: "书面协议或凭证" },
+  { value: "contract", label: "合同或补充协议" },
+  { value: "settlement", label: "已确认结算单" },
+  { value: "official_notice", label: "通知函或行政/司法文书" },
+  { value: "meeting_minutes", label: "会议纪要或审批决议" }
+];
+const counterpartyKindOptions = computed(() => {
+  const current = draft.counterpartyKind.trim();
+  if (current && !BASE_COUNTERPARTY_KIND_OPTIONS.some((option) => option.value === current)) {
+    return [...BASE_COUNTERPARTY_KIND_OPTIONS, { value: current, label: current }];
+  }
+  return BASE_COUNTERPARTY_KIND_OPTIONS;
+});
+const basisKindOptions = computed(() => {
+  const current = draft.basisKind.trim();
+  if (current && !BASE_BASIS_KIND_OPTIONS.some((option) => option.value === current)) {
+    return [...BASE_BASIS_KIND_OPTIONS, { value: current, label: current }];
+  }
+  return BASE_BASIS_KIND_OPTIONS;
+});
+
 const projectOptions = computed(() => projects.value.map((project) => ({
   value: project.id,
   label: `${project.code} · ${project.name}`
@@ -301,7 +330,7 @@ const actionTitle = computed(() => ({
 const actionDescription = computed(() => ({
   submit: "提交后会锁定本次金额、依据、业务日期和附件，后续复核确认将以本次内容为准。",
   attest: "项目经理或合同总监见证争议、实际持有主体和金额依据真实存在；见证人必须与准备人不同。",
-  confirm: "财务总监确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
+  confirm: "财务部主管确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
   return: "退回后会保留本次修改记录，财务修改后可重新提交。"
 }[pendingAction.value]));
 
@@ -717,7 +746,7 @@ async function sha256File(file: File) {
         <JgBusinessHelp
           title="办理与附件说明"
           placement="bottom-right"
-          text="按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。须提供真实有效业务依据方可登记金额；财务准备、项目经理或合同总监独立见证、财务总监确认。"
+          text="按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。须提供真实有效业务依据方可登记金额；财务准备、项目经理或合同主管核对、财务部主管确认。"
         />
         <t-button
           v-if="capabilities.prepare"
@@ -941,15 +970,20 @@ async function sha256File(file: File) {
       v-model:visible="draftVisible"
       :header="editingEntry ? '修改争议冻结资金草稿' : '登记争议冻结资金'"
       :confirm-btn="{ loading: submitting }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      top="4vh"
       width="720px"
       @confirm="saveDraft"
+      @closed="() => { if (!draftVisible) resetDraft(); }"
     >
       <t-form
         label-align="top"
         class="draft-form"
       >
         <t-form-item label="业务编号">
-          <t-input v-model="draft.businessCode" />
+          <t-input v-model="draft.businessCode" placeholder="例如 DJ-202612-001" />
         </t-form-item>
         <t-form-item label="争议类型">
           <t-select
@@ -958,13 +992,17 @@ async function sha256File(file: File) {
           />
         </t-form-item>
         <t-form-item label="相对方类型">
-          <t-input v-model="draft.counterpartyKind" />
+          <t-select
+            v-model="draft.counterpartyKind"
+            :options="counterpartyKindOptions"
+            placeholder="请选择相对方类型"
+          />
         </t-form-item>
-        <t-form-item label="相对方标识">
-          <t-input v-model="draft.counterpartyId" />
+        <t-form-item label="相对方编号或标识">
+          <t-input v-model="draft.counterpartyId" placeholder="合作单位编号或证件/业务标识" />
         </t-form-item>
         <t-form-item label="相对方名称">
-          <t-input v-model="draft.counterpartyNameSnapshot" />
+          <t-input v-model="draft.counterpartyNameSnapshot" placeholder="请输入对方单位或个人全称" />
         </t-form-item>
         <t-form-item label="资金当前持有主体">
           <t-select
@@ -1005,24 +1043,29 @@ async function sha256File(file: File) {
           <t-date-picker v-model="draft.occurredAt" />
         </t-form-item>
         <t-form-item label="依据类型">
-          <t-input v-model="draft.basisKind" />
+          <t-select
+            v-model="draft.basisKind"
+            :options="basisKindOptions"
+            placeholder="请选择依据类型"
+          />
         </t-form-item>
         <t-form-item label="关联业务单号（没有可留空，以所传附件为准）">
-          <t-input v-model="draft.basisBusinessIdOrEvidenceSha256" />
+          <t-input v-model="draft.basisBusinessIdOrEvidenceSha256" placeholder="选填" />
         </t-form-item>
-        <t-form-item label="外部案号或内部依据编号">
-          <t-input v-model="draft.referenceCode" />
+        <t-form-item label="外部案号或内部依据编号" class="draft-form__full">
+          <t-input v-model="draft.referenceCode" placeholder="选填" />
         </t-form-item>
-        <t-form-item label="争议摘要">
-          <t-textarea v-model="draft.disputeSummary" />
+        <t-form-item label="争议摘要" class="draft-form__full">
+          <t-textarea v-model="draft.disputeSummary" placeholder="请简述争议事由、金额来源与当前进展" />
         </t-form-item>
         <t-form-item
           v-if="draft.entryKind === 'release'"
           label="解决依据"
+          class="draft-form__full"
         >
-          <t-textarea v-model="draft.resolutionBasisSummary" />
+          <t-textarea v-model="draft.resolutionBasisSummary" placeholder="请说明和解、撤诉或判决等解除依据" />
         </t-form-item>
-        <t-form-item label="真实依据文件">
+        <t-form-item label="上传依据附件（合同/凭证/照片）" class="draft-form__full">
           <t-upload
             v-model="evidenceFiles"
             theme="file-flow"
@@ -1070,6 +1113,14 @@ async function sha256File(file: File) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-sm) var(--jg-space-md);
+  max-height: min(68vh, 620px);
+  overflow-y: auto;
+  padding-right: var(--jg-space-xs);
+  padding-bottom: var(--jg-space-md);
+}
+
+.draft-form__full {
+  grid-column: 1 / -1;
 }
 
 .restriction-rules-toggle {

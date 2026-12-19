@@ -788,7 +788,7 @@ onMounted(initPage);
 <template>
   <JgActionPageShell
     :title="isResubmit ? '修改并重新提交收回本金' : '登记收回出借本金'"
-    subtitle="按同一借款人跨项目借出时间从早到晚（FIFO）自动滚动抵扣；超收部分自动挂为待核对差额并优先抵扣后续补录或新出借。"
+    subtitle="按同一借款人跨项目借出时间从早到晚自动滚动抵扣；超收部分自动挂为待核对差额并优先抵扣后续补录或新出借。"
     :business-code="editCode"
     back-label="返回借款总台账"
     :busy="submitting"
@@ -939,7 +939,7 @@ onMounted(initPage);
         >
           <div class="repayment-form__preview-header">
             <div class="repayment-form__preview-title">
-              <strong>借款人滚动本金与 FIFO 抵扣实时预览：{{ currentBorrowerDisplayName || currentCounterpartyKey }}</strong>
+              <strong>借款人滚动本金与先后顺序抵扣实时预览：{{ currentBorrowerDisplayName || currentCounterpartyKey }}</strong>
               <t-tag
                 v-if="previewData && previewData.overdueSummary.overdueOriginCount > 0"
                 theme="danger"
@@ -1010,7 +1010,7 @@ onMounted(initPage);
               class="repayment-form__origin-preview"
             >
               <div class="repayment-form__origin-title">
-                预计按借出时间从早到晚（FIFO）自动冲抵以下出借记录：
+                预计按借出时间从早到晚自动冲抵以下出借记录：
               </div>
               <ul class="repayment-form__origin-list">
                 <li

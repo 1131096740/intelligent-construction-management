@@ -146,6 +146,21 @@ const draft = reactive({
   revision: 0
 });
 
+const BASE_BASIS_KIND_OPTIONS = [
+  { value: "written_evidence", label: "书面协议或凭证" },
+  { value: "contract", label: "合同或补充协议" },
+  { value: "settlement", label: "已确认结算单" },
+  { value: "official_notice", label: "通知函或行政/司法文书" },
+  { value: "meeting_minutes", label: "会议纪要或审批决议" }
+];
+const basisKindOptions = computed(() => {
+  const current = draft.basisKind.trim();
+  if (current && !BASE_BASIS_KIND_OPTIONS.some((option) => option.value === current)) {
+    return [...BASE_BASIS_KIND_OPTIONS, { value: current, label: current }];
+  }
+  return BASE_BASIS_KIND_OPTIONS;
+});
+
 const projectOptions = computed(() => projects.value.map((project) => ({
   value: project.id,
   label: `${project.code} · ${project.name}`
@@ -316,7 +331,7 @@ const actionTitle = computed(() => ({
 const actionDescription = computed(() => ({
   submit: "提交后会锁定本次金额、依据、业务日期和附件，后续复核确认将以本次内容为准。",
   attest: "项目经理见证表示该未来支出责任和金额依据真实存在；见证人必须与准备人不同。",
-  confirm: "财务总监确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
+  confirm: "财务部主管确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
   return: "退回后会保留本次修改记录，财务修改后可重新提交。"
 }[pendingAction.value]));
 
@@ -740,7 +755,7 @@ async function sha256File(file: File) {
         <JgBusinessHelp
           title="办理与附件说明"
           placement="bottom-right"
-          text="按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。须提供真实有效业务依据方可登记金额；财务准备、项目经理独立见证、财务总监确认。"
+          text="按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。须提供真实有效业务依据方可登记金额；财务准备、项目经理核对、财务部主管确认。"
         />
         <t-button
           v-if="capabilities.prepare"
@@ -969,11 +984,16 @@ async function sha256File(file: File) {
       v-model:visible="draftVisible"
       :header="editingEntry ? '修改收尾与质保预留金草稿' : '登记收尾与质保预留金'"
       :confirm-btn="{ loading: submitting }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      top="4vh"
       width="720px"
       @confirm="saveDraft"
+      @closed="() => { if (!draftVisible) resetDraft(); }"
     >
       <t-form label-align="top" class="draft-form">
-        <t-form-item label="业务编号"><t-input v-model="draft.businessCode" /></t-form-item>
+        <t-form-item label="业务编号"><t-input v-model="draft.businessCode" placeholder="例如 ZY-202612-001" /></t-form-item>
         <t-form-item label="准备原因类型">
           <t-select v-model="draft.reasonKind" :options="[
             { value: 'warranty_or_remediation', label: '质保、返修或缺陷整改' },
@@ -982,7 +1002,7 @@ async function sha256File(file: File) {
             { value: 'other_approved_necessary', label: '其他已批准必要准备' }
           ]" />
         </t-form-item>
-        <t-form-item label="事项名称"><t-input v-model="draft.title" /></t-form-item>
+        <t-form-item label="事项名称"><t-input v-model="draft.title" placeholder="请输入事项简称" /></t-form-item>
         <t-form-item label="资金当前持有主体">
           <t-select
             :value="`${draft.fundHolderKind}:${draft.fundHolderId}`"
@@ -1009,11 +1029,17 @@ async function sha256File(file: File) {
           />
         </t-form-item>
         <t-form-item label="业务发生日"><t-date-picker v-model="draft.occurredAt" /></t-form-item>
-        <t-form-item label="依据类型"><t-input v-model="draft.basisKind" /></t-form-item>
-        <t-form-item label="关联业务单号（没有可留空，以所传附件为准）"><t-input v-model="draft.basisBusinessIdOrEvidenceSha256" /></t-form-item>
-        <t-form-item label="依据摘要"><t-textarea v-model="draft.basisSummary" /></t-form-item>
-        <t-form-item label="本次登记原因"><t-textarea v-model="draft.reason" /></t-form-item>
-        <t-form-item label="真实依据文件">
+        <t-form-item label="依据类型">
+          <t-select
+            v-model="draft.basisKind"
+            :options="basisKindOptions"
+            placeholder="请选择依据类型"
+          />
+        </t-form-item>
+        <t-form-item label="关联业务单号（没有可留空，以所传附件为准）"><t-input v-model="draft.basisBusinessIdOrEvidenceSha256" placeholder="选填" /></t-form-item>
+        <t-form-item label="依据摘要" class="draft-form__full"><t-textarea v-model="draft.basisSummary" placeholder="请简述预留依据与核对要点" /></t-form-item>
+        <t-form-item label="本次登记原因" class="draft-form__full"><t-textarea v-model="draft.reason" placeholder="请说明本次建立或调整预留金的原因" /></t-form-item>
+        <t-form-item label="上传依据附件（合同/凭证/照片）" class="draft-form__full">
           <t-upload v-model="evidenceFiles" theme="file-flow" :auto-upload="false" :multiple="false" :upload-button="null" :cancel-upload-button="null" tips="依据文件将在提交登记时一并上传。" />
         </t-form-item>
       </t-form>
@@ -1053,6 +1079,14 @@ async function sha256File(file: File) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-sm) var(--jg-space-md);
+  max-height: min(68vh, 620px);
+  overflow-y: auto;
+  padding-right: var(--jg-space-xs);
+  padding-bottom: var(--jg-space-md);
+}
+
+.draft-form__full {
+  grid-column: 1 / -1;
 }
 
 .restriction-rules-toggle {

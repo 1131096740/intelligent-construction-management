@@ -432,7 +432,7 @@ onMounted(load);
           </div>
           <div>
             <dt>资金账户影响</dt>
-            <dd>不动资金账户余额（借出与借入双边同步 FIFO 冲抵）</dd>
+            <dd>不动资金账户余额（借出与借入双边按借出先后顺序对抵）</dd>
           </div>
           <div>
             <dt>双方互抵依据</dt>
@@ -526,12 +526,16 @@ onMounted(load);
       v-model:visible="confirmDialogVisible"
       header="财务主管复核确认双向互抵"
       :confirm-btn="{ content: '确认生效', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       width="560px"
       @confirm="submitConfirm"
+      @closed="() => { if (!confirmDialogVisible) { confirmForm.reviewNote = ''; confirmForm.confirmationPassword = ''; } }"
     >
       <div class="bilateral-detail__dialog-body">
         <p>
-          确认生效后将不动任何资金账户余额，同时在借出侧与借入侧同步按 FIFO 扣减本金（若期间双边可抵扣余额不足将自动拦截）；必须输入本人当前登录密码二次确认。
+          确认生效后将不动任何资金账户余额，同时在借出侧与借入侧按借出先后顺序扣减本金（若期间双边可抵扣余额不足将自动拦截）；必须输入本人当前登录密码二次确认。
         </p>
         <t-textarea
           v-model="confirmForm.reviewNote"
@@ -551,7 +555,11 @@ onMounted(load);
       v-model:visible="returnDialogVisible"
       header="退回修改"
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="submitReturn"
+      @closed="() => { if (!returnDialogVisible) { returnForm.returnReason = ''; } }"
     >
       <div class="bilateral-detail__dialog-body">
         <t-textarea
@@ -566,7 +574,11 @@ onMounted(load);
       v-model:visible="cancelDialogVisible"
       header="作废放弃退回单"
       :confirm-btn="{ content: '确认作废放弃', theme: 'danger', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="submitCancel"
+      @closed="() => { if (!cancelDialogVisible) { cancelForm.cancelReason = ''; } }"
     >
       <div class="bilateral-detail__dialog-body">
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。</p>
@@ -580,13 +592,17 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="reverseDialogVisible"
-      header="冲销作废双向显式互抵"
+      header="冲销作废双方欠款互抵"
       :confirm-btn="{ content: '确认冲销作废', theme: 'danger', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="submitReverse"
+      @closed="() => { if (!reverseDialogVisible) { reverseForm.reason = ''; reverseForm.confirmationPassword = ''; } }"
     >
       <div class="bilateral-detail__dialog-body">
         <p>
-          冲销作废为不可逆高危操作：将同步撤回借出侧与借入侧本笔互抵并自动重算 FIFO（若冲销后将导致借入侧既有在途/已批正式归还申请或借出侧坏账核销超额则会被系统拦截），必须输入本人当前登录密码二次确认。
+          冲销作废为不可逆高危操作：将同步撤回借出侧与借入侧本笔互抵并自动按借出先后顺序重算（若冲销后将导致借入侧既有在途/已批正式归还申请或借出侧坏账核销超额则会被系统拦截），必须输入本人当前登录密码二次确认。
         </p>
         <t-textarea
           v-model="reverseForm.reason"
