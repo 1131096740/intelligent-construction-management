@@ -74,7 +74,9 @@ function makeBaseTx(actorRoles: readonly string[]): MockTx {
     actualPurchaseBatch: { findMany: jest.fn().mockResolvedValue([]) },
     bankFeeRegistration: { findMany: jest.fn().mockResolvedValue([]) },
     projectCashReturnRegistration: { findMany: jest.fn().mockResolvedValue([]) },
-    nonOperatingIncomeRegistration: { findMany: jest.fn().mockResolvedValue([]) }
+    nonOperatingIncomeRegistration: { findMany: jest.fn().mockResolvedValue([]) },
+    companyHistoryExpenseFact: { findMany: jest.fn().mockResolvedValue([]) },
+    offlinePaidBackfillRecord: { findMany: jest.fn().mockResolvedValue([]) }
   };
 }
 
@@ -1305,6 +1307,220 @@ describe("FinanceReportsService", () => {
         nonOperatingIncomeYuan: "2000.00",
         netCompanyOverheadYuan: "-1499.75"
       });
+    });
+
+    it("includes net CompanyHistoryExpenseFact and non-project non-loan OfflinePaidBackfillRecord while excluding employee_loan", async () => {
+      const tx = makeBaseTx(["chairman"]);
+      (tx.companyEntity as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "co-ss", name: "云南署舜建筑有限公司" },
+        { id: "co-gx", name: "云南亘旭商贸有限责任公司" }
+      ]);
+
+      // Company history expenses:
+      // - f-keep: original 1000.00 in March (kept)
+      // - f-old: original 500.00 in March, reversed by f-rev, replaced by f-new 620.50 in April (only f-new kept!)
+      // - f-prev-year: 2025-12-31 (excluded by year filter)
+      (tx.companyHistoryExpenseFact as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "f-keep",
+          entryKind: "original",
+          adjustsFactId: null,
+          businessRef: "GSFY-001",
+          companyEntityId: "co-ss",
+          companyNameSnapshot: "云南署舜建筑有限公司",
+          occurredAt: new Date("2026-03-10T00:00:00.000Z"),
+          costCategoryCode: "office_expense",
+          costCents: 100_000n,
+          valuesSnapshot: { sourceDescription: "房租物业费" }
+        },
+        {
+          id: "f-old",
+          entryKind: "original",
+          adjustsFactId: null,
+          businessRef: "GSFY-002",
+          companyEntityId: "co-gx",
+          companyNameSnapshot: "云南亘旭商贸有限责任公司",
+          occurredAt: new Date("2026-03-15T00:00:00.000Z"),
+          costCategoryCode: "office_expense",
+          costCents: 50_000n,
+          valuesSnapshot: { sourceDescription: "差旅费（待更正原值）" }
+        },
+        {
+          id: "f-rev",
+          entryKind: "reversal",
+          adjustsFactId: "f-old",
+          businessRef: "GSFY-002",
+          companyEntityId: "co-gx",
+          companyNameSnapshot: "云南亘旭商贸有限责任公司",
+          occurredAt: new Date("2026-03-15T00:00:00.000Z"),
+          costCategoryCode: "office_expense",
+          costCents: -50_000n,
+          valuesSnapshot: { sourceDescription: "差旅费（冲销）" }
+        },
+        {
+          id: "f-new",
+          entryKind: "replacement",
+          adjustsFactId: "f-old",
+          businessRef: "GSFY-002",
+          companyEntityId: "co-gx",
+          companyNameSnapshot: "云南亘旭商贸有限责任公司",
+          occurredAt: new Date("2026-04-02T00:00:00.000Z"),
+          costCategoryCode: "office_expense",
+          costCents: 62_050n,
+          valuesSnapshot: { sourceDescription: "差旅费（更正后）" }
+        },
+        {
+          id: "f-prev-year",
+          entryKind: "original",
+          adjustsFactId: null,
+          businessRef: "GSFY-OLD",
+          companyEntityId: "co-ss",
+          companyNameSnapshot: "云南署舜建筑有限公司",
+          occurredAt: new Date("2025-12-31T00:00:00.000Z"),
+          costCategoryCode: "office_expense",
+          costCents: 999_900n,
+          valuesSnapshot: { sourceDescription: "跨年费用" }
+        }
+      ]);
+
+      // Non-project offline paid backfills:
+      // - bf-reimb (included_in_opening, expense_reimbursement): 200.00 in March -> INCLUDED
+      // - bf-inc (post_opening_deduct, incidental_expense): 300.25 in April -> INCLUDED
+      // - bf-loan (employee_loan): 50000.00 in March -> STRICTLY EXCLUDED (even if mock ignores where clause!)
+      // - bf-project (projectId !== null): 800.00 -> STRICTLY EXCLUDED
+      // - bf-reversed (reversedAt !== null): 400.00 -> STRICTLY EXCLUDED
+      (tx.offlinePaidBackfillRecord as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "bf-reimb",
+          code: "BL-20260320-001",
+          status: "confirmed",
+          reversedAt: null,
+          projectId: null,
+          businessType: "expense_reimbursement",
+          accountNameSnapshot: "署舜建行1095",
+          companyEntityId: "co-ss",
+          payeeName: "张三",
+          summary: "办公耗材报销",
+          paidOn: "2026-03-20",
+          paidAmountCents: 20_000n
+        },
+        {
+          id: "bf-inc",
+          code: "BL-20260405-002",
+          status: "confirmed",
+          reversedAt: null,
+          projectId: null,
+          businessType: "incidental_expense",
+          accountNameSnapshot: "亘旭建行",
+          companyEntityId: "co-gx",
+          payeeName: "税务局",
+          summary: "税费直接缴纳",
+          paidOn: "2026-04-05",
+          paidAmountCents: 30_025n
+        },
+        {
+          id: "bf-loan",
+          code: "BL-20260325-003",
+          status: "confirmed",
+          reversedAt: null,
+          projectId: null,
+          businessType: "employee_loan",
+          accountNameSnapshot: "署舜建行1095",
+          companyEntityId: "co-ss",
+          payeeName: "李四",
+          summary: "员工暂支备用金",
+          paidOn: "2026-03-25",
+          paidAmountCents: 5_000_000n
+        },
+        {
+          id: "bf-project",
+          code: "BL-20260326-004",
+          status: "confirmed",
+          reversedAt: null,
+          projectId: "proj-1",
+          businessType: "incidental_expense",
+          accountNameSnapshot: "署舜建行1095",
+          companyEntityId: "co-ss",
+          payeeName: "供应商",
+          summary: "项目成本不应入公司费用",
+          paidOn: "2026-03-26",
+          paidAmountCents: 80_000n
+        },
+        {
+          id: "bf-reversed",
+          code: "BL-20260327-005",
+          status: "confirmed",
+          reversedAt: new Date("2026-03-28T00:00:00.000Z"),
+          projectId: null,
+          businessType: "incidental_expense",
+          accountNameSnapshot: "署舜建行1095",
+          companyEntityId: "co-ss",
+          payeeName: "已冲销对象",
+          summary: "已冲销补录不应计入",
+          paidOn: "2026-03-27",
+          paidAmountCents: 40_000n
+        }
+      ]);
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+
+      // Verify Prisma query filters explicitly exclude employee_loan and project-scoped backfills
+      const yearly = await service.getCompanyOverheadReport("u-boss", { year: "2026" }, fixedNow);
+      expect(
+        (tx.offlinePaidBackfillRecord as Record<string, jest.Mock>).findMany
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            projectId: null,
+            status: "confirmed",
+            reversedAt: null,
+            businessType: { not: "employee_loan" }
+          }
+        })
+      );
+
+      // Yearly total = 1000.00 (f-keep) + 620.50 (f-new) + 200.00 (bf-reimb) + 300.25 (bf-inc) = 2120.75
+      expect(yearly.summary).toEqual({
+        reimbursementExpenseYuan: "2120.75",
+        generalProcurementYuan: "0.00",
+        bankFeeYuan: "0.00",
+        cashReturnFeeYuan: "0.00",
+        badDebtLossYuan: "0.00",
+        totalOverheadExpenseYuan: "2120.75",
+        nonOperatingIncomeYuan: "0.00",
+        netCompanyOverheadYuan: "2120.75"
+      });
+      expect(yearly.recentItems.map((item) => item.id)).toEqual([
+        "bf-inc",
+        "f-new",
+        "bf-reimb",
+        "f-keep"
+      ]);
+      expect(yearly.recentItems.find((item) => item.id === "bf-loan")).toBeUndefined();
+      expect(yearly.recentItems.find((item) => item.id === "f-old")).toBeUndefined();
+      expect(yearly.recentItems.find((item) => item.id === "f-rev")).toBeUndefined();
+      expect(yearly.recentItems.find((item) => item.id === "bf-reimb")?.categoryLabel).toBe(
+        "线下补录员工报销"
+      );
+      expect(yearly.recentItems.find((item) => item.id === "bf-inc")?.categoryLabel).toBe(
+        "线下补录公司费用"
+      );
+      expect(yearly.recentItems.find((item) => item.id === "f-keep")?.categoryLabel).toBe(
+        "公司历史日常费用"
+      );
+
+      // March total = 1000.00 (f-keep) + 200.00 (bf-reimb) = 1200.00
+      const march = await service.getCompanyOverheadReport(
+        "u-boss",
+        { year: "2026", month: "3" },
+        fixedNow
+      );
+      expect(march.summary.reimbursementExpenseYuan).toBe("1200.00");
+      expect(march.summary.totalOverheadExpenseYuan).toBe("1200.00");
     });
   });
 

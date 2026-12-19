@@ -2107,7 +2107,9 @@ export class FinanceReportsService {
         bankFees,
         cashReturns,
         writeOffs,
-        nonOperatingIncomes
+        nonOperatingIncomes,
+        companyHistoryExpenseFacts,
+        nonProjectOfflineBackfills
       ] = await Promise.all([
         tx.companyEntity.findMany({ select: { id: true, name: true } }),
         typeof tx.expenseClaim?.findMany === "function"
@@ -2236,6 +2238,46 @@ export class FinanceReportsService {
                 amountCents: true,
                 receivedOn: true,
                 note: true
+              }
+            })
+          : Promise.resolve([]),
+        typeof tx.companyHistoryExpenseFact?.findMany === "function"
+          ? tx.companyHistoryExpenseFact.findMany({
+              select: {
+                id: true,
+                entryKind: true,
+                adjustsFactId: true,
+                businessRef: true,
+                companyEntityId: true,
+                companyNameSnapshot: true,
+                occurredAt: true,
+                costCategoryCode: true,
+                costCents: true,
+                valuesSnapshot: true
+              }
+            })
+          : Promise.resolve([]),
+        typeof tx.offlinePaidBackfillRecord?.findMany === "function"
+          ? tx.offlinePaidBackfillRecord.findMany({
+              where: {
+                projectId: null,
+                status: "confirmed",
+                reversedAt: null,
+                businessType: { not: "employee_loan" }
+              },
+              select: {
+                id: true,
+                code: true,
+                status: true,
+                reversedAt: true,
+                projectId: true,
+                businessType: true,
+                accountNameSnapshot: true,
+                companyEntityId: true,
+                payeeName: true,
+                summary: true,
+                paidOn: true,
+                paidAmountCents: true
               }
             })
           : Promise.resolve([])
@@ -2431,6 +2473,79 @@ export class FinanceReportsService {
           amountCents,
           direction: "expense",
           detailPath: `/费用与报销/${encodeURIComponent(claim.id)}`
+        });
+      }
+
+      // 4A-2. 公司历史日常费用（排除已被 reversal 冲销的原/替代记录及 reversal 负记录自身，避免重复计入）
+      const reversedHistoryFactIds = new Set(
+        companyHistoryExpenseFacts
+          .filter((fact) => fact.entryKind === "reversal" && fact.adjustsFactId)
+          .map((fact) => fact.adjustsFactId as string)
+      );
+      for (const fact of companyHistoryExpenseFacts) {
+        if (fact.entryKind === "reversal" || reversedHistoryFactIds.has(fact.id)) continue;
+        const snapshot =
+          fact.valuesSnapshot &&
+          typeof fact.valuesSnapshot === "object" &&
+          !Array.isArray(fact.valuesSnapshot)
+            ? (fact.valuesSnapshot as Record<string, unknown>)
+            : {};
+        const sourceDescription =
+          typeof snapshot.sourceDescription === "string" ? snapshot.sourceDescription.trim() : "";
+        const occurredOn = chinaDateOnly(fact.occurredAt);
+        const companyName =
+          fact.companyNameSnapshot?.trim() ||
+          companyNameById.get(fact.companyEntityId) ||
+          "公司统筹";
+        recordItem({
+          id: fact.id,
+          occurredOn,
+          field: "reimbursementExpenseCents",
+          category: "company_history_expense",
+          categoryLabel: "公司历史日常费用",
+          companyOrAccountName: companyName,
+          summary: sourceDescription
+            ? `${fact.businessRef} · ${sourceDescription}`
+            : `${fact.businessRef} · 历史日常费用`,
+          amountCents: fact.costCents,
+          direction: "expense",
+          detailPath: "/历史费用核实入账"
+        });
+      }
+
+      // 4A-3. 无项目非借款线下已付补录（严防 employee_loan 员工暂支误算进公司费用）
+      for (const backfill of nonProjectOfflineBackfills) {
+        if (
+          backfill.projectId !== null ||
+          backfill.status !== "confirmed" ||
+          backfill.reversedAt !== null ||
+          backfill.businessType === "employee_loan"
+        ) {
+          continue;
+        }
+        const categoryLabel =
+          backfill.businessType === "incidental_expense"
+            ? "线下补录公司费用"
+            : backfill.businessType === "expense_reimbursement"
+              ? "线下补录员工报销"
+              : backfill.businessType === "spot_procurement_payment"
+                ? "线下补录零星采购"
+                : "线下补录公司费用";
+        const companyName =
+          (backfill.companyEntityId ? companyNameById.get(backfill.companyEntityId) : undefined) ||
+          backfill.accountNameSnapshot?.trim() ||
+          "公司统筹";
+        recordItem({
+          id: backfill.id,
+          occurredOn: backfill.paidOn,
+          field: "reimbursementExpenseCents",
+          category: "offline_paid_backfill_expense",
+          categoryLabel,
+          companyOrAccountName: companyName,
+          summary: `${backfill.code} · ${backfill.payeeName} · ${backfill.summary}`,
+          amountCents: backfill.paidAmountCents,
+          direction: "expense",
+          detailPath: `/线下已付补录/${encodeURIComponent(backfill.id)}`
         });
       }
 

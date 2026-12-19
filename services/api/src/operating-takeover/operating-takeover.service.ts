@@ -756,7 +756,16 @@ export class OperatingTakeoverService {
       isSelfOperated,
       generalContractorCompanyEntityId: project.generalContractorCompanyEntityId ?? null
     });
-    const impacts = this.impacts(row.sceneKey, amountCents, values, subjects, returnImpactKind, returnFundsImpactKind, isSelfOperated);
+    const impacts = this.impacts(
+      row.sceneKey,
+      amountCents,
+      values,
+      subjects,
+      returnImpactKind,
+      returnFundsImpactKind,
+      isSelfOperated,
+      row.id
+    );
     if (!OPERATING_FACT_KINDS.includes(factKind) || !impacts.length) throw new BadRequestException("历史接管行未能生成合法经营事实");
     const confirmation = batch.confirmations?.find((item) => item.profession === "finance") ?? batch.confirmations?.[0];
     const confirmedAt = confirmation?.confirmedAt ?? new Date();
@@ -900,11 +909,15 @@ export class OperatingTakeoverService {
     }
   }
 
-  private impacts(sceneKey: string, amountCents: bigint, values: Record<string, unknown>, subjects: OperatingFactSubjects, returnImpactKind?: "estimated_clearing_expense" | "confirmed_cost", returnFundsImpactKind: "construction_enterprise_funds_release" | "construction_enterprise_funds_increase" | "construction_enterprise_funds_freeze" | "construction_enterprise_funds_decrease" = "construction_enterprise_funds_increase", isSelfOperated = false): OperatingImpactInput[] {
+  private impacts(sceneKey: string, amountCents: bigint, values: Record<string, unknown>, subjects: OperatingFactSubjects, returnImpactKind?: "estimated_clearing_expense" | "confirmed_cost", returnFundsImpactKind: "construction_enterprise_funds_release" | "construction_enterprise_funds_increase" | "construction_enterprise_funds_freeze" | "construction_enterprise_funds_decrease" = "construction_enterprise_funds_increase", isSelfOperated = false, sourceBusinessId = ""): OperatingImpactInput[] {
     if (isSelfOperated && SELF_OPERATED_FORBIDDEN_TAKEOVER_SCENES.has(sceneKey)) {
       throw new BadRequestException("自营总包项目无外部施工企业，不支持施工企业专用历史接管场景");
     }
-    const impact = (key: string, impactKind: OperatingImpactKind, direction: "increase" | "decrease" | "notice", subjectRole?: OperatingSubjectRole, subject?: OperatingSubjectReference): OperatingImpactInput => ({ idempotencyKey: `${key}:${amountCents.toString()}`, sourceImpactKey: key, impactKind, direction, amountCents, subjectRole, subject, costCategoryCode: textValue(values.costCategoryCode) as PrimaryCostCategoryCode | undefined, description: textValue(values.sourceDescription), impactSnapshot: { sceneKey } });
+    const normalizedSourceBusinessId = sourceBusinessId.trim();
+    if (!normalizedSourceBusinessId) {
+      throw new BadRequestException("历史接管影响分录缺少来源业务行标识");
+    }
+    const impact = (key: string, impactKind: OperatingImpactKind, direction: "increase" | "decrease" | "notice", subjectRole?: OperatingSubjectRole, subject?: OperatingSubjectReference): OperatingImpactInput => ({ idempotencyKey: `${normalizedSourceBusinessId}:${key}:${amountCents.toString()}`, sourceImpactKey: key, impactKind, direction, amountCents, subjectRole, subject, costCategoryCode: textValue(values.costCategoryCode) as PrimaryCostCategoryCode | undefined, description: textValue(values.sourceDescription), impactSnapshot: { sceneKey } });
     switch (sceneKey) {
       case "owner_settlement": return [impact("income", "confirmed_income", "increase", "creditor", subjects.creditor), impact("receivable", "receivable_increase", "increase", "debtor", subjects.debtor)];
       case "owner_payment": return [impact("receivable", "receivable_decrease", "decrease", "actual_payer", subjects.actualPayer), impact("funds", isSelfOperated ? "company_project_funds_increase" : "construction_enterprise_funds_increase", "increase", "payee", subjects.payee)];
