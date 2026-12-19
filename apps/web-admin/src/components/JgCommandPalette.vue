@@ -10,6 +10,7 @@ import {
   type CommandPaletteItem
 } from "../lib/command-palette";
 import { openRouteInNewTab } from "../lib/new-tab-navigation";
+import { useFocusTrap } from "../lib/use-focus-trap";
 import type { AdminNavigationItem } from "../routes/route-records";
 import JgNavIcon from "./JgNavIcon.vue";
 
@@ -29,9 +30,17 @@ const emit = defineEmits<{
 const router = useRouter();
 const searchQuery = ref("");
 const activeIndex = ref(0);
+const paletteRef = ref<HTMLElement | null>(null);
 const inputWrapRef = ref<HTMLElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
-let previouslyFocused: HTMLElement | null = null;
+const isPaletteOpen = computed(() => props.visible && !props.disabled);
+
+useFocusTrap({
+  active: isPaletteOpen,
+  containerRef: paletteRef,
+  initialFocus: () => inputWrapRef.value?.querySelector<HTMLInputElement>("input"),
+  onEscape: close
+});
 
 const recentRecords = computed(() => {
   // Re-evaluate whenever dialog opens or userId changes
@@ -72,21 +81,11 @@ watch(searchQuery, () => {
 });
 
 watch(
-  () => props.visible,
-  async (open) => {
+  isPaletteOpen,
+  (open) => {
     if (open) {
-      previouslyFocused =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       searchQuery.value = "";
       activeIndex.value = 0;
-      await nextTick();
-      const inputEl = inputWrapRef.value?.querySelector<HTMLInputElement>("input");
-      inputEl?.focus();
-    } else if (previouslyFocused?.isConnected) {
-      const target = previouslyFocused;
-      previouslyFocused = null;
-      await nextTick();
-      target.focus();
     }
   }
 );
@@ -178,18 +177,24 @@ onBeforeUnmount(() => {
 
 <template>
   <t-dialog
-    :visible="visible && !disabled"
+    :visible="isPaletteOpen"
     class="jg-command-palette"
     :header="false"
     :footer="false"
     :close-btn="false"
+    :close-on-esc-keydown="false"
     width="min(620px, calc(100dvw - 24px))"
     placement="top"
     @close="close"
     @update:visible="(val: boolean) => emit('update:visible', val)"
   >
     <div
+      ref="paletteRef"
       class="jg-cmd"
+      role="dialog"
+      aria-modal="true"
+      aria-label="快捷跳转与全局搜索"
+      tabindex="-1"
       @keydown="handlePaletteKeydown"
     >
       <div

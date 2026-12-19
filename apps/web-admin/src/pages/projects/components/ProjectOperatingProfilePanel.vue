@@ -88,7 +88,7 @@
             {{ profile.constructionEnterprise.creditCode || "未登记" }}
           </t-descriptions-item>
           <t-descriptions-item label="生效日">
-            {{ profile.constructionEnterprise.effectiveFrom }}
+            {{ formatBeijingDate(profile.constructionEnterprise.effectiveFrom) }}
           </t-descriptions-item>
           <t-descriptions-item label="锁定状态">
             绑定后固定，不提供更换
@@ -114,7 +114,7 @@
             {{ profile.generalContractorCompany.creditCode || "未登记" }}
           </t-descriptions-item>
           <t-descriptions-item label="生效日">
-            {{ profile.generalContractorCompany.effectiveFrom }}
+            {{ formatBeijingDate(profile.generalContractorCompany.effectiveFrom) }}
           </t-descriptions-item>
           <t-descriptions-item label="锁定状态">
             绑定后固定，不可更换或切换模式
@@ -219,7 +219,10 @@
           </t-space>
         </template>
         <template #status="{ row }">
-          <t-tag :theme="row.status === 'active' ? 'success' : 'default'">
+          <t-tag
+            variant="light"
+            :theme="row.status === 'active' ? 'success' : 'default'"
+          >
             {{ row.status === "scheduled_active" ? "待生效" : row.status === "active" ? "参与中" : row.status === "scheduled_inactive" ? "已安排停止" : "已停止新增业务" }}
           </t-tag>
         </template>
@@ -313,6 +316,7 @@ import {
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { formatBeijingDate } from "../../../lib/date-display";
 import {
   addProjectParticipatingCompany,
   assignProjectConstructionEnterprise,

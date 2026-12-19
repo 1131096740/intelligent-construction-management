@@ -1017,7 +1017,7 @@ export class ExpenseClaimService {
     const exactLines = lines.some((line) => line.amountYuan !== undefined);
     const exact = input.requestedAmountYuan !== undefined;
     if (exact && (claimType !== "reimbursement" || input.requestedAmountCents !== undefined)) {
-      throw new BadRequestException("只有费用报销可以使用元金额，同一申请不能同时填写元和分");
+      throw new BadRequestException("仅费用报销支持当前金额格式，同一申请请统一按元填写");
     }
     if (exact !== exactLines) throw new BadRequestException("申请金额与费用明细必须使用相同的金额口径");
     const exactAmounts = exact ? exactReimbursementAmounts(lines, input.requestedAmountYuan) : null;

@@ -173,19 +173,24 @@
     header="合同正文样张"
     width="min(960px, 94vw)"
     :footer="false"
+    :destroy-on-close="true"
     @close="closePreview"
   >
-    <iframe
+    <ContinuousPdfPreview
       v-if="previewUrl"
-      :src="previewUrl"
-      title="合同正文样张 PDF"
-      class="sample-preview"
+      :url="previewUrl"
+      :blob="previewBlob"
+      context-label="合同正文样张 PDF"
+      :allow-download="true"
+      download-label="下载 PDF"
+      @download="downloadPreviewBlob"
     />
   </t-dialog>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { saveBlob } from "../../api/core-flow-read.api";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
@@ -197,6 +202,8 @@ import { formatUnknownApiError } from "../../api/error-message";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { richContractTypeLabels } from "../contracts/contract-detail.config";
 
+const ContinuousPdfPreview = defineAsyncComponent(() => import("../../components/files/ContinuousPdfPreview.vue"));
+
 const definitions = ref<ContractRichTemplateDefinition[]>([]);
 const drafts = ref<Partial<Record<ContractHtmlTemplateKey, ContractRichTemplateContent>>>({});
 const selectedKey = ref<ContractHtmlTemplateKey>("material_purchase");
@@ -205,6 +212,7 @@ const error = ref("");
 const operation = ref<"preview" | "write" | null>(null);
 const confirmation = ref<"publish" | "reset" | null>(null);
 const previewUrl = ref("");
+const previewBlob = shallowRef<Blob | null>(null);
 let active = true;
 const selected = computed(() => definitions.value.find(item => item.key === selectedKey.value));
 const options = computed(() => definitions.value.map(item => ({ value: item.key, label: richContractTypeLabels[item.key] })));
@@ -296,6 +304,7 @@ async function preview() {
     const blob = await previewWithCapability(selectedKey.value, form.value);
     if (active) {
       closePreview();
+      previewBlob.value = blob;
       previewUrl.value = URL.createObjectURL(blob);
     }
   } catch (failure) {
@@ -305,9 +314,16 @@ async function preview() {
   }
 }
 
+function downloadPreviewBlob() {
+  if (!previewBlob.value) return;
+  const label = richContractTypeLabels[selectedKey.value] || "合同正文样张";
+  saveBlob(previewBlob.value, `${label}-样张.pdf`);
+}
+
 function closePreview() {
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
   previewUrl.value = "";
+  previewBlob.value = null;
 }
 
 onMounted(load);
@@ -326,11 +342,5 @@ onBeforeUnmount(() => {
 
 .studio h3 {
   margin: 0;
-}
-
-.sample-preview {
-  width: 100%;
-  height: 65vh;
-  border: 0;
 }
 </style>

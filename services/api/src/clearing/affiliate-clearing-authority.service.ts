@@ -702,7 +702,7 @@ export class AffiliateClearingAuthorityService {
 
   async createAuthority(actorUserId: string, input: CreateAffiliateClearingAuthorityDto) {
     validateAuthorityCommand(input);
-    if (input.expectedRevision !== 0) throw new ConflictException("新建权威版本的 expectedRevision 必须为 0");
+    if (input.expectedRevision !== 0) throw new ConflictException("新建名册版本的起始版本号须为 0，请刷新页面后重试");
     if (!Array.isArray(input.wageLines) || !Array.isArray(input.guaranteeObligations)) {
       throw new BadRequestException("权威版本必须同时提供工资行和保证金义务数组");
     }
@@ -718,12 +718,12 @@ export class AffiliateClearingAuthorityService {
       const existing = await tx.affiliateClearingAuthorityVersion.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
       const requestFingerprint = buildAuthorityFingerprint({ action: "create", input });
       if (existing) {
-        if (existing.requestFingerprint !== requestFingerprint) throw new ConflictException("同幂等键载荷不同，拒绝重放");
+        if (existing.requestFingerprint !== requestFingerprint) throw new ConflictException("该操作编号已用于其他请求，请刷新页面后重新提交");
         return this.publicAuthority(existing);
       }
 
       const contract = await this.findContractBySelection(actorUserId, input.contractSelectionRef, tx);
-      if (!contract) throw new ConflictException("authority selectionRef 已失效");
+      if (!contract) throw new ConflictException("所选权威来源已失效，请刷新列表后重新选择");
       await assertProjectAllowsClearingAuthority(tx, contract.projectId);
       const assignment = await tx.projectAffiliateAssignment.findFirst({
         where: {
@@ -767,7 +767,7 @@ export class AffiliateClearingAuthorityService {
         this.resolveWageLine(actorUserId, contract, people, roles, line, tx)
       ));
       const coverageKinds = new Set(resolvedWageLines.map((line) => line.coverageKind));
-      if (coverageKinds.size > 1) throw new ConflictException("同一权威名册版本不得混用 PERSON 和 ROLE_SUMMARY");
+      if (coverageKinds.size > 1) throw new ConflictException("同一份名册版本中不能同时混用“按人”与“按岗位汇总”两种口径");
       const coverageKind = resolvedWageLines[0]?.coverageKind ?? "ROLE_SUMMARY";
       const versionNo = (previous?.versionNo ?? 0) + 1;
       const authorityId = randomUUID();
@@ -924,7 +924,7 @@ export class AffiliateClearingAuthorityService {
     tx?: AuthorityTx
   ): Promise<ResolvedAffiliateClearingAuthority> {
     validateAuthorityCommand(input);
-    if (input.expectedRevision !== 0) throw new ConflictException("新建权威清算事项的 expectedRevision 必须为 0");
+    if (input.expectedRevision !== 0) throw new ConflictException("新建清算事项的起始版本号须为 0，请刷新页面后重试");
     if (!input.delegatorUserId) await this.assertDirectAction(actorUserId, "clearing.prepare");
     const now = new Date();
     const selectionActorIds = Array.from(new Set(
@@ -995,7 +995,7 @@ export class AffiliateClearingAuthorityService {
             : [];
           if (matchesSelection(authority.id, authority.authorityFingerprint, "wage", line.coverageKey, authority.versionNo, line.grossCapCents)) {
             await this.assertSelectionAction(actorUserId, input.delegatorUserId, authority.projectId, database);
-            if (legacyCandidates.length) throw new ConflictException("已存在精确历史扣款来源，请使用服务端历史来源 selectionRef，禁止重复投影");
+            if (legacyCandidates.length) throw new ConflictException("已存在匹配的历史扣款记录，请直接选择对应历史来源，不要重复登记");
           } else {
             if (line.coverageKind !== "ROLE_SUMMARY") continue;
             const candidates = legacyCandidates;
@@ -1066,7 +1066,7 @@ export class AffiliateClearingAuthorityService {
             );
           if (matchesSelection(authority.id, authority.authorityFingerprint, "guarantee", obligation.obligationId, authority.versionNo)) {
             await this.assertSelectionAction(actorUserId, input.delegatorUserId, authority.projectId, database);
-            if (legacyCandidates.length) throw new ConflictException("已存在精确历史保证金来源，请使用服务端历史来源 selectionRef，禁止重复投影");
+            if (legacyCandidates.length) throw new ConflictException("已存在匹配的历史保证金记录，请直接选择对应历史来源，不要重复登记");
           } else {
             const candidates = legacyCandidates;
             const legacy = candidates.length === 1 ? candidates[0] : undefined;
@@ -1126,7 +1126,7 @@ export class AffiliateClearingAuthorityService {
         }
       }
     }
-    throw new ConflictException("authority selectionRef 已失效");
+    throw new ConflictException("所选权威来源已失效，请刷新列表后重新选择");
   }
 
   /**
@@ -1324,7 +1324,7 @@ export class AffiliateClearingAuthorityService {
         };
       }
     }
-    throw new ConflictException("authority selectionRef 已失效");
+    throw new ConflictException("所选权威来源已失效，请刷新列表后重新选择");
   }
 
   private async assertNoCanonicalWageConflict(
@@ -1359,7 +1359,7 @@ export class AffiliateClearingAuthorityService {
       if (existing) throw new ConflictException("同人同月跨 #104/#105 工资来源冲突，必须整组阻断");
       return;
     }
-    if (line.coverageKind !== "ROLE_SUMMARY") throw new ConflictException("工资权威覆盖类型已漂移，必须失败关闭");
+    if (line.coverageKind !== "ROLE_SUMMARY") throw new ConflictException("工资依据的汇总类型已变化，请刷新页面后重新确认");
     const existing = await tx.wagePersonLine.findFirst({
       where: {
         projectAllocations: { some: { projectId: line.projectId } },
@@ -1445,7 +1445,7 @@ export class AffiliateClearingAuthorityService {
         throw new ConflictException("B级历史工资汇总冲突范围已漂移，必须失败关闭");
       }
       if (matchingLines.some((line) => line.coverageKind === "ROLE_SUMMARY")) {
-        throw new ConflictException("B级历史工资汇总与同公司、同项目、同月 ROLE_SUMMARY 工资权威冲突");
+        throw new ConflictException("该笔历史工资汇总与同公司、同项目、同月的岗位汇总依据存在冲突，请先核对");
       }
       if (matchingLines.some((line) => line.coverageKind !== "PERSON" || !line.personAuthorityKey)) {
         throw new ConflictException("B级历史工资汇总冲突行类型或人员身份已漂移，必须失败关闭");
@@ -1513,7 +1513,7 @@ export class AffiliateClearingAuthorityService {
       input.selectionRef,
       this.selectionBinding(actorUserId, contract.id, fingerprint, "contract", undefined, 0)
     );
-    if (!selectionMatches) throw new ConflictException("authority selectionRef 已失效");
+    if (!selectionMatches) throw new ConflictException("所选权威来源已失效，请刷新列表后重新选择");
     const base = assertMoneyWithinPostgresBigInt(input.baseAmountCents);
     const returnCondition = requiredText(input.returnCondition, "保证金返还条件不能为空");
     let cap: bigint;
@@ -1619,8 +1619,8 @@ export class AffiliateClearingAuthorityService {
 }
 
 function validateAuthorityCommand(input: AffiliateClearingAuthorityCommandDto) {
-  if (!UUID_V4.test(input.idempotencyKey)) throw new BadRequestException("幂等键必须使用 UUIDv4");
-  if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) throw new BadRequestException("expectedRevision 必须是非负整数");
+  if (!UUID_V4.test(input.idempotencyKey)) throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");
+  if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) throw new BadRequestException("记录版本号格式不正确，请刷新页面后重试");
 }
 
 function parseDate(value: string, label: string): Date {

@@ -129,7 +129,7 @@ export class ContractRichTemplateService {
       paymentStages: []
     };
     const { html } = renderContractHtmlTemplate(form, key, content);
-    return this.pdf.render('<p style="text-align: center">合同正文样张</p>' + html);
+    return this.pdf.render('<p style="text-align: center">合同正文样张</p>' + html, [], { draftWatermark: true });
   }
 
   private definition(key: ContractHtmlTemplateKey, revision: number, override?: ContractRichTemplateContent) {

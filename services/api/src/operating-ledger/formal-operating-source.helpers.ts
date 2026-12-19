@@ -107,7 +107,7 @@ export function requiredJsonMoney(
 ): bigint {
   const value = requiredJsonText(record, key, label);
   if (!/^-?\d+$/u.test(value)) {
-    throw new BadRequestException(`${label}快照金额必须使用整数分`);
+    throw new BadRequestException(`${label}金额格式不正确，请核对后重试`);
   }
   return BigInt(value);
 }

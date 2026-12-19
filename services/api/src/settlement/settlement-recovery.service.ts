@@ -9,7 +9,7 @@ import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
-import { parseMoneyCentsInput } from "../money/decimal-money";
+import { formatMoneyCentsAsYuan, parseMoneyCentsInput } from "../money/decimal-money";
 import { RecordSettlementRecoveryDto, ReverseSettlementRecoveryDto } from "./dto/record-settlement-recovery.dto";
 
 const FINANCE_POSITIONS = ["finance_staff"] as const;
@@ -131,12 +131,12 @@ export class SettlementRecoveryService {
             existing.amountCents !== amountCents || existing.occurredAt.getTime() !== occurredAt.getTime() ||
             existing.relatedPaymentId !== relatedPaymentId || existing.evidenceFileId !== evidenceFileId ||
             existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
-            throw new ConflictException("幂等键已被其他回收事实使用");
+            throw new ConflictException("该操作编号已被其他回收记录使用，请刷新页面后重新提交");
           }
           skipPasswordForReplay = true;
         } else {
           if (amountCents > balance.outstandingAmountCents) {
-            throw new BadRequestException(`回收金额超过待处理余额，当前最多 ${balance.outstandingAmountCents.toString()} 分`);
+            throw new BadRequestException(`回收金额超过待处理余额，当前最多可回收 ¥${formatMoneyCentsAsYuan(balance.outstandingAmountCents)}`);
           }
           if (input.entryType === "offset" && !relatedPaymentId) {
             throw new BadRequestException("抵扣登记必须关联付款申请");
@@ -159,12 +159,12 @@ export class SettlementRecoveryService {
           existing.amountCents !== amountCents || existing.occurredAt.getTime() !== occurredAt.getTime() ||
           existing.relatedPaymentId !== relatedPaymentId || existing.evidenceFileId !== evidenceFileId ||
           existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
-          throw new ConflictException("幂等键已被其他回收事实使用");
+          throw new ConflictException("该操作编号已被其他回收记录使用，请刷新页面后重新提交");
         }
         return { entry: existing, idempotent: true };
       }
       if (amountCents > balance.outstandingAmountCents) {
-        throw new BadRequestException(`回收金额超过待处理余额，当前最多 ${balance.outstandingAmountCents.toString()} 分`);
+        throw new BadRequestException(`回收金额超过待处理余额，当前最多可回收 ¥${formatMoneyCentsAsYuan(balance.outstandingAmountCents)}`);
       }
       if (input.entryType === "offset" && !relatedPaymentId) {
         throw new BadRequestException("抵扣登记必须关联付款申请");
@@ -211,7 +211,7 @@ export class SettlementRecoveryService {
           if (existing.balanceId !== balance.id || existing.entryType !== "reversal" ||
             existing.reversalOfEntryId !== entryId || existing.evidenceFileId !== evidenceFileId ||
             existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
-            throw new ConflictException("幂等键已被其他回收事实使用");
+            throw new ConflictException("该操作编号已被其他回收记录使用，请刷新页面后重新提交");
           }
           skipPasswordForReplay = true;
         } else if (typeof (this.prisma as unknown as { settlementRecoveryEntry?: { findFirst?: unknown } })?.settlementRecoveryEntry?.findFirst === "function") {
@@ -238,7 +238,7 @@ export class SettlementRecoveryService {
         if (existing.balanceId !== balance.id || existing.entryType !== "reversal" ||
           existing.reversalOfEntryId !== entryId || existing.evidenceFileId !== evidenceFileId ||
           existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
-          throw new ConflictException("幂等键已被其他回收事实使用");
+          throw new ConflictException("该操作编号已被其他回收记录使用，请刷新页面后重新提交");
         }
         return { entry: existing, idempotent: true };
       }

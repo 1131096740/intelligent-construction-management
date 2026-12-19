@@ -37,10 +37,10 @@ describe("PaymentAmountService", () => {
     };
 
     expect(() => service.assertCanRequest(capacity, 0n)).toThrow(
-      "付款申请金额必须为大于 0 的整数分"
+      "付款申请金额必须大于 0，请核对后重新填写"
     );
     expect(() => service.assertCanRequest(capacity, -1n)).toThrow(
-      "付款申请金额必须为大于 0 的整数分"
+      "付款申请金额必须大于 0，请核对后重新填写"
     );
   });
 

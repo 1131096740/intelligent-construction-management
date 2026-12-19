@@ -680,7 +680,28 @@
             :columns="paymentExecutionCoverageColumns"
             :data="paymentExecutionCoverageRowsView"
             empty="暂无实付或入账记录"
-          />
+          >
+            <template #executionCode="{ row }">
+              <span class="payment-nowrap">{{ row.executionCode }}</span>
+            </template>
+            <template #paidAt="{ row }">
+              <span
+                class="payment-nowrap"
+                :title="row.paidAtRaw ? formatBeijingDateTime(row.paidAtRaw, { seconds: true }) : undefined"
+              >
+                {{ row.paidAt }}
+              </span>
+            </template>
+            <template #paidAmount="{ row }">
+              <span class="payment-nowrap">{{ row.paidAmount }}</span>
+            </template>
+            <template #financeRecordedAmount="{ row }">
+              <span class="payment-nowrap">{{ row.financeRecordedAmount }}</span>
+            </template>
+            <template #unrecordedAmount="{ row }">
+              <span class="payment-nowrap">{{ row.unrecordedAmount }}</span>
+            </template>
+          </t-table>
         </section>
 
         <section class="content-panel table-panel">
@@ -887,6 +908,7 @@ import {
 } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import type {
   PaymentExecutionAllocationRow,
@@ -1201,8 +1223,14 @@ const paymentExecutionAllocationRowsView = computed<PaymentExecutionAllocationRo
     amount: formatCents(allocation.amountCents)
   }))
 );
-const paymentExecutionCoverageRowsView = computed<PaymentExecutionCoverageRow[]>(() =>
-  paymentDetail.value?.executionCoverages ?? []
+const paymentExecutionCoverageRowsView = computed<
+  Array<PaymentExecutionCoverageRow & { paidAtRaw: string }>
+>(() =>
+  (paymentDetail.value?.executionCoverages ?? []).map((row) => ({
+    ...row,
+    paidAtRaw: row.paidAt,
+    paidAt: formatBeijingDate(row.paidAt)
+  }))
 );
 const paymentExecutionBlockMessageView = computed(
   () => paymentDetail.value?.executionBlockMessage ?? "详情读取成功后显示付款执行规则。"
@@ -2823,4 +2851,13 @@ onBeforeUnmount(() => {
   margin: 0;
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
+.payment-detail-page :deep(.t-table td) {
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-nowrap {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 </style>

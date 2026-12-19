@@ -43,6 +43,26 @@ describe("executive @media print stylesheet (#675 M3)", () => {
     const breakAvoidBlocks = printCss.match(/[^{}]+\{[^}]*break-inside:\s*avoid[^}]*\}/gu) ?? [];
     for (const block of breakAvoidBlocks) {
       expect(block).not.toContain(".jg-ledger-card");
+      expect(block).not.toContain(".t-card");
+      expect(block).not.toContain(".content-panel");
     }
+  });
+
+  it("strips sticky/fixed columns, hides buttons/tabs/checkboxes, prevents orphan headings, and prints traceability watermark + page numbers", () => {
+    expect(printCss).toContain("@bottom-center");
+    expect(printCss).toContain("counter(page)");
+    expect(printCss).toContain("counter(pages)");
+    expect(printCss).toContain("position: static !important");
+    expect(printCss).toContain(".t-table__cell--fixed-right");
+    expect(printCss).toContain(".t-table__sort-icon");
+    expect(printCss).toContain(".t-table .t-checkbox");
+    expect(printCss).toContain(".t-tabs__nav");
+    expect(printCss).toContain(".t-button");
+    expect(printCss).toContain(".jg-ledger-column-setting");
+    expect(printCss).toContain("break-after: avoid");
+    expect(printCss).toContain("body::after");
+    expect(printCss).toContain("data:image/svg+xml");
+    expect(printCss).toContain("建工智管 · 内部受控资料 · 严禁外传");
+    expect(printCss).toContain("print-color-adjust: exact");
   });
 });

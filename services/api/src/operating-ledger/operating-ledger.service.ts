@@ -1412,7 +1412,7 @@ function validateOperatingMoneyScope(input: AppendOperatingFactInput, entryKind:
         impact.amountYuan !== businessAmountFromLegacyCents(cents)) ||
       input.impacts.some(impact => impact.direction !== "increase" || impact.paymentExecutionId || impact.fundExecutionId ||
         impact.fundExecutionCaseId || impact.executionAllocationLineId)) {
-      throw new BadRequestException("报销经营成本须保留原金额，待付须与整数分付款口径一致");
+      throw new BadRequestException("报销经营成本须保留原金额，待付金额须与实际付款金额一致");
     }
     return;
   }
@@ -1651,7 +1651,7 @@ function validateFactInput(input: AppendOperatingFactInput, explicitlyUnassigned
     input.numericProtocolVersion !== 2 && (input.amountCents < 0n ||
     (!["historical_gap", "downstream_contract"].includes(input.factKind) && input.amountCents === 0n))
   ) {
-    throw new BadRequestException("经营事实金额必须使用不小于零的整数分");
+    throw new BadRequestException("经营金额不能为负数，请核对后重试");
   }
   if (!input.sourceSnapshot || typeof input.sourceSnapshot !== "object" || Array.isArray(input.sourceSnapshot)) {
     throw new BadRequestException("经营事实必须保留来源快照");
@@ -1703,7 +1703,7 @@ function requiredFactSubjectRoles(input: AppendOperatingFactInput): Array<keyof 
 }
 
 function validateImpactInput(impact: OperatingImpactInput) {
-  requiredText(impact.idempotencyKey, "影响分录幂等键不能为空");
+  requiredText(impact.idempotencyKey, "提交防重编号不能为空");
   requiredText(impact.sourceImpactKey, "来源影响键不能为空");
   if (!OPERATING_IMPACT_KIND_SET.has(impact.impactKind)) throw new BadRequestException("影响种类不正确");
   if (!new Set(["increase", "decrease", "notice"]).has(impact.direction)) {
@@ -1713,7 +1713,7 @@ function validateImpactInput(impact: OperatingImpactInput) {
     impact.numericProtocolVersion !== 2 && (impact.amountCents < 0n ||
     (!["evidence_gap_notice", "contract_commitment_reference"].includes(impact.impactKind) && impact.amountCents === 0n))
   ) {
-    throw new BadRequestException("影响分录金额必须使用不小于零的整数分");
+    throw new BadRequestException("影响金额不能为负数，请核对后重试");
   }
   if (
     ["evidence_gap_notice", "invoice_reference"].includes(

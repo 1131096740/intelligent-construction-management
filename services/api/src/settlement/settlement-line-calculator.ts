@@ -350,14 +350,14 @@ function requiredNonNegativeAmount(value: string | undefined, label: string): bi
   if (value === undefined) {
     throw new BadRequestException(`${label}不能为空。`);
   }
-  return parseMoneyCentsInput(value, label, `${label}必须按分填写为 0 或更大的整数。`);
+  return parseMoneyCentsInput(value, label, `${label}不能为负数，请填写有效金额（元）。`);
 }
 
 function requiredSignedAmount(value: string | undefined, label: string): bigint {
   if (value === undefined) {
     throw new BadRequestException(`${label}不能为空。`);
   }
-  return parseSignedMoneyCentsInput(value, label, `${label}必须按分填写为整数。`);
+  return parseSignedMoneyCentsInput(value, label, `${label}格式不正确，请填写有效金额（元）。`);
 }
 
 function optionalNonNegativeMoney(value: string | undefined, label: string): bigint | null {

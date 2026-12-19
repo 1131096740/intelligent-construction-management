@@ -43,10 +43,17 @@ export class ClearingReconciliationReaderService {
     assertReaderInput(input);
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
-      const roleScopes = await this.roles.resolveActiveRoleScopesInTransaction(
-        tx,
-        actorUserId
-      );
+      let roleScopes: Awaited<
+        ReturnType<CompanyRoleResolverService["resolveActiveRoleScopesInTransaction"]>
+      >;
+      try {
+        roleScopes = await this.roles.resolveActiveRoleScopesInTransaction(
+          tx,
+          actorUserId
+        );
+      } catch {
+        throw new ForbiddenException("当前账号缺少读取清算核对风险所需的公司级岗位");
+      }
       if (!canPerform("clearing.read", roleScopes)) {
         throw new ForbiddenException("当前岗位无权读取清算核对风险");
       }

@@ -234,14 +234,14 @@ export function normalizeOutboundLoanOffsetInput(
   }
 
   if (centsFromCentsInput === null && centsFromYuanInput === null) {
-    throw new BadRequestException("请填写合同实付抵扣金额（元或分）");
+    throw new BadRequestException("请填写合同实付抵扣金额（元）");
   }
   if (
     centsFromCentsInput !== null &&
     centsFromYuanInput !== null &&
     centsFromCentsInput !== centsFromYuanInput
   ) {
-    throw new BadRequestException("合同实付抵扣金额（元）与抵扣金额（分）不一致，请核对后重试");
+    throw new BadRequestException("两次提交的合同实付抵扣金额不一致，请刷新页面核对后重试");
   }
 
   const offsetAmountCents = (centsFromCentsInput ?? centsFromYuanInput)!;
@@ -1022,13 +1022,13 @@ export async function prepareOutboundLoanOffsetInTx(
     const centsText = businessAmountToLegacyCents(slice.sliceYuan);
     if (!centsText) {
       throw new BadRequestException(
-        "本次抵扣命中的对外出借来源剩余金额包含分以下小数，请调整抵扣金额使各切片精确到分"
+        "本次抵扣命中的对外出借来源剩余金额存在不足 0.01 元的尾差，请调整抵扣金额后重试"
       );
     }
     const cents = BigInt(centsText);
     if (cents <= 0n || centsToExactYuan4(cents) !== slice.sliceYuan) {
       throw new BadRequestException(
-        "本次抵扣命中的对外出借来源剩余金额包含分以下小数，请调整抵扣金额使各切片精确到分"
+        "本次抵扣命中的对外出借来源剩余金额存在不足 0.01 元的尾差，请调整抵扣金额后重试"
       );
     }
     sliceCentsList.push(cents);

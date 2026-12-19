@@ -182,7 +182,7 @@ export class CompanyTransferRegisteredExecutionService {
     }
     requiredPastChinaDate(input.paidOn, "实际转账日期");
 
-    const amountCents = parseMoneyCentsInput(input.amountCents, "本次实付金额", "本次实付金额必须是正整数分");
+    const amountCents = parseMoneyCentsInput(input.amountCents, "本次实付金额", "本次实付金额必须大于 0，请填写有效金额（元）");
     if (amountCents <= 0n) {
       throw new BadRequestException("本次实付金额必须大于零");
     }
@@ -193,7 +193,7 @@ export class CompanyTransferRegisteredExecutionService {
     const allocations = input.sourceAllocations.map((line) => {
       const batchId = typeof line?.sourceBatchId === "string" ? line.sourceBatchId.trim() : "";
       if (!batchId) throw new BadRequestException("资金来源批次标识无效");
-      const cents = parseMoneyCentsInput(line.amountCents, "来源分摊金额", "来源分摊金额必须是正整数分");
+      const cents = parseMoneyCentsInput(line.amountCents, "来源分摊金额", "来源分摊金额必须大于 0，请填写有效金额（元）");
       if (cents <= 0n) throw new BadRequestException("每条资金来源分摊金额必须大于零");
       return { sourceBatchId: batchId, amountCents: cents };
     });

@@ -851,8 +851,12 @@ onMounted(load);
       v-model:visible="confirmDialogVisible"
       header="财务主管复核确认"
       :confirm-btn="{ content: '确认生效', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       width="600px"
       @confirm="submitConfirm"
+      @closed="() => { if (!confirmDialogVisible) { confirmForm.reviewNote = ''; confirmForm.confirmationPassword = ''; confirmForm.bankFeeYuan = ''; } }"
     >
       <div class="outbound-loan-backfill-detail__dialog-body">
         <p v-if="confirmNeedsDeduction">
@@ -917,7 +921,11 @@ onMounted(load);
       v-model:visible="returnDialogVisible"
       header="退回修改"
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="submitReturn"
+      @closed="() => { if (!returnDialogVisible) { returnForm.returnReason = ''; } }"
     >
       <div class="outbound-loan-backfill-detail__dialog-body">
         <t-textarea
@@ -932,7 +940,11 @@ onMounted(load);
       v-model:visible="cancelDialogVisible"
       header="作废放弃退回单"
       :confirm-btn="{ content: '确认作废放弃', theme: 'danger', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="submitCancel"
+      @closed="() => { if (!cancelDialogVisible) { cancelForm.cancelReason = ''; } }"
     >
       <div class="outbound-loan-backfill-detail__dialog-body">
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。</p>
@@ -948,7 +960,11 @@ onMounted(load);
       v-model:visible="reverseDialogVisible"
       header="冲销作废补录已出借"
       :confirm-btn="{ content: '确认冲销作废', theme: 'danger', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="submitReverse"
+      @closed="() => { if (!reverseDialogVisible) { reverseForm.reason = ''; reverseForm.confirmationPassword = ''; } }"
     >
       <div class="outbound-loan-backfill-detail__dialog-body">
         <p>

@@ -38,7 +38,11 @@ export const BUCKET_2_PAGE_DIRS = [
   "contract-templates",
   "settlement-templates",
   "audit",
-  "settings"
+  "settings",
+  "corrections",
+  "finance-reports",
+  "login",
+  "payment-plans"
 ] as const;
 
 export interface GuardrailRule {

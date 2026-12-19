@@ -3,6 +3,7 @@ import type { SettlementTemplateVersionReadModel } from "../../api/settlement-te
 import {
   blockedSettlementTemplateSelection,
   canApplySettlementTemplateRecommendation,
+  isValidSettlementTemplateXlsx,
   resolveSettlementTemplateRecommendation,
   settlementTemplateFixedRules,
   settlementTemplateGovernance
@@ -178,5 +179,18 @@ describe("settlement template governance state", () => {
     expect(canApplySettlementTemplateRecommendation(1, 2, "p1", "p1", "c1", "c1")).toBe(false);
     expect(canApplySettlementTemplateRecommendation(2, 2, "p1", "p2", "c1", "c1")).toBe(false);
     expect(canApplySettlementTemplateRecommendation(2, 2, "p1", "p1", "c1", "c2")).toBe(false);
+  });
+
+  it("rejects non-.xlsx files on the client before calling upload APIs", () => {
+    expect(
+      isValidSettlementTemplateXlsx({
+        name: "标准结算模板.xlsx",
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      })
+    ).toBe(true);
+    expect(isValidSettlementTemplateXlsx({ name: "template.XLSX", type: "" })).toBe(true);
+    expect(isValidSettlementTemplateXlsx({ name: "fake-template.txt", type: "text/plain" })).toBe(false);
+    expect(isValidSettlementTemplateXlsx({ name: "legacy.xls", type: "application/vnd.ms-excel" })).toBe(false);
+    expect(isValidSettlementTemplateXlsx({ name: "spoofed.xlsx", type: "text/plain" })).toBe(false);
   });
 });

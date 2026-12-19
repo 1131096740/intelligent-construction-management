@@ -3,7 +3,7 @@ import {
   createRouter,
   createWebHistory
 } from "vue-router";
-import type { RouteLocationNormalized, RouterScrollBehavior } from "vue-router";
+import type { RouteLocationNormalized, RouterHistory, RouterScrollBehavior } from "vue-router";
 import { toastWarning } from "../lib/feedback-toast";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { configureApiFetchNavigation } from "../api/api-fetch";
@@ -223,12 +223,43 @@ function canonicalizeRouteIdentity(routeIdentity: string): string | null {
   }
 }
 
+export function decodeRoutePathOnly(rawPath: string): string {
+  const suffixIndex = rawPath.search(/[?#]/u);
+  const pathPart = suffixIndex === -1 ? rawPath : rawPath.slice(0, suffixIndex);
+  const suffix = suffixIndex === -1 ? "" : rawPath.slice(suffixIndex);
+  try {
+    const decodedPath = decodeURI(pathPart);
+    return decodedPath === pathPart ? rawPath : `${decodedPath}${suffix}`;
+  } catch {
+    return rawPath;
+  }
+}
+
+export function createDecodedPathHistory<T extends RouterHistory>(baseHistory: T): T {
+  return new Proxy(baseHistory, {
+    get(target, prop, receiver) {
+      if (prop === "location") {
+        return decodeRoutePathOnly(target.location);
+      }
+      if (prop === "listen") {
+        return (callback: Parameters<RouterHistory["listen"]>[0]) =>
+          target.listen((to, from, info) =>
+            callback(decodeRoutePathOnly(to), decodeRoutePathOnly(from), info)
+          );
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+}
+
 const browserHistoryScrollRegistry =
   typeof window === "undefined"
     ? null
     : browserScrollRegistryInstaller.install(window);
-const routerHistory =
+const rawRouterHistory =
   typeof window === "undefined" ? createMemoryHistory() : createWebHistory();
+const routerHistory = createDecodedPathHistory(rawRouterHistory);
 
 export const router = createRouter({
   history: routerHistory,
@@ -391,6 +422,7 @@ export function resolveRouteNavigation(
 export { buildRouteDocumentTitle };
 
 export const ROUTE_FORBIDDEN_WARNING_MESSAGE = "当前账号岗位暂无权访问该页面，已返回首页";
+export const ROUTE_NOT_FOUND_WARNING_MESSAGE = "访问的页面不存在，已为您返回工作台";
 
 export function isRouteRoleForbidden(to: RouteAccessTarget, auth: RouteAccessAuth): boolean {
   if (to.meta.public || !auth.isAuthenticated) {
@@ -447,6 +479,42 @@ export function createRouteForbiddenNotifier(options?: {
 
 const routeForbiddenNotifier = createRouteForbiddenNotifier();
 
+export function createRouteNotFoundNotifier(options?: {
+  notify?: (message: string) => void;
+  cooldownMs?: number;
+  now?: () => number;
+}) {
+  const cooldownMs = options?.cooldownMs ?? 2000;
+  const now = options?.now ?? (() => Date.now());
+  const notify =
+    options?.notify ??
+    ((message: string) => {
+      if (typeof window === "undefined") {
+        return;
+      }
+      toastWarning(message);
+    });
+
+  let lastNotifiedAt: number | null = null;
+
+  return {
+    notifyNotFound(): boolean {
+      const current = now();
+      if (lastNotifiedAt !== null && current - lastNotifiedAt < cooldownMs) {
+        return false;
+      }
+      lastNotifiedAt = current;
+      notify(ROUTE_NOT_FOUND_WARNING_MESSAGE);
+      return true;
+    },
+    reset() {
+      lastNotifiedAt = null;
+    }
+  };
+}
+
+const routeNotFoundNotifier = createRouteNotFoundNotifier();
+
 export function shouldFocusMainContentAfterNavigation(
   to: Pick<RouteLocationNormalized, "path">,
   from: Pick<RouteLocationNormalized, "path">,
@@ -502,6 +570,15 @@ router.beforeEach(async (to, from) => {
   const navigation = resolveRouteNavigation(to, from, routeAuth);
   if (navigation !== true && to.matched.length > 0 && isRouteRoleForbidden(to, routeAuth)) {
     routeForbiddenNotifier.notifyForbidden();
+  } else if (
+    to.matched.length === 0 &&
+    !buildEncodedRouteRedirect(to) &&
+    typeof navigation === "object" &&
+    navigation !== null &&
+    "path" in navigation &&
+    navigation.path === "/首页"
+  ) {
+    routeNotFoundNotifier.notifyNotFound();
   }
   return navigation;
 });

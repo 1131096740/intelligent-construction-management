@@ -3,11 +3,13 @@
   --jg-export-panel-width: 520px;
 
   /* Lark / Arco pure neutral enterprise palette (zero Tailwind blue-gray cast) */
-  --jg-color-bg-page: #f2f3f5;
+  --jg-color-bg-page: #f4f5f7;
   --jg-color-bg-panel: #ffffff;
   --jg-color-bg-surface: #ffffff;
   --jg-color-bg-sidebar: #ffffff;
   --jg-color-bg-muted: #f7f8fa;
+  --jg-color-bg-zebra: #fafbfc;
+  --jg-color-bg-table-hover: #f0f5ff;
   --jg-color-bg-subtle: #f2f3f5;
   --jg-color-bg-document-tray: #e5e6eb;
   --jg-color-bg-hover: #f2f3f5;
@@ -26,6 +28,7 @@
   --jg-color-text-secondary: #4e5969;
   --jg-color-text-tertiary: #646e7b;
   --jg-color-text-muted: #646e7b;
+  --jg-color-text-zero: #64748b;
   --jg-color-text-inverse: #ffffff;
   --jg-color-watermark: rgba(29, 33, 41, 0.055);
 
@@ -92,13 +95,15 @@
   --jg-space-xl: 24px;
   --jg-space-xxl: 32px;
 
-  /* Sharp, disciplined radii (Arco/Lark) */
-  --jg-radius-control: 4px;
-  --jg-radius-panel: 4px;
-  --jg-radius-overlay: 6px;
+  /* Refined enterprise radii (2.0: 6/8/10px) */
+  --jg-radius-control: 6px;
+  --jg-radius-panel: 8px;
+  --jg-radius-overlay: 10px;
   --jg-radius-pill: 999px;
 
-  /* Flush crisp panels; shadow only for paper sheets & fixed-column scroll cues */
+  /* Subtle elevation for primary cards & popovers (max 2 visual layers) */
+  --jg-shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 1px 3px rgba(17, 24, 39, 0.03);
+  --jg-shadow-popover: 0 8px 24px rgba(17, 24, 39, 0.12);
   --jg-shadow-paper: 0 2px 6px rgba(29, 33, 41, 0.1);
   --jg-shadow-scroll-left: linear-gradient(to right, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
   --jg-shadow-scroll-right: linear-gradient(to left, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
@@ -109,6 +114,9 @@
   --jg-duration-slow: 240ms;
   --jg-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --jg-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --jg-transition-fast: 160ms cubic-bezier(0.2, 0, 0, 1);
+  --jg-transition-base: var(--jg-duration-base) var(--jg-ease-standard);
+  --jg-transition-slow: var(--jg-duration-slow) var(--jg-ease-standard);
 
   /* Layout metrics */
   --jg-layout-sidebar-width: 220px;
@@ -164,14 +172,18 @@
   --td-text-color-watermark: var(--jg-color-watermark);
   --td-bg-color-page: var(--jg-color-bg-page);
   --td-bg-color-container: var(--jg-color-bg-surface);
+  --td-bg-color-secondarycontainer: var(--jg-color-bg-muted);
   --td-bg-color-container-hover: var(--jg-color-bg-hover);
   --td-component-stroke: var(--jg-color-border);
   --td-component-border: var(--jg-color-border-strong);
   --td-success-color: var(--jg-color-success);
+  --td-success-color-light: var(--jg-color-bg-success-soft);
   --td-warning-color: var(--jg-color-warning);
+  --td-warning-color-light: var(--jg-color-bg-warning-soft);
   --td-error-color: var(--jg-color-danger);
   --td-error-color-hover: var(--jg-color-danger-hover);
   --td-error-color-active: var(--jg-color-danger-active);
+  --td-error-color-light: var(--jg-color-bg-danger-soft);
   --td-radius-default: var(--jg-radius-control);
   --td-font-family: var(--jg-font-family-sans);
 }
@@ -198,6 +210,9 @@
     --jg-duration-fast: 0.01ms;
     --jg-duration-base: 0.01ms;
     --jg-duration-slow: 0.01ms;
+    --jg-transition-fast: 0.01ms linear;
+    --jg-transition-base: 0.01ms linear;
+    --jg-transition-slow: 0.01ms linear;
   }
 
   :where(.jg-approval-detail-shell) .detail-loading-skeleton__tabs span,
@@ -218,20 +233,55 @@
 }
 
 /* Scoped light-tag ink contrast (WCAG AA >= 4.5:1) without darkening solid semantic fills */
+.t-tag--light.t-tag--default {
+  background: var(--jg-color-bg-subtle);
+  color: var(--jg-color-text-secondary);
+}
+
+.t-tag--light.t-tag--primary {
+  background: var(--jg-color-bg-brand-soft);
+  color: var(--jg-color-brand-hover);
+}
+
 .t-tag--light.t-tag--success {
+  background: var(--jg-color-bg-success-soft);
   color: var(--jg-status-success-ink);
 }
 
 .t-tag--light.t-tag--warning {
+  background: var(--jg-color-bg-warning-soft);
   color: var(--jg-status-warning-ink);
 }
 
 .t-tag--light.t-tag--danger {
+  background: var(--jg-color-bg-danger-soft);
   color: var(--jg-color-danger);
 }
 
 .t-table__empty {
   color: var(--jg-color-text-tertiary);
+}
+
+/* Global 2.0 table ergonomics: soft zebra striping, brand-tinted hover, aligned tabular amounts */
+.t-table tbody > tr > td {
+  transition: background-color var(--jg-transition-fast);
+}
+
+.t-table tbody > tr:nth-child(even) > td {
+  background: var(--jg-color-bg-zebra);
+}
+
+.t-table tbody > tr:hover > td,
+.t-table tbody > tr.t-table__row--hover > td {
+  background: var(--jg-color-bg-table-hover);
+}
+
+.t-table td.jg-col-role--money,
+.t-table th.jg-col-role--money,
+.t-table tfoot td.jg-col-role--money {
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
 }
 
 @media (max-width: 767px) {
@@ -246,6 +296,15 @@
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
+  box-shadow: var(--jg-shadow-card);
+}
+
+.content .t-card {
+  box-shadow: var(--jg-shadow-card);
+}
+
+.content .t-card .t-card {
+  box-shadow: none;
 }
 
 .jg-panel-header {
@@ -271,6 +330,7 @@
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
+  box-shadow: var(--jg-shadow-card);
   overflow: hidden;
 }
 
@@ -344,8 +404,12 @@
   font-size: var(--jg-font-size-body);
 }
 
-.jg-ledger-card__table .t-table tbody tr:hover td {
-  background: var(--jg-color-bg-muted);
+.jg-ledger-card__table .t-table tbody tr:nth-child(even) > td {
+  background: var(--jg-color-bg-zebra);
+}
+
+.jg-ledger-card__table .t-table tbody tr:hover > td {
+  background: var(--jg-color-bg-table-hover);
 }
 
 .jg-ledger-card__footer {
@@ -383,25 +447,36 @@
 }
 
 .jg-money {
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
+.jg-money--zero {
+  color: var(--jg-color-text-zero);
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 
 .jg-money--inflow {
   color: var(--jg-status-success-ink);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 
 .jg-money--outflow {
   color: var(--jg-color-text-primary);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 
 .jg-money--risk {
   color: var(--jg-color-danger);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 

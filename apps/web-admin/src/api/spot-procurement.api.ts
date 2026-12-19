@@ -1740,7 +1740,7 @@ export async function recordSpotProcurementRefundForPayment(
     const trimmed = value.trim();
     if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) return trimmed;
     const parsed = new Date(trimmed);
-    return Number.isNaN(parsed.getTime()) ? trimmed.slice(0, 10) : chinaDateOnly(parsed);
+    return Number.isNaN(parsed.getTime()) ? trimmed : chinaDateOnly(parsed);
   };
   const completedReplay =
     capability.discrepancy?.status === "resolved" &&

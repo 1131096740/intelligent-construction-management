@@ -25,12 +25,12 @@
             我方自营总包 · {{ generalContractorCompany?.name || "总包公司" }}
           </t-tag>
           <t-tag
-            v-if="overview?.operatingProjection.integrity.statusLabel"
+            v-if="integrityBadge"
             size="small"
             variant="light"
-            :theme="overview.operatingProjection.integrity.moneyComplete ? 'success' : 'warning'"
+            :theme="integrityBadge.theme"
           >
-            {{ overview.operatingProjection.integrity.statusLabel }}
+            {{ integrityBadge.label }}
           </t-tag>
           <dl
             v-if="overview?.operatingProjection.asOf.businessDate"
@@ -1459,6 +1459,47 @@ const isSelfOperatedProject = computed(
 const generalContractorCompany = computed(
   () => overview.value?.generalContractorCompany ?? null
 );
+const integrityBadge = computed<{ label: string; theme: "success" | "warning" } | null>(() => {
+  if (message.value) return null;
+  const current = overview.value;
+  if (!current) return null;
+  const statusLabel = current.operatingProjection.integrity.statusLabel;
+  if (!statusLabel) return null;
+  const hasContractingEntity = Boolean(
+    current.constructionEnterprise || current.generalContractorCompany
+  );
+  const evidence = current.operatingProjection.evidence;
+  const totalFactCount =
+    (evidence?.A?.factCount ?? 0) +
+    (evidence?.B?.factCount ?? 0) +
+    (evidence?.C?.factCount ?? 0);
+  const hasRecords =
+    current.counts.contracts > 0 ||
+    current.counts.settlements > 0 ||
+    current.counts.payments > 0 ||
+    totalFactCount > 0;
+  const hasCashOrOperatingActivity = [
+    current.cash.actualReceiptsCents,
+    current.cash.actualPaidCents,
+    current.cash.availableFundsCents,
+    current.business.operatingIncomeCents,
+    current.business.operatingCostCents
+  ].some((value) => {
+    if (!value) return false;
+    try {
+      return BigInt(value) !== 0n;
+    } catch {
+      return false;
+    }
+  });
+  if (!hasContractingEntity && !hasRecords && !hasCashOrOperatingActivity) {
+    return { label: "经营账暂未启用或暂无数据", theme: "warning" };
+  }
+  return {
+    label: statusLabel,
+    theme: current.operatingProjection.integrity.moneyComplete ? "success" : "warning"
+  };
+});
 const visibleOperatingProjectionExportOptions = computed(() =>
   buildOperatingProjectionExportOptions(isSelfOperatedProject.value)
 );

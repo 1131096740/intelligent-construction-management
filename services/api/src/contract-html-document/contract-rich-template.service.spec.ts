@@ -43,7 +43,7 @@ function fixture() {
   };
   const prisma = { ...client, $transaction: <Result>(work: (tx: typeof client) => Promise<Result>) => work(client) };
   const audit = { record: jest.fn<Promise<void>, [unknown, unknown]>().mockResolvedValue(undefined) };
-  const pdf = { render: jest.fn<Promise<Buffer>, [string]>().mockResolvedValue(Buffer.from("%PDF")) };
+  const pdf = { render: jest.fn<Promise<Buffer>, [string, unknown?, unknown?]>().mockResolvedValue(Buffer.from("%PDF")) };
   return { service: new ContractRichTemplateService(prisma as never, audit as never, pdf as never), client, roots, audit, pdf };
 }
 
@@ -87,7 +87,9 @@ describe("合同正文模板管理", () => {
     await expect(service.preview("change_supplement", "super_admin", { ...content, clauses: [["进场", " "]] }))
       .rejects.toBeInstanceOf(BadRequestException);
     await expect(service.preview("change_supplement", "super_admin", content)).resolves.toEqual(Buffer.from("%PDF"));
-    const [html] = pdf.render.mock.calls[0];
+    const [html, attachments, options] = pdf.render.mock.calls[0];
+    expect(attachments).toEqual([]);
+    expect(options).toEqual({ draftWatermark: true });
     for (const value of ["滨河产业园", "新增钢筋供应", "甲方盖章", "乙方盖章", "签署前核对版本。", "&lt;img"]) {
       expect(html).toContain(value);
     }

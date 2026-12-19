@@ -334,7 +334,7 @@ export class NecessaryExpenseReserveService {
       });
       if (priorReceipt) {
         if (priorReceipt.commandFingerprint !== commandFingerprint) {
-          throw new ConflictException("幂等键已用于另一条必要准备命令");
+          throw new ConflictException("该操作编号已用于另一条必要准备操作，请刷新页面后重新提交");
         }
         return this.commandReceiptResult(priorReceipt.resultSnapshot);
       }
@@ -349,7 +349,7 @@ export class NecessaryExpenseReserveService {
           existingByCommand.fingerprint !== fingerprint ||
           existingByCommand.reserve.projectId !== draft.projectId
         ) {
-          throw new ConflictException("幂等键已用于另一份必要准备草稿");
+          throw new ConflictException("该操作编号已用于另一份必要准备草稿，请刷新页面后重新提交");
         }
         const result = this.publicEntry(existingByCommand);
         await this.createCommandReceipt(tx, {
@@ -479,7 +479,7 @@ export class NecessaryExpenseReserveService {
       });
       if (priorReceipt) {
         if (priorReceipt.commandFingerprint !== commandFingerprint) {
-          throw new ConflictException("幂等键已用于另一条必要准备命令");
+          throw new ConflictException("该操作编号已用于另一条必要准备操作，请刷新页面后重新提交");
         }
         return this.commandReceiptResult(priorReceipt.resultSnapshot);
       }
@@ -1589,13 +1589,13 @@ function isDatabaseSerializationFailure(error: unknown): boolean {
 function validateTransitionCommand(command: NecessaryExpenseReserveTransitionCommand) {
   requiredText(command.entryId, "必要准备分录不能为空");
   if (!Number.isSafeInteger(command.expectedRevision) || command.expectedRevision < 1) {
-    throw new BadRequestException("expectedRevision 必须是正整数");
+    throw new BadRequestException("记录版本号必须为正整数，请刷新页面后重试");
   }
   if (!/^[0-9a-f]{64}$/u.test(command.expectedFingerprint)) {
     throw new BadRequestException("expectedFingerprint 必须是 SHA-256");
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(command.idempotencyKey)) {
-    throw new BadRequestException("幂等键必须使用 UUIDv4");
+    throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");
   }
 }
 

@@ -91,6 +91,7 @@
       :close-btn="!saving"
       :close-on-overlay-click="false"
       :close-on-esc-keydown="false"
+      destroy-on-close
       @confirm="saveFacts"
     >
       <BusinessEntryForm v-if="definition" v-model="draft" :definition="definition" :readonly="saving" />
@@ -105,6 +106,7 @@
       :close-btn="!saving"
       :close-on-overlay-click="false"
       :close-on-esc-keydown="false"
+      destroy-on-close
       @confirm="saveStatus"
     >
       <p v-if="message" role="alert">{{ message }}</p>

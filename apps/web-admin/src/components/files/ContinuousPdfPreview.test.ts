@@ -398,4 +398,147 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     expect(source).toMatch(/\.jg-continuous-pdf__page\s*\{[^}]*max-width:\s*none;/u);
     expect(source).toMatch(/\.jg-continuous-pdf__page\s*\{[^}]*(?:flex:\s*0\s+0\s+auto;|flex-shrink:\s*0;)/u);
   });
+
+  it("caps default fit-width scale at 100% and offers fit-page mode without duplicate new-tab buttons", async () => {
+    const fixture = makePdfFixture(1);
+    pdfjs.getDocument.mockReturnValue(fixture.loadingTask);
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:wide-pdf", contextLabel: "宽屏样张.pdf" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(fixture.renderCalls).toEqual([1]);
+    });
+    await flush();
+
+    // Base page width is 600, container width is 720 - 48 = 672 -> MUST cap at 100% (never 160%).
+    expect(textOf(root)).toContain("100%");
+    expect(textOf(root)).toContain("适页");
+
+    app.unmount();
+    const privatePdfSource = readFileSync(new URL("./PrivatePdfActions.vue", import.meta.url), "utf8");
+    expect(privatePdfSource).not.toContain("新标签页阅读");
+    expect(privatePdfSource).toContain(":allow-download=\"true\"");
+  });
+
+  it("lazily renders long PDFs via IntersectionObserver so only visible pages paint on initial load", async () => {
+    let observerCallback: ((entries: Array<{ isIntersecting: boolean; target: { dataset: { pageWrap: string } } }>) => void) | undefined;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    class FakeDivElement {
+      tag = "div";
+      text = "";
+      props: Record<string, unknown> = {};
+      children: TestNode[] = [];
+      parent: TestNode | null = null;
+      clientWidth = 720;
+      style: Record<string, unknown> = {};
+      width = 0;
+      height = 0;
+      dataset: { pageWrap?: string } = {};
+      getContext() { return {}; }
+      scrollIntoView = vi.fn();
+      getBoundingClientRect() { return { top: 0 }; }
+    }
+    vi.stubGlobal("HTMLDivElement", FakeDivElement);
+    const origCreate = renderer;
+    void origCreate;
+    const localRenderer = createRenderer<TestNode, TestNode>({
+      createElement: (tag, ...rest) => {
+        void rest;
+        if (tag === "div") return new FakeDivElement() as unknown as TestNode;
+        return makeNode(tag);
+      },
+      createText: (text) => makeNode("text", text),
+      createComment: (text) => makeNode("comment", text),
+      insert: (child, parent, anchor) => {
+        if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child);
+        child.parent = parent;
+        const index = anchor ? parent.children.indexOf(anchor) : -1;
+        if (index >= 0) parent.children.splice(index, 0, child);
+        else parent.children.push(child);
+      },
+      remove: (child) => {
+        if (child.parent) {
+          child.parent.children = child.parent.children.filter((item) => item !== child);
+          child.parent = null;
+        }
+      },
+      setText: (target, text) => { target.text = text; },
+      setElementText: (target, text) => { target.text = text; },
+      parentNode: (target) => target.parent,
+      nextSibling: (target) => {
+        const siblings = target.parent?.children ?? [];
+        const index = siblings.indexOf(target);
+        return index >= 0 ? (siblings[index + 1] ?? null) : null;
+      },
+      patchProp: (target, key, _old, value) => {
+        target.props[key] = value;
+        if (key === "data-page-wrap" && "dataset" in target) {
+          (target as unknown as FakeDivElement).dataset.pageWrap = String(value ?? "");
+        }
+      }
+    });
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: typeof observerCallback) {
+          observerCallback = cb;
+        }
+        observe = observe;
+        unobserve = vi.fn();
+        disconnect = disconnect;
+      }
+    );
+    const fixture = makePdfFixture(12);
+    pdfjs.getDocument.mockReturnValue(fixture.loadingTask);
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+
+    const root = new FakeDivElement() as unknown as TestNode;
+    const app = localRenderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:huge-pdf", contextLabel: "长扫描件.pdf" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(fixture.renderCalls).toEqual([1]);
+    });
+    await flush();
+
+    // Only page 1 rendered initially — pages 2..12 wait until scrolled into view.
+    expect(fixture.renderCalls).toEqual([1]);
+    expect(observerCallback).toBeDefined();
+
+    observerCallback!([
+      { isIntersecting: true, target: { dataset: { pageWrap: "5" } } }
+    ]);
+    await vi.waitFor(() => {
+      expect(fixture.renderCalls).toEqual([1, 5]);
+    });
+
+    app.unmount();
+    expect(disconnect).toHaveBeenCalled();
+  });
 });

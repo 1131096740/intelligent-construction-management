@@ -251,10 +251,16 @@ onMounted(() => void loadData());
         class="status-strip"
         aria-label="发票证据修复状态"
       >
-        <t-tag theme="warning">
+        <t-tag
+          theme="warning"
+          variant="light-outline"
+        >
           待修复 {{ unresolvedImpactCount }} 项
         </t-tag>
-        <t-tag theme="success">
+        <t-tag
+          theme="success"
+          variant="light-outline"
+        >
           已解决 {{ resolvedImpactCount }} 项
         </t-tag>
       </section>

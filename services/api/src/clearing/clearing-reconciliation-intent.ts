@@ -254,7 +254,7 @@ async function freezeCoverageAddition(input: FreezeInput): Promise<Record<string
     "coverage_added 核对意图"
   );
   if (input.eventKind !== "coverage_added") {
-    throw new BadRequestException("add_coverage 只能由 coverage_added 决策");
+    throw new BadRequestException("当前操作与“补充暂扣覆盖”事项类型不匹配，请返回列表重新选择");
   }
   const targetRevisionId = requiredText(
     input.draft.targetRevisionId,
@@ -285,7 +285,7 @@ async function freezeCoverageAddition(input: FreezeInput): Promise<Record<string
     throw new ConflictException("只能给当前有效 revision 补充覆盖");
   }
   if (!Array.isArray(input.draft.coverages) || input.draft.coverages.length === 0) {
-    throw new BadRequestException("coverage_added 必须提供真实暂扣覆盖");
+    throw new BadRequestException("补充暂扣覆盖时必须填写实际暂扣明细");
   }
   const coverageRows = await freezeCoverageSelections(
     input,
@@ -298,7 +298,7 @@ async function freezeCoverageAddition(input: FreezeInput): Promise<Record<string
     0n
   );
   if (total !== input.eventAmountCents) {
-    throw new BadRequestException("coverage_added 事件金额必须等于覆盖行合计");
+    throw new BadRequestException("补充暂扣覆盖金额必须与各覆盖明细合计一致");
   }
   const [capacity] = await input.tx.$queryRaw<Array<{
     openAmountCents: bigint;
@@ -379,7 +379,7 @@ async function freezeResolution(input: FreezeInput): Promise<Record<string, unkn
     throw new BadRequestException("resolve 必须提供解决项及完整 ordinary allocation 数组");
   }
   if (!input.selectionRefs) {
-    throw new ConflictException("清算 resolution selectionRef 服务未注册，必须失败关闭");
+    throw new ConflictException("清算处理来源校验服务未启用，暂无法继续，请联系管理员");
   }
   const coverageCandidates = await input.tx.clearingReconciliationCoverage.findMany({
     where: { clearingCaseId: input.clearingCase.id },
@@ -656,7 +656,7 @@ async function freezeResolutionReversal(
     "解决技术反向意图"
   );
   if (input.eventKind !== "technical_reversal") {
-    throw new BadRequestException("reverse_resolution 只能由 technical_reversal 决策");
+    throw new BadRequestException("当前操作与“冲销原处理结果”类型不匹配，请返回列表重新选择");
   }
   if (!Array.isArray(input.draft.reversals) || input.draft.reversals.length === 0) {
     throw new BadRequestException("解决技术反向必须提供 exact reversal 数组");
@@ -827,7 +827,7 @@ async function freezeDefinitionReversal(
     "定义技术反向意图"
   );
   if (input.eventKind !== "technical_reversal") {
-    throw new BadRequestException("reverse_definition 只能由 technical_reversal 决策");
+    throw new BadRequestException("当前操作与“冲销原定义”类型不匹配，请返回列表重新选择");
   }
   const targetRevisionId = requiredText(
     input.draft.targetRevisionId,
@@ -958,7 +958,7 @@ async function freezeCoverageSelections(
 ): Promise<Array<Record<string, unknown>>> {
   if (drafts.length === 0) return [];
   if (!input.selectionRefs) {
-    throw new ConflictException("清算 coverage selectionRef 服务未注册，必须失败关闭");
+    throw new ConflictException("清算覆盖来源校验服务未启用，暂无法继续，请联系管理员");
   }
   const candidates = await input.tx.clearingEventVersion.findMany({
     where: {
@@ -1260,7 +1260,7 @@ async function freezePriorEconomicSource(
   frozenSource: Record<string, unknown>;
 }> {
   if (!input.selectionRefs) {
-    throw new ConflictException("清算 prior-event selectionRef 服务未注册，必须失败关闭");
+    throw new ConflictException("清算历史来源校验服务未启用，暂无法继续，请联系管理员");
   }
   const allocations = await input.tx.clearingAllocation.findMany({
     where: {
@@ -1419,7 +1419,7 @@ async function freezeOrdinaryAllocations(
     throw new BadRequestException("继续暂扣不得带 ordinary allocation");
   }
   if (!input.selectionRefs) {
-    throw new ConflictException("清算 ordinary selectionRef 服务未注册，必须失败关闭");
+    throw new ConflictException("清算来源校验服务未启用，暂无法继续，请联系管理员");
   }
   const candidates = await input.tx.clearingEventVersion.findMany({
     where: {
@@ -1607,10 +1607,10 @@ function requiredText(value: unknown, message: string): string {
 
 function positiveCents(value: unknown): bigint {
   if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) {
-    throw new BadRequestException("核对金额必须是正整数分字符串");
+    throw new BadRequestException("核对金额必须大于 0，请核对后重新填写");
   }
   const cents = BigInt(value);
-  if (cents > MAX_BIGINT) throw new BadRequestException("核对金额超过数据库整数分上限");
+  if (cents > MAX_BIGINT) throw new BadRequestException("核对金额超出系统上限，请核对后重新填写");
   return cents;
 }
 

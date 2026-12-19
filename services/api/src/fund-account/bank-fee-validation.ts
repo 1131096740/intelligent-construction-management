@@ -333,7 +333,7 @@ export function normalizeManualFeeSourceAllocations(
           ? item.amountCents.toString()
           : item.amountCents!.trim();
       if (!/^[1-9]\d*$/u.test(rawCents)) {
-        throw new BadRequestException("手工来源分摊金额（分）必须为正整数");
+        throw new BadRequestException("手工来源分摊金额必须大于 0，请填写有效金额（元）");
       }
       const parsedCents = BigInt(rawCents);
       if (parsedCents > PG_BIGINT_MAX) {
@@ -534,7 +534,7 @@ export function normalizeAttachedBankFeeInput(
     const trimmed = rawCents.trim();
     if (!trimmed) return { enabled: false };
     if (!/^-?\d+$/u.test(trimmed)) {
-      throw new BadRequestException("随单银行手续费金额（分）格式不正确");
+      throw new BadRequestException("随单银行手续费金额格式不正确，请填写有效金额（元）");
     }
     amountCents = BigInt(trimmed);
   } else {

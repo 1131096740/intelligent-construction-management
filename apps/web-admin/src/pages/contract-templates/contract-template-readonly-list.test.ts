@@ -1,4 +1,5 @@
 /* eslint-disable vue/one-component-per-file */
+import { readFileSync } from "node:fs";
 import { createSSRApp, h, defineComponent, type Component, type Ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,6 +124,11 @@ describe("contract template library", () => {
     expect(runtime.preview).toHaveBeenCalledWith("material_purchase", expect.objectContaining({ title: "本地新标题" }));
     expect(runtime.publish).not.toHaveBeenCalled();
     studio.closePreview();
+
+    const studioSource = readFileSync(new URL("./ContractRichTemplateStudioPanel.vue", import.meta.url), "utf8");
+    expect(studioSource).toContain("<ContinuousPdfPreview");
+    expect(studioSource).toContain(':allow-download="true"');
+    expect(studioSource).not.toContain("<iframe");
   });
 
   it("shows a permissions notice without loading the studio for other roles", async () => {

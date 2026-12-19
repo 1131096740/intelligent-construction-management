@@ -3,10 +3,14 @@ import { createMemoryHistory, createRouter, START_LOCATION } from "vue-router";
 import {
   BrowserHistoryScrollPositionRegistry,
   ROUTE_FORBIDDEN_WARNING_MESSAGE,
+  ROUTE_NOT_FOUND_WARNING_MESSAGE,
   buildEncodedRouteRedirect,
   buildRouteDocumentTitle,
   createBrowserHistoryScrollPositionRegistryInstaller,
+  createDecodedPathHistory,
   createRouteForbiddenNotifier,
+  createRouteNotFoundNotifier,
+  decodeRoutePathOnly,
   focusMainContent,
   isRouteRoleForbidden,
   resolveRouteAccess,
@@ -78,9 +82,9 @@ describe("web admin routes", () => {
     return webAdminRoutes.find((route) => route.path === "/")?.children?.find((route) => route.path === path);
   }
 
-  function redirectOf(path: string, params: Record<string, string> = {}) {
+  function redirectOf(path: string, params: Record<string, string> = {}, query: Record<string, string> = {}) {
     const redirect = childRoute(path)?.redirect;
-    return typeof redirect === "function" ? redirect({ params } as never, {} as never) : redirect;
+    return typeof redirect === "function" ? redirect({ params, query } as never, {} as never) : redirect;
   }
 
   it("allows the business-party create route only when its server action is present", async () => {
@@ -156,6 +160,62 @@ describe("web admin routes", () => {
   it("leaves canonical and malformed route paths unchanged", () => {
     expect(buildEncodedRouteRedirect({ path: "/组织权限", query: {}, hash: "" })).toBeNull();
     expect(buildEncodedRouteRedirect({ path: "/组织权限%ZZ", query: {}, hash: "" })).toBeNull();
+  });
+
+  it("decodes percent-encoded Chinese paths at the history layer without emitting Vue Router No match found warnings", async () => {
+    expect(decodeRoutePathOnly("/%E5%90%88%E5%90%8C%E5%B7%A5%E4%BD%9C%E5%8F%B0?tab=list#top")).toBe(
+      "/合同工作台?tab=list#top"
+    );
+    expect(decodeRoutePathOnly("/%E5%90%88%E5%90%8C%E5%B7%A5%E4%BD%9C%E5%8F%B0")).toBe("/合同工作台");
+    expect(decodeRoutePathOnly("/合同工作台?q=%E4%B8%AD%E6%96%87")).toBe("/合同工作台?q=%E4%B8%AD%E6%96%87");
+    expect(decodeRoutePathOnly("/组织权限%ZZ")).toBe("/组织权限%ZZ");
+
+    const rawHistory = createMemoryHistory();
+    rawHistory.replace("/%E5%90%88%E5%90%8C%E5%B7%A5%E4%BD%9C%E5%8F%B0?tab=list#top");
+    const decodedHistory = createDecodedPathHistory(rawHistory);
+    expect(decodedHistory.location).toBe("/合同工作台?tab=list#top");
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const testRouter = createRouter({
+        history: decodedHistory,
+        routes: [{ path: "/合同工作台", component: { render: () => null } }]
+      });
+      await testRouter.push(decodedHistory.location);
+      expect(testRouter.currentRoute.value.path).toBe("/合同工作台");
+      expect(testRouter.currentRoute.value.query).toEqual({ tab: "list" });
+      expect(testRouter.currentRoute.value.hash).toBe("#top");
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("throttles friendly 404 toast notifications when unknown paths fall back to /首页", () => {
+    let currentTime = 5_000;
+    const notify = vi.fn();
+    const notifier = createRouteNotFoundNotifier({
+      notify,
+      cooldownMs: 2000,
+      now: () => currentTime
+    });
+
+    expect(notifier.notifyNotFound()).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenLastCalledWith(ROUTE_NOT_FOUND_WARNING_MESSAGE);
+
+    currentTime += 500;
+    expect(notifier.notifyNotFound()).toBe(false);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    currentTime += 1500;
+    expect(notifier.notifyNotFound()).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("aligns meta.title with sidebar labels for unified naming routes", () => {
+    expect(childRoute("更正中心")?.meta?.title).toBe("统一财务更正");
+    expect(childRoute("资金移动工作台")?.meta?.title).toBe("资金移动（历史只读归档）");
   });
 
   it("normalizes an encoded Chinese route during initial navigation", () => {
@@ -664,7 +724,11 @@ describe("web admin routes", () => {
     expect(redirectOf("contract-takeovers")).toBe("/历史合同接管");
     expect(redirectOf("contracts/:contractId/workbench", { contractId: "HT-1" })).toBe("/合同工作台/HT-1");
     expect(redirectOf("settlements")).toBe("/结算工作台");
-    expect(redirectOf("settlements/new")).toBe("/结算工作台/新建");
+    expect(redirectOf("settlements/new")).toBe("/结算工作台/已签登记");
+    expect(redirectOf("settlements/new", {}, { draftId: "draft-1" })).toEqual({
+      path: "/结算工作台/新建",
+      query: { draftId: "draft-1" }
+    });
     expect(redirectOf("settlement-templates")).toBe("/结算模板库");
     expect(redirectOf("settlement-templates/:templateId", { templateId: "TPL-1" })).toBe("/结算模板库/TPL-1");
     expect(redirectOf("payments")).toBe("/付款管理");
@@ -676,7 +740,7 @@ describe("web admin routes", () => {
       })
     ).toBe("/零星采购/LXCG-1");
     expect(redirectOf("spot-procurement-payments")).toBe(
-      "/零星材料付款工作台"
+      "/零星采购工作台?tab=payments"
     );
     expect(
       redirectOf("spot-procurement-payments/:paymentId", {
@@ -684,7 +748,7 @@ describe("web admin routes", () => {
       })
     ).toBe("/零星材料付款/LXFK-1");
     expect(redirectOf("spot-procurement-receipts")).toBe(
-      "/收货确认工作台"
+      "/零星采购工作台"
     );
     expect(redirectOf("archives")).toBe("/资料库");
     expect(redirectOf("project-roster")).toBe("/项目花名册");
@@ -1114,8 +1178,12 @@ describe("web admin routes", () => {
   });
 
   it("keeps old create routes as redirects to the dedicated workbenches", () => {
-    expect(redirectOf("结算管理/新建")).toBe("/结算工作台/新建");
-    expect(redirectOf("settlements/new")).toBe("/结算工作台/新建");
+    expect(redirectOf("结算管理/新建")).toBe("/结算工作台/已签登记");
+    expect(redirectOf("结算管理/新建", {}, { draftId: "draft-2" })).toEqual({
+      path: "/结算工作台/新建",
+      query: { draftId: "draft-2" }
+    });
+    expect(redirectOf("settlements/new")).toBe("/结算工作台/已签登记");
     expect(redirectOf("付款管理/新建")).toBe("/付款工作台");
     expect(redirectOf("payments/new")).toBe("/付款工作台");
     const paymentNewRedirect = childRoute("付款工作台/新建")?.redirect;

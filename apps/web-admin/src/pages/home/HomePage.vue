@@ -130,6 +130,7 @@
         <div
           v-else-if="isCompact"
           class="home-item-cards"
+          :class="{ 'home-item-cards--single': visibleRows.length === 1 }"
           :aria-busy="loading"
         >
           <article v-for="row in visibleRows" :key="row.id" class="home-item-card">
@@ -952,8 +953,15 @@ onMounted(() => {
 }
 @container jg-content (width >= 680px) {
   .home-item-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-item-cards--single { grid-template-columns: minmax(0, 1fr); }
   .work-items-filter, .extra-filters { grid-template-columns: minmax(180px, 240px) minmax(180px, 240px) minmax(0, 1fr); }
   .filter-search { grid-column: auto; }
+}
+@media (max-width: 1023px), (pointer: coarse) {
+  .home-page :deep(.t-button),
+  .home-page :deep(.t-link) {
+    min-height: 44px;
+  }
 }
 .work-items-footer {
   display: flex;

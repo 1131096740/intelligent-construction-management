@@ -1103,7 +1103,7 @@ describe("contract workbench API client", () => {
     );
 
     await expect(fetchContractWorkbench("contract-1")).rejects.toThrow(
-      "当前账号暂无该项目或当前节点的处理权限。"
+      "当前账号暂无该项目或当前审批环节的处理权限。"
     );
   });
 

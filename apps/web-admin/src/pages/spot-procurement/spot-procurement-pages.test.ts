@@ -302,7 +302,6 @@ describe("spot procurement web pages", () => {
 
   it("reorganizes payment detail into five ExpenseClaim-aligned routed fact tabs with JgDetailHeader and JgContinuousApprovalBar", () => {
     const detail = pageSource("SpotProcurementPaymentDetailPage.vue");
-    const panel = pageSource("components/PaymentCurrentTaskPanel.vue");
 
     expect(detail).toContain("spotPaymentDetailTabs");
     expect(detail).toContain("resolveSpotPaymentDetailTab(route.query.tab)");
@@ -333,22 +332,11 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain("spotPaymentApprovalStatusSemantic(detail.approval.status)");
     expect(detail).not.toContain("router.push(`/零星采购收货/${procurementId}`)");
     expect(detail).toContain("payment-refund-form");
-
-    expect(panel).toContain("currentTask: SpotPaymentCurrentTask");
-    expect(panel).toContain("availableActions: DetailActionReadModel[]");
-    expect(panel).toContain("summary: SpotPaymentCurrentTaskSummary");
-    expect(panel).toContain("spotPaymentCurrentTaskPresentation");
-    expect(panel).toContain("spotPaymentStatusSemantic(summary.status)");
-    expect(panel).toContain("<JgStatusTag");
-    expect(panel).toContain("<t-button");
-    expect(panel).not.toMatch(/fetchSpot|useRoute|useRouter|roleKeys|material_director/u);
-    expect(panel).not.toContain(":disabled=");
   });
 
   it("uses an inline four-step A5 application instead of a full-form dialog", () => {
     const detail = pageSource("SpotProcurementPaymentDetailPage.vue");
     const stepper = pageSource("components/PaymentApplicationStepper.vue");
-    const panel = pageSource("components/PaymentCurrentTaskPanel.vue");
     const localDraft = pageSource("spot-payment-local-draft.ts");
 
     expect(detail).toContain("<PaymentApplicationStepper");
@@ -389,7 +377,6 @@ describe("spot procurement web pages", () => {
     expect(detail).not.toContain("vatOptionsRequestId");
     expect(stepper).toContain("vatRatePercent");
     expect(stepper).toContain("免税填 0");
-    expect(panel).toContain("event.currentTarget instanceof HTMLElement");
     expect(localDraft).toContain("SPOT_PAYMENT_LOCAL_DRAFT_TTL_MS");
     expect(localDraft).not.toMatch(/accountNumber|bankName|attachmentFiles|password/u);
     expect(stepper).toContain("paymentMethodSelectionOptions");

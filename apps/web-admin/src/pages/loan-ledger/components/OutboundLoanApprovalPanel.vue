@@ -307,7 +307,11 @@ function submitWithdraw() {
       v-model:visible="rejectDialogVisible"
       header="确认驳回审批"
       :confirm-btn="{ content: '确认驳回', theme: 'danger', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="submitReject"
+      @closed="() => { if (!rejectDialogVisible) { form.reason = ''; } }"
     >
       <div class="outbound-loan-approval-panel__dialog">
         <p>驳回后本轮审批将立即终止，请确认驳回原因准确清晰。</p>
@@ -323,7 +327,11 @@ function submitWithdraw() {
       v-model:visible="withdrawDialogVisible"
       header="确认撤回审批申请"
       :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: busy }"
+      :close-on-esc-keydown="false"
+      :close-on-overlay-click="false"
+      destroy-on-close
       @confirm="submitWithdraw"
+      @closed="() => { if (!withdrawDialogVisible) { form.withdrawReason = ''; } }"
     >
       <div class="outbound-loan-approval-panel__dialog">
         <p>撤回后审批流程将终止，请填写撤回原因。</p>

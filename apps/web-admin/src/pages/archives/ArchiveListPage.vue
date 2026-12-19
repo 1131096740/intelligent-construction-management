@@ -239,7 +239,7 @@
           </template>
           <template #details>
             <dl>
-              <dt>资料编号</dt><dd class="jg-mono-code">{{ row.documentNo }}</dd>
+              <dt>资料编号</dt><dd class="jg-mono-code">{{ formatArchiveDocumentNo(row) }}</dd>
               <dt>合同分类</dt><dd>{{ row.contractRelationshipLabel || "—" }}</dd>
               <dt>合同</dt>
               <dd>
@@ -257,7 +257,7 @@
               <dt>上传人</dt><dd>{{ row.uploadedByName || "—" }}</dd>
               <dt>确认/入账人</dt><dd>{{ row.confirmedBy }}</dd>
               <dt>上传/归档时间</dt><dd>{{ formatArchiveDateTime(row.createdAt) }}</dd>
-              <dt>最近操作</dt><dd>{{ row.lastAction }}</dd>
+              <dt>最近操作</dt><dd>{{ formatArchiveLastAction(row.lastAction) }}</dd>
             </dl>
           </template>
           <template #actions>
@@ -306,7 +306,10 @@
             <span class="archive-table-count">共 {{ sortedArchiveRows.length }} 份资料</span>
           </template>
           <template #documentNo="{ row }">
-            <span>{{ row.documentNo }}</span>
+            <span class="jg-mono-code">{{ formatArchiveDocumentNo(row) }}</span>
+          </template>
+          <template #lastAction="{ row }">
+            <span>{{ formatArchiveLastAction(row.lastAction) }}</span>
           </template>
           <template #archiveStatus="{ row }">
             <t-tag
@@ -448,11 +451,59 @@
         :message="bundleError"
       />
     </t-dialog>
+    <t-dialog
+      :visible="Boolean(previewState)"
+      :header="previewState ? `资料预览 · ${previewState.fileName}` : '资料预览'"
+      width="min(980px, 94vw)"
+      :footer="false"
+      :destroy-on-close="true"
+      @close="closeArchivePreview"
+    >
+      <template v-if="previewState">
+        <ContinuousPdfPreview
+          v-if="previewState.kind === 'pdf'"
+          :url="previewState.url"
+          :blob="previewState.blob"
+          :context-label="previewState.fileName"
+          :allow-download="true"
+          download-label="下载原件"
+          @download="downloadCurrentPreview"
+        />
+        <div
+          v-else
+          class="archive-image-preview"
+        >
+          <div class="archive-image-preview__toolbar">
+            <t-button
+              size="small"
+              variant="outline"
+              @click="openCurrentPreviewInNewTab"
+            >
+              新标签页查看大图
+            </t-button>
+            <t-button
+              size="small"
+              variant="outline"
+              theme="primary"
+              @click="downloadCurrentPreview"
+            >
+              下载原件
+            </t-button>
+          </div>
+          <div class="archive-image-preview__stage">
+            <img
+              :src="previewState.url"
+              :alt="previewState.fileName"
+            >
+          </div>
+        </div>
+      </template>
+    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
 import type { DropdownOption, PrimaryTableCol } from "tdesign-vue-next";
 import { downloadContractArchiveBundle, downloadProjectArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -463,6 +514,7 @@ import { useTablePreferences } from "../../app/use-table-preferences";
 import {
   createArchiveDownloadPackage,
   createPrivateFileDownloadTicket,
+  downloadPrivateFileByTicket,
   fetchArchives,
   fetchProjects,
   getArchiveDownloadPackageCapability,
@@ -478,7 +530,8 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import type { JgLedgerTablePreferencesBinding } from "../../components/jg-ledger-table.config";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import { resolveArchiveBusinessRecordRoute } from "../../lib/business-record-route";
-import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
+import { isPdfFile } from "../../lib/inline-file-gallery";
+import { openBlobInNewTab, openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import ArchiveFileActions from "./ArchiveFileActions.vue";
 import type { ArchiveLedgerRow, ArchiveTone } from "./archive-list.config";
 import {
@@ -495,9 +548,15 @@ import {
   buildArchiveSelectOptions,
   emptyArchiveLedgerFilters,
   formatArchiveDateTime,
+  formatArchiveDocumentNo,
+  formatArchiveLastAction,
   resolveNextArchiveTableSort,
   sortArchiveLedgerRows
 } from "./archive-list.config";
+
+const ContinuousPdfPreview = defineAsyncComponent(
+  () => import("../../components/files/ContinuousPdfPreview.vue")
+);
 
 const auth = useAuthStore();
 const router = useRouter();
@@ -510,6 +569,12 @@ const loading = ref(false);
 const archiveRows = ref<ArchiveLedgerRow[]>([]);
 const selectedRowKeys = ref<Array<string | number>>([]);
 const fileBusyId = ref("");
+const previewState = shallowRef<{
+  kind: "pdf" | "image";
+  url: string;
+  blob: Blob;
+  fileName: string;
+} | null>(null);
 const packageBusy = ref(false);
 const bundleTarget = ref<{ type: "contract"; id: string; label: string } | { type: "project" } | null>(null);
 const bundleProjectId = ref("");
@@ -763,6 +828,16 @@ function resetArchiveFilters() {
   void loadArchives();
 }
 
+async function previewArchiveFileByTicketWithCapability(fileId: string) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes(
+    "create_private_file_download_ticket"
+  );
+  if (!operationAllowed) throw new Error("当前账号无权预览该资料");
+  archiveDownloadAction.value = capability.action;
+  return downloadPrivateFileByTicket(fileId, { accessMode: "preview" }, "preview-blob");
+}
+
 async function createArchiveFileDownloadTicketWithCapability(
   fileId: string,
   accessMode: "preview" | "download"
@@ -784,15 +859,48 @@ async function downloadArchivePackageWithCapability(fileIds: string[]) {
   return createArchiveDownloadPackage(fileIds);
 }
 
+function closeArchivePreview() {
+  if (previewState.value?.url) URL.revokeObjectURL(previewState.value.url);
+  previewState.value = null;
+}
+
+function downloadCurrentPreview() {
+  if (!previewState.value) return;
+  saveBlob(previewState.value.blob, previewState.value.fileName);
+}
+
+function openCurrentPreviewInNewTab() {
+  if (!previewState.value) return;
+  openBlobInNewTab(previewState.value.blob, { fileName: previewState.value.fileName });
+}
+
+onBeforeUnmount(closeArchivePreview);
+
 async function openFile(row: ArchiveLedgerRow, accessMode: "preview" | "download") {
   if (!row.canDownload || fileBusyId.value) return;
   fileBusyId.value = row.fileId;
   try {
+    if (accessMode === "preview") {
+      const result = await previewArchiveFileByTicketWithCapability(row.fileId);
+      if (!result) {
+        showNotice("该文件暂不支持站内预览，已为您转为安全下载。", "success");
+        return;
+      }
+      closeArchivePreview();
+      const kind = isPdfFile(result.fileName || row.fileSource, result.mimeType || row.mimeType)
+        ? "pdf"
+        : "image";
+      previewState.value = {
+        kind,
+        url: URL.createObjectURL(result.blob),
+        blob: result.blob,
+        fileName: result.fileName || row.fileSource
+      };
+      return;
+    }
     const ticket = await createArchiveFileDownloadTicketWithCapability(row.fileId, accessMode);
     openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
-    showNotice(accessMode === "preview"
-      ? "已申请在线预览，请在新窗口查看。"
-      : "已申请资料下载，实际下载可在审计日志查看。", "success");
+    showNotice("已申请资料下载，实际下载可在审计日志查看。", "success");
   } catch (error) {
     showNotice(formatUnknownApiError(error, "读取资料下载权限失败"), "danger");
   } finally {
@@ -1045,6 +1153,36 @@ function statusTagTheme(tone: ArchiveTone) {
 .list-message.danger { background: var(--jg-color-bg-danger-soft); color: var(--jg-color-danger); }
 .package-confirm-text { margin: 0; color: var(--jg-color-text-secondary); }
 .package-error { margin-top: var(--jg-space-sm); }
+
+.archive-image-preview {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.archive-image-preview__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-xs);
+}
+
+.archive-image-preview__stage {
+  display: grid;
+  place-items: center;
+  max-height: 70vh;
+  overflow: auto;
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-document-tray);
+  border-radius: var(--jg-radius-control);
+}
+
+.archive-image-preview__stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 64vh;
+  object-fit: contain;
+  background: var(--jg-color-bg-surface);
+  border-radius: var(--jg-radius-control);
+}
 
 @container jg-page (max-width: 620px) {
   .archive-kpi-strip { gap: 8px 16px; }

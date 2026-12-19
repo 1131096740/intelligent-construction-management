@@ -5,7 +5,12 @@ import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib"
 import sharpModule = require("sharp");
 import { ConcurrencyGate } from "../common/concurrency-gate";
 import type { SharedChromiumService } from "../pdf/shared-chromium.service";
-import { ContractHtmlPdfService, findContractChromiumExecutable } from "./contract-html-pdf.service";
+import {
+  buildContractHtmlPrintDocument,
+  ContractHtmlPdfService,
+  DEFAULT_DRAFT_WATERMARK_TEXT,
+  findContractChromiumExecutable
+} from "./contract-html-pdf.service";
 
 const sharp = sharpModule as unknown as typeof import("sharp").default;
 
@@ -148,5 +153,32 @@ describe("合同正文 A4 PDF", () => {
     await expect(concurrentService.render("<p>3</p>")).rejects.toThrow(ServiceUnavailableException);
     waiters.forEach((resolve) => resolve());
     await Promise.all([p1, p2]);
+  });
+
+  it("配置开源公文衬线字体栈、修复签章栏长名称自动换行并支持草稿斜纹水印", async () => {
+    const cleanDoc = buildContractHtmlPrintDocument('<table class="signature-table"><tr><td><p>超长公司名称</p></td></tr></table>');
+    expect(cleanDoc).toContain("Source Han Serif SC");
+    expect(cleanDoc).toContain("Noto Serif CJK SC");
+    expect(cleanDoc).toContain("LXGW WenKai");
+    expect(cleanDoc).toMatch(/\.signature-table p\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/u);
+    expect(cleanDoc).not.toContain("contract-pdf-watermark");
+
+    const draftDoc = buildContractHtmlPrintDocument("<p>正文草稿</p>", { draftWatermark: true });
+    expect(draftDoc).toContain("contract-pdf-watermark");
+    expect(draftDoc).toContain("data:image/svg+xml;charset=utf-8,");
+    expect(draftDoc).toContain(encodeURIComponent(DEFAULT_DRAFT_WATERMARK_TEXT));
+
+    const browserPdf = new ContractHtmlPdfService();
+    try {
+      const html = `<h1>材料采购合同</h1><table class="signature-table"><tbody><tr><td><p>甲方（盖章）：云南某某某建设工程有限责任公司建工智管专项项目经理部</p></td><td><p>乙方（盖章）：超长名称供应链管理集团有限公司昆明高新区分公司</p></td></tr></tbody></table>`;
+      const [firstDraft, secondDraft] = await Promise.all([
+        browserPdf.render(html, [], { draftWatermark: true }),
+        browserPdf.render(html, [], { draftWatermark: true })
+      ]);
+      expect(firstDraft.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(secondDraft.equals(firstDraft)).toBe(true);
+    } finally {
+      await browserPdf.onModuleDestroy();
+    }
   });
 });

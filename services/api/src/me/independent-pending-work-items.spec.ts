@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
 import { fingerprint } from "../operating-takeover/operating-takeover.utils";
-import { independentPendingWorkItems } from "./independent-pending-work-items";
+import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
 
 const NOW = new Date("2026-12-14T10:00:00Z");
 const T1 = new Date("2026-12-14T08:00:00Z");
@@ -739,5 +739,17 @@ describe("independentPendingWorkItems", () => {
         nextAction: "专业确认已完成，去激活批次"
       }
     ]);
+  });
+
+  it("formats stayed duration accurately across seconds, minutes, hours, and days", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    expect(formatStayedDuration(new Date("2026-12-20T12:00:30.000Z"), now)).toBe("刚刚");
+    expect(formatStayedDuration(new Date("2026-12-20T11:59:15.000Z"), now)).toBe("刚刚");
+    expect(formatStayedDuration(new Date("2026-12-20T11:59:00.000Z"), now)).toBe("已停留 1 分钟");
+    expect(formatStayedDuration(new Date("2026-12-20T11:01:00.000Z"), now)).toBe("已停留 59 分钟");
+    expect(formatStayedDuration(new Date("2026-12-20T11:00:00.000Z"), now)).toBe("已停留 1 小时");
+    expect(formatStayedDuration(new Date("2026-12-19T13:00:00.000Z"), now)).toBe("已停留 23 小时");
+    expect(formatStayedDuration(new Date("2026-12-19T12:00:00.000Z"), now)).toBe("已停留 1 天");
+    expect(formatStayedDuration(new Date("2026-12-17T11:00:00.000Z"), now)).toBe("已停留 3 天");
   });
 });

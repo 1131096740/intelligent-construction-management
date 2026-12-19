@@ -232,10 +232,15 @@
               :save-error="signatureTone === 'danger' ? signatureMessage : ''"
               @save="submitCanvasSignature"
             />
-            <details class="signature-handoff-option">
-              <summary>使用其他手机扫码签名</summary>
+            <section
+              class="signature-handoff-option"
+              aria-label="手机扫码签名"
+            >
+              <h3 class="signature-handoff-option__title">
+                手机扫码签名
+              </h3>
               <JgSignatureHandoff @completed="loadSignature" />
-            </details>
+            </section>
             <div
               v-if="signatureMessage"
               role="status"
@@ -1032,8 +1037,19 @@ function submitCanvasSignature(signature: File) {
   margin-bottom: 12px;
 }
 
-.signature-handoff-option { margin-top: var(--jg-space-lg); }
-.signature-handoff-option summary { cursor: pointer; color: var(--jg-color-text-secondary); margin-bottom: var(--jg-space-md); }
+.signature-handoff-option {
+  margin-top: var(--jg-space-lg);
+  padding-top: var(--jg-space-lg);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+.signature-handoff-option__title {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
 
 .signature-preview {
   max-height: 80px;

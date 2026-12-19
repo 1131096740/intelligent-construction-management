@@ -174,7 +174,7 @@ describe("ExpenseClaimPaymentRefundService", () => {
     };
     const { service } = refundFixture({ existingRefund, refundedSoFarCents: 200000n });
     await expect(service.recordRefund(CLAIM.id, "exec-1", "finance-1", REFUND_INPUT))
-      .rejects.toThrow("幂等键已用于不同请求");
+      .rejects.toThrow("该操作编号已用于其他退款请求，请查询原结果或刷新后重试");
   });
 
   it("refuses to refund an execution that does not belong to the claim", async () => {

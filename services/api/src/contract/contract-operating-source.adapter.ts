@@ -171,7 +171,7 @@ export class ContractOperatingSourceAdapter implements OperatingSourceAdapter {
             priorAppliedExclusionYuan=priorAppliedExclusionYuan.plus(normalizeBusinessAmount(d.excludedDeltaYuan,{allowNegative:true})!);
           }else if(typeof d.excludedDeltaCents==="string")priorAppliedExclusionYuan=priorAppliedExclusionYuan.plus(businessAmountFromLegacyCents(d.excludedDeltaCents)!);
         }else if(typeof d.excludedDeltaCents==="string")priorAppliedExclusion+=BigInt(d.excludedDeltaCents);
-        else if(d.coverageNumericProtocolVersion===2||d.numericProtocolVersion===2)throw new BadRequestException("原分合同不能按分读取新版履约复核，请使用四位元协议");
+        else if(d.coverageNumericProtocolVersion===2||d.numericProtocolVersion===2)throw new BadRequestException("该历史合同不支持旧口径读取履约复核，请从新版入口查看");
       }
     }
     // V2 authority is the decimal source; the old cents column is display compatibility only.

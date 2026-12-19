@@ -475,7 +475,7 @@ export class ClearingService {
     const evidenceLevel = authority.coverageKind === "ROLE_SUMMARY" ? "B" : "A";
     if (input.evidenceLevel !== evidenceLevel) throw new ConflictException("正式清分证据等级必须由权威覆盖类型派生");
     if (evidenceLevel === "B") {
-      if (!input.attesterActorIds?.length) throw new ConflictException("B级岗位汇总缺少独立实名 attest，必须失败关闭");
+      if (!input.attesterActorIds?.length) throw new ConflictException("B级岗位汇总缺少另一位同事的独立实名核验，暂无法确认");
       assertClearingActorsDisjoint(input.attesterActorIds, input.actorIds);
     }
 
@@ -1054,10 +1054,10 @@ export class ClearingService {
           input.eventVersionId !== version.id ||
           input.expectedFingerprint !== version.fingerprint
         ) {
-          throw new ConflictException("V1 确认必须绑定当前 exact eventVersionId + fingerprint");
+          throw new ConflictException("当前确认记录与待核验版本不一致，请刷新页面后重试");
         }
       } else if (isVersionBoundConfirmation(input)) {
-        throw new BadRequestException("无 V1 的既有确认必须使用原 allocations 契约");
+        throw new BadRequestException("历史确认记录不支持新版版本绑定方式，请刷新页面后重试");
       }
       let attestation: ClearingEvidenceAttestation | null = null;
       if (version.evidenceLevel === "B") {
@@ -1074,7 +1074,7 @@ export class ClearingService {
           input.attestationId &&
           input.attestationId !== attestation.id
         ) {
-          throw new ConflictException("V1 确认引用的 attest 与当前 submitted 版本不一致");
+          throw new ConflictException("当前引用的实名核验记录与已提交版本不一致，请刷新页面后重试");
         }
         assertClearingActorsDisjoint(
           actorIds(attestation.attesterActorSetSnapshot),
@@ -1130,7 +1130,7 @@ export class ClearingService {
         clearingCase.sourceDiscriminator &&
         (input.allocations ?? []).some((allocation) => allocation.sourceEventVersionId)
       ) {
-        throw new BadRequestException("#214 分配不得提交客户端事件版本 ID，必须使用服务端权威额度或业务 selectionRef");
+        throw new BadRequestException("当前清分分配不支持直接传入历史版本编号，请从列表重新选择有效来源");
       }
 
       const confirmedAgainstCapCents = await this.confirmedAgainstCap(tx, clearingCase.id);
@@ -1489,7 +1489,7 @@ export class ClearingService {
         originalLine.resolution.decisionEventVersion.payloadSnapshot
       );
       if (!originalIntent) {
-        throw new ConflictException("技术反向原解决缺少 V1 冻结意图");
+        throw new ConflictException("清算原解决记录缺少冻结依据，请联系管理员核查");
       }
       const originalAllocationNo = reconciliationEventAllocations(originalIntent)
         .find((candidate) => candidate.clearingAllocationId === reversesAllocationId)
@@ -1820,7 +1820,7 @@ export class ClearingService {
     });
     if (version.evidenceLevel === "B") {
       if (!attestation) {
-        throw new ConflictException("B级配对暂扣缺少实名 attest 快照，请停止操作并复核数据");
+        throw new ConflictException("B级配对暂扣缺少实名核验留档，请停止操作并联系财务主管复核");
       }
       await tx.clearingEvidenceAttestation.create({
         data: {
@@ -1867,7 +1867,7 @@ export class ClearingService {
       }
       let sourceId = allocation.sourceEventVersionId;
       if (clearingCase.sourceDiscriminator && allocation.sourceSelectionRef) {
-        if (!this.selectionRefs || !clearingCase.authoritySnapshotRef) throw new ConflictException("#214 分配 selectionRef 服务未注册，必须失败关闭");
+        if (!this.selectionRefs || !clearingCase.authoritySnapshotRef) throw new ConflictException("清分来源校验服务未启用，暂无法确认，请联系管理员");
         const candidates = await tx.clearingEventVersion.findMany({
           where: {
             clearingCaseId: clearingCase.id,
@@ -1983,7 +1983,7 @@ export class ClearingService {
           frozenSource.authoritySnapshotRef !== clearingCase.authoritySnapshotRef ||
           frozenSource.sourceDiscriminator !== clearingCase.sourceDiscriminator
         ) {
-          throw new ConflictException("V1 冻结权威额度坐标已漂移，必须 revise");
+          throw new ConflictException("该笔清算引用的额度依据已更新，请重新修改并提交");
         }
         const [cap] = await tx.$queryRaw<Array<{ remaining: bigint }>>(Prisma.sql`
           SELECT (${clearingCase.authoritativeGrossCapCents}::bigint - COALESCE(SUM(
@@ -2021,7 +2021,7 @@ export class ClearingService {
         source.clearingEvent.workflowStatus !== "confirmed" ||
         source.clearingEvent.kind !== plan.allocationSourceKind
       ) {
-        throw new ConflictException("V1 冻结来源已经漂移，必须 revise 后重新提交");
+        throw new ConflictException("该笔清算引用的来源数据已变化，请重新修改并提交");
       }
       const frozenEventVersionId =
         frozenSource.kind === "withheld_coverage"
@@ -2036,7 +2036,7 @@ export class ClearingService {
           frozenEventVersionId !== sourceEventVersionId) ||
         frozenFingerprint !== source.fingerprint
       ) {
-        throw new ConflictException("V1 冻结来源 fingerprint 已漂移，必须 revise");
+        throw new ConflictException("该笔清算引用的来源校验信息已变化，请重新修改并提交");
       }
       if (frozenSource.kind === "prior_economic_event") {
         const sourceClearingAllocationId = requiredText(
@@ -2073,7 +2073,7 @@ export class ClearingService {
         plan.allocationSourceKind
       );
       if (!available) {
-        throw new ConflictException("V1 冻结来源资格或容量已漂移，必须 revise");
+        throw new ConflictException("该笔清算引用的来源资格或可用余额已变化，请重新修改并提交");
       }
       const frozenCoverageRelief =
         plan.allocationSourceKind === "withheld" &&
@@ -2088,7 +2088,7 @@ export class ClearingService {
           (plannedCoverageReliefBySource.get(sourceKey) ?? 0n) +
           frozenCoverageRelief;
         if (plannedConsumption > available.usable + plannedCoverageRelief) {
-          throw new ConflictException("V1 冻结来源容量已漂移，必须 revise");
+          throw new ConflictException("该笔清算引用的来源可用余额已变化，请重新修改并提交");
         }
         plannedConsumptionBySource.set(sourceKey, plannedConsumption);
         plannedCoverageReliefBySource.set(sourceKey, plannedCoverageRelief);
@@ -2110,7 +2110,7 @@ export class ClearingService {
     reconciliationIntent: Record<string, unknown>
   ): Promise<void> {
     if (!Array.isArray(reconciliationIntent.coverages)) {
-      throw new ConflictException("V1 冻结补充覆盖计划损坏，请停止操作并复核数据");
+      throw new ConflictException("该笔清算的补充覆盖计划数据异常，请停止操作并联系管理员核查");
     }
     const targetRevisionIds = new Set(
       reconciliationIntent.coverages.map((entry) =>
@@ -2121,7 +2121,7 @@ export class ClearingService {
       )
     );
     if (targetRevisionIds.size !== 1) {
-      throw new ConflictException("V1 冻结补充覆盖必须绑定唯一目标 revision");
+      throw new ConflictException("补充覆盖必须对应唯一的核对记录");
     }
     const targetRevisionId = [...targetRevisionIds][0]!;
     // The case is locked. The reconciliation writer locks and rechecks the revision before appending coverage.
@@ -2135,7 +2135,7 @@ export class ClearingService {
         AND revision."clearingCaseId" = ${clearingCase.id}
     `);
     if (!target) {
-      throw new ConflictException("V1 冻结补充覆盖目标 revision 已漂移");
+      throw new ConflictException("补充覆盖对应的核对记录已更新，请刷新后重试");
     }
     const [state] = await tx.$queryRaw<Array<{
       reversed: boolean;
@@ -2229,7 +2229,7 @@ export class ClearingService {
             "original:construction-enterprise-funds-decrease"
       )
     ) {
-      throw new ConflictException("V1 冻结既有经济来源链已漂移，必须 revise");
+      throw new ConflictException("关联的历史来源记录已变化，请重新修改并提交");
     }
     const [capacity] = await tx.$queryRaw<Array<{ remaining: bigint }>>(Prisma.sql`
       SELECT (
@@ -2553,7 +2553,12 @@ export class ClearingService {
     resourceType: "clearing_project" | "clearing_case" | "clearing_event",
     resourceId: string
   ): Promise<ActorIdentity> {
-    const directRoles = await this.roles.resolveActiveRoleScopes(actorUserId);
+    let directRoles: Awaited<ReturnType<CompanyRoleResolverService["resolveActiveRoleScopes"]>>;
+    try {
+      directRoles = await this.roles.resolveActiveRoleScopes(actorUserId);
+    } catch {
+      throw new ForbiddenException("当前账号缺少执行该清分动作所需的公司级岗位");
+    }
     const delegatorUserId = optionalText(rawDelegatorUserId);
     if (!delegatorUserId) {
       if (!canPerform(action, directRoles)) throw new ForbiddenException("当前公司岗位无权执行该清分动作");
@@ -2565,7 +2570,12 @@ export class ClearingService {
       resourceId
     });
     if (!active.includes(delegatorUserId)) throw new ForbiddenException("指定委托不存在、已过期或超过一跳");
-    const delegatedRoles = await this.roles.resolveActiveRoleScopes(delegatorUserId);
+    let delegatedRoles: Awaited<ReturnType<CompanyRoleResolverService["resolveActiveRoleScopes"]>>;
+    try {
+      delegatedRoles = await this.roles.resolveActiveRoleScopes(delegatorUserId);
+    } catch {
+      throw new ForbiddenException("委托人缺少执行该清分动作所需的公司级岗位");
+    }
     if (!canPerform(action, delegatedRoles)) throw new ForbiddenException("委托人的公司岗位无权执行该清分动作");
     return { actualUserId: actorUserId, delegatorUserId, actorIds: [actorUserId, delegatorUserId] };
   }
@@ -2720,7 +2730,7 @@ export class ClearingService {
     validateIdempotencyKey(idempotencyKey);
     const receipt = await tx.clearingCommandReceipt.findUnique({ where: { idempotencyKey } });
     if (!receipt) return null;
-    if (receipt.fingerprint !== fingerprint) throw new ConflictException("同一幂等键不能用于不同清分请求");
+    if (receipt.fingerprint !== fingerprint) throw new ConflictException("该操作编号已用于其他清分请求，请刷新页面后重新提交");
     return receipt.resultSnapshot;
   }
 
@@ -2755,7 +2765,7 @@ export class ClearingService {
 function validateCaseInput(input: CreateClearingCaseDto) {
   validateCommand(input);
   if (input.expectedRevision !== 0) {
-    throw new ConflictException("新建清算事项的 expectedRevision 必须为 0");
+    throw new ConflictException("新建清算事项的版本号须从 0 开始，请刷新页面后重试");
   }
   if (!isClearingCategory(input.category)) throw new BadRequestException("清分分类不正确");
   if (isAuthorityClearingCategory(input.category)) {
@@ -2785,7 +2795,7 @@ function validateEventInput(input: CreateClearingEventDto) {
   validateCommand(input);
   if (!isClearingEventKind(input.kind)) throw new BadRequestException("清分事件类型不正确");
   if (requiresReconciliationIntent(input.kind) && input.reconciliationIntent === undefined) {
-    throw new BadRequestException("当前清算事件类型必须使用 V1 核对意图");
+    throw new BadRequestException("当前清算事项缺少必要的核对说明，请返回表单补全后提交");
   }
   if (input.amountCents !== undefined) positiveCents(input.amountCents);
   if (input.evidenceLevel !== undefined && !['A', 'B'].includes(input.evidenceLevel)) throw new BadRequestException("清分正式流程只接受 A/B 级证据");
@@ -2801,7 +2811,7 @@ function validateEventInput(input: CreateClearingEventDto) {
     throw new BadRequestException("核对意图格式不正确");
   }
   if (input.reconciliationIntent !== undefined && input.payload !== undefined) {
-    throw new BadRequestException("V1 核对意图由服务端独立冻结，不接受额外 payload");
+    throw new BadRequestException("当前核对信息由系统自动锁定，请勿附带额外内容");
   }
 }
 
@@ -2814,7 +2824,7 @@ function assertRequiredReconciliationIntent(
   intent: Record<string, unknown> | null
 ): void {
   if (requiresReconciliationIntent(kind) && !intent) {
-    throw new ConflictException("当前清算事件缺少 V1 核对意图，必须 revise 后重试");
+    throw new ConflictException("当前清算事项缺少核对依据，请重新修改后提交");
   }
 }
 
@@ -2875,7 +2885,7 @@ function authorityEventInput(
 function validateCommand(input: ClearingCommandDto) {
   validateIdempotencyKey(input.idempotencyKey);
   if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
-    throw new BadRequestException("expectedRevision 必须是非负整数");
+    throw new BadRequestException("记录版本号格式不正确，请刷新页面后重试");
   }
 }
 
@@ -2941,23 +2951,23 @@ function validateVersionBoundConfirmation(input: ConfirmClearingEventDto): void 
     Object.hasOwn(input, "allocations") ||
     Object.hasOwn(input, "pairedWithheldAmountCents")
   ) {
-    throw new BadRequestException("V1 确认不接受关系或分配覆盖字段");
+    throw new BadRequestException("确认操作不接受额外修改关联或分配内容，请刷新页面后重试");
   }
   requiredText(input.eventVersionId, "V1 确认必须引用 exact eventVersionId");
   if (
     typeof input.expectedFingerprint !== "string" ||
     !/^[0-9a-f]{64}$/.test(input.expectedFingerprint)
   ) {
-    throw new BadRequestException("V1 确认必须引用 lowercase SHA-256 fingerprint");
+    throw new BadRequestException("确认操作缺少有效的数据校验码，请刷新页面后重试");
   }
   if (
     !Number.isSafeInteger(input.expectedCaseRevision) ||
     (input.expectedCaseRevision ?? -1) < 0
   ) {
-    throw new BadRequestException("V1 确认必须提供非负 expectedCaseRevision");
+    throw new BadRequestException("确认操作缺少有效的清算事项版本号，请刷新页面后重试");
   }
   if (input.confirmed !== true) {
-    throw new BadRequestException("V1 确认必须显式 confirmed=true");
+    throw new BadRequestException("请勾选并确认核对结果后再提交");
   }
   if (input.attestationId !== undefined) {
     requiredText(input.attestationId, "V1 attest 引用不能为空");
@@ -3022,7 +3032,7 @@ function plannedPairedWithheldFrom(intent: Record<string, unknown>): {
     BigInt(plan.amountCents) > POSTGRES_BIGINT_MAX ||
     plan.currencyCode !== "CNY"
   ) {
-    throw new ConflictException("V1 冻结配对暂扣计划损坏，请停止操作并复核数据");
+    throw new ConflictException("冻结的配对暂扣计划数据异常，请停止操作并联系管理员核查");
   }
   return {
     clearingEventId: plan.clearingEventId,
@@ -3047,7 +3057,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
   frozenSource: Record<string, unknown>;
 }> {
   if (!Array.isArray(intent.eventAllocations)) {
-    throw new ConflictException("V1 冻结 allocation plan 损坏，请停止操作并复核数据");
+    throw new ConflictException("冻结的分配计划数据异常，请停止操作并联系管理员核查");
   }
   const plans = intent.eventAllocations.map((entry, index) => {
     const plan = asRecord(entry);
@@ -3077,7 +3087,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
       (plan.sourceEventVersionId !== null &&
         typeof plan.sourceEventVersionId !== "string")
     ) {
-      throw new ConflictException("V1 冻结 allocation plan 损坏，请停止操作并复核数据");
+      throw new ConflictException("冻结的分配计划数据异常，请停止操作并联系管理员核查");
     }
     const frozenSource = asRecord(plan.frozenSource);
     if (plan.allocationSourceKind === "withheld") {
@@ -3087,7 +3097,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
         "sourceEventVersionFingerprint"
       ], "V1 冻结 withheld allocation 来源");
       if (frozenSource.kind !== "withheld") {
-        throw new ConflictException("V1 冻结 withheld allocation 来源类型损坏");
+      throw new ConflictException("冻结的暂扣来源类型异常，请联系管理员核查");
       }
     } else if (plan.allocationSourceKind === "authority_cap") {
       assertExactSnapshotKeys(frozenSource, [
@@ -3097,7 +3107,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
         "sourceDiscriminator"
       ], "V1 冻结 authority allocation 来源");
       if (frozenSource.kind !== "authority_cap") {
-        throw new ConflictException("V1 冻结 authority allocation 来源类型损坏");
+      throw new ConflictException("冻结的额度来源类型异常，请联系管理员核查");
       }
     } else {
       assertExactSnapshotKeys(frozenSource, [
@@ -3108,7 +3118,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
         "sourceImpactIds"
       ], "V1 冻结 prior-event allocation 来源");
       if (frozenSource.kind !== "prior_economic_event") {
-        throw new ConflictException("V1 冻结 prior-event allocation 来源类型损坏");
+      throw new ConflictException("冻结的历史来源类型异常，请联系管理员核查");
       }
       priorEconomicSourceImpactIds(frozenSource);
     }
@@ -3128,7 +3138,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
     };
   });
   if (new Set(plans.map((plan) => plan.clearingAllocationId)).size !== plans.length) {
-    throw new ConflictException("V1 冻结 allocation ID 不得重复");
+    throw new ConflictException("冻结的分配明细存在重复项，请联系管理员核查");
   }
   return plans;
 }
@@ -3206,12 +3216,12 @@ function allocationConsumesFrozenCoverage(
     return false;
   }
   if (!Array.isArray(intent.resolutions)) {
-    throw new ConflictException("V1 冻结 resolution plan 损坏，请停止操作并复核数据");
+    throw new ConflictException("冻结的清算处理方案数据异常，请停止操作并联系管理员核查");
   }
   for (const rawResolution of intent.resolutions) {
     const resolution = asRecord(rawResolution);
     if (!Array.isArray(resolution.lines)) {
-      throw new ConflictException("V1 冻结 resolution line plan 损坏");
+      throw new ConflictException("冻结的清算处理明细数据异常，请联系管理员核查");
     }
     for (const rawLine of resolution.lines) {
       const line = asRecord(rawLine);
@@ -3225,7 +3235,7 @@ function allocationConsumesFrozenCoverage(
       }
     }
   }
-  throw new ConflictException("V1 冻结 allocation 未找到对应 resolution line");
+  throw new ConflictException("冻结的分配记录未找到对应的清算处理明细，请联系管理员核查");
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -3236,7 +3246,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 function validateIdempotencyKey(value: string) {
-  if (!UUID_V4.test(value)) throw new BadRequestException("幂等键必须使用 UUIDv4");
+  if (!UUID_V4.test(value)) throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");
 }
 
 function assertRevision(actual: number, expected: number) {
@@ -3245,21 +3255,21 @@ function assertRevision(actual: number, expected: number) {
 
 function positiveCents(value: unknown): bigint {
   if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) {
-    throw new BadRequestException("金额必须是正整数分字符串");
+    throw new BadRequestException("请填写大于 0 的有效金额（元）");
   }
   const cents = BigInt(value);
   if (cents > POSTGRES_BIGINT_MAX) {
-    throw new BadRequestException("金额超过数据库整数分上限");
+    throw new BadRequestException("金额超出系统可保存上限，请核对后重新填写");
   }
   return cents;
 }
 
 function positiveInternalBigIntCents(value: unknown): bigint {
   if (typeof value !== "bigint" || value <= 0n) {
-    throw new ConflictException("历史清分金额必须是正整数分");
+    throw new ConflictException("历史清分金额须为大于 0 的有效金额");
   }
   if (value > POSTGRES_BIGINT_MAX) {
-    throw new ConflictException("历史清分金额超过数据库整数分上限");
+    throw new ConflictException("历史清分金额超出系统上限，请联系管理员核查");
   }
   return value;
 }

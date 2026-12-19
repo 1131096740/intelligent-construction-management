@@ -1,4 +1,4 @@
-import { PayloadTooLargeException } from "@nestjs/common";
+import { ForbiddenException, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 
 import { ClearingReconciliationReaderService } from "./clearing-reconciliation-reader.service";
@@ -226,5 +226,32 @@ describe("ClearingReconciliationReaderService", () => {
       tx as never,
       { projectId: "project-1", asOf: new Date("2026-09-02T00:00:00.000Z") }
     )).rejects.toBeInstanceOf(PayloadTooLargeException);
+  });
+
+  it("returns ForbiddenException instead of raw Error when actor lacks global company roles", async () => {
+    const tx = {
+      $executeRawUnsafe: jest.fn().mockResolvedValue(0)
+    };
+    const prisma = {
+      $transaction: jest.fn(async (work) => work(tx))
+    };
+    const roles = {
+      resolveActiveRoleScopesInTransaction: jest
+        .fn()
+        .mockRejectedValue(new Error("当前账号不可用或岗位数据异常"))
+    };
+    const service = new ClearingReconciliationReaderService(
+      prisma as never,
+      roles as never
+    );
+
+    await expect(
+      service.readClearingReconciliationRiskForActor("project-only-user", {
+        projectId: "project-1",
+        asOf: new Date("2026-09-02T00:00:00.000Z")
+      })
+    ).rejects.toEqual(
+      new ForbiddenException("当前账号缺少读取清算核对风险所需的公司级岗位")
+    );
   });
 });

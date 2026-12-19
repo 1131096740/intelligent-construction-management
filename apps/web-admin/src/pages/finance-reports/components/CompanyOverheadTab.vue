@@ -18,6 +18,7 @@ import {
   OVERHEAD_MONTH_OPTIONS,
   buildOverheadYearOptions,
   formatReportYuan,
+  isNonZeroYuan,
   reportAmountToneClass
 } from "../finance-reports.helpers";
 
@@ -69,7 +70,7 @@ const summaryCards = computed(() => {
       label: "坏账核销损失",
       value: formatReportYuan(s.badDebtLossYuan),
       meta: "无项目对外出借坏账核销",
-      tone: "fr-amount--negative"
+      tone: isNonZeroYuan(s.badDebtLossYuan) ? "fr-amount--negative" : "fr-amount--muted"
     },
     {
       label: "公司净费用（扣营业外）",
@@ -81,25 +82,25 @@ const summaryCards = computed(() => {
 });
 
 const monthlyColumns: PrimaryTableCol<CompanyOverheadMonthlyRow>[] = [
-  { colKey: "month", title: "月份", width: 110, align: "center" },
-  { colKey: "reimbursementExpenseYuan", title: "日常报销", width: 135, align: "right" },
-  { colKey: "generalProcurementYuan", title: "综合采购", width: 135, align: "right" },
-  { colKey: "bankFeeYuan", title: "银行手续费", width: 130, align: "right" },
-  { colKey: "cashReturnFeeYuan", title: "回流手续费", width: 130, align: "right" },
-  { colKey: "badDebtLossYuan", title: "坏账损失", width: 130, align: "right" },
-  { colKey: "totalOverheadExpenseYuan", title: "费用小计", width: 145, align: "right" },
-  { colKey: "nonOperatingIncomeYuan", title: "营业外收入", width: 140, align: "right" },
-  { colKey: "netCompanyOverheadYuan", title: "净公司费用", width: 145, align: "right" }
+  { colKey: "month", title: "月份", width: 112, align: "center" },
+  { colKey: "reimbursementExpenseYuan", title: "日常报销", width: 164, align: "right" },
+  { colKey: "generalProcurementYuan", title: "综合采购", width: 164, align: "right" },
+  { colKey: "bankFeeYuan", title: "银行手续费", width: 164, align: "right" },
+  { colKey: "cashReturnFeeYuan", title: "回流手续费", width: 164, align: "right" },
+  { colKey: "badDebtLossYuan", title: "坏账损失", width: 164, align: "right" },
+  { colKey: "totalOverheadExpenseYuan", title: "费用小计", width: 164, align: "right" },
+  { colKey: "nonOperatingIncomeYuan", title: "营业外收入", width: 164, align: "right" },
+  { colKey: "netCompanyOverheadYuan", title: "净公司费用", width: 164, align: "right" }
 ];
 
 const recentItemColumns: PrimaryTableCol<CompanyOverheadRecentItem>[] = [
-  { colKey: "occurredOn", title: "发生日期", width: 120, align: "center" },
-  { colKey: "categoryLabel", title: "费用 / 收入分类", width: 150 },
-  { colKey: "companyOrAccountName", title: "公司 / 账户", width: 170 },
+  { colKey: "occurredOn", title: "发生日期", width: 124, align: "center" },
+  { colKey: "categoryLabel", title: "费用 / 收入分类", width: 156 },
+  { colKey: "companyOrAccountName", title: "公司 / 账户", width: 176 },
   { colKey: "summary", title: "摘要说明", minWidth: 240 },
-  { colKey: "direction", title: "方向", width: 95, align: "center" },
-  { colKey: "amountYuan", title: "金额", width: 145, align: "right" },
-  { colKey: "detailPath", title: "原单直达", width: 105, align: "center" }
+  { colKey: "direction", title: "方向", width: 108, align: "center" },
+  { colKey: "amountYuan", title: "金额", width: 164, align: "right" },
+  { colKey: "detailPath", title: "原单直达", width: 108, align: "center" }
 ];
 
 function safeDetailPath(item: CompanyOverheadRecentItem): string | null {
@@ -232,7 +233,12 @@ onMounted(() => {
             <span class="fr-mono">{{ formatReportYuan(row.cashReturnFeeYuan) }}</span>
           </template>
           <template #badDebtLossYuan="{ row }">
-            <span class="fr-mono">{{ formatReportYuan(row.badDebtLossYuan) }}</span>
+            <span
+              class="fr-mono"
+              :class="isNonZeroYuan(row.badDebtLossYuan) ? 'fr-amount--negative' : 'fr-amount--muted'"
+            >
+              {{ formatReportYuan(row.badDebtLossYuan) }}
+            </span>
           </template>
           <template #totalOverheadExpenseYuan="{ row }">
             <span class="fr-mono fr-amount-strong">
@@ -240,7 +246,10 @@ onMounted(() => {
             </span>
           </template>
           <template #nonOperatingIncomeYuan="{ row }">
-            <span class="fr-mono fr-amount--positive">
+            <span
+              class="fr-mono"
+              :class="isNonZeroYuan(row.nonOperatingIncomeYuan) ? 'fr-amount--positive' : 'fr-amount--muted'"
+            >
               {{ formatReportYuan(row.nonOperatingIncomeYuan) }}
             </span>
           </template>
@@ -283,7 +292,7 @@ onMounted(() => {
           <template #amountYuan="{ row }">
             <span
               class="fr-mono fr-amount-strong"
-              :class="row.direction === 'income' ? 'fr-amount--positive' : 'fr-amount--negative'"
+              :class="isNonZeroYuan(row.amountYuan) ? (row.direction === 'income' ? 'fr-amount--positive' : 'fr-amount--negative') : 'fr-amount--muted'"
             >
               {{ formatReportYuan(row.amountYuan) }}
             </span>
@@ -367,8 +376,9 @@ onMounted(() => {
 }
 
 .fr-mono {
-  font-family: var(--jg-font-family-mono);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
 }
 
 .fr-amount-strong {
@@ -385,6 +395,10 @@ onMounted(() => {
 
 .fr-amount--neutral {
   color: var(--jg-color-text-primary);
+}
+
+.fr-amount--muted {
+  color: var(--jg-color-text-tertiary);
 }
 
 .fr-muted {

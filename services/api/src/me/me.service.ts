@@ -2,7 +2,7 @@ import { isLegacySettlementApproval } from "../settlement/legacy-settlement-appr
 import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "../spot-procurement/spot-payment-execution-duty";
 import { workItemNoticeKey, workItemNoticeSnapshot } from "./work-item-notice-snapshot";
-import { independentPendingWorkItems } from "./independent-pending-work-items";
+import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
 import { computeNavBadgeCounts, sortPendingWorkItems } from "./navigation-badge-counts";
 import {
   groupWorkItems,
@@ -6258,13 +6258,7 @@ export class MeService {
   }
 
   private stayedText(value: Date) {
-    const elapsedMs = Math.max(Date.now() - value.getTime(), 0);
-    const days = Math.floor(elapsedMs / 86_400_000);
-    if (days >= 1) {
-      return `已停留 ${days} 天`;
-    }
-    const hours = Math.max(Math.floor(elapsedMs / 3_600_000), 1);
-    return `已停留 ${hours} 小时`;
+    return formatStayedDuration(value, new Date());
   }
 
   private approvalTargetPath(counts: {

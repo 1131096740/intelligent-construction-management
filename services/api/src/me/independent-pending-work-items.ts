@@ -55,11 +55,14 @@ function formatDecimalYuan(
   return `¥${trimmed}`;
 }
 
-function stayedText(at: Date, now: Date): string {
+export function formatStayedDuration(at: Date, now: Date): string {
   const elapsedMs = Math.max(now.getTime() - at.getTime(), 0);
+  if (elapsedMs < 60_000) return "刚刚";
+  const minutes = Math.floor(elapsedMs / 60_000);
+  if (minutes < 60) return `已停留 ${minutes} 分钟`;
   const days = Math.floor(elapsedMs / 86_400_000);
   if (days >= 1) return `已停留 ${days} 天`;
-  const hours = Math.max(Math.floor(elapsedMs / 3_600_000), 1);
+  const hours = Math.floor(elapsedMs / 3_600_000);
   return `已停留 ${hours} 小时`;
 }
 
@@ -181,7 +184,7 @@ export async function independentPendingWorkItems(
         ...rest,
         submittedAt: rest.submittedAt ?? stayedAt.toISOString(),
         [workItemNoticeAt]: stayedAt,
-        stayedText: stayedText(stayedAt, evaluatedAt),
+        stayedText: formatStayedDuration(stayedAt, evaluatedAt),
         tone: tone ?? (mode === "started" ? "primary" : "warning"),
         canHandle: mode === "pending"
       }

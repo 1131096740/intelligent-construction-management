@@ -69,19 +69,19 @@ const summaryCards = computed(() => {
 
 const columns: PrimaryTableCol<ProjectsOverviewComparisonRow>[] = [
   { colKey: "projectName", title: "项目名称与编号", minWidth: 230, fixed: "left" },
-  { colKey: "executionModeLabel", title: "工程模式", width: 145 },
-  { colKey: "ownerContractAmountYuan", title: "业主合同额", width: 140, align: "right" },
-  { colKey: "ownerSettledIncomeYuan", title: "业主已结收入", width: 140, align: "right" },
-  { colKey: "nonOperatingIncomeYuan", title: "营业外收入", width: 125, align: "right" },
-  { colKey: "confirmedCostYuan", title: "已确认成本", width: 140, align: "right" },
-  { colKey: "legacyDebtOffsetYuan", title: "旧欠抵扣", width: 125, align: "right" },
-  { colKey: "operatingProfitYuan", title: "经营毛利", width: 140, align: "right" },
-  { colKey: "grossMarginPercent", title: "毛利率", width: 100, align: "right" },
-  { colKey: "ownerReceivedYuan", title: "业主已收款", width: 140, align: "right" },
-  { colKey: "affiliateRetainedYuan", title: "施工企业留存", width: 135, align: "right" },
-  { colKey: "externalPaidYuan", title: "对外实付", width: 135, align: "right" },
-  { colKey: "unpaidPayableYuan", title: "应付未付", width: 135, align: "right" },
-  { colKey: "internalBankNetPositionYuan", title: "内部银行净头寸", width: 200, align: "right", fixed: "right" }
+  { colKey: "executionModeLabel", title: "工程模式", width: 148 },
+  { colKey: "ownerContractAmountYuan", title: "业主合同额", width: 164, align: "right" },
+  { colKey: "ownerSettledIncomeYuan", title: "业主已结收入", width: 164, align: "right" },
+  { colKey: "nonOperatingIncomeYuan", title: "营业外收入", width: 164, align: "right" },
+  { colKey: "confirmedCostYuan", title: "已确认成本", width: 164, align: "right" },
+  { colKey: "legacyDebtOffsetYuan", title: "旧欠抵扣", width: 164, align: "right" },
+  { colKey: "operatingProfitYuan", title: "经营毛利", width: 164, align: "right" },
+  { colKey: "grossMarginPercent", title: "毛利率", width: 112, align: "right" },
+  { colKey: "ownerReceivedYuan", title: "业主已收款", width: 164, align: "right" },
+  { colKey: "affiliateRetainedYuan", title: "施工企业留存", width: 164, align: "right" },
+  { colKey: "externalPaidYuan", title: "对外实付", width: 164, align: "right" },
+  { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
+  { colKey: "internalBankNetPositionYuan", title: "内部银行净头寸", width: 236, align: "right", fixed: "right" }
 ];
 
 async function loadReport() {
@@ -345,11 +345,13 @@ onMounted(() => {
   align-items: center;
   justify-content: flex-end;
   gap: var(--jg-space-xs);
+  white-space: nowrap;
 }
 
 .fr-mono {
-  font-family: var(--jg-font-family-mono);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
 }
 
 .fr-amount-strong {

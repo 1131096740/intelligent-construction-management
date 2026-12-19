@@ -84,7 +84,7 @@ export class ExpenseClaimCorrectionService {
     const reason = input.reason?.trim();
     if (!reason) throw new BadRequestException("请填写更正原因");
     const idempotencyKey = input.idempotencyKey?.trim();
-    if (!idempotencyKey) throw new BadRequestException("请提供更正登记幂等键");
+    if (!idempotencyKey) throw new BadRequestException("缺少提交防重编号，请刷新页面后重试");
     const selfReviewReason = input.selfReviewReason?.trim() || null;
     const password = input.confirmationPassword?.trim();
     if (!password) throw new BadRequestException("更正费用金额需要当前登录密码确认");
@@ -139,7 +139,7 @@ export class ExpenseClaimCorrectionService {
       if (existing) {
         const snapshot = (existing.sourceSnapshot ?? {}) as Record<string, unknown>;
         if (snapshot.fingerprint !== preFingerprint) {
-          throw new ConflictException("更正登记幂等键已用于不同请求，请查询原结果");
+          throw new ConflictException("该操作编号已用于其他更正请求，请查询原结果或刷新后重试");
         }
         return this.replayView(claim, snapshot);
       }
@@ -201,7 +201,7 @@ export class ExpenseClaimCorrectionService {
       if (existing) {
         const snapshot = (existing.sourceSnapshot ?? {}) as Record<string, unknown>;
         if (snapshot.fingerprint !== fingerprint) {
-          throw new ConflictException("更正登记幂等键已用于不同请求，请查询原结果");
+          throw new ConflictException("该操作编号已用于其他更正请求，请查询原结果或刷新后重试");
         }
         return this.replayView(claim, snapshot);
       }

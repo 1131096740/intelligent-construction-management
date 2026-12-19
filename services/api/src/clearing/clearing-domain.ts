@@ -343,7 +343,7 @@ function buildImpacts(
 
 function assertPositiveCents(value: bigint): void {
   if (value <= 0n) {
-    throw new BadRequestException("清算金额必须是正整数分");
+    throw new BadRequestException("清算金额必须大于 0，请核对后重新填写");
   }
 }
 

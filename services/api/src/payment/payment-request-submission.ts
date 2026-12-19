@@ -266,7 +266,7 @@ export async function reviseAndSubmit(
   if (!deps.prisma) throw new BadRequestException("付款申请重提服务暂不可用");
   const expectedUpdatedAt = new Date(input.expectedUpdatedAt);
   if (Number.isNaN(expectedUpdatedAt.getTime())) throw new BadRequestException("付款申请更新时间不正确，请刷新后重试");
-  const requestedAmountCents = positiveMoneyCents(input.requestedAmountCents, "付款申请金额必须为大于 0 的整数分");
+  const requestedAmountCents = positiveMoneyCents(input.requestedAmountCents, "付款申请金额必须大于 0，请核对后重新填写");
   const payment = await deps.prisma.$transaction(async tx => {
     // Match review and execution: lock the payment before the contract capacity path.
     const matches = await tx.$queryRaw<Array<{ id: string }>>`

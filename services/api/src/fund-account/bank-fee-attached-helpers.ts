@@ -16,7 +16,7 @@ export function parseOptionalAttachedBankFeeCents(
     const trimmed = raw.trim();
     if (!trimmed) return 0n;
     if (!/^-?\d+$/u.test(trimmed)) {
-      throw new BadRequestException("随单银行手续费金额（分）格式不正确");
+      throw new BadRequestException("随单银行手续费金额格式不正确，请填写有效金额（元）");
     }
     cents = BigInt(trimmed);
   } else {

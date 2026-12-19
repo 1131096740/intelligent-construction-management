@@ -22,25 +22,17 @@
     header="版式样张预览"
     width="90vw"
     :footer="false"
+    :destroy-on-close="true"
     @close="releasePreview"
   >
-    <div
-      v-if="previewVisible && previewBlob"
-      class="pdf-preview-bar"
-    >
-      <t-button
-        size="small"
-        variant="outline"
-        @click="openPreviewInNewTab"
-      >
-        新标签页阅读
-      </t-button>
-    </div>
     <ContinuousPdfPreview
       v-if="previewVisible && previewUrl"
       :url="previewUrl"
       :blob="previewBlob"
       context-label="版式样张"
+      :allow-download="true"
+      download-label="下载 PDF"
+      @download="downloadCurrentPreview"
     />
   </t-dialog>
   <span
@@ -56,7 +48,6 @@ import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/core-flow-read.api";
-import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 
 const ContinuousPdfPreview = defineAsyncComponent(() => import("./ContinuousPdfPreview.vue"));
 
@@ -64,15 +55,22 @@ const props = defineProps<{ fileId: string }>();
 const previewVisible = ref(false);
 const previewUrl = ref("");
 const previewBlob = ref<Blob | null>(null);
+const previewFileName = ref("版式样张.pdf");
 function releasePreview() {
   previewVisible.value = false;
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
   previewUrl.value = "";
   previewBlob.value = null;
+  previewFileName.value = "版式样张.pdf";
 }
-function openPreviewInNewTab() {
-  if (!previewBlob.value) return;
-  openBlobInNewTab(previewBlob.value);
+function downloadCurrentPreview() {
+  if (!previewUrl.value) return;
+  const anchor = document.createElement("a");
+  anchor.href = previewUrl.value;
+  anchor.download = previewFileName.value;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
 }
 const busy = ref(false);
 const message = ref("");
@@ -96,6 +94,7 @@ async function open(accessMode: "preview" | "download") {
     if (!result) throw new Error("读取版式样张失败");
     releasePreview();
     previewBlob.value = result.blob;
+    previewFileName.value = result.fileName || "版式样张.pdf";
     previewUrl.value = URL.createObjectURL(result.blob);
     if (accessMode === "preview") {
       previewVisible.value = true;
@@ -122,11 +121,5 @@ onUnmounted(releasePreview);
 .pdf-actions {
   display: inline-flex;
   gap: var(--jg-space-xs);
-}
-
-.pdf-preview-bar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--jg-space-sm);
 }
 </style>

@@ -68,11 +68,14 @@ vi.mock("../../api/clearing.api", () => ({
 
 interface ClearingSetupBindings {
   selectedProjectId: Ref<string>;
+  projectOptions: Ref<Array<{ value: string; label: string }>>;
   isSelfOperatedProject: Ref<boolean>;
   caseDialogVisible: Ref<boolean>;
   errorMessage: Ref<string>;
   openCaseCreate: () => void;
   changeProject: () => Promise<void>;
+  loadInitial: () => Promise<void>;
+  retryLoad: () => void;
 }
 
 async function flush() {
@@ -156,12 +159,22 @@ describe("ClearingWorkbenchPage self-operated project friendly guard", () => {
     for (const hook of mountedHooks) await hook();
     await flush();
 
-    expect(vm.isSelfOperatedProject.value).toBe(true);
+    expect(vm.selectedProjectId.value).toBe("");
+    expect(vm.projectOptions.value[0]).toEqual({ value: "", label: "全部可见项目" });
+    expect(mocks.fetchClearingCases).toHaveBeenCalledWith(undefined);
+    expect(vm.isSelfOperatedProject.value).toBe(false);
     expect(vm.errorMessage.value).toBe("");
+
+    // Switch to self-operated project: blocks case creation
+    vm.selectedProjectId.value = "proj-self-1";
+    await vm.changeProject();
+    await flush();
+
+    expect(vm.isSelfOperatedProject.value).toBe(true);
     vm.openCaseCreate();
     expect(vm.caseDialogVisible.value).toBe(false);
 
-    // Switch to external project
+    // Switch to external project: restores case creation
     vm.selectedProjectId.value = "proj-ext-1";
     await vm.changeProject();
     await flush();
@@ -170,6 +183,34 @@ describe("ClearingWorkbenchPage self-operated project friendly guard", () => {
     vm.openCaseCreate();
     expect(vm.caseDialogVisible.value).toBe(true);
 
+    scope.stop();
+  });
+
+  it("deduplicates concurrent 503 loads, alerts once, and supports manual retry without storming", async () => {
+    const tdesign = await import("tdesign-vue-next");
+    const error503 = Object.assign(new Error("Service Unavailable 503"), { status: 503 });
+    mocks.fetchClearingCases.mockRejectedValueOnce(error503);
+
+    const scope = effectScope();
+    const setupFn = (
+      ClearingWorkbenchPage as unknown as {
+        setup: (props: Record<string, never>, ctx: { expose: () => void }) => ClearingSetupBindings;
+      }
+    ).setup;
+    const vm = scope.run(() => setupFn({}, { expose: () => undefined }))!;
+    await Promise.all([vm.loadInitial(), vm.loadInitial(), vm.loadInitial()]);
+    await flush();
+
+    expect(mocks.fetchClearingCases).toHaveBeenCalledTimes(1);
+    expect(tdesign.MessagePlugin.error).toHaveBeenCalledTimes(1);
+    expect(vm.errorMessage.value).toContain("503");
+
+    mocks.fetchClearingCases.mockResolvedValueOnce([]);
+    vm.retryLoad();
+    await flush();
+
+    expect(mocks.fetchClearingCases).toHaveBeenCalledTimes(2);
+    expect(vm.errorMessage.value).toBe("");
     scope.stop();
   });
 });

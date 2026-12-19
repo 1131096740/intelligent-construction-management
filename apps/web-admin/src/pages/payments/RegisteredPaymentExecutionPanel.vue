@@ -40,6 +40,7 @@ import { uploadOutboundLoanRepaymentEvidenceFile } from "../../api/outbound-loan
 import { fetchFundAccounts, type FundAccountsReadModel } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { formatBeijingDate } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
@@ -1139,7 +1140,7 @@ onMounted(async () => {
       aria-label="未发送的付款填写"
     >
       <strong>未发送的付款填写</strong>
-      <p>实付金额：¥{{ pendingAttempt.draft.amountYuan }} · 实际付款日期：{{ pendingAttempt.draft.paidAt }}</p>
+      <p>实付金额：¥{{ pendingAttempt.draft.amountYuan }} · 实际付款日期：{{ formatBeijingDate(pendingAttempt.draft.paidAt) }}</p>
       <p>原选择的付款资金：{{ pendingAttempt.draft.accountName }}</p>
       <p>期初确认：{{ pendingAttempt.draft.treatment === 'included' ? '已含期初' : pendingAttempt.draft.treatment === 'not_included' ? '未含期初' : '待核对' }}</p>
       <p class="registered-payment__draft-text">
@@ -1191,7 +1192,7 @@ onMounted(async () => {
     >
       <strong>原填写（结果待确认）</strong>
       <p>实付金额：¥{{ centsTextToYuanText(pendingAttempt.command.amountCents) }}</p>
-      <p>实际付款日期：{{ pendingAttempt.command.paidAt }}</p>
+      <p>实际付款日期：{{ formatBeijingDate(pendingAttempt.command.paidAt) }}</p>
       <p>原选择的付款资金：{{ pendingAttempt.draft.accountName }}</p>
       <template v-if="pendingAttempt.command.contractHistoryConfirmation">
         <p>原合同历史确认：未计入合同历史已付</p>
@@ -1308,7 +1309,7 @@ onMounted(async () => {
           :key="original.executionId"
           class="registered-payment__item"
         >
-          <span>{{ original.paidAt }} · ¥{{ centsTextToYuanText(original.amountCents) }}</span>
+          <span>{{ formatBeijingDate(original.paidAt) }} · ¥{{ centsTextToYuanText(original.amountCents) }}</span>
           <t-button
             variant="outline"
             @click="viewResult(original.resultKey, selected.code)"
@@ -1611,7 +1612,7 @@ onMounted(async () => {
               mono
             />
             <strong>¥{{ centsTextToYuanText(item.amountCents) }}</strong>
-            <span>{{ item.paidAt }} · {{ item.registeredByName }}</span>
+            <span>{{ formatBeijingDate(item.paidAt) }} · {{ item.registeredByName }}</span>
             <span v-if="item.actualPayerName">实际付款资金：{{ item.actualPayerName }}</span>
             <t-tag
               v-if="isZeroCashOffsetRecord(recordedOffsetFor(item))"
@@ -1622,6 +1623,7 @@ onMounted(async () => {
             </t-tag>
             <t-tag
               v-else
+              variant="light"
               :theme="item.voucherPending ? 'warning' : 'success'"
             >
               {{ item.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}
@@ -1736,7 +1738,7 @@ onMounted(async () => {
         />
         <template v-if="resultDetail?.status === 'recorded' && resultDetail.execution">
           <p>本次冲抵合同应付总额：¥{{ centsTextToYuanText(resultDetail.execution.amountCents) }}</p>
-          <p>实际付款日期：{{ resultDetail.execution.paidAt }}</p>
+          <p>实际付款日期：{{ formatBeijingDate(resultDetail.execution.paidAt) }}</p>
           <p v-if="!isZeroCashOffsetRecord(resultDetail.outboundLoanOffset)">
             {{ resultDetail.execution.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}
           </p>
@@ -1779,7 +1781,7 @@ onMounted(async () => {
       :error="error"
       @confirm="submit"
     >
-      <p>实际付款日期：{{ frozenCommand?.paidAt }}</p>
+      <p>实际付款日期：{{ formatBeijingDate(frozenCommand?.paidAt) }}</p>
       <p>实际付款资金：{{ confirmationAccountName }}</p>
       <p v-if="frozenCommand?.directorProxyReason">财务主管代办原因：{{ frozenCommand.directorProxyReason }}</p>
       <template v-if="frozenCommand?.outboundLoanOffset">

@@ -342,7 +342,8 @@ describe("M4 Governance & Statement UI components", () => {
     );
     expect(paletteSource).toContain("disabled?: boolean;");
     expect(paletteSource).toContain("if (props.disabled)");
-    expect(paletteSource).toContain(':visible="visible && !disabled"');
+    expect(paletteSource).toContain("props.visible && !props.disabled");
+    expect(paletteSource).toContain(':visible="isPaletteOpen"');
 
     const idleDialogSource = readFileSync(
       fileURLToPath(new URL("./JgIdleLockDialog.vue", import.meta.url)),

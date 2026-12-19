@@ -158,6 +158,7 @@
       :confirm-btn="{ content: statusEntity?.isActive ? '确认停用' : '确认启用', theme: statusEntity?.isActive ? 'danger' : 'primary', loading: savingStatus }"
       :close-on-overlay-click="false"
       :close-on-esc-keydown="false"
+      destroy-on-close
       :close-btn="!savingStatus"
       :cancel-btn="{ content: '取消', disabled: savingStatus }"
       @confirm="saveStatus"

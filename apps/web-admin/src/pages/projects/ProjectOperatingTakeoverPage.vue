@@ -151,7 +151,7 @@
               {{ String(row.values.businessRef ?? "—") }}
             </template>
             <template #occurredAt="{ row }">
-              {{ String(row.values.occurredAt ?? "—") }}
+              {{ row.values.occurredAt ? formatBeijingDate(String(row.values.occurredAt)) : "—" }}
             </template>
             <template #amountYuan="{ row }">
               <span class="jg-money">{{ String(row.values.amountYuan ?? "—") }}</span>
@@ -385,7 +385,7 @@
               <JgLedgerSummaryCell :text="takeoverRowSummary(row)" />
             </template>
             <template #occurredAt="{ row }">
-              {{ String(row.values.occurredAt ?? "—") }}
+              {{ row.values.occurredAt ? formatBeijingDate(String(row.values.occurredAt)) : "—" }}
             </template>
             <template #amountYuan="{ row }">
               <span class="jg-amount jg-money">{{ row.amountYuan ?? "—" }}</span>
@@ -655,7 +655,7 @@ import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-
 import { listBusinessParties } from "../../api/contract-workbench.api";
 import { fetchProjectParticipatingCompanyOptions } from "../../api/project-operating-profile.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { formatBeijingDateTime } from "../../lib/date-display";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   parseSortableNumber,

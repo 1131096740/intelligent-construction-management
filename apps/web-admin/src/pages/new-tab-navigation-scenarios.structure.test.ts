@@ -140,8 +140,9 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     expect(readSrc("pages/approval-center/ApprovalDocumentPreview.vue")).toContain("新标签页阅读");
     expect(readSrc("components/approval/ApprovalDocumentDownload.vue")).toContain("openBlobInNewTab");
     expect(readSrc("components/approval/ApprovalDocumentDownload.vue")).toContain("新标签页阅读");
-    expect(readSrc("components/files/PrivatePdfActions.vue")).toContain("openBlobInNewTab");
-    expect(readSrc("components/files/PrivatePdfActions.vue")).toContain("新标签页阅读");
+    expect(readSrc("components/files/PrivatePdfActions.vue")).toContain("<ContinuousPdfPreview");
+    expect(readSrc("components/files/ContinuousPdfPreview.vue")).toContain("openBlobInNewTab");
+    expect(readSrc("components/files/ContinuousPdfPreview.vue")).toContain("新标签页");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue")).toContain("openBlobInNewTab");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue")).toContain("新标签页阅读");
 

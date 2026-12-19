@@ -101,7 +101,7 @@ function optionalText(value: string | null | undefined): string | undefined {
 function positiveMoney(value: string | undefined, fallback: bigint): bigint {
   if (value === undefined) return fallback;
   if (!/^[1-9][0-9]*$/u.test(value.trim())) {
-    throw new BadRequestException("更正后的金额必须按分填写为大于零的整数");
+    throw new BadRequestException("更正后的金额必须大于 0，请填写有效金额（元）");
   }
   return BigInt(value.trim());
 }

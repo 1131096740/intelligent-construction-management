@@ -182,7 +182,7 @@ describe("project operating overview structure", () => {
     {
       currentYuan: "40.0000",
       label: "当前经营盈亏（已知数，资料待补充）",
-      value: "¥40.0000（已知数，不作为最终利润）"
+      value: "¥40.00（已知数，不作为最终利润）"
     },
     {
       currentYuan: null,
@@ -391,5 +391,10 @@ describe("project operating overview structure", () => {
     expect(executivePanelSource).toContain("/资金账户/内部银行总表");
     expect(source).toContain("多项目经营对比总表");
     expect(source).toContain("/资金账户/内部银行总表");
+  });
+
+  it("guards integrityBadge against load errors and unconfigured empty projects", () => {
+    expect(source).toContain('if (message.value) return null;');
+    expect(source).toContain('label: "经营账暂未启用或暂无数据", theme: "warning"');
   });
 });

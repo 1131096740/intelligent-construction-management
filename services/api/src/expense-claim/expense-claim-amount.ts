@@ -2,12 +2,17 @@ import { BadRequestException } from "@nestjs/common";
 import { businessAmountToLegacyCents, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import type { ExpenseClaimLineDto } from "./dto/create-expense-claim.dto";
 
+function safeAmountErrorMessage(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message.trim() : "";
+  return message && /[\u4e00-\u9fff]/u.test(message) ? message : fallback;
+}
+
 function positiveYuan(value: string | undefined, field: string): string {
   let amount: string | null;
   try {
     amount = normalizeBusinessAmount(value ?? null);
   } catch (error) {
-    throw new BadRequestException(`${field}：${(error as Error).message}`);
+    throw new BadRequestException(`${field}：${safeAmountErrorMessage(error, "请填写有效的金额（元）")}`);
   }
   if (!amount || amount === "0.0000") throw new BadRequestException(`${field}必须大于零`);
   return amount;
@@ -16,7 +21,7 @@ function positiveYuan(value: string | undefined, field: string): string {
 export function exactReimbursementAmounts(lines: ExpenseClaimLineDto[], declaredTotal?: string) {
   const amounts = lines.map((line, index) => {
     if (line.amountCents !== undefined) {
-      throw new BadRequestException(`第 ${index + 1} 行费用必须使用元金额，同一申请不能混用元和分`);
+      throw new BadRequestException(`第 ${index + 1} 行费用请统一按元填写，不要混用不同金额格式`);
     }
     return positiveYuan(line.amountYuan, `第 ${index + 1} 行费用金额`);
   });
@@ -27,7 +32,7 @@ export function exactReimbursementAmounts(lines: ExpenseClaimLineDto[], declared
     requestedAmountYuan = sumBusinessAmounts(amounts)!;
     requestedAmountCents = BigInt(businessAmountToLegacyCents(requestedAmountYuan)!);
   } catch (error) {
-    throw new BadRequestException(`费用明细合计：${(error as Error).message}`);
+    throw new BadRequestException(`费用明细合计：${safeAmountErrorMessage(error, "金额计算失败，请核对各行金额")}`);
   }
   if (declared !== undefined && declared !== requestedAmountYuan) {
     throw new BadRequestException("费用明细合计必须等于申请金额");

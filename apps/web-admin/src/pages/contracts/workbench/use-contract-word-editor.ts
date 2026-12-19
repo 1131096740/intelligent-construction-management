@@ -81,6 +81,8 @@ export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, 
   const operation = ref<"generate" | "save" | "preview" | "download" | null>(null);
   const confirmGenerate = ref(false);
   const previewUrl = ref("");
+  const previewBlob = shallowRef<Blob | null>(null);
+  const previewFileName = ref("合同正文.pdf");
   const pdfDownloaded = ref(false);
   const selection = ref(0);
   const editable = computed(() => !props.disabled && canEdit.value);
@@ -289,20 +291,29 @@ export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, 
         pdfDownloaded.value = true;
       } else {
         closePreview();
+        previewBlob.value = file.blob;
+        previewFileName.value = file.fileName || "合同正文.pdf";
         previewUrl.value = URL.createObjectURL(file.blob);
       }
       return true;
     });
   }
 
+  function downloadPreviewPdf() {
+    if (!previewBlob.value) return;
+    saveBlob(previewBlob.value, previewFileName.value);
+  }
+
   function closePreview() {
     if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
     previewUrl.value = "";
+    previewBlob.value = null;
+    previewFileName.value = "合同正文.pdf";
   }
 
   return {
-    body, templateKey, formChanged, loading, loadFailed, dirty, error, operation, confirmGenerate, previewUrl,
+    body, templateKey, formChanged, loading, loadFailed, dirty, error, operation, confirmGenerate, previewUrl, previewBlob,
     pdfDownloaded, editable, busy, editor, toolbar, heading, savedAt, templates, headings,
-    setHeading, refreshBody, requestGenerate, generateBody, saveBody, handleShortcut, requestPdf, closePreview
+    setHeading, refreshBody, requestGenerate, generateBody, saveBody, handleShortcut, requestPdf, downloadPreviewPdf, closePreview
   };
 }

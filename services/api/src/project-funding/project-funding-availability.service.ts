@@ -9,6 +9,7 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import {
   dbMoneyToBigInt,
+  formatMoneyCentsAsYuan,
   sumDbMoneyToBigInt
 } from "../money/decimal-money";
 import {
@@ -508,7 +509,7 @@ export class ProjectFundingAvailabilityService {
     const targetAmountCents = input.amountCents ?? availableTotalCents;
     if (targetAmountCents > availableTotalCents || targetAmountCents === 0n) {
       throw new BadRequestException(
-        `资金更正金额超过原执行尚可冲销金额 ${availableTotalCents} 分`
+        `资金更正金额超过原执行尚可冲销金额 ¥${formatMoneyCentsAsYuan(availableTotalCents)}，请核对后重新填写`
       );
     }
     let remainingCents = targetAmountCents;

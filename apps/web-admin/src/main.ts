@@ -11,11 +11,13 @@ import {
   globalErrorHandlerPlugin,
   installVitePreloadErrorHandler
 } from "./app/chunk-reload-guard";
+import { createUnhandledRejectionHandler } from "./app/unhandled-rejection";
 import App from "./app/App.vue";
 import { useAuthStore } from "./auth/auth.store";
 import { router } from "./routes";
 
 installVitePreloadErrorHandler();
+window.addEventListener("unhandledrejection", createUnhandledRejectionHandler());
 
 const app = createApp(App);
 const pinia = createPinia();

@@ -151,23 +151,30 @@
       header="合同正文打印预览"
       width="min(960px, 94vw)"
       :footer="false"
+      :destroy-on-close="true"
       @close="closePreview"
     >
-      <iframe
+      <ContinuousPdfPreview
         v-if="previewUrl"
-        class="word-preview"
-        :src="previewUrl"
-        title="合同正文 PDF 打印预览"
+        :url="previewUrl"
+        :blob="previewBlob"
+        context-label="合同正文 PDF 打印预览"
+        :allow-download="true"
+        download-label="下载 PDF"
+        @download="downloadPreviewPdf"
       />
     </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
+import { defineAsyncComponent } from "vue";
 import { EditorContent } from "@tiptap/vue-3";
 import type { ContractRichBodyDocument } from "../../../api/contract-workbench.api";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { useContractWordEditor } from "./use-contract-word-editor";
+
+const ContinuousPdfPreview = defineAsyncComponent(() => import("../../../components/files/ContinuousPdfPreview.vue"));
 
 const props = defineProps<{
   contractVersionId: string;
@@ -181,9 +188,9 @@ const props = defineProps<{
 const emit = defineEmits<{ "dirty-change": [dirty: boolean]; saved: [document: ContractRichBodyDocument, formChanged: boolean] }>();
 
 const {
-  body, templateKey, formChanged, loading, loadFailed, dirty, error, operation, confirmGenerate, previewUrl,
+  body, templateKey, formChanged, loading, loadFailed, dirty, error, operation, confirmGenerate, previewUrl, previewBlob,
   pdfDownloaded, editable, busy, editor, toolbar, heading, savedAt, templates, headings,
-  setHeading, refreshBody, requestGenerate, generateBody, saveBody, handleShortcut, requestPdf, closePreview
+  setHeading, refreshBody, requestGenerate, generateBody, saveBody, handleShortcut, requestPdf, downloadPreviewPdf, closePreview
 } = useContractWordEditor(props, emit);
 
 useUnsavedChangesGuard({
@@ -340,5 +347,4 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 .word-paper :deep(.signature-table p) { text-indent: 0; line-height: 24pt; text-align: left; }
 .word-paper :deep(.selectedCell) { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
 .word-paper :deep(.contract-page-break) { border-top: 1px dashed var(--jg-color-border); margin: var(--jg-space-md) 0; }
-.word-preview { display: block; width: 100%; height: 72vh; border: 0; }
 </style>

@@ -119,7 +119,10 @@
         >
           <span>草稿修订</span>
           <strong>R{{ currentVersion.draftRevision }}</strong>
-          <t-tag :theme="currentVersion.status === 'published' ? 'success' : 'default'">
+          <t-tag
+            variant="light"
+            :theme="currentVersion.status === 'published' ? 'success' : 'default'"
+          >
             {{ layoutStatusLabel(currentVersion.status) }}
           </t-tag>
         </div>
@@ -204,7 +207,10 @@
               >
                 执行文档检查
               </t-button>
-              <t-tag :theme="inspectionCurrent ? 'success' : 'warning'">
+              <t-tag
+                variant="light"
+                :theme="inspectionCurrent ? 'success' : 'warning'"
+              >
                 {{ inspectionCurrent ? `检查对应 R${currentVersion.draftRevision}` : "检查已过期" }}
               </t-tag>
             </t-space>

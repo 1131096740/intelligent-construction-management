@@ -974,7 +974,9 @@ onMounted(load);
       header="撤销付款草稿"
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认撤销', loading: busy }"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       @cancel="clearDialogError"
       @close="clearDialogError"
       @confirm="cancelPayment"
@@ -993,7 +995,9 @@ onMounted(load);
       header="提交采购申请"
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认提交', loading: busy }"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       @cancel="clearDialogError"
       @close="clearDialogError"
       @confirm="submit"
@@ -1009,7 +1013,9 @@ onMounted(load);
       header="撤回采购申请"
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认撤回', loading: busy }"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       @cancel="clearDialogError"
       @close="clearDialogError"
       @confirm="withdraw"
@@ -1029,7 +1035,9 @@ onMounted(load);
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: busy }"
       :cancel-btn="{ content: '暂不放弃', disabled: busy }"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       @cancel="clearDialogError"
       @close="clearDialogError"
       @confirm="confirmAbandon"
@@ -1053,7 +1061,9 @@ onMounted(load);
       header="归档采购资料"
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认归档', loading: busy }"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       @cancel="clearDialogError"
       @close="clearDialogError"
       @confirm="archive"
@@ -1088,7 +1098,9 @@ onMounted(load);
       header="标记综合采购办结"
       width="min(92vw, 560px)"
       :confirm-btn="{ content: '确认办结', loading: busy }"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       @cancel="clearDialogError"
       @close="clearDialogError"
       @confirm="confirmClose"

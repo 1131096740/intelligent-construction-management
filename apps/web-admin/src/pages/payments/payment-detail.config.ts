@@ -152,12 +152,12 @@ export const paymentExecutionAllocationColumns: PrimaryTableCol<PaymentExecution
 ];
 
 export const paymentExecutionCoverageColumns: PrimaryTableCol<PaymentExecutionCoverageRow>[] = [
-  { colKey: "executionCode", title: "实付记录", width: 128 },
-  { colKey: "paidAt", title: "实付时间", width: 156 },
-  { colKey: "paidAmount", title: "实付金额", width: 112, align: "right" },
+  { colKey: "executionCode", title: "实付记录", width: 168 },
+  { colKey: "paidAt", title: "实付时间", width: 124 },
+  { colKey: "paidAmount", title: "实付金额", width: 136, align: "right" },
   { colKey: "voucherName", title: "付款凭证", minWidth: 180 },
-  { colKey: "financeRecordedAmount", title: "已入账", width: 112, align: "right" },
-  { colKey: "unrecordedAmount", title: "未入账", width: 112, align: "right" },
+  { colKey: "financeRecordedAmount", title: "已入账", width: 136, align: "right" },
+  { colKey: "unrecordedAmount", title: "未入账", width: 136, align: "right" },
   { colKey: "coverageStatus", title: "覆盖状态", width: 112 }
 ];
 

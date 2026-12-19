@@ -57,19 +57,24 @@ const canvasMap = new Map<number, HTMLCanvasElement>();
 const pageCount = ref(0);
 const currentPage = ref(1);
 const expanded = ref(false);
-const zoomMode = ref<"fit" | "manual">("fit");
+const zoomMode = ref<"fit" | "fit-page" | "manual">("fit");
 const requestedScale = ref(1);
 const renderedScale = ref(1);
 const busy = ref(true);
 const error = ref("");
 const renderedPages = ref<number[]>([]);
+const pageAspectRatio = ref(841.89 / 595.28);
 
 let loadingTask: PDFDocumentLoadingTask | undefined;
 let pdfDoc: PDFDocumentProxy | undefined;
 const activeRenderTasks = new Map<number, RenderTask>();
+const pendingLazyPages = new Set<number>();
+const renderedPageSet = new Set<number>();
 let loadGeneration = 0;
 let renderGeneration = 0;
 let resizeObserver: ResizeObserver | undefined;
+let intersectionObserver: IntersectionObserver | undefined;
+let pageWrapMap = new Map<number, HTMLDivElement>();
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 let lastRenderedWidth = 0;
 
@@ -82,12 +87,37 @@ const displayMode = computed(() =>
 );
 const isLongDocument = computed(() => pageCount.value > props.autoExpandMaxPages);
 
+const estimatedPageStyle = computed(() => {
+  if (!isLongDocument.value || displayMode.value !== "scrollable-reader") return undefined;
+  const width = Math.max(240, Math.min(720, (trayRef.value?.clientWidth ?? 640) - 48));
+  return {
+    minHeight: `${Math.round(width * pageAspectRatio.value)}px`
+  };
+});
+
 function setPageCanvas(pageNo: number, el: unknown) {
   if (typeof HTMLCanvasElement !== "undefined" && el instanceof HTMLCanvasElement) {
     canvasMap.set(pageNo, el);
   } else {
     canvasMap.delete(pageNo);
   }
+}
+
+function setPageWrap(pageNo: number, el: unknown) {
+  if (typeof HTMLDivElement !== "undefined" && el instanceof HTMLDivElement) {
+    pageWrapMap.set(pageNo, el);
+    intersectionObserver?.observe(el);
+  } else {
+    const previous = pageWrapMap.get(pageNo);
+    if (previous) intersectionObserver?.unobserve(previous);
+    pageWrapMap.delete(pageNo);
+  }
+}
+
+function disconnectLazyObserver() {
+  intersectionObserver?.disconnect();
+  intersectionObserver = undefined;
+  pendingLazyPages.clear();
 }
 
 async function cancelActiveRenders(): Promise<void> {
@@ -117,6 +147,7 @@ function disposePdfDocument(doc: PDFDocumentProxy | undefined) {
 
 function releaseDocument() {
   loadGeneration += 1;
+  disconnectLazyObserver();
   void cancelActiveRenders();
   const docToDestroy = pdfDoc;
   const taskToDestroy = loadingTask;
@@ -125,7 +156,25 @@ function releaseDocument() {
   disposePdfDocument(docToDestroy);
   void taskToDestroy?.destroy?.().catch(() => undefined);
   canvasMap.clear();
+  pageWrapMap.clear();
+  renderedPageSet.clear();
   renderedPages.value = [];
+}
+
+function resolveRenderScale(base: { width: number; height: number }): number {
+  if (zoomMode.value === "manual") return requestedScale.value;
+  const containerWidth = Math.max(240, (trayRef.value?.clientWidth ?? base.width) - 48);
+  const fitWidthScale = Math.min(1, Math.max(0.35, containerWidth / base.width));
+  if (zoomMode.value === "fit-page") {
+    const maxViewportHeight =
+      typeof window !== "undefined" && window.innerHeight > 0
+        ? Math.max(360, window.innerHeight - 240)
+        : 600;
+    const containerHeight = Math.max(320, Math.min(trayRef.value?.clientHeight || maxViewportHeight, maxViewportHeight) - 32);
+    const fitPageScale = Math.min(fitWidthScale, Math.max(0.35, containerHeight / base.height));
+    return Math.max(0.35, Math.floor(fitPageScale * 100) / 100);
+  }
+  return Math.max(0.35, Math.floor(fitWidthScale * 100) / 100);
 }
 
 async function renderPageToCanvas(
@@ -141,17 +190,14 @@ async function renderPageToCanvas(
     if (generation !== renderGeneration || pdf !== pdfDoc) return;
 
     const base = page.getViewport({ scale: 1 });
-    const containerWidth = Math.max(240, (trayRef.value?.clientWidth ?? base.width) - 48);
-    const fittedScale = Math.min(1.6, Math.max(0.35, containerWidth / base.width));
-    const scale =
-      zoomMode.value === "manual"
-        ? requestedScale.value
-        : Math.max(0.35, Math.floor(fittedScale * 100) / 100);
+    if (pageNo === 1 && base.width > 0 && base.height > 0) {
+      pageAspectRatio.value = base.height / base.width;
+    }
+    const scale = resolveRenderScale(base);
     const viewport = page.getViewport({ scale });
-    const ratio = Math.min(
-      typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
-      2
-    );
+    const rawRatio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    // 长文档限制 DPR 上限，降低移动端 Canvas 内存占用并避免 OOM 白屏。
+    const ratio = pdf.numPages > 20 ? 1 : Math.min(rawRatio, 2);
     const context = target.getContext("2d");
     if (!context) throw new Error("无法初始化 PDF 预览画布");
 
@@ -178,6 +224,7 @@ async function renderPageToCanvas(
 
     renderedScale.value = scale;
     lastRenderedWidth = trayRef.value?.clientWidth ?? lastRenderedWidth;
+    renderedPageSet.add(pageNo);
     if (!renderedPages.value.includes(pageNo)) {
       renderedPages.value = [...renderedPages.value, pageNo];
     }
@@ -190,18 +237,94 @@ async function renderPageToCanvas(
   }
 }
 
+let lazyFlushInFlight = false;
+async function flushLazyQueue(pdf: PDFDocumentProxy, generation: number) {
+  if (lazyFlushInFlight) return;
+  lazyFlushInFlight = true;
+  try {
+    while (pendingLazyPages.size > 0 && generation === renderGeneration && pdf === pdfDoc) {
+      const [nextPage] = pendingLazyPages;
+      pendingLazyPages.delete(nextPage);
+      if (renderedPageSet.has(nextPage)) continue;
+      await renderPageToCanvas(pdf, nextPage, generation);
+    }
+  } catch (cause) {
+    if (generation !== renderGeneration || pdf !== pdfDoc) return;
+    if (cause instanceof Error && cause.name === "RenderingCancelledException") return;
+    error.value = `${previewLabel.value}渲染失败，请点击下载核对原件。`;
+    emit("error", error.value);
+  } finally {
+    lazyFlushInFlight = false;
+  }
+}
+
+function enqueueLazyPage(pageNo: number) {
+  const pdf = pdfDoc;
+  if (!pdf || renderedPageSet.has(pageNo) || pageNo < 1 || pageNo > pdf.numPages) return;
+  pendingLazyPages.add(pageNo);
+  void flushLazyQueue(pdf, renderGeneration);
+}
+
+function setupLazyObserver(pdf: PDFDocumentProxy, generation: number) {
+  disconnectLazyObserver();
+  if (
+    typeof IntersectionObserver === "undefined" ||
+    !trayRef.value ||
+    displayMode.value !== "scrollable-reader"
+  ) {
+    return false;
+  }
+  intersectionObserver = new IntersectionObserver(
+    (entries) => {
+      if (generation !== renderGeneration || pdf !== pdfDoc) return;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const pageAttr = (entry.target as HTMLElement).dataset?.pageWrap;
+        const pageNo = Number(pageAttr);
+        if (Number.isInteger(pageNo) && pageNo >= 1) {
+          enqueueLazyPage(pageNo);
+        }
+      }
+    },
+    { root: trayRef.value, rootMargin: "400px 0px" }
+  );
+  for (const el of pageWrapMap.values()) {
+    intersectionObserver.observe(el);
+  }
+  return true;
+}
+
 async function renderAllPages() {
   const pdf = pdfDoc;
   if (!pdf) return;
+  disconnectLazyObserver();
   await cancelActiveRenders();
   if (pdf !== pdfDoc) return;
   const generation = renderGeneration;
   busy.value = true;
   error.value = "";
+  renderedPageSet.clear();
   renderedPages.value = [];
 
   try {
     await nextTick();
+    if (generation !== renderGeneration || pdf !== pdfDoc) return;
+
+    const useLazy =
+      isLongDocument.value &&
+      displayMode.value === "scrollable-reader" &&
+      setupLazyObserver(pdf, generation);
+    if (useLazy) {
+      await renderPageToCanvas(pdf, Math.min(Math.max(1, currentPage.value), pdf.numPages), generation);
+      if (currentPage.value !== 1 && generation === renderGeneration && pdf === pdfDoc) {
+        enqueueLazyPage(1);
+      }
+      if (generation === renderGeneration) {
+        busy.value = false;
+      }
+      return;
+    }
+
     for (let pageNo = 1; pageNo <= pdf.numPages; pageNo += 1) {
       if (generation !== renderGeneration || pdf !== pdfDoc) return;
       await renderPageToCanvas(pdf, pageNo, generation);
@@ -261,6 +384,9 @@ async function loadDocument() {
 function jumpToPage(pageNo: number) {
   if (pageNo < 1 || pageNo > pageCount.value) return;
   currentPage.value = pageNo;
+  if (!renderedPageSet.has(pageNo)) {
+    enqueueLazyPage(pageNo);
+  }
   const targetCanvas = canvasMap.get(pageNo);
   const tray = trayRef.value;
   if (targetCanvas && tray && typeof targetCanvas.scrollIntoView === "function") {
@@ -298,8 +424,20 @@ function resetFit() {
   void renderAllPages();
 }
 
+function fitWholePage() {
+  if (busy.value || !pdfDoc) return;
+  zoomMode.value = "fit-page";
+  void renderAllPages();
+}
+
 function toggleExpanded() {
   expanded.value = !expanded.value;
+  if (expanded.value && pdfDoc) {
+    disconnectLazyObserver();
+    for (let pageNo = 1; pageNo <= pdfDoc.numPages; pageNo += 1) {
+      if (!renderedPageSet.has(pageNo)) enqueueLazyPage(pageNo);
+    }
+  }
 }
 
 function openFullTab() {
@@ -435,6 +573,14 @@ onBeforeUnmount(() => {
           适宽
         </t-button>
         <t-button
+          size="small"
+          variant="text"
+          :disabled="busy || !pageCount"
+          @click="fitWholePage"
+        >
+          适页
+        </t-button>
+        <t-button
           v-if="blob"
           size="small"
           variant="outline"
@@ -488,6 +634,9 @@ onBeforeUnmount(() => {
       <div
         v-for="pageNo in pageNumbers"
         :key="pageNo"
+        :ref="(el) => setPageWrap(pageNo, el)"
+        :data-page-wrap="pageNo"
+        :style="renderedPages.includes(pageNo) ? undefined : estimatedPageStyle"
         class="jg-continuous-pdf__page jg-paper-sheet"
       >
         <canvas

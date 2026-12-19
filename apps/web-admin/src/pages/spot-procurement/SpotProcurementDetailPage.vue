@@ -2392,7 +2392,9 @@ onBeforeUnmount(() => {
       :visible="editVisible"
       :header="editMode === 'version' ? '创建采购变更草稿' : '编辑零星材料采购草稿'"
       width="min(1180px, 94vw)"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       :confirm-btn="{ content: editMode === 'version' ? '创建变更草稿' : '保存草稿', loading: actionBusy, disabled: editSaveBlocked }"
       @confirm="() => saveDraft()"
       @close="closeEdit"
@@ -2490,7 +2492,9 @@ onBeforeUnmount(() => {
     <t-dialog
       :visible="editCloseConfirm"
       header="当前填写尚未保存"
+      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
+      destroy-on-close
       confirm-btn="放弃未保存改动并关闭"
       cancel-btn="保留当前填写"
       @confirm="discardEdit"

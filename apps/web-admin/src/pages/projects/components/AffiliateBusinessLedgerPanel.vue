@@ -1309,12 +1309,18 @@ function errorMessage(error: unknown, fallback: string) {
               <JgLedgerSummaryCell :text="row.description" />
             </template>
             <template #basisType="{ row }">
-              <t-tag :theme="row.basisType === 'written' ? 'primary' : 'warning'">
+              <t-tag
+                variant="light"
+                :theme="row.basisType === 'written' ? 'primary' : 'warning'"
+              >
                 {{ basisLabel(row.basisType) }}
               </t-tag>
             </template>
             <template #status="{ row }">
-              <t-tag :theme="statusTheme(row.status)">
+              <t-tag
+                variant="light"
+                :theme="statusTheme(row.status)"
+              >
                 {{ statusLabel(row.status) }}
               </t-tag>
             </template>
@@ -1382,12 +1388,18 @@ function errorMessage(error: unknown, fallback: string) {
               <JgLedgerSummaryCell :text="row.description" />
             </template>
             <template #basisType="{ row }">
-              <t-tag :theme="row.basisType === 'written' ? 'primary' : 'warning'">
+              <t-tag
+                variant="light"
+                :theme="row.basisType === 'written' ? 'primary' : 'warning'"
+              >
                 {{ basisLabel(row.basisType) }}
               </t-tag>
             </template>
             <template #status="{ row }">
-              <t-tag :theme="row.status === 'confirmed' ? 'success' : 'warning'">
+              <t-tag
+                variant="light"
+                :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+              >
                 {{ statusLabel(row.status) }}
               </t-tag>
             </template>
@@ -1451,12 +1463,18 @@ function errorMessage(error: unknown, fallback: string) {
               <JgLedgerSummaryCell :text="row.description" />
             </template>
             <template #basisType="{ row }">
-              <t-tag :theme="row.basisType === 'written' ? 'primary' : 'warning'">
+              <t-tag
+                variant="light"
+                :theme="row.basisType === 'written' ? 'primary' : 'warning'"
+              >
                 {{ basisLabel(row.basisType) }}
               </t-tag>
             </template>
             <template #status="{ row }">
-              <t-tag :theme="row.status === 'confirmed' ? 'success' : 'warning'">
+              <t-tag
+                variant="light"
+                :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+              >
                 {{ statusLabel(row.status) }}
               </t-tag>
             </template>

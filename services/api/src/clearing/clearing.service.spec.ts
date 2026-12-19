@@ -262,7 +262,7 @@ describe("ClearingService", () => {
         governedSubjectKey: "管理费-2026",
         authoritativeGrossCapCents: "100000"
       })
-    ).rejects.toThrow("新建清算事项的 expectedRevision 必须为 0");
+    ).rejects.toThrow("新建清算事项的版本号须从 0 开始，请刷新页面后重试");
   });
 
   it("rejects cent amounts that cannot fit the PostgreSQL bigint contract", async () => {
@@ -278,7 +278,7 @@ describe("ClearingService", () => {
         governedSubjectKey: "管理费-2026",
         authoritativeGrossCapCents: "9223372036854775808"
       })
-    ).rejects.toThrow("金额超过数据库整数分上限");
+    ).rejects.toThrow("金额超出系统可保存上限，请核对后重新填写");
   });
 
   it("does not coerce JSON numbers into the integer-cent string contract", async () => {
@@ -294,7 +294,7 @@ describe("ClearingService", () => {
         governedSubjectKey: "管理费-2026",
         authoritativeGrossCapCents: 100 as never
       })
-    ).rejects.toThrow("金额必须是正整数分字符串");
+    ).rejects.toThrow("请填写大于 0 的有效金额（元）");
   });
 
   it("creates a natural-key case and its replay receipt in one serializable transaction", async () => {
@@ -807,9 +807,9 @@ describe("ClearingService", () => {
       };
 
       await expect(service.createEvent("finance-1", "case-1", input))
-        .rejects.toThrow("必须使用 V1 核对意图");
+        .rejects.toThrow("当前清算事项缺少必要的核对说明，请返回表单补全后提交");
       await expect(service.reviseEvent("finance-1", "event-1", input))
-        .rejects.toThrow("必须使用 V1 核对意图");
+        .rejects.toThrow("当前清算事项缺少必要的核对说明，请返回表单补全后提交");
       expect(prisma.$transaction).not.toHaveBeenCalled();
     }
   );
@@ -841,7 +841,7 @@ describe("ClearingService", () => {
     await expect(draftService.submitEvent("finance-1", "event-1", {
       idempotencyKey: COMMAND_ID,
       expectedRevision: 1
-    })).rejects.toThrow("缺少 V1 核对意图");
+    })).rejects.toThrow("当前清算事项缺少核对依据，请重新修改后提交");
 
     const submittedTx = {
       clearingCommandReceipt: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -870,7 +870,7 @@ describe("ClearingService", () => {
       idempotencyKey: "22222222-2222-4222-8222-222222222222",
       expectedRevision: 2,
       allocations: []
-    })).rejects.toThrow("缺少 V1 核对意图");
+    })).rejects.toThrow("当前清算事项缺少核对依据，请重新修改后提交");
   });
 
   it("requires the explicit reopen action before a returned event can be revised or submitted", async () => {
@@ -1370,7 +1370,7 @@ describe("ClearingService", () => {
       expectedFingerprint: "a".repeat(64),
       confirmed: true,
       allocations: []
-    })).rejects.toThrow("V1 确认不接受关系或分配覆盖字段");
+    })).rejects.toThrow("确认操作不接受额外修改关联或分配内容，请刷新页面后重试");
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -2094,6 +2094,42 @@ describe("ClearingService", () => {
     await expect(service.detail("u-project-only", "case-1")).rejects.toThrow(
       "当前账号缺少访问清分工作台所需的公司级岗位"
     );
+    await expect(
+      service.attestEvent("u-project-only", "event-1", {
+        idempotencyKey: COMMAND_ID,
+        expectedRevision: 1
+      })
+    ).rejects.toThrow("当前账号缺少执行该清分动作所需的公司级岗位");
     expect(prisma.clearingCase.findMany).not.toHaveBeenCalled();
+  });
+
+  it("throws ForbiddenException when delegator lacks global company roles in resolveIdentity", async () => {
+    const roles = {
+      resolveActiveRoleScopes: jest.fn().mockImplementation(async (userId: string) => {
+        if (userId === "u-actor") return ["finance_director"];
+        throw new Error("当前账号不可用或岗位数据异常");
+      })
+    };
+    const prisma = {
+      approvalDelegation: {
+        findMany: jest.fn().mockResolvedValue([{ fromUserId: "u-delegator" }]),
+        groupBy: jest.fn().mockResolvedValue([{ fromUserId: "u-delegator" }])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-actor", isActive: true },
+          { id: "u-delegator", isActive: true }
+        ])
+      }
+    };
+    const service = new ClearingService(prisma as never, roles as never, {} as never, {} as never);
+
+    await expect(
+      service.attestEvent("u-actor", "event-1", {
+        idempotencyKey: COMMAND_ID,
+        expectedRevision: 1,
+        delegatorUserId: "u-delegator"
+      })
+    ).rejects.toThrow("委托人缺少执行该清分动作所需的公司级岗位");
   });
 });

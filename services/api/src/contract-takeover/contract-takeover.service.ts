@@ -5323,11 +5323,11 @@ export class ContractTakeoverService {
       const amountCents = parseMoneyCentsInput(
         payment.amountCents,
         "历史实付金额",
-        "历史实付金额必须按分填写为大于 0 的整数"
+        "历史实付金额必须大于 0，请填写有效金额（元）"
       );
       if (amountCents <= 0n) {
         throw new BadRequestException(
-          "历史实付金额必须按分填写为大于 0 的整数"
+          "历史实付金额必须大于 0，请填写有效金额（元）"
         );
       }
       if (!isStrictDateText(payment.paidAt)) {
@@ -5494,11 +5494,11 @@ export class ContractTakeoverService {
     const historicalSettledCents = parseMoneyCentsInput(
       input.historicalSettledCents,
       "历史累计结算",
-      "历史累计结算必须按分填写为 0 或更大的整数"
+      "历史累计结算不能为负数，请填写有效金额（元）"
     );
     if (historicalSettledCents < 0n) {
       throw new BadRequestException(
-        "历史累计结算必须按分填写为 0 或更大的整数"
+        "历史累计结算不能为负数，请填写有效金额（元）"
       );
     }
 
@@ -5561,11 +5561,11 @@ export class ContractTakeoverService {
     const originalAmountCents = parseMoneyCentsInput(
       sourceFacts.originalAmountCents,
       "历史合同原始金额",
-      "历史合同原始金额必须按分填写为 0 或更大的整数"
+      "历史合同原始金额不能为负数，请填写有效金额（元）"
     );
     if (originalAmountCents < 0n) {
       throw new BadRequestException(
-        "历史合同原始金额必须按分填写为 0 或更大的整数"
+        "历史合同原始金额不能为负数，请填写有效金额（元）"
       );
     }
     const settlementCutoffDate = sourceFacts.settlementCutoffDate?.trim();

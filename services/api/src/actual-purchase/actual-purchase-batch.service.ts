@@ -26,7 +26,7 @@ import {
 } from "../expense-claim/expense-claim-procurement-links";
 import { projectClaimPaymentCapacity } from "../expense-claim/other-project-payment";
 import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
-import { parseMoneyCentsInput, moneyCentsToApi } from "../money/decimal-money";
+import { formatMoneyCentsAsYuan, moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import {
   occurredBeforeEffectiveDate,
   readAffiliateSnapshot,
@@ -220,7 +220,7 @@ export class ActualPurchaseBatchService {
         throw new BadRequestException(`第${index + 1}行实际采购数量或单价：${error instanceof Error ? error.message : "请填写有效数值"}`);
       }
       const amountCents = line.amountCents?.trim()
-        ? parseMoneyCentsInput(line.amountCents, `第${index + 1}行实际金额`, `第${index + 1}行实际金额必须按分填写为 0 或更大的整数`)
+        ? parseMoneyCentsInput(line.amountCents, `第${index + 1}行实际金额`, `请填写正确的第${index + 1}行实际金额（元，不能为负数）`)
         : null;
       return {
         sortOrder: index + 1,
@@ -245,7 +245,7 @@ export class ActualPurchaseBatchService {
   }
 
   async create(actorUserId: string, input: CreateActualPurchaseBatchDto) {
-    const totalAmountCents = parseMoneyCentsInput(input.totalAmountCents, "实际采购总金额", "实际采购总金额必须按分填写为大于 0 的整数");
+    const totalAmountCents = parseMoneyCentsInput(input.totalAmountCents, "实际采购总金额", "请填写大于 0 的实际采购总金额（元）");
     if (totalAmountCents <= 0n) throw new BadRequestException("实际采购总金额必须大于 0");
     const supplierName = this.text(input.supplierName, "实际供应商名称");
     const lines = this.normalizeLines(input.lines);
@@ -323,7 +323,7 @@ export class ActualPurchaseBatchService {
   }
 
   async update(actorUserId: string, batchId: string, input: UpdateActualPurchaseBatchDto) {
-    const totalAmountCents = parseMoneyCentsInput(input.totalAmountCents, "实际采购总金额", "实际采购总金额必须按分填写为大于 0 的整数");
+    const totalAmountCents = parseMoneyCentsInput(input.totalAmountCents, "实际采购总金额", "请填写大于 0 的实际采购总金额（元）");
     if (totalAmountCents <= 0n) throw new BadRequestException("实际采购总金额必须大于 0");
     const lines = this.normalizeLines(input.lines as CreateActualPurchaseBatchDto["lines"]);
     return this.prisma.$transaction(async (tx) => {
@@ -944,10 +944,10 @@ export class ActualPurchaseBatchService {
   }
 
   async requestCorrection(actorUserId: string, batchId: string, input: RequestActualPurchaseBatchCorrectionDto) {
-    const correctedTotalAmountCents = parseMoneyCentsInput(input.correctedTotalAmountCents, "更正后实际采购金额", "更正后实际采购金额必须按分填写为大于 0 的整数");
+    const correctedTotalAmountCents = parseMoneyCentsInput(input.correctedTotalAmountCents, "更正后实际采购金额", "请填写大于 0 的更正后实际采购金额（元）");
     if (correctedTotalAmountCents <= 0n) throw new BadRequestException("更正后实际采购金额必须大于 0");
     const reason = this.text(input.reason, "更正原因");
-    const idempotencyKey = this.text(input.idempotencyKey, "更正登记幂等键");
+    const idempotencyKey = this.text(input.idempotencyKey, "提交防重编号");
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
@@ -1144,7 +1144,7 @@ export class ActualPurchaseBatchService {
   }
 
   async createSpotPayment(actorUserId: string, batchId: string, input: CreateBatchSpotPaymentDto) {
-    const requestedAmountCents = parseMoneyCentsInput(input.requestedAmountCents, "本次付款申请金额", "本次付款申请金额必须按分填写为大于 0 的整数");
+    const requestedAmountCents = parseMoneyCentsInput(input.requestedAmountCents, "本次付款申请金额", "请填写大于 0 的本次付款申请金额（元）");
     if (requestedAmountCents <= 0n) throw new BadRequestException("本次付款申请金额必须大于 0");
     return this.prisma.$transaction(async (tx) => {
       const hasLinkCheck =
@@ -1256,10 +1256,10 @@ export class ActualPurchaseBatchService {
   }
 
   async recordRefund(actorUserId: string, batchId: string, input: RecordActualPurchaseBatchRefundDto) {
-    const amountCents = parseMoneyCentsInput(input.amountCents, "退款金额", "退款金额必须按分填写为大于 0 的整数");
+    const amountCents = parseMoneyCentsInput(input.amountCents, "退款金额", "请填写大于 0 的退款金额（元）");
     if (amountCents <= 0n) throw new BadRequestException("退款金额必须大于 0");
     const reason = this.text(input.reason, "退款原因");
-    const idempotencyKey = this.text(input.idempotencyKey, "退款登记幂等键");
+    const idempotencyKey = this.text(input.idempotencyKey, "提交防重编号");
     const receivedAt = requiredPastChinaDate(input.receivedAt, "退款到账日期");
     return this.prisma.$transaction(async (tx) => {
       // 1. Lightweight unlocked pre-reads: authorize actor, verify batch scope, and resolve immutable execution parent FK.
@@ -1379,7 +1379,7 @@ export class ActualPurchaseBatchService {
         _sum: { amountCents: true }
       });
       const already = refunded._sum.amountCents ?? 0n;
-      if (already + amountCents > execution.amountCents) throw new BadRequestException(`累计退款不得超过原实付 ${moneyCentsToApi(execution.amountCents)} 分`);
+      if (already + amountCents > execution.amountCents) throw new BadRequestException(`累计退款不得超过原实付金额 ¥${formatMoneyCentsAsYuan(execution.amountCents)}，请核对后重新填写`);
       const password = this.text(input.confirmationPassword, "当前登录密码");
       await this.auth.confirmPassword(actorUserId, password, tx);
       const refundId = randomUUID();

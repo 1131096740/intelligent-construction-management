@@ -257,14 +257,27 @@ describe("LedgerColumnSettings", () => {
 
     const popups = findNodes(container, (node) => node.tag === "TPopup");
     expect(popups).toHaveLength(1);
+    expect(popups[0].props.attach).toBe("body");
+    expect(popups[0].props["z-index"]).toBe(2500);
+    expect(popups[0].props["popper-options"]).toBeTruthy();
 
     const buttons = findNodes(container, (node) => node.tag === "TButton");
     const triggerBtn = buttons.find((node) => collectText(node).trim() === "列设置");
     const resetBtn = buttons.find((node) => collectText(node).trim() === "恢复默认");
+    const closeBtn = buttons.find((node) => collectText(node).trim() === "关闭");
     expect(triggerBtn).toBeTruthy();
     expect(resetBtn).toBeTruthy();
+    expect(closeBtn).toBeTruthy();
 
     (resetBtn!.props.onClick as () => void)();
     expect(onReset).toHaveBeenCalledTimes(1);
+
+    const sfcSource = readFileSync(
+      fileURLToPath(new URL("./LedgerColumnSettings.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(sfcSource).toContain("useFocusTrap");
+    expect(sfcSource).toContain('role="dialog"');
+    expect(sfcSource).toContain('aria-modal="true"');
   });
 });

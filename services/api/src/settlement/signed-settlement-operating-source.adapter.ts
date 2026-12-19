@@ -273,7 +273,7 @@ export class SignedSettlementOperatingSourceAdapter
     if (frozen.operatingNumericFacts === undefined) {
       const signedCents = signedYuan.times(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
       if (signedCents.isZero()) {
-        throw new BadRequestException("已签结算金额不足一分，无法登记经营金额");
+        throw new BadRequestException("已签结算金额不足 ¥0.01，无法登记经营金额");
       }
       moneySnapshot = { amountCents: signedCents.toFixed(0), payableAmountCents: signedCents.toFixed(0) };
     } else {

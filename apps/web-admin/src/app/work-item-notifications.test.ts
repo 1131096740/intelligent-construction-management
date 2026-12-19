@@ -76,5 +76,8 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     expect(source).not.toContain('v-if="open"');
     expect(source).not.toContain("max-width: 480px");
     expect(source).not.toContain("max-width: 620px");
+    expect(source).toContain("useFocusTrap");
+    expect(source).toContain('role="dialog"');
+    expect(source).toContain('aria-modal="true"');
   });
 });

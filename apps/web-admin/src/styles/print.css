@@ -1,7 +1,26 @@
-/* Executive A4 print stylesheet — token-only, zero chrome, zero watermark, clean pagination */
+/* Executive A4 print stylesheet — token-only, zero chrome, anti-leak traceability watermark, clean pagination */
 @page {
   size: A4;
-  margin: 12mm;
+  margin: 14mm 12mm 16mm 12mm;
+
+  @top-left {
+    content: "建工智管 · 内部受控资料";
+    font-size: 8pt;
+    letter-spacing: 0.04em;
+    color: var(--jg-color-text-tertiary);
+  }
+
+  @bottom-center {
+    content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
+    font-size: 8.5pt;
+    color: var(--jg-color-text-secondary);
+  }
+
+  @bottom-right {
+    content: "严禁未经授权外传";
+    font-size: 8pt;
+    color: var(--jg-color-text-tertiary);
+  }
 }
 
 @media print {
@@ -17,9 +36,26 @@
     overflow: visible !important;
     background: var(--jg-color-bg-surface) !important;
     color: var(--jg-color-text-primary) !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
-  /* Hide application chrome, navigation, floating controls, overlays, and watermark */
+  /* Anti-leak traceability watermark on every printed page (subtle gray diagonal SVG, readable over digits) */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    background-repeat: repeat;
+    background-size: 280px 180px;
+    /* SVG text: 建工智管 · 内部受控资料 · 严禁外传 */
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22280%22%20height%3D%22180%22%20viewBox%3D%220%200%20280%20180%22%3E%3Ctext%20x%3D%22140%22%20y%3D%2290%22%20fill%3D%22black%22%20fill-opacity%3D%220.055%22%20font-size%3D%2213%22%20font-family%3D%22sans-serif%22%20text-anchor%3D%22middle%22%20transform%3D%22rotate(-26%20140%2090)%22%3E%E5%BB%BA%E5%B7%A5%E6%99%BA%E7%AE%A1%20%C2%B7%20%E5%86%85%E9%83%A8%E5%8F%97%E6%8E%A7%E8%B5%84%E6%96%99%20%C2%B7%20%E4%B8%A5%E7%A6%81%E5%A4%96%E4%BC%A0%3C%2Ftext%3E%3C%2Fsvg%3E");
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Hide application chrome, JS screen watermark overlay, tabs, filter bars, buttons, checkboxes, and pagination */
   .skip-link,
   .aside,
   .t-layout__sider,
@@ -36,7 +72,26 @@
   .t-watermark,
   .site-filing-footer,
   .jg-no-print,
+  .jg-page-header__actions,
+  .jg-filter-bar,
+  .jg-ledger-filter-bar,
   .jg-ledger-card__toolbar,
+  .jg-ledger-column-setting,
+  .jg-ledger-card__footer .t-space,
+  .jg-action-button,
+  .archive-rules-toggle,
+  .selection-inline,
+  .selection-hint,
+  .archive-pagination,
+  .t-tabs__nav,
+  .t-tabs__header,
+  .t-tabs__bar,
+  .t-tabs__operations,
+  .t-button,
+  .t-dropdown,
+  .t-upload,
+  .t-popconfirm,
+  .t-tooltip,
   .t-pagination,
   .t-drawer,
   .t-popup,
@@ -72,11 +127,25 @@
     display: block !important;
   }
 
-  /* Prevent compact summary/approval cards from splitting awkwardly across pages (keep ledger containers multi-page) */
+  /* Prevent orphaned headings across page breaks */
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* Allow large cards/panels to flow naturally while keeping compact summary blocks intact */
   .t-card,
   .jg-surface-panel,
+  .content-panel {
+    position: static !important;
+    background: var(--jg-color-bg-surface) !important;
+    border: var(--jg-border-width-base) solid var(--jg-color-border-strong) !important;
+  }
+
   .jg-ledger-summary-bar,
-  .content-panel,
   .approval-progress-panel,
   .business-status-summary,
   .payment-review-facts {
@@ -87,19 +156,68 @@
     page-break-inside: avoid;
   }
 
-  /* Clean table rendering across printed pages */
+  /* Strip sticky positioning & fixed action/select columns so nothing slices across printed text */
+  .t-table th,
+  .t-table td,
+  .t-table__cell--fixed-left,
+  .t-table__cell--fixed-right,
+  .t-table__affixed-header-elm,
+  .t-table__affixed-footer-elm,
+  [style*="position: sticky"],
+  [style*="position:sticky"] {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    inset-inline: auto !important;
+  }
+
+  .t-table__cell--fixed-right-first::after,
+  .t-table__cell--fixed-left-last::after,
+  .t-table__cell--fixed-right-first::before,
+  .t-table__cell--fixed-left-last::before {
+    display: none !important;
+    content: none !important;
+  }
+
+  .t-table th.t-table__cell--fixed-right,
+  .t-table td.t-table__cell--fixed-right,
+  .t-table th[data-colkey="operation"],
+  .t-table td[data-colkey="operation"],
+  .t-table th[data-colkey="row-select"],
+  .t-table td[data-colkey="row-select"],
+  .t-table .t-table__row-select,
+  .t-table .t-checkbox,
+  .t-table .t-table__sort-icon,
+  .t-table .t-table__column-resize-trigger {
+    display: none !important;
+  }
+
+  /* Unclip table containers and let columns fit printable A4 width without chopping amounts */
   .jg-table-region,
   .jg-table-region .t-table__content,
   .jg-workspace-scroll,
-  .t-table__content {
+  .t-table,
+  .t-table__content,
+  .t-table__header,
+  .t-table__body {
     overflow: visible !important;
     max-height: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
   }
 
-  .jg-table-region .t-table__content > table {
+  .jg-table-region colgroup col,
+  .t-table colgroup col {
+    width: auto !important;
+  }
+
+  .jg-table-region .t-table__content > table,
+  .t-table table {
     min-width: 0 !important;
     width: 100% !important;
+    table-layout: auto !important;
     border-collapse: collapse !important;
+    font-size: 9pt !important;
   }
 
   .t-table thead {
@@ -117,14 +235,12 @@
 
   .t-table th,
   .t-table td {
+    padding: 4pt 5pt !important;
     background: var(--jg-color-bg-surface) !important;
     color: var(--jg-color-text-primary) !important;
     border-color: var(--jg-color-border-strong) !important;
-  }
-
-  /* Hide interactive buttons inside tables/headers while preserving text labels and links */
-  .t-table .t-button,
-  .jg-ledger-card__footer .t-space {
-    display: none !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
   }
 }

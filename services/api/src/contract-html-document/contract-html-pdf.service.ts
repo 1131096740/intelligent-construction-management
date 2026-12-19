@@ -35,6 +35,25 @@ export interface ContractPdfAttachment {
   buffer: Buffer;
 }
 
+export interface ContractHtmlPdfRenderOptions {
+  /** Render a subtle repeating diagonal draft watermark (e.g. "草稿 · 仅供内部审阅") across every printed page. */
+  draftWatermark?: boolean;
+  /** Optional custom watermark label; defaults to DEFAULT_DRAFT_WATERMARK_TEXT when draftWatermark is true. */
+  watermarkText?: string | null;
+}
+
+export const DEFAULT_DRAFT_WATERMARK_TEXT = "草稿 · 仅供内部审阅";
+
+// Open-source commercial-safe serif/kai/sans fallback stack before bundled NotoSansSC-Regular.otf (no proprietary fonts committed).
+const OFFICIAL_BODY_FONT_STACK =
+  '"Liberation Serif", "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif';
+const OFFICIAL_TITLE_FONT_STACK =
+  '"Liberation Serif", "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif';
+const OFFICIAL_H2_FONT_STACK =
+  '"Liberation Sans", "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Source Han Sans SC", "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Zen Hei", "Heiti SC", "STHeiti", "PingFang SC", sans-serif';
+const OFFICIAL_H3_FONT_STACK =
+  '"Liberation Serif", "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "LXGW WenKai", "Kaiti SC", "STKaiti", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif';
+
 const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 const PDF_EPOCH = new Date("2000-01-01T00:00:00.000Z");
 
@@ -58,7 +77,39 @@ export async function findContractChromiumExecutable() {
   return findSharedChromiumExecutable();
 }
 
-function printDocument(html: string) {
+function escapeXmlText(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function buildWatermarkBackgroundUri(label: string): string {
+  const safeLabel = escapeXmlText(label.trim().slice(0, 48));
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220" viewBox="0 0 320 220">` +
+    `<text x="160" y="110" fill="#000000" fill-opacity="0.06" font-size="18" ` +
+    `font-family="Source Han Serif SC, Noto Serif CJK SC, Noto Sans SC, sans-serif" ` +
+    `text-anchor="middle" transform="rotate(-28 160 110)">${safeLabel}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function buildContractHtmlPrintDocument(html: string, options: ContractHtmlPdfRenderOptions = {}) {
+  const watermarkLabel =
+    options.watermarkText?.trim() || (options.draftWatermark ? DEFAULT_DRAFT_WATERMARK_TEXT : "");
+  const watermarkCss = watermarkLabel
+    ? `.contract-pdf-watermark {
+      position: fixed; inset: 0; z-index: 999; pointer-events: none;
+      background-repeat: repeat; background-size: 320px 220px;
+      background-image: url("${buildWatermarkBackgroundUri(watermarkLabel)}");
+      -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }`
+    : "";
+  const watermarkMarkup = watermarkLabel
+    ? '<div class="contract-pdf-watermark" aria-hidden="true"></div>'
+    : "";
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src data:; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <style>
@@ -66,27 +117,27 @@ function printDocument(html: string) {
       size: A4; margin: 25mm 30mm 25mm 30mm;
       @bottom-center {
         content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
-        font: 9pt "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Noto Sans SC", "Noto Sans CJK SC", "Songti SC", "PingFang SC", serif;
+        font: 9pt ${OFFICIAL_BODY_FONT_STACK};
       }
     }
     * { box-sizing: border-box; }
     body {
       margin: 0; color: #000000;
-      font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
+      font-family: ${OFFICIAL_BODY_FONT_STACK};
       font-size: 14pt; line-height: 25pt;
       font-synthesis: weight style; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact;
     }
     h1,h2,h3,h4 { margin: 0; line-height: 25pt; break-after: avoid; font-weight: 400; }
     h1 {
-      font-family: "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Songti SC", "STSong", "SimSun", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
+      font-family: ${OFFICIAL_TITLE_FONT_STACK};
       font-size: 22pt; line-height: 25pt; text-align: center; text-indent: 0; margin: 0 0 12pt;
     }
     h2 {
-      font-family: "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Heiti SC", "STHeiti", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", sans-serif;
+      font-family: ${OFFICIAL_H2_FONT_STACK};
       font-size: 14pt; font-weight: 400; text-indent: 2em; margin-top: 6pt;
     }
     h3 {
-      font-family: "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "Kaiti SC", "STKaiti", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
+      font-family: ${OFFICIAL_H3_FONT_STACK};
       font-size: 14pt; text-indent: 2em;
     }
     h4 { font-size: 14pt; text-indent: 2em; }
@@ -99,7 +150,7 @@ function printDocument(html: string) {
     blockquote { border-left: 1pt solid #666; padding-left: 3mm; margin: 0; }
     table {
       width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; margin: 6pt 0;
-      font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
+      font-family: ${OFFICIAL_BODY_FONT_STACK};
       font-size: 10.5pt; line-height: 1.4;
     }
     thead { display: table-header-group; } tfoot { display: table-footer-group; }
@@ -128,9 +179,10 @@ function printDocument(html: string) {
     .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(11) { width: 8.5%; }
     .signature-table { break-inside: avoid; font-size: 12pt; line-height: 24pt; margin-top: 8pt; }
     .signature-table td { width: 50%; height: 42mm; padding: 3.5mm 4mm; vertical-align: top; }
-    .signature-table p { margin: 0; text-indent: 0; line-height: 24pt; text-align: left; white-space: nowrap; }
+    .signature-table p { margin: 0; text-indent: 0; line-height: 24pt; text-align: left; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
     .contract-page-break { break-before: page; }
-  </style></head><body>${html}</body></html>`;
+    ${watermarkCss}
+  </style></head><body>${watermarkMarkup}${html}</body></html>`;
 }
 
 async function renderAppendixTitleOverlayPdf(
@@ -182,7 +234,11 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
     this.renderGate = renderGate ?? contractHtmlPdfConcurrencyGate;
   }
 
-  async render(html: string, attachments: readonly ContractPdfAttachment[] = []): Promise<Buffer> {
+  async render(
+    html: string,
+    attachments: readonly ContractPdfAttachment[] = [],
+    options: ContractHtmlPdfRenderOptions = {}
+  ): Promise<Buffer> {
     const sanitized = sanitizeContractHtml(html);
     return this.renderGate.run(async () => {
       let bodyBytes: Uint8Array;
@@ -193,7 +249,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
             const page = await context.newPage();
             try {
               await page.route("**/*", (route) => route.abort());
-              await page.setContent(printDocument(sanitized.html), { waitUntil: "load", timeout: 15_000 });
+              await page.setContent(buildContractHtmlPrintDocument(sanitized.html, options), { waitUntil: "load", timeout: 15_000 });
               return await Promise.race([
                 page.pdf({ preferCSSPageSize: true, printBackground: true }),
                 new Promise<never>((_resolve, reject) => {

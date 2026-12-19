@@ -160,6 +160,7 @@ export const paymentSummaryItems: PaymentSummaryItem[] = [
   { label: "已实付金额", value: "0", tone: "success" },
   { label: "待审批", value: "0", tone: "warning" },
   { label: "已批待付", value: "0", tone: "warning" },
+  { label: "部分付款", value: "0", tone: "warning" },
   { label: "已实付", value: "0", tone: "success" }
 ];
 
