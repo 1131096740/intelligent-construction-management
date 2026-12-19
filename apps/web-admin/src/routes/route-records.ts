@@ -239,7 +239,13 @@ export function visibleAdminNavigationGroups(
 
 interface RedirectTarget {
   params: Record<string, unknown>;
+  query?: Record<string, unknown>;
 }
+
+const settlementNewRedirect = (to: RedirectTarget) =>
+  typeof to.query?.draftId === "string" && to.query.draftId.trim()
+    ? { path: "/结算工作台/新建", query: to.query }
+    : "/结算工作台/已签登记";
 
 const contractDetailRedirect = (to: RedirectTarget) => `/合同管理/${String(to.params.contractId)}`;
 const contractWorkbenchRedirect = (to: RedirectTarget) => `/合同工作台/${String(to.params.contractId)}`;
@@ -534,7 +540,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "结算管理/新建",
-        redirect: "/结算工作台/新建"
+        redirect: settlementNewRedirect
       },
       {
         path: "结算管理/:settlementId",
@@ -1009,7 +1015,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "资金移动工作台",
         component: () => import("../pages/fund-movements/FundMovementPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: fundMovementRoleKeys, title: "资金移动工作台" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: fundMovementRoleKeys, title: "资金移动（历史只读归档）" }
       },
       {
         path: "资金执行案件",
@@ -1063,7 +1069,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "更正中心",
         component: () => import("../pages/corrections/FinancialCorrectionEntryPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director", "contract_staff", "contract_director"], title: "统一更正" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director", "contract_staff", "contract_director"], title: "统一财务更正" }
       },
       {
         path: "付款管理",
@@ -1293,7 +1299,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       { path: "settlement-templates/new", redirect: "/结算模板工作台/新建" },
       { path: "settlement-templates/:templateId", redirect: settlementTemplateRedirect },
       { path: "settlements", redirect: "/结算工作台" },
-      { path: "settlements/new", redirect: "/结算工作台/新建" },
+      { path: "settlements/new", redirect: settlementNewRedirect },
       { path: "settlements/:settlementId", redirect: settlementRedirect },
       { path: "project-fund-plans", redirect: "/项目资金计划" },
       { path: "payments", redirect: "/付款管理" },
@@ -1307,7 +1313,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "spot-procurement-payments",
-        redirect: "/零星材料付款工作台"
+        redirect: "/零星采购工作台?tab=payments"
       },
       {
         path: "spot-procurement-payments/:paymentId",
@@ -1315,7 +1321,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "spot-procurement-receipts",
-        redirect: "/收货确认工作台"
+        redirect: "/零星采购工作台"
       },
       { path: "archives", redirect: "/资料库" },
       { path: "project-roster", redirect: "/项目花名册" },
