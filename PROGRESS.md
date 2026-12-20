@@ -1,11 +1,11 @@
 # 建工智管当前状态
 
-## 2026-12-20 生产上线 `2d5c0ae8e`（PR-E + PR-A）+ Batch 1A 零撞车先行导入完成
+## 2026-12-21 生产上线 `082491c21`（建工智管 2.6 全站体验、权限与口径大升级）
 
-- **线上版本**：前后端 `2d5c0ae8ee29cb6b3f7c9a2e0ef204c2a49ae677`（PR `#859`，`main` 全量 CI `#50514968317` 与 Gitleaks `#50514968304` 双绿）；通过本地隔离 Linux x64 脱机不可变发布包（`120,758,604` 字节，SHA256 `e4a65ba5...`，`16,963` 份文件，0 次生产机 `pnpm install`，清单 `0` 差异）于 2026-12-20 01:22–01:23 CST 一次上线（`72s`）；运行时保持 Node `v22.24.0` LTS，数据库迁移基线保持 **`412`**（零新增迁移，5 份运行时最小权限脚本全部通过）。
+- **线上版本**：前后端 `082491c2120fa839d506d36d78832e64e54615ca`（涵盖 PR `#861`–`#874`，`main` 全量 CI `#50623696965` 与 Gitleaks `#50623697001` 双绿）；通过本地隔离 Linux x64 脱机不可变发布包（`121,179,424` 字节，SHA256 `6fd9aa13...`，`16,998` 份文件，0 次生产机 `pnpm install`，10 份清单 `0` 差异）于 2026-12-21 01:32–01:33 CST 一次上线（`76s`）；运行时保持 Node `v22.24.0` LTS，数据库迁移基线保持 **`412`**（零新增迁移，5 份运行时最小权限脚本全部通过）。
 - **核心交付**：
-  1. **修复上线（`#859`）**：`PR-E`（`OperatingImpactEntry.idempotencyKey` 增加行级 `sourceBusinessId` 前缀防同额 `23505` 冲突，写入与重放同源 100% 一致）+ `PR-A`（公司统筹费用总表补聚合已生效历史日常费用与无项目非借款补录，严防 `employee_loan` 误算）。
-  2. **Batch 1A 零撞车先行导入（纯合规、原生 COS + 双人复核）**：`JGXM-007` 补配曾颖+梁昆艳、3 家公司 `1,057` 笔历史日常费用 `1,951,727.16`、银行贷款期初 `2,759,822.65`、员工暂支期初 `342,765.90`、资金池零双计入账 `1,245,000.00`、`2` 笔亘旭借出 `57,200.00`（`pending_review`）、`15` 笔手续费 `21.10`、新增 `35` 份 COS 凭证 PDF；Pass 2 幂等 `0` 新建，未触碰任何 `OperatingTakeoverBatch` 或项目级成本/回流。详见回执 [2026-12-20-prod-2d5c0ae8e-batch1a-historical-takeover-receipt.md](docs/progress/2026-12-20-prod-2d5c0ae8e-batch1a-historical-takeover-receipt.md)。
-- **备份与回滚点**：上线前全库本地 + 成都 COS 异机加密备 `/srv/jiangkong-backups/db/jiangkong-20261220-012253.dump`（`14M`，SHA256 `bf052246...`）；运行目录快照 `/srv/jiangkong/.deploy-evidence.VeXNcPbK/previous-runtime/{api,web-admin}`（上一版 `2b98ad2b2`）。
-- **上线与导入验收**：7 项服务与定时守护 `active`，`runtime health ok`，`API PID 1224333`（`0` 告警）；外网金丝雀全绿；内部银行 `isBalanced = true`、`diff = 0.00`（当前 4 容器 `1,276,702.21`）；公司统筹费用总表实机 **`2,096,141.59`**（`employee_loan` 泄露 `0`）；场景 D 巡检 **`7/7` 项目 `0` 差异、`JGXM-007 missing_finance_actor = 0`、`sql_critical = 0`、`file_orphans = 0`**。
-- **下一步**：财务按 UI 操作单完成 2 笔借出确认、4 笔新互转、`ZFK-20261215-002` 撤单与既有在途单核销 → Batch 1B 收口至 4 容器 **`773,620.94`** / 暂支 **`343,744.67`** → 待程全航/杨颖回表后执行 Batch 2 融入；上一份回执见 [2026-12-18-prod-2b98ad2b2-simplify-upward-remittance-receipt.md](docs/progress/2026-12-18-prod-2b98ad2b2-simplify-upward-remittance-receipt.md)。
+  1. **全站 2.0 → 2.5 → 2.6 体验跃迁**：视觉质感与 65/35 审批驾驶舱、零业务抽屉两态交互宪章、桌面/平板/手机 5 视口像素工艺与宽表移动端卡片化、全局表头 `thead` 层级与 36+ 弹窗 `Esc` 统一、⌘K 拼音快捷跳转、侧边栏低频折叠与 5 项通俗命名、全站去英文/去黑话、`?` 口径说明、角色感知空态 CTA、`/项目经营` 0 元明细折叠。
+  2. **资金口径与 22 岗位权限守门**：对账单与付款风控准确扣减未到期质保金、统一两位小数与负号展示、14 处附件删除红色二次确认、登录空提交前端拦截；董事长全站只读查看、会计与材料主管只读边界、普通员工与超管严格隔离。详见回执 [2026-12-21-prod-082491c21-v2.6-release-receipt.md](docs/progress/2026-12-21-prod-082491c21-v2.6-release-receipt.md)。
+- **备份与回滚点**：上线前全库本机 + 成都 COS 异机加密备 `/srv/jiangkong-backups/db/jiangkong-20261221-013312.dump`（`14M`，SHA256 `028243d1...`）；上一版运行快照 `/srv/jiangkong/.deploy-evidence.lTmySL9R/previous-runtime/{api,web-admin}`（`2d5c0ae8e`，零表结构变更可安全回滚）。
+- **上线验收**：7 项服务与定时守护 `active`，`runtime health ok`，`API PID 1582747`（`0` 告警）；外网金丝雀全绿（入口 `/assets/index--2A0IMos.js` `200`、健康与就绪 `200`、未鉴权 `401`、`/.env` `403`、`/jxc/` `200`）；场景 D 只读巡检 **`7/7` 项目 `0` 差异**（`193` 条经营事实），可用内存 `2.7Gi`，磁盘 `39%`。
+- **下一步**：新开窗口 `/grill-me` 专项优化《工程款对账单》整体排版；继续跟进财务 Batch 1B/Batch 2 历史账收口（上份回执见 [2026-12-20-prod-2d5c0ae8e-batch1a-historical-takeover-receipt.md](docs/progress/2026-12-20-prod-2d5c0ae8e-batch1a-historical-takeover-receipt.md)）。
