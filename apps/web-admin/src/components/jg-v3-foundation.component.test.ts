@@ -444,6 +444,41 @@ describe("V3 foundation components", () => {
     expect(moneyHtml).toContain("50,000");
     expect(moneyHtml).toContain('status="error"');
     expect(moneyHtml).toContain("金额超限");
+
+    const phoneField: BusinessEntryFieldDefinition = {
+      ...makeField("text"),
+      key: "phone",
+      label: "手机号",
+      display: {
+        formHint: "请选择或填写手机号",
+        gridColumn: "手机号",
+        mobilePriority: 1,
+        readonlyText: "-"
+      }
+    };
+    const { html: phoneHtml } = await renderComponent(BusinessEntryFieldControl, {
+      field: phoneField,
+      modelValue: ""
+    });
+    expect(phoneHtml).toContain('placeholder="请输入手机号"');
+
+    const deptField: BusinessEntryFieldDefinition = {
+      ...makeField("text"),
+      key: "departmentId",
+      label: "所属部门",
+      display: {
+        formHint: "请选择或填写所属部门",
+        gridColumn: "所属部门",
+        mobilePriority: 1,
+        readonlyText: "-"
+      }
+    };
+    const { html: deptHtml } = await renderComponent(BusinessEntryFieldControl, {
+      field: deptField,
+      modelValue: "",
+      options: [{ label: "综合部", value: "dept-1" }]
+    });
+    expect(deptHtml).toContain('placeholder="请选择所属部门"');
   });
 
   it("JgPageHeader V2, JgDetailHeader, and JgWorkbenchShell V2 compose cleanly without legacy aliases", async () => {

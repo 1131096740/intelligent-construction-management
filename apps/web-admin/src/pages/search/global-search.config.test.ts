@@ -100,6 +100,32 @@ describe("global search configuration", () => {
       "操作"
     ]);
   });
+
+  it("never leaks literal undefined when amounts are missing and gates archives by ARCHIVE_READ_ROLE_KEYS", () => {
+    const sources = sampleSources();
+    sources.contracts[0] = {
+      ...sources.contracts[0]!,
+      amount: undefined as unknown as string
+    };
+    sources.settlements[0] = {
+      ...sources.settlements[0]!,
+      amount: undefined as unknown as string
+    };
+    sources.payments[0] = {
+      ...sources.payments[0]!,
+      requestedAmount: undefined as unknown as string
+    };
+    const items = buildGlobalSearchItems(sources);
+    for (const item of items) {
+      expect(item.subtitle).not.toContain("undefined");
+      expect(item.keywords).not.toContain("undefined");
+    }
+
+    const pageSource = readFileSync(new URL("./GlobalSearchPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain("ARCHIVE_READ_ROLE_KEYS");
+    expect(pageSource).toContain('v-if="canReadArchives"');
+    expect(pageSource).toContain('if (needed.includes("资料") && canReadArchives.value)');
+  });
 });
 
 function sampleSources(): GlobalSearchSources {

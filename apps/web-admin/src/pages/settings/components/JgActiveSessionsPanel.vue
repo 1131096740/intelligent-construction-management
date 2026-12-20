@@ -42,6 +42,51 @@
       theme="paragraph"
     />
 
+    <div
+      v-else-if="sessions.length && isCompact"
+      class="jg-session-cards"
+      aria-label="登录设备与在线会话列表"
+    >
+      <BusinessRecordCard
+        v-for="row in sortedSessions"
+        :key="row.id"
+        :title="row.deviceLabel"
+        :context="`IP：${row.ipAddress}`"
+      >
+        <template #status>
+          <t-tag
+            v-if="row.isCurrent"
+            theme="primary"
+            variant="light"
+            size="small"
+          >
+            当前设备
+          </t-tag>
+          <span v-else class="jg-session-current-note">其他设备</span>
+        </template>
+        <template #details>
+          <dl>
+            <dt>登录时间</dt><dd class="jg-session-mono">{{ formatSessionTime(row.loginAt) }}</dd>
+            <dt>最近活跃</dt><dd class="jg-session-mono">{{ formatSessionTime(row.lastActiveAt) }}</dd>
+          </dl>
+        </template>
+        <template #actions>
+          <span v-if="row.isCurrent" class="jg-session-current-note">本机使用中</span>
+          <t-button
+            v-else-if="sessionActionEnabled('revoke_session')"
+            variant="outline"
+            theme="danger"
+            size="small"
+            class="jg-session-action-btn"
+            :loading="revokingId === row.id"
+            @click="confirmSingleRevoke(row)"
+          >
+            下线
+          </t-button>
+        </template>
+      </BusinessRecordCard>
+    </div>
+
     <div v-else-if="sessions.length" class="jg-table-region">
       <JgLedgerTable
         row-key="id"
@@ -159,8 +204,10 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { useAuthStore } from "../../../auth/auth.store";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { useTablePreferences } from "../../../app/use-table-preferences";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import BusinessRecordCard from "../../../components/BusinessRecordCard.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import {
   ACTIVE_SESSION_COLUMNS,
@@ -175,6 +222,7 @@ const props = defineProps<{
 }>();
 
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 const sessions = ref<ActiveSessionItem[]>(props.preloaded ? [...props.preloaded] : []);
 const sessionAvailableActions = shallowRef<Array<
   "revoke_session" | "revoke_other_sessions"
@@ -380,6 +428,19 @@ onMounted(() => {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-body);
   line-height: var(--jg-line-height-body);
+}
+
+.jg-session-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.jg-session-cards :deep(dl) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  margin: 0;
 }
 
 @media (max-width: 767px) {

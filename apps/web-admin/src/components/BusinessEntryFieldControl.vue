@@ -32,6 +32,22 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
   "settlement",
   "invoice"
 ].includes(props.field.type));
+const isSelectionControl = computed(() =>
+  props.field.type === "single_select" ||
+  props.field.type === "multi_select" ||
+  props.field.type === "date" ||
+  props.field.type === "boolean" ||
+  usesSearchSelect.value
+);
+const COMBINED_HINT_PREFIX = "请选择或填写";
+const resolvedPlaceholder = computed(() => {
+  const rawHint = (props.field.display.formHint ?? "").trim();
+  if (rawHint.startsWith(COMBINED_HINT_PREFIX)) {
+    const suffix = rawHint.slice(COMBINED_HINT_PREFIX.length) || props.field.label;
+    return isSelectionControl.value ? `请选择${suffix}` : `请输入${suffix}`;
+  }
+  return rawHint;
+});
 </script>
 
 <template>
@@ -56,7 +72,7 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       v-if="field.type === 'long_text'"
       :model-value="String(modelValue ?? '')"
       :disabled="disabled || field.readOnly"
-      :placeholder="field.display.formHint"
+      :placeholder="resolvedPlaceholder"
       :status="controlStatus"
       :data-field="field.key"
       :aria-labelledby="labelId"
@@ -70,7 +86,7 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       :multiple="field.type === 'multi_select'"
       :filterable="usesSearchSelect"
       :disabled="disabled || field.readOnly"
-      :placeholder="field.display.formHint"
+      :placeholder="resolvedPlaceholder"
       :status="controlStatus"
       :data-field="field.key"
       :aria-labelledby="labelId"
@@ -95,7 +111,7 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       :disabled="disabled || field.readOnly"
       format="YYYY-MM-DD"
       value-type="YYYY-MM-DD"
-      :placeholder="field.display.formHint"
+      :placeholder="resolvedPlaceholder"
       :status="controlStatus"
       :data-field="field.key"
       :aria-labelledby="labelId"
@@ -111,7 +127,7 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       :disabled="disabled || field.readOnly"
       :required="Boolean(field.required)"
       :error="error"
-      :placeholder="field.display.formHint || '0.00'"
+      :placeholder="resolvedPlaceholder || '0.00'"
       :data-field="field.key"
       :aria-labelledby="labelId"
       @update:model-value="emit('update:modelValue', $event)"
@@ -120,7 +136,7 @@ const usesSearchSelect = computed(() => props.options !== undefined || [
       v-else
       :model-value="String(modelValue ?? '')"
       :disabled="disabled || field.readOnly"
-      :placeholder="field.display.formHint"
+      :placeholder="resolvedPlaceholder"
       :status="controlStatus"
       :data-field="field.key"
       :aria-labelledby="labelId"

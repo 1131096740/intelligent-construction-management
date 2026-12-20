@@ -37,7 +37,7 @@ export const roleLabels: Record<RoleKey, string> = {
   engineering_department_director: "公司工程技术部部长",
   engineering_director: "项目总工",
   engineering_foreman: "工长",
-  engineering_tech: "施工员",
+  engineering_tech: "技术负责人",
   comprehensive_director: "综合部主管",
   comprehensive_staff: "综合部综合员",
   employee: "员工",

@@ -642,5 +642,28 @@ body {
 }
 
 .t-pagination__select {
-  min-width: 104px;
+  width: auto;
+  min-width: 112px;
+}
+
+.t-pagination__select .t-select-input,
+.t-pagination__select .t-input__wrap,
+.t-pagination__select .t-input {
+  min-width: 112px;
+}
+
+.t-dropdown__menu {
+  min-width: 148px;
+  max-width: calc(100vw - var(--jg-space-xl));
+}
+
+/* Override TDesign Dropdown's hardcoded inline max-width: 100px / min-width: 10px */
+.t-dropdown__menu .t-dropdown__item {
+  min-width: 120px !important;
+  max-width: calc(100vw - var(--jg-space-xxl)) !important;
+  white-space: nowrap;
+}
+
+.t-dropdown__menu .t-dropdown__item-text {
+  white-space: nowrap;
 }

@@ -1264,7 +1264,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .content { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: var(--jg-space-md) var(--jg-layout-content-padding-compact) var(--jg-space-section); }
+  .content { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: var(--jg-space-md) var(--jg-layout-content-padding-compact) calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-xl) + env(safe-area-inset-bottom)); }
   .mobile-bottom { box-sizing: border-box; flex: 0 0 auto; display: flex; align-items: center; min-height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) calc(var(--jg-space-xs) + env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
   .mobile-bottom .t-button { flex: 1; padding: var(--jg-space-sm) var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
   .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }

@@ -1,6 +1,7 @@
 import type { LocationQuery, RouteRecordRaw } from "vue-router";
 import {
   ACTION_REQUIRED_ROLES,
+  ARCHIVE_READ_ROLE_KEYS,
   COMPANY_ENTITY_READER_ROLES,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
@@ -1088,7 +1089,11 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "资料库",
         component: () => import("../pages/archives/ArchiveListPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "资料库" }
+        meta: {
+          accessMode: "role_scoped",
+          requiredRoleKeys: ARCHIVE_READ_ROLE_KEYS,
+          title: "资料库"
+        }
       },
       {
         path: "审批中心",

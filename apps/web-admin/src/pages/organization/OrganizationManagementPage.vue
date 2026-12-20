@@ -157,6 +157,7 @@
               <div><dt>项目岗位</dt><dd>{{ projectPositionsText(row) }}</dd></div>
             </dl>
             <OrganizationPersonActions
+              v-if="hasAnyManageableUser"
               :user="row"
               :can-manage="canManagePerson(row.id)"
               :can-manage-roles="canManagePersonRoles(row.id)"
@@ -174,7 +175,11 @@
             {{ directoryLoading ? '正在读取人员' : '暂无人员' }}
           </p>
         </div>
-        <div v-else class="jg-table-region jg-table-region--wide">
+        <div
+          v-else
+          class="jg-table-region jg-table-region--wide org-users-table"
+          :style="{ '--org-users-table-min-width': userTableMinWidth }"
+        >
           <JgLedgerTable
             row-key="id"
             size="small"
@@ -349,7 +354,41 @@
               </t-tag>
             </div>
             <BusinessStatusSummary :items="integritySummaryItems" />
-            <div class="jg-table-region jg-table-region--wide">
+            <div
+              v-if="mobile"
+              class="integrity-cards"
+              aria-label="岗位权限检查结果"
+              :aria-busy="integrityLoading"
+            >
+              <p v-if="!sortedIntegrityIssueRows.length" class="org-muted">
+                {{ integrityLoading ? '正在检查岗位权限数据…' : '未发现权限数据问题' }}
+              </p>
+              <article
+                v-for="row in sortedIntegrityIssueRows"
+                :key="row.key"
+                class="integrity-card"
+              >
+                <header class="integrity-card__header">
+                  <h3>{{ row.issueLabel }}</h3>
+                  <t-tag
+                    size="small"
+                    :theme="row.severityTone"
+                    variant="light"
+                  >
+                    {{ row.severityLabel }}
+                  </t-tag>
+                </header>
+                <p class="integrity-card__message">{{ row.message }}</p>
+                <dl class="integrity-card__meta">
+                  <div><dt>来源</dt><dd>{{ row.sourceLabel }}</dd></div>
+                  <div><dt>人员</dt><dd>{{ row.userId }}</dd></div>
+                  <div><dt>项目</dt><dd>{{ row.projectId }}</dd></div>
+                  <div><dt>岗位</dt><dd>{{ row.roleKey }}</dd></div>
+                  <div><dt>相关记录</dt><dd class="jg-mono-code">{{ row.assignmentIds }}</dd></div>
+                </dl>
+              </article>
+            </div>
+            <div v-else class="jg-table-region jg-table-region--wide">
               <JgLedgerTable
                 row-key="key"
                 size="small"
@@ -566,11 +605,32 @@ const filters = reactive<{
   status: "active" | "inactive" | undefined;
 }>({ keyword: "", departmentId: undefined, status: undefined });
 
+const filteredUsers = computed(() => filterOrganizationUsers(directory.users, filters));
+const hasAnyManageableUser = computed(() =>
+  filteredUsers.value.some(
+    (row) =>
+      canManagePerson(row.id) ||
+      canManagePersonRoles(row.id) ||
+      canManagePersonnel(row.id)
+  )
+);
+const userTableColumns = computed(() =>
+  hasAnyManageableUser.value
+    ? ORGANIZATION_USER_COLUMNS
+    : ORGANIZATION_USER_COLUMNS.filter((column) => column.key !== "operation")
+);
 const userTablePrefs = useTablePreferences<OrganizationDirectoryUser>({
   pageId: "organization-users",
   schemaVersion: 3,
   userId: () => auth.user?.id,
-  columns: ORGANIZATION_USER_COLUMNS
+  columns: userTableColumns
+});
+const userTableMinWidth = computed(() => {
+  const total = userTablePrefs.resolvedColumns.value.reduce((sum, col) => {
+    const raw = Number(col.width ?? col.minWidth ?? 120);
+    return sum + (Number.isFinite(raw) && raw > 0 ? raw : 120);
+  }, 0);
+  return `${total}px`;
 });
 const departmentTablePrefs = useTablePreferences<FlatOrganizationDepartment>({
   pageId: "organization-departments",
@@ -596,7 +656,6 @@ const sortedDepartments = computed(() =>
 const filterDepartmentOptions = computed(() =>
   flatDepartments.value.map((department) => ({ label: department.path, value: department.id }))
 );
-const filteredUsers = computed(() => filterOrganizationUsers(directory.users, filters));
 const sortedUsers = computed(() =>
   sortOrganizationUsers(filteredUsers.value, userTablePrefs.sort.value)
 );
@@ -701,14 +760,16 @@ async function refreshPage() {
 
 <style scoped>
 .employee-cards,
-.department-cards {
+.department-cards,
+.integrity-cards {
   display: grid;
   min-width: 0;
   gap: var(--jg-space-sm);
 }
 
 .employee-card,
-.department-card {
+.department-card,
+.integrity-card {
   min-width: 0;
   padding: var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -716,13 +777,15 @@ async function refreshPage() {
   overflow-wrap: anywhere;
 }
 
-.employee-card {
+.employee-card,
+.integrity-card {
   display: grid;
   gap: var(--jg-space-sm);
 }
 
 .employee-card header,
-.department-card {
+.department-card,
+.integrity-card__header {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -731,36 +794,48 @@ async function refreshPage() {
 }
 
 .employee-card h3,
-.department-card h3 {
+.department-card h3,
+.integrity-card h3 {
   margin: 0;
   font-size: var(--jg-font-size-section-title);
 }
 
 .employee-card p,
 .department-card p,
-.employee-card dl {
+.employee-card dl,
+.integrity-card__message,
+.integrity-card__meta {
   margin: 0;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 
-.employee-card dl {
+.employee-card dl,
+.integrity-card__meta {
   display: grid;
   gap: var(--jg-space-xs);
 }
 
 .employee-card dt,
-.employee-card dd {
+.employee-card dd,
+.integrity-card__meta dt,
+.integrity-card__meta dd {
   display: inline;
   margin: 0;
 }
 
-.employee-card dt {
+.employee-card dt,
+.integrity-card__meta dt {
   margin-right: var(--jg-space-sm);
 }
 
-.employee-card dd {
+.employee-card dd,
+.integrity-card__meta dd {
   color: var(--jg-color-text-secondary);
+}
+
+.org-users-table :deep(.t-table__content > table) {
+  min-width: var(--org-users-table-min-width, var(--jg-layout-ledger-table-wide-min-width));
 }
 
 .organization-page {

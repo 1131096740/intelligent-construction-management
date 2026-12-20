@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, START_LOCATION } from "vue-router";
+import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import {
   BrowserHistoryScrollPositionRegistry,
   ROUTE_FORBIDDEN_WARNING_MESSAGE,
@@ -1296,6 +1297,34 @@ describe("web admin routes", () => {
     expect(finance).toContain("/资料库");
     expect(finance).not.toContain("/审计日志");
     expect(finance).not.toContain("/员工管理");
+
+    const archiveRoute = childRoute("资料库");
+    expect(archiveRoute?.meta?.accessMode).toBe("role_scoped");
+    expect(archiveRoute?.meta?.requiredRoleKeys).toEqual(ARCHIVE_READ_ROLE_KEYS);
+    expect(
+      isRouteRoleForbidden(
+        { fullPath: "/资料库", meta: archiveRoute!.meta! },
+        { isAuthenticated: true, roleKeys: ["employee"] }
+      )
+    ).toBe(true);
+    expect(
+      isRouteRoleForbidden(
+        { fullPath: "/资料库", meta: archiveRoute!.meta! },
+        { isAuthenticated: true, roleKeys: ["contract_staff"] }
+      )
+    ).toBe(false);
+    expect(
+      isRouteRoleForbidden(
+        { fullPath: "/资料库", meta: archiveRoute!.meta! },
+        { isAuthenticated: true, roleKeys: ["finance_staff"] }
+      )
+    ).toBe(false);
+    expect(
+      isRouteRoleForbidden(
+        { fullPath: "/资料库", meta: archiveRoute!.meta! },
+        { isAuthenticated: true, roleKeys: ["chairman"] }
+      )
+    ).toBe(false);
   });
 
   it("keeps the mobile drawer and sidebar on one derived matrix, so dual positions union without duplicates", () => {

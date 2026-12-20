@@ -136,5 +136,6 @@ describe("approval flow readonly configuration", () => {
     expect(modeLabel("any")).toBe("任一人审批");
     expect(roleNames(["contract_director", "budget_director"])).toBe("合同部主管、预算部主管");
     expect(roleNames(["deputy_general_manager"])).toBe("副总经理");
+    expect(roleNames(["engineering_tech"])).toBe("技术负责人");
   });
 });

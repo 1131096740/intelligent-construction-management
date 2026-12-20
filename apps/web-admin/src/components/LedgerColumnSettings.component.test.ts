@@ -279,5 +279,8 @@ describe("LedgerColumnSettings", () => {
     expect(sfcSource).toContain("useFocusTrap");
     expect(sfcSource).toContain('role="dialog"');
     expect(sfcSource).toContain('aria-modal="true"');
+    expect(sfcSource).toContain('placement="bottom-right"');
+    expect(sfcSource).toMatch(/name:\s*"flip",\s*enabled:\s*false/);
+    expect(sfcSource).toContain("max-height: 70vh;");
   });
 });
