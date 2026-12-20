@@ -776,7 +776,9 @@
       <ProjectCreateForm
         :key="projectCreateRevision"
         :saving="projectSubmitting"
+        :show-cancel="true"
         @save="submitProject"
+        @cancel="projectCreateDialogVisible = false"
       />
     </t-dialog>
 
@@ -798,7 +800,9 @@
         :name="selectedProjectName"
         :code="projects.find((project) => project.id === selectedProjectId)?.code ?? ''"
         :saving="projectUpdating"
+        :show-cancel="true"
         @save="submitProjectName"
+        @cancel="projectRenameDialogVisible = false"
       />
     </t-dialog>
 
@@ -808,13 +812,20 @@
       header="项目停用与恢复"
       width="min(640px, 94vw)"
       placement="center"
-      :footer="false"
       destroy-on-close
     >
       <ProjectLifecyclePanel
         :before-change="prepareProjectStatusChange"
         @saved="refreshProjectStatus"
       />
+      <template #footer>
+        <t-button
+          variant="outline"
+          @click="projectLifecycleDialogVisible = false"
+        >
+          取消
+        </t-button>
+      </template>
     </t-dialog>
 
     <t-dialog

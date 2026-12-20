@@ -2,6 +2,8 @@
 import { computed } from "vue";
 import type { ProjectContractDrilldownRowReadModel } from "../../../api/core-flow-read.api";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import {
   contractDrilldownCategoryBadge,
   contractDrilldownPaidHints,
@@ -20,6 +22,8 @@ const props = withDefaults(defineProps<{
   isSelfOperated: false
 });
 
+const isCompact = useCompactViewport();
+
 const visibleRows = computed(() =>
   props.isSelfOperated
     ? props.rows.filter((row) => !isContractDrilldownUpward(row))
@@ -30,6 +34,35 @@ function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }
   return isContractDrilldownUpward(row as unknown as ProjectContractDrilldownRowReadModel)
     ? "drilldown-row--upward"
     : "";
+}
+
+function mobileDrilldownFacts(row: ProjectContractDrilldownRowReadModel): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "contractAmount", label: "合同金额", value: formatContractDrilldownAmount(row), mono: true },
+    { key: "settled", label: "已结算", value: formatContractDrilldownMoneyCents(row.settledCents), mono: true },
+    { key: "paid", label: isContractDrilldownUpward(row) ? "已收" : "已付", value: formatContractDrilldownMoneyCents(row.paidCents), mono: true },
+    { key: "approvalPending", label: "审批中申请", value: formatContractDrilldownMoneyCents(row.approvalPendingRequestCents), mono: true },
+    { key: "approvedPending", label: "已批准待付", value: formatContractDrilldownMoneyCents(row.approvedPendingPaymentCents), mono: true }
+  ];
+  const paidHints = contractDrilldownPaidHints(row);
+  if (paidHints.length) {
+    facts.push({
+      key: "paidHints",
+      label: "付款说明",
+      value: paidHints.join("；"),
+      fullWidth: true
+    });
+  }
+  const badgeNote = contractDrilldownCategoryBadge(row).note;
+  if (badgeNote) {
+    facts.push({
+      key: "categoryNote",
+      label: "口径说明",
+      value: badgeNote,
+      fullWidth: true
+    });
+  }
+  return facts;
 }
 </script>
 
@@ -42,6 +75,58 @@ function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }
     >
       当前项目暂无在履约合同与下游结算付款记录。
     </p>
+    <div
+      v-else-if="isCompact"
+      class="drilldown-mobile-cards"
+      aria-label="在履约合同与下游未付列表"
+    >
+      <JgMobileRecordCard
+        v-for="row in visibleRows"
+        :key="row.contractKey"
+        :class="{ 'drilldown-card--upward': isContractDrilldownUpward(row) }"
+        :title="row.contractName"
+        :code="row.contractCode || undefined"
+        :subtitle="row.counterpartyName || undefined"
+        :status-label="contractDrilldownCategoryBadge(row).label"
+        :status-tone="contractDrilldownCategoryBadge(row).theme"
+        :amount-label="isContractDrilldownUpward(row) ? '未收余额' : '未付余额'"
+        :amount="formatContractDrilldownMoneyCents(row.unpaidCents)"
+        :facts="mobileDrilldownFacts(row)"
+      >
+        <template
+          v-if="contractDrilldownSourceLabel(row.sourceMode)"
+          #tags
+        >
+          <t-tag
+            size="small"
+            variant="outline"
+            theme="default"
+          >
+            {{ contractDrilldownSourceLabel(row.sourceMode) }}
+          </t-tag>
+        </template>
+        <template #actions>
+          <slot
+            name="actions"
+            :row="row"
+          >
+            <div class="drilldown-actions">
+              <JgBusinessRecordLink
+                v-if="row.detailPath"
+                :to="row.detailPath"
+                label="合同详情"
+                :new-tab="true"
+              />
+              <JgBusinessRecordLink
+                :new-tab="true"
+                :to="{ path: '/结算工作台', query: { project: projectId } }"
+                label="结算台账"
+              />
+            </div>
+          </slot>
+        </template>
+      </JgMobileRecordCard>
+    </div>
     <div
       v-else
       class="jg-table-region jg-table-region--wide drilldown-table-wrap"
@@ -257,6 +342,18 @@ function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }
 }
 
 .drilldown-table :deep(.drilldown-row--upward td) {
+  background: var(--jg-color-bg-warning-soft);
+}
+
+.drilldown-mobile-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.drilldown-card--upward {
   background: var(--jg-color-bg-warning-soft);
 }
 </style>

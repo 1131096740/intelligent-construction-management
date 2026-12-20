@@ -218,12 +218,13 @@
             </template>
           </BusinessRecordCard>
         </div>
-        <div v-else class="audit-table jg-table-region jg-table-region--wide">
+        <div v-else class="audit-table jg-table-region">
           <JgLedgerTable
             row-key="id"
             size="small"
-            table-width-mode="wide"
+            table-width-mode="auto"
             scroll-mode="viewport"
+            :table-content-width="recentTableContentWidth"
             :preferences="recentTablePrefs"
             :data="sortedAuditRows"
             empty="暂无审计日志"
@@ -457,12 +458,13 @@
             </template>
           </BusinessRecordCard>
         </div>
-        <div v-else class="audit-table jg-table-region jg-table-region--wide">
+        <div v-else class="audit-table jg-table-region">
           <JgLedgerTable
             row-key="id"
             size="small"
-            table-width-mode="wide"
+            table-width-mode="auto"
             scroll-mode="viewport"
+            :table-content-width="downloadTableContentWidth"
             :preferences="downloadTablePrefs"
             :data="sortedFileDownloadRows"
             empty="暂无文件下载审计"
@@ -779,10 +781,17 @@ const summaryValues = computed(() => {
 
 const recentTablePrefs = useTablePreferences<AuditLogRow>({
   pageId: "audit-recent-ledger",
-  schemaVersion: 3,
+  schemaVersion: 4,
   userId: () => auth.user?.id,
   columns: AUDIT_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: AUDIT_LEDGER_DEFAULT_SORT
+});
+const recentTableContentWidth = computed(() => {
+  const total = recentTablePrefs.resolvedColumns.value.reduce((sum, col) => {
+    const raw = Number(col.width ?? col.minWidth ?? 120);
+    return sum + (Number.isFinite(raw) && raw > 0 ? raw : 120);
+  }, 0);
+  return `${total}px`;
 });
 let lastAppliedRecentSort: PersonalTableSort | null = recentTablePrefs.sort.value
   ? { ...recentTablePrefs.sort.value }
@@ -794,6 +803,13 @@ const downloadTablePrefs = useTablePreferences<FileDownloadAuditRow>({
   userId: () => auth.user?.id,
   columns: FILE_DOWNLOAD_AUDIT_COLUMN_DEFINITIONS,
   defaultSort: AUDIT_LEDGER_DEFAULT_SORT
+});
+const downloadTableContentWidth = computed(() => {
+  const total = downloadTablePrefs.resolvedColumns.value.reduce((sum, col) => {
+    const raw = Number(col.width ?? col.minWidth ?? 120);
+    return sum + (Number.isFinite(raw) && raw > 0 ? raw : 120);
+  }, 0);
+  return `${total}px`;
 });
 let lastAppliedDownloadSort: PersonalTableSort | null = downloadTablePrefs.sort.value
   ? { ...downloadTablePrefs.sort.value }
@@ -1213,12 +1229,35 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
 
 @container jg-page (max-width: 1120px) {
   .recent-filter-bar {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .recent-filter-bar > :nth-child(-n + 3) {
+    flex: 1 1 calc((100% - 2 * var(--jg-space-sm)) / 3);
+    min-width: 160px;
+  }
+
+  .recent-filter-bar > :nth-child(4),
+  .recent-filter-bar > :nth-child(5) {
+    flex: 1 1 156px;
+    min-width: 144px;
+  }
+
+  .recent-filter-bar > :nth-child(6) {
+    flex: 2 1 220px;
+    min-width: 180px;
+  }
+
+  .recent-filter-bar > .filter-actions {
+    flex: 0 0 auto;
   }
 }
 
 @container jg-page (max-width: 820px) {
   .recent-filter-bar {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -1417,13 +1456,17 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
 
 @container jg-page (max-width: 1120px) {
   .download-filter-bar {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  .filter-actions { grid-column: 1 / -1; }
+
+  .download-filter-bar .filter-actions {
+    justify-content: flex-end;
+  }
 }
 
 @container jg-page (max-width: 820px) {
   .download-filter-bar { grid-template-columns: minmax(0, 1fr); }
+  .download-filter-bar .filter-actions { justify-content: flex-start; }
   .rule-list { left: 0; right: auto; }
 }
 </style>

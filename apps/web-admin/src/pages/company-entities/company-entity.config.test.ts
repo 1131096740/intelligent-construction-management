@@ -69,7 +69,7 @@ describe("company entity ledger configuration", () => {
     expect(pageSource).not.toContain(':horizontal-scroll-affixed-bottom="true"');
     expect(pageSource).toContain("<JgLedgerTable");
     expect(pageSource).toContain('pageId: "company-entity-ledger"');
-    expect(pageSource).toContain("schemaVersion: 2");
+    expect(pageSource).toContain("schemaVersion: 3");
     expect(pageSource).toContain('template #createdAt="{ row }"');
     expect(pageSource).not.toContain("<t-table");
     expect(COMPANY_ENTITY_LEDGER_COLUMNS.find((col) => col.key === "operation")).toMatchObject({

@@ -149,8 +149,9 @@
         <JgLedgerTable
           row-key="id"
           size="small"
-          table-width-mode="wide"
+          table-width-mode="auto"
           scroll-mode="viewport"
+          :table-content-width="delegationTableContentWidth"
           :preferences="delegationTablePrefs"
           :data="sortedRows"
           :loading="loading"
@@ -238,17 +239,18 @@
     </section>
     <t-dialog
       v-if="createVisible"
-      v-model:visible="createVisible"
+      :visible="createVisible"
       role="dialog"
       aria-modal="true"
       aria-label="新建临时委托"
       header="新建临时委托"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!saving"
       :close-on-overlay-click="false"
       destroy-on-close
       :close-btn="!saving"
       width="min(640px, 94vw)"
       placement="center"
+      @close="requestCloseCreateDialog"
     >
       <div class="delegation-form">
         <label>
@@ -302,7 +304,7 @@
         <t-button
           variant="outline"
           :disabled="saving"
-          @click="createVisible = false"
+          @click="requestCloseCreateDialog"
         >
           取消
         </t-button>
@@ -392,10 +394,17 @@ const hasActiveFilters = computed(() =>
 );
 const delegationTablePrefs = useTablePreferences<DelegationLedgerRow>({
   pageId: "delegation-ledger",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: DELEGATION_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: DELEGATION_LEDGER_DEFAULT_SORT
+});
+const delegationTableContentWidth = computed(() => {
+  const total = delegationTablePrefs.resolvedColumns.value.reduce((sum, col) => {
+    const raw = Number(col.width ?? col.minWidth ?? 120);
+    return sum + (Number.isFinite(raw) && raw > 0 ? raw : 120);
+  }, 0);
+  return `${total}px`;
 });
 let lastAppliedDelegationSort: PersonalTableSort | null = delegationTablePrefs.sort.value
   ? { ...delegationTablePrefs.sort.value }
@@ -464,6 +473,13 @@ function closeRevokeDialog() {
   revokeTarget.value = null;
 }
 function openCreate() {delegationLeaveGuard.resetSubmitted();recipientGeneration.value++;Object.assign(draft, {resourceId: "", toUserId: "", startsAt: "", endsAt: ""}); recipients.value=[]; createError.value=""; createVisible.value=true;}
+
+async function requestCloseCreateDialog() {
+  if (saving.value) return;
+  const confirmed = await delegationLeaveGuard.requestClose();
+  if (!confirmed) return;
+  createVisible.value = false;
+}
 
 const delegationLeaveGuard = useUnsavedChangesGuard({
   isDirty: computed(

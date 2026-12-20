@@ -21,7 +21,9 @@ import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../../components/file-upload-p
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import UpwardRemittanceFundLinkagePanel from "./UpwardRemittanceFundLinkagePanel.vue";
 import {
   parseSortableBigInt,
@@ -151,6 +153,7 @@ const emit = defineEmits<{
   "download-expense-approval-pdf": [];
 }>();
 
+const isCompact = useCompactViewport();
 const receiptVoucherPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
 const showBankEventSelect = ref(false);
 const expenseKeyword = ref("");
@@ -457,6 +460,56 @@ const sortedExpenseRows = computed(() => {
   });
 });
 
+function upstreamFundMobileFacts(row: ProjectUpstreamFundFactReadModel): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "occurredAt", label: "日期", value: formatOperatingDate(row.occurredAt), mono: true },
+    { key: "basisType", label: "依据", value: row.basisType === "written" ? "书面依据" : "口头通知" },
+    { key: "cashEffectCents", label: "我方现金影响", value: formatOperatingCents(row.cashEffectCents), mono: true },
+    {
+      key: "payableAmountCents",
+      label: "结算应付",
+      value: row.payableAmountCents === null ? "—" : formatOperatingCents(row.payableAmountCents),
+      mono: true
+    },
+    {
+      key: "companyUnpaidAmountCents",
+      label: "未付金额",
+      value: row.companyUnpaidAmountCents === null ? "—" : formatOperatingCents(row.companyUnpaidAmountCents),
+      mono: true
+    },
+    {
+      key: "companyDifferenceAmountCents",
+      label: "差额",
+      value: row.companyDifferenceAmountCents === null ? "—" : formatOperatingCents(row.companyDifferenceAmountCents),
+      mono: true
+    }
+  ];
+  if (row.description?.trim()) {
+    facts.push({ key: "description", label: "说明", value: row.description.trim(), fullWidth: true });
+  }
+  return facts;
+}
+
+function expenseMobileFacts(row: ProjectExpenseRow): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "paymentSubject", label: "付款主体", value: row.paymentSubject || "—", fullWidth: true },
+    { key: "approvedAmountCents", label: "已批金额", value: formatOperatingCents(row.approvedAmountCents), mono: true },
+    { key: "paidAmountCents", label: "已实付", value: formatOperatingCents(row.paidAmountCents), mono: true },
+    { key: "paymentMethod", label: "付款方式", value: expensePaymentMethodLabel(row.paymentMethod) },
+    { key: "handlerName", label: "经办人", value: resolveExpenseHandlerName(row) },
+    { key: "createdAt", label: "提交时间", value: formatOperatingDateTime(row.createdAt), mono: true, fullWidth: true }
+  ];
+  if (row.counterpartyName?.trim()) {
+    facts.splice(1, 0, {
+      key: "counterpartyName",
+      label: "收款/往来方",
+      value: row.counterpartyName.trim(),
+      fullWidth: true
+    });
+  }
+  return facts;
+}
+
 function handleReceiptEntryUpdate(payload: BusinessEntryDraftPayload) {
   emit("update:receiptEntryPayload", payload);
 }
@@ -639,7 +692,67 @@ defineExpose({ clearReceiptVoucherPicker });
         />
       </div>
 
-      <div class="jg-table-region jg-table-region--wide">
+      <div
+        v-if="isCompact"
+        class="operations-mobile-cards"
+        :aria-label="isSelfOperated ? '业主直接收款记录列表' : '上游资金事实列表'"
+      >
+        <t-empty
+          v-if="!sortedUpstreamFundRows.length"
+          :title="isSelfOperated ? '暂无业主直接收款记录' : '暂无上游资金事实'"
+        />
+        <JgMobileRecordCard
+          v-for="row in sortedUpstreamFundRows"
+          :key="row.id"
+          :title="row.factTypeLabel"
+          :subtitle="row.counterpartyName || undefined"
+          :status-label="upstreamFundStatusLabel(row.status)"
+          :status-tone="row.status === 'confirmed' ? 'success' : 'warning'"
+          amount-label="金额"
+          :amount="formatOperatingCents(row.signedAmountCents)"
+          :facts="upstreamFundMobileFacts(row)"
+        >
+          <template
+            v-if="row.fundOpeningTreatment === 'post_opening_add' || row.fundOpeningTreatment === 'included_in_opening'"
+            #tags
+          >
+            <t-tag
+              v-if="row.fundOpeningTreatment === 'post_opening_add'"
+              size="small"
+              variant="light"
+              theme="success"
+            >
+              核对后实收
+            </t-tag>
+            <t-tag
+              v-else-if="row.fundOpeningTreatment === 'included_in_opening'"
+              size="small"
+              variant="light"
+              theme="default"
+            >
+              已含期初
+            </t-tag>
+          </template>
+          <template
+            v-if="canConfirmUpstreamFundFact(row)"
+            #actions
+          >
+            <t-button
+              variant="outline"
+              theme="primary"
+              size="small"
+              :disabled="upstreamFundConfirmationBusy"
+              @click="emit('open-upstream-fund-confirmation', row)"
+            >
+              {{ row.basisType === "oral" ? "主管确认口头通知" : "确认书面事实" }}
+            </t-button>
+          </template>
+        </JgMobileRecordCard>
+      </div>
+      <div
+        v-else
+        class="jg-table-region jg-table-region--wide"
+      >
         <JgLedgerTable
           row-key="id"
           size="small"
@@ -818,7 +931,49 @@ defineExpose({ clearReceiptVoucherPicker });
           />
         </JgFilterBar>
 
-        <div class="jg-table-region jg-table-region--wide">
+        <div
+          v-if="isCompact"
+          class="operations-mobile-cards"
+          aria-label="项目支出明细列表"
+        >
+          <t-empty
+            v-if="!sortedExpenseRows.length"
+            title="暂无支出明细"
+          />
+          <JgMobileRecordCard
+            v-for="row in sortedExpenseRows"
+            :key="row.id"
+            :title="`${expenseTypeLabel(row.expenseType)} · ${expenseSubtypeLabel(row.expenseSubtype)}`"
+            :code="row.code"
+            :subtitle="row.reason || undefined"
+            :status-label="expenseStatusLabel(row.status)"
+            amount-label="申请金额"
+            :amount="formatOperatingCents(row.requestedAmountCents)"
+            :facts="expenseMobileFacts(row)"
+          >
+            <template #actions>
+              <JgBusinessRecordLink
+                :new-tab="true"
+                :to="projectExpenseApprovalDetailPath(projectId, row.id)"
+                label="审批详情"
+                appearance="button-outline"
+                size="small"
+              />
+              <t-button
+                variant="outline"
+                theme="primary"
+                size="small"
+                @click="emit('select-expense-row', row)"
+              >
+                处理
+              </t-button>
+            </template>
+          </JgMobileRecordCard>
+        </div>
+        <div
+          v-else
+          class="jg-table-region jg-table-region--wide"
+        >
           <JgLedgerTable
             row-key="id"
             size="small"
@@ -1147,6 +1302,13 @@ defineExpose({ clearReceiptVoucherPicker });
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+
+.operations-mobile-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  min-width: 0;
 }
 
 @container jg-page (max-width: 620px) {

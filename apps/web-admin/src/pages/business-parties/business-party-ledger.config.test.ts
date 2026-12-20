@@ -20,7 +20,7 @@ describe("business-party ledger table config & sorting", () => {
   it("wires BusinessPartyListPage & BusinessPartyEditorPage to JgLedgerTable + useTablePreferences", () => {
     expect(listPageSource).toContain("<JgLedgerTable");
     expect(listPageSource).toContain('pageId: "business-party-ledger"');
-    expect(listPageSource).toContain("schemaVersion: 2");
+    expect(listPageSource).toContain("schemaVersion: 3");
     expect(listPageSource).toContain('template #name="{ row }"');
     expect(listPageSource).toContain("<JgBusinessRecordLink");
     expect(listPageSource).toContain("formatBeijingDateTime");

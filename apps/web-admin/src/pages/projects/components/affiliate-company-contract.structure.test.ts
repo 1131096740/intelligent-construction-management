@@ -210,7 +210,8 @@ describe("affiliate-company offline contract panel", () => {
   });
 
   it("uses TDesign controls and the shared sensitive action confirmation", () => {
-    expect(source).toContain("<t-table");
+    expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("<JgMobileRecordCard");
     expect(source).toContain("<t-upload");
     expect(source).toContain("<SensitiveActionDialog");
     expect(source).toContain("<JgFullscreenActionPage");

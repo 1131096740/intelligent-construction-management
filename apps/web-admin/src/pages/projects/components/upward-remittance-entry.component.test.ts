@@ -951,6 +951,25 @@ describe("upward remittance Phase A frontend components and composable", () => {
           })
         };
       }
+      if (name === "../../../components/JgMobileRecordCard.vue") {
+        return {
+          default: defineComponent({
+            name: "JgMobileRecordCard",
+            props: ["title", "code", "subtitle", "statusLabel", "statusTone", "amount", "amountLabel", "facts"],
+            setup(props, { slots }) {
+              return () =>
+                h("div", { class: "jg-mobile-record-card-stub" }, [
+                  h("strong", {}, props.title ?? ""),
+                  slots.tags?.(),
+                  slots.actions?.()
+                ]);
+            }
+          })
+        };
+      }
+      if (name === "../../../composables/useCompactViewport") {
+        return { useCompactViewport: () => Vue.ref(false) };
+      }
       if (name === "../../../components/jg-ledger-table.config") {
         return {
           JgLedgerSummaryCell: defineComponent({

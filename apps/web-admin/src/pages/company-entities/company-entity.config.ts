@@ -145,54 +145,55 @@ export const COMPANY_ENTITY_LEDGER_COLUMNS: JgLedgerColumnDefinition<CompanyEnti
     label: "公司全称",
     required: true,
     fixed: "left",
-    defaultWidth: 240,
-    minWidth: 180,
+    defaultWidth: 210,
+    minWidth: 168,
     cellRole: "full-name",
     sortable: true
   },
   {
     key: "unifiedSocialCreditCode",
     label: "统一社会信用代码",
-    defaultWidth: 210,
-    minWidth: 180,
+    defaultWidth: 192,
+    minWidth: 172,
     cellRole: "code"
   },
   {
     key: "registeredAddress",
     label: "注册地址",
-    defaultWidth: 240,
-    minWidth: 180,
+    defaultWidth: 200,
+    minWidth: 160,
     cellRole: "full-name"
   },
   {
     key: "dataStatus",
     label: "资料状态",
-    defaultWidth: 112,
-    minWidth: 96,
+    defaultWidth: 104,
+    minWidth: 92,
     cellRole: "short",
     sortable: true
   },
   {
     key: "isActive",
     label: "启停状态",
-    defaultWidth: 96,
-    minWidth: 88,
+    defaultWidth: 88,
+    minWidth: 80,
     cellRole: "short",
     sortable: true
   },
   {
     key: "createdAt",
     label: "创建时间",
-    defaultWidth: 176,
-    minWidth: 164,
+    defaultWidth: 164,
+    minWidth: 152,
     cellRole: "time",
     sortable: true
   },
   {
     key: "updatedAt",
     label: "更新时间",
-    defaultWidth: 176,
-    minWidth: 164,
+    defaultVisible: false,
+    defaultWidth: 164,
+    minWidth: 152,
     cellRole: "time",
     sortable: true
   },
@@ -201,8 +202,8 @@ export const COMPANY_ENTITY_LEDGER_COLUMNS: JgLedgerColumnDefinition<CompanyEnti
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 196,
-    minWidth: 168,
+    defaultWidth: 176,
+    minWidth: 156,
     cellRole: "actions",
     resizable: false
   }

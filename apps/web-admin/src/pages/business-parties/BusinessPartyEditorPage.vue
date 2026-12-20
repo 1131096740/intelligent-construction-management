@@ -156,7 +156,7 @@
     </section>
 
     <t-dialog
-      v-model:visible="editVisible"
+      :visible="editVisible"
       header="修改合作单位资料"
       width="min(640px, 94vw)"
       placement="center"
@@ -164,9 +164,11 @@
       :cancel-btn="{ content: '取消', disabled: saving }"
       :close-btn="!saving"
       :close-on-overlay-click="false"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!saving"
       destroy-on-close
       @confirm="saveFacts"
+      @cancel="requestCloseEditDialog"
+      @close="requestCloseEditDialog"
     >
       <BusinessEntryForm v-if="definition" v-model="draft" :definition="definition" :readonly="saving" />
       <p v-if="message" role="alert">{{ message }}</p>
@@ -181,7 +183,7 @@
       :cancel-btn="{ content: '取消', disabled: saving }"
       :close-btn="!saving"
       :close-on-overlay-click="false"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!saving"
       destroy-on-close
       @confirm="saveStatus"
     >
@@ -253,6 +255,12 @@ const partyEditorLeaveGuard = useUnsavedChangesGuard({
   ),
   message: "合作单位资料修改尚未保存，离开后修改内容将丢失，确定要离开吗？"
 });
+async function requestCloseEditDialog() {
+  if (saving.value) return;
+  const confirmed = await partyEditorLeaveGuard.requestClose();
+  if (!confirmed) return;
+  editVisible.value = false;
+}
 const statusVisible = ref(false);
 const saving = ref(false);
 const expectedVersionNo = ref(0);

@@ -32,30 +32,30 @@ export const BUSINESS_PARTY_LEDGER_COLUMNS: JgLedgerColumnDefinition<BusinessPar
     label: "单位名称",
     required: true,
     fixed: "left",
-    defaultWidth: 240,
-    minWidth: 180,
+    defaultWidth: 208,
+    minWidth: 168,
     cellRole: "full-name",
     sortable: true
   },
   {
     key: "categories",
     label: "合作分类",
-    defaultWidth: 220,
-    minWidth: 180,
+    defaultWidth: 188,
+    minWidth: 150,
     cellRole: "full-name"
   },
   {
     key: "unifiedSocialCreditCode",
     label: "统一社会信用代码",
-    defaultWidth: 210,
-    minWidth: 180,
+    defaultWidth: 196,
+    minWidth: 172,
     cellRole: "code"
   },
   {
     key: "status",
     label: "状态",
-    defaultWidth: 96,
-    minWidth: 84,
+    defaultWidth: 84,
+    minWidth: 76,
     cellRole: "short",
     sortable: true
   },
@@ -80,8 +80,8 @@ export const BUSINESS_PARTY_LEDGER_COLUMNS: JgLedgerColumnDefinition<BusinessPar
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 108,
-    minWidth: 96,
+    defaultWidth: 96,
+    minWidth: 88,
     cellRole: "actions",
     resizable: false
   }

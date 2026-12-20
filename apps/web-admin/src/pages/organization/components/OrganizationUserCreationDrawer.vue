@@ -32,16 +32,6 @@
 
       <template v-else>
         <t-alert
-          theme="info"
-          title="人员创建后姓名固定为“待本人确认”，并获得所选初始岗位；首次登录时由本人填写真实姓名并强制改密。"
-          :close="false"
-        />
-        <t-alert
-          theme="warning"
-          title="账号创建后将生成 24 小时有效的一次性随机临时密码。请通过线下安全渠道转交本人，并提醒其首次登录必须修改。"
-          :close="false"
-        />
-        <t-alert
           v-if="hasNoDepartments"
           theme="warning"
           title="当前暂无可用部门，暂时无法创建人员"
@@ -62,6 +52,12 @@
             </t-button>
           </template>
         </t-alert>
+        <t-alert
+          v-else
+          theme="info"
+          title="创建后将生成 24 小时有效的一次性随机临时密码；首次登录由本人填写真实姓名并强制改密，请通过线下安全渠道转交本人。"
+          :close="false"
+        />
         <t-alert
           v-if="message"
           theme="error"

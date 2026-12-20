@@ -4,18 +4,25 @@
 
     <section class="jg-ledger-card settings-shell">
       <aside class="settings-rail" aria-label="系统配置导航">
-        <t-tabs
-          v-model="activeTab"
-          scroll-position="center"
+        <nav
           class="settings-mobile-tabs"
+          role="tablist"
+          aria-label="设置分类"
         >
-          <t-tab-panel
+          <t-button
             v-for="item in navItems"
             :key="item.value"
-            :value="item.value"
-            :label="item.label"
-          />
-        </t-tabs>
+            size="small"
+            role="tab"
+            :aria-selected="activeTab === item.value"
+            :theme="activeTab === item.value ? 'primary' : 'default'"
+            :variant="activeTab === item.value ? 'base' : 'outline'"
+            class="settings-mobile-tab"
+            @click="activeTab = item.value"
+          >
+            {{ item.label }}
+          </t-button>
+        </nav>
 
         <nav class="settings-desktop-nav" aria-label="设置分类">
           <div
@@ -362,7 +369,25 @@
               theme="paragraph"
             />
             <div
-              v-if="retentionPreview"
+              v-if="retentionPreview && isCompact"
+              class="retention-mobile-cards"
+              aria-label="技术临时数据保留预览列表"
+            >
+              <t-empty
+                v-if="!sortedRetentionCategories.length"
+                title="暂无候选记录"
+              />
+              <JgMobileRecordCard
+                v-for="row in sortedRetentionCategories"
+                :key="row.key"
+                :title="row.label"
+                :status-label="`候选 ${row.candidateCount} 条`"
+                :status-tone="row.candidateCount > 0 ? 'warning' : 'default'"
+                :facts="retentionMobileFacts(row)"
+              />
+            </div>
+            <div
+              v-else-if="retentionPreview"
               class="jg-table-region"
             >
               <JgLedgerTable
@@ -372,9 +397,13 @@
                 :loading="retentionLoading"
                 :data="sortedRetentionCategories"
                 empty="暂无候选记录"
+                empty-cell-text="—"
                 @sort-change="onRetentionSortChange"
                 @reset-preferences="onResetRetentionPreferences"
               >
+                <template #retentionDays="{ row }">
+                  <span>{{ formatRetentionDays(row.retentionDays) }}</span>
+                </template>
                 <template #oldestCandidateAt="{ row }">
                   <span class="jg-mono-code">{{ formatRetentionTime(row.oldestCandidateAt) }}</span>
                 </template>
@@ -405,6 +434,8 @@ import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@j
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../api/business-entry.api";
 import { updateProfile } from "../../lib/user-self-profile";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
@@ -433,6 +464,7 @@ import {
 import {
   DEFAULT_RETENTION_PREVIEW_SORT,
   SETTINGS_RETENTION_COLUMNS,
+  formatRetentionDays,
   parseSettingsTableSortContext,
   resolveNextSettingsTableSort,
   sortDraftRetentionCategories,
@@ -441,6 +473,7 @@ import {
 
 const router = useRouter();
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 const activeTab = ref<"account" | "signature" | "governance" | "policy" | "health" | "retention">("account");
 type SettingsTabKey = "account" | "signature" | "governance" | "policy" | "health" | "retention";
 interface SettingsNavItem {
@@ -520,6 +553,15 @@ const sortedRetentionCategories = computed(() =>
 
 function formatRetentionTime(value: string | null) {
   return formatBeijingDateTime(value, { seconds: false, emptyText: "—" });
+}
+
+function retentionMobileFacts(row: DraftRetentionCategoryRow): JgMobileRecordFact[] {
+  return [
+    { key: "retentionDays", label: "保留天数", value: formatRetentionDays(row.retentionDays), mono: true },
+    { key: "candidateCount", label: "候选数量", value: String(row.candidateCount), mono: true },
+    { key: "oldestCandidateAt", label: "最早候选时间", value: formatRetentionTime(row.oldestCandidateAt), mono: true, fullWidth: true },
+    { key: "rule", label: "清理条件说明", value: row.rule || "—", fullWidth: true }
+  ];
 }
 
 function onRetentionSortChange(context?: TableSort | { sortBy?: string; descending?: boolean } | null) {
@@ -934,6 +976,14 @@ function submitCanvasSignature(signature: File) {
 .settings-inner-card :deep(.t-card__body) { padding: 18px 0 0; min-inline-size: 0; max-inline-size: 100%; }
 .retention-notice { margin: 12px 0 0; font-size: 12px; }
 
+.retention-mobile-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-md);
+  min-width: 0;
+}
+
 .account-identity-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1188,6 +1238,14 @@ function submitCanvasSignature(signature: File) {
 }
 
 @container jg-page (max-width: 1080px) {
+  .settings-shell {
+    grid-template-columns: 176px minmax(0, 1fr);
+  }
+
+  .settings-body {
+    padding: var(--jg-space-lg) var(--jg-space-xl);
+  }
+
   .account-grid,
   .dictionary-grid,
   .config-grid {
@@ -1205,11 +1263,20 @@ function submitCanvasSignature(signature: File) {
     border-inline-end: 0;
     border-bottom: 1px solid var(--jg-color-border);
     background: var(--jg-color-bg-panel);
-    padding: 0;
+    padding: var(--jg-space-sm) var(--jg-space-md);
   }
 
   .settings-desktop-nav { display: none; }
-  .settings-mobile-tabs { display: block; }
+  .settings-mobile-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--jg-space-xs);
+  }
+  .settings-mobile-tab {
+    flex: 0 0 auto;
+    min-height: 36px;
+  }
   .settings-body { padding: 16px; }
 }
 
