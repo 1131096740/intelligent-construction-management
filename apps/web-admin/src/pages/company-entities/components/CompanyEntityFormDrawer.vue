@@ -5,7 +5,7 @@
     size="medium"
     :dirty="isDirty"
     :busy="saving"
-    :close-on-esc="false"
+    :close-on-esc="!saving"
   >
     <div class="entity-form jg-surface-panel">
       <BusinessEntryForm

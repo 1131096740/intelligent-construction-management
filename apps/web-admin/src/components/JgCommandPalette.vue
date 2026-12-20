@@ -121,14 +121,28 @@ const activeOptionId = computed(() => {
   return current ? `jg-cmd-opt-${activeIndex.value}` : undefined;
 });
 
-const searchInputProps = computed(() => ({
-  role: "combobox",
-  "aria-label": "搜索功能、新建单据或跳转全局搜索",
-  "aria-expanded": isPaletteOpen.value ? "true" : "false",
-  "aria-controls": "jg-cmd-listbox",
-  "aria-autocomplete": "list" as const,
-  ...(activeOptionId.value ? { "aria-activedescendant": activeOptionId.value } : {})
-}));
+function syncSearchInputAria() {
+  const inputEl = inputWrapRef.value?.querySelector<HTMLInputElement>("input");
+  if (!inputEl) return;
+  inputEl.setAttribute("role", "combobox");
+  inputEl.setAttribute("aria-label", "搜索功能、新建单据或跳转全局搜索");
+  inputEl.setAttribute("aria-expanded", isPaletteOpen.value ? "true" : "false");
+  inputEl.setAttribute("aria-controls", "jg-cmd-listbox");
+  inputEl.setAttribute("aria-autocomplete", "list");
+  if (activeOptionId.value) {
+    inputEl.setAttribute("aria-activedescendant", activeOptionId.value);
+  } else {
+    inputEl.removeAttribute("aria-activedescendant");
+  }
+}
+
+watch(
+  [isPaletteOpen, activeOptionId],
+  () => {
+    void nextTick(syncSearchInputAria);
+  },
+  { immediate: true, flush: "post" }
+);
 
 watch(visualItems, (nextItems) => {
   if (!nextItems.length) {
@@ -255,6 +269,7 @@ function selectItem(item: CommandPaletteItem) {
 
 onMounted(() => {
   window.addEventListener("keydown", handleGlobalKeydown);
+  syncSearchInputAria();
 });
 
 onBeforeUnmount(() => {
@@ -300,7 +315,6 @@ onBeforeUnmount(() => {
           class="jg-cmd__input"
           borderless
           clearable
-          :input-props="searchInputProps"
           placeholder="搜索菜单（支持拼音如 ht / hetong / fk）、项目、合同/结算/付款编号…"
         />
         <t-button

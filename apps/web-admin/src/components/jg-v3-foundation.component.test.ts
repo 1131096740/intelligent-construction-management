@@ -61,7 +61,7 @@ function registerCommonTDesignStubs(app: ReturnType<typeof createSSRApp>) {
     name: "TEmpty",
     inheritAttrs: false,
     setup(_props, { attrs, slots }) {
-      return () => h("div", { "data-stub": "TEmpty", ...attrs }, [slots.default?.(), slots.actions?.()]);
+      return () => h("div", { "data-stub": "TEmpty", ...attrs }, [slots.default?.(), slots.action?.()]);
     }
   }));
   app.component("TSpace", createStub("TSpace", "div"));
@@ -735,10 +735,9 @@ describe("V3 foundation components", () => {
     app.component(
       "TInput",
       defineComponent({
-        props: { inputProps: { type: Object, default: () => ({}) } },
-        setup(props, { attrs }) {
-          capturedInputProps = props.inputProps as Record<string, unknown>;
-          return () => h("div", attrs, [h("input", props.inputProps)]);
+        setup(_props, { attrs }) {
+          capturedInputProps = attrs as Record<string, unknown>;
+          return () => h("div", attrs);
         }
       })
     );
@@ -749,6 +748,9 @@ describe("V3 foundation components", () => {
     const html = await renderToString(app);
 
     expect(capturedInputProps?.["aria-label"]).toBe("搜索合同编号或乙方");
+    const filterBarSource = readFileSync(new URL("./JgFilterBar.vue", import.meta.url), "utf8");
+    expect(filterBarSource).toContain("syncKeywordInputAria");
+    expect(filterBarSource).not.toContain(":input-props");
     expect(html).toContain('role="search"');
     expect(html).toContain('aria-label="筛选与搜索"');
     expect(html).toContain('aria-label="筛选条件"');
