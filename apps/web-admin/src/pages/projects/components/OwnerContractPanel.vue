@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import { useAuthStore } from "../../../auth/auth.store";
 import {
   confirmProjectOwnerContract,
   confirmProjectOwnerContractSupplement,
@@ -48,6 +50,20 @@ const emit = defineEmits<{
 }>();
 
 const isCompact = useCompactViewport();
+const OWNER_CONTRACT_FILE_READ_ROLES = new Set([
+  "contract_staff",
+  "contract_director",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "chairman"
+]);
+const canReadOwnerContractFiles = computed(() => {
+  const activeUser = getActivePinia() ? useAuthStore().user : null;
+  if (!activeUser) return true;
+  const roles = [...(activeUser.roleKeys ?? []), ...(activeUser.globalRoleKeys ?? [])];
+  return roles.some((role) => OWNER_CONTRACT_FILE_READ_ROLES.has(role));
+});
 
 const data = ref<ProjectOwnerContractsListResponse | null>(null);
 const loading = ref(false);
@@ -1069,7 +1085,7 @@ defineExpose({ openRecord, reload: load });
       </div>
 
       <div
-        v-if="contractOriginalGalleryItems.length"
+        v-if="contractOriginalGalleryItems.length && canReadOwnerContractFiles"
         class="owner-contract-panel__originals"
       >
         <h3>业主主合同原件在线预览（{{ contractOriginalGalleryItems.length }} 份）</h3>

@@ -3,7 +3,7 @@ import {exportCompanyTransfers} from "../api/company-transfer.api";
 import { onBeforeUnmount, ref, watch } from "vue";
 import { fetchContractFinancialBalances, type OperatingProjectionAggregateReadModel } from "../api/core-flow-read.api";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
-import { centsTextToYuanText } from "../lib/money";
+import { centsTextToYuanText, formatYuanDisplay } from "../lib/money";
 import { formatUnknownApiError } from "../api/error-message";
 const props = defineProps<{ projectId?: string; companyEntityId?: string; asOf?: string }>();
 const data = ref<OperatingProjectionAggregateReadModel | null>(null);
@@ -23,7 +23,9 @@ onBeforeUnmount(() => { generation++; });
 async function exportTransfers(){try{await exportCompanyTransfers({projectsOnly:"true",...props.projectId?{projectId:props.projectId}:{},...props.companyEntityId?{companyId:props.companyEntityId}:{},...props.asOf?{asOf:props.asOf}:{}});}catch(e){error.value=formatUnknownApiError(e,"互转余额导出失败");}}
 function amount(value: string) { return centsTextToYuanText(value); }
 function checkedAmount(cents: string | null, yuan?: string | null) {
-  if (yuan !== undefined) return yuan === null ? "待核对" : `${yuan} 元`;
+  if (yuan !== undefined) {
+    return yuan === null ? "待核对" : `${formatYuanDisplay(yuan, { currencyPrefix: "" })} 元`;
+  }
   return cents === null ? "待核对" : `${amount(cents)} 元`;
 }
 </script>
@@ -109,7 +111,7 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
             <strong class="financial-balances__card-title">{{ row.label }}</strong>
             <div class="financial-balances__kv">
               <p class="financial-balances__kv-line">
-                <span>确认成本：</span><strong>{{ row.confirmedCostYuan == null ? checkedAmount(row.confirmedCostCents) : `${row.confirmedCostYuan} 元` }}</strong>
+                <span>确认成本：</span><strong>{{ row.confirmedCostYuan == null ? checkedAmount(row.confirmedCostCents) : `${formatYuanDisplay(row.confirmedCostYuan, { currencyPrefix: "" })} 元` }}</strong>
               </p>
               <p class="financial-balances__kv-line">
                 <span>应收余额：</span><strong>{{ checkedAmount(row.receivableCents, row.receivableYuan) }}</strong>

@@ -14,6 +14,7 @@ import JgFilterBar from "./JgFilterBar.vue";
 import JgPageHeader from "./JgPageHeader.vue";
 import JgDetailHeader from "./JgDetailHeader.vue";
 import JgWorkbenchShell from "./JgWorkbenchShell.vue";
+import { normalizeMobileCardAmount } from "./JgMobileRecordCard.vue";
 import BusinessEntryFieldControl from "./BusinessEntryFieldControl.vue";
 import {
   groupYuanWithCommas,
@@ -537,5 +538,14 @@ describe("V3 foundation components", () => {
     expect(shellHtml).toContain("jg-workbench-shell--with-mobile-sticky");
     expect(shellHtml).toContain("底部审批操作栏");
     expect(vi.isMockFunction(vi.fn())).toBe(true);
+  });
+
+  it("normalizeMobileCardAmount preserves every leading digit and sign for preformatted yuan strings", () => {
+    expect(normalizeMobileCardAmount("¥256,000.00")).toBe("256,000.00");
+    expect(normalizeMobileCardAmount("¥1,280,000.00")).toBe("1,280,000.00");
+    expect(normalizeMobileCardAmount("¥9.50")).toBe("9.50");
+    expect(normalizeMobileCardAmount("-¥128,000.00")).toBe("-128,000.00");
+    expect(normalizeMobileCardAmount("¥-128,000.00")).toBe("-128,000.00");
+    expect(normalizeMobileCardAmount("−￥320,000.00")).toBe("-320,000.00");
   });
 });

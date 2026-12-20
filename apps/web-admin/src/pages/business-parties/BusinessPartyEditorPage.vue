@@ -208,7 +208,7 @@ import { formatBeijingDateTime } from "../../lib/date-display";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { getBusinessParty, getBusinessPartyMaintenanceCapability, createBusinessPartyVersion, updateBusinessPartyStatus } from "../../api/contract-workbench.api";
-import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
+import { canPerform, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import {
   BUSINESS_PARTY_VERSION_COLUMNS,
@@ -340,7 +340,13 @@ async function loadParty() {
     if (current !== generation) return;
     party.value = data.party;
     versions.value = data.versions;
-    const capability = await getBusinessPartyMaintenanceCapability(partyId).catch(() => null);
+    const canMaintainParty = canPerform("business_party.create", [
+      ...(auth.user?.roleKeys ?? []),
+      ...(auth.user?.globalRoleKeys ?? [])
+    ]);
+    const capability = canMaintainParty
+      ? await getBusinessPartyMaintenanceCapability(partyId).catch(() => null)
+      : null;
     if (current !== generation) return;
     actions.value = capability?.availableActions ?? [];
     definition.value = capability?.definition ?? null;
@@ -491,7 +497,7 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
   }
 }
 
-@media (max-width: 767px) {
+@container jg-page (max-width: 767px) {
   .party-version-mobile-list {
     display: grid;
     gap: var(--jg-space-sm);

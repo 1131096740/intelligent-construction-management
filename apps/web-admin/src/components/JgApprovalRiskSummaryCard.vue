@@ -679,4 +679,10 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
 .duplicate-match-row__desc {
   color: var(--jg-color-text-secondary);
 }
+
+@media (max-width: 767px) {
+  .jg-risk-card__metrics > .risk-metric:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
 </style>

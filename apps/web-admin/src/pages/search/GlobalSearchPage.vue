@@ -183,7 +183,6 @@ import { fetchContractRelationshipLedger } from "../../api/contract-relationship
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
-import { hasAnyRole } from "../../routes/route-records";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
@@ -216,9 +215,8 @@ import {
 
 const auth = useAuthStore();
 const canReadArchives = computed(() =>
-  hasAnyRole(
-    [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])],
-    ARCHIVE_READ_ROLE_KEYS
+  [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])].some((role) =>
+    (ARCHIVE_READ_ROLE_KEYS as readonly string[]).includes(role)
   )
 );
 const route = useRoute();

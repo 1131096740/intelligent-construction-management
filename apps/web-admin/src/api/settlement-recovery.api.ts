@@ -93,7 +93,10 @@ function jsonPost(body: unknown): RequestInit {
 
 async function request<T>(path: string, init: RequestInit, fallback: string): Promise<T> {
   const response = await apiFetch(path, init);
-  if (response.ok) return response.json() as Promise<T>;
+  if (response.ok) {
+    const text = await response.text();
+    return (text.trim() ? JSON.parse(text) : null) as T;
+  }
 
   let message = `${fallback}：${response.status}`;
   try {

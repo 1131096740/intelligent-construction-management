@@ -173,7 +173,7 @@ const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = 
   { key: "code", label: "业务编号", required: true, defaultWidth: 148, cellRole: "code" },
   { key: "source", label: "来源", defaultWidth: 112, cellRole: "short" },
   { key: "project", label: "项目 / 来源单据", defaultWidth: 196, cellRole: "full-name" },
-  { key: "progress", label: "金额进度", defaultWidth: 200, cellRole: "money", align: "right", sortable: true },
+  { key: "progress", label: "金额进度", defaultWidth: 248, cellRole: "money", align: "right", sortable: true },
   { key: "reason", label: "付款事由", defaultWidth: 220, cellRole: "summary" },
   { key: "payeeName", label: "收款对象", defaultWidth: 152, cellRole: "full-name" },
   { key: "payerName", label: "我方付款主体", defaultWidth: 152, cellRole: "full-name" },
@@ -1028,6 +1028,8 @@ onMounted(() => {
 .funds-progress-cell span {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+  white-space: normal;
+  text-align: right;
 }
 
 .funds-row-actions {

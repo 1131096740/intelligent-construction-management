@@ -978,8 +978,10 @@ describe("web admin routes", () => {
     expect(superAdminGroups[0]?.defaultCollapsed).toBe(false);
     const superAdminPaths = superAdminGroups.flatMap((group) => group.items.map((item) => item.path));
     expect(superAdminPaths).toEqual(
-      expect.arrayContaining(["/员工管理", "/组织权限", "/审计日志", "/系统配置", "/结算模板工作台", "/资料库"])
+      expect.arrayContaining(["/员工管理", "/组织权限", "/审计日志", "/系统配置"])
     );
+    expect(superAdminPaths).not.toContain("/结算模板工作台");
+    expect(superAdminPaths).not.toContain("/资料库");
     for (const noise of [
       "/审批中心",
       "/项目经营",
@@ -1613,7 +1615,7 @@ describe("web admin routes", () => {
     ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
     expect(
       visibleAdminNavigationItems(["super_admin"], ["super_admin"])
-    ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
+    ).not.toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
     expect(
       visibleAdminNavigationItems(["chairman"], ["chairman"])
     ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));

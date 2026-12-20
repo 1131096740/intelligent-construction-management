@@ -1769,11 +1769,25 @@ const showLegacyDebtDeductStrip = computed(() => {
   if (!s) return false;
   return s.confirmedCount > 0 || s.pendingCount > 0 || (isEffectiveContract.value && s.canCreate);
 });
+const LEGACY_DEBT_SUMMARY_ROLES = new Set([
+  "comprehensive_director",
+  "comprehensive_staff",
+  "contract_director",
+  "contract_staff",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+]);
 watch(
   () => contractDetail.value?.contractId || contractDetail.value?.id,
   async (nextContractId) => {
     legacyDebtSummary.value = null;
     if (!nextContractId) return;
+    const roleKeys = [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])];
+    if (!roleKeys.some((role) => LEGACY_DEBT_SUMMARY_ROLES.has(role))) return;
     try {
       legacyDebtSummary.value = await fetchContractLegacyDebtOffsetSummary({
         contractId: nextContractId

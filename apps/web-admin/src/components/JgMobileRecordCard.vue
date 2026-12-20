@@ -14,7 +14,7 @@ export interface JgMobileRecordFact {
   fullWidth?: boolean;
 }
 
-const PREFORMATTED_YUAN_RE = /^([+-−]?)\s*[¥￥]\s*([+-−]?)\s*(\d[\d,]*(?:\.\d+)?)$/u;
+const PREFORMATTED_YUAN_RE = /^([-+−]?)\s*[¥￥]\s*([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)$/u;
 
 export function normalizeMobileCardAmount(
   value: string | number | bigint | null | undefined
