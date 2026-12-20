@@ -17,13 +17,19 @@
       下载样张
     </t-button>
   </span>
-  <t-dialog
+  <JgPdfPreviewDialog
     v-model:visible="previewVisible"
-    header="版式样张预览"
-    width="90vw"
-    :footer="false"
+    title="版式样张预览"
+    :url="previewUrl"
+    :blob="previewBlob"
+    context-label="版式样张"
+    :show-open-new-tab="false"
+    :show-print="true"
+    :show-download="true"
+    download-label="下载 PDF"
     :destroy-on-close="true"
     @close="releasePreview"
+    @download="downloadCurrentPreview"
   >
     <ContinuousPdfPreview
       v-if="previewVisible && previewUrl"
@@ -34,7 +40,7 @@
       download-label="下载 PDF"
       @download="downloadCurrentPreview"
     />
-  </t-dialog>
+  </JgPdfPreviewDialog>
   <span
     v-if="message"
     role="alert"
@@ -48,6 +54,7 @@ import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/core-flow-read.api";
+import JgPdfPreviewDialog from "./JgPdfPreviewDialog.vue";
 
 const ContinuousPdfPreview = defineAsyncComponent(() => import("./ContinuousPdfPreview.vue"));
 

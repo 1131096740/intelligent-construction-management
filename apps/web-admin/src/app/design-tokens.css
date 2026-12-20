@@ -156,6 +156,9 @@
   --jg-layout-form-max-width: 1120px;
   --jg-layout-detail-max-width: 1440px;
   --jg-layout-content-max-width: 1920px;
+  --jg-dialog-width-sm: 480px;
+  --jg-dialog-width-md: 640px;
+  --jg-dialog-width-lg: 800px;
   --jg-table-col-money: 164px;
   --jg-table-summary-lines: 3;
   --jg-table-column-popup-width: 440px;

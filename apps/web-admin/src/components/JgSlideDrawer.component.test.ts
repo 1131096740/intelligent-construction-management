@@ -57,20 +57,14 @@ function walk(node: StubNode): StubNode[] {
   return [node, ...node.children.flatMap(walk)];
 }
 
-function compileDrawer(focusTrapSpy?: ReturnType<typeof vi.fn>): Vue.Component {
-  const source = readFileSync(new URL("./JgSlideDrawer.vue", import.meta.url), "utf8");
-  const { descriptor } = parse(source, { filename: "JgSlideDrawer.vue" });
-  const script = compileScript(descriptor, { id: "JgSlideDrawer.vue", inlineTemplate: true });
+function compileSfc(file: string, deps: Record<string, unknown>): Vue.Component {
+  const source = readFileSync(new URL(file, import.meta.url), "utf8");
+  const { descriptor } = parse(source, { filename: file });
+  const script = compileScript(descriptor, { id: file, inlineTemplate: true });
   const compiled = ts.transpileModule(script.content, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
   }).outputText;
   const exports = {} as { default: Vue.Component };
-  const deps: Record<string, unknown> = {
-    vue: Vue,
-    "../lib/use-focus-trap": focusTrapSpy
-      ? { ...focusTrapModule, useFocusTrap: focusTrapSpy }
-      : focusTrapModule
-  };
   new Function("require", "exports", compiled)((name: string) => {
     if (Object.hasOwn(deps, name)) return deps[name];
     throw new Error(`Unexpected dependency: ${name}`);
@@ -78,43 +72,70 @@ function compileDrawer(focusTrapSpy?: ReturnType<typeof vi.fn>): Vue.Component {
   return exports.default;
 }
 
-function mountDrawer(props: Record<string, unknown>, options?: { slots?: Record<string, () => unknown>; focusTrapSpy?: ReturnType<typeof vi.fn> }) {
-  const Component = compileDrawer(options?.focusTrapSpy);
-  const root = mk("root");
-  const emitted: Array<[string, ...unknown[]]> = [];
-  const TDrawerStub = defineComponent({
-    name: "TDrawer",
-    props: ["visible", "placement", "size", "closeBtn", "closeOnOverlayClick", "closeOnEscKeydown", "footer", "destroyOnClose", "ariaLabel", "attach"],
-    emits: ["closeBtnClick", "overlayClick", "escKeydown", "close"],
-    setup(drawerProps, { slots, emit }) {
+function compileModalDialog(focusTrapSpy?: ReturnType<typeof vi.fn>): Vue.Component {
+  return compileSfc("./JgModalDialog.vue", {
+    vue: Vue,
+    "../lib/use-focus-trap": focusTrapSpy
+      ? { ...focusTrapModule, useFocusTrap: focusTrapSpy }
+      : focusTrapModule
+  });
+}
+
+function compileDrawer(focusTrapSpy?: ReturnType<typeof vi.fn>): Vue.Component {
+  const JgModalDialog = compileModalDialog(focusTrapSpy);
+  return compileSfc("./JgSlideDrawer.vue", {
+    vue: Vue,
+    "./JgModalDialog.vue": { default: JgModalDialog }
+  });
+}
+
+function createTDialogStub() {
+  return defineComponent({
+    name: "TDialog",
+    props: [
+      "visible",
+      "placement",
+      "width",
+      "header",
+      "body",
+      "dialogClassName",
+      "confirmBtn",
+      "cancelBtn",
+      "closeBtn",
+      "closeOnOverlayClick",
+      "closeOnEscKeydown",
+      "footer",
+      "destroyOnClose",
+      "ariaLabel",
+      "attach"
+    ],
+    emits: ["update:visible", "closeBtnClick", "overlayClick", "escKeydown", "close", "confirm", "cancel"],
+    setup(dialogProps, { slots, emit }) {
       return () =>
         h(
-          "t-drawer",
+          "t-dialog",
           {
-            ...drawerProps,
+            ...dialogProps,
             onCloseBtnClick: () => emit("closeBtnClick"),
             onOverlayClick: () => emit("overlayClick"),
             onEscKeydown: () => emit("escKeydown"),
-            onClose: (ctx?: { trigger?: string }) => emit("close", ctx)
+            onClose: (ctx?: { trigger?: string }) => emit("close", ctx),
+            onConfirm: () => emit("confirm"),
+            onCancel: () => emit("cancel")
           },
           [slots.header?.(), slots.default?.(), slots.footer?.()]
         );
     }
   });
-  const TDialogStub = defineComponent({
-    name: "TDialog",
-    props: ["visible", "header", "body", "confirmBtn", "cancelBtn", "closeOnOverlayClick", "closeOnEscKeydown", "destroyOnClose"],
-    emits: ["update:visible", "confirm", "cancel"],
-    setup(dialogProps, { emit }) {
-      return () =>
-        h("t-dialog", {
-          ...dialogProps,
-          onConfirm: () => emit("confirm"),
-          onCancel: () => emit("cancel")
-        });
-    }
-  });
+}
 
+function mountComponent(
+  Component: Vue.Component,
+  props: Record<string, unknown>,
+  options?: { slots?: Record<string, () => unknown> }
+) {
+  const root = mk("root");
+  const emitted: Array<[string, ...unknown[]]> = [];
   const app = renderer.createApp(
     defineComponent({
       setup() {
@@ -127,24 +148,41 @@ function mountDrawer(props: Record<string, unknown>, options?: { slots?: Record<
               onClose: () => emitted.push(["close"]),
               onOpen: () => emitted.push(["open"])
             },
-            options?.slots ?? { default: () => h("p", "抽屉正文") }
+            options?.slots ?? { default: () => h("p", "弹窗正文") }
           );
       }
     })
   );
-  app.component("TDrawer", TDrawerStub);
-  app.component("TDialog", TDialogStub);
+  app.component("TDialog", createTDialogStub());
   app.mount(root);
   return { root, emitted, unmount: () => app.unmount() };
 }
 
-describe("JgSlideDrawer", () => {
-  it("supports medium (640px) and large (800px) sizes, header-extra and footer slots, and wires useFocusTrap", async () => {
+describe("JgModalDialog & JgSlideDrawer (zero business drawers)", () => {
+  it("renders centered modal with 3-tier dialog width tokens and zero <t-drawer> in JgSlideDrawer", async () => {
+    const drawerSource = readFileSync(new URL("./JgSlideDrawer.vue", import.meta.url), "utf8");
+    expect(drawerSource).not.toMatch(/<t-drawer\b/i);
+    expect(drawerSource).toContain("<JgModalDialog");
+    expect(drawerSource).toContain("jg-slide-drawer__body");
+    expect(drawerSource).toContain("jg-slide-drawer__footer");
+
+    const sm = mountComponent(compileModalDialog(), {
+      visible: true,
+      title: "快速新建",
+      size: "sm"
+    });
+    await nextTick();
+    const smDialog = walk(sm.root).find((node) => node.tag === "t-dialog")!;
+    expect(smDialog.props.placement).toBe("center");
+    expect(smDialog.props.width).toBe("min(var(--jg-dialog-width-sm), 94vw)");
+    expect(smDialog.props.closeOnOverlayClick).toBe(false);
+    sm.unmount();
+
     const focusTrapSpy = vi.fn(focusTrapModule.useFocusTrap);
-    const medium = mountDrawer(
+    const medium = mountComponent(
+      compileDrawer(focusTrapSpy),
       { visible: true, title: "编辑主体", subtitle: "维护基本信息", size: "medium" },
       {
-        focusTrapSpy,
         slots: {
           "header-extra": () => h("span", "状态标签"),
           default: () => h("p", "正文内容"),
@@ -154,9 +192,10 @@ describe("JgSlideDrawer", () => {
     );
     await nextTick();
     expect(focusTrapSpy).toHaveBeenCalledTimes(1);
-    const drawerNode = walk(medium.root).find((node) => node.tag === "t-drawer")!;
-    expect(drawerNode.props.size).toBe("640px");
-    expect(drawerNode.props.footer).toBe(true);
+    const dialogNode = walk(medium.root).find((node) => node.tag === "t-dialog")!;
+    expect(dialogNode.props.placement).toBe("center");
+    expect(dialogNode.props.width).toBe("min(var(--jg-dialog-width-md), 94vw)");
+    expect(dialogNode.props.footer).toBe(true);
     expect(medium.emitted).toContainEqual(["open"]);
     const allText = walk(medium.root).map((node) => node.text).join(" ");
     expect(allText).toContain("编辑主体");
@@ -165,40 +204,42 @@ describe("JgSlideDrawer", () => {
     expect(allText).toContain("保存按钮");
     medium.unmount();
 
-    const large = mountDrawer({ visible: true, title: "岗位管理", size: "large" });
+    const large = mountComponent(compileDrawer(), { visible: true, title: "岗位管理", size: "large" });
     await nextTick();
-    const largeDrawer = walk(large.root).find((node) => node.tag === "t-drawer")!;
-    expect(largeDrawer.props.size).toBe("800px");
-    expect(largeDrawer.props.footer).toBe(false);
+    const largeDialog = walk(large.root).find((node) => node.tag === "t-dialog")!;
+    expect(largeDialog.props.width).toBe("min(var(--jg-dialog-width-lg), 94vw)");
+    expect(largeDialog.props.footer).toBe(false);
     large.unmount();
   });
 
-  it("closes immediately when clean and guards overlay/Esc/close-btn with confirm dialog when dirty", async () => {
-    const clean = mountDrawer({ visible: true, title: "查看历史", dirty: false });
-    const cleanDrawer = walk(clean.root).find((node) => node.tag === "t-drawer")!;
-    (cleanDrawer.props.onOverlayClick as () => void)();
+  it("closes immediately when clean and guards dirty close with canonical discard button order", async () => {
+    const clean = mountComponent(compileDrawer(), { visible: true, title: "查看历史", dirty: false });
+    const cleanDialog = walk(clean.root).find((node) => node.tag === "t-dialog")!;
+    (cleanDialog.props.onOverlayClick as () => void)();
     await nextTick();
     expect(clean.emitted).toContainEqual(["update:visible", false]);
     expect(clean.emitted).toContainEqual(["close"]);
     clean.unmount();
 
-    const dirty = mountDrawer({ visible: true, title: "新建表单", dirty: true });
-    const dirtyDrawer = walk(dirty.root).find((node) => node.tag === "t-drawer")!;
-    (dirtyDrawer.props.onOverlayClick as () => void)();
+    const dirty = mountComponent(compileDrawer(), { visible: true, title: "新建表单", dirty: true });
+    const [dirtyDialog] = walk(dirty.root).filter((node) => node.tag === "t-dialog");
+    (dirtyDialog.props.onOverlayClick as () => void)();
     await nextTick();
     expect(dirty.emitted.filter(([event]) => event === "close")).toHaveLength(0);
-    let confirmDialog = walk(dirty.root).find((node) => node.tag === "t-dialog")!;
+    let confirmDialog = walk(dirty.root).filter((node) => node.tag === "t-dialog")[1]!;
     expect(confirmDialog.props.visible).toBe(true);
+    expect(confirmDialog.props.cancelBtn).toBe("继续填写");
+    expect(confirmDialog.props.confirmBtn).toEqual({ content: "放弃当前填写", theme: "danger" });
 
     (confirmDialog.props.onCancel as () => void)();
     await nextTick();
-    confirmDialog = walk(dirty.root).find((node) => node.tag === "t-dialog")!;
+    confirmDialog = walk(dirty.root).filter((node) => node.tag === "t-dialog")[1]!;
     expect(confirmDialog.props.visible).toBe(false);
     expect(dirty.emitted.filter(([event]) => event === "close")).toHaveLength(0);
 
-    (dirtyDrawer.props.onEscKeydown as () => void)();
+    (dirtyDialog.props.onEscKeydown as () => void)();
     await nextTick();
-    confirmDialog = walk(dirty.root).find((node) => node.tag === "t-dialog")!;
+    confirmDialog = walk(dirty.root).filter((node) => node.tag === "t-dialog")[1]!;
     expect(confirmDialog.props.visible).toBe(true);
 
     (confirmDialog.props.onConfirm as () => void)();
@@ -209,30 +250,30 @@ describe("JgSlideDrawer", () => {
   });
 
   it("blocks closing when busy or when overlay click / Esc is disabled", async () => {
-    const busy = mountDrawer({ visible: true, title: "提交中", busy: true });
-    const busyDrawer = walk(busy.root).find((node) => node.tag === "t-drawer")!;
-    expect(busyDrawer.props.closeBtn).toBe(false);
-    (busyDrawer.props.onCloseBtnClick as () => void)();
-    (busyDrawer.props.onOverlayClick as () => void)();
-    (busyDrawer.props.onEscKeydown as () => void)();
+    const busy = mountComponent(compileDrawer(), { visible: true, title: "提交中", busy: true });
+    const busyDialog = walk(busy.root).find((node) => node.tag === "t-dialog")!;
+    expect(busyDialog.props.closeBtn).toBe(false);
+    (busyDialog.props.onCloseBtnClick as () => void)();
+    (busyDialog.props.onOverlayClick as () => void)();
+    (busyDialog.props.onEscKeydown as () => void)();
     await nextTick();
     expect(busy.emitted.filter(([event]) => event === "close")).toHaveLength(0);
     busy.unmount();
 
-    const locked = mountDrawer({
+    const locked = mountComponent(compileDrawer(), {
       visible: true,
       title: "强制确认",
       closeOnOverlayClick: false,
       closeOnEsc: false
     });
-    const lockedDrawer = walk(locked.root).find((node) => node.tag === "t-drawer")!;
-    (lockedDrawer.props.onOverlayClick as () => void)();
-    (lockedDrawer.props.onEscKeydown as () => void)();
-    (lockedDrawer.props.onClose as (ctx?: { trigger?: string }) => void)({ trigger: "overlay" });
-    (lockedDrawer.props.onClose as (ctx?: { trigger?: string }) => void)({ trigger: "esc" });
+    const lockedDialog = walk(locked.root).find((node) => node.tag === "t-dialog")!;
+    (lockedDialog.props.onOverlayClick as () => void)();
+    (lockedDialog.props.onEscKeydown as () => void)();
+    (lockedDialog.props.onClose as (ctx?: { trigger?: string }) => void)({ trigger: "overlay" });
+    (lockedDialog.props.onClose as (ctx?: { trigger?: string }) => void)({ trigger: "esc" });
     await nextTick();
     expect(locked.emitted.filter(([event]) => event === "close")).toHaveLength(0);
-    (lockedDrawer.props.onCloseBtnClick as () => void)();
+    (lockedDialog.props.onCloseBtnClick as () => void)();
     await nextTick();
     expect(locked.emitted).toContainEqual(["close"]);
     locked.unmount();

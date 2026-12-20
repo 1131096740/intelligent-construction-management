@@ -14,7 +14,19 @@ export interface BusinessMobileCard {
   nextAction: string;
   to?: RouteLocationRaw | null;
 }
-defineProps<{ items: BusinessMobileCard[]; loading?: boolean; emptyText?: string }>();
+withDefaults(
+  defineProps<{
+    items: BusinessMobileCard[];
+    loading?: boolean;
+    emptyText?: string;
+    newTab?: boolean;
+  }>(),
+  {
+    loading: false,
+    emptyText: undefined,
+    newTab: false
+  }
+);
 const emit = defineEmits<{ open: [id: string] }>();
 </script>
 
@@ -55,7 +67,7 @@ const emit = defineEmits<{ open: [id: string] }>();
           class="business-mobile-card__title"
         >
           <JgBusinessRecordLink
-            :new-tab="true"
+            :new-tab="newTab"
             :to="item.to"
             appearance="block"
             :label="item.title"
@@ -108,7 +120,7 @@ const emit = defineEmits<{ open: [id: string] }>();
           appearance="mobile-primary"
           class="business-mobile-card__action"
           :label="item.nextAction"
-          :new-tab="true"
+          :new-tab="newTab"
         />
         <t-button
           v-else
