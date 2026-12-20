@@ -127,7 +127,7 @@ const cardSkeletonRowCol = [
       :title="emptyTitle"
       :description="emptyDescription"
     >
-      <template #actions>
+      <template #action>
         <t-space v-if="visibleEmptyActions.length">
           <template
             v-for="action in visibleEmptyActions"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useSlots } from "vue";
+import { computed, nextTick, onMounted, ref, useSlots, watch } from "vue";
 import JgNavIcon from "./JgNavIcon.vue";
 
 export type JgFilterMode = "server" | "client-all";
@@ -70,12 +70,30 @@ const effectiveHasActiveFilters = computed(
     effectiveActiveCount.value > 0 ||
     props.activeChips.length > 0
 );
+const keywordWrapRef = ref<HTMLElement | null>(null);
 const resolvedKeywordAriaLabel = computed(
   () => props.keywordAriaLabel.trim() || props.keywordPlaceholder.trim() || "关键词搜索"
 );
-const keywordInputProps = computed(() => ({
-  "aria-label": resolvedKeywordAriaLabel.value
-}));
+
+function syncKeywordInputAria() {
+  const wrapEl = keywordWrapRef.value;
+  if (!wrapEl || typeof wrapEl.querySelector !== "function") return;
+  const inputEl = wrapEl.querySelector<HTMLInputElement>("input");
+  if (!inputEl || typeof inputEl.setAttribute !== "function") return;
+  inputEl.setAttribute("aria-label", resolvedKeywordAriaLabel.value);
+}
+
+onMounted(() => {
+  syncKeywordInputAria();
+});
+
+watch(
+  [resolvedKeywordAriaLabel, hasBuiltInKeyword],
+  () => {
+    void nextTick(syncKeywordInputAria);
+  },
+  { flush: "post" }
+);
 const advancedToggleLabel = computed(() => {
   if (props.expanded) return "收起筛选";
   return effectiveActiveCount.value > 0 ? `更多筛选 (${effectiveActiveCount.value})` : "更多筛选";
@@ -124,6 +142,7 @@ function toggleExpanded() {
       >
         <div
           v-if="hasBuiltInKeyword"
+          ref="keywordWrapRef"
           class="jg-filter-bar__keyword"
         >
           <t-input
@@ -132,7 +151,6 @@ function toggleExpanded() {
             clearable
             :placeholder="keywordPlaceholder"
             :aria-label="resolvedKeywordAriaLabel"
-            :input-props="keywordInputProps"
             @update:model-value="handleKeywordInput"
             @enter="emit('search')"
             @clear="handleKeywordClear"
@@ -259,6 +277,7 @@ function toggleExpanded() {
       >
         <div
           v-if="hasBuiltInKeyword"
+          ref="keywordWrapRef"
           class="jg-filter-bar__keyword"
         >
           <t-input
@@ -267,7 +286,6 @@ function toggleExpanded() {
             clearable
             :placeholder="keywordPlaceholder"
             :aria-label="resolvedKeywordAriaLabel"
-            :input-props="keywordInputProps"
             @update:model-value="handleKeywordInput"
             @enter="emit('search')"
             @clear="handleKeywordClear"

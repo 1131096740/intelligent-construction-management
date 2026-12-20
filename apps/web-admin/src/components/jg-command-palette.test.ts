@@ -259,7 +259,10 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(paletteSource).toContain(':close-on-esc-keydown="false"');
     expect(paletteSource).not.toContain("台账页 j/k 移动");
     expect(paletteSource).not.toContain("j/k");
-    expect(paletteSource).toContain(":input-props=\"searchInputProps\"");
+    expect(paletteSource).toContain("syncSearchInputAria");
+    expect(paletteSource).toContain('setAttribute("role", "combobox")');
+    expect(paletteSource).toContain('setAttribute("aria-controls", "jg-cmd-listbox")');
+    expect(paletteSource).not.toContain(":input-props");
     expect(paletteSource).toContain("/ 聚焦搜索");
     expect(paletteSource).toContain("? 快捷键提示");
   });
@@ -388,37 +391,12 @@ describe("command palette logic and component (#675 M3)", () => {
       expect(hits.some((item) => item.path === expectedPath), `Query ${query} should match ${expectedPath}`).toBe(true);
     }
 
-    // ARIA combobox attributes are forwarded via :input-props to the real input element
-    let capturedInputProps: Record<string, unknown> | undefined;
-    const app = createSSRApp(JgCommandPalette, {
-      visible: true,
-      userId: "user-1",
-      roleKeys: ["chairman"],
-      globalRoleKeys: ["chairman"]
-    });
-    const PassThrough = defineComponent({
-      setup(_, { slots }) {
-        return () => h("div", slots.default?.());
-      }
-    });
-    app.component("t-dialog", PassThrough);
-    app.component(
-      "t-input",
-      defineComponent({
-        props: { inputProps: { type: Object, default: () => ({}) } },
-        setup(props) {
-          capturedInputProps = props.inputProps as Record<string, unknown>;
-          return () => h("input", props.inputProps);
-        }
-      })
-    );
-    app.component("t-button", PassThrough);
-    app.component("t-tag", PassThrough);
-    const html = await renderToString(app);
-    expect(capturedInputProps?.role).toBe("combobox");
-    expect(capturedInputProps?.["aria-controls"]).toBe("jg-cmd-listbox");
-    expect(capturedInputProps?.["aria-label"]).toContain("搜索");
-    expect(capturedInputProps?.["aria-activedescendant"]).toBe("jg-cmd-opt-0");
-    expect(html).toContain('<input role="combobox"');
+    // ARIA combobox attributes are synced directly onto the inner <input> element
+    const paletteSource = fs.readFileSync(path.join(srcRoot, "components/JgCommandPalette.vue"), "utf8");
+    expect(paletteSource).toContain('inputEl.setAttribute("role", "combobox")');
+    expect(paletteSource).toContain('inputEl.setAttribute("aria-controls", "jg-cmd-listbox")');
+    expect(paletteSource).toContain('inputEl.setAttribute("aria-autocomplete", "list")');
+    expect(paletteSource).toContain('inputEl.setAttribute("aria-label", "搜索功能、新建单据或跳转全局搜索")');
+    expect(paletteSource).toContain('inputEl.setAttribute("aria-activedescendant", activeOptionId.value)');
   });
 });

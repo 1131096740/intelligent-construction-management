@@ -113,6 +113,20 @@
             <span>累计已生效结算金额</span>
             <strong class="jg-statement-num">{{ statement.summary.cumulativeEffectiveSettlementDisplay }}</strong>
           </div>
+          <div
+            v-if="statement.summary.cumulativePayableDisplay"
+            class="jg-statement-kpi"
+          >
+            <span>累计可付金额（扣除质保金）</span>
+            <strong class="jg-statement-num">{{ statement.summary.cumulativePayableDisplay }}</strong>
+          </div>
+          <div
+            v-if="statement.summary.retentionWithheldDisplay"
+            class="jg-statement-kpi"
+          >
+            <span>扣留质保金（未到期）</span>
+            <strong class="jg-statement-num">{{ statement.summary.retentionWithheldDisplay }}</strong>
+          </div>
           <div class="jg-statement-kpi">
             <span>累计已付工程款总额</span>
             <strong class="jg-statement-num">{{ statement.summary.cumulativePaidDisplay }}</strong>

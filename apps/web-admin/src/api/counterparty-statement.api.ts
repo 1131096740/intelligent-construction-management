@@ -76,6 +76,12 @@ export interface CounterpartyStatementReadModel {
     cumulativeEffectiveSettlementCents: string;
     cumulativeEffectiveSettlementYuan: string;
     cumulativeEffectiveSettlementDisplay: string;
+    cumulativePayableCents?: string;
+    cumulativePayableYuan?: string;
+    cumulativePayableDisplay?: string;
+    retentionWithheldCents?: string;
+    retentionWithheldYuan?: string;
+    retentionWithheldDisplay?: string;
     cumulativePaidCents: string;
     cumulativePaidYuan: string;
     cumulativePaidDisplay: string;
