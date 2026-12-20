@@ -69,7 +69,36 @@
     <header class="section-heading">
       <h2>合同清单</h2>
     </header>
-    <div class="jg-table-region jg-table-region--wide">
+    <div
+      v-if="isCompact"
+      class="contract-bill-mobile"
+    >
+      <JgMobileRecordCard
+        v-for="(row, rowIndex) in notionBillRows"
+        :key="row.id"
+        :title="mobileBillRowTitle(row, rowIndex)"
+        :amount="mobileBillRowAmount(row)"
+        :amount-label="mobileBillRowAmount(row) ? '含税合价' : ''"
+        :facts="mobileBillRowFacts(row)"
+      />
+      <div
+        v-if="billTotals.length"
+        class="contract-bill-mobile__totals"
+      >
+        <div
+          v-for="total in billTotals"
+          :key="total.label"
+          class="contract-bill-mobile__total-item"
+        >
+          <span>{{ total.label }}</span>
+          <strong>{{ total.value }}</strong>
+        </div>
+      </div>
+    </div>
+    <div
+      v-else
+      class="jg-table-region jg-table-region--wide"
+    >
       <t-table
         row-key="id"
         size="small"
@@ -216,6 +245,8 @@
 import { defineAsyncComponent, ref, watch } from "vue";
 import { formatNotionBillCell } from "@jiangkong/shared-domain";
 import JgCopyText from "../../../components/JgCopyText.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 
 function isCopyableFactLabel(label: string) {
   return /(?:银行账号|开户行|账户名称|统一社会信用代码|税号|编号|单号)/.test(label);
@@ -289,6 +320,49 @@ const emit = defineEmits<{
 }>();
 
 const activeDocumentKey = ref<string | null>(null);
+const isCompact = useCompactViewport();
+
+function formatBillCellValue(
+  column: ContractOverviewBillColumn,
+  raw: unknown
+): string {
+  return formatNotionBillCell(
+    column.source,
+    raw as Parameters<typeof formatNotionBillCell>[1]
+  );
+}
+
+function mobileBillRowTitle(row: ContractOverviewBillRow, rowIndex: number): string {
+  const nameCol = props.billColumns.find((col) => col.source.systemKey === "name") ?? props.billColumns[0];
+  if (!nameCol) return `第 ${rowIndex + 1} 项`;
+  const formatted = formatBillCellValue(nameCol, row.cells[nameCol.source.id]);
+  return formatted || `第 ${rowIndex + 1} 项`;
+}
+
+function mobileBillRowAmount(row: ContractOverviewBillRow): string | undefined {
+  const amountCol = props.billColumns.find((col) => col.source.systemKey === "amountInclTax");
+  if (!amountCol) return undefined;
+  const formatted = formatBillCellValue(amountCol, row.cells[amountCol.source.id]);
+  return formatted || undefined;
+}
+
+function mobileBillRowFacts(row: ContractOverviewBillRow): JgMobileRecordFact[] {
+  const nameCol = props.billColumns.find((col) => col.source.systemKey === "name") ?? props.billColumns[0];
+  return props.billColumns
+    .filter((col) => col !== nameCol && col.source.systemKey !== "amountInclTax")
+    .map((col) => {
+      const value =
+        col.source.type === "multi_select"
+          ? multiSelectValues(row.cells[col.source.id]).join("、") || "—"
+          : formatBillCellValue(col, row.cells[col.source.id]) || "—";
+      return {
+        key: col.colKey,
+        label: col.title,
+        value,
+        mono: col.source.type === "number"
+      };
+    });
+}
 
 watch(
   () => props.documentBusy,
@@ -391,5 +465,35 @@ function multiSelectValues(value: unknown): string[] {
   width: 100%;
   min-height: 50vh;
   border: 0;
+}
+
+.contract-bill-mobile {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.contract-bill-mobile__totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  font-size: var(--jg-font-size-meta);
+}
+
+.contract-bill-mobile__total-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.contract-bill-mobile__total-item span {
+  color: var(--jg-color-text-tertiary);
+}
+
+.contract-bill-mobile__total-item strong {
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 </style>

@@ -169,25 +169,25 @@ const DEFAULT_FUNDS_SORT: PersonalTableSort = {
 };
 
 const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = [
-  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 52, align: "center", resizable: false },
+  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 48, align: "center", resizable: false },
   { key: "code", label: "业务编号", required: true, defaultWidth: 148, cellRole: "code" },
-  { key: "source", label: "来源", defaultWidth: 112, cellRole: "short" },
-  { key: "project", label: "项目 / 来源单据", defaultWidth: 196, cellRole: "full-name" },
-  { key: "progress", label: "金额进度", defaultWidth: 248, cellRole: "money", align: "right", sortable: true },
-  { key: "reason", label: "付款事由", defaultWidth: 220, cellRole: "summary" },
-  { key: "payeeName", label: "收款对象", defaultWidth: 152, cellRole: "full-name" },
-  { key: "payerName", label: "我方付款主体", defaultWidth: 152, cellRole: "full-name" },
-  { key: "handlerName", label: "经办人", defaultWidth: 112, cellRole: "short" },
-  { key: "status", label: "状态", defaultWidth: 112, cellRole: "short" },
-  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 140, cellRole: "short" },
-  { key: "createdAt", label: "提交时间", defaultWidth: 156, cellRole: "time", sortable: true },
-  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 156, cellRole: "time", sortable: true },
-  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 156, cellRole: "actions", resizable: false }
+  { key: "source", label: "来源", defaultWidth: 96, cellRole: "short" },
+  { key: "project", label: "项目 / 来源单据", defaultWidth: 148, cellRole: "full-name" },
+  { key: "progress", label: "金额进度", defaultWidth: 176, cellRole: "money", align: "right", sortable: true },
+  { key: "reason", label: "付款事由", defaultWidth: 132, cellRole: "summary" },
+  { key: "payeeName", label: "收款对象", defaultWidth: 128, cellRole: "full-name" },
+  { key: "status", label: "状态", defaultWidth: 104, cellRole: "short" },
+  { key: "payerName", label: "我方付款主体", defaultVisible: false, defaultWidth: 148, cellRole: "full-name" },
+  { key: "handlerName", label: "经办人", defaultVisible: false, defaultWidth: 108, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultVisible: false, defaultWidth: 136, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultVisible: false, defaultWidth: 148, cellRole: "time", sortable: true },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 148, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 136, cellRole: "actions", resizable: false }
 ];
 
 const tablePrefs = useTablePreferences<FundsWorkbenchItem>({
   pageId: "funds-workbench",
-  schemaVersion: 3,
+  schemaVersion: 4,
   userId: () => auth.user?.id,
   columns: FUNDS_WORKBENCH_COLUMNS,
   defaultSort: DEFAULT_FUNDS_SORT
@@ -561,6 +561,9 @@ const mobileRows = computed(() => pagedRows.value.map((row) => ({
   nextAction: rowCanRecordPayment(row) ? rowPaymentActionLabel(row) : "查看原单",
   to: sourceLocation(row, rowCanRecordPayment(row))
 })));
+function findPagedRow(id: string): FundsWorkbenchItem | undefined {
+  return pagedRows.value.find((row) => row.id === id);
+}
 function openMobileSource(id: string) {
   const row = rows.value.find((item) => item.id === id);
   if (row) openSource(row, rowCanRecordPayment(row));
@@ -704,7 +707,7 @@ onMounted(() => {
       :tabs="workbenchTabs"
       title="全部付款总览"
       :count-text="ledgerCountText"
-      table-width-mode="wide"
+      table-width-mode="standard"
       aria-label="全部付款总览台账"
     >
       <template #toolbar>
@@ -795,7 +798,7 @@ onMounted(() => {
           <JgLedgerTable
             row-key="id"
             size="small"
-            table-width-mode="wide"
+            table-width-mode="standard"
             scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="pagedRows"
@@ -804,12 +807,18 @@ onMounted(() => {
             @reset-preferences="handleResetPreferences"
           >
             <template #selection="{ row }">
-              <t-checkbox
-                :checked="selectedMap.has(row.id)"
-                :disabled="Boolean(rowBatchSelectionDisabledReason(row))"
-                :title="rowBatchSelectionDisabledReason(row) || '选择加入合并实付'"
-                @change="(checked: boolean) => toggleBatchRowSelection(row, checked)"
-              />
+              <t-tooltip
+                :content="rowBatchSelectionDisabledReason(row) || '选择加入合并实付'"
+                placement="top"
+              >
+                <span class="funds-selection-trigger">
+                  <t-checkbox
+                    :checked="selectedMap.has(row.id)"
+                    :disabled="Boolean(rowBatchSelectionDisabledReason(row))"
+                    @change="(checked: boolean) => toggleBatchRowSelection(row, checked)"
+                  />
+                </span>
+              </t-tooltip>
             </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
@@ -928,12 +937,28 @@ onMounted(() => {
             @open="openMobileSource"
           >
             <template #selection="{ item }">
-              <t-checkbox
-                v-if="pagedRows.find((r) => r.id === item.id)"
-                :checked="selectedMap.has(item.id)"
-                :disabled="Boolean(rowBatchSelectionDisabledReason(pagedRows.find((r) => r.id === item.id)!))"
-                :title="rowBatchSelectionDisabledReason(pagedRows.find((r) => r.id === item.id)!) || '选择加入合并实付'"
-                @change="(checked: boolean) => toggleBatchRowSelection(pagedRows.find((r) => r.id === item.id)!, checked)"
+              <t-tooltip
+                v-if="findPagedRow(item.id)"
+                :content="rowBatchSelectionDisabledReason(findPagedRow(item.id)!) || '选择加入合并实付'"
+                placement="top"
+              >
+                <span class="funds-selection-trigger">
+                  <t-checkbox
+                    :checked="selectedMap.has(item.id)"
+                    :disabled="Boolean(rowBatchSelectionDisabledReason(findPagedRow(item.id)!))"
+                    @change="(checked: boolean) => toggleBatchRowSelection(findPagedRow(item.id)!, checked)"
+                  />
+                </span>
+              </t-tooltip>
+            </template>
+            <template #actions="{ item }">
+              <JgBusinessRecordLink
+                v-if="findPagedRow(item.id) && rowCanRecordPayment(findPagedRow(item.id)!)"
+                :to="sourceLocation(findPagedRow(item.id)!)"
+                appearance="button-outline"
+                size="small"
+                label="查看原单"
+                :new-tab="true"
               />
             </template>
           </BusinessMobileCards>
@@ -1037,6 +1062,12 @@ onMounted(() => {
   align-items: center;
   gap: var(--jg-space-xs);
   white-space: nowrap;
+}
+
+.funds-selection-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .funds-mobile-wrap {

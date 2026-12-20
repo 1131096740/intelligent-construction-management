@@ -79,20 +79,17 @@ describe("payment ledger page configuration", () => {
       "paymentNo",
       "project",
       "contractName",
-      "paymentMatter",
       "counterparty",
-      "initiatorName",
       "requestedAmount",
-      "paidAmountCents",
       "approvalStatus",
-      "paymentStatus",
-      "pendingOwner",
-      "createdAt"
+      "paymentStatus"
     ]);
     const defaultDefs = PAYMENT_LEDGER_COLUMN_DEFINITIONS.filter(
       (col) => col.required || col.defaultVisible !== false
     );
     expect(defaultDefs.map((col) => col.key)).toEqual([...defaultPaymentLedgerColumnKeys, "operation"]);
+    const defaultTotalWidth = defaultDefs.reduce((sum, col) => sum + Number(col.defaultWidth ?? 0), 0);
+    expect(defaultTotalWidth).toBeLessThanOrEqual(1172);
     expect(PAYMENT_LEDGER_COLUMN_DEFINITIONS.find((col) => col.key === "paymentMatter")?.cellRole).toBe(
       "summary"
     );
@@ -152,7 +149,7 @@ describe("payment ledger page configuration", () => {
     expect(ledgerSource).toContain("<JgLedgerSummaryCell");
     expect(ledgerSource).toContain("useTablePreferences");
     expect(ledgerSource).toContain('pageId: "payment-ledger"');
-    expect(ledgerSource).toContain("schemaVersion: 4");
+    expect(ledgerSource).toContain("schemaVersion: 5");
     expect(ledgerSource).toContain("@sort-change=");
     expect(ledgerSource).toContain(":foot-data=");
     expect(ledgerSource).toContain('scroll-mode="viewport"');

@@ -32,7 +32,7 @@ describe("settlement ledger page configuration", () => {
     expect(source).toContain("<JgLedgerSummaryCell");
     expect(source).toContain("useTablePreferences");
     expect(source).toContain('pageId: "settlement-ledger"');
-    expect(source).toContain("schemaVersion: 4");
+    expect(source).toContain("schemaVersion: 5");
     expect(source).toContain("<JgFilterBar");
     expect(source).toContain('filter-mode="server"');
     expect(source).toContain("<JgStatusTag");
@@ -110,6 +110,12 @@ describe("settlement ledger page configuration", () => {
     expect(defaultDefs.find((col) => col.key === "project")?.cellRole).toBe("full-name");
     expect(defaultDefs.find((col) => col.key === "counterparty")?.cellRole).toBe("full-name");
     expect(defaultDefs[defaultDefs.length - 1]?.fixed).toBe("right");
+    const statusCol = defaultDefs.find((col) => col.key === "currentNode");
+    expect(Number(statusCol?.defaultWidth)).toBeGreaterThanOrEqual(156);
+    const widthUpToAmount = defaultDefs
+      .slice(0, defaultDefs.findIndex((col) => col.key === "amount") + 1)
+      .reduce((sum, col) => sum + Number(col.defaultWidth ?? 0), 0);
+    expect(widthUpToAmount).toBeLessThanOrEqual(820);
 
     expect(DEFAULT_SETTLEMENT_LEDGER_SORT).toEqual({
       key: "createdAt",

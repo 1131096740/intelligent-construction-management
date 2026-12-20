@@ -289,7 +289,7 @@
               :loading="supplementBusy"
               @click="openSupplementWorkbench"
             >
-              起草变更或补充协议
+              起草变更或补充协议（在线送审）
             </t-button>
             <SignedContractChanges
               :version-id="contractDetail.contractVersionId"
@@ -779,9 +779,12 @@
               <p>下载前校验文件访问权限，签发短时效链接并记录审计。</p>
             </div>
           </header>
-          <JgAttachmentPanel :files="contractEvidenceFilesView" />
+          <JgAttachmentPanel
+            v-if="contractEvidenceFilesView.length"
+            :files="contractEvidenceFilesView"
+          />
           <JgResultState
-            v-if="!contractEvidenceFilesView.length"
+            v-else
             empty-title="暂无归档资料"
             empty-description="盖章合同上传并关联后，将在此显示文件状态和下载能力。"
           />

@@ -701,6 +701,7 @@ onMounted(() => {
       <JgFormDraftBar
         v-if="!isEditMode"
         :draft="serverDraft"
+        save-button-text="暂存填写进度"
         @saved="() => draftListPanelRef?.refresh()"
       />
 
@@ -1322,6 +1323,12 @@ onMounted(() => {
       v-if="!blockedCreateReason && !loadError"
       #footer
     >
+      <span
+        v-if="!isEditMode"
+        class="plan-form__footer-hint"
+      >
+        「暂存填写进度」保存在个人草稿箱；「保存计划草稿」将生成正式计划草稿单进入台账。
+      </span>
       <t-button
         variant="outline"
         :disabled="saving || submitting"
@@ -1366,6 +1373,12 @@ onMounted(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
+}
+
+.plan-form__footer-hint {
+  margin-right: auto;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .plan-form__header-grid {

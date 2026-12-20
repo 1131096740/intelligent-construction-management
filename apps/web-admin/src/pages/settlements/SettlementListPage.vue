@@ -196,11 +196,13 @@
             <span class="jg-money">{{ row.amount }}</span>
           </template>
           <template #currentNode="{ row }">
-            <JgStatusTag
-              :label="sanitizeLedgerDisplayText(row.currentNode, '—')"
-              :tone="statusTagTheme(row.nodeTone)"
-              size="small"
-            />
+            <div class="settlement-status-cell">
+              <JgStatusTag
+                :label="sanitizeLedgerDisplayText(row.currentNode, '—')"
+                :tone="statusTagTheme(row.nodeTone)"
+                size="small"
+              />
+            </div>
           </template>
           <template #pendingOwner="{ row }">
             <JgPendingHandlerCell
@@ -435,7 +437,7 @@ const projectOptions = ref<Array<{ id: string; label: string; name: string }>>([
 
 const settlementTablePrefs = useTablePreferences<SettlementLedgerRow>({
   pageId: "settlement-ledger",
-  schemaVersion: 4,
+  schemaVersion: 5,
   userId: () => auth.user?.id,
   columns: SETTLEMENT_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: DEFAULT_SETTLEMENT_LEDGER_SORT
@@ -885,6 +887,13 @@ onMounted(() => {
 
 .settlement-tabular {
   font-variant-numeric: tabular-nums;
+}
+
+.settlement-status-cell {
+  display: inline-flex;
+  align-items: center;
+  padding-right: var(--jg-space-xs);
+  white-space: nowrap;
 }
 
 .settlement-empty-wrap {

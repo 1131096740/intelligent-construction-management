@@ -4,7 +4,7 @@
     :disabled="disabled"
     @click="open"
   >
-    补充/变更
+    补录已签补充协议（线下补录）
   </t-button>
   <t-dialog
     :visible="visible"

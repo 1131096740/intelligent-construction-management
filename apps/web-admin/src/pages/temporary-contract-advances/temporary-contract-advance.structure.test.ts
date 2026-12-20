@@ -92,7 +92,7 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(listPage).toContain("<JgLedgerTable");
     expect(listPage).toContain('table-width-mode="wide"');
     expect(listPage).toContain('pageId: "temporary-contract-advance-ledger"');
-    expect(listPage).toContain("schemaVersion: 2");
+    expect(listPage).toContain("schemaVersion: 3");
     expect(listPage).toContain("userId: () => auth.user?.id");
     expect(listPage).toContain("<JgLedgerSummaryCell :text=\"row.expectedContractSummary\"");
     expect(listPage).toContain("<JgLedgerSummaryCell :text=\"row.urgencyReason\"");

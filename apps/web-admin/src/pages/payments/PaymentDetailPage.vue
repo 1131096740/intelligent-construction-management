@@ -667,7 +667,32 @@
               <p>按实付记录核对付款凭证、已入账与未入账金额。</p>
             </div>
           </header>
-          <div class="jg-table-region">
+          <div
+            v-if="isCompact"
+            class="payment-mobile-cards"
+          >
+            <template v-if="paymentExecutionCoverageRowsView.length">
+              <JgMobileRecordCard
+                v-for="row in paymentExecutionCoverageRowsView"
+                :key="row.id"
+                :title="row.executionCode"
+                :status-label="row.coverageStatus || '—'"
+                :status-tone="coverageRowTone(row.coverageStatus)"
+                :amount="row.paidAmount"
+                amount-label="实付金额"
+                :facts="mobileCoverageFacts(row)"
+              />
+            </template>
+            <JgResultState
+              v-else
+              empty-title="暂无实付或入账记录"
+              empty-description="出纳登记实付或财务入账后，将在此展示实付覆盖明细。"
+            />
+          </div>
+          <div
+            v-else
+            class="jg-table-region"
+          >
             <t-table
               row-key="id"
               size="small"
@@ -707,7 +732,33 @@
               <p>按系统台账核对各笔实付的来源分摊与抵扣。</p>
             </div>
           </header>
-          <div class="jg-table-region">
+          <div
+            v-if="isCompact"
+            class="payment-mobile-cards"
+          >
+            <template v-if="paymentExecutionAllocationRowsView.length">
+              <JgMobileRecordCard
+                v-for="row in paymentExecutionAllocationRowsView"
+                :key="row.id"
+                :title="row.executionCode"
+                :code="row.settlementNo && row.settlementNo !== '-' ? `结算 ${row.settlementNo}` : undefined"
+                :status-label="row.allocationType || '分摊'"
+                status-tone="primary"
+                :amount="row.amount"
+                amount-label="分摊金额"
+                :facts="mobileAllocationFacts(row)"
+              />
+            </template>
+            <JgResultState
+              v-else
+              empty-title="暂无实付分摊数据"
+              empty-description="完成实际付款登记后，将在此展示来源分摊与抵扣台账。"
+            />
+          </div>
+          <div
+            v-else
+            class="jg-table-region"
+          >
             <t-table
               row-key="id"
               size="small"
@@ -831,7 +882,10 @@ import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vu
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import JgResultState from "../../components/JgResultState.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,
@@ -987,6 +1041,39 @@ const auth = useAuthStore();
 const route = useRoute();
 const continuousApprovalSignal = ref(0);
 const router = useRouter();
+const isCompact = useCompactViewport();
+
+function coverageRowTone(status: string): "default" | "primary" | "warning" | "danger" | "success" {
+  if (status.includes("已入账") || status.includes("已覆盖") || status.includes("完成")) return "success";
+  if (status.includes("未入账") || status.includes("部分") || status.includes("待")) return "warning";
+  return "default";
+}
+
+function mobileCoverageFacts(row: {
+  paidAt: string;
+  voucherName: string;
+  financeRecordedAmount: string;
+  unrecordedAmount: string;
+}): JgMobileRecordFact[] {
+  return [
+    { key: "paidAt", label: "实付时间", value: row.paidAt || "—", mono: true },
+    { key: "financeRecordedAmount", label: "已入账", value: row.financeRecordedAmount || "—", mono: true },
+    { key: "unrecordedAmount", label: "未入账", value: row.unrecordedAmount || "—", mono: true },
+    { key: "voucherName", label: "付款凭证", value: row.voucherName || "—", fullWidth: true }
+  ];
+}
+
+function mobileAllocationFacts(row: {
+  settlementNo: string;
+  stageName: string;
+  allocationType: string;
+}): JgMobileRecordFact[] {
+  return [
+    { key: "settlementNo", label: "结算单", value: row.settlementNo || "—", mono: true },
+    { key: "stageName", label: "付款阶段", value: row.stageName || "—" },
+    { key: "allocationType", label: "分摊类型", value: row.allocationType || "—" }
+  ];
+}
 const openedFromPaymentLedger = computed(() => {
   const state = window.history.state;
   return state?.paymentLedgerOrigin === routePaymentId() &&
@@ -2972,6 +3059,12 @@ onBeforeUnmount(() => {
 .payment-nowrap {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.payment-mobile-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
 }
 
 .payment-evidence-cards :deep(.jg-inline-gallery__doc-error .jg-inline-gallery__actions > .t-button--theme-primary) {

@@ -1083,37 +1083,6 @@ onBeforeUnmount(() => {
               }}
             </h2>
           </div>
-          <div class="plan-pdf-preview__actions">
-            <t-button
-              variant="outline"
-              :disabled="!pdfPreviewBlob || pdfPreviewLoading"
-              @click="openPdfPreviewInNewTab"
-            >
-              新标签页阅读
-            </t-button>
-            <t-button
-              theme="primary"
-              :disabled="!pdfPreviewBlob || pdfPreviewLoading"
-              @click="printPdfPreview"
-            >
-              打印
-            </t-button>
-            <t-button
-              v-if="actions?.canDownloadPdf"
-              theme="primary"
-              variant="outline"
-              :loading="actionBusy === 'pdf'"
-              @click="handleDownloadPdf"
-            >
-              下载 PDF
-            </t-button>
-            <t-button
-              variant="outline"
-              @click="closePdfPreview"
-            >
-              关闭预览
-            </t-button>
-          </div>
         </header>
         <div
           class="plan-pdf-preview__content"
@@ -1149,6 +1118,38 @@ onBeforeUnmount(() => {
             full-height
           />
         </div>
+        <footer class="plan-pdf-preview__footer">
+          <div class="plan-pdf-preview__actions">
+            <t-button
+              variant="outline"
+              @click="closePdfPreview"
+            >
+              关闭预览
+            </t-button>
+            <t-button
+              variant="outline"
+              :disabled="!pdfPreviewBlob || pdfPreviewLoading"
+              @click="openPdfPreviewInNewTab"
+            >
+              新标签页阅读
+            </t-button>
+            <t-button
+              variant="outline"
+              :disabled="!pdfPreviewBlob || pdfPreviewLoading"
+              @click="printPdfPreview"
+            >
+              打印
+            </t-button>
+            <t-button
+              v-if="actions?.canDownloadPdf"
+              theme="primary"
+              :loading="actionBusy === 'pdf'"
+              @click="handleDownloadPdf"
+            >
+              下载 PDF
+            </t-button>
+          </div>
+        </footer>
       </div>
     </t-dialog>
   </JgApprovalDetailShell>
@@ -1254,7 +1255,7 @@ onBeforeUnmount(() => {
 .plan-pdf-preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: 100%;
   height: 100dvh;
   background: var(--jg-color-bg-document-tray);
@@ -1270,6 +1271,17 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-md);
   padding: var(--jg-space-md) var(--jg-space-xl);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  background: var(--jg-color-bg-surface);
+}
+
+.plan-pdf-preview__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-xl);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-surface);
 }
 

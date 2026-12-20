@@ -73,6 +73,7 @@
     </div>
 
     <div
+      v-if="!isCompact"
       ref="grid"
       class="bill-scroll jg-table-region jg-table-region--standard"
       tabindex="0"
@@ -316,6 +317,134 @@
     </div>
 
     <div
+      v-else
+      class="bill-mobile-cards"
+      aria-label="合同清单逐项卡片"
+    >
+      <p
+        v-if="!modelValue.rows.length"
+        class="bill-mobile-empty"
+      >
+        尚无清单项目，点击下方按钮逐项添加。
+      </p>
+      <article
+        v-for="(row, rowIndex) in modelValue.rows"
+        :key="row.id"
+        class="bill-mobile-card"
+        :class="{ 'bill-mobile-card--selected': selection.has(row.id) }"
+      >
+        <header class="bill-mobile-card__head">
+          <div class="bill-mobile-card__title">
+            <t-checkbox
+              :checked="selection.has(row.id)"
+              :disabled="disabled"
+              :aria-label="`选择第 ${rowIndex + 1} 项`"
+              @change="(checked: boolean) => selectRow(row.id, checked)"
+            />
+            <strong>第 {{ rowIndex + 1 }} 项</strong>
+          </div>
+          <div class="bill-mobile-card__head-actions">
+            <t-button
+              size="small"
+              variant="text"
+              :disabled="disabled"
+              @click="duplicateSingleRow(row)"
+            >
+              复制
+            </t-button>
+            <t-popconfirm
+              content="确认删除该清单项？"
+              :confirm-btn="{ content: '确认删除', theme: 'danger' }"
+              cancel-btn="取消"
+              @confirm="deleteSingleRow(row.id)"
+            >
+              <t-button
+                size="small"
+                variant="text"
+                theme="danger"
+                :disabled="disabled"
+              >
+                删除
+              </t-button>
+            </t-popconfirm>
+          </div>
+        </header>
+
+        <div class="bill-mobile-card__fields">
+          <div
+            v-for="column in modelValue.columns"
+            :key="column.id"
+            class="bill-mobile-field"
+            :class="{ 'bill-mobile-field--full': isMobileFullWidthColumn(column) }"
+          >
+            <div class="bill-mobile-field__label-row">
+              <span class="bill-mobile-field__label">{{ column.name }}</span>
+              <t-button
+                v-if="column.systemKey === 'amountInclTax' && row.amountManual"
+                size="small"
+                variant="text"
+                theme="primary"
+                :disabled="disabled"
+                @click="resetAmount(row)"
+              >
+                恢复自动
+              </t-button>
+            </div>
+            <span
+              v-if="isCalculatedColumn(column)"
+              class="bill-mobile-field__readonly"
+            >
+              {{ formatNotionBillCell(column, row.cells[column.id]) || "—" }}
+            </span>
+            <t-select
+              v-else-if="isTagColumn(column)"
+              size="small"
+              :multiple="column.type === 'multi_select'"
+              creatable
+              filterable
+              clearable
+              :disabled="disabled"
+              :model-value="mobileTagValue(row, column)"
+              :options="(column.options ?? []).map((opt) => ({ label: opt, value: opt }))"
+              :placeholder="`选择或输入${column.name}`"
+              @change="(val: unknown) => updateMobileTagCell(row, column, val)"
+            />
+            <TAutoComplete
+              v-else-if="column.systemKey === 'taxRate'"
+              size="small"
+              :disabled="disabled"
+              :model-value="String(row.cells[column.id] ?? '')"
+              :options="taxPresetOptions"
+              :filterable="false"
+              placeholder="如 13%"
+              @change="(val: unknown) => updateMobileTextCell(row, column, String(val ?? ''))"
+            />
+            <t-input
+              v-else
+              size="small"
+              :disabled="disabled"
+              :model-value="String(row.cells[column.id] ?? '')"
+              :align="column.type === 'number' ? 'right' : 'left'"
+              :inputmode="column.type === 'number' ? 'decimal' : undefined"
+              :placeholder="`填写${column.name}`"
+              @change="(val: unknown) => updateMobileTextCell(row, column, String(val ?? ''))"
+            />
+          </div>
+        </div>
+      </article>
+
+      <t-button
+        variant="outline"
+        theme="primary"
+        block
+        :disabled="disabled"
+        @click="addRow(false)"
+      >
+        + 添加一项明细
+      </t-button>
+    </div>
+
+    <div
       class="bill-summary"
       aria-live="polite"
     >
@@ -333,6 +462,7 @@ import { computed, defineComponent, h, nextTick, reactive, ref, watch } from "vu
 import { Button, Input, Popconfirm, Select, Textarea } from "tdesign-vue-next";
 import type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "../../../api/simple-contract-workbench.api";
 import { formatNotionBillCell, formatNotionBillMoney, notionBillTaxPresets } from "@jiangkong/shared-domain";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { billCellValue, newBillRow, parseSpreadsheet, pasteBillCells, priceBill, setBillCell, tagNames } from "./notion-bill.utils";
 
 const props = defineProps<{ modelValue: NotionBillDocument; disabled?: boolean; exportDisabled?: boolean; defaultTaxRate?: string }>();
@@ -341,6 +471,7 @@ const emit = defineEmits<{
   import: [file: File];
   export: [];
 }>();
+const isCompact = useCompactViewport();
 const fileInput = ref<HTMLInputElement>();
 const grid = ref<HTMLElement>();
 const tableRef = ref<{ scrollToElement?: (params: { index?: number; behavior?: "auto" | "smooth" }) => void }>();
@@ -441,6 +572,63 @@ function keepCellFocus(event: MouseEvent) {
 function resetAmount(row: NotionBillRow) {
   const clean = sourceRow(row);
   changeRow(clean, { ...clean, amountManual: false });
+}
+
+function isMobileFullWidthColumn(column: NotionBillColumn): boolean {
+  if (column.type === "number") return false;
+  return (
+    column.systemKey === "name" ||
+    column.systemKey === "spec" ||
+    column.systemKey === "remark" ||
+    column.type === "multi_select"
+  );
+}
+
+function duplicateSingleRow(row: NotionBillRow) {
+  const copy: NotionBillRow = { ...row, id: crypto.randomUUID(), cells: { ...row.cells } };
+  const idx = props.modelValue.rows.findIndex((item) => item.id === row.id);
+  const next = [...props.modelValue.rows];
+  next.splice(idx >= 0 ? idx + 1 : next.length, 0, copy);
+  update(next);
+}
+
+function deleteSingleRow(rowId: string) {
+  selection.delete(rowId);
+  update(props.modelValue.rows.filter((item) => item.id !== rowId));
+}
+
+function mobileTagValue(row: NotionBillRow, column: NotionBillColumn): string | string[] {
+  const tags = tagsFor(row, column);
+  return column.type === "multi_select" ? tags : (tags[0] ?? "");
+}
+
+function updateMobileTextCell(row: NotionBillRow, column: NotionBillColumn, rawValue: string) {
+  const clean = sourceRow(row);
+  const value = billCellValue(column, rawValue);
+  if (clean.cells[column.id] === value || (clean.cells[column.id] === undefined && value === "")) {
+    return;
+  }
+  const replacement = { ...clean, cells: { ...clean.cells } };
+  setBillCell(replacement, column, value);
+  changeRow(clean, replacement);
+}
+
+function updateMobileTagCell(row: NotionBillRow, column: NotionBillColumn, rawValue: unknown) {
+  const clean = sourceRow(row);
+  const values = Array.isArray(rawValue)
+    ? rawValue.map((item) => String(item ?? "").trim()).filter(Boolean)
+    : typeof rawValue === "string" && rawValue.trim()
+      ? [rawValue.trim()]
+      : [];
+  const existingOptions = new Set(column.options ?? []);
+  const added = values.filter((val) => !existingOptions.has(val));
+  const nextColumns = added.length
+    ? props.modelValue.columns.map((item) =>
+        item.id === column.id ? { ...item, options: [...(item.options ?? []), ...added] } : item
+      )
+    : props.modelValue.columns;
+  const nextCellValue = column.type === "multi_select" ? values : (values[0] ?? "");
+  changeRow(clean, { ...clean, cells: { ...clean.cells, [column.id]: nextCellValue } }, nextColumns);
 }
 
 function focusCell(row: number, column: number, selector: string) {
@@ -706,4 +894,17 @@ function finishDrag() {
 .bill-scroll :deep(.drop-before td) { border-top: var(--jg-border-width-accent) solid var(--jg-color-brand); }
 .bill-scroll :deep(.drop-after td) { border-bottom: var(--jg-border-width-accent) solid var(--jg-color-brand); }
 .column-popover { display: grid; min-width: var(--jg-layout-form-field-min-width-wide); max-height: 50vh; overflow-y: auto; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
+.bill-mobile-cards { display: grid; gap: var(--jg-space-sm); min-width: 0; }
+.bill-mobile-empty { margin: 0; padding: var(--jg-space-md); border: var(--jg-border-width-base) dashed var(--jg-color-border); border-radius: var(--jg-radius-panel); text-align: center; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.bill-mobile-card { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-panel); min-width: 0; }
+.bill-mobile-card--selected { border-color: var(--jg-color-brand); background: var(--jg-color-bg-brand-soft); }
+.bill-mobile-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-xs); padding-bottom: var(--jg-space-xs); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
+.bill-mobile-card__title { display: inline-flex; align-items: center; gap: var(--jg-space-xs); font-size: var(--jg-font-size-body); color: var(--jg-color-text-primary); }
+.bill-mobile-card__head-actions { display: inline-flex; align-items: center; gap: var(--jg-space-xs); }
+.bill-mobile-card__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-sm); min-width: 0; }
+.bill-mobile-field { display: grid; gap: var(--jg-space-xs); min-width: 0; }
+.bill-mobile-field--full { grid-column: 1 / -1; }
+.bill-mobile-field__label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-xs); }
+.bill-mobile-field__label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-mini); }
+.bill-mobile-field__readonly { display: inline-flex; align-items: center; justify-content: flex-end; min-height: 28px; padding: 0 var(--jg-space-xs); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); color: var(--jg-color-text-primary); font-size: var(--jg-font-size-meta); font-variant-numeric: tabular-nums; }
 </style>

@@ -19,91 +19,100 @@ export const TEMPORARY_CONTRACT_ADVANCE_COLUMNS: readonly JgLedgerColumnDefiniti
     label: "暂付单号",
     required: true,
     fixed: "left",
-    defaultWidth: 168,
-    minWidth: 140,
+    defaultWidth: 148,
+    minWidth: 136,
     cellRole: "code"
   },
   {
     key: "projectName",
     label: "所属项目",
-    defaultWidth: 220,
-    minWidth: 150,
-    cellRole: "full-name"
-  },
-  {
-    key: "payerCompanyNameSnapshot",
-    label: "我方付款主体",
-    defaultWidth: 210,
-    minWidth: 150,
+    defaultWidth: 148,
+    minWidth: 132,
     cellRole: "full-name"
   },
   {
     key: "payeeNameSnapshot",
     label: "收款方",
-    defaultWidth: 210,
+    defaultWidth: 144,
+    minWidth: 128,
+    cellRole: "full-name"
+  },
+  {
+    key: "expectedSignDate",
+    label: "预计补签日",
+    defaultWidth: 128,
+    minWidth: 112,
+    cellRole: "time"
+  },
+  {
+    key: "approvedOrRequested",
+    label: "申请/批准金额",
+    defaultWidth: 136,
+    minWidth: 120,
+    align: "right",
+    cellRole: "money",
+    sortable: true
+  },
+  {
+    key: "openBalanceCents",
+    label: "未核销余额",
+    defaultWidth: 128,
+    minWidth: 110,
+    align: "right",
+    cellRole: "money"
+  },
+  {
+    key: "statusLabel",
+    label: "状态",
+    defaultWidth: 120,
+    minWidth: 104,
+    cellRole: "short"
+  },
+  {
+    key: "payerCompanyNameSnapshot",
+    label: "我方付款主体",
+    defaultVisible: false,
+    defaultWidth: 196,
     minWidth: 150,
     cellRole: "full-name"
   },
   {
     key: "expectedContractSummary",
     label: "拟签合同事项",
-    defaultWidth: 240,
+    defaultVisible: false,
+    defaultWidth: 220,
     minWidth: 160,
     cellRole: "summary"
   },
   {
     key: "urgencyReason",
     label: "急付原因",
-    defaultWidth: 240,
+    defaultVisible: false,
+    defaultWidth: 220,
     minWidth: 160,
     cellRole: "summary"
   },
   {
-    key: "expectedSignDate",
-    label: "预计补签日",
-    defaultWidth: 148,
-    minWidth: 120,
-    cellRole: "time"
-  },
-  {
-    key: "approvedOrRequested",
-    label: "申请/批准金额",
-    defaultWidth: 148,
-    minWidth: 120,
-    cellRole: "money",
-    sortable: true
-  },
-  {
     key: "paidAmountCents",
     label: "已实付",
+    defaultVisible: false,
     defaultWidth: 132,
     minWidth: 110,
+    align: "right",
     cellRole: "money"
-  },
-  {
-    key: "openBalanceCents",
-    label: "未核销余额",
-    defaultWidth: 140,
-    minWidth: 110,
-    cellRole: "money"
-  },
-  {
-    key: "statusLabel",
-    label: "状态",
-    defaultWidth: 148,
-    minWidth: 110,
-    cellRole: "short"
   },
   {
     key: "currentHandler",
     label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
-    defaultWidth: 168,
+    defaultVisible: false,
+    defaultWidth: 156,
     minWidth: 124,
     cellRole: "full-name"
   },
   {
     key: "applicantName",
     label: "经办人",
+    defaultVisible: false,
     defaultWidth: 108,
     minWidth: 88,
     cellRole: "short"
@@ -111,7 +120,8 @@ export const TEMPORARY_CONTRACT_ADVANCE_COLUMNS: readonly JgLedgerColumnDefiniti
   {
     key: "createdAt",
     label: "提交时间",
-    defaultWidth: 164,
+    defaultVisible: false,
+    defaultWidth: 156,
     minWidth: 140,
     cellRole: "time",
     sortable: true
@@ -120,7 +130,7 @@ export const TEMPORARY_CONTRACT_ADVANCE_COLUMNS: readonly JgLedgerColumnDefiniti
     key: "updatedAt",
     label: "更新时间",
     defaultVisible: false,
-    defaultWidth: 164,
+    defaultWidth: 156,
     minWidth: 140,
     cellRole: "time",
     sortable: true
@@ -130,8 +140,8 @@ export const TEMPORARY_CONTRACT_ADVANCE_COLUMNS: readonly JgLedgerColumnDefiniti
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 104,
-    minWidth: 92,
+    defaultWidth: 96,
+    minWidth: 88,
     cellRole: "actions",
     resizable: false
   }
