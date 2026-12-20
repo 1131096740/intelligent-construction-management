@@ -5,6 +5,7 @@ import type {
   OutboundLoanBorrowerSuggestion,
   OutboundLoanOptionsResponse
 } from "../../../api/outbound-loan.api";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 
 const props = withDefaults(
@@ -128,23 +129,21 @@ function onNameInput(val: unknown) {
 
 <template>
   <div class="outbound-loan-borrower-selector">
-    <t-alert
-      theme="info"
-      message="我方旗下公司之间互相借钱请走「公司互转台账」，请勿录入对外出借；员工工作备用金（后续靠报销自动冲账）请走「费用与报销工作台」。"
-    >
-      <template #operation>
-        <JgBusinessRecordLink
-          to="/公司互转台账"
-          label="前往公司互转台账"
-          size="small"
-          :new-tab="true"
-        />
-      </template>
-    </t-alert>
-
     <div class="outbound-loan-borrower-selector__grid">
       <div class="outbound-loan-borrower-selector__field">
-        <label class="outbound-loan-borrower-selector__label">借款人类型（必填）</label>
+        <label class="outbound-loan-borrower-selector__label">
+          借款人类型（必填）
+          <JgBusinessHelp
+            title="出借与内部借调边界说明"
+            text="我方旗下公司之间互相借钱请走「公司互转台账」，请勿录入对外出借；员工工作备用金（后续靠报销自动冲账）请走「费用与报销工作台」。"
+          />
+          <JgBusinessRecordLink
+            to="/公司互转台账"
+            label="前往公司互转台账"
+            size="small"
+            :new-tab="true"
+          />
+        </label>
         <t-select
           :value="borrowerKind"
           :options="borrowerKindOptions"

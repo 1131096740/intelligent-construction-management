@@ -19,6 +19,7 @@ import {
   type RequestConstructionPaymentCorrectionPayload
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
@@ -408,10 +409,13 @@ async function submitCorrectionConfirmation() {
     :busy="registrationSubmitting"
   >
     <div class="construction-deduction-drawer jg-surface-panel">
-      <t-alert
-        theme="info"
-        message="扣费按费用名称 + 实际金额简单登记，已有依据可附。确认后只减少施工企业账上项目资金；不计入施工企业已付，也不自动形成收入或利润。"
-      />
+      <div class="construction-deduction-drawer__help-row">
+        <span>扣费口径说明</span>
+        <JgBusinessHelp
+          title="施工企业扣费口径"
+          text="扣费按费用名称 + 实际金额简单登记，已有依据可附。确认后只减少施工企业账上项目资金；不计入施工企业已付，也不自动形成收入或利润。"
+        />
+      </div>
       <t-alert
         v-if="message"
         theme="success"

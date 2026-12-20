@@ -45,10 +45,25 @@ function buildInitialCollapsedGroups(
   return initial;
 }
 
+function buildInitialExpandedLowFrequencyGroups(
+  groups: readonly AdminNavigationGroup[],
+  activePath: string
+): Record<string, boolean> {
+  const initial: Record<string, boolean> = {};
+  for (const group of groups) {
+    if (group.items.some((item) => item.lowFrequency && item.path === activePath)) {
+      initial[group.label] = true;
+    }
+  }
+  return initial;
+}
+
 const collapsedGroups = ref<Record<string, boolean>>(
   buildInitialCollapsedGroups(props.groups, props.activePath)
 );
-const expandedLowFrequencyGroups = ref<Record<string, boolean>>({});
+const expandedLowFrequencyGroups = ref<Record<string, boolean>>(
+  buildInitialExpandedLowFrequencyGroups(props.groups, props.activePath)
+);
 
 function lowFrequencyCount(group: AdminNavigationGroup): number {
   return group.items.filter((item) => item.lowFrequency).length;
@@ -111,7 +126,7 @@ function iconForPath(path: string): JgNavIconName {
   if (path === "/审批单留存" || path === "/资料库") return "archive";
   if (path === "/项目经营" || path === "/历史经营接管" || path === "/项目花名册") return "project";
   if (path === "/业主结算与收款") return "settlement";
-  if (path === "/合同工作台" || path === "/历史合同接管" || path === "/合同管理/老项目旧欠抵扣") return "contract";
+  if (path === "/合同工作台" || path === "/合同工作台/已签补录" || path === "/历史合同接管" || path === "/合同管理/老项目旧欠抵扣") return "contract";
   if (path === "/结算工作台") return "settlement";
   if (path === "/合同模板库" || path === "/结算模板工作台") return "template";
   if (path === "/零星采购工作台" || path === "/综合采购申请") return "procurement";
@@ -220,6 +235,11 @@ function iconForPath(path: string): JgNavIconName {
           variant="text"
           class="business-navigation__more-toggle"
           :aria-expanded="Boolean(expandedLowFrequencyGroups[group.label])"
+          :aria-label="
+            expandedLowFrequencyGroups[group.label]
+              ? `收起${group.label}的更多专项与历史`
+              : `展开${group.label}的更多专项与历史（${lowFrequencyCount(group)}）`
+          "
           @click="toggleLowFrequency(group.label)"
         >
           <span>

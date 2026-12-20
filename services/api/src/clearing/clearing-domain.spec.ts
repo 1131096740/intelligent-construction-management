@@ -68,7 +68,7 @@ describe("clearing confirmation domain", () => {
           }
         ]
       })
-    ).toThrow("超过权威毛额上限");
+    ).toThrow("超过核定金额上限");
   });
 
   it("rejects returned amounts beyond the referenced remaining balance", () => {

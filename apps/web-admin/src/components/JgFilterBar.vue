@@ -37,7 +37,7 @@ export interface JgFilterBarProps {
 const props = withDefaults(defineProps<JgFilterBarProps>(), {
   keyword: undefined,
   keywordPlaceholder: "搜索编号、名称或关键字",
-  keywordAriaLabel: "关键词搜索",
+  keywordAriaLabel: "",
   expanded: false,
   activeFilterCount: 0,
   activeChips: () => [],
@@ -70,9 +70,21 @@ const effectiveHasActiveFilters = computed(
     effectiveActiveCount.value > 0 ||
     props.activeChips.length > 0
 );
+const resolvedKeywordAriaLabel = computed(
+  () => props.keywordAriaLabel.trim() || props.keywordPlaceholder.trim() || "关键词搜索"
+);
+const keywordInputProps = computed(() => ({
+  "aria-label": resolvedKeywordAriaLabel.value
+}));
 const advancedToggleLabel = computed(() => {
   if (props.expanded) return "收起筛选";
   return effectiveActiveCount.value > 0 ? `更多筛选 (${effectiveActiveCount.value})` : "更多筛选";
+});
+const advancedToggleAriaLabel = computed(() => {
+  if (props.expanded) return "收起更多筛选条件";
+  return effectiveActiveCount.value > 0
+    ? `展开更多筛选条件（已选 ${effectiveActiveCount.value} 项）`
+    : "展开更多筛选条件";
 });
 const hasRightActions = computed(
   () =>
@@ -100,10 +112,16 @@ function toggleExpanded() {
   <div
     v-if="embedded"
     class="jg-filter-bar jg-ledger-card__toolbar jg-filter-bar--embedded"
+    role="search"
+    aria-label="筛选与搜索"
     :data-filter-mode="filterMode"
   >
     <div class="jg-filter-bar__row">
-      <div class="jg-filter-bar__filters">
+      <div
+        class="jg-filter-bar__filters"
+        role="group"
+        aria-label="筛选条件"
+      >
         <div
           v-if="hasBuiltInKeyword"
           class="jg-filter-bar__keyword"
@@ -113,7 +131,8 @@ function toggleExpanded() {
             size="medium"
             clearable
             :placeholder="keywordPlaceholder"
-            :aria-label="keywordAriaLabel"
+            :aria-label="resolvedKeywordAriaLabel"
+            :input-props="keywordInputProps"
             @update:model-value="handleKeywordInput"
             @enter="emit('search')"
             @clear="handleKeywordClear"
@@ -133,12 +152,15 @@ function toggleExpanded() {
       <div
         v-if="hasRightActions"
         class="jg-filter-bar__actions"
+        role="group"
+        aria-label="筛选操作"
       >
         <t-button
           v-if="hasAdvancedSlot"
           variant="outline"
           size="medium"
           :aria-expanded="expanded"
+          :aria-label="advancedToggleAriaLabel"
           @click="toggleExpanded"
         >
           {{ advancedToggleLabel }}
@@ -147,6 +169,7 @@ function toggleExpanded() {
           v-if="showReset && effectiveHasActiveFilters"
           variant="text"
           size="medium"
+          aria-label="重置筛选条件"
           @click="emit('reset')"
         >
           重置
@@ -156,6 +179,7 @@ function toggleExpanded() {
           theme="primary"
           variant="outline"
           size="medium"
+          aria-label="执行筛选查询"
           :loading="loading"
           @click="emit('search')"
         >
@@ -168,6 +192,8 @@ function toggleExpanded() {
     <div
       v-if="hasAdvancedSlot && expanded"
       class="jg-filter-bar__advanced"
+      role="region"
+      aria-label="更多筛选条件"
     >
       <slot name="advanced" />
     </div>
@@ -186,6 +212,7 @@ function toggleExpanded() {
         variant="light-outline"
         closable
         role="listitem"
+        :aria-label="`${chip.label}：${chip.valueLabel}`"
         @close="emit('remove-chip', chip.key)"
       >
         {{ chip.label }}：{{ chip.valueLabel }}
@@ -194,6 +221,7 @@ function toggleExpanded() {
         v-if="showReset"
         variant="text"
         size="small"
+        aria-label="清空全部已选筛选条件"
         @click="emit('reset')"
       >
         清空全部
@@ -205,6 +233,8 @@ function toggleExpanded() {
     v-else
     class="jg-filter-bar jg-filter-bar--standalone"
     :bordered="true"
+    role="search"
+    aria-label="筛选与搜索"
     :data-filter-mode="filterMode"
   >
     <header
@@ -222,7 +252,11 @@ function toggleExpanded() {
     </header>
 
     <div class="jg-filter-bar__row">
-      <div class="jg-filter-bar__filters">
+      <div
+        class="jg-filter-bar__filters"
+        role="group"
+        aria-label="筛选条件"
+      >
         <div
           v-if="hasBuiltInKeyword"
           class="jg-filter-bar__keyword"
@@ -232,7 +266,8 @@ function toggleExpanded() {
             size="medium"
             clearable
             :placeholder="keywordPlaceholder"
-            :aria-label="keywordAriaLabel"
+            :aria-label="resolvedKeywordAriaLabel"
+            :input-props="keywordInputProps"
             @update:model-value="handleKeywordInput"
             @enter="emit('search')"
             @clear="handleKeywordClear"
@@ -252,12 +287,15 @@ function toggleExpanded() {
       <div
         v-if="hasRightActions"
         class="jg-filter-bar__actions"
+        role="group"
+        aria-label="筛选操作"
       >
         <t-button
           v-if="hasAdvancedSlot"
           variant="outline"
           size="medium"
           :aria-expanded="expanded"
+          :aria-label="advancedToggleAriaLabel"
           @click="toggleExpanded"
         >
           {{ advancedToggleLabel }}
@@ -266,6 +304,7 @@ function toggleExpanded() {
           v-if="showReset && effectiveHasActiveFilters"
           variant="text"
           size="medium"
+          aria-label="重置筛选条件"
           @click="emit('reset')"
         >
           重置
@@ -275,6 +314,7 @@ function toggleExpanded() {
           theme="primary"
           variant="outline"
           size="medium"
+          aria-label="执行筛选查询"
           :loading="loading"
           @click="emit('search')"
         >
@@ -287,6 +327,8 @@ function toggleExpanded() {
     <div
       v-if="hasAdvancedSlot && expanded"
       class="jg-filter-bar__advanced"
+      role="region"
+      aria-label="更多筛选条件"
     >
       <slot name="advanced" />
     </div>
@@ -305,6 +347,7 @@ function toggleExpanded() {
         variant="light-outline"
         closable
         role="listitem"
+        :aria-label="`${chip.label}：${chip.valueLabel}`"
         @close="emit('remove-chip', chip.key)"
       >
         {{ chip.label }}：{{ chip.valueLabel }}
@@ -313,6 +356,7 @@ function toggleExpanded() {
         v-if="showReset"
         variant="text"
         size="small"
+        aria-label="清空全部已选筛选条件"
         @click="emit('reset')"
       >
         清空全部

@@ -432,7 +432,13 @@ import {
   recordRecentCommandRecord
 } from "../lib/command-palette";
 import { roleLabels } from "../pages/settings/approval-flow-readonly.config";
-import { resolveRolePersona, visibleAdminNavigationGroups, type AdminNavigationItem } from "../routes/route-records";
+import {
+  adminNavigationGroups as allAdminNavigationGroups,
+  resolveRolePersona,
+  visibleAdminNavigationGroups,
+  type AdminNavigationItem
+} from "../routes/route-records";
+import { resolveBreadcrumbGroupLabel } from "./business-navigation";
 import {
   AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY,
   COMPACT_NAVIGATION_MEDIA_QUERY,
@@ -594,7 +600,14 @@ const activeTitle = computed(() => {
   return "业务办理";
 });
 const activeGroupLabel = computed(() =>
-  adminNavigationGroups.value.find((group) => group.items.some((item) => item.path === activePath.value))?.label ?? ""
+  resolveBreadcrumbGroupLabel({
+    visibleGroups: adminNavigationGroups.value,
+    allGroups: allAdminNavigationGroups,
+    activePath: activePath.value,
+    explicitNavigationPath:
+      typeof route.meta.activeNavigationPath === "string" ? route.meta.activeNavigationPath : "",
+    routePath: route.path
+  })
 );
 const canViewApprovalCenter = computed(() => items.value.some((item) => item.path === "/审批中心"));
 const canViewProjects = computed(() => items.value.some((item) => item.path === "/项目经营"));

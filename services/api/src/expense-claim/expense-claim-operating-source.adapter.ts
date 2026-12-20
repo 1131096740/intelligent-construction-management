@@ -484,7 +484,7 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
       !claim?.projectId ||
       !["reimbursement", "incidental_expense"].includes(claim.claimType)
     ) {
-      throw new BadRequestException("费用实际付款缺少可投影的项目费用申请");
+      throw new BadRequestException("费用实际付款缺少对应的项目费用申请");
     }
     const registeredFunding = await observeRegisteredOperationalPaymentSource(tx, {
       sourceType: EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE,
@@ -782,7 +782,7 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
         })
       };
     }
-    throw new BadRequestException("员工借款分录类型不支持经营账投影");
+    throw new BadRequestException("该员工借款分录类型不支持计入经营账");
   }
 
   private async snapshot(
@@ -1065,7 +1065,7 @@ function claimPayee(
       )
     };
   }
-  throw new BadRequestException("费用申请类型不支持经营账投影");
+  throw new BadRequestException("该费用申请类型不支持计入经营账");
 }
 
 function expenseOperatingMoney(amountCents: bigint, exactAmountYuan: string | null): OperatingMoneyInput {
@@ -1158,7 +1158,7 @@ function incidentalCostImpacts(
     procurement_other: "other_project_cost"
   };
   const costCategoryCode = costCategories[category];
-  if (!costCategoryCode) throw new BadRequestException("零星费用分类不支持经营账投影");
+  if (!costCategoryCode) throw new BadRequestException("该零星费用分类不支持计入经营账");
   return [
     {
       idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,

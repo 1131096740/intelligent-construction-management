@@ -794,8 +794,8 @@ describe("reduceOperatingProjection", () => {
 
     expect(result.integrity.moneyComplete).toBe(false);
     expect(result.integrity.notices).toEqual(expect.arrayContaining([
-      expect.stringContaining("未知证据等级"),
-      expect.stringContaining("未知经营影响")
+      expect.stringContaining("未识别的凭证等级"),
+      expect.stringContaining("未识别的经营记录")
     ]));
     expect(result.distribution.currentDistributableProfitCents).toBeNull();
   });

@@ -4,11 +4,22 @@
     class="payment-page jg-responsive-ledger"
   >
     <JgPageHeader title="付款台账">
-      <template
-        v-if="canCreatePayment"
-        #actions
-      >
+      <template #actions>
+        <JgBusinessHelp
+          title="付款台账口径说明"
+          placement="bottom-right"
+          text="本页展示合同付款申请及历史合同接管确认的期初已付（标明「历史接管期初」，仅用于台账展示与应付核销、不重复扣减当前可用资金）；费用报销、综合采购付款、零星材料付款与暂支放款请在「资金办理工作台」统一办理。"
+        />
+        <t-button
+          v-if="canOpenFundsWorkbench"
+          variant="outline"
+          size="medium"
+          @click="router.push('/统一资金办理工作台')"
+        >
+          前往资金办理工作台
+        </t-button>
         <JgBusinessRecordLink
+          v-if="canCreatePayment"
           :to="createWorkbenchLocation"
           appearance="button-primary"
           size="medium"
@@ -16,26 +27,6 @@
         />
       </template>
     </JgPageHeader>
-
-    <t-alert
-      class="payment-ledger-guide"
-      theme="info"
-      message="本页展示合同付款申请及历史合同接管确认的期初已付（标明「历史接管期初」，仅用于台账展示与应付核销、不重复扣减当前可用资金）；费用报销、综合采购付款、零星材料付款与暂支放款请在「资金办理工作台」统一办理。"
-    >
-      <template
-        v-if="canOpenFundsWorkbench"
-        #operation
-      >
-        <t-button
-          size="small"
-          variant="text"
-          theme="primary"
-          @click="router.push('/统一资金办理工作台')"
-        >
-          前往资金办理工作台
-        </t-button>
-      </template>
-    </t-alert>
 
     <JgLedgerCard
       :active-tab="activeView"
@@ -111,6 +102,7 @@
                 size="medium"
                 clearable
                 placeholder="选择开始日期"
+                aria-label="筛选开始日期"
                 @change="applyPaymentFilters"
               />
             </div>
@@ -122,6 +114,7 @@
                 size="medium"
                 clearable
                 placeholder="选择结束日期"
+                aria-label="筛选结束日期"
                 @change="applyPaymentFilters"
               />
             </div>
@@ -131,6 +124,7 @@
                 :value="paymentTablePrefs.sort.value ? `${paymentTablePrefs.sort.value.key}:${paymentTablePrefs.sort.value.direction}` : ''"
                 :options="mobileSortOptions"
                 size="medium"
+                aria-label="选择付款台账排序方式"
                 @change="changeMobileSort"
               />
             </div>
@@ -145,7 +139,7 @@
         <t-alert
           v-if="activeView === 'my_drafts'"
           theme="info"
-          title="付款申请草稿保存在服务端"
+          title="付款申请草稿保存在系统草稿箱"
           message="您在付款工作台填写并暂存的草稿不会进入正式付款台账，请前往付款工作台继续编辑或提交。"
         >
           <template #operation>
@@ -311,8 +305,8 @@
         <JgResultState
           v-else
           empty-title="当前条件下暂无付款记录"
-          :empty-description="canCreatePayment ? '可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。' : '可以调整筛选条件查看已有付款记录。'"
-          :empty-actions="canCreatePayment ? [{ label: '新建付款申请', to: '/付款工作台/新建' }] : []"
+          :empty-description="canCreatePayment ? '可以调整筛选条件；如需发起新申请，请点击下方按钮前往付款工作台。' : '当前岗位为只读或审批查看，暂无可查阅的付款记录，可调整筛选条件。'"
+          :empty-actions="canCreatePayment ? [{ label: '新建付款申请', to: '/付款工作台/新建', primary: true }] : []"
         />
       </div>
 
@@ -404,8 +398,8 @@
           <JgResultState
             v-if="!ledgerLoading && !filteredPaymentLedgerRows.length"
             empty-title="当前条件下暂无付款记录"
-            :empty-description="canCreatePayment ? '可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。' : '可以调整筛选条件查看已有付款记录。'"
-            :empty-actions="canCreatePayment ? [{ label: '新建付款申请', to: '/付款工作台/新建' }] : []"
+            :empty-description="canCreatePayment ? '可以调整筛选条件；如需发起新申请，请点击下方按钮前往付款工作台。' : '当前岗位为只读或审批查看，暂无可查阅的付款记录，可调整筛选条件。'"
+            :empty-actions="canCreatePayment ? [{ label: '新建付款申请', to: '/付款工作台/新建', primary: true }] : []"
           />
         </div>
       </template>
@@ -522,6 +516,7 @@ import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";

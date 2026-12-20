@@ -359,7 +359,7 @@ export function toWorkbenchQueues(
     {
       id: "started",
       title: "我发起的进行中",
-      description: "现有摘要接口暂未返回逐单发起记录，待后端待办数据补齐。",
+      description: "逐单发起记录请以待办事项台账为准。",
       cards: []
     }
   ];

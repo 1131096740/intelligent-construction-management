@@ -31,7 +31,7 @@ describe("POL-19D unified user entry migration", () => {
     expect(clearing).not.toContain("{{ detail.authoritySnapshotRef }}");
     expect(clearing).not.toContain("authority case");
     expect(clearing).not.toContain("客户端 JSON");
-    expect(clearing).toContain("已按系统权威资料冻结");
+    expect(clearing).toContain("已按系统核验资料冻结");
     expect(clearing).toContain("协议、返还条件和金额上限由系统确认");
   });
 

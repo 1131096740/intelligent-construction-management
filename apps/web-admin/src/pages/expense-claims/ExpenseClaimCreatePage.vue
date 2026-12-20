@@ -38,6 +38,7 @@ import { createPinyinSelectFilter } from "../../lib/pinyin-match";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
@@ -1482,6 +1483,7 @@ onBeforeUnmount(() => {
                   :options="incidentalExpenseCategoryOptions"
                   filterable
                   :filter="pinyinSelectFilter"
+                  aria-label="费用分类"
                   placeholder="选择非材料临时服务、临时机械台班、零星用工等分类（支持拼音）"
                   @change="validateCategoryOnBlur"
                   @blur="validateCategoryOnBlur"
@@ -1508,12 +1510,23 @@ onBeforeUnmount(() => {
 
               <div class="jg-form-grid--2">
                 <t-form-item label="所属项目 / 范围">
+                  <template #label>
+                    <span class="expense-claim-create__label-with-help">
+                      <span>所属项目 / 范围</span>
+                      <JgBusinessHelp
+                        v-if="form.projectId && form.claimType !== 'loan'"
+                        title="项目成本归属说明"
+                        text="成本归属：归属本项目（审批通过后直接计入本项目经营成本，实际付款时仍可按真实出钱账户选择公司户或公共现金）。"
+                      />
+                    </span>
+                  </template>
                   <t-select
                     :key="`${form.claimType}:${isSelfApplicant}`"
                     :value="form.projectId"
                     :options="projectOptions"
                     filterable
                     :filter="pinyinSelectFilter"
+                    aria-label="所属项目或范围"
                     placeholder="选择所属项目（支持拼音搜索），或不选走公司日常"
                     @change="handleProjectSelect"
                   />
@@ -1530,6 +1543,7 @@ onBeforeUnmount(() => {
                     :options="paymentSubjectOptions"
                     filterable
                     :filter="pinyinSelectFilter"
+                    :aria-label="form.projectId ? '拟付款主体' : '承担与付款主体'"
                     :placeholder="form.projectId ? '选择我方公司、公共现金或待付款时确定' : '选择主体公司或公共现金'"
                     @change="validatePaymentSubjectOnBlur"
                     @blur="validatePaymentSubjectOnBlur"
@@ -1543,6 +1557,7 @@ onBeforeUnmount(() => {
                     v-model="form.loanExpectedClearanceOn"
                     value-type="YYYY-MM-DD"
                     format="YYYY-MM-DD"
+                    aria-label="预计清账日期"
                     clearable
                     allow-input
                     placeholder="选择或输入预计清账日期"
@@ -1550,12 +1565,6 @@ onBeforeUnmount(() => {
                   />
                 </t-form-item>
               </div>
-
-              <t-alert
-                v-if="form.projectId && form.claimType !== 'loan'"
-                theme="info"
-                message="成本归属：归属本项目（审批通过后直接计入本项目经营成本，实际付款时仍可按真实出钱账户选择公司户或公共现金）。"
-              />
 
               <div class="jg-form-grid--2">
                 <t-form-item
@@ -1782,6 +1791,10 @@ onBeforeUnmount(() => {
             <div class="expense-claim-create__card-head">
               <h2 class="expense-claim-create__card-title">
                 4. 发票与附件凭证（选填）
+                <JgBusinessHelp
+                  title="发票与凭证上传说明"
+                  text="发票或凭证为选填项，不阻断提交。建议在此直接上传发票/收据照片以便审批与财务核对，也可后续在详情页补传。"
+                />
               </h2>
               <t-tag
                 v-if="form.attachments.length > 0"
@@ -1798,6 +1811,7 @@ onBeforeUnmount(() => {
                 <t-select
                   :value="attachmentCategory"
                   label="资料类别"
+                  aria-label="附件资料类别"
                   :disabled="saving || attachmentUploading"
                   :options="ATTACHMENT_CATEGORY_OPTIONS"
                   @change="handleAttachmentCategoryChange"
@@ -1873,12 +1887,6 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
-
-            <t-alert
-              v-if="form.attachments.length === 0 && !attachmentUploading && form.claimType !== 'loan'"
-              theme="info"
-              message="暂未上传发票或凭证（选填，不阻断提交）。建议在此直接上传发票/收据照片以便审批与财务核对，也可后续在详情页补传。"
-            />
 
             <JgInlineFileGallery
               v-if="galleryAttachmentItems.length > 0"

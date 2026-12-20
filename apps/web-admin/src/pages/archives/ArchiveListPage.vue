@@ -110,6 +110,7 @@
             <t-input
               v-model="archiveFilters.contract"
               placeholder="合同编号或名称"
+              aria-label="按合同筛选"
               size="medium"
               clearable
               @enter="applyArchiveFilters"
@@ -120,6 +121,7 @@
             <t-input
               v-model="archiveFilters.counterparty"
               placeholder="相对方名称"
+              aria-label="按单位名称筛选"
               size="medium"
               clearable
               @enter="applyArchiveFilters"
@@ -131,6 +133,7 @@
               v-model="archiveFilters.archiveStatus"
               :options="filterOptions('archiveStatus')"
               placeholder="全部状态"
+              aria-label="按归档状态筛选"
               size="medium"
               clearable
               @change="applyArchiveFilters"
@@ -142,6 +145,7 @@
               v-model="archiveFilters.dateFrom"
               value-type="YYYY-MM-DD"
               placeholder="2026-01-01"
+              aria-label="按开始日期筛选"
               size="medium"
               clearable
               @change="applyArchiveFilters"
@@ -153,6 +157,7 @@
               v-model="archiveFilters.dateTo"
               value-type="YYYY-MM-DD"
               placeholder="2026-12-31"
+              aria-label="按结束日期筛选"
               size="medium"
               clearable
               @change="applyArchiveFilters"
@@ -215,7 +220,19 @@
         <t-empty
           v-else-if="!archiveRows.length"
           title="没有符合条件的资料"
-        />
+          :description="hasActiveFilters ? '当前筛选条件下暂无匹配资料，可清空筛选后重试。' : '已归档确认的合同、结算及付款凭证会自动汇总至此。'"
+        >
+          <template #action>
+            <t-button
+              v-if="hasActiveFilters"
+              variant="outline"
+              size="small"
+              @click="resetArchiveFilters"
+            >
+              清空筛选
+            </t-button>
+          </template>
+        </t-empty>
         <BusinessRecordCard
           v-for="row in pagedArchiveRows"
           :key="row.id"
@@ -450,6 +467,7 @@
             :options="bundleProjectOptions"
             :disabled="bundleBusy"
             placeholder="请选择项目"
+            aria-label="选择打包下载的项目"
             filterable
           />
         </t-form-item>

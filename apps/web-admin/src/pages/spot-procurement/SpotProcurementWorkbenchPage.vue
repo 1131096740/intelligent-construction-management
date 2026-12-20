@@ -1213,6 +1213,7 @@ onMounted(() => {
               :options="projectOptions"
               filterable
               :filter="pinyinSelectFilter"
+              aria-label="按项目筛选"
               placeholder="全部项目（支持拼音）"
             />
           </label>
@@ -1222,6 +1223,7 @@ onMounted(() => {
             <span>生命周期</span>
             <t-select
               v-model="filters.view"
+              aria-label="按生命周期筛选"
               :options="[{ label: '办理中记录', value: 'active' }, { label: '已放弃草稿', value: 'ended' }]"
               @change="changeLifecycleView"
             />
@@ -1230,6 +1232,7 @@ onMounted(() => {
             <span>采购状态</span>
             <t-select
               v-model="filters.status"
+              aria-label="按采购状态筛选"
               :options="visibleStatusOptions"
             />
           </label>
@@ -1238,6 +1241,7 @@ onMounted(() => {
             <t-date-picker
               v-model="filters.dateFrom"
               value-type="YYYY-MM-DD"
+              aria-label="开始日期"
               clearable
             />
           </label>
@@ -1246,6 +1250,7 @@ onMounted(() => {
             <t-date-picker
               v-model="filters.dateTo"
               value-type="YYYY-MM-DD"
+              aria-label="结束日期"
               clearable
             />
           </label>
@@ -1439,8 +1444,20 @@ onMounted(() => {
         >
           <JgResultState
             empty-title="当前条件下暂无零星采购"
-            :empty-description="canCreateSpotProcurement ? '可调整筛选条件，或点击右上角“新建采购申请”开始填写。' : '可调整筛选条件查看已有零星采购记录。'"
+            :empty-description="canCreateSpotProcurement ? '可调整筛选条件，或直接新建零星采购申请。' : '当前账号仅可查阅可见范围内的零星采购记录，可调整筛选条件查看。'"
           />
+          <div
+            v-if="canCreateSpotProcurement"
+            class="spot-procurement-empty-actions"
+          >
+            <t-button
+              theme="primary"
+              size="small"
+              @click="openCreate"
+            >
+              新建零星采购
+            </t-button>
+          </div>
         </div>
         <footer class="jg-ledger-card__footer spot-procurement-footer">
           <span>共 {{ listMeta.total }} 条 · 第 {{ listMeta.page }} / {{ listMeta.totalPages || 1 }} 页</span>
@@ -1914,6 +1931,12 @@ onMounted(() => {
 .export-error {
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
+}
+
+.spot-procurement-empty-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--jg-space-sm);
 }
 
 @media (max-width: 767px) {

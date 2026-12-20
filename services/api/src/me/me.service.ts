@@ -2054,7 +2054,15 @@ export class MeService {
 
     const takeoverContractIds = [...new Set(takeovers.map((row) => row.contractId))];
     const takeoverVersionIds = [...new Set(takeovers.map((row) => row.contractVersionId))];
-    const [contractVersions, takeoverContracts, takeoverVersions, templateDrafts, userFormDrafts] = await Promise.all([
+    const [
+      contractVersions,
+      takeoverContracts,
+      takeoverVersions,
+      templateDrafts,
+      userFormDrafts,
+      expenseClaimDrafts,
+      generalProcurementDrafts
+    ] = await Promise.all([
       contractIds.length
         ? this.prisma.contractVersion.findMany({
             where: { contractId: { in: contractIds }, status: "draft" },
@@ -2075,7 +2083,9 @@ export class MeService {
           })
         : Promise.resolve([]),
       this.myTemplateDraftWorkItems(userId),
-      this.myUserFormDraftWorkItems(userId, projectNameById)
+      this.myUserFormDraftWorkItems(userId, projectNameById),
+      this.myExpenseClaimDraftWorkItems(userId, projectNameById),
+      this.myGeneralProcurementDraftWorkItems(userId, projectNameById)
     ]);
     const contractTotal = contractVersions.length;
     const takeoverContractById = new Map(takeoverContracts.map((row) => [row.id, row]));
@@ -2195,6 +2205,8 @@ export class MeService {
         tone: "default" as const,
         updatedAt: draft.updatedAt
       })),
+      ...expenseClaimDrafts.items,
+      ...generalProcurementDrafts.items,
       ...templateDrafts.items,
       ...userFormDrafts.items
     ];
@@ -2220,7 +2232,8 @@ export class MeService {
     }
 
     const total = contractTotal + settlementTotal + takeoverTotal +
-      procurementTotal + paymentTotal + templateDrafts.total + userFormDrafts.total;
+      procurementTotal + paymentTotal + expenseClaimDrafts.total +
+      generalProcurementDrafts.total + templateDrafts.total + userFormDrafts.total;
     const sorted = businessDrafts
       .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime());
     const recent = sorted.filter((entry) => entry.agingStatus !== "stale").slice(0, 30);
@@ -2287,6 +2300,200 @@ export class MeService {
           updatedAt: draft.updatedAt
         }
       ];
+    });
+    return { items, total: items.length };
+  }
+
+  private async myExpenseClaimDraftWorkItems(
+    userId: string,
+    projectNameById: ReadonlyMap<string, string>
+  ): Promise<{
+    items: Array<WorkItem & { updatedAt: Date }>;
+    total: number;
+  }> {
+    const client = (
+      this.prisma as unknown as {
+        expenseClaim?: PrismaService["expenseClaim"];
+      }
+    ).expenseClaim;
+    if (typeof client?.findMany !== "function") {
+      return { items: [], total: 0 };
+    }
+    const rows = await client.findMany({
+      where: {
+        status: "draft",
+        voidedAt: null,
+        OR: [{ applicantUserId: userId }, { handledByUserId: userId }]
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        code: true,
+        claimType: true,
+        generalProcurementId: true,
+        projectId: true,
+        reason: true,
+        requestedAmountCents: true,
+        applicantNameSnapshot: true,
+        handledByNameSnapshot: true,
+        payeeNameSnapshot: true,
+        createdAt: true,
+        updatedAt: true
+      }
+    });
+    const draftRows = rows.filter((row) => {
+      const status = (row as { status?: string }).status;
+      return status === undefined || status === "draft";
+    });
+    if (!draftRows.length) {
+      return { items: [], total: 0 };
+    }
+    const missingProjectIds = [
+      ...new Set(
+        draftRows.flatMap((row) =>
+          row.projectId && !projectNameById.has(row.projectId) ? [row.projectId] : []
+        )
+      )
+    ];
+    const extraProjectNames =
+      missingProjectIds.length && typeof this.prisma.project?.findMany === "function"
+        ? await this.projectNames(missingProjectIds)
+        : new Map<string, string>();
+    const items = draftRows.map((draft): WorkItem & { updatedAt: Date } => {
+      const label =
+        draft.claimType === "loan"
+          ? "暂支备用金"
+          : draft.claimType === "reimbursement"
+            ? "费用报销"
+            : draft.generalProcurementId
+              ? "综合采购付款"
+              : "零星费用";
+      const reason = cleanOptionalText(draft.reason);
+      const applicantName = cleanOptionalText(draft.applicantNameSnapshot);
+      const handlerName = cleanOptionalText(draft.handledByNameSnapshot) ?? applicantName;
+      return {
+        id: `expense-claim-draft:${draft.id}`,
+        type: "draft" as const,
+        title: reason ? `${label}：${reason}` : `${label}草稿`,
+        summary: reason ?? `${label}草稿`,
+        payeeName: cleanOptionalText(draft.payeeNameSnapshot),
+        ...(applicantName ? { applicantName } : {}),
+        ...(handlerName ? { handlerName } : {}),
+        submittedAt: toIsoDate(draft.createdAt ?? draft.updatedAt),
+        projectName: draft.projectId
+          ? (projectNameById.get(draft.projectId) ?? extraProjectNames.get(draft.projectId) ?? "所属项目")
+          : "公司日常",
+        ...(draft.projectId ? { projectId: draft.projectId } : {}),
+        businessCode: draft.code,
+        businessType: "expense_claim",
+        businessId: draft.id,
+        amountText:
+          draft.requestedAmountCents != null
+            ? this.amountText(draft.requestedAmountCents)
+            : "—",
+        currentNode: `${label}草稿`,
+        [workItemNoticeAt]: draft.updatedAt,
+        stayedText: this.stayedText(draft.updatedAt),
+        nextAction: "继续填写费用",
+        targetPath: `/费用与报销/${encodeURIComponent(draft.id)}`,
+        tone: "default" as const,
+        updatedAt: draft.updatedAt
+      };
+    });
+    return { items, total: items.length };
+  }
+
+  private async myGeneralProcurementDraftWorkItems(
+    userId: string,
+    projectNameById: ReadonlyMap<string, string>
+  ): Promise<{
+    items: Array<WorkItem & { updatedAt: Date }>;
+    total: number;
+  }> {
+    const client = (
+      this.prisma as unknown as {
+        generalProcurement?: PrismaService["generalProcurement"];
+      }
+    ).generalProcurement;
+    if (typeof client?.findMany !== "function") {
+      return { items: [], total: 0 };
+    }
+    const rows = await client.findMany({
+      where: {
+        applicantUserId: userId,
+        status: "draft",
+        closedAt: null
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        code: true,
+        projectId: true,
+        reason: true,
+        requestedAmountCents: true,
+        estimatedAmount: true,
+        applicantNameSnapshot: true,
+        createdAt: true,
+        updatedAt: true
+      }
+    });
+    const draftRows = rows.filter((row) => {
+      const status = (row as { status?: string }).status;
+      return status === undefined || status === "draft";
+    });
+    if (!draftRows.length) {
+      return { items: [], total: 0 };
+    }
+    const missingProjectIds = [
+      ...new Set(
+        draftRows.flatMap((row) =>
+          row.projectId && !projectNameById.has(row.projectId) ? [row.projectId] : []
+        )
+      )
+    ];
+    const extraProjectNames =
+      missingProjectIds.length && typeof this.prisma.project?.findMany === "function"
+        ? await this.projectNames(missingProjectIds)
+        : new Map<string, string>();
+    const items = draftRows.map((draft): WorkItem & { updatedAt: Date } => {
+      const reason = cleanOptionalText(draft.reason);
+      const applicantName = cleanOptionalText(draft.applicantNameSnapshot);
+      const estimatedCents =
+        (draft.requestedAmountCents == null || draft.requestedAmountCents === 0n) &&
+        draft.estimatedAmount != null
+          ? BigInt(
+              new Prisma.Decimal(draft.estimatedAmount.toString())
+                .mul(100)
+                .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                .toFixed(0)
+            )
+          : draft.requestedAmountCents;
+      return {
+        id: `general-procurement-draft:${draft.id}`,
+        type: "draft" as const,
+        title: reason ? `综合采购申请：${reason}` : "综合采购申请草稿",
+        summary: reason ?? "综合采购申请草稿",
+        ...(applicantName ? { applicantName, handlerName: applicantName } : {}),
+        submittedAt: toIsoDate(draft.createdAt ?? draft.updatedAt),
+        projectName: draft.projectId
+          ? (projectNameById.get(draft.projectId) ?? extraProjectNames.get(draft.projectId) ?? "所属项目")
+          : "公司日常",
+        ...(draft.projectId ? { projectId: draft.projectId } : {}),
+        businessCode: draft.code,
+        businessType: "general_procurement",
+        businessId: draft.id,
+        amountText:
+          estimatedCents != null && estimatedCents > 0n
+            ? this.amountText(estimatedCents)
+            : "—",
+        currentNode: "综合采购草稿",
+        [workItemNoticeAt]: draft.updatedAt,
+        stayedText: this.stayedText(draft.updatedAt),
+        nextAction: "继续填写采购",
+        targetPath: `/综合采购申请/${encodeURIComponent(draft.id)}`,
+        tone: "default" as const,
+        updatedAt: draft.updatedAt
+      };
     });
     return { items, total: items.length };
   }

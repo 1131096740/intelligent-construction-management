@@ -1182,7 +1182,7 @@ export class AffiliateClearingAuthorityService {
         coverageKey: line.coverageKey
       });
       if (governedSubjectKey !== frozen.governedSubjectKey) {
-        throw new ConflictException("工资受控事项键已变化，历史接管必须失败关闭");
+        throw new ConflictException("工资清算事项标识已变化，无法继续历史接管");
       }
       return { ...frozen, governedSubjectKey, authorityVersionId: authority.id };
     }
@@ -1209,7 +1209,7 @@ export class AffiliateClearingAuthorityService {
       obligation.obligationId
     );
     if (governedSubjectKey !== frozen.governedSubjectKey) {
-      throw new ConflictException("保证金受控事项键已变化，历史接管必须失败关闭");
+      throw new ConflictException("保证金清算事项标识已变化，无法继续历史接管");
     }
     return { ...frozen, governedSubjectKey, authorityVersionId: authority.id };
   }

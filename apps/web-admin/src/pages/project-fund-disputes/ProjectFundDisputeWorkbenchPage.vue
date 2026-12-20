@@ -359,10 +359,10 @@ function selectEntryAction(
 }
 
 const actionTitle = computed(() => ({
-  submit: "提交一般争议资金",
-  attest: "见证一般争议资金",
+  submit: "提交争议冻结资金",
+  attest: "见证争议冻结资金",
   confirm: "确认进入正式经营账",
-  return: "退回一般争议资金"
+  return: "退回争议冻结资金"
 }[pendingAction.value]));
 const actionDescription = computed(() => ({
   submit: "提交后会锁定本次金额、依据、业务日期和附件，后续复核确认将以本次内容为准。",
@@ -384,7 +384,7 @@ async function loadInitial() {
       await resolveDeepLinkedRecord(routeRecordId.value, !hasExplicitProjectQuery);
     }
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "加载一般争议资金工作台失败");
+    errorMessage.value = formatUnknownApiError(error, "加载争议冻结资金失败");
   } finally {
     loading.value = false;
   }
@@ -513,7 +513,7 @@ function chooseHolder(value: string) {
 async function uploadProjectFundDisputeEvidenceWithCapability(file: File, fileName: string) {
   const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
   const operationAllowed = capability.prepare;
-  if (!operationAllowed) throw new Error("当前岗位没有一般争议资金权限");
+  if (!operationAllowed) throw new Error("当前岗位没有争议冻结资金权限");
   return uploadPrivateFile(file, fileName, crypto.randomUUID());
 }
 
@@ -522,7 +522,7 @@ async function persistProjectFundDisputeDraftWithCapability(
 ) {
   const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
   const operationAllowed = capability.prepare;
-  if (!operationAllowed) throw new Error("当前岗位没有一般争议资金权限");
+  if (!operationAllowed) throw new Error("当前岗位没有争议冻结资金权限");
   return saveProjectFundDisputeDraft(body);
 }
 
@@ -589,9 +589,9 @@ async function saveDraft() {
     });
     draftVisible.value = false;
     await loadWorkbench();
-    await toastSuccess("一般争议资金草稿已保存，尚未进入正式账");
+    await toastSuccess("争议冻结资金草稿已保存，尚未进入正式账");
   } catch (error) {
-    draftErrorMessage.value = formatUnknownApiError(error, "保存一般争议资金草稿失败");
+    draftErrorMessage.value = formatUnknownApiError(error, "保存争议冻结资金草稿失败");
   } finally {
     submitting.value = false;
   }
@@ -602,7 +602,7 @@ async function submitProjectFundDisputeWithCapability(
 ) {
   const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
   const operationAllowed = capability.submit;
-  if (!operationAllowed) throw new Error("当前岗位不能提交一般争议资金");
+  if (!operationAllowed) throw new Error("当前岗位不能提交争议冻结资金");
   return transitionProjectFundDispute(entry.id, {
     action: "submit",
     expectedRevision: entry.revision,
@@ -616,7 +616,7 @@ async function attestProjectFundDisputeWithCapability(
 ) {
   const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
   const operationAllowed = capability.attest;
-  if (!operationAllowed) throw new Error("当前岗位不能见证一般争议资金");
+  if (!operationAllowed) throw new Error("当前岗位不能见证争议冻结资金");
   return transitionProjectFundDispute(entry.id, {
     action: "attest",
     expectedRevision: entry.revision,
@@ -630,7 +630,7 @@ async function confirmProjectFundDisputeWithCapability(
 ) {
   const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
   const operationAllowed = capability.confirm;
-  if (!operationAllowed) throw new Error("当前岗位不能确认一般争议资金");
+  if (!operationAllowed) throw new Error("当前岗位不能确认争议冻结资金");
   return transitionProjectFundDispute(entry.id, {
     action: "confirm",
     expectedRevision: entry.revision,
@@ -645,7 +645,7 @@ async function returnProjectFundDisputeWithCapability(
 ) {
   const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
   const operationAllowed = capability.return;
-  if (!operationAllowed) throw new Error("当前岗位不能退回一般争议资金");
+  if (!operationAllowed) throw new Error("当前岗位不能退回争议冻结资金");
   return transitionProjectFundDispute(entry.id, {
     action: "return",
     expectedRevision: entry.revision,
@@ -857,8 +857,26 @@ async function sha256File(file: File) {
         </JgFilterBar>
       </template>
 
+      <t-empty
+        v-if="!loading && sortedFilteredRows.length === 0"
+        title="暂无争议冻结资金记录"
+        :description="capabilities.prepare ? '可按项目登记争议冻结资金分录，待争议解决后再办理释放。' : '当前岗位为只读或核对视图，暂无可查阅的争议冻结资金记录。'"
+      >
+        <template
+          v-if="capabilities.prepare"
+          #action
+        >
+          <t-button
+            theme="primary"
+            size="medium"
+            @click="openCreate"
+          >
+            登记争议冻结资金
+          </t-button>
+        </template>
+      </t-empty>
       <div
-        v-if="!isCompact"
+        v-else-if="!isCompact"
         class="desktop-table"
       >
         <JgLedgerTable

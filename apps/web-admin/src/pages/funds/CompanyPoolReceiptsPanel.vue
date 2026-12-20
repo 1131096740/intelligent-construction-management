@@ -104,18 +104,21 @@ onMounted(() => {
         <t-select
           v-model="filters.scopeKey"
           :options="accountOptions"
+          aria-label="按收款账户筛选"
           class="filter-select"
           @change="load"
         />
         <t-select
           v-model="filters.receiptCategory"
           :options="categoryOptions"
+          aria-label="按入账分类筛选"
           class="filter-select"
           @change="load"
         />
         <t-select
           v-model="filters.status"
           :options="statusOptions"
+          aria-label="按单据状态筛选"
           class="filter-select"
           @change="load"
         />

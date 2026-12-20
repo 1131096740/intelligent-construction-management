@@ -22,6 +22,7 @@ import {
   type RequestConstructionPaymentCorrectionPayload
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate } from "../../../lib/date-display";
@@ -618,10 +619,13 @@ async function submitCorrectionConfirmation() {
     size="large"
   >
     <div class="construction-paid-drawer jg-surface-panel">
-      <t-alert
-        theme="info"
-        message="施工企业已付 = 施工企业直接付下游 + 施工企业转我方。它与「项目对外支付」成对定义、口径不同，不可相加；我方收到后再付下游不计入本口径。"
-      />
+      <div class="construction-paid-drawer__help-row">
+        <span>施工企业已付口径</span>
+        <JgBusinessHelp
+          title="施工企业已付口径说明"
+          text="施工企业已付 = 施工企业直接付下游 + 施工企业转我方。它与「项目对外支付」成对定义、口径不同，不可相加；我方收到后再付下游不计入本口径。"
+        />
+      </div>
       <t-alert
         v-if="isAccountantReadonly"
         theme="info"

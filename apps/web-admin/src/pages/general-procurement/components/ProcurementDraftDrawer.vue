@@ -7,6 +7,7 @@ import { createProcurement, ProcurementHttpError, ProcurementPreflightError, fet
 import { formatUnknownApiError } from "../../../api/error-message";
 import GeneralProcurementRequestGrid from "./GeneralProcurementRequestGrid.vue";
 import LegacyProcurementDraftDrawer from "./LegacyProcurementDraftDrawer.vue";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 const props = defineProps<{ visible: boolean; detail?: ProcurementDetail }>();
 const emit = defineEmits<{ "update:visible": [value: boolean]; saved: [id: string]; "dirty-change": [dirty: boolean] }>();
@@ -183,7 +184,13 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         v-if="scope === 'project'"
         class="request-field"
       >
-        <label class="request-field__label">所属项目 <span class="request-field__required">*</span></label>
+        <label class="request-field__label">
+          所属项目 <span class="request-field__required">*</span>
+          <JgBusinessHelp
+            title="项目成本归属说明"
+            text="成本归属：归属本项目（无需指定单一承担公司；后续实际采购和付款时再选择主体公司或公共现金）。"
+          />
+        </label>
         <t-select
           v-model="projectId"
           :options="options?.projects.map(item => ({ value: item.id, label: item.name })) ?? []"
@@ -193,11 +200,6 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
           filterable
         />
       </div>
-      <t-alert
-        v-if="scope === 'project'"
-        theme="info"
-        message="成本归属：归属本项目（无需指定单一承担公司；后续实际采购和付款时再选择主体公司或公共现金）。"
-      />
       <div
         v-else
         class="request-field"

@@ -12,7 +12,13 @@
         >
           ← 返回合同工作台
         </t-button>
-        <h1>已签合同补录</h1>
+        <h1>
+          已签合同补录
+          <JgBusinessHelp
+            title="三类合同主体边界说明"
+            text="① 表外合同 = 施工企业（甲方）↔ 下游合作单位（乙方）；② 对上合同 = 施工企业（甲方）↔ 我方参与公司（乙方，仅内部往来，绝非业主合同）；③ 业主主合同 = 业主单位（甲方）↔ 施工企业（乙方，总包主合同基准，用于下游超额风控）。"
+          />
+        </h1>
         <t-tag
           variant="light"
           theme="warning"
@@ -39,12 +45,6 @@
       </div>
     </header>
 
-    <t-alert
-      theme="info"
-      title="三类合同主体边界说明（严禁混类）"
-      message="① 表外合同 = 施工企业（甲方）↔ 下游合作单位（乙方）；② 对上合同 = 施工企业（甲方）↔ 我方参与公司（乙方，仅内部往来，绝非业主合同）；③ 业主主合同 = 业主单位（甲方）↔ 施工企业（乙方，总包主合同基准，用于下游超额风控）。"
-    />
-
     <t-card
       :bordered="true"
       class="signed-record-project-card"
@@ -57,6 +57,7 @@
             :options="projectOptions"
             filterable
             :loading="projectsLoading"
+            aria-label="选择已签合同补录所属项目"
             placeholder="请选择要办理已签合同补录的项目"
             @change="handleProjectChange"
           />
@@ -149,6 +150,7 @@
 
 <script setup lang="ts">
 import { defineAsyncComponent, onMounted, ref, watch } from "vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";

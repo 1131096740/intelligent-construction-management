@@ -14,11 +14,11 @@ const QUERY_LIST_MAX_LENGTH = 2_048;
 
 export class OperatingProjectionScopedQueryDto {
   @ValidateIf((_object, value) => value !== undefined)
-  @IsString({ message: "经营投影截止日期必须是字符串" })
-  @MaxLength(QUERY_VALUE_MAX_LENGTH, { message: "经营投影截止日期不能超过 256 个字符" })
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "经营投影截止日期必须是 YYYY-MM-DD" })
+  @IsString({ message: "经营汇总截止日期必须是字符串" })
+  @MaxLength(QUERY_VALUE_MAX_LENGTH, { message: "经营汇总截止日期不能超过 256 个字符" })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "经营汇总截止日期必须是 YYYY-MM-DD" })
   @IsDateString({ strict: true, strictSeparator: true }, {
-    message: "经营投影截止日期必须是真实日历日期"
+    message: "经营汇总截止日期必须是真实日历日期"
   })
   asOf?: string;
 
@@ -67,9 +67,9 @@ export class OperatingProjectionCompanyQueryDto extends OperatingProjectionScope
 }
 
 class OperatingProjectionAsOfScopeQueryDto extends OperatingProjectionScopedQueryDto {
-  @IsString({ message: "经营投影范围必须是字符串" })
-  @MaxLength(QUERY_VALUE_MAX_LENGTH, { message: "经营投影范围不能超过 256 个字符" })
-  @IsIn(SCOPE_KINDS, { message: "经营投影范围必须是单项目、公司或多项目" })
+  @IsString({ message: "经营汇总范围必须是字符串" })
+  @MaxLength(QUERY_VALUE_MAX_LENGTH, { message: "经营汇总范围不能超过 256 个字符" })
+  @IsIn(SCOPE_KINDS, { message: "经营汇总范围必须是单项目、公司或多项目" })
   scopeKind!: "project" | "company" | "projects";
 
   @ValidateIf((_object, value) => value !== undefined)
@@ -97,15 +97,15 @@ class OperatingProjectionDetailQueryDto extends OperatingProjectionScopedQueryDt
   numericProtocolVersion?: "1" | "2";
 
   @ValidateIf((_object, value) => value !== undefined)
-  @IsString({ message: "经营投影明细游标必须是字符串" })
-  @MaxLength(QUERY_LIST_MAX_LENGTH, { message: "经营投影明细游标不能超过 2048 个字符" })
+  @IsString({ message: "经营汇总明细游标必须是字符串" })
+  @MaxLength(QUERY_LIST_MAX_LENGTH, { message: "经营汇总明细游标不能超过 2048 个字符" })
   cursor?: string;
 
   @ValidateIf((_object, value) => value !== undefined)
-  @IsString({ message: "经营投影明细每页条数必须是字符串" })
-  @MaxLength(QUERY_VALUE_MAX_LENGTH, { message: "经营投影明细每页条数不能超过 256 个字符" })
+  @IsString({ message: "经营汇总明细每页条数必须是字符串" })
+  @MaxLength(QUERY_VALUE_MAX_LENGTH, { message: "经营汇总明细每页条数不能超过 256 个字符" })
   @Matches(/^(?:[1-9]|[1-9]\d|1\d\d|200)$/, {
-    message: "经营投影明细每页条数必须是 1 到 200 的十进制整数"
+    message: "经营汇总明细每页条数必须是 1 到 200 的十进制整数"
   })
   pageSize?: string;
 }
@@ -123,15 +123,15 @@ export class OperatingProjectionAsOfDetailQueryDto extends OperatingProjectionAs
   numericProtocolVersion?: "1" | "2";
 
   @ValidateIf((_object, value) => value !== undefined)
-  @IsString({ message: "经营投影明细游标必须是字符串" })
-  @MaxLength(QUERY_LIST_MAX_LENGTH, { message: "经营投影明细游标不能超过 2048 个字符" })
+  @IsString({ message: "经营汇总明细游标必须是字符串" })
+  @MaxLength(QUERY_LIST_MAX_LENGTH, { message: "经营汇总明细游标不能超过 2048 个字符" })
   cursor?: string;
 
   @ValidateIf((_object, value) => value !== undefined)
-  @IsString({ message: "经营投影明细每页条数必须是字符串" })
-  @MaxLength(QUERY_VALUE_MAX_LENGTH, { message: "经营投影明细每页条数不能超过 256 个字符" })
+  @IsString({ message: "经营汇总明细每页条数必须是字符串" })
+  @MaxLength(QUERY_VALUE_MAX_LENGTH, { message: "经营汇总明细每页条数不能超过 256 个字符" })
   @Matches(/^(?:[1-9]|[1-9]\d|1\d\d|200)$/, {
-    message: "经营投影明细每页条数必须是 1 到 200 的十进制整数"
+    message: "经营汇总明细每页条数必须是 1 到 200 的十进制整数"
   })
   pageSize?: string;
 }

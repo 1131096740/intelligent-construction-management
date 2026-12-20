@@ -1,20 +1,40 @@
 <template>
   <t-card class="operating-metric-panel">
     <h2>{{ title }}</h2>
-    <dl>
+    <dl v-if="filtered.visibleItems.length">
       <div
-        v-for="item in items"
+        v-for="item in filtered.visibleItems"
         :key="item.label"
       >
         <dt>{{ item.label }}</dt>
         <dd>{{ item.value }}</dd>
       </div>
     </dl>
+    <p
+      v-else-if="filtered.hiddenZeroCount > 0"
+      class="operating-metric-panel__zero-note"
+    >
+      本区块 {{ filtered.hiddenZeroCount }} 项明细当前均为 ¥0.00
+    </p>
   </t-card>
 </template>
 
 <script setup lang="ts">
-defineProps<{ title: string; items: readonly { label: string; value: string }[] }>();
+import { computed } from "vue";
+import { filterOperatingMetricItems } from "../project-operating-metrics";
+
+const props = withDefaults(
+  defineProps<{
+    title: string;
+    items: readonly { label: string; value: string }[];
+    showZeroItems?: boolean;
+  }>(),
+  {
+    showZeroItems: true
+  }
+);
+
+const filtered = computed(() => filterOperatingMetricItems(props.items, props.showZeroItems));
 </script>
 
 <style scoped>
@@ -54,5 +74,10 @@ dd {
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
   font-variant-numeric: tabular-nums;
+}
+.operating-metric-panel__zero-note {
+  margin: var(--jg-space-md) 0 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
 }
 </style>

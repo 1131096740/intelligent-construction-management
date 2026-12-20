@@ -104,8 +104,8 @@ const projectedBalanceText = computed<string | null>(() => {
 
 const emptyCompanyMessage = computed(() =>
   isOwnerDirectMode.value
-    ? "当前项目尚未绑定我方自营总包公司，请先在「项目设置」完成总包公司绑定后，系统将自动核对该公司账户最近核对基准日与三态余额口径。"
-    : "请先选择我方合同（带出收款我方公司），系统将自动核对该公司账户最近核对基准日与三态余额口径。"
+    ? "当前项目尚未绑定我方自营总包公司，请先在「项目设置」完成总包公司绑定后，系统将自动核对该公司账户最近核对基准日与余额口径。"
+    : "请先选择我方合同（带出收款我方公司），系统将自动核对该公司账户最近核对基准日与余额口径。"
 );
 
 const missingOpeningFallbackMessage = computed(() =>

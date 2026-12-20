@@ -666,7 +666,7 @@ describe("SpotProcurementReceiptPdfService", () => {
           sourceRevisionNo: 2,
           reviewId: "review-approved-2",
           errorType: "StorageError",
-          errorSummary: "收货确认单生成失败，可稍后重试"
+          errorSummary: "历史收货单生成失败，可稍后重试"
         }
       })
     );

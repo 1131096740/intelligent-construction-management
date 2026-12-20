@@ -840,7 +840,7 @@ describe("OperatingProjectionService", () => {
       projectId: project.id,
       counterpartyId: "owner-1"
     })).rejects.toMatchObject({ status: 413,
-      message: "经营投影完整性数据超出安全预算，请收窄项目或主体筛选" });
+      message: "经营汇总核验数据量超出安全上限，请收窄项目或主体筛选" });
     expect(tx.$queryRaw.mock.calls.some(([query]) =>
       (query as { strings: readonly string[] }).strings.join(" ").includes('SUM(candidate."snapshotBytes")')
     )).toBe(true);
@@ -1713,7 +1713,7 @@ describe("OperatingProjectionService", () => {
       sourceType: "owner_settlement",
       costCategoryCode: "other_project_cost"
     }))
-      .rejects.toMatchObject({ status: 413, message: "经营投影完整性数据超出安全预算，请收窄项目或主体筛选" });
+      .rejects.toMatchObject({ status: 413, message: "经营汇总核验数据量超出安全上限，请收窄项目或主体筛选" });
     expect(queryOrder).toEqual(["clock", "work", "restriction"]);
     expect(tx.operatingFact.findMany).not.toHaveBeenCalled();
     expect(tx.operatingImpactEntry.findMany).not.toHaveBeenCalled();
@@ -1761,7 +1761,7 @@ describe("OperatingProjectionService", () => {
       projectId: project.id,
       counterpartyId: "counterparty-1"
     }))
-      .rejects.toMatchObject({ status: 413, message: "经营投影完整性数据超出安全预算，请收窄项目或主体筛选" });
+      .rejects.toMatchObject({ status: 413, message: "经营汇总核验数据量超出安全上限，请收窄项目或主体筛选" });
     expect(queryOrder).toEqual(["clock", "work", "restriction"]);
     expect(tx.operatingFact.findMany).not.toHaveBeenCalled();
     expect(tx.operatingImpactEntry.findMany).not.toHaveBeenCalled();
@@ -2183,7 +2183,7 @@ describe("OperatingProjectionService", () => {
     const result = service.exportView("user-1", { scopeKind: "project", projectId: project.id },
       "password", "project_operating_ledger_detail");
     if (label === null) {
-      await expect(result).rejects.toMatchObject({ status: 409, message: "经营投影存在未识别的成本分类，已拒绝导出" });
+      await expect(result).rejects.toMatchObject({ status: 409, message: "经营汇总存在未识别的成本分类，已拒绝导出" });
       expect(audit.record).not.toHaveBeenCalled();
     } else {
       const content = await readUtf8Stream((await result).stream);
@@ -2659,7 +2659,7 @@ describe("退款经营投影按实际账户收付", () => {
     const findFacts = data.tx.operatingFact.findMany;
     data.tx.operatingFact.findMany = jest.fn(async (query: { where: { OR?: unknown; sourceType?: unknown } }) =>
       query.where.OR ? [{ id: "legacy-cash-fact" }] : findFacts(query));
-    await expect(data.service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("已投影的同源支付");
+    await expect(data.service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("重复计入的同源支付");
   });
   it("退款关联原付款但项目字段缺失时拒绝伪造项目或静默遗漏", async () => {
     await expect(fixture("account-b", { missingRefundProject: true }).service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("原付款或读取时间不一致");

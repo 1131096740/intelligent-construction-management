@@ -11,6 +11,10 @@
         <div>
           <h2 id="project-financing-quota-title">
             项目垫资额度
+            <JgBusinessHelp
+              title="固定资金分配顺序"
+              text="自有资金优先，不足部分再由垫资额度补足；使用人不能手工调整或重排两类资金。"
+            />
           </h2>
           <p>额度使用记录与实际付款分配均以系统台账为准。</p>
         </div>
@@ -19,7 +23,7 @@
             theme="primary"
             variant="light"
           >
-            权威台账
+            正式台账
           </t-tag>
         </div>
       </div>
@@ -50,13 +54,6 @@
         :message="terminationLaunchError"
         class="request-alert"
       />
-
-      <t-alert
-        theme="info"
-        title="固定资金分配顺序"
-      >
-        <strong>自有资金优先</strong>，不足部分再由<strong>垫资额度补足</strong>；使用人不能手工调整或重排两类资金。
-      </t-alert>
 
       <div class="summary-grid">
         <div class="summary-item">
@@ -409,7 +406,7 @@
         <t-alert
           theme="error"
           title="终止后立即阻止新占用"
-          message="本操作不删除、不释放、不重排既有资金使用和冲正历史；后续合法退款或冲正仍以服务端权威台账为准。"
+          message="本操作不删除、不释放、不重排既有资金使用和冲正历史；后续合法退款或冲正仍以系统正式台账为准。"
         />
         <div class="termination-impact">
           <span>当前已占用</span>
@@ -506,6 +503,7 @@ import {
 } from "../../../app/use-table-preferences";
 import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../../components/ApprovalProgressPanel.vue";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";

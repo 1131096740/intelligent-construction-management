@@ -323,6 +323,7 @@ onMounted(load);
           v-model="filters.scopeKey"
           :options="accountOptions"
           placeholder="收款账户"
+          aria-label="按收款账户筛选"
           class="fund-receipt-panel__filter"
         />
         <t-select
@@ -330,24 +331,28 @@ onMounted(load);
           :options="projectOptions"
           filterable
           placeholder="收入归属"
+          aria-label="按收入归属筛选"
           class="fund-receipt-panel__filter"
         />
         <t-select
           v-model="filters.incomeCategory"
           :options="categoryOptions"
           placeholder="收入分类"
+          aria-label="按收入分类筛选"
           class="fund-receipt-panel__filter"
         />
         <t-select
           v-model="filters.status"
           :options="statusOptions"
           placeholder="单据状态"
+          aria-label="按单据状态筛选"
           class="fund-receipt-panel__filter"
         />
         <t-select
           v-model="filters.openingTreatment"
           :options="treatmentOptions"
           placeholder="余额口径"
+          aria-label="按余额口径筛选"
           class="fund-receipt-panel__filter"
         />
         <t-checkbox v-model="filters.includeReversed">

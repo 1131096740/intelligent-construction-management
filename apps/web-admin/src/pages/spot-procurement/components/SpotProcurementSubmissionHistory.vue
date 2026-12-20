@@ -3,6 +3,7 @@ import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
 import type { SpotProcurementDetailReadModel } from "../../../api/spot-procurement.api";
 import { formatBusinessEntryReadonlyValue } from "../../../lib/business-entry-adapters";
 import { formatBeijingDateTime } from "../../../lib/date-display";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 
 type Snapshot = SpotProcurementDetailReadModel["entrySnapshots"][number];
 
@@ -22,12 +23,14 @@ function displayValue(field: BusinessEntryFieldDefinition, values: Record<string
     class="spot-entry-history"
     aria-label="采购申请提交记录"
   >
-    <h3>历史提交记录</h3>
-    <t-alert
-      v-if="props.snapshots.length"
-      theme="info"
-      message="以下内容来自提交时冻结的填写定义与业务值，不随当前规则变化。"
-    />
+    <h3>
+      历史提交记录
+      <JgBusinessHelp
+        v-if="props.snapshots.length"
+        title="历史提交记录说明"
+        text="以下内容来自提交时冻结的填写定义与业务值，不随当前规则变化。"
+      />
+    </h3>
     <p v-if="!props.snapshots.length">
       当前尚处于草稿阶段，提交审批后会自动留存冻结记录。
     </p>

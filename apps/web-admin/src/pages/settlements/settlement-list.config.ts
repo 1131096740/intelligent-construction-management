@@ -365,7 +365,7 @@ export const settlementRules = [
 ];
 
 export const settlementPaginationBlockReason =
-  "台账按服务端分页与条件检索展示；页签计数反映当前账号可见范围，筛选条件作用于全部可见结算记录。";
+  "台账按系统分页与条件检索展示；页签计数反映当前账号可见范围，筛选条件作用于全部可见结算记录。";
 
 export function emptySettlementLedgerFilters(): SettlementLedgerFilters {
   return {

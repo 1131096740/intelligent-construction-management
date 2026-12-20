@@ -19,23 +19,23 @@ import { FUND_MOVEMENT_KINDS } from "./fund-movement.domain";
 const FUND_MOVEMENT_DIRECTIONS = ["increase", "decrease", "neutral"] as const;
 
 export class FundMovementLegDto {
-  @IsIn(["source", "beneficiary"], { message: "资金移动分腿角色不正确" })
+  @IsIn(["source", "beneficiary"], { message: "资金调拨明细角色不正确" })
   role!: "source" | "beneficiary";
 
   @IsRequiredText({
-    requiredMessage: "资金移动分腿项目不能为空",
-    typeMessage: "资金移动分腿项目必须是文字",
-    blankMessage: "资金移动分腿项目不能为空白"
+    requiredMessage: "资金调拨明细项目不能为空",
+    typeMessage: "资金调拨明细项目必须是文字",
+    blankMessage: "资金调拨明细项目不能为空白"
   })
-  @IsMaxUnicodeTextLength({ max: 128, message: "资金移动分腿项目标识不能超过 128 个字符" })
+  @IsMaxUnicodeTextLength({ max: 128, message: "资金调拨明细项目标识不能超过 128 个字符" })
   projectId!: string;
 
   @IsRequiredText({
-    requiredMessage: "资金移动分腿公司不能为空",
-    typeMessage: "资金移动分腿公司必须是文字",
-    blankMessage: "资金移动分腿公司不能为空白"
+    requiredMessage: "资金调拨明细公司不能为空",
+    typeMessage: "资金调拨明细公司必须是文字",
+    blankMessage: "资金调拨明细公司不能为空白"
   })
-  @IsMaxUnicodeTextLength({ max: 128, message: "资金移动分腿公司标识不能超过 128 个字符" })
+  @IsMaxUnicodeTextLength({ max: 128, message: "资金调拨明细公司标识不能超过 128 个字符" })
   companyEntityId!: string;
 
   @IsOptional()
@@ -56,10 +56,10 @@ export class FundMovementLegDto {
   @IsMaxUnicodeTextLength({ max: 128, message: "对手公司标识不能超过 128 个字符" })
   counterpartyCompanyEntityId?: string;
 
-  @IsIn(FUND_MOVEMENT_DIRECTIONS, { message: "资金移动分腿方向不正确" })
+  @IsIn(FUND_MOVEMENT_DIRECTIONS, { message: "资金调拨明细方向不正确" })
   direction!: (typeof FUND_MOVEMENT_DIRECTIONS)[number];
 
-  @Matches(/^[1-9]\d*$/u, { message: "资金移动分腿金额格式不正确" })
+  @Matches(/^[1-9]\d*$/u, { message: "资金调拨明细金额格式不正确" })
   amountCents!: string;
 
   @IsOptional()
@@ -184,9 +184,9 @@ export class CreateFundMovementDto {
   @IsMaxUnicodeTextLength({ max: 128, message: "被调整往来标识不能超过 128 个字符" })
   adjustsRelationshipEntryId?: string;
 
-  @IsArray({ message: "资金移动分腿必须是数组" })
-  @ArrayMinSize(2, { message: "资金移动至少需要两条分腿" })
-  @ArrayMaxSize(2, { message: "资金移动最多只能有两条分腿" })
+  @IsArray({ message: "资金调拨明细必须是数组" })
+  @ArrayMinSize(2, { message: "资金调拨至少需要两条明细" })
+  @ArrayMaxSize(2, { message: "资金调拨最多只能有两条明细" })
   @ValidateNested({ each: true })
   @Type(() => FundMovementLegDto)
   legs!: FundMovementLegDto[];

@@ -375,24 +375,28 @@ describe("审批中心四视图与筛选", () => {
 });
 
 describe("审批中心统一清单行模型：状态精准化、代填区分、默认排序与原单直达", () => {
-  it("彻底告别「流程已结束」，准确映射已通过/已驳回/已撤回/已作废/审批中", () => {
+  it("彻底告别「流程已结束」，准确映射已通过/已驳回/已撤回/已作废/审批中，已办结当前待办人显示 —", () => {
     expect(approvalResultLabel("approved", null)).toBe("已通过");
     expect(approvalResultLabel("rejected", null)).toBe("已驳回");
     expect(approvalResultLabel("withdrawn", null)).toBe("已撤回");
     expect(approvalResultLabel("voided", null)).toBe("已作废");
     expect(approvalResultLabel("in_progress", null)).toBe("审批中");
     expect(approvalResultLabel("approved", "流程已结束")).toBe("已通过");
-    expect(resolveApprovalCurrentNode("流程已结束", "已通过")).toBe("已通过");
-    expect(resolveApprovalCurrentNode("流程已结束", "已驳回")).toBe("已驳回");
+    expect(resolveApprovalCurrentNode("流程已结束", "已通过")).toBe("—");
+    expect(resolveApprovalCurrentNode("流程已结束", "已驳回")).toBe("—");
+    expect(resolveApprovalCurrentNode("流程已结束", "已撤回")).toBe("—");
+    expect(resolveApprovalCurrentNode("已通过", "已通过")).toBe("—");
     expect(resolveApprovalCurrentNode("财务总监审批", "审批中")).toBe("财务总监审批");
   });
 
-  it("我参与的/我可查看行展示具体事由、原单直达路径、收款人与代填副行，且绝不出现流程已结束", () => {
+  it("我参与的/我可查看行展示具体事由、原单直达路径、收款人与代填副行，已办结当前待办人显示 — 且绝不重复状态", () => {
     const row = approvalProgressToApprovalCenterRow(progressItem());
     expect(row.statusLabel).toBe("已通过");
     expect(row.statusTheme).toBe("success");
-    expect(row.currentNode).toBe("已通过");
+    expect(row.currentNode).toBe("—");
+    expect(row.currentHandlerNames).toBeUndefined();
     expect(row.currentNode).not.toContain("流程已结束");
+    expect(row.currentNode).not.toBe("已通过");
     expect(row.businessTypeLabel).toBe("付款审批");
     expect(row.summary).toBe("二号项目混凝土商砼款（第 3 期）");
     expect(row.targetPath).toBe("/付款管理/pay-100");
@@ -428,7 +432,7 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     expect(row.targetPath).toBe("/费用与报销/ec-200");
     expect(row.amountText).toBe("¥1,850.50");
     expect(row.statusLabel).toBe("已驳回");
-    expect(row.currentNode).toBe("已驳回");
+    expect(row.currentNode).toBe("—");
     expect(row.summary).toContain("FK-2026-100");
     expect(row.summary).not.toBe("费用审批");
   });

@@ -461,7 +461,7 @@ export class OperatingProjectionService {
     if (input.numericProtocolVersion !== undefined && input.numericProtocolVersion !== 1 && input.numericProtocolVersion !== 2) throw new BadRequestException("经营读取金额协议不正确");
     const pageSize = projectionDetailPageSize(input.pageSize);
     if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 200) {
-      throw new BadRequestException("经营投影明细每页条数必须是 1 到 200 的整数");
+      throw new BadRequestException("经营汇总明细每页条数必须是 1 到 200 的整数");
     }
     const requestScope = projectionCursorRequestScope(input.scope);
     const cursor = input.cursor
@@ -482,7 +482,7 @@ export class OperatingProjectionService {
       fixedCutoffAt: cursor ? new Date(cursor.cutoffAt) : undefined
     }, async (tx, _projectIds, context, projection) => {
       if (cursor && cursor.scopeFingerprint !== projectionScopeFingerprint(context.scope)) {
-        throw new BadRequestException("经营投影明细游标范围与当前可见项目不一致");
+        throw new BadRequestException("经营汇总明细游标范围与当前可见项目不一致");
       }
       if (
         cursor &&
@@ -491,7 +491,7 @@ export class OperatingProjectionService {
           context.projectionContextFingerprint
         )
       ) {
-        throw new BadRequestException("经营投影明细上下文已变化，请重新读取首屏");
+        throw new BadRequestException("经营汇总明细上下文已变化，请重新读取首屏");
       }
       const position = cursor?.position ?? null;
       let detailPage = position?.phase === "risks"
@@ -678,8 +678,8 @@ export class OperatingProjectionService {
     if (effectiveRequestedProjectIds.some((projectId) => !visibleProjectIdSet.has(projectId))) {
       throw new ForbiddenException(
         queryInput.scope.kind === "project"
-          ? "无权读取该项目经营投影"
-          : "经营投影包含无权读取的项目"
+          ? "无权查看该项目经营汇总"
+          : "所选范围包含无权查看的项目经营汇总"
       );
     }
     const projectIds = queryInput.scope.kind === "company"
@@ -706,7 +706,7 @@ export class OperatingProjectionService {
       if (projectIds.some((projectId) =>
         !canPerform("operating_projection.detail.read", roleKeysByProject.get(projectId) ?? [])
       )) {
-        throw new ForbiddenException("当前岗位无权读取经营投影明细");
+        throw new ForbiddenException("当前岗位无权查看经营汇总明细");
       }
     }
   }
@@ -719,7 +719,7 @@ export class OperatingProjectionService {
   ) {
     const trimmedPassword = required(
       confirmationPassword,
-      "导出经营投影前必须输入当前登录密码"
+      "导出经营汇总前必须输入当前登录密码"
     );
     await this.authorizeExportScopeBeforePassword(actorUserId, input);
     await this.auth.confirmPassword(actorUserId, trimmedPassword);
@@ -1007,9 +1007,9 @@ export class OperatingProjectionService {
         SELECT CURRENT_TIMESTAMP AS "readAt",
           set_config('statement_timeout', ${String(STATEMENT_TIMEOUT_MS)}, true)
       `))[0]?.readAt;
-      if (!databaseReadAt) throw new BadRequestException("数据库未返回经营投影读取时点");
+      if (!databaseReadAt) throw new BadRequestException("数据库未返回经营汇总读取时点");
       if (input.fixedReadAt && input.fixedReadAt.getTime() > databaseReadAt.getTime()) {
-        throw new BadRequestException("经营投影游标读取时点晚于当前数据库时点");
+        throw new BadRequestException("经营汇总游标读取时点晚于当前数据库时点");
       }
       const readAt = input.fixedReadAt ?? databaseReadAt;
       const cutoffAt = input.fixedCutoffAt ?? projectionCutoff(input.asOf, readAt);
@@ -1046,8 +1046,8 @@ export class OperatingProjectionService {
       if (effectiveRequestedProjectIds.some((projectId) => !visibleProjectIdSet.has(projectId))) {
         throw new ForbiddenException(
           input.scope.kind === "project"
-            ? "无权读取该项目经营投影"
-            : "经营投影包含无权读取的项目"
+            ? "无权查看该项目经营汇总"
+            : "所选范围包含无权查看的项目经营汇总"
         );
       }
       const projectIds = input.scope.kind === "company"
@@ -1078,14 +1078,14 @@ export class OperatingProjectionService {
               roleKeysByProject.get(projectId) ?? []
             )
           )) {
-            throw new ForbiddenException("当前岗位无权读取经营投影明细");
+            throw new ForbiddenException("当前岗位无权查看经营汇总明细");
           }
         } else if (projectIds.some((projectId) =>
           !PROJECT_OVERVIEW_READ_POSITION_KEYS.some((position) =>
             (roleKeysByProject.get(projectId) ?? []).includes(position)
           )
         )) {
-          throw new ForbiddenException("经营投影包含当前岗位无权读取概览的项目");
+          throw new ForbiddenException("所选范围包含当前岗位无权查看概览的项目");
         }
       }
       const cacheEligible =
@@ -1897,7 +1897,7 @@ export class OperatingProjectionService {
           const duplicates = await tx.operatingFact.findMany({ where: { OR: legacyReferences.slice(i, i + DATABASE_IN_BATCH_SIZE), status: "confirmed", occurredAt: { lte: cutoffAt },
             confirmedAt: { lte: readAt }, createdAt: { lte: readAt }, impacts: { some: { impactKind: { in: ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"] }, createdAt: { lte: readAt } } } },
             select: { id: true }, take: 1 });
-          if (duplicates.length) throw new ConflictException("付款与历史接管存在已投影的同源支付，请先核对历史事实");
+          if (duplicates.length) throw new ConflictException("付款与历史接管存在重复计入的同源支付，请先核对历史记录");
         }
         const linkedIds = [...new Set(activeMappings.flatMap((mapping) => mapping.targetRef ? [mapping.targetRef] : []))];
         const linkedExecutions = linkedIds.length ? await tx.paymentExecution.findMany({ where: { id: { in: linkedIds }, createdAt: { lte: readAt } },
@@ -2487,7 +2487,7 @@ export class OperatingProjectionService {
         error instanceof ProjectVisibilityBudgetExceededError
       ) {
         throw new PayloadTooLargeException(
-          "经营投影完整性数据超出安全预算，请收窄项目或主体筛选"
+          "经营汇总核验数据量超出安全上限，请收窄项目或主体筛选"
         );
       }
       throw error;
@@ -3985,14 +3985,14 @@ export class OperatingProjectionReadLimiter {
         }
       }
       if (this.states.size >= 10_000) {
-        throw new HttpException("经营投影读取繁忙，请稍后重试", 429);
+        throw new HttpException("经营汇总读取繁忙，请稍后重试", 429);
       }
       state = { active: 0, startedAt: [] };
       this.states.set(actorUserId, state);
     }
     state.startedAt = state.startedAt.filter((startedAt) => startedAt > cutoff);
     if (state.active >= this.maxConcurrent || state.startedAt.length >= this.maxPerMinute) {
-      throw new HttpException("经营投影读取过于频繁，请稍后重试", 429);
+      throw new HttpException("经营汇总读取过于频繁，请稍后重试", 429);
     }
     state.active += 1;
     state.startedAt.push(now);
@@ -4149,7 +4149,7 @@ function normalizeAsOfProjectionDetailQuery(
   input: AsOfProjectionDetailQuery
 ): AsOfProjectionQuery {
   if (!["project", "company", "projects"].includes(input.scopeKind)) {
-    throw new BadRequestException("经营投影范围必须是单项目、公司或多项目");
+    throw new BadRequestException("经营汇总范围必须是单项目、公司或多项目");
   }
   const projectIds = Array.isArray(input.projectIds)
     ? input.projectIds
@@ -4166,11 +4166,11 @@ function normalizeAsOfProjectionDetailQuery(
 
 function projectionDetailPageSize(value: number | string | undefined): number {
   if (typeof value === "string" && !/^(?:[1-9]|[1-9]\d|1\d\d|200)$/.test(value)) {
-    throw new BadRequestException("经营投影明细每页条数必须是 1 到 200 的十进制整数");
+    throw new BadRequestException("经营汇总明细每页条数必须是 1 到 200 的十进制整数");
   }
   const pageSize = value === undefined ? 50 : Number(value);
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 200) {
-    throw new BadRequestException("经营投影明细每页条数必须是 1 到 200 的整数");
+    throw new BadRequestException("经营汇总明细每页条数必须是 1 到 200 的整数");
   }
   return pageSize;
 }
@@ -4285,7 +4285,7 @@ export function normalizeProjectionExportFilters(
 function projectionCutoff(value: string | undefined, readAt: Date): Date {
   if (value === undefined) return readAt;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new BadRequestException("经营投影日期必须是 YYYY-MM-DD");
+    throw new BadRequestException("经营汇总日期必须是 YYYY-MM-DD");
   }
   const [year, month, day] = value.split("-").map(Number);
   const validation = new Date(Date.UTC(year!, month! - 1, day!));
@@ -4294,7 +4294,7 @@ function projectionCutoff(value: string | undefined, readAt: Date): Date {
     validation.getUTCMonth() !== month! - 1 ||
     validation.getUTCDate() !== day
   ) {
-    throw new BadRequestException("经营投影日期不是有效日历日期");
+    throw new BadRequestException("经营汇总日期不是有效日历日期");
   }
   const parsed = new Date(`${value}T23:59:59.999+08:00`);
   if (parsed.getTime() > readAt.getTime()) {
@@ -4302,14 +4302,14 @@ function projectionCutoff(value: string | undefined, readAt: Date): Date {
       .toISOString()
       .slice(0, 10);
     if (value === readBusinessDate) return readAt;
-    throw new BadRequestException("经营投影日期不得晚于数据库读取时点");
+    throw new BadRequestException("经营汇总日期不得晚于数据库读取时点");
   }
   return parsed;
 }
 
 function assertDetailResponseWithinBudget(response: unknown): void {
   if (Buffer.byteLength(JSON.stringify(response), "utf8") > MAX_DETAIL_RESPONSE_BYTES) {
-    throw new PayloadTooLargeException("经营投影明细响应超出 8 MiB 安全预算，请缩小每页条数或筛选范围");
+    throw new PayloadTooLargeException("经营汇总明细响应超出 8 MiB 安全上限，请缩小每页条数或筛选范围");
   }
 }
 
@@ -4417,7 +4417,7 @@ function projectionExportCsvRow(
   const matches = operatingProjectionExportMatches(exportKind, sourceType, factKind,
     impactKind, evidenceLevel);
   if (matches === null) {
-    throw new ConflictException("经营投影存在未识别的来源或经营影响，已拒绝导出");
+    throw new ConflictException("经营汇总存在未识别的来源或业务记录，已拒绝导出");
   }
   if (!matches) return null;
   const risk = jsonRecord(item.reconciliationRisk);
@@ -4510,7 +4510,7 @@ function projectionExportCsvRow(
 function projectionExportCostLabel(value: unknown): string {
   if (value === null || value === undefined || value === "") return "";
   if (typeof value !== "string" || !Object.hasOwn(PRIMARY_COST_CATEGORY_LABELS, value)) {
-    throw new ConflictException("经营投影存在未识别的成本分类，已拒绝导出");
+    throw new ConflictException("经营汇总存在未识别的成本分类，已拒绝导出");
   }
   return PRIMARY_COST_CATEGORY_LABELS[value as keyof typeof PRIMARY_COST_CATEGORY_LABELS];
 }
@@ -4578,7 +4578,7 @@ class BoundedProjectionCsvFile {
   }
 
   async openReadStream() {
-    if (!this.handle || this.disposed) throw new Error("经营投影导出临时文件不可用");
+    if (!this.handle || this.disposed) throw new Error("经营汇总导出临时文件不可用");
     await this.handle.sync();
     await this.handle.close();
     this.handle = null;
@@ -4606,10 +4606,10 @@ class BoundedProjectionCsvFile {
   }
 
   private async writeChunk(chunk: string): Promise<void> {
-    if (!this.handle || this.disposed) throw new Error("经营投影导出临时文件不可用");
+    if (!this.handle || this.disposed) throw new Error("经营汇总导出临时文件不可用");
     const nextBytes = Buffer.byteLength(chunk, "utf8");
     if (this.byteLength + nextBytes > MAX_EXPORT_BYTES) {
-      throw new PayloadTooLargeException("经营投影导出文件超出 8 MiB 安全预算，请收窄项目或筛选范围");
+      throw new PayloadTooLargeException("经营汇总导出文件超出 8 MiB 安全上限，请收窄项目或筛选范围");
     }
     await this.handle.write(chunk);
     this.byteLength += nextBytes;
@@ -4618,7 +4618,7 @@ class BoundedProjectionCsvFile {
 
 function centsAsYuan(cents: string): string {
   if (!/^-?(?:0|[1-9]\d*)$/.test(cents)) {
-    throw new ConflictException("经营投影存在无效金额，已拒绝导出");
+    throw new ConflictException("经营汇总存在无效金额，已拒绝导出");
   }
   const amount = BigInt(cents);
   const negative = amount < 0n;

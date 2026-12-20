@@ -678,7 +678,7 @@ describe("SettlementReadService", () => {
       { label: "发票类型", value: "增值税专用发票" },
       { label: "税率模式", value: "单一税率" },
       { label: "默认税率", value: "13%" },
-      { label: "税务事实修订号", value: "3" }
+      { label: "税务信息版本", value: "3" }
     ]);
     expect(detail.paymentRules[0]).toMatchObject({
       id: "stage-progress",
@@ -1097,7 +1097,7 @@ describe("SettlementReadService", () => {
       { label: "发票类型", value: "—" },
       { label: "税率模式", value: "—" },
       { label: "默认税率", value: "—" },
-      { label: "税务事实修订号", value: "历史结算未保存" }
+      { label: "税务信息版本", value: "历史结算未保存" }
     ]);
   });
 

@@ -15,6 +15,7 @@
           v-model="selectedAsOfDate"
           value-type="YYYY-MM-DD"
           format="YYYY-MM-DD"
+          aria-label="选择对账基准日"
           :clearable="false"
           :disabled="loading || pdfBusy"
           @change="loadStatement"

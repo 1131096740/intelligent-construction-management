@@ -307,7 +307,7 @@ describe("contract ledger page configuration", () => {
         { label: "已生效", value: "已生效" }
       ]
     });
-    expect(contractPaginationBlockReason).toContain("服务端分页");
+    expect(contractPaginationBlockReason).toContain("系统分页");
   });
 
   it("shows version, archive, owner, createdAt, and next-node columns in the ledger without truncation", () => {

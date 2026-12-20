@@ -201,6 +201,14 @@ const WARNING_STATUSES = new Set([
 ]);
 
 const GENERIC_ENDED_NODE_LABELS = new Set(["", "流程已结束", "已结束", "审批已结束"]);
+const ENDED_APPROVAL_STATUS_LABELS = new Set([
+  "已通过",
+  "已驳回",
+  "已退回",
+  "已撤回",
+  "已作废",
+  "已终止"
+]);
 const GENERIC_APPROVAL_TITLES = new Set<string>([
   ...Object.values(approvalBusinessTypeLabels),
   "业务审批",
@@ -307,15 +315,32 @@ export function approvalStatusTheme(
   return "primary";
 }
 
+export function isEndedApprovalStatus(
+  status?: string | null,
+  statusLabel?: string | null
+): boolean {
+  const normalizedStatus = cleanText(status);
+  if (
+    APPROVED_STATUSES.has(normalizedStatus) ||
+    REJECTED_STATUSES.has(normalizedStatus) ||
+    MUTED_STATUSES.has(normalizedStatus)
+  ) {
+    return true;
+  }
+  const normalizedLabel = cleanText(statusLabel);
+  return ENDED_APPROVAL_STATUS_LABELS.has(normalizedLabel);
+}
+
 export function resolveApprovalCurrentNode(
   currentNodeName?: string | null,
   statusLabel = "审批中"
 ): string {
   const node = cleanText(currentNodeName);
-  if (!node || GENERIC_ENDED_NODE_LABELS.has(node)) {
-    return statusLabel;
+  if (!node || GENERIC_ENDED_NODE_LABELS.has(node) || ENDED_APPROVAL_STATUS_LABELS.has(node)) {
+    return ENDED_APPROVAL_STATUS_LABELS.has(cleanText(statusLabel)) ? "—" : statusLabel;
   }
-  return sanitizeLedgerDisplayText(node, statusLabel);
+  const sanitized = sanitizeLedgerDisplayText(node, statusLabel);
+  return ENDED_APPROVAL_STATUS_LABELS.has(sanitized) ? "—" : sanitized;
 }
 
 export function approvalBusinessTypeLabel(
@@ -592,7 +617,11 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
   const updatedAt = cleanText(item.updatedAt) || cleanText(item.createdAt) || null;
   const updatedAtMs = parseTimestampMs(updatedAt);
 
-  const currentNode = resolveApprovalCurrentNode(item.currentNodeName, statusLabel);
+  const isCompletedOrMuted =
+    APPROVED_STATUSES.has(statusKey) || MUTED_STATUSES.has(statusKey);
+  const currentNode = isCompletedOrMuted
+    ? "—"
+    : resolveApprovalCurrentNode(item.currentNodeName, statusLabel);
   const hasBackendHandlerInfo =
     item.currentHandlerNames !== undefined ||
     item.currentHandlerMode !== undefined ||
@@ -605,29 +634,32 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
         node.status === "in_progress"
     ) ??
     (Number.isInteger(item.currentNodeIndex) ? item.nodes?.[item.currentNodeIndex] : undefined);
-  const progressHandlerNames = hasBackendHandlerInfo
-    ? (item.currentHandlerNames ?? []).map((name) => cleanText(name)).filter(Boolean)
-    : (
-        item.pendingRecipients?.length
-          ? item.pendingRecipients
-          : (activeNode?.pending ?? [])
-      )
-        .map((person) => cleanText(person.name))
-        .filter(Boolean);
-  const progressHandlerMode: "single" | "any" | "all" | undefined =
-    item.currentHandlerMode ??
-    (progressHandlerNames.length > 0
-      ? item.parallelCompletion || activeNode?.mode === "会签" || activeNode?.mode === "all"
-        ? "all"
-        : activeNode?.mode === "或签" || activeNode?.mode === "any" || activeNode?.mode === "or"
-          ? "any"
-          : "single"
-      : undefined);
-  const backendHandlerSubtitle = cleanText(item.currentHandlerSubtitle);
+  const progressHandlerNames = isCompletedOrMuted
+    ? []
+    : hasBackendHandlerInfo
+      ? (item.currentHandlerNames ?? []).map((name) => cleanText(name)).filter(Boolean)
+      : (
+          item.pendingRecipients?.length
+            ? item.pendingRecipients
+            : (activeNode?.pending ?? [])
+        )
+          .map((person) => cleanText(person.name))
+          .filter(Boolean);
+  const progressHandlerMode: "single" | "any" | "all" | undefined = isCompletedOrMuted
+    ? undefined
+    : (item.currentHandlerMode ??
+      (progressHandlerNames.length > 0
+        ? item.parallelCompletion || activeNode?.mode === "会签" || activeNode?.mode === "all"
+          ? "all"
+          : activeNode?.mode === "或签" || activeNode?.mode === "any" || activeNode?.mode === "or"
+            ? "any"
+            : "single"
+        : undefined));
+  const backendHandlerSubtitle = isCompletedOrMuted ? "" : cleanText(item.currentHandlerSubtitle);
   const fallbackHandlerSubtitle =
-    progressHandlerNames.length > 0 && item.parallelCompletion
+    !isCompletedOrMuted && progressHandlerNames.length > 0 && item.parallelCompletion
       ? `多人审批（已批 ${item.parallelCompletion.completed}/${item.parallelCompletion.total}）`
-      : progressHandlerNames.length > 0 && currentNode && currentNode !== statusLabel
+      : !isCompletedOrMuted && progressHandlerNames.length > 0 && currentNode && currentNode !== statusLabel && currentNode !== "—"
         ? currentNode
         : null;
   const progressHandlerSubtitle = backendHandlerSubtitle || fallbackHandlerSubtitle;

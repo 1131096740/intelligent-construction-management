@@ -42,14 +42,14 @@
         v-if="workbench.projection && !workbench.projection.view.integrity.moneyComplete"
         theme="warning"
         title="经营金额仍不完整"
-        :message="workbench.projection.view.integrity.notices.join('；') || '请先补齐经营事实后再确认最终盈亏。'"
+        :message="workbench.projection.view.integrity.notices.join('；') || '请先补齐经营记录后再确认最终盈亏。'"
       />
 
       <t-alert
         v-if="needsReconfirmation"
         theme="warning"
         title="需要重新确认"
-        message="后续真实经营事实已影响此前确认，请按受影响阶段重新核对并确认；历史版本仍完整保留。"
+        message="后续真实经营记录已影响此前确认，请按受影响阶段重新核对并确认；历史版本仍完整保留。"
       />
 
       <section v-if="(workbench.impacts ?? []).length" class="history-impact-section">
@@ -405,7 +405,7 @@ const profitSummary = computed(() => {
 const projectionFactItems = computed(() => {
   const projection = props.workbench?.projection;
   return [
-    { label: "投影截止时间", value: projection ? formatDateTime(projection.cutoffAt) : "—" },
+    { label: "汇总截止时间", value: projection ? formatDateTime(projection.cutoffAt) : "—" },
     { label: "完整性", value: projection?.view.integrity.statusLabel ?? "—" },
     { label: "已确认收入", value: formatCents(projection?.view.operating.confirmedIncomeCents) },
     { label: "营业外收入", value: formatCents(projection?.view.operating.nonOperatingIncomeCents ?? "0") },
@@ -551,7 +551,7 @@ const pendingCloseDialogDescription = computed(() => {
     return "暂分利润登记后将按当前经营截止数据正式留痕并计入可分配台账，请输入当前登录密码确认。";
   }
   if (pending.action === "confirm_final_profit") {
-    return "最终确认项目盈亏后将作为公司盈亏分配的权威基准版本，请输入当前登录密码确认。";
+    return "最终确认项目盈亏后将作为公司盈亏分配的正式基准版本，请输入当前登录密码确认。";
   }
   if (pending.action === "confirm_distribution") {
     return "确认公司盈亏分配后将生成不可覆盖的正式分润版本及执行授权，请输入当前登录密码确认。";

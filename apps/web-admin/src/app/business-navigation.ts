@@ -11,7 +11,7 @@ const tasks = [
   { path: "/综合采购申请", label: "综合采购", description: "办公、设备等采购申请" },
   { path: "/合同工作台", label: "合同与用章", description: "起草、审批、签署与归档" },
   { path: "/结算工作台", label: "办理结算", description: "核对工程量、金额和依据" },
-  { path: "/财务报表中心", label: "老板财务报表中心", description: "供应商全局对账、多项目经营对比、三家公司分账矩阵与公司日常费用总表" },
+  { path: "/财务报表中心", label: "财务报表中心", description: "供应商全局对账、多项目经营对比、三家公司分账矩阵与公司日常费用总表" },
   { path: "/资金账户/内部银行总表", label: "内部银行总表", description: "核对集团物理资金实盘余额与各项目存池结余/占用净头寸" },
   { path: "/资金账户", label: "资金账户", description: "核对公司登记余额与公共现金、查看来源和核对记录" },
   { path: "/借款总台账", label: "借款总台账", description: "统一汇总对外出借、员工暂支、外部垫资借入与公司内部互转借款" },
@@ -20,7 +20,7 @@ const tasks = [
   { path: "/公司互转台账", label: "公司资金互转", description: "申请调剂、领导审批、到账核对与往来归还" },
   { path: "/项目经营", label: "项目经营", description: "查看项目账、资金和接管状态" },
   { path: "/历史费用核实入账", label: "历史费用核实入账", description: "批量登记历史无合同费用，逐行核实后入账" },
-  { path: "/清分工作台", label: "清分与对账", description: "核对资金、分配与差异" }
+  { path: "/清分工作台", label: "施工企业扣款对账", description: "核对资金、分配与差异" }
 ] as const;
 
 const PERSONA_TASK_PRIORITY: Record<RolePersonaId, readonly string[]> = {
@@ -85,6 +85,38 @@ const PERSONA_TASK_PRIORITY: Record<RolePersonaId, readonly string[]> = {
   ],
   system_admin: []
 };
+
+export function resolveBreadcrumbGroupLabel(options: {
+  visibleGroups: readonly AdminNavigationGroup[];
+  allGroups: readonly AdminNavigationGroup[];
+  activePath: string;
+  explicitNavigationPath?: string;
+  routePath: string;
+}): string {
+  const matchInGroups = (groups: readonly AdminNavigationGroup[], targetPath: string): string => {
+    if (!targetPath) return "";
+    const exact = groups.find((group) => group.items.some((item) => item.path === targetPath));
+    if (exact) return exact.label;
+    let bestGroupLabel = "";
+    let bestLength = -1;
+    for (const group of groups) {
+      for (const item of group.items) {
+        if (targetPath.startsWith(`${item.path}/`) && item.path.length > bestLength) {
+          bestGroupLabel = group.label;
+          bestLength = item.path.length;
+        }
+      }
+    }
+    return bestGroupLabel;
+  };
+
+  return (
+    matchInGroups(options.visibleGroups, options.activePath) ||
+    matchInGroups(options.allGroups, options.explicitNavigationPath ?? "") ||
+    matchInGroups(options.allGroups, options.activePath) ||
+    matchInGroups(options.allGroups, options.routePath)
+  );
+}
 
 // Reuse the formal route visibility contract; shortcuts never grant capabilities.
 export function visibleBusinessTasks(

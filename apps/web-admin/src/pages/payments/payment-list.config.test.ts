@@ -213,7 +213,7 @@ describe("payment ledger page configuration", () => {
   });
 
   it("records the server-owned pagination boundary", () => {
-    expect(paymentPaginationBlockReason).toContain("服务端");
+    expect(paymentPaginationBlockReason).toContain("系统按当前筛选");
     expect(paymentPaginationBlockReason).toContain("全部记录");
     expect(paymentPaginationBlockReason).not.toContain("offset");
   });

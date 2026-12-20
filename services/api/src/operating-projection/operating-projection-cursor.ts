@@ -82,7 +82,7 @@ export class OperatingProjectionCursorCodec {
     try {
       validateClaims(claims);
     } catch {
-      throw new BadRequestException("经营投影明细游标签发坐标无效");
+      throw new BadRequestException("经营汇总明细游标签发坐标无效");
     }
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", this.key, iv);
@@ -95,7 +95,7 @@ export class OperatingProjectionCursorCodec {
       .map((value) => value.toString("base64url"))
       .join(".");
     if (token.length > CURSOR_MAX_LENGTH) {
-      throw new BadRequestException("经营投影明细游标超出安全长度");
+      throw new BadRequestException("经营汇总明细游标超出安全长度");
     }
     return token;
   }
@@ -130,7 +130,7 @@ export class OperatingProjectionCursorCodec {
       }
       return claims;
     } catch {
-      throw new BadRequestException("经营投影明细游标无效、已过期或与当前查询不匹配，请刷新第一页");
+      throw new BadRequestException("经营汇总明细游标无效、已过期或与当前查询不匹配，请刷新第一页");
     }
   }
 }

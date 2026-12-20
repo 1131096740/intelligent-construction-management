@@ -204,7 +204,11 @@ function createOperatingProfileTestStubs() {
   return {
     TAlert: simple("t-alert-stub"),
     TButton: simple("t-button-stub"),
-    TCard: simple("t-card-stub"),
+    TCard: defineComponent({
+      inheritAttrs: false,
+      setup: (_props, { attrs, slots }) => () =>
+        h("t-card-stub", attrs, [slots.title?.(), slots.default?.()])
+    }),
     TDescriptions: simple("t-descriptions-stub"),
     TDescriptionsItem: simple("t-descriptions-item-stub"),
     TDialog: simple("t-dialog-stub"),
@@ -256,6 +260,12 @@ it("项目设置页在旧 3-scene mock 下默认保持外部施工企业模式�
   const panel = compile("./ProjectOperatingProfilePanel.vue", {
     "@jiangkong/shared-domain": sharedDomain,
     "../../../components/BusinessEntryForm.vue": { default: stubs.BusinessEntryForm },
+    "../../../components/JgBusinessHelp.vue": {
+      default: defineComponent({
+        inheritAttrs: false,
+        setup: (_props, { attrs }) => () => h("span", attrs, String(attrs.text ?? ""))
+      })
+    },
     "../../../api/business-entry.api": { fetchBusinessEntryDefinition, validateBusinessEntryDraft },
     "../../../api/error-message": errors,
     "../../../api/project-operating-profile.api": operatingProfileApi,
@@ -406,6 +416,12 @@ it("项目设置页支持切换绑定我方自营总包、锁定只读展示并�
   const panel = compile("./ProjectOperatingProfilePanel.vue", {
     "@jiangkong/shared-domain": sharedDomain,
     "../../../components/BusinessEntryForm.vue": { default: stubs.BusinessEntryForm },
+    "../../../components/JgBusinessHelp.vue": {
+      default: defineComponent({
+        inheritAttrs: false,
+        setup: (_props, { attrs }) => () => h("span", attrs, String(attrs.text ?? ""))
+      })
+    },
     "../../../api/business-entry.api": { fetchBusinessEntryDefinition, validateBusinessEntryDraft },
     "../../../api/error-message": errors,
     "../../../api/project-operating-profile.api": operatingProfileApi,

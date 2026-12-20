@@ -162,7 +162,7 @@ export function applyProjectOverviewIntegritySignals(
     isZeroOrEmptyCents(subject.operating.payableCents);
   if (projectedCostZero && signals.hasEffectiveSettlementFacts) {
     notices.push(
-      "项目存在已生效结算，但经营投影汇总仍为 ¥0.00，请先核对或同步经营投影后再作决策依据。"
+      "项目存在已生效结算，但经营汇总仍为 ¥0.00，请先核对或同步经营数据后再作决策依据。"
     );
   }
 
@@ -171,7 +171,7 @@ export function applyProjectOverviewIntegritySignals(
     isZeroOrEmptyCents(subject.actualFunds.projectExternalPaidCents);
   if (projectedOutflowsZero && signals.hasPaidPaymentFacts) {
     notices.push(
-      "项目存在已登记实付事实，但经营投影资金流出仍为 ¥0.00，请核对资金台账与经营投影同步状态。"
+      "项目存在已登记实付记录，但经营汇总资金流出仍为 ¥0.00，请核对资金台账与经营汇总同步状态。"
     );
   }
 

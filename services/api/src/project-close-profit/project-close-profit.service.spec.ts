@@ -923,7 +923,7 @@ describe("ProjectCloseProfitService", () => {
       idempotencyKey: "9a4526fd-d5a1-423e-b417-784759d2a7f2",
       basis: { summary: "确认公司分配", evidenceFileIds: [] },
       lines: [{ projectParticipatingCompanyId: "participant-1", finalShareCents: "6000" }]
-    })).rejects.toThrow("公司分配必须覆盖投影截止日全部有效参与公司");
+    })).rejects.toThrow("公司分配必须覆盖截止日全部有效参与公司");
     expect(tx.projectCloseDistribution.create).not.toHaveBeenCalled();
   });
 

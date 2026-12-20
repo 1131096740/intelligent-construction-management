@@ -972,7 +972,7 @@ export function assertHistoricalFinancialTakeoverWriteAllowed(
 
 export function assertHistoricalFinancialTakeoverProjectionReadAllowed(roles: readonly SharedRoleKey[]) {
   if (!roles.some((role) => role === "finance_accountant" || role === "finance_director" || role === "chairman")) {
-    throw new ForbiddenException("历史应付与资金正式投影只允许财务岗位读取");
+    throw new ForbiddenException("历史应付与资金正式汇总仅允许财务岗位查看");
   }
 }
 

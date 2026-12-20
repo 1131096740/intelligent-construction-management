@@ -54,7 +54,12 @@ const page = compile("./DelegationListPage.vue", {
   "../../auth/auth.store": { useAuthStore },
   "../../app/use-table-preferences": tablePrefsModule,
   "../../composables/useCompactViewport": { useCompactContainer: () => Vue.ref(false) },
-  "../../components/JgPageHeader.vue": { default: compile("../../components/JgPageHeader.vue", { "vue-router": { routerKey: Symbol("router") } }) },
+  "../../components/JgPageHeader.vue": {
+    default: compile("../../components/JgPageHeader.vue", {
+      "vue-router": { routerKey: Symbol("router") },
+      "./JgBusinessHelp.vue": { default: defineComponent({ props: ["term", "text", "title", "label", "placement"], setup: () => () => null }) }
+    })
+  },
   "../../components/BusinessRecordCard.vue": { default: compile("../../components/BusinessRecordCard.vue", {}) },
   "../../components/JgActionButton.vue": { default: compile("../../components/JgActionButton.vue", {}) },
   "../../components/JgBusinessRecordLink.vue": { default: defineComponent({ props: ["to", "label"], setup: (p) => () => h("a", { href: p.to, target: "_blank", rel: "noopener noreferrer" }, p.label) }) },

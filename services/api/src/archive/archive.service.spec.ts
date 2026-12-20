@@ -1185,7 +1185,7 @@ describe("ArchiveService", () => {
     });
     expect(result.rows).toEqual([
       expect.objectContaining({
-        documentType: "项目零星材料收货确认单",
+        documentType: "项目零星材料历史收货单",
         businessRef: "LXCG-RECEIPT-001",
         targetPath: "/零星采购/procurement-reviewed",
         project: "可见项目",

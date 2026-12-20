@@ -725,7 +725,7 @@ export class SpotProcurementReceiptService {
       action("confirm_discrepancy", "确认少货事实", "primary", businessOpen && isMaterialDirector && input.discrepancy?.status === "pending_resolution", "仅本项目物资主管可确认待处理少货事实"),
       action("record_refund", "登记退款", "primary", businessOpen && isProjectFinanceStaff && input.discrepancy?.status === "awaiting_refund", "仅本项目财务人员可登记待退款事实"),
       action("append_invoice", "追加整单发票", "normal", canAppendInvoice, "仅采购经办人或财务人员可在实际付款后追加发票", "spot_procurement.invoice.append"),
-      action("refresh_receipt_pdf", "重新生成收货 PDF", "normal", canRefreshReceiptPdf, "仅本项目物资主管可对坐标一致且已复核通过的当前收货确认重新生成正式 PDF", "spot_procurement.receipt.review")
+      action("refresh_receipt_pdf", "重新生成收货 PDF", "normal", canRefreshReceiptPdf, "仅本项目物资主管可对已复核通过的历史收货记录重新生成正式 PDF", "spot_procurement.receipt.review")
     ];
   }
 
@@ -822,7 +822,7 @@ export class SpotProcurementReceiptService {
           context.receipt.status !== "locked"
         ) {
           throw new ConflictException(
-            "只有复核通过或已办结锁定的收货确认可以重试生成正式 PDF"
+            "只有复核通过或已办结的历史收货记录可以重试生成正式 PDF"
           );
         }
         if (
@@ -838,7 +838,7 @@ export class SpotProcurementReceiptService {
         this.assertReceiptSubmissionCoordinates(
           context,
           context.receipt.status,
-          "当前收货确认缺少完整的已提交事实"
+          "当前历史收货记录缺少完整的已提交信息"
         );
 
         const latestReview =
@@ -855,7 +855,7 @@ export class SpotProcurementReceiptService {
           latestReview.procurementVersionId !== context.version.id
         ) {
           throw new ConflictException(
-            "当前收货确认缺少坐标一致的有效复核，不能生成正式 PDF"
+            "当前历史收货记录缺少对应的有效复核，不能生成正式 PDF"
           );
         }
         return {

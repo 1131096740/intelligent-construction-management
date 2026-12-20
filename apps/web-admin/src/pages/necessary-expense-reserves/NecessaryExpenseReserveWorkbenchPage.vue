@@ -337,7 +337,7 @@ async function resolveDeepLinkedRecord(targetId: string, allowCrossProjectSearch
       }
     }
   }
-  errorMessage.value = "未找到对应的必要费用准备记录，可能无查看权限或记录不存在。";
+  errorMessage.value = "未找到对应的收尾与质保预留金记录，可能无查看权限或记录不存在。";
 }
 
 watch(routeRecordId, (nextRecordId) => {
@@ -355,10 +355,10 @@ function selectEntryAction(
 }
 
 const actionTitle = computed(() => ({
-  submit: "提交必要费用准备",
-  attest: "见证必要费用准备",
+  submit: "提交收尾与质保预留金",
+  attest: "见证收尾与质保预留金",
   confirm: "确认进入正式经营账",
-  return: "退回必要费用准备"
+  return: "退回收尾与质保预留金"
 }[pendingAction.value]));
 const actionDescription = computed(() => ({
   submit: "提交后会锁定本次金额、依据、业务日期和附件，后续复核确认将以本次内容为准。",
@@ -385,7 +385,7 @@ async function loadInitial() {
       await resolveDeepLinkedRecord(routeRecordId.value, !hasExplicitProjectQuery);
     }
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "加载必要费用准备工作台失败");
+    errorMessage.value = formatUnknownApiError(error, "加载收尾与质保预留金失败");
   } finally {
     loading.value = false;
   }
@@ -416,7 +416,7 @@ async function reloadWorkbenchReserves() {
     reserves.value = workbench.reserves;
     capabilities.value = workbench.capabilities;
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "加载必要费用准备工作台失败");
+    errorMessage.value = formatUnknownApiError(error, "加载收尾与质保预留金失败");
   }
 }
 
@@ -524,7 +524,7 @@ function chooseHolder(value: string) {
 async function uploadNecessaryExpenseReserveEvidenceWithCapability(file: File, fileName: string) {
   const capability = await fetchNecessaryExpenseReserveCapabilities(selectedProjectId.value);
   const operationAllowed = capability.prepare;
-  if (!operationAllowed) throw new Error("当前岗位没有必要费用准备权限");
+  if (!operationAllowed) throw new Error("当前岗位没有收尾与质保预留金权限");
   return uploadPrivateFile(file, fileName, crypto.randomUUID());
 }
 
@@ -533,7 +533,7 @@ async function persistNecessaryExpenseReserveDraftWithCapability(
 ) {
   const capability = await fetchNecessaryExpenseReserveCapabilities(selectedProjectId.value);
   const operationAllowed = capability.prepare;
-  if (!operationAllowed) throw new Error("当前岗位没有必要费用准备权限");
+  if (!operationAllowed) throw new Error("当前岗位没有收尾与质保预留金权限");
   return saveNecessaryExpenseReserveDraft(body);
 }
 
@@ -591,9 +591,9 @@ async function saveDraft() {
     });
     draftVisible.value = false;
     await loadWorkbench();
-    await toastSuccess("必要费用准备草稿已保存，尚未进入正式账");
+    await toastSuccess("收尾与质保预留金草稿已保存，尚未进入正式账");
   } catch (error) {
-    draftErrorMessage.value = formatUnknownApiError(error, "保存必要费用准备草稿失败");
+    draftErrorMessage.value = formatUnknownApiError(error, "保存收尾与质保预留金草稿失败");
   } finally {
     submitting.value = false;
   }
@@ -604,7 +604,7 @@ async function submitNecessaryExpenseReserveWithCapability(
 ) {
   const capability = await fetchNecessaryExpenseReserveCapabilities(selectedProjectId.value);
   const operationAllowed = capability.submit;
-  if (!operationAllowed) throw new Error("当前岗位不能提交必要费用准备");
+  if (!operationAllowed) throw new Error("当前岗位不能提交收尾与质保预留金");
   return transitionNecessaryExpenseReserve(entry.id, {
     action: "submit",
     expectedRevision: entry.revision,
@@ -618,7 +618,7 @@ async function attestNecessaryExpenseReserveWithCapability(
 ) {
   const capability = await fetchNecessaryExpenseReserveCapabilities(selectedProjectId.value);
   const operationAllowed = capability.attest;
-  if (!operationAllowed) throw new Error("当前岗位不能见证必要费用准备");
+  if (!operationAllowed) throw new Error("当前岗位不能见证收尾与质保预留金");
   return transitionNecessaryExpenseReserve(entry.id, {
     action: "attest",
     expectedRevision: entry.revision,
@@ -632,7 +632,7 @@ async function confirmNecessaryExpenseReserveWithCapability(
 ) {
   const capability = await fetchNecessaryExpenseReserveCapabilities(selectedProjectId.value);
   const operationAllowed = capability.confirm;
-  if (!operationAllowed) throw new Error("当前岗位不能确认必要费用准备");
+  if (!operationAllowed) throw new Error("当前岗位不能确认收尾与质保预留金");
   return transitionNecessaryExpenseReserve(entry.id, {
     action: "confirm",
     expectedRevision: entry.revision,
@@ -647,7 +647,7 @@ async function returnNecessaryExpenseReserveWithCapability(
 ) {
   const capability = await fetchNecessaryExpenseReserveCapabilities(selectedProjectId.value);
   const operationAllowed = capability.return;
-  if (!operationAllowed) throw new Error("当前岗位不能退回必要费用准备");
+  if (!operationAllowed) throw new Error("当前岗位不能退回收尾与质保预留金");
   return transitionNecessaryExpenseReserve(entry.id, {
     action: "return",
     expectedRevision: entry.revision,
@@ -861,8 +861,26 @@ async function sha256File(file: File) {
         </JgFilterBar>
       </template>
 
+      <t-empty
+        v-if="!loading && sortedRows.length === 0"
+        title="暂无收尾与质保预留金记录"
+        :description="capabilities.prepare ? '可按项目建立收尾与质保预留金分录，用于锁定后续质保或收尾支出资金。' : '当前岗位为只读或核对视图，暂无可查阅的收尾与质保预留金记录。'"
+      >
+        <template
+          v-if="capabilities.prepare"
+          #action
+        >
+          <t-button
+            theme="primary"
+            size="medium"
+            @click="openCreate"
+          >
+            建立收尾与质保预留金
+          </t-button>
+        </template>
+      </t-empty>
       <div
-        v-if="!isCompact"
+        v-else-if="!isCompact"
         class="desktop-table"
       >
         <JgLedgerTable

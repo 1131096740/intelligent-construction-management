@@ -26,6 +26,7 @@
             :options="[{ label: '全部项目', value: '' }, ...projects]"
             filterable
             placeholder="筛选项目"
+            aria-label="按项目筛选"
             @change="loadList"
           />
           <t-select
@@ -33,6 +34,7 @@
             class="filter-select"
             :options="statusFilterOptions"
             placeholder="筛选状态"
+            aria-label="按接管状态筛选"
             @change="loadList"
           />
           <t-button
@@ -811,7 +813,7 @@
               <dd>{{ takeoverTaxModeLabel }} · {{ takeoverTaxRateDisplay }}</dd>
             </div>
             <div>
-              <dt>税务事实状态</dt>
+              <dt>税务记录状态</dt>
               <dd>
                 <t-tag
                   size="small"

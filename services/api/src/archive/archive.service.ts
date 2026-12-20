@@ -559,7 +559,7 @@ export class ArchiveService {
               documentNo: row.id,
               fileId: row.fileId,
               fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
-              documentType: "项目零星材料收货确认单",
+              documentType: "项目零星材料历史收货单",
               businessRef: procurement.code,
               targetPath: `/零星采购/${encodeURIComponent(procurement.id)}`,
               project: this.projectName(projectById, receipt.projectId),

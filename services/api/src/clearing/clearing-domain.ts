@@ -55,7 +55,7 @@ export function buildClearingConfirmationPlan(
   assertPositiveCents(input.amountCents);
   assertNonNegativeCents(
     input.authoritativeGrossCapCents,
-    "权威毛额上限不能为负数"
+    "核定金额上限不能为负数"
   );
   assertNonNegativeCents(
     input.confirmedAgainstCapCents,
@@ -67,7 +67,7 @@ export function buildClearingConfirmationPlan(
     input.confirmedAgainstCapCents + input.amountCents >
       input.authoritativeGrossCapCents
   ) {
-    throw new BadRequestException("清算金额超过权威毛额上限");
+    throw new BadRequestException("清算金额超过核定金额上限");
   }
 
   const allocations = planAllocations(input);

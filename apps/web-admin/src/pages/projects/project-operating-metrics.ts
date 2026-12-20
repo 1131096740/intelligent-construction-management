@@ -165,10 +165,40 @@ export const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
   生效结算额: "累计生效结算",
   结算可付额: "可付余额",
   未结算业主预付款: "暂付款",
-  必要费用准备: "必要费用准备",
+  收尾与质保预留金: "必要费用准备",
   垫资本金: "垫资本金",
   应付未付: "应付未付"
 };
+
+export function isZeroOperatingMetricValue(value: string): boolean {
+  const normalized = value.trim();
+  return /^[+-]?¥0(?:\.00)?(?:\s*（[^）]*）)?$/.test(normalized);
+}
+
+export function filterOperatingMetricItems(
+  items: readonly OperatingMetricItem[],
+  showZeroItems: boolean
+): {
+  visibleItems: OperatingMetricItem[];
+  hiddenZeroCount: number;
+} {
+  if (showZeroItems) {
+    return {
+      visibleItems: [...items],
+      hiddenZeroCount: 0
+    };
+  }
+  const visibleItems: OperatingMetricItem[] = [];
+  let hiddenZeroCount = 0;
+  for (const item of items) {
+    if (isZeroOperatingMetricValue(item.value)) {
+      hiddenZeroCount += 1;
+    } else {
+      visibleItems.push(item);
+    }
+  }
+  return { visibleItems, hiddenZeroCount };
+}
 
 export function glossaryTermForOperatingLabel(label: string): string | undefined {
   return OPERATING_LABEL_GLOSSARY_MAP[label];
@@ -529,11 +559,11 @@ export function buildSubjectFundsItems(
           }
         ]),
     {
-      label: "必要费用准备",
+      label: "收尾与质保预留金",
       value: formatOperatingCents(restrictions?.necessaryExpenseReserveCents ?? null)
     },
     {
-      label: "一般争议资金",
+      label: "争议冻结资金",
       value: formatOperatingCents(restrictions?.projectDisputedFundsCents ?? null)
     }
   ];
@@ -626,7 +656,7 @@ export function buildEvidenceItems(
     { label: "完整性", value: projection?.integrity.statusLabel ?? "—" },
     { label: "对账关系", value: projection?.restrictions.relationshipCompletenessLabel ?? "—" },
     {
-      label: "已入账经营事实",
+      label: "已确认经营记录",
       value: formatOperatingEvidenceSummary([evidence?.A, evidence?.B])
     },
     ...(gapFactCount > 0

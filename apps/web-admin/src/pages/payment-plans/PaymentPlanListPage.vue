@@ -328,8 +328,8 @@ onMounted(() => {
         :has-results="items.length > 0"
         :error="loadError"
         empty-title="当前条件下暂无项目资金计划"
-        empty-description="可按周、半月、月或自定义周期打包单个项目的已签合同付款需求。"
-        :empty-actions="canCreate ? [{ label: '新建资金计划', to: '/项目资金计划/新建' }] : []"
+        :empty-description="canCreate ? '可按周、半月、月或自定义周期打包单个项目的已签合同付款需求。' : '当前岗位为只读或审批查看，暂无可查阅的项目资金计划，可调整筛选条件。'"
+        :empty-actions="canCreate ? [{ label: '新建资金计划', to: '/项目资金计划/新建', primary: true }] : []"
         @retry="loadPlans(false)"
       >
         <div

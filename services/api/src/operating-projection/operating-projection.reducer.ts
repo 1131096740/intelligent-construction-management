@@ -42,7 +42,7 @@ function sumProjectionYuan(values: readonly (string | null)[]): string | null {
   for (const value of values) {
     if (value === null) return null;
     const match = PROJECTION_YUAN_TEXT.exec(value);
-    if (!match) throw new Error("经营投影金额格式不正确，请核对原始资料");
+    if (!match) throw new Error("经营汇总金额格式不正确，请核对原始资料");
     const [, sign, integer, fraction = ""] = match;
     units += BigInt(`${sign}${integer}${fraction.padEnd(4, "0")}`);
   }
@@ -1967,11 +1967,11 @@ export class OperatingProjectionStreamAccumulator {
       const directionKnown = IMPACT_DIRECTIONS.has(impact.direction);
       const signed = signedAmount(impact);
       if (!kindKnown || !directionKnown || signed === null) {
-        this.markMoneyIncomplete("存在未知经营影响类型、方向或金额，金额投影已关闭。");
+        this.markMoneyIncomplete("存在未识别的经营记录类型、方向或金额，金额汇总已暂停展示。");
       }
       if (impact.direction === "notice" &&
           !NOTICE_IMPACT_KINDS.has(impact.impactKind as OperatingImpactKind)) {
-        this.markMoneyIncomplete("金额影响被错误标记为仅提示，金额投影已关闭。");
+        this.markMoneyIncomplete("金额记录被错误标记为仅提示，金额汇总已暂停展示。");
       }
       const financialSigned = kindKnown && directionKnown && signed !== null &&
         impact.direction !== "notice" && fact.evidenceLevel !== "C"
@@ -2063,7 +2063,7 @@ export class OperatingProjectionStreamAccumulator {
       const fact = state.fact;
       if (state.selected) {
         if (!EVIDENCE_LEVEL_SET.has(fact.evidenceLevel)) {
-          this.markMoneyIncomplete("经营事实使用未知证据等级，金额投影已关闭。");
+          this.markMoneyIncomplete("经营记录存在未识别的凭证等级，金额汇总已暂停展示。");
         } else {
           const level = fact.evidenceLevel as EvidenceLevel;
           this.evidence[level].factCount += 1;
@@ -3064,7 +3064,7 @@ function reduceLegacyOperatingProjection(
     const evidenceKnown = EVIDENCE_LEVEL_SET.has(fact.evidenceLevel);
     if (!evidenceKnown) {
       moneyComplete = false;
-      notices.push("经营事实使用未知证据等级，金额投影已关闭。");
+      notices.push("经营记录存在未识别的凭证等级，金额汇总已暂停展示。");
     }
 
     if (evidenceKnown) {
@@ -3105,12 +3105,12 @@ function reduceLegacyOperatingProjection(
       const signed = signedAmount(impact);
       if (!kindKnown || !directionKnown || signed === null) {
         moneyComplete = false;
-        notices.push("存在未知经营影响类型、方向或金额，金额投影已关闭。");
+        notices.push("存在未识别的经营记录类型、方向或金额，金额汇总已暂停展示。");
       }
       if (impact.direction === "notice" &&
           !NOTICE_IMPACT_KINDS.has(impact.impactKind as OperatingImpactKind)) {
         moneyComplete = false;
-        notices.push("金额影响被错误标记为仅提示，金额投影已关闭。");
+        notices.push("金额记录被错误标记为仅提示，金额汇总已暂停展示。");
       }
       const financialSigned = kindKnown && directionKnown && signed !== null &&
         impact.direction !== "notice" && fact.evidenceLevel !== "C"
@@ -3459,7 +3459,7 @@ function reduceLegacyOperatingProjection(
     : nonNegative(cashCeiling < projectedProfitCeiling ? cashCeiling : projectedProfitCeiling);
   const projectDistributionAvailable = input.scope.kind === "project";
   if (!projectDistributionAvailable) {
-    notices.push("跨项目或公司视角只展示归属金额；项目可分配利润必须回到单项目投影读取。");
+    notices.push("跨项目或公司视角只展示归属金额；项目可分配利润请进入单项目经营总览查看。");
   }
   const { impactKinds, relationshipImpacts, contractSettlements, costCompanies } = settlementUncertainty;
   const costUncertain = impactKinds.has("confirmed_cost");

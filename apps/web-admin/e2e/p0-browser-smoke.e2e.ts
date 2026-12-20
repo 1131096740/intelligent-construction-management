@@ -598,8 +598,13 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
 
   const navigationToggle = page.getByRole("button", { name: "打开导航", exact: true });
   if (await navigationToggle.isVisible()) await navigationToggle.click();
-  await page.getByRole("navigation", { name: "业务导航", exact: true })
-    .getByRole("link", { name: "历史合同接管", exact: true }).click();
+  const businessNav = page.getByRole("navigation", { name: "业务导航", exact: true });
+  const contractTakeoverLink = businessNav.getByRole("link", { name: "历史合同接管", exact: true });
+  if (!(await contractTakeoverLink.isVisible())) {
+    const moreToggle = businessNav.getByRole("button", { name: /更多专项与历史/ }).first();
+    if (await moreToggle.isVisible()) await moreToggle.click();
+  }
+  await contractTakeoverLink.click();
   await expect(page.getByRole("heading", { name: "历史合同接管" })).toBeVisible();
   await expect(page.getByRole("button", { name: "新建历史合同接管" })).toBeVisible();
   await expect(page.getByText("极简两步录入 · 财务核对期初 · 主管复核归档")).toBeVisible();
@@ -1987,11 +1992,11 @@ test("Phase 3 boss finance reports hub and slimmed 5-domain finance navigation r
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
 
   const nav = page.getByRole("navigation", { name: "业务导航", exact: true });
-  await expect(nav.getByRole("link", { name: "老板财务报表中心", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "财务报表中心", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "内部银行总表", exact: true })).toBeVisible();
 
-  await nav.getByRole("link", { name: "老板财务报表中心", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "老板财务报表中心" })).toBeVisible();
+  await nav.getByRole("link", { name: "财务报表中心", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "财务报表中心" })).toBeVisible();
   await expect(page.getByText("E2E 核心钢材供应商")).toBeVisible();
 
   await page.goto("/财务报表中心?tab=projects");

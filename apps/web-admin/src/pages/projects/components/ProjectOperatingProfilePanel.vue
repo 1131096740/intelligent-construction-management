@@ -4,15 +4,14 @@
     size="large"
     class="profile-panel"
   >
-    <t-alert
-      theme="info"
-      title="双日期独立维护"
-      message="经营账生效日表示正式业务优先进入系统的起点；接管完成日表示历史数据接管完成，两者不会互相推导。"
-    />
-    <t-card
-      title="项目经营档案"
-      :loading="loading"
-    >
+    <t-card :loading="loading">
+      <template #title>
+        <span>项目经营档案</span>
+        <JgBusinessHelp
+          title="双日期独立维护说明"
+          text="经营账生效日表示正式业务优先进入系统的起点；接管完成日表示历史数据接管完成，两者不会互相推导。"
+        />
+      </template>
       <t-form
         v-if="profile?.canManage"
         label-align="top"
@@ -66,17 +65,15 @@
         message="暂无可展示的项目经营档案信息，请稍后重试或联系项目管理员。"
       />
     </t-card>
-    <t-alert
-      theme="info"
-      title="项目主体关系"
-      :message="subjectRelationshipMessage"
-    />
-    <t-card title="总包主体与承包模式">
-      <template v-if="effectiveContractingMode === 'external_construction_enterprise' && profile?.constructionEnterprise">
-        <t-alert
-          theme="info"
-          message="每个项目绑定一家施工企业，首次绑定后固定。由董事长或公司级综合部主管核对企业及真实生效日后维护；未绑定项目不能办理正式经营业务。"
+    <t-card>
+      <template #title>
+        <span>总包主体与承包模式</span>
+        <JgBusinessHelp
+          title="项目主体关系说明"
+          :text="`${subjectRelationshipMessage} 每个项目绑定一家施工企业，首次绑定后固定；若锁定为我方公司自营总包，则无需绑定外部施工企业。`"
         />
+      </template>
+      <template v-if="effectiveContractingMode === 'external_construction_enterprise' && profile?.constructionEnterprise">
         <t-descriptions
           :column="isCompact ? 1 : 2"
           bordered
@@ -96,10 +93,6 @@
         </t-descriptions>
       </template>
       <template v-else-if="effectiveContractingMode === 'self_operated' && profile?.generalContractorCompany">
-        <t-alert
-          theme="info"
-          message="本项目已锁定为我方公司自营总包，无需绑定外部施工企业；不可更换总包公司或切换为外部施工企业模式。"
-        />
         <t-descriptions
           :column="isCompact ? 1 : 2"
           bordered
@@ -316,6 +309,7 @@ import {
   type BusinessEntrySceneDefinition
 } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import { useMobileViewport } from "../../../composables/useCompactViewport";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import { formatUnknownApiError } from "../../../api/error-message";

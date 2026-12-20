@@ -4836,7 +4836,7 @@ function receiptStatusLabel(status: string) {
   const labels: Record<string, string> = {
     draft: "待确认收货",
     submitted: "待物资主管复核",
-    returned: "已退回收货确认",
+    returned: "历史收货已退回",
     approved: "收货已复核",
     review_revoked: "收货复核已撤销",
     closed: "已办结"

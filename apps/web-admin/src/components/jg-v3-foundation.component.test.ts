@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
-import { createSSRApp, defineComponent, h, type Component } from "vue";
+import * as Vue from "vue";
+import { createRenderer, createSSRApp, defineComponent, h, type Component } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
+import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
-import { webAdminRoutes } from "../routes/route-records";
+import { adminNavigationGroups, webAdminRoutes } from "../routes/route-records";
+import * as jgResultStateConfig from "./jg-result-state.config";
+import BusinessNavigation from "./BusinessNavigation.vue";
 import JgLedgerCard from "./JgLedgerCard.vue";
 import JgResultState from "./JgResultState.vue";
 import JgMoneyInput from "./JgMoneyInput.vue";
@@ -52,6 +57,17 @@ function registerCommonTDesignStubs(app: ReturnType<typeof createSSRApp>) {
   app.component("TTooltip", createStub("TTooltip", "div"));
   app.component("TPopup", createStub("TPopup", "div"));
   app.component("TSkeleton", createStub("TSkeleton", "div"));
+  app.component("TEmpty", defineComponent({
+    name: "TEmpty",
+    inheritAttrs: false,
+    setup(_props, { attrs, slots }) {
+      return () => h("div", { "data-stub": "TEmpty", ...attrs }, [slots.default?.(), slots.actions?.()]);
+    }
+  }));
+  app.component("TSpace", createStub("TSpace", "div"));
+  app.component("TBadge", createStub("TBadge", "span"));
+  app.component("TLoading", createStub("TLoading", "span"));
+  app.component("TLink", createStub("TLink", "a"));
 }
 
 async function renderComponent(
@@ -547,5 +563,200 @@ describe("V3 foundation components", () => {
     expect(normalizeMobileCardAmount("-¥128,000.00")).toBe("-128,000.00");
     expect(normalizeMobileCardAmount("¥-128,000.00")).toBe("-128,000.00");
     expect(normalizeMobileCardAmount("−￥320,000.00")).toBe("-320,000.00");
+  });
+
+  it("BusinessNavigation renders 更多专项与历史 toggles for every low-frequency group and auto-expands when activePath is folded", async () => {
+    const { html: homeHtml } = await renderComponent(BusinessNavigation, {
+      groups: adminNavigationGroups,
+      activePath: "/首页",
+      counts: {}
+    });
+    expect(homeHtml).toContain("更多专项与历史（4）");
+    expect(homeHtml).toContain("更多专项与历史（12）");
+    expect(homeHtml).toContain("更多专项与历史（1）");
+    expect(homeHtml).toContain('aria-label="展开合同与结算的更多专项与历史（4）"');
+    expect(homeHtml).toContain('aria-label="展开资金与财务的更多专项与历史（12）"');
+    expect(homeHtml).toContain('aria-label="展开项目与采购的更多专项与历史（1）"');
+
+    const { html: foldedContractHtml } = await renderComponent(BusinessNavigation, {
+      groups: adminNavigationGroups,
+      activePath: "/合同台账",
+      counts: {}
+    });
+    expect(foldedContractHtml).toContain('aria-label="收起合同与结算的更多专项与历史"');
+    expect(foldedContractHtml).toContain("收起专项与历史");
+
+    const { html: foldedTakeoverHtml } = await renderComponent(BusinessNavigation, {
+      groups: adminNavigationGroups,
+      activePath: "/历史经营接管",
+      counts: {}
+    });
+    expect(foldedTakeoverHtml).toContain('aria-label="收起项目与采购的更多专项与历史"');
+  });
+
+  it("JgPageHeader renders inline JgBusinessHelp next to h1 via props or #help slot with >=36px hit target", async () => {
+    const headerSource = readFileSync(new URL("./JgPageHeader.vue", import.meta.url), "utf8");
+    expect(headerSource).toContain("min-width: 36px");
+    expect(headerSource).toContain("min-height: 36px");
+
+    const { html: textHelpHtml } = await renderComponent(JgPageHeader, {
+      title: "收尾与质保预留金",
+      helpTitle: "业务说明",
+      helpText: "按项目规则优先预留税费与质保资金。"
+    });
+    expect(textHelpHtml).toContain("jg-page-header__title-row");
+    expect(textHelpHtml).toContain("jg-business-help");
+    expect(textHelpHtml).toContain("业务说明");
+    expect(textHelpHtml).toContain("按项目规则优先预留税费与质保资金。");
+
+    const { html: termHelpHtml } = await renderComponent(JgPageHeader, {
+      title: "银行流水认领",
+      helpTerm: "银行流水认领"
+    });
+    expect(termHelpHtml).toContain("jg-business-help");
+    expect(termHelpHtml).toContain("银行流水认领业务释义");
+
+    const { html: slotHelpHtml } = await renderComponent(
+      JgPageHeader,
+      { title: "自定义帮助页" },
+      { help: () => h("span", { class: "custom-help-slot" }, "自定义释义") }
+    );
+    expect(slotHelpHtml).toContain("custom-help-slot");
+    expect(slotHelpHtml).toContain("自定义释义");
+  });
+
+  it("JgResultState renders TDesign buttons for onClick emptyActions alongside route links and invokes callbacks on click", async () => {
+    const onCreate = vi.fn();
+    const onReset = vi.fn();
+    const { html } = await renderComponent(JgResultState, {
+      loading: false,
+      hasResults: false,
+      emptyTitle: "暂无符合条件的记录",
+      emptyActions: [
+        { label: "弹窗新建", onClick: onCreate, primary: true },
+        { label: "重置筛选", onClick: onReset },
+        { label: "前往台账", to: "/合同工作台" }
+      ]
+    });
+    expect(html).toContain('data-stub="TEmpty"');
+    expect(html).toContain('theme="primary"');
+    expect(html).toContain('variant="base"');
+    expect(html).toContain("弹窗新建");
+    expect(html).toContain('variant="outline"');
+    expect(html).toContain("重置筛选");
+    expect(html).toContain('href="/合同工作台"');
+    expect(html).toContain("前往台账");
+
+    type Node = { tag: string; props: Record<string, unknown>; children: Node[]; text: string };
+    const makeNode = (tag: string, text = ""): Node => ({ tag, props: {}, children: [], text });
+    const renderer = createRenderer<Node, Node>({
+      createElement: makeNode,
+      createText: (text) => makeNode("text", text),
+      createComment: (text) => makeNode("comment", text),
+      insert: (child, parent) => {
+        parent.children.push(child);
+      },
+      remove: () => undefined,
+      setText: (node, text) => {
+        node.text = text;
+      },
+      setElementText: (node, text) => {
+        node.text = text;
+      },
+      parentNode: () => null,
+      nextSibling: () => null,
+      patchProp: (node, key, _prev, next) => {
+        node.props[key] = next;
+      }
+    });
+    const root = makeNode("root");
+    const { descriptor } = parse(readFileSync(new URL("./JgResultState.vue", import.meta.url), "utf8"));
+    const compiledClient = ts.transpileModule(
+      compileScript(descriptor, { id: "JgResultState.vue", inlineTemplate: true }).content,
+      { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
+    ).outputText;
+    const sfcExports = {} as { default: Component };
+    new Function("require", "exports", compiledClient)((name: string) => {
+      if (name === "vue") return Vue;
+      if (name === "./jg-result-state.config") return jgResultStateConfig;
+      if (name === "./BusinessFeedback.vue") return { default: createStub("BusinessFeedback", "div") };
+      if (name === "./JgBusinessRecordLink.vue") return { default: createStub("JgBusinessRecordLink", "a") };
+      throw new Error(`Unexpected JgResultState dependency: ${name}`);
+    }, sfcExports);
+
+    const app = renderer.createApp({
+      render: () =>
+        h(sfcExports.default, {
+          loading: false,
+          hasResults: false,
+          emptyActions: [
+            { label: "弹窗新建", onClick: onCreate, primary: true },
+            { label: "重置筛选", onClick: onReset }
+          ]
+        })
+    });
+    registerCommonTDesignStubs(app as unknown as ReturnType<typeof createSSRApp>);
+    app.mount(root);
+    const walkNodes = (node: Node): Node[] => [node, ...node.children.flatMap(walkNodes)];
+    const buttons = walkNodes(root).filter((node) => node.tag === "button");
+    expect(buttons).toHaveLength(2);
+    (buttons[0]?.props.onClick as (() => void) | undefined)?.();
+    (buttons[1]?.props.onClick as (() => void) | undefined)?.();
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(onReset).toHaveBeenCalledTimes(1);
+    app.unmount();
+  });
+
+  it("JgFilterBar forwards clear aria-label to built-in keyword input and filter controls", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: webAdminRoutes
+    });
+    let capturedInputProps: Record<string, unknown> | undefined;
+    const app = createSSRApp({
+      render: () =>
+        h(
+          JgFilterBar,
+          {
+            filterMode: "server",
+            keyword: "HT-1",
+            keywordPlaceholder: "搜索合同编号或乙方",
+            expanded: true,
+            activeFilterCount: 1,
+            activeChips: [{ key: "status", label: "状态", valueLabel: "已生效" }],
+            showSearchButton: true,
+            showReset: true
+          },
+          {
+            advanced: () => h("span", "高级条件")
+          }
+        )
+    });
+    app.component(
+      "TInput",
+      defineComponent({
+        props: { inputProps: { type: Object, default: () => ({}) } },
+        setup(props, { attrs }) {
+          capturedInputProps = props.inputProps as Record<string, unknown>;
+          return () => h("div", attrs, [h("input", props.inputProps)]);
+        }
+      })
+    );
+    app.component("TButton", createStub("TButton", "button"));
+    app.component("TCard", createStub("TCard", "section"));
+    app.component("TTag", createStub("TTag", "span"));
+    app.use(router);
+    const html = await renderToString(app);
+
+    expect(capturedInputProps?.["aria-label"]).toBe("搜索合同编号或乙方");
+    expect(html).toContain('role="search"');
+    expect(html).toContain('aria-label="筛选与搜索"');
+    expect(html).toContain('aria-label="筛选条件"');
+    expect(html).toContain('aria-label="筛选操作"');
+    expect(html).toContain('aria-label="收起更多筛选条件"');
+    expect(html).toContain('aria-label="重置筛选条件"');
+    expect(html).toContain('aria-label="执行筛选查询"');
+    expect(html).toContain('aria-label="更多筛选条件"');
+    expect(html).toContain('aria-label="清空全部已选筛选条件"');
   });
 });

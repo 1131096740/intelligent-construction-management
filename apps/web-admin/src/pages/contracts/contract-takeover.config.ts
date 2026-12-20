@@ -795,8 +795,8 @@ export function buildTakeoverConfirmationSummary(
       ? takeover.taxFactMissingFields.join("、")
       : "无",
     taxImpactText: takeover.taxFactMissingFields.length
-      ? "缺失税务事实不会阻断本次历史合同接管，但在补齐并确认前，相关结算不能提交审批。"
-      : "税务事实已记录，后续结算仍以合同版本和清单事实为准。",
+      ? "缺失税务记录不会阻断本次历史合同接管，但在补齐并确认前，相关结算不能提交审批。"
+      : "税务记录已登记，后续结算仍以合同版本和清单记录为准。",
     evidenceGapText: takeover.evidenceGapSummary,
     evidenceText: takeover.evidenceSummary?.trim() || "未填写",
     reviewText: takeover.reviewComment?.trim() || "未填写",

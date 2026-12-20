@@ -1,8 +1,11 @@
 import type { RoleKey } from "@jiangkong/shared-domain";
 import type { JgNavIconName } from "../../components/JgNavIcon.vue";
+import type { JgResultStateAction } from "../../components/jg-result-state.config";
+import { visibleBusinessTasks } from "../../app/business-navigation";
 import {
   resolveRolePersona,
   visibleAdminNavigationItems,
+  type AdminNavigationGroup,
   type RolePersonaId
 } from "../../routes/navigation-menu";
 
@@ -19,14 +22,27 @@ export interface RoleHomeProfile {
   title: string;
   subtitle: string;
   isOpsOnly: boolean;
+  isDeputyExecutive: boolean;
   quickActions: RoleHomeQuickAction[];
+}
+
+export interface HomeLauncherTask {
+  path: string;
+  label: string;
+  description: string;
+}
+
+export interface HomePendingEmptyState {
+  title: string;
+  description: string;
+  actions: JgResultStateAction[];
 }
 
 const ACTION_CANDIDATES: Record<RolePersonaId, readonly RoleHomeQuickAction[]> = {
   executive: [
     {
       path: "/财务报表中心",
-      label: "老板财务报表中心",
+      label: "财务报表中心",
       description: "供应商对账、多项目经营对比与公司日常费用",
       icon: "flow"
     },
@@ -39,13 +55,13 @@ const ACTION_CANDIDATES: Record<RolePersonaId, readonly RoleHomeQuickAction[]> =
     {
       path: "/审批中心",
       label: "审批中心",
-      description: "集中处理待你终审的合同、变更与付款",
+      description: "集中处理待你终审拍板的合同、变更与付款",
       icon: "approval"
     },
     {
       path: "/项目经营",
       label: "项目经营",
-      description: "查看各项目收支进度、风险与台账",
+      description: "审阅各项目收支进度、风险与台账",
       icon: "project"
     }
   ],
@@ -82,7 +98,7 @@ const ACTION_CANDIDATES: Record<RolePersonaId, readonly RoleHomeQuickAction[]> =
     },
     {
       path: "/财务报表中心",
-      label: "老板财务报表中心",
+      label: "财务报表中心",
       description: "跨项目经营对比与公司日常费用总表",
       icon: "flow"
     }
@@ -141,7 +157,7 @@ const ACTION_CANDIDATES: Record<RolePersonaId, readonly RoleHomeQuickAction[]> =
     {
       path: "/零星采购工作台",
       label: "零星材料采购",
-      description: "申请材料采购、收货确认与补传发票",
+      description: "申请材料采购、付款审批与补传发票",
       icon: "procurement"
     },
     {
@@ -193,7 +209,7 @@ const ACTION_CANDIDATES: Record<RolePersonaId, readonly RoleHomeQuickAction[]> =
     {
       path: "/零星采购工作台",
       label: "零星材料采购",
-      description: "查看零星采购收货确认与申请记录",
+      description: "查看零星采购进度与申请记录",
       icon: "procurement"
     },
     {
@@ -258,11 +274,26 @@ const ACCOUNTANT_ACTIONS: readonly RoleHomeQuickAction[] = [
   },
   {
     path: "/财务报表中心",
-    label: "老板财务报表中心",
+    label: "财务报表中心",
     description: "汇总供应商对账与公司日常费用报表",
     icon: "flow"
   }
 ];
+
+const EXECUTIVE_LAUNCHER_COPY: Record<string, { label?: string; description: string }> = {
+  "/合同工作台": { label: "合同与用章", description: "审阅合同审批进度、签署状态与归档台账" },
+  "/结算工作台": { label: "结算台账", description: "审阅工程结算核对、审批与归档情况" },
+  "/费用与报销工作台": { label: "费用与报销", description: "审阅费用报销、无合同付款与暂支台账" },
+  "/综合采购申请": { label: "综合采购", description: "审阅办公、设备等综合采购台账" },
+  "/零星采购工作台": { label: "零星材料采购", description: "审阅零星材料采购审批与付款台账" },
+  "/公司互转台账": { label: "公司资金互转", description: "审阅公司资金调剂、审批与往来归还" },
+  "/清分工作台": { label: "施工企业扣款对账", description: "审阅施工企业扣款、分配与资金对账" },
+  "/统一资金办理工作台": { label: "资金办理台账", description: "查看已批待付、实付执行与回单进度" },
+  "/财务报表中心": {
+    label: "财务报表中心",
+    description: "供应商全局对账、多项目经营对比、各公司分账矩阵与公司日常费用总表"
+  }
+};
 
 const PERSONA_COPY: Record<
   RolePersonaId,
@@ -306,6 +337,13 @@ const PERSONA_COPY: Record<
   }
 };
 
+export function normalizeHomeBusinessText(text: string): string {
+  return text
+    .replaceAll("三家公司分账矩阵", "各公司分账矩阵")
+    .replaceAll("老板财务报表中心", "财务报表中心")
+    .replaceAll("收货确认", "采购进度");
+}
+
 export function buildRoleHomeProfile(
   roleKeys: readonly RoleKey[] | undefined,
   globalRoleKeys: readonly RoleKey[] = []
@@ -317,11 +355,31 @@ export function buildRoleHomeProfile(
   );
   const allRoles = new Set<RoleKey>([...(roleKeys ?? []), ...globalRoleKeys]);
 
-  let candidates = ACTION_CANDIDATES[persona];
+  let candidates: readonly RoleHomeQuickAction[] = ACTION_CANDIDATES[persona];
   let badge = copy.badge;
+  let title = copy.title;
   let subtitle = copy.subtitle;
+  let isDeputyExecutive = false;
 
   if (
+    persona === "executive" &&
+    allRoles.has("deputy_general_manager") &&
+    !allRoles.has("chairman") &&
+    !allRoles.has("general_manager")
+  ) {
+    isDeputyExecutive = true;
+    badge = "分管领导层";
+    title = "分管经营工作台";
+    subtitle = "优先关注分管复核与审批推进、项目经营态势与财务资金总览。";
+    candidates = ACTION_CANDIDATES.executive.map((item) =>
+      item.path === "/审批中心"
+        ? {
+            ...item,
+            description: "集中处理待你分管复核与审批推进的合同、变更与付款"
+          }
+        : item
+    );
+  } else if (
     persona === "finance" &&
     allRoles.has("finance_accountant") &&
     !allRoles.has("finance_director") &&
@@ -373,9 +431,89 @@ export function buildRoleHomeProfile(
   return {
     persona,
     badge,
-    title: copy.title,
+    title,
     subtitle,
     isOpsOnly: Boolean(copy.isOpsOnly),
+    isDeputyExecutive,
     quickActions: candidates.filter((item) => visiblePaths.has(item.path)).slice(0, 4)
+  };
+}
+
+export function buildHomeLauncherTasks(
+  groups: readonly AdminNavigationGroup[],
+  roleKeys: readonly RoleKey[] | undefined,
+  globalRoleKeys: readonly RoleKey[] = [],
+  excludePaths: readonly string[] = []
+): HomeLauncherTask[] {
+  const persona = resolveRolePersona(roleKeys, globalRoleKeys);
+  const excluded = new Set(excludePaths);
+  const raw = visibleBusinessTasks(groups, roleKeys, globalRoleKeys);
+
+  return raw
+    .filter((task) => !excluded.has(task.path))
+    .map((task) => {
+      const execOverride = persona === "executive" ? EXECUTIVE_LAUNCHER_COPY[task.path] : undefined;
+      return {
+        path: task.path,
+        label: normalizeHomeBusinessText(execOverride?.label ?? task.label),
+        description: normalizeHomeBusinessText(execOverride?.description ?? task.description)
+      };
+    });
+}
+
+export function buildHomePendingEmptyState(
+  profile: RoleHomeProfile,
+  roleKeys: readonly RoleKey[] | undefined,
+  globalRoleKeys: readonly RoleKey[] = []
+): HomePendingEmptyState {
+  const visiblePaths = new Set(
+    visibleAdminNavigationItems(roleKeys, globalRoleKeys).map((item) => item.path)
+  );
+  const allRoles = new Set<RoleKey>([...(roleKeys ?? []), ...globalRoleKeys]);
+  const isReadonlyAccountant =
+    profile.persona === "finance" &&
+    allRoles.has("finance_accountant") &&
+    !allRoles.has("finance_director") &&
+    !allRoles.has("finance_staff");
+
+  if (profile.persona === "executive" || isReadonlyAccountant) {
+    const actions: JgResultStateAction[] = [];
+    if (visiblePaths.has("/审批中心")) {
+      actions.push({ label: "查看审批中心", to: "/审批中心" });
+    }
+    if (visiblePaths.has("/财务报表中心")) {
+      actions.push({ label: "财务报表中心", to: "/财务报表中心" });
+    }
+    return {
+      title: "当前没有待你处理的事项",
+      description:
+        profile.persona === "executive"
+          ? "所有待审批事项均已处理完毕，可前往审批中心查阅记录或查看财务报表中心。"
+          : "当前无待你处理的事项，可前往资金账户或财务报表中心查账核对。",
+      actions
+    };
+  }
+
+  const actions: JgResultStateAction[] = [];
+  if (visiblePaths.has("/费用与报销工作台")) {
+    actions.push({ label: "发起报销", to: "/费用与报销工作台/新建", primary: true });
+  }
+  if (visiblePaths.has("/综合采购申请")) {
+    actions.push({
+      label: "发起综合采购",
+      to: "/综合采购申请",
+      primary: actions.length === 0
+    });
+  }
+  if (!actions.length && visiblePaths.has("/审批中心")) {
+    actions.push({ label: "查看审批中心", to: "/审批中心" });
+  }
+
+  return {
+    title: "当前没有待你处理的事项",
+    description: actions.length
+      ? "待办已清空，你可以直接发起新业务申请，或切换上方标签查看进行中事项。"
+      : "当前暂无待处理事项，可切换上方标签查看其他事项。",
+    actions
   };
 }

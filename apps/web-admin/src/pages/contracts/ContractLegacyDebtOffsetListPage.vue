@@ -212,6 +212,7 @@ onMounted(() => {
         <t-input
           v-model="filters.supplierName"
           placeholder="按供应商/班组名称筛选"
+          aria-label="按供应商或班组名称筛选"
           clearable
           class="filter-item"
           @enter="load"
@@ -219,6 +220,7 @@ onMounted(() => {
         <t-input
           v-model="filters.legacyProjectName"
           placeholder="按系统外老项目名称筛选"
+          aria-label="按系统外老项目名称筛选"
           clearable
           class="filter-item"
           @enter="load"
@@ -227,6 +229,7 @@ onMounted(() => {
           v-model="filters.status"
           :options="statusOptions"
           placeholder="按状态筛选"
+          aria-label="按状态筛选"
           class="filter-item"
           @change="load"
         />

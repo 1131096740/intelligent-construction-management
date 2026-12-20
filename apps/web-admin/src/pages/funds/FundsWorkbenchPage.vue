@@ -788,7 +788,7 @@ onMounted(() => {
         :has-results="filteredRows.length > 0"
         :error="loadError"
         empty-title="当前筛选下暂无资金事项"
-        empty-description="本页不产生付款或放款事实；请在来源单据完成受控业务操作。"
+        empty-description="本页仅做统一待办汇总；请在来源单据完成付款或放款办理。"
         @retry="loadWorkbench"
       >
         <div

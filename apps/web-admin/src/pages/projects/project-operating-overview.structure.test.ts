@@ -296,7 +296,7 @@ describe("project operating overview structure", () => {
     expect(source).toContain("expenseFormDirty");
     expect(source).toContain("放弃填写");
     expect(source).toContain("<SensitiveActionDialog");
-    expect(source).toContain("不会创建、删除或修改任何后端业务记录");
+    expect(source).toContain("不会创建、删除或修改任何系统业务记录");
     expect(source).not.toContain("deleteProjectExpense");
   });
 

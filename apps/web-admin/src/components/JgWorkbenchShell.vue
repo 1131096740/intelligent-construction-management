@@ -12,6 +12,9 @@ export interface JgWorkbenchShellProps {
   description?: string;
   backTo?: RouteLocationRaw | null;
   backLabel?: string;
+  helpTitle?: string;
+  helpText?: string;
+  helpTerm?: string;
   skeleton?: JgWorkbenchSkeleton;
 }
 
@@ -20,6 +23,9 @@ const props = withDefaults(defineProps<JgWorkbenchShellProps>(), {
   description: "",
   backTo: null,
   backLabel: "",
+  helpTitle: "",
+  helpText: "",
+  helpTerm: "",
   skeleton: "ledger"
 });
 
@@ -45,8 +51,17 @@ const skeletonClass = computed(() => `jg-responsive-${props.skeleton}`);
         :description="description"
         :back-to="backTo"
         :back-label="backLabel"
+        :help-title="helpTitle"
+        :help-text="helpText"
+        :help-term="helpTerm"
         @back="emit('back')"
       >
+        <template
+          v-if="$slots.help"
+          #help
+        >
+          <slot name="help" />
+        </template>
         <template
           v-if="$slots.actions"
           #actions

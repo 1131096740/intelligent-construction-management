@@ -309,6 +309,7 @@ onMounted(() => {
           class="ib-date-picker"
           clearable
           value-type="YYYY-MM-DD"
+          aria-label="选择统计基准日期"
           :placeholder="datePickerPlaceholder"
           @change="loadLedger"
         />
@@ -450,6 +451,8 @@ onMounted(() => {
           <JgResultState
             v-else
             empty-title="暂无已登记的资金账户"
+            :empty-description="canAccessFundAccounts ? '请先在「资金账户」登记账户期初余额后查看内部银行汇总。' : '当前岗位为只读查看视图，暂无已登记的资金账户。'"
+            :empty-actions="canAccessFundAccounts ? [{ label: '登记账户余额', to: '/资金账户', primary: true }] : []"
           />
         </div>
         <JgLedgerTable

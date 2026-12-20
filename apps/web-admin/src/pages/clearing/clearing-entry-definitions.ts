@@ -53,7 +53,7 @@ export const CLEARING_CASE_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
   fields: [
     field("projectId", "项目", { type: "single_select", required: true }),
     field("category", "分类", { type: "single_select", required: true, options: categoryOptions }),
-    field("authoritySelectionRef", "服务端权威业务选项", {
+    field("authoritySelectionRef", "系统核验业务选项", {
       type: "single_select",
       required: true,
       visibleWhen: { fieldKey: "category", operator: "eq", value: "deposit" }
@@ -64,11 +64,11 @@ export const CLEARING_CASE_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
       precision: 2,
       visibleWhen: { fieldKey: "category", operator: "eq", value: "deposit" }
     }),
-    field("governedSubjectKey", "受控事项", {
+    field("governedSubjectKey", "受限资金事项", {
       required: true,
       visibleWhen: { fieldKey: "category", operator: "not_in", value: ["deposit"] }
     }),
-    field("authoritativeGrossCapYuan", "权威毛额", {
+    field("authoritativeGrossCapYuan", "经营总额", {
       type: "money",
       unit: "元",
       precision: 2,
@@ -105,7 +105,7 @@ export const CLEARING_CONFIRMATION_ENTRY_DEFINITION: BusinessEntrySceneDefinitio
       type: "single_select",
       required: true,
       options: [
-        { value: "authority_cap", label: "权威毛额上限" },
+        { value: "authority_cap", label: "经营总额上限" },
         { value: "withheld", label: "已确认暂扣" },
         { value: "final_confirmed", label: "已确认最终扣项" },
         { value: "supplemental", label: "已确认补扣" }
@@ -132,8 +132,8 @@ export const CLEARING_CONFIRMATION_ENTRY_DEFINITION: BusinessEntrySceneDefinitio
 export const CLEARING_AUTHORITY_EVENT_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
   key: "clearing_authority_event_entry",
   entityType: "clearing_event",
-  name: "权威来源清分事件",
-  description: "权威来源清分事件只填写允许由用户补充的字段。",
+  name: "系统核验来源扣款事件",
+  description: "系统核验来源的扣款事件仅需填写允许由用户补充的字段。",
   version: 1,
   fields: [
     field("kind", "事件类型", { type: "single_select", required: true, options: clearingKindOptions }),

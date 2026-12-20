@@ -83,6 +83,7 @@
                 <t-select
                   v-model="filters.group"
                   size="medium"
+                  aria-label="按分组筛选"
                   :options="filterOptions.group"
                 />
               </label>
@@ -91,6 +92,7 @@
                 <t-select
                   v-model="filters.status"
                   size="medium"
+                  aria-label="按状态筛选"
                   :options="filterOptions.status"
                 />
               </label>
@@ -99,6 +101,7 @@
                 <t-select
                   v-model="filters.sort"
                   size="medium"
+                  aria-label="按排序方式筛选"
                   :options="sortOptions"
                 />
               </label>
@@ -128,12 +131,28 @@
           </div>
         </template>
 
-        <JgResultState
+        <div
           v-if="!visibleRows.length && !loading"
           class="work-items-panel__empty"
-          empty-title="当前条件下暂无待办事项"
-          :empty-description="hasOpenItems ? '试试切换队列或调整筛选条件。' : ''"
-        />
+        >
+          <JgResultState
+            :empty-title="emptyStateCopy.title"
+            :empty-description="emptyStateCopy.description"
+            :empty-actions="emptyStateCopy.actions"
+          />
+          <div
+            v-if="hasActiveFilters"
+            class="work-items-panel__empty-reset"
+          >
+            <t-button
+              size="small"
+              variant="outline"
+              @click="resetFilters"
+            >
+              清空筛选
+            </t-button>
+          </div>
+        </div>
 
         <div
           v-else-if="isCompact"
@@ -164,7 +183,7 @@
                   <span v-if="row.proxyApplicantNote" class="home-item-subtext">{{ row.proxyApplicantNote }}</span>
                 </dd>
               </div>
-              <div><dt>合同分类</dt><dd>{{ row.contractRelationshipLabel || "—" }}</dd></div>
+              <div v-if="row.contractRelationshipLabel && row.contractRelationshipLabel.trim()"><dt>合同分类</dt><dd>{{ row.contractRelationshipLabel }}</dd></div>
               <div>
                 <dt>提交时间</dt>
                 <dd class="home-item-fact-stack">
@@ -349,7 +368,7 @@
       />
 
       <div id="new-business">
-        <BusinessLauncher />
+        <HomeBusinessLauncher :exclude-paths="topQuickActionPaths" />
       </div>
     </template>
 
@@ -417,7 +436,6 @@ import {
   type UserFormDraftSyncMessage
 } from "../../api/user-form-draft.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessLauncher from "../../components/BusinessLauncher.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -433,9 +451,10 @@ import {
   openRouteInNewTab
 } from "../../lib/new-tab-navigation";
 import HomeActionGroups from "./HomeActionGroups.vue";
+import HomeBusinessLauncher from "./HomeBusinessLauncher.vue";
 import HomeProjectSection from "./HomeProjectSection.vue";
 import HomeRoleOverview from "./HomeRoleOverview.vue";
-import { buildRoleHomeProfile } from "./home-role-profile";
+import { buildHomePendingEmptyState, buildRoleHomeProfile } from "./home-role-profile";
 import {
   HOME_DEFAULT_VISIBLE_LIMIT,
   HOME_WORK_ITEM_COLUMNS,
@@ -544,6 +563,29 @@ const queues = computed(() => toWorkItemQueues(workItems.value));
 const roleHomeProfile = computed(() =>
   buildRoleHomeProfile(auth.user?.roleKeys, auth.user?.globalRoleKeys)
 );
+const topQuickActionPaths = computed(() =>
+  roleHomeProfile.value.quickActions.map((action) => action.path)
+);
+const pendingEmptyState = computed(() =>
+  buildHomePendingEmptyState(roleHomeProfile.value, auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const emptyStateCopy = computed(() => {
+  if (hasActiveFilters.value) {
+    return {
+      title: "当前筛选条件下暂无待办事项",
+      description: "试试调整筛选条件或清空筛选查看全部事项。",
+      actions: []
+    };
+  }
+  if (activeQueue.value === "pending") {
+    return pendingEmptyState.value;
+  }
+  return {
+    title: "当前队列暂无事项",
+    description: hasOpenItems.value ? "可切换上方标签查看其他队列事项。" : "暂无待展示记录。",
+    actions: []
+  };
+});
 const canOpenProjectOverview = computed(() =>
   hasNavigationEntryAccess("project_workbench", auth.user?.roleKeys, auth.user?.globalRoleKeys)
 );
@@ -881,6 +923,7 @@ onMounted(() => {
 .home-action-groups { grid-column: 1 / -1; }
 .work-items-panel__banner { margin: var(--jg-space-md) var(--jg-space-lg) 0; }
 .work-items-panel__empty { padding: var(--jg-space-xl) var(--jg-space-lg); }
+.work-items-panel__empty-reset { display: flex; justify-content: center; margin-top: var(--jg-space-sm); }
 .home-table-title { font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .home-table-code { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .home-table-amount { font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }

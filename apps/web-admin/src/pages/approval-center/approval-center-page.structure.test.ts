@@ -38,4 +38,13 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     const totalVisibleWidth = defaultWidths.reduce((sum, width) => sum + width, 0);
     expect(totalVisibleWidth).toBeLessThanOrEqual(1160);
   });
+
+  it("hides continuous approval controls and empty quick filter capsules when pending approval count is zero", () => {
+    expect(source).toContain("showContinuousApprovalControls");
+    expect(source).toContain("pendingApprovalTotal.value > 0");
+    expect(source).toContain('v-if="showAnyQuickChips"');
+    expect(source).toContain('v-if="showOverdueQuickChip"');
+    expect(source).toContain('v-if="showApprovalGroupQuickChip"');
+    expect(source).toContain('v-if="showReviewGroupQuickChip"');
+  });
 });

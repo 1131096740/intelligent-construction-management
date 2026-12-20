@@ -213,7 +213,7 @@ describe("POL-224 production authorization boundary", () => {
 
   it("restricts the active financial projection to finance roles", () => {
     expect(() => assertHistoricalFinancialTakeoverProjectionReadAllowed(["contract_director"]))
-      .toThrow("只允许财务岗位读取");
+      .toThrow("仅允许财务岗位查看");
     expect(() => assertHistoricalFinancialTakeoverProjectionReadAllowed(["finance_accountant"]))
       .not.toThrow();
   });

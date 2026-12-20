@@ -275,7 +275,7 @@ onMounted(load);
 <template>
   <JgActionPageShell
     title="营业外收入详情"
-    subtitle="营业外收入台账、项目经营总账投影（记法 B）、复核与冲销保护。"
+    subtitle="营业外收入台账、项目经营总账汇总视图、复核与冲销保护。"
     :business-code="detail?.code"
     back-to="/资金账户?tab=non-operating-income"
     back-label="返回营业外收入列表"

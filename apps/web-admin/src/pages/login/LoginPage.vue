@@ -198,11 +198,25 @@ async function completeLoginNavigation(mustChangePassword: boolean) {
 
 async function submitLogin() {
   if (submitting.value) return;
+  const phone = form.phone.trim();
+  const password = form.password;
+  if (!phone && !password.trim()) {
+    errorMessage.value = "请输入手机号和密码";
+    return;
+  }
+  if (!phone) {
+    errorMessage.value = "请输入手机号";
+    return;
+  }
+  if (!password.trim()) {
+    errorMessage.value = "请输入密码";
+    return;
+  }
   errorMessage.value = "";
   submitting.value = true;
 
   try {
-    const user = await auth.login(form.phone.trim(), form.password);
+    const user = await auth.login(phone, password);
     await completeLoginNavigation(user.mustChangePassword);
   } catch (error) {
     if (error instanceof TwoFactorChallengeError) {
