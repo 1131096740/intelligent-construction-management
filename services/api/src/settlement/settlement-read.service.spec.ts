@@ -1287,6 +1287,42 @@ describe("SettlementReadService", () => {
     expect(me.getSettlementPendingWorkItems).toHaveBeenCalledWith("u1");
   });
 
+  it("counts partially_paid and paid settlements as effective while only effective/partially_paid are payable", async () => {
+    const now = new Date("2026-07-08T00:00:00.000Z");
+    const prisma = {
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "s-eff", code: "JS-1", contractId: "c1", projectId: "p1", contractVersionId: "v1", periodLabel: "2026-05", status: "effective", amountCents: 100n, paymentTermsVersionId: "t1", updatedAt: now },
+          { id: "s-part", code: "JS-2", contractId: "c1", projectId: "p1", contractVersionId: "v1", periodLabel: "2026-06", status: "partially_paid", amountCents: 200n, paymentTermsVersionId: "t1", updatedAt: now },
+          { id: "s-paid", code: "JS-3", contractId: "c1", projectId: "p1", contractVersionId: "v1", periodLabel: "2026-07", status: "paid", amountCents: 300n, paymentTermsVersionId: "t1", updatedAt: now }
+        ])
+      },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "c1", code: "HT-1", temporaryCode: null, name: "合同", counterparty: "乙方" }]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([{ id: "t1", versionNo: 1 }]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p1", name: "项目一" }]) }
+    };
+    const service = new SettlementReadService(prisma as never);
+    const list = await service.listRecent(20);
+    expect(list.summary).toMatchObject({ total: 3, effective: 3, payable: 2 });
+
+    const matches = (service as unknown as {
+      matchesWorkbenchView(view: string, s: { id: string; status: string }, pending: ReadonlySet<string>): boolean;
+    }).matchesWorkbenchView;
+    expect(matches("effective", { id: "s-eff", status: "effective" }, new Set())).toBe(true);
+    expect(matches("effective", { id: "s-part", status: "partially_paid" }, new Set())).toBe(true);
+    expect(matches("effective", { id: "s-paid", status: "paid" }, new Set())).toBe(true);
+
+    const settlementActions = (service as unknown as {
+      settlementActions(status: string, roleKeys: string[], archiveFiles: Array<{ canDownload: boolean }>): Array<{ key: string }>;
+    }).settlementActions;
+    expect(settlementActions.call(service, "partially_paid", ["contract_staff"], [{ canDownload: true }]).map((a) => a.key)).toEqual(
+      expect.arrayContaining(["create_payment", "download_archive"])
+    );
+    expect(settlementActions.call(service, "paid", ["contract_staff"], [{ canDownload: true }]).map((a) => a.key)).toContain("download_archive");
+    expect(settlementActions.call(service, "paid", ["contract_staff"], [{ canDownload: true }]).map((a) => a.key)).not.toContain("create_payment");
+  });
+
   it("supports server-side keyword, projectId, status, and archiveStatus filters on workbenchLedger with strict enum validation and scope boundaries", async () => {
     const baseTime = new Date("2026-07-23T01:00:00.000Z").getTime();
     const makeSettlement = (

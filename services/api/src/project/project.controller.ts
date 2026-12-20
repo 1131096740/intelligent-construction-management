@@ -263,7 +263,12 @@ export class ProjectController {
   }
 
   @Get(":projectId/operating-profile")
-  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS, "contract_staff")
+  @RequireScopedPositions(
+    ...new Set([
+      ...PROJECT_OVERVIEW_READ_POSITION_KEYS,
+      ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS
+    ])
+  )
   getOperatingProfile(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser

@@ -161,6 +161,35 @@ describe("PaymentReadService", () => {
     });
   });
 
+  it("includes partially_paid payments in summary.pendingPayment", async () => {
+    const prisma = {
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "payment-part",
+            projectId: "project-1",
+            contractId: "contract-1",
+            settlementId: "settlement-1",
+            code: "FK-2026-006",
+            status: "partially_paid",
+            requestedAmountCents: 25600000n,
+            approvedAmountCents: 25600000n,
+            paidAmountCents: 12800000n,
+            remainingWithdrawnCents: null,
+            updatedAt: new Date("2026-07-01T10:00:00.000Z")
+          }
+        ])
+      },
+      settlement: { findMany: jest.fn().mockResolvedValue([{ id: "settlement-1", code: "JS-2026-018" }]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "示范项目" }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "contract-1", code: "HT-2026-001", name: "钢材采购合同" }]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([{ paymentRequestId: "payment-part", amountCents: 12800000n }]) }
+    };
+    const service = new PaymentReadService(withSignedAgreementLookup(prisma));
+    const ledger = await service.listRecent(20);
+    expect(ledger.summary.pendingPayment).toBe(1);
+  });
+
   it("unions activated historical takeover payments into the formal payment ledger", async () => {
     const prisma = {
       paymentRequest: {

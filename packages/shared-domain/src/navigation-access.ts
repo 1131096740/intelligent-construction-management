@@ -61,8 +61,7 @@ export const ARCHIVE_READ_ROLE_KEYS = [
   "contract_staff",
   "finance_director",
   "finance_staff",
-  "finance_accountant",
-  "super_admin"
+  "finance_accountant"
 ] as const satisfies readonly RoleKey[];
 
 /** 审计日志（`GET /audit-logs`）的只读岗位。 */
@@ -149,8 +148,7 @@ export const ORGANIZATION_DIRECTORY_READ_ROLE_KEYS = [
 
 /** 结算模板治理（`/结算模板工作台`）的全局维护岗位。 */
 export const SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS = [
-  "contract_director",
-  "super_admin"
+  "contract_director"
 ] as const satisfies readonly RoleKey[];
 
 /** 结算模板治理台账只读查阅岗位（含董事长全局只读查看）。 */

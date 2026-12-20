@@ -3586,7 +3586,7 @@ describe("ContractReadService", () => {
     };
 
     it.each([
-      ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.map((role) => [role, ["chairman","general_manager","deputy_general_manager","contract_director","contract_staff","finance_director","finance_staff","finance_accountant","comprehensive_director","comprehensive_staff","super_admin"].includes(role) ? "full" : "summary"] as const),
+      ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.map((role) => [role, ["chairman","general_manager","deputy_general_manager","contract_director","contract_staff","budget_director","finance_director","finance_staff","finance_accountant","comprehensive_director","comprehensive_staff","super_admin"].includes(role) ? "full" : "summary"] as const),
       ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS.map((role) => [role, ["contract_staff","comprehensive_staff","project_manager"].includes(role) ? "full" : "summary"] as const),
       ...CONTRACT_SUMMARY_VIEW_ROLE_KEYS.map((role) => [role, "summary"] as const)
     ])("resolves %s to %s visibility", (role, expected) => {
@@ -3607,6 +3607,54 @@ describe("ContractReadService", () => {
         expect(hits).toBeGreaterThanOrEqual(1);
         expect(hits).toBeLessThanOrEqual(DUAL_SCOPE_ROLE_KEYS.includes(role) ? 2 : 1);
       }
+    });
+
+    it("backfills signingParty and amount in contractLedgerRow from contract and simpleForm draft fallback", () => {
+      const service = new ContractReadService({} as never) as unknown as {
+        contractLedgerRow(
+          contract: Record<string, unknown>,
+          version: Record<string, unknown>,
+          termsVersion?: unknown,
+          project?: unknown,
+          lifecycle?: Record<string, unknown>,
+          numericProtocol?: string
+        ): { signingParty: string; amount: string; amountYuan: string | null };
+      };
+      const row = service.contractLedgerRow(
+        {
+          id: "c-simple",
+          code: null,
+          temporaryCode: "CG-2026-001",
+          name: "简易合同草稿",
+          projectId: "p-1",
+          counterparty: "钢材供应商",
+          companyEntityName: "建工智管建设有限公司",
+          updatedAt: new Date("2026-12-20T00:00:00.000Z")
+        },
+        {
+          id: "v-1",
+          status: "draft",
+          versionNo: 1,
+          amountCents: 128000000n,
+          numericProtocolVersion: 2,
+          amountYuan: null,
+          signingSubjectType: "our_company",
+          companyEntityNameSnapshot: null,
+          draftData: {
+            simpleForm: {
+              partyA: { name: "建工智管建设有限公司" },
+              amountYuan: 1280000
+            }
+          }
+        },
+        undefined,
+        undefined,
+        {},
+        "2"
+      );
+      expect(row.signingParty).toBe("建工智管建设有限公司");
+      expect(row.amount).toBe("¥1280000.0000");
+      expect(row.amountYuan).toBe("1280000.0000");
     });
 
     it("rejects a role that is configured nowhere from any contract rows", () => {

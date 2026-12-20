@@ -42,7 +42,7 @@ export class PaymentPlanController {
   ) {}
 
   @Get("create-capability")
-  @ServiceScopedAuth("服务层按项目或全站编制岗位校验项目资金计划创建能力（严格排除出纳与会计）")
+  @ServiceScopedAuth("服务层按项目或全站查阅/编制岗位返回项目资金计划创建能力（无编制权限时返回 canCreate: false，严格排除出纳与会计编制）")
   createCapability(
     @Query() query: PaymentPlanCreateCapabilityQueryDto,
     @CurrentUser() user: AuthenticatedUser

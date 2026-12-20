@@ -726,8 +726,12 @@ export class SettlementReadService {
             "pending_archive_confirm"
           ].includes(settlement.status)
         ).length,
-        effective: settlements.filter((settlement) => settlement.status === "effective").length,
-        payable: settlements.filter((settlement) => settlement.status === "effective").length
+        effective: settlements.filter((settlement) =>
+          ["effective", "partially_paid", "paid"].includes(settlement.status)
+        ).length,
+        payable: settlements.filter((settlement) =>
+          ["effective", "partially_paid"].includes(settlement.status)
+        ).length
       }
     };
   }
@@ -1952,16 +1956,20 @@ export class SettlementReadService {
       ];
     }
 
-    if (status === "effective") {
+    if (["effective", "partially_paid", "paid"].includes(status)) {
       return [
-        detailAction({
-          key: "create_payment",
-          label: "发起付款申请",
-          kind: "primary",
-          roleKeys,
-          requiredAction: "payment.create",
-          enabled: true
-        }),
+        ...(status === "effective" || status === "partially_paid"
+          ? [
+              detailAction({
+                key: "create_payment",
+                label: "发起付款申请",
+                kind: "primary",
+                roleKeys,
+                requiredAction: "payment.create",
+                enabled: true
+              })
+            ]
+          : []),
         detailAction({
           key: "download_archive",
           label: "下载结算归档件",
@@ -2271,7 +2279,7 @@ export class SettlementReadService {
       return ["pending_generation", "approved_pending_archive", "archive_pending", "pending_archive_confirm"]
         .includes(settlement.status);
     }
-    return settlement.status === "effective";
+    return ["effective", "partially_paid", "paid"].includes(settlement.status);
   }
 
   private page(raw?: string | number) {

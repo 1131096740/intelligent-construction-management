@@ -355,9 +355,10 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
   });
 
   describe("SoD, creation, submission, withdrawal, rejection, resubmit-abandon, and final approval", () => {
-    it("strictly forbids finance_staff (cashier) from createCapability, projectCandidates, and create", async () => {
+    it("returns canCreate=false for read-only finance_staff while forbidding projectCandidates/create and non-readers", async () => {
       const visibility = {
-        effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_staff" as RoleKey])
+        effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_staff" as RoleKey]),
+        visibleProjectIds: jest.fn().mockResolvedValue([])
       };
       const balanceService = {
         getBalancePreview: jest.fn(),
@@ -377,9 +378,10 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
         balanceService as never
       );
 
-      await expect(planService.createCapability(projectId, "u-cashier")).rejects.toThrow(
-        ForbiddenException
-      );
+      await expect(planService.createCapability(projectId, "u-cashier")).resolves.toMatchObject({
+        canCreate: false,
+        blockedReason: "当前账号无权在本项目编制项目资金计划表"
+      });
       await expect(
         candidateService.getProjectCandidates({ projectId, actorUserId: "u-cashier" })
       ).rejects.toThrow(ForbiddenException);
@@ -395,6 +397,11 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
           "u-cashier"
         )
       ).rejects.toThrow(ForbiddenException);
+
+      visibility.effectiveRoleKeys.mockResolvedValue(["employee" as RoleKey]);
+      await expect(planService.createCapability(projectId, "u-employee")).rejects.toThrow(
+        ForbiddenException
+      );
     });
 
     it("rejects affiliate contract_advance and missing matter/explanation for contract_due at creation", async () => {

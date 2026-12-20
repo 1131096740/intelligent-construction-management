@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   InternalServerErrorException,
+  NotFoundException,
   ServiceUnavailableException,
   Logger
 } from "@nestjs/common";
@@ -2662,7 +2663,13 @@ describe("FileService", () => {
         .write("uploads/folder.pdf", Buffer.from("%PDF-1.4\nabc"))
         .catch((reason) => reason);
 
-      expect(readError).toEqual(expect.objectContaining({ message: "本地文件读取失败" }));
+      expect(readError).toBeInstanceOf(NotFoundException);
+      expect(readError).toEqual(
+        expect.objectContaining({
+          status: 404,
+          message: "凭证文件暂缺失或未上传完成，请核对后重新上传"
+        })
+      );
       expect(writeError).toEqual(expect.objectContaining({ message: "本地文件写入失败" }));
       expect(String((readError as { message?: unknown }).message)).not.toContain(temporaryRoot);
       expect(String((writeError as { message?: unknown }).message)).not.toContain(temporaryRoot);
@@ -3520,6 +3527,55 @@ describe("FileService", () => {
     } finally {
       fetchMock.mockRestore();
       restoreStorageEnv(previous);
+    }
+  });
+
+  it("throws NotFoundException with Chinese message when COS returns NoSuchKey or local storage file/directory is missing", async () => {
+    const previous = snapshotStorageEnv();
+    const missingMessage = "凭证文件暂缺失或未上传完成，请核对后重新上传";
+    try {
+      configureCosStorage();
+      const fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: false,
+        status: 404,
+        text: async () => "<Error><Code>NoSuchKey</Code><RequestId>req-1</RequestId></Error>",
+        headers: new Headers()
+      } as Response);
+      try {
+        const cosStorage = new PrivateFileStorage();
+        await expect(cosStorage.read("seed/payment-vouchers/FK-2026-006.pdf")).rejects.toThrow(
+          missingMessage
+        );
+      } finally {
+        fetchMock.mockRestore();
+      }
+    } finally {
+      restoreStorageEnv(previous);
+    }
+
+    const tempRoot = await mkdtemp(join(tmpdir(), "jgzg-missing-file-"));
+    const prevRoot = process.env.FILE_STORAGE_ROOT;
+    const prevDriver = process.env.FILE_STORAGE_DRIVER;
+    try {
+      process.env.FILE_STORAGE_DRIVER = "local";
+      process.env.FILE_STORAGE_ROOT = tempRoot;
+      const localStorage = new PrivateFileStorage();
+      await expect(localStorage.read("seed/payment-vouchers/FK-2026-006.pdf")).rejects.toMatchObject({
+        status: 404,
+        message: missingMessage
+      });
+      await expect(
+        localStorage.openReadStream("seed/payment-vouchers/FK-2026-006.pdf")
+      ).rejects.toMatchObject({
+        status: 404,
+        message: missingMessage
+      });
+    } finally {
+      if (prevRoot === undefined) delete process.env.FILE_STORAGE_ROOT;
+      else process.env.FILE_STORAGE_ROOT = prevRoot;
+      if (prevDriver === undefined) delete process.env.FILE_STORAGE_DRIVER;
+      else process.env.FILE_STORAGE_DRIVER = prevDriver;
+      await rm(tempRoot, { recursive: true, force: true });
     }
   });
 

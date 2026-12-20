@@ -173,8 +173,6 @@ describe("navigation entry access matrix", () => {
       "audit_logs",
       "employee_management",
       "organization_governance",
-      "settlement_template_workbench",
-      "archives",
       "system_settings",
       "jxc_integration"
     ] as NavigationEntryKey[]) {
@@ -187,6 +185,8 @@ describe("navigation entry access matrix", () => {
       "project_workbench",
       "contract_workbench",
       "settlement_workbench",
+      "settlement_template_workbench",
+      "archives",
       "ledger_contract",
       "ledger_settlement",
       "ledger_payment",

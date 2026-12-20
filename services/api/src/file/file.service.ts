@@ -24,6 +24,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
   Optional,
   ServiceUnavailableException,
   type OnModuleInit
@@ -377,12 +378,33 @@ function roleKeysFromApprovalFrozenNodes(frozenNodes: unknown): RoleKey[] {
   return Array.from(roleKeys);
 }
 
+const MISSING_STORAGE_FILE_MESSAGE = "凭证文件暂缺失或未上传完成，请核对后重新上传";
+
 function isFileNotFoundError(error: unknown): boolean {
   return (
     typeof error === "object" &&
     error !== null &&
     "code" in error &&
     error.code === "ENOENT"
+  );
+}
+
+function isMissingStorageObjectError(error: unknown): boolean {
+  if (error instanceof NotFoundException) {
+    return true;
+  }
+  if (
+    hasErrorCode(error, "ENOENT") ||
+    hasErrorCode(error, "NoSuchKey") ||
+    hasErrorCode(error, "NotFound")
+  ) {
+    return true;
+  }
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error.name === "NoSuchKey" || error.name === "NotFound")
   );
 }
 
@@ -604,6 +626,9 @@ export class PrivateFileStorage implements OnModuleInit {
       canonicalTarget = await realpath(target);
     } catch (error) {
       if (error instanceof InvalidPrivateFilePathError) throw error;
+      if (isMissingStorageObjectError(error)) {
+        throw new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+      }
       throw new Error("本地文件读取失败");
     }
 
@@ -634,6 +659,9 @@ export class PrivateFileStorage implements OnModuleInit {
         throw new InvalidPrivateFilePathError();
       }
       if (error instanceof InvalidPrivateFilePathError) throw error;
+      if (isMissingStorageObjectError(error)) {
+        throw new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+      }
       throw new Error("本地文件读取失败");
     }
   }
@@ -663,6 +691,9 @@ export class PrivateFileStorage implements OnModuleInit {
       canonicalTarget = await realpath(target);
     } catch (error) {
       if (error instanceof InvalidPrivateFilePathError) throw error;
+      if (isMissingStorageObjectError(error)) {
+        throw new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+      }
       throw new Error("本地文件读取失败");
     }
 
@@ -680,6 +711,9 @@ export class PrivateFileStorage implements OnModuleInit {
         throw new InvalidPrivateFilePathError();
       }
       if (error instanceof InvalidPrivateFilePathError) throw error;
+      if (isMissingStorageObjectError(error)) {
+        throw new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+      }
       throw new Error("本地文件读取失败");
     } finally {
       await handle?.close().catch(() => undefined);
@@ -798,6 +832,9 @@ export class PrivateFileStorage implements OnModuleInit {
       canonicalTarget = await realpath(target);
     } catch (error) {
       if (error instanceof InvalidPrivateFilePathError) throw error;
+      if (isMissingStorageObjectError(error)) {
+        throw new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+      }
       throw new Error("本地文件读取失败");
     }
 
@@ -816,6 +853,9 @@ export class PrivateFileStorage implements OnModuleInit {
         throw new InvalidPrivateFilePathError();
       }
       if (error instanceof InvalidPrivateFilePathError) throw error;
+      if (isMissingStorageObjectError(error)) {
+        throw new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+      }
       throw new Error("本地文件读取失败");
     } finally {
       await handle?.close().catch(() => undefined);
@@ -962,6 +1002,9 @@ export class PrivateFileStorage implements OnModuleInit {
       try {
         directoryStat = await lstat(directory);
       } catch (error) {
+        if (!createParents && operation === "read" && isFileNotFoundError(error)) {
+          throw new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+        }
         if (!createParents || !isFileNotFoundError(error)) {
           throw new Error(operationErrorMessage);
         }
@@ -1205,6 +1248,9 @@ export class PrivateFileStorage implements OnModuleInit {
         const message = `资料存储服务当前受限，暂时无法${operation}。请联系管理员检查服务状态，恢复后重试。`;
         if (method === "PUT") throw new RejectedPrivateFileUploadException(message);
         throw new ServiceUnavailableException(message);
+      }
+      if ((method === "GET" || method === "HEAD") && diagnostics.errorCode === "NoSuchKey") {
+        throw new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
       }
       throw new Error(this.cosFailureMessage(method));
     }
@@ -2942,7 +2988,12 @@ export class FileService {
     let source: Readable;
     try {
       source = await this.storage.openReadStream(file.objectKey, { signal: options.signal });
-    } catch {
+    } catch (error) {
+      if (isMissingStorageObjectError(error)) {
+        throw error instanceof NotFoundException
+          ? error
+          : new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+      }
       throw new Error("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储");
     }
 
@@ -3832,7 +3883,12 @@ export class FileService {
     let buffer: Buffer;
     try {
       buffer = await this.storage.read(file.objectKey);
-    } catch {
+    } catch (error) {
+      if (isMissingStorageObjectError(error)) {
+        throw error instanceof NotFoundException
+          ? error
+          : new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
+      }
       throw new Error("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储");
     }
 
