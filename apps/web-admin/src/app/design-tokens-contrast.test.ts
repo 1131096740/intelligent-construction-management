@@ -47,7 +47,7 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
     expect(tokensCss).toContain("--jg-transition-fast: 0.01ms linear;");
 
     const zeroHex = tokensCss.match(/--jg-color-text-zero:\s*(#[0-9a-fA-F]{6})/)?.[1];
-    expect(zeroHex).toBe("#64748b");
+    expect(zeroHex).toBe("#646e7b");
     expect(contrastRatio(zeroHex!, "#ffffff")).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -164,6 +164,8 @@ describe("navigation entry access matrix", () => {
     ] as NavigationEntryKey[]) {
       expect(chairman.has(allowed), `chairman 应可见 ${allowed}`).toBe(true);
     }
+    expect(chairman.has("ledger_payment"), "chairman 应可见 ledger_payment").toBe(true);
+    expect(chairman.has("payment_workbench"), "chairman 不应可见新建付款工作台").toBe(false);
     const superAdmin = visible("super_admin");
     for (const allowed of [
       "home",

@@ -71,7 +71,7 @@ withDefaults(
 
 @media (max-width: 767px) {
   .jg-approval-detail-shell--with-mobile-sticky {
-    padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-xxl));
+    padding-bottom: var(--jg-space-lg);
   }
 }
 </style>

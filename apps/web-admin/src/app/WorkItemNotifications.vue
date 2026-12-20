@@ -213,7 +213,7 @@ function handleNoticeLinkClick() {
   position: fixed;
   inset-inline-end: var(--jg-space-lg);
   bottom: var(--jg-space-lg);
-  z-index: 10;
+  z-index: var(--jg-z-header);
   display: grid;
   justify-items: end;
   gap: var(--jg-space-xs);

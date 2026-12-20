@@ -130,12 +130,13 @@ function handleClick(event: MouseEvent) {
   line-height: var(--jg-line-height-body);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) {
   .jg-business-help::before {
     content: "";
     position: absolute;
     inset: 50% auto auto 50%;
     width: 44px;
+    min-width: 44px;
     height: 44px;
     transform: translate(-50%, -50%);
   }
@@ -143,9 +144,9 @@ function handleClick(event: MouseEvent) {
 
 @media (pointer: coarse) {
   .jg-business-help {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
   }
 }
 </style>

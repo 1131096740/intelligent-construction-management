@@ -167,7 +167,7 @@ defineExpose({ routeLoadError, routeProgressPhase });
   position: fixed;
   top: 0;
   inset-inline: 0;
-  z-index: 3000;
+  z-index: var(--jg-z-progress);
   height: 2px;
   pointer-events: none;
   opacity: 0;

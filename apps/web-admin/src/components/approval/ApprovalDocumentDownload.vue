@@ -257,9 +257,13 @@ onBeforeUnmount(() => {
 :global(.t-dialog__ctx.approval-inline-preview-dialog .t-dialog__wrap) {
   padding: 0;
 }
+:global(.t-dialog__ctx.approval-inline-preview-dialog .t-dialog__position) {
+  padding: 0;
+}
 :global(.t-dialog__ctx .t-dialog.approval-inline-preview-viewer) {
   box-sizing: border-box;
   width: 100%;
+  max-width: 100vw;
   height: 100dvh;
   max-height: none;
   margin: 0;
@@ -300,6 +304,7 @@ onBeforeUnmount(() => {
 }
 .approval-inline-preview__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
 }

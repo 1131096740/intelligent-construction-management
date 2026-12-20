@@ -708,7 +708,7 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-.jg-signature-dialog.t-dialog { padding: 0; height: 100dvh; border-radius: 0; }
+.jg-signature-dialog.t-dialog { padding: 0; max-width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
 /* 书写区从首次显示即保持稳定，避免入场缩放时笔迹随画布移动。 */
 .t-dialog__ctx .jg-signature-dialog.t-dialog { animation: none; }
 .jg-signature-dialog > .t-dialog__body { padding: 0; height: 100%; max-height: none; }

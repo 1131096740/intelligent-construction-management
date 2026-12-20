@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { getCurrentInstance, inject } from "vue";
+import { routerKey, type RouteLocationRaw } from "vue-router";
 import type { BusinessSummaryTone } from "./business-status-summary.config";
 import JgStatusTag from "./JgStatusTag.vue";
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   title: string;
   subtitle?: string;
   businessCode?: string;
   statusLabel?: string;
   statusTone?: BusinessSummaryTone;
+  backTo?: RouteLocationRaw | null;
   backLabel?: string;
   busy?: boolean;
   wide?: boolean;
@@ -16,6 +19,7 @@ withDefaults(defineProps<{
   businessCode: "",
   statusLabel: "",
   statusTone: "default",
+  backTo: null,
   backLabel: "返回",
   busy: false,
   wide: false
@@ -24,6 +28,22 @@ withDefaults(defineProps<{
 const emit = defineEmits<{
   back: [];
 }>();
+
+const instance = getCurrentInstance();
+const router = inject(routerKey, null);
+
+function handleBack() {
+  const hasBackListener = Boolean(instance?.vnode.props?.onBack);
+  if (hasBackListener) {
+    emit("back");
+    return;
+  }
+  if (props.backTo && router) {
+    void router.push(props.backTo);
+    return;
+  }
+  emit("back");
+}
 </script>
 
 <template>
@@ -34,7 +54,7 @@ const emit = defineEmits<{
           theme="primary"
           variant="text"
           :disabled="busy"
-          @click="emit('back')"
+          @click="handleBack"
         >
           ← {{ backLabel }}
         </t-button>

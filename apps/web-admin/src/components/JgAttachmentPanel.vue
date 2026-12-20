@@ -3,6 +3,9 @@ import EvidenceFileCards from "./EvidenceFileCards.vue";
 
 interface JgAttachmentPanelFile {
   recordId: string;
+  fileId?: string;
+  convertedPdfFileId?: string;
+  mimeType?: string;
   fileName: string;
   businessRef?: string;
   purpose: string;
@@ -27,6 +30,16 @@ defineProps<{
     class="jg-attachment-panel"
     aria-label="业务附件"
   >
-    <EvidenceFileCards :files="files" />
+    <EvidenceFileCards :files="files">
+      <template
+        v-if="$slots.actions"
+        #actions="slotProps"
+      >
+        <slot
+          name="actions"
+          v-bind="slotProps"
+        />
+      </template>
+    </EvidenceFileCards>
   </section>
 </template>

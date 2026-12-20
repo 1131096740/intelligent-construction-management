@@ -308,7 +308,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
     kind: "actions",
     actions: [
       "payment.create",
-      "payment.approve",
       "payment.execution",
       "payment.finance_record",
       "payment.pdf_archive"

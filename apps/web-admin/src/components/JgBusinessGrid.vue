@@ -415,7 +415,7 @@ defineExpose({
   --rgHeaderBackground: var(--jg-color-bg-muted);
   --rgHeaderColor: var(--jg-color-text-secondary);
   --rgCellColor: var(--jg-color-text-primary);
-  --rgRowHover: var(--jg-color-bg-muted);
+  --rgRowHover: var(--jg-color-bg-table-hover);
 }
 
 .jg-business-grid :deep(revo-grid revogr-attribution),

@@ -203,7 +203,7 @@ function toggleExpanded() {
 
   <t-card
     v-else
-    class="jg-filter-bar"
+    class="jg-filter-bar jg-filter-bar--standalone"
     :bordered="true"
     :data-filter-mode="filterMode"
   >
@@ -331,6 +331,17 @@ function toggleExpanded() {
   container-type: inline-size;
 }
 
+.jg-filter-bar--standalone {
+  display: block;
+  padding: 0;
+}
+
+.jg-filter-bar--standalone :deep(.t-card__body) {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+}
+
 .jg-filter-bar__header {
   display: flex;
   align-items: center;
@@ -429,7 +440,11 @@ function toggleExpanded() {
 }
 
 @media (max-width: 767px) {
-  .jg-filter-bar {
+  .jg-filter-bar:not(.jg-filter-bar--standalone) {
+    padding: var(--jg-space-md);
+  }
+
+  .jg-filter-bar--standalone :deep(.t-card__body) {
     padding: var(--jg-space-md);
   }
 
