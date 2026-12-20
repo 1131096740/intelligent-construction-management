@@ -25,6 +25,15 @@ export class ContractRichTemplateService {
     private readonly pdf: ContractHtmlPdfService
   ) {}
 
+  private async assertReader(tx: Pick<Prisma.TransactionClient, "user" | "userPosition" | "position">, userId: string) {
+    const roles = await new CompanyRoleResolverService(this.prisma).resolveActiveRoleScopesInTransaction(tx, userId)
+      .catch(() => { throw new ForbiddenException(COMPANY_ROLE_RESOLUTION_ERROR); });
+    if (!roles.some(role => role === "contract_director" || role === "super_admin" || role === "chairman")) {
+      throw new ForbiddenException("只有合同主管、董事长或系统管理员可以查看合同正文模板");
+    }
+    return roles;
+  }
+
   private async assertManager(tx: Pick<Prisma.TransactionClient, "user" | "userPosition" | "position">, userId: string) {
     const roles = await new CompanyRoleResolverService(this.prisma).resolveActiveRoleScopesInTransaction(tx, userId)
       .catch(() => { throw new ForbiddenException(COMPANY_ROLE_RESOLUTION_ERROR); });
@@ -34,13 +43,13 @@ export class ContractRichTemplateService {
   }
 
   async getEditCapability(actor: string) {
-    await this.assertManager(this.prisma, actor);
-    return { canEdit: true };
+    const roles = await this.assertReader(this.prisma, actor);
+    return { canEdit: roles.some(role => role === "contract_director" || role === "super_admin") };
   }
 
   async list(actor: string) {
     return this.prisma.$transaction(async tx => {
-      await this.assertManager(tx, actor);
+      await this.assertReader(tx, actor);
       const roots = await tx.contractBusinessTemplate.findMany({
         where: { contractTypeKey: RICH_TEMPLATE_STORAGE_TYPE, code: { in: CONTRACT_HTML_TEMPLATE_KEYS.map(key => RICH_TEMPLATE_CODE_PREFIX + key) } },
         select: { id: true, code: true }

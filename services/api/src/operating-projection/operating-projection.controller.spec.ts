@@ -41,7 +41,7 @@ describe("OperatingProjectionController query", () => {
     ).toBe("scoped");
     expect(
       Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingProjectionController.prototype.projectDetails)
-    ).toEqual(["finance_staff", "finance_accountant", "finance_director"]);
+    ).toEqual(["finance_staff", "finance_accountant", "finance_director", "chairman"]);
     expect(
       Reflect.getMetadata(POSITION_SCOPE_KEY, OperatingProjectionController.prototype.projectDetails)
     ).toBe("scoped");
@@ -49,7 +49,7 @@ describe("OperatingProjectionController query", () => {
       expect(Reflect.getMetadata(
         REQUIRED_POSITIONS_KEY,
         OperatingProjectionController.prototype[method]
-      )).toEqual(["finance_staff", "finance_accountant", "finance_director"]);
+      )).toEqual(["finance_staff", "finance_accountant", "finance_director", "chairman"]);
       expect(Reflect.getMetadata(
         POSITION_SCOPE_KEY,
         OperatingProjectionController.prototype[method]

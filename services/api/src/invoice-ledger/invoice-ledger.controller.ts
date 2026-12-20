@@ -16,13 +16,13 @@ export class InvoiceLedgerController {
   }
 
   @Get("global-invoices")
-  @RequireGlobalPositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_accountant", "finance_director", "chairman")
   listGlobalInvoices(@CurrentUser() user: AuthenticatedUser) {
     return this.invoices.listGlobalInvoices(user.id);
   }
 
   @Get("invoice-evidence-repair-impacts")
-  @RequireGlobalPositions("finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_accountant", "finance_director", "chairman")
   listGlobalInvoiceEvidenceRepairImpacts(@CurrentUser() user: AuthenticatedUser) {
     return this.invoices.listGlobalInvoiceEvidenceRepairImpacts(user.id);
   }

@@ -4,7 +4,12 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { FUND_EXECUTION_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { FUND_EXECUTION_READ_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+
+const FUND_EXECUTION_WRITER_ROLE_KEYS = ["finance_staff", "finance_director"] as const satisfies readonly RoleKey[];
+const FUND_EXECUTION_CAPABILITY_READ_ROLE_KEYS: readonly RoleKey[] = Array.from(
+  new Set<RoleKey>([...FUND_EXECUTION_READ_ROLE_KEYS, "general_manager", "deputy_general_manager"])
+);
 import {
   CreateFundExecutionCaseDto,
   CreateFundExecutionReversalCaseDto,
@@ -34,7 +39,7 @@ export class FundExecutionController {
   }
 
   @Get("capabilities")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_CAPABILITY_READ_ROLE_KEYS)
   capabilities(@CurrentUser() user: AuthenticatedUser) {
     return this.options.capabilities(user.id);
   }
@@ -51,7 +56,7 @@ export class FundExecutionController {
   }
 
   @Get("observation-options")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   observationOptions(
     @CurrentUser() user: AuthenticatedUser,
     @Query("purpose") purpose?: string
@@ -64,7 +69,7 @@ export class FundExecutionController {
   }
 
   @Get("cases/:caseId/classification-options")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   classificationOptions(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string
@@ -73,13 +78,13 @@ export class FundExecutionController {
   }
 
   @Get("reversal-options")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   reversalOptions(@CurrentUser() user: AuthenticatedUser) {
     return this.options.listReversalTargets(user.id);
   }
 
   @Post("cases")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateFundExecutionCaseDto
@@ -88,7 +93,7 @@ export class FundExecutionController {
   }
 
   @Patch("cases/:caseId")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -104,7 +109,7 @@ export class FundExecutionController {
   }
 
   @Patch("cases/:caseId/reversal")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   updateReversal(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -114,7 +119,7 @@ export class FundExecutionController {
   }
 
   @Post("cases/:caseId/submit")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   submit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -158,7 +163,7 @@ export class FundExecutionController {
   }
 
   @Post("cases/:caseId/draft-deletion")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   deleteDraft(
     @CurrentUser() user: AuthenticatedUser,
     @Param("caseId") caseId: string,
@@ -168,7 +173,7 @@ export class FundExecutionController {
   }
 
   @Post("reversals")
-  @RequireGlobalPositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  @RequireGlobalPositions(...FUND_EXECUTION_WRITER_ROLE_KEYS)
   reverse(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateFundExecutionReversalCaseDto

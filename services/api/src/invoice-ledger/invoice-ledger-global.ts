@@ -30,7 +30,8 @@ export async function globalInvoiceCapabilities(
   const roles = await loadGlobalInvoiceRoles(deps.prisma, actorUserId);
   const create = roles.some((role) => role.key === "finance_accountant" || role.key === "finance_director");
   const correct = roles.some((role) => role.key === "finance_director");
-  return { create, correct };
+  const read = create || roles.some((role) => role.key === "chairman");
+  return { create, correct, read };
 }
 
 export async function listGlobalInvoices(
@@ -38,7 +39,9 @@ export async function listGlobalInvoices(
   actorUserId: string
 ) {
   const capabilities = await deps.globalInvoiceCapabilities(actorUserId);
-  if (!capabilities.create) throw new ForbiddenException("当前账号无权查看全局发票");
+  if (!capabilities.create && !(capabilities as { read?: boolean }).read) {
+    throw new ForbiddenException("当前账号无权查看全局发票");
+  }
   const invoices = await deps.prisma.invoiceRecord.findMany({
     where: {
       projectId: null,
@@ -74,7 +77,7 @@ export async function listGlobalInvoiceEvidenceRepairImpacts(
   actorUserId: string
 ) {
   const capabilities = await deps.globalInvoiceCapabilities(actorUserId);
-  if (!capabilities.create) {
+  if (!capabilities.create && !(capabilities as { read?: boolean }).read) {
     throw new ForbiddenException("当前账号无权查看全局发票证据修复状态");
   }
   const impacts = await deps.prisma.invoiceEvidenceRepairImpact.findMany({

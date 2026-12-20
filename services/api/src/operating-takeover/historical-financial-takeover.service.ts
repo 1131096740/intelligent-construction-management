@@ -355,7 +355,7 @@ export class HistoricalFinancialTakeoverService {
   }
 
   async detail(projectId: string, batchId: string, actorUserId: string) {
-    const roles = await this.authorize(projectId, actorUserId, "operating_takeover.manage");
+    const roles = await this.authorize(projectId, actorUserId, "operating_takeover.read");
     const batch = await this.prisma.historicalFinancialTakeoverBatch.findFirst({
       where: { id: batchId, projectId },
       include: {
@@ -368,12 +368,12 @@ export class HistoricalFinancialTakeoverService {
     if (!batch) throw new NotFoundException("历史应付与资金接管批次不存在");
     return serializeHistoricalFinancialTakeoverBatch(
       batch,
-      roles.some((role) => role === "finance_accountant" || role === "finance_director")
+      roles.some((role) => role === "finance_accountant" || role === "finance_director" || role === "chairman")
     );
   }
 
   async list(projectId: string, actorUserId: string) {
-    await this.authorize(projectId, actorUserId, "operating_takeover.manage");
+    await this.authorize(projectId, actorUserId, "operating_takeover.read");
     const batches = await this.prisma.historicalFinancialTakeoverBatch.findMany({
       where: { projectId },
       include: { rows: { select: { evidenceLevel: true, mappingDecision: true } } },
@@ -396,7 +396,7 @@ export class HistoricalFinancialTakeoverService {
   }
 
   async activeProjection(projectId: string, actorUserId: string) {
-    const roles = await this.authorize(projectId, actorUserId, "operating_takeover.manage");
+    const roles = await this.authorize(projectId, actorUserId, "operating_takeover.read");
     assertHistoricalFinancialTakeoverProjectionReadAllowed(roles);
     const batches = await this.prisma.historicalFinancialTakeoverBatch.findMany({
       where: { projectId, status: "activated", activation: { isNot: null }, compensation: { is: null } },
@@ -858,7 +858,7 @@ export class HistoricalFinancialTakeoverService {
     return readSetFingerprint;
   }
 
-  private async authorize(projectId: string, actorUserId: string, action: "operating_takeover.manage" | "operating_takeover.confirm" | "operating_takeover.activate") {
+  private async authorize(projectId: string, actorUserId: string, action: "operating_takeover.read" | "operating_takeover.manage" | "operating_takeover.confirm" | "operating_takeover.activate") {
     const roles = await this.visibility.effectiveRoleKeys(actorUserId, projectId);
     if (!canPerform(action, roles)) throw new ForbiddenException("当前人员没有历史经营接管权限");
     return roles as SharedRoleKey[];
@@ -971,7 +971,7 @@ export function assertHistoricalFinancialTakeoverWriteAllowed(
 }
 
 export function assertHistoricalFinancialTakeoverProjectionReadAllowed(roles: readonly SharedRoleKey[]) {
-  if (!roles.some((role) => role === "finance_accountant" || role === "finance_director")) {
+  if (!roles.some((role) => role === "finance_accountant" || role === "finance_director" || role === "chairman")) {
     throw new ForbiddenException("历史应付与资金正式投影只允许财务岗位读取");
   }
 }

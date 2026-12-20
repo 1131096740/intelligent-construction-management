@@ -123,9 +123,13 @@ describe("permission policy table", () => {
     }
   });
 
-  it("limits clearing preparation and confirmation to global finance roles", () => {
+  it("limits clearing preparation and confirmation to global finance roles while allowing chairman read-only access", () => {
+    expect(ACTION_REQUIRED_ROLES["clearing.read"]).toEqual([
+      "finance_accountant",
+      "finance_director",
+      "chairman"
+    ]);
     for (const action of [
-      "clearing.read",
       "clearing.prepare",
       "clearing.submit",
       "clearing.attest"
@@ -154,18 +158,32 @@ describe("permission policy table", () => {
     expect(canPerform("clearing.reconciliation.reverse", ["super_admin"])).toBe(false);
   });
 
-  it("reserves operating projection detail reads for finance business roles", () => {
+  it("reserves operating projection detail reads for finance business roles and chairman", () => {
     expect(ACTION_REQUIRED_ROLES["operating_projection.detail.read"]).toEqual([
       "finance_staff",
       "finance_accountant",
-      "finance_director"
+      "finance_director",
+      "chairman"
     ]);
     expect(canPerform("operating_projection.detail.read", ["finance_staff"])).toBe(true);
     expect(canPerform("operating_projection.detail.read", ["finance_accountant"])).toBe(true);
     expect(canPerform("operating_projection.detail.read", ["finance_director"])).toBe(true);
     expect(canPerform("operating_projection.detail.read", ["project_manager"])).toBe(false);
-    expect(canPerform("operating_projection.detail.read", ["chairman"])).toBe(false);
+    expect(canPerform("operating_projection.detail.read", ["chairman"])).toBe(true);
     expect(canPerform("operating_projection.detail.read", ["super_admin"])).toBe(false);
+  });
+
+  it("grants chairman read-only access to operating takeover, history expense, and cost attribution without write privileges", () => {
+    expect(canPerform("operating_takeover.read", ["chairman"])).toBe(true);
+    expect(canPerform("operating_takeover.manage", ["chairman"])).toBe(false);
+    expect(canPerform("history_expense.read", ["chairman"])).toBe(true);
+    expect(canPerform("history_expense.manage", ["chairman"])).toBe(false);
+    expect(canPerform("operating_cost_attribution.read", ["chairman"])).toBe(true);
+    expect(canPerform("operating_cost_attribution.request", ["chairman"])).toBe(false);
+    expect(canPerform("operating_cost_attribution.review", ["chairman"])).toBe(false);
+    expect(canPerform("operating_takeover.read", ["super_admin"])).toBe(false);
+    expect(canPerform("history_expense.read", ["super_admin"])).toBe(false);
+    expect(canPerform("operating_cost_attribution.read", ["super_admin"])).toBe(false);
   });
 
   it("retires historical wage statement and payable settlement business actions", () => {

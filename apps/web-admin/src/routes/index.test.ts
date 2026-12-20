@@ -25,12 +25,14 @@ import {
   adminNavigationGroups,
   contractMaintenanceRoleKeys,
   contractScenarioAdminRoleKeys,
+  contractScenarioReadRoleKeys,
   projectOperationsRoleKeys,
   ownerSettlementPaymentsRoleKeys,
   historicalTakeoverRoleKeys,
   organizationAdminRoleKeys,
   companyEntityReaderRoleKeys,
   settlementTemplateAdminRoleKeys,
+  settlementTemplateReadRoleKeys,
   settlementMaintenanceRoleKeys,
   visibleAdminNavigationGroups,
   visibleAdminNavigationItems,
@@ -821,10 +823,10 @@ describe("web admin routes", () => {
         `${role} 不应看到业主结算与收款导航`
       ).not.toContain("/业主结算与收款");
     }
-    for (const role of ["contract_staff", "contract_director", "finance_accountant", "finance_director"] as const) {
+    for (const role of ["contract_staff", "contract_director", "finance_accountant", "finance_director", "chairman"] as const) {
       expect(visibleAdminNavigationItems([role], [role]).map((item) => item.path)).toContain("/历史经营接管");
     }
-    for (const denied of ["employee", "super_admin", "chairman"] as const) {
+    for (const denied of ["employee", "super_admin"] as const) {
       expect(visibleAdminNavigationItems([denied], [denied]).map((item) => item.path)).not.toContain("/历史经营接管");
     }
   });
@@ -1145,8 +1147,8 @@ describe("web admin routes", () => {
     }
   });
 
-  it("shows the fixed funds account entry to company finance (including readonly accountant) and comprehensive directors only", () => {
-    for (const role of ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"] as const) {
+  it("shows the fixed funds account entry to company finance (including readonly accountant), comprehensive directors, and chairman", () => {
+    for (const role of ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director", "chairman"] as const) {
       expect(visibleAdminNavigationGroups([role], [role]).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(true);
       expect(visibleAdminNavigationGroups([role], []).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(true);
     }
@@ -1548,18 +1550,30 @@ describe("web admin routes", () => {
     })).toEqual({ path: "/首页" });
   });
 
-  it("exposes settlement-template workbench in formal nav strictly to global contract_director and super_admin", () => {
+  it("exposes settlement-template read routes to global contract_director, super_admin, and chairman while keeping editor routes admin-only", () => {
     const governanceRoute = childRoute("结算模板库");
+    const governanceDetailRoute = childRoute("结算模板库/:templateId");
     const workbenchRoute = childRoute("结算模板工作台");
+    const workbenchNewRoute = childRoute("结算模板工作台/新建");
+    const workbenchEditRoute = childRoute("结算模板工作台/:templateId");
     const routeAccessInput = {
       meta: governanceRoute?.meta ?? {},
       fullPath: "/结算模板库"
     };
 
     expect(governanceRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys
+      requiredGlobalRoleKeys: settlementTemplateReadRoleKeys
+    });
+    expect(governanceDetailRoute?.meta).toMatchObject({
+      requiredGlobalRoleKeys: settlementTemplateReadRoleKeys
     });
     expect(workbenchRoute?.meta).toMatchObject({
+      requiredGlobalRoleKeys: settlementTemplateReadRoleKeys
+    });
+    expect(workbenchNewRoute?.meta).toMatchObject({
+      requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys
+    });
+    expect(workbenchEditRoute?.meta).toMatchObject({
       requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys
     });
     expect(visibleAdminNavigationItems(["contract_director"])).not.toEqual(
@@ -1571,6 +1585,15 @@ describe("web admin routes", () => {
     expect(
       visibleAdminNavigationItems(["super_admin"], ["super_admin"])
     ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
+    expect(
+      visibleAdminNavigationItems(["chairman"], ["chairman"])
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
+    expect(
+      resolveRouteAccess(
+        { meta: workbenchNewRoute?.meta ?? {}, fullPath: "/结算模板工作台/新建" },
+        { isAuthenticated: true, roleKeys: ["chairman"], globalRoleKeys: ["chairman"] }
+      )
+    ).toEqual({ path: "/首页" });
     expect(
       visibleAdminNavigationItems(["employee"], ["employee"])
     ).not.toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
@@ -1598,8 +1621,14 @@ describe("web admin routes", () => {
     };
 
     expect(governanceRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: contractScenarioAdminRoleKeys
+      requiredGlobalRoleKeys: contractScenarioReadRoleKeys
     });
+    expect(contractScenarioAdminRoleKeys).toEqual(["contract_director", "super_admin"]);
+    expect(resolveRouteAccess(routeAccessInput, {
+      isAuthenticated: true,
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"]
+    })).toBe(true);
     expect(visibleAdminNavigationItems(["contract_director"])).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ path: "/合同业务场景" })])
     );

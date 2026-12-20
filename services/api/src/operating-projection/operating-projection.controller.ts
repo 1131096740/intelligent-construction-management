@@ -47,7 +47,7 @@ export class OperatingProjectionController {
   }
 
   @Get("project/:projectId/details")
-  @RequireScopedPositions("finance_staff", "finance_accountant", "finance_director")
+  @RequireScopedPositions("finance_staff", "finance_accountant", "finance_director", "chairman")
   projectDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -70,7 +70,7 @@ export class OperatingProjectionController {
   }
 
   @Get("company/:companyEntityId/details")
-  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director", "chairman")
   companyDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Param("companyEntityId") companyEntityId: string,
@@ -89,7 +89,7 @@ export class OperatingProjectionController {
   }
 
   @Get("as-of/details")
-  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director", "chairman")
   asOfDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: OperatingProjectionAsOfDetailQueryDto
@@ -99,7 +99,7 @@ export class OperatingProjectionController {
   }
 
   @Post("export")
-  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director", "chairman")
   async export(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: OperatingProjectionExportDto

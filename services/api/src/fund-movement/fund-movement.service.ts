@@ -3183,7 +3183,7 @@ export class FundMovementService {
     if (
       roleKeys.includes("super_admin") ||
       !roleKeys.some(
-        (role) => role === "finance_staff" || role === "finance_accountant" || role === "finance_director"
+        (role) => role === "finance_staff" || role === "finance_accountant" || role === "finance_director" || role === "chairman"
       )
     ) {
       throw new ForbiddenException("只有全系统财务人员可以查看资金移动");

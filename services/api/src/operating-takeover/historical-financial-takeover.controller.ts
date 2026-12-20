@@ -24,13 +24,13 @@ export class HistoricalFinancialTakeoverController {
   }
 
   @Get("manifests")
-  @RequireProjectRole("operating_takeover.manage")
+  @RequireProjectRole("operating_takeover.read")
   list(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.service.list(projectId, user.id);
   }
 
   @Get("manifests/:batchId")
-  @RequireProjectRole("operating_takeover.manage")
+  @RequireProjectRole("operating_takeover.read")
   detail(
     @Param("projectId") projectId: string,
     @Param("batchId") batchId: string,
@@ -40,7 +40,7 @@ export class HistoricalFinancialTakeoverController {
   }
 
   @Get("active-projection")
-  @RequireProjectRole("operating_takeover.manage")
+  @RequireProjectRole("operating_takeover.read")
   activeProjection(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.service.activeProjection(projectId, user.id);
   }

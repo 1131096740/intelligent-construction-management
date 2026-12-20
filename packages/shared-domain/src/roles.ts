@@ -80,7 +80,8 @@ export const HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS = [
   "finance_staff",
   "finance_accountant",
   "finance_director",
-  "comprehensive_director"
+  "comprehensive_director",
+  "chairman"
 ] as const satisfies readonly RoleKey[];
 
 /**
@@ -95,7 +96,8 @@ export const CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS = [
   "finance_staff",
   "finance_accountant",
   "finance_director",
-  "comprehensive_director"
+  "comprehensive_director",
+  "chairman"
 ] as const satisfies readonly RoleKey[];
 
 /**

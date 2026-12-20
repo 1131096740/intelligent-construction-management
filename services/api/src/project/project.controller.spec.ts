@@ -581,13 +581,25 @@ describe("ProjectController authorization wiring", () => {
     ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
   });
 
-  it("guards upstream fund fact recording and confirmation with finance project roles", () => {
+  it("guards upstream fund fact recording and confirmation with finance project roles while allowing read-only overview roles on GET lists", () => {
     expect(
       Reflect.getMetadata(
         "requiredProjectAction",
         ProjectController.prototype.upstreamFundFacts
       )
-    ).toBe("project.upstream_fund_fact.record");
+    ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(
+        "requiredPositions",
+        ProjectController.prototype.upstreamFundFacts
+      )
+    ).toEqual(expect.arrayContaining(["chairman"]));
+    expect(
+      Reflect.getMetadata(
+        "requiredPositions",
+        ProjectController.prototype.upstreamFundFacts
+      )
+    ).not.toContain("super_admin");
     expect(
       Reflect.getMetadata(
         "requiredProjectAction",
@@ -617,7 +629,19 @@ describe("ProjectController authorization wiring", () => {
         "requiredProjectAction",
         ProjectController.prototype.constructionEnterpriseDeductions
       )
-    ).toBe("project.construction_enterprise_deduction.record");
+    ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(
+        "requiredPositions",
+        ProjectController.prototype.constructionEnterpriseDeductions
+      )
+    ).toEqual(expect.arrayContaining(["chairman"]));
+    expect(
+      Reflect.getMetadata(
+        "requiredPositions",
+        ProjectController.prototype.constructionEnterpriseDeductions
+      )
+    ).not.toContain("super_admin");
     expect(
       Reflect.getMetadata(
         "requiredProjectAction",

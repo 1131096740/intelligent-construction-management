@@ -29,11 +29,11 @@ function templateKey(value: string) {
 }
 
 @Controller("contract-rich-templates")
-@RequireGlobalPositions("contract_director", "super_admin")
 export class ContractRichTemplateController {
   constructor(private readonly templates: ContractRichTemplateService) {}
 
   @Get()
+  @RequireGlobalPositions("contract_director", "super_admin", "chairman")
   @Header("Cache-Control", "no-store")
   list(@CurrentUser() user: AuthenticatedUser, @Query("capability") capability?: string) {
     if (capability === "edit") return this.templates.getEditCapability(user.id);
@@ -41,18 +41,21 @@ export class ContractRichTemplateController {
   }
 
   @Put(":templateKey")
+  @RequireGlobalPositions("contract_director", "super_admin")
   @Header("Cache-Control", "no-store")
   publish(@Param("templateKey") key: string, @CurrentUser() user: AuthenticatedUser, @Body() input: PublishRichTemplateInput) {
     return this.templates.publish(templateKey(key), user.id, input.expectedRevision, input.content);
   }
 
   @Post(":templateKey/reset")
+  @RequireGlobalPositions("contract_director", "super_admin")
   @Header("Cache-Control", "no-store")
   reset(@Param("templateKey") key: string, @CurrentUser() user: AuthenticatedUser, @Body() input: RichTemplateRevisionInput) {
     return this.templates.reset(templateKey(key), user.id, input.expectedRevision);
   }
 
   @Post(":templateKey/preview-pdf")
+  @RequireGlobalPositions("contract_director", "super_admin")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
   async preview(@Param("templateKey") key: string, @CurrentUser() user: AuthenticatedUser, @Body() input: RichTemplateInput) {

@@ -18,7 +18,8 @@ import { resolveCorrectionState } from "../payment/payment-correction.service";
 const FUNDS_WORKBENCH_READ_ROLES = new Set<RoleKey>([
   "finance_staff",
   "finance_director",
-  "comprehensive_director"
+  "comprehensive_director",
+  "chairman"
 ]);
 
 const FUND_SOURCES = [
@@ -1425,7 +1426,12 @@ export class FundsWorkbenchService {
   private statusLabel(status: string, remaining: bigint | null, pendingRefund: boolean, pendingEvidence: boolean) {
     if (pendingRefund) return "待退款处理";
     if (pendingEvidence) return "待补凭证";
-    if (status === "approval_pending") return "审批中";
+    if (status === "approval_pending" || status === "in_approval") return "审批中";
+    if (status === "withdrawn") return "已撤回";
+    if (status === "returned_for_revision") return "退回修改";
+    if (status === "approval_rejected") return "审批驳回";
+    if (status === "payment_blocked") return "付款受阻";
+    if (status === "completed") return "已完成";
     if (remaining === 0n && ["paid", "settled", "disbursed", "offset_completed"].includes(status)) return "已完成";
     if (["partially_paid", "partially_disbursed"].includes(status)) return "部分支付";
     if (["approved_pending_payment", "approved_pending_disbursement"].includes(status)) return "已批待付";

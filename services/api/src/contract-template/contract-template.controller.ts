@@ -25,7 +25,8 @@ import { ConfirmLayoutSourceMappingDto, SaveLayoutSourceMappingDto } from "./dto
 
 const TEMPLATE_MAINTENANCE_POSITIONS = ["contract_director"] as const;
 const TEMPLATE_PUBLICATION_POSITIONS = ["contract_director"] as const;
-const TEMPLATE_SCENARIO_GOVERNANCE_POSITIONS = ["contract_director", "super_admin"] as const;
+const TEMPLATE_SCENARIO_READ_POSITIONS = ["contract_director", "super_admin", "chairman"] as const;
+const TEMPLATE_READ_POSITIONS = ["contract_staff", "contract_director", "chairman"] as const;
 
 @Controller()
 export class ContractTemplateController {
@@ -56,7 +57,7 @@ export class ContractTemplateController {
   }
 
   @Get("contract-business-scenarios")
-  @RequireGlobalPositions(...TEMPLATE_SCENARIO_GOVERNANCE_POSITIONS)
+  @RequireGlobalPositions(...TEMPLATE_SCENARIO_READ_POSITIONS)
   listScenarioGovernance(@CurrentUser() user: AuthenticatedUser) {
     return this.scenarios.listGovernance(user.id);
   }
@@ -90,7 +91,7 @@ export class ContractTemplateController {
   }
 
   @Get("contract-layout-templates/:templateId")
-  @RequireGlobalPositions("contract_staff", "contract_director")
+  @RequireGlobalPositions(...TEMPLATE_READ_POSITIONS)
   getLayoutTemplate(
     @Param("templateId") templateId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -164,7 +165,7 @@ export class ContractTemplateController {
   }
 
   @Get("contract-layout-template-versions/:versionId/preview-generation")
-  @RequireGlobalPositions("contract_staff", "contract_director")
+  @RequireGlobalPositions(...TEMPLATE_READ_POSITIONS)
   getLayoutPreview(
     @Param("versionId") versionId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -220,7 +221,7 @@ export class ContractTemplateController {
   }
 
   @Get("contract-templates/:templateId")
-  @RequireGlobalPositions("contract_staff", "contract_director")
+  @RequireGlobalPositions(...TEMPLATE_READ_POSITIONS)
   getTemplate(
     @Param("templateId") templateId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -240,7 +241,7 @@ export class ContractTemplateController {
   }
 
   @Get("standard-clauses/history")
-  @RequireGlobalPositions("contract_staff", "contract_director")
+  @RequireGlobalPositions(...TEMPLATE_READ_POSITIONS)
   listClauseHistory(
     @CurrentUser() user: AuthenticatedUser,
     @Query("category") category?: string

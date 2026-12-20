@@ -4,6 +4,8 @@ import {
   COMPANY_ENTITY_READER_ROLES,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
+  SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS,
+  SETTLEMENT_TEMPLATE_READ_ROLE_KEYS,
   navigationEntryRoleKeys,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -46,7 +48,7 @@ export const contractMaintenanceRoleKeys =
 export const settlementMaintenanceRoleKeys =
   ACTION_REQUIRED_ROLES["settlement.create"];
 export const operatingTakeoverRoleKeys =
-  ACTION_REQUIRED_ROLES["operating_takeover.manage"];
+  ACTION_REQUIRED_ROLES["operating_takeover.read"];
 export const historyExpenseRoleKeys = navigationEntryRoleKeys("historical_expense") ?? [];
 export const clearingRoleKeys = ACTION_REQUIRED_ROLES["clearing.read"];
 export const necessaryExpenseReserveRoleKeys =
@@ -55,13 +57,15 @@ export const projectFundDisputeRoleKeys =
   ACTION_REQUIRED_ROLES["project_fund_dispute.read"];
 export const businessPartyCreateRoleKeys =
   ACTION_REQUIRED_ROLES["business_party.create"];
-export const settlementTemplateAdminRoleKeys = [
-  "contract_director",
-  "super_admin"
-] as const satisfies readonly RoleKey[];
+export const settlementTemplateAdminRoleKeys = SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS;
+export const settlementTemplateReadRoleKeys = SETTLEMENT_TEMPLATE_READ_ROLE_KEYS;
 export const contractScenarioAdminRoleKeys = [
   "contract_director",
   "super_admin"
+] as const satisfies readonly RoleKey[];
+export const contractScenarioReadRoleKeys = [
+  ...contractScenarioAdminRoleKeys,
+  "chairman"
 ] as const satisfies readonly RoleKey[];
 export type RouteAccessMode = "public" | "authenticated_any" | "role_scoped";
 
@@ -204,7 +208,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "合同业务场景",
         component: () => import("../pages/contract-templates/ContractScenarioReadonlyPage.vue"),
         meta: { accessMode: "role_scoped",
-          requiredGlobalRoleKeys: contractScenarioAdminRoleKeys,
+          requiredGlobalRoleKeys: contractScenarioReadRoleKeys,
           title: "合同业务场景"
         }
       },
@@ -323,7 +327,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算模板工作台",
         component: () => import("../pages/settlement-templates/SettlementTemplateListPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "结算模板工作台" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板工作台" }
       },
       {
         path: "结算模板工作台/新建",
@@ -338,7 +342,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算模板库",
         component: () => import("../pages/settlement-templates/SettlementTemplateListPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "结算模板库" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板库" }
       },
       {
         path: "结算模板库/新建",
@@ -347,7 +351,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算模板库/:templateId",
         component: () => import("../pages/settlement-templates/SettlementTemplateReadonlyPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "结算模板治理" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板治理" }
       },
       {
         path: "结算工作台",
@@ -907,7 +911,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "更正中心",
         component: () => import("../pages/corrections/FinancialCorrectionEntryPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director", "contract_staff", "contract_director"], title: "统一财务更正" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("correction_center"), title: "统一财务更正" }
       },
       {
         path: "付款管理",

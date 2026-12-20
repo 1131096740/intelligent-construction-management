@@ -7,7 +7,7 @@ import { readRegisteredFundAdvanceOrigins } from "./registered-fund-advance-orig
 import { availableRegisteredBalance, registeredPaymentSummaries } from "../payment/registered-payment-funding";
 import { buildFundAccountHistoryDetails } from "./fund-account-history-details";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
-import { normalizeBusinessAmount, sumBusinessAmounts, requiredPastChinaDate, chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
+import { normalizeBusinessAmount, sumBusinessAmounts, requiredPastChinaDate, chinaDateOnly, FUND_ACCOUNT_READ_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
@@ -36,7 +36,7 @@ function isDelegatedApplicantReturn(duty: Awaited<ReturnType<typeof resolveFundR
   if (!isApplicant) return false;
   return duty.identity.representedUserId !== actorUserId || duty.identity.viaAssignment || Boolean(duty.delegationId);
 }
-const READ_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"];
+const READ_ROLES: readonly RoleKey[] = FUND_ACCOUNT_READ_ROLE_KEYS;
 const MAX_FUND_ACCOUNT_SOURCE_BATCHES = 5000;
 export const FUND_ACCOUNT_LEDGER_EXPORT_ROLE_KEYS: readonly RoleKey[] = [
   "finance_staff",
@@ -250,11 +250,7 @@ export class FundAccountService {
     }
 
     return runReadOnlyTransaction(this.prisma, async (tx) => {
-      const roles = await this.authorize(tx, actorUserId, [
-        "finance_staff",
-        "finance_director",
-        "finance_accountant"
-      ]);
+      const roles = await this.authorize(tx, actorUserId, FUND_ACCOUNT_READ_ROLE_KEYS);
       const company = await tx.companyEntity.findUnique({
         where: { id: companyEntityId },
         select: { id: true, name: true, isActive: true }

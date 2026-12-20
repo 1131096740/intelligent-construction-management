@@ -76,7 +76,7 @@ export class ContractTemplateService {
     actorUserId: string
   ): Promise<string[]> {
     const roles = await this.currentTemplateRoles(tx, actorUserId);
-    if (!roles.some(role => role === "contract_staff" || role === "contract_director")) throw new ForbiddenException("当前账号无权读取合同模板");
+    if (!roles.some(role => role === "contract_staff" || role === "contract_director" || role === "chairman")) throw new ForbiddenException("当前账号无权读取合同模板");
     return roles;
   }
 

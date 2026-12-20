@@ -146,9 +146,23 @@ describe("navigation entry access matrix", () => {
       "company_entity",
       "approval_center",
       "approval_delegation",
-      "project_workbench"
+      "project_workbench",
+      "historical_contract_takeover",
+      "historical_operating_takeover",
+      "historical_expense",
+      "clearing_workbench",
+      "necessary_expense_reserve",
+      "project_fund_dispute",
+      "global_invoice_allocation",
+      "contract_template_library",
+      "settlement_template_workbench",
+      "fund_account",
+      "fund_handling_workbench",
+      "fund_execution_cases",
+      "fund_movement_workbench",
+      "correction_center"
     ] as NavigationEntryKey[]) {
-      expect(chairman.has(allowed)).toBe(true);
+      expect(chairman.has(allowed), `chairman 应可见 ${allowed}`).toBe(true);
     }
     const superAdmin = visible("super_admin");
     for (const allowed of [

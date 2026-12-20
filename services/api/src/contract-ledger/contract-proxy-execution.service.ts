@@ -27,8 +27,8 @@ export class ContractProxyExecutionService {
  constructor(private readonly prisma:PrismaService,private readonly visibility:ProjectVisibilityService,private readonly auth:AuthService,private readonly audit:AuditService,private readonly sources:OperatingSourceReplayService,private readonly funding:ProjectFundingAvailabilityService,
   @Optional() private readonly notifications?:ContractProxyNotificationService,
   @Optional() private readonly rejectionNotifications?:IndependentRejectionNotificationService){}
- private async authorize(tx:Prisma.TransactionClient,actor:string,projectId:string,confirm=false){
-  return requireProxyFinance(tx,this.visibility,actor,projectId,confirm);
+ private async authorize(tx:Prisma.TransactionClient,actor:string,projectId:string,confirm=false,readOnly=false){
+  return requireProxyFinance(tx,this.visibility,actor,projectId,confirm,readOnly);
  }
  async bankOptions(actor:string,projectId:string){return this.prisma.$transaction(async tx=>{
   await this.authorize(tx,actor,projectId);
@@ -44,7 +44,8 @@ export class ContractProxyExecutionService {
   return observations.map(o=>({value:o.reference,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"到账":"出款"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`}));
  });}
  async list(actor:string,projectId:string){return this.prisma.$transaction(async tx=>{
-  const roles=await this.authorize(tx,actor,projectId);
+  const roles=await this.authorize(tx,actor,projectId,false,true);
+  const canPrepare=roles.some(role=>role==="finance_director"||role==="finance_accountant");
   const payers = await proxyPayers(tx, projectId, new Date());
   const holderCompanyEntityIds = payers.filter(p=>p.kind==="participating_company").map(p=>p.id);
   const [normal,external,entries,requests,observations]=await Promise.all([
@@ -60,7 +61,7 @@ export class ContractProxyExecutionService {
    })
   ]);
   if([normal,external,entries].some(r=>r.length>1000))throw new BadRequestException("项目代付范围过大，请按原业务台账核对后缩小范围");
-  return {canPrepare:true,canReview:roles.includes("finance_director"),observations:observations.map(o=>({value:o.id,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"入账":"出账"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`})),requests:requests.map(r=>({id:r.id,label:r.code,sourceRef:`settlement:${r.settlementId}`,remainingCents:((r.approvedAmountCents??r.requestedAmountCents)-r.paidAmountCents).toString()})),sources:[...normal.map(s=>({value:`settlement:${s.id}`,label:`表内/原结算 · ${s.code}`})),...external.map(s=>({value:`affiliate_settlement:${s.ledgerId}`,label:`表外结算 · ${s.periodLabel}`}))],payers:payers.map(p=>({value:payerKey(p),label:p.name})),entries:entries.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director")}))};
+  return {canPrepare,canReview:roles.includes("finance_director"),observations:observations.map(o=>({value:o.id,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"入账":"出账"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`})),requests:requests.map(r=>({id:r.id,label:r.code,sourceRef:`settlement:${r.settlementId}`,remainingCents:((r.approvedAmountCents??r.requestedAmountCents)-r.paidAmountCents).toString()})),sources:[...normal.map(s=>({value:`settlement:${s.id}`,label:`表内/原结算 · ${s.code}`})),...external.map(s=>({value:`affiliate_settlement:${s.ledgerId}`,label:`表外结算 · ${s.periodLabel}`}))],payers:payers.map(p=>({value:payerKey(p),label:p.name})),entries:entries.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director")}))};
  });}
  async prepare(actor:string,input:PrepareProxyExecution){
   if(!input||typeof input.projectId!=="string"||typeof input.sourceRef!=="string"||typeof input.evidenceFileId!=="string"||typeof input.actualPayerKey!=="string"||typeof input.reason!=="string"||!input.reason.trim()||input.reason.length>2000||typeof input.bankReference!=="string"||!input.bankReference.trim()||input.bankReference.length>160||typeof input.idempotencyKey!=="string"||!input.idempotencyKey.trim()||!["payment","refund","repayment"].includes(input.entryKind))throw new BadRequestException("请完整填写代付、退款或归还依据与银行流水");

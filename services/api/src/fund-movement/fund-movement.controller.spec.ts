@@ -76,12 +76,14 @@ describe("FundMovementController", () => {
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.list)).toEqual([
       "finance_staff",
       "finance_accountant",
-      "finance_director"
+      "finance_director",
+      "chairman"
     ]);
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.get)).toEqual([
       "finance_staff",
       "finance_accountant",
-      "finance_director"
+      "finance_director",
+      "chairman"
     ]);
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, FundMovementController.prototype.create)).toEqual([
       "finance_staff",

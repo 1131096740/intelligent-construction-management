@@ -37,6 +37,7 @@ const MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
 const MAX_SETTLEMENT_TEMPLATE_ROWS = 1_000;
 const MAX_SETTLEMENT_TEMPLATE_COLUMNS = 100;
 const GOVERNANCE_ROLES = ["contract_director", "super_admin"] as const;
+const GOVERNANCE_READ_ROLES = ["contract_director", "super_admin", "chairman"] as const;
 const AMOUNT_ROLE_LABELS: Record<string, string> = {
   included: "合同计价金额",
   reference: "参考价",
@@ -172,8 +173,9 @@ export class SettlementTemplateService {
 
   async workbenchCapability(actorUserId: string) {
     return this.prisma.$transaction(async (tx) => {
-      await this.assertGovernance(tx, actorUserId);
-      return { definition: await this.entryDefinition(tx), availableActions: ["create_template"] };
+      const roles = await this.assertGovernanceRead(tx, actorUserId);
+      const canManage = roles.some((role) => GOVERNANCE_ROLES.includes(role as typeof GOVERNANCE_ROLES[number]));
+      return { definition: await this.entryDefinition(tx), availableActions: canManage ? ["create_template"] : [] };
     });
   }
 
@@ -265,7 +267,7 @@ export class SettlementTemplateService {
 
   async listGovernance(actorUserId: string, includeHistory = false) {
     return this.prisma.$transaction(async (tx) => {
-      const roles = await this.assertGovernance(tx, actorUserId);
+      const roles = await this.assertGovernanceRead(tx, actorUserId);
       const templates = await tx.settlementTemplate.findMany({ orderBy: { createdAt: "asc" } });
       const versions = templates.length
         ? await tx.settlementTemplateVersion.findMany({
@@ -376,7 +378,8 @@ export class SettlementTemplateService {
 
   async get(templateId: string, actorUserId: string, includeHistory = false) {
     return this.prisma.$transaction(async (tx) => {
-      const roles = await this.assertGovernance(tx, actorUserId);
+      const roles = await this.assertGovernanceRead(tx, actorUserId);
+      const canManage = roles.some((role) => GOVERNANCE_ROLES.includes(role as typeof GOVERNANCE_ROLES[number]));
       const template = await tx.settlementTemplate.findUnique({ where: { id: templateId } });
       if (!template) throw new NotFoundException("未找到结算模板，请刷新后重试");
       const versions = await tx.settlementTemplateVersion.findMany({
@@ -407,7 +410,7 @@ export class SettlementTemplateService {
         versions: versions.map((version, index) => ({
           ...this.versionReadModel(version),
           ...actionModels[index],
-          workbenchActions: this.workbenchActions(version, jobs.find(job => job.settlementTemplateVersionId === version.id && job.sourceRevision === version.draftRevision)),
+          workbenchActions: canManage ? this.workbenchActions(version, jobs.find(job => job.settlementTemplateVersionId === version.id && job.sourceRevision === version.draftRevision)) : [],
           latestPreview:
             this.previewReadModel(
               jobs.find(
@@ -423,18 +426,19 @@ export class SettlementTemplateService {
 
   async workbenchVersionCapability(versionId: string, actorUserId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const roles = await this.assertGovernance(tx, actorUserId);
+      const roles = await this.assertGovernanceRead(tx, actorUserId);
+      const canManage = roles.some((role) => GOVERNANCE_ROLES.includes(role as typeof GOVERNANCE_ROLES[number]));
       const version = await this.findVersion(tx, versionId);
       const preview = await tx.settlementTemplatePreviewJob.findFirst({
         where: { settlementTemplateVersionId: version.id, sourceRevision: version.draftRevision },
         orderBy: { createdAt: "desc" }
       });
-      const actions = this.workbenchActions(version, preview ?? undefined);
+      const actions = canManage ? this.workbenchActions(version, preview ?? undefined) : [];
       const revision = { expectedRevision: version.draftRevision, definitionVersion: 2 };
       // A lost response may retry only the original actor's frozen command;
       // the mutation still checks revision, definition and publication summary.
-      if (version.status === "submitted" && this.sameEntryRequest(version.submissionEntrySnapshot, actorUserId, revision)) actions.push("submit");
-      if (version.status === "published" && this.sameEntryRequest(version.publicationEntrySnapshot, actorUserId, revision, version.changeSummary ?? undefined)) actions.push("publish");
+      if (canManage && version.status === "submitted" && this.sameEntryRequest(version.submissionEntrySnapshot, actorUserId, revision)) actions.push("submit");
+      if (canManage && version.status === "published" && this.sameEntryRequest(version.publicationEntrySnapshot, actorUserId, revision, version.changeSummary ?? undefined)) actions.push("publish");
       return {
         workbenchActions: actions,
         ...this.discardAction(version, await this.settlementDiscardReferenceReason(tx, version.id), roles.includes("contract_director"))
@@ -888,7 +892,7 @@ export class SettlementTemplateService {
     const resolvedReason =
       downloadReason?.trim() || (format === "pdf" ? "结算模板PDF预览下载" : "结算模板XLSX预览下载");
     const fileId = await this.prisma.$transaction(async (tx) => {
-      await this.assertGovernance(tx, actorUserId);
+      await this.assertGovernanceRead(tx, actorUserId);
       const version = await this.findVersion(tx, versionId);
       const selectedFileId =
         format === "xlsx" ? version.previewXlsxFileId : version.previewPdfFileId;
@@ -1683,6 +1687,21 @@ export class SettlementTemplateService {
     return error && typeof error === "object" && "code" in error && typeof error.code === "string"
       ? error.code
       : null;
+  }
+
+  private async assertGovernanceRead(tx: GovernanceClient, actorUserId: string) {
+    const assignments = await tx.userPosition.findMany({
+      where: { userId: actorUserId, projectId: null }
+    });
+    const positions = assignments.length
+      ? await tx.position.findMany({
+          where: { id: { in: assignments.map((assignment) => assignment.positionId) } }
+        })
+      : [];
+    if (!positions.some((position) => GOVERNANCE_READ_ROLES.includes(position.key as typeof GOVERNANCE_READ_ROLES[number]))) {
+      throw new ForbiddenException("只有合同主管、董事长或系统管理员可以查看结算模板");
+    }
+    return positions.map((position) => position.key);
   }
 
   private async assertGovernance(tx: GovernanceClient, actorUserId: string) {

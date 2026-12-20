@@ -281,7 +281,8 @@ const ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_director",
   "finance_staff",
   "finance_accountant",
-  "finance_director"
+  "finance_director",
+  "chairman"
 ];
 const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_staff",
@@ -295,13 +296,14 @@ const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "project_manager"
 ];
-const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director"];
-const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director"];
+const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", "chairman"];
+const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director", "chairman"];
 const AFFILIATE_CONTRACT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_staff",
-  "contract_director"
+  "contract_director",
+  "chairman"
 ];
-const AFFILIATE_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff"];
+const AFFILIATE_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "chairman"];
 const SETTLEMENT_EXCEPTION_QUOTA_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "project_manager",
   "contract_director",
@@ -3598,8 +3600,8 @@ export class FileService {
         : businessType === "upward_contract_amount_revision" ? await tx.upwardContractAmountRevision.findUnique({ where: { id: businessId }, select: { projectId: true } })
         : businessType === "contract_economic_review" ? await tx.contractEconomicReview.findUnique({ where: { id: businessId }, select: { projectId: true } }) : undefined;
       if (ledgerProject !== undefined) {
-        const roles: RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", ...(["upward_contract_amount_revision", "contract_economic_review"].includes(businessType) ? ["contract_staff", "contract_director", "budget_staff", "budget_director", "project_manager", "chairman", "general_manager", "deputy_general_manager"] as RoleKey[] : [])];
-        if (ledgerProject?.projectId ? await this.hasProjectRole(tx, actorUserId, ledgerProject.projectId, roles) : ledgerProject && await this.hasGlobalRole(tx, actorUserId, ["finance_staff", "finance_accountant", "finance_director"])) return;
+        const roles: RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", "chairman", ...(["upward_contract_amount_revision", "contract_economic_review"].includes(businessType) ? ["contract_staff", "contract_director", "budget_staff", "budget_director", "project_manager", "general_manager", "deputy_general_manager"] as RoleKey[] : [])];
+        if (ledgerProject?.projectId ? await this.hasProjectRole(tx, actorUserId, ledgerProject.projectId, roles) : ledgerProject && await this.hasGlobalRole(tx, actorUserId, ["finance_staff", "finance_accountant", "finance_director", "chairman"])) return;
         throw new ForbiddenException("当前账号无权下载该复核审批单");
       }
       if (instance.applicantUserId === actorUserId) return;
@@ -4715,7 +4717,7 @@ export class FileService {
         });
     if (settlementTemplateVersion || settlementTemplatePreview) {
       if (
-        await this.hasGlobalRole(tx, actorUserId, ["contract_director", "super_admin"])
+        await this.hasGlobalRole(tx, actorUserId, ["contract_director", "super_admin", "chairman"])
       ) {
         return;
       }
@@ -4866,10 +4868,10 @@ export class FileService {
     const financeRoles = ["finance_staff", "finance_accountant", "finance_director"] as const;
     if (bankVerificationEvidence) {
       if (!bankVerificationEvidence.projectId) {
-        if ((await companyTransferRoles(tx, actorUserId)).some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) return;
+        if ((await companyTransferRoles(tx, actorUserId)).some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director" || role === "chairman")) return;
         throw new ForbiddenException("无权访问公司自有资金核验依据");
       }
-      if (await this.hasProjectRole(tx, actorUserId, bankVerificationEvidence.projectId, financeRoles)) return;
+      if (await this.hasProjectRole(tx, actorUserId, bankVerificationEvidence.projectId, [...financeRoles, "chairman"])) return;
       throw new ForbiddenException("当前账号无权访问银行核验依据");
     }
     const classificationEvidence = await readBinding<{ projectId: string }>(Prisma.sql`
@@ -4878,7 +4880,7 @@ export class FileService {
       SELECT "projectId" FROM public."UpwardContractAmountRevision" WHERE "evidenceFileId" = ${file.id} LIMIT 1
     `);
     if (classificationEvidence) {
-      if (await this.hasProjectRole(tx, actorUserId, classificationEvidence.projectId, [...financeRoles, "contract_director"])) return;
+      if (await this.hasProjectRole(tx, actorUserId, classificationEvidence.projectId, [...financeRoles, "contract_director", "chairman"])) return;
       throw new ForbiddenException("当前账号无权访问本项目核验依据");
     }
 
@@ -6596,7 +6598,7 @@ export class FileService {
       !(await this.hasGlobalRole(
         tx,
         actorUserId,
-        ["finance_accountant", "finance_director"]
+        ["finance_accountant", "finance_director", "chairman"]
       ))
     ) {
       throw new GlobalInvoiceFileAccessDeniedException(

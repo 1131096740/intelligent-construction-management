@@ -114,13 +114,13 @@ export class OperatingTakeoverController {
   }
 
   @Get("capability")
-  @RequireProjectRole("operating_takeover.manage")
+  @RequireProjectRole("operating_takeover.read")
   capability(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.takeovers.capability(projectId, user.id);
   }
 
   @Get("scenes")
-  @RequireProjectRole("operating_takeover.manage")
+  @RequireProjectRole("operating_takeover.read")
   scenes(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.takeovers.sceneList(projectId, user.id);
   }
@@ -182,7 +182,7 @@ export class OperatingTakeoverController {
   }
 
   @Get()
-  @RequireProjectRole("operating_takeover.manage")
+  @RequireProjectRole("operating_takeover.read")
   list(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.takeovers.list(projectId, user.id);
   }
@@ -194,7 +194,7 @@ export class OperatingTakeoverController {
   }
 
   @Get(":batchId")
-  @RequireProjectRole("operating_takeover.manage")
+  @RequireProjectRole("operating_takeover.read")
   detail(@Param("projectId") projectId: string, @Param("batchId") batchId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.takeovers.detail(projectId, batchId, user.id);
   }
