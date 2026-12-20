@@ -176,6 +176,7 @@ type ReversalSource = Readonly<{
 const FINANCE_WRITER_ROLES = ["finance_staff", "finance_director"] as const;
 const FUND_EXECUTION_READ_ROLES = new Set([
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "chairman",
   "general_manager",

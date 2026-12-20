@@ -1,4 +1,5 @@
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
+import { sensitiveBusinessReadAllowedBatch } from "../auth/sensitive-business-read";
 import {
   CONTRACT_RELATIONSHIP_LABELS,
   downstreamContractRelationship,
@@ -22,8 +23,7 @@ const FULL_ARCHIVE_GLOBAL_ROLES = new Set<RoleKey>([
   "deputy_general_manager",
   "finance_director",
   "finance_staff",
-  "finance_accountant",
-  "super_admin"
+  "finance_accountant"
 ]);
 
 const FULL_ARCHIVE_PROJECT_ROLES = new Set<RoleKey>([
@@ -293,6 +293,26 @@ export class ArchiveService {
       spotArchives.receipts.map((row) => [row.id, row])
     );
 
+    const readablePaymentVoucherIds =
+      actorUserId && projectAccess
+        ? await sensitiveBusinessReadAllowedBatch(
+            this.prisma,
+            "payment_request",
+            actorUserId,
+            paymentVouchers
+              .map((row) => {
+                const payment = paymentById.get(row.paymentRequestId);
+                if (!payment) return null;
+                const roleKeys = [
+                  ...projectAccess.globalRoleKeys,
+                  ...(projectAccess.projectRolesByProject.get(payment.projectId) ?? [])
+                ];
+                return { businessId: payment.id, roleKeys };
+              })
+              .filter((item): item is { businessId: string; roleKeys: RoleKey[] } => item !== null)
+          )
+        : null;
+
     const rows = [
       ...contractArchiveRefs.map(({ parent: row, fileId, evidence: child }) => {
         const file = fileById.get(fileId);
@@ -404,6 +424,14 @@ export class ArchiveService {
         const paymentContract = payment?.contractVersionId
           ? contractById.get(versionById.get(payment.contractVersionId)?.contractId ?? "")
           : null;
+        const voucherFile = row.voucherFileId ? fileById.get(row.voucherFileId) : null;
+        const storageAvailable =
+          Boolean(row.voucherFileId) &&
+          (!voucherFile || voucherFile.storageStatus === undefined || voucherFile.storageStatus === "active");
+        const allowedToDownloadVoucher =
+          !readablePaymentVoucherIds ||
+          (payment ? readablePaymentVoucherIds.has(payment.id) : false);
+        const canDownload = storageAvailable && allowedToDownloadVoucher;
         return {
           projectId: payment?.projectId,
           contractId: paymentContract?.id,
@@ -426,8 +454,14 @@ export class ArchiveService {
           uploadedByName: userById.get(row.executedByUserId)?.name ?? "—",
           confirmedBy: userById.get(row.executedByUserId)?.name ?? "经办人未读取",
           lastAction: this.date(row.createdAt),
-          canDownload: Boolean(row.voucherFileId),
-          disabledReason: row.voucherFileId ? null : "实付已登记，凭证待补充",
+          canDownload,
+          disabledReason: !row.voucherFileId
+            ? "实付已登记，凭证待补充"
+            : !storageAvailable
+              ? "凭证文件不可用"
+              : !allowedToDownloadVoucher
+                ? "当前岗位仅可查看记录，暂不支持下载该付款凭证"
+                : null,
           createdAt: row.createdAt
         };
       }),
@@ -1935,12 +1969,16 @@ export class ArchiveService {
     hasGlobalContractArchiveRole: boolean;
     contractArchiveProjectIds: string[];
     fullArchiveProjectIds: string[];
+    globalRoleKeys: RoleKey[];
+    projectRolesByProject: Map<string, Set<RoleKey>>;
   }> {
     const empty = {
       hasGlobalFullArchiveRole: false,
       hasGlobalContractArchiveRole: false,
       contractArchiveProjectIds: [],
-      fullArchiveProjectIds: []
+      fullArchiveProjectIds: [],
+      globalRoleKeys: [] as RoleKey[],
+      projectRolesByProject: new Map<string, Set<RoleKey>>()
     };
     const user = await this.prisma.user?.findUnique({
       where: { id: actorUserId },
@@ -1996,7 +2034,9 @@ export class ArchiveService {
         hasGlobalFullArchiveRole: true,
         hasGlobalContractArchiveRole: true,
         contractArchiveProjectIds: [...projectList],
-        fullArchiveProjectIds: [...projectList]
+        fullArchiveProjectIds: [...projectList],
+        globalRoleKeys,
+        projectRolesByProject: new Map<string, Set<RoleKey>>()
       };
     }
 
@@ -2038,7 +2078,9 @@ export class ArchiveService {
       hasGlobalFullArchiveRole: false,
       hasGlobalContractArchiveRole,
       contractArchiveProjectIds,
-      fullArchiveProjectIds
+      fullArchiveProjectIds,
+      globalRoleKeys,
+      projectRolesByProject
     };
   }
 }

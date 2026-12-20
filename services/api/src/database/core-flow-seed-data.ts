@@ -77,7 +77,8 @@ export const coreFlowSeedData = {
     id: "seed-contract-ht-2026-001",
     code: "HT-2026-001",
     name: "钢材采购合同",
-    counterparty: "钢材供应商"
+    counterparty: "钢材供应商",
+    contractTypeKey: "material_purchase"
   },
   contractVersion: {
     id: "seed-contract-version-ht-2026-001-v1",

@@ -220,6 +220,12 @@ export function buildCounterpartyStatementHtml(
       <td class="num amount">${escapeHtml(statement.summary.cumulativeEffectiveSettlementDisplay)}</td>
     </tr>
     <tr>
+      <th>应付款总额（扣除质保金）</th>
+      <td class="num amount">${escapeHtml(statement.summary.cumulativePayableDisplay)}</td>
+      <th>质保金扣留（未到期）</th>
+      <td class="num amount">${escapeHtml(statement.summary.retentionWithheldDisplay)}</td>
+    </tr>
+    <tr>
       <th>累计已付工程款总额</th>
       <td class="num amount">${escapeHtml(statement.summary.cumulativePaidDisplay)}</td>
       <th>合同未付余款（合同额减已付）</th>
@@ -232,9 +238,9 @@ export function buildCounterpartyStatementHtml(
       <td class="num amount">${escapeHtml(statement.summary.missingInvoiceDisplay)}</td>
     </tr>
     <tr class="highlight-row">
-      <th>应付未付余额（已结算减已付）</th>
+      <th>当期应付未付余额（应付款总额减已付）</th>
       <td class="num amount">${escapeHtml(statement.summary.payableUnpaidDisplay)}</td>
-      <th>应付未付余额（人民币大写）</th>
+      <th>当期应付未付余额（人民币大写）</th>
       <td>${escapeHtml(statement.summary.payableUnpaidUppercase)}</td>
     </tr>
   </table>

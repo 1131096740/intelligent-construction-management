@@ -1,4 +1,5 @@
 import { expenseCashCostAvailable, expenseCashCostEvidenceSelect } from "../operating-ledger/expense-cash-cost-attribution";
+import { reconcileProjectOverviewIntegrity } from "./project-overview-integrity";
 import { requireLegacyOperatingCents } from "../operating-ledger/operating-money-protocol";
 import { SETTLEMENT_SOURCE_TYPES } from "../operating-ledger/settlement-source-dedup";
 import { SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE as SIGNED_SETTLEMENT_SOURCE } from "../settlement/signed-settlement-operating-source.adapter";
@@ -311,17 +312,32 @@ export class OperatingProjectionService {
     input: ProjectProjectionQuery
   ): Promise<OperatingProjectionAggregateView | OperatingProjectionV2AggregateView> {
     const projectId = required(input.projectId, "项目标识不能为空");
-    if (input.numericProtocolVersion === 2) return toOperatingProjectionAggregate(await this.readProjection({ numericProtocolVersion: 2, actorUserId, scope: { kind: "project", projectId, filters: projectionFilters(input) }, asOf: input.asOf }));
+    if (input.numericProtocolVersion === 2) {
+      const aggregate = toOperatingProjectionAggregate(
+        await this.readProjection({
+          numericProtocolVersion: 2,
+          actorUserId,
+          scope: { kind: "project", projectId, filters: projectionFilters(input) },
+          asOf: input.asOf
+        })
+      );
+      const integrity = await reconcileProjectOverviewIntegrity(this.prisma, projectId, aggregate);
+      return integrity === aggregate.integrity ? aggregate : { ...aggregate, integrity };
+    }
     if (input.numericProtocolVersion !== undefined && input.numericProtocolVersion !== 1) throw new BadRequestException("经营读取金额协议不正确");
-    return toOperatingProjectionAggregate(await this.readProjection({
-      actorUserId,
-      scope: {
-        kind: "project",
-        projectId,
-        filters: projectionFilters(input)
-      },
-      asOf: input.asOf
-    }));
+    const aggregate = toOperatingProjectionAggregate(
+      await this.readProjection({
+        actorUserId,
+        scope: {
+          kind: "project",
+          projectId,
+          filters: projectionFilters(input)
+        },
+        asOf: input.asOf
+      })
+    );
+    const integrity = await reconcileProjectOverviewIntegrity(this.prisma, projectId, aggregate);
+    return integrity === aggregate.integrity ? aggregate : { ...aggregate, integrity };
   }
 
   async getCompanyView(actorUserId: string, input: CompanyProjectionQuery & { numericProtocolVersion: 2 }): Promise<OperatingProjectionV2AggregateView>;

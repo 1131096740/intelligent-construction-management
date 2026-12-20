@@ -1900,11 +1900,20 @@ describe("ContractReadService", () => {
     } finally { proof.mockRestore(); }
   });
 
-  it.each(["employee","material_staff","budget_staff","engineering_tech","engineering_foreman"])("无实际参与的%s不能读取合同敏感详情", async role => {
+  it.each(["employee"])("无实际参与的普通员工%s不能读取合同敏感详情", async role => {
     const db = contractDetailDatabaseFixture();
     const scopeDb = {userPosition:{findMany:async({where}:{where:{projectId:unknown}})=>where.projectId===null?[]:[{projectId:"project-1",positionId:"role"}]},position:{findMany:async()=>[{id:"role",key:role}]},projectMember:{findMany:async()=>[]}};
     const service = new ContractReadService(db as never,new ProjectVisibilityService(scopeDb as never));
     await expect(service.getDetail("HT-2026-009",["project-1"],"reader")).rejects.toThrow("未找到合同");
+  });
+
+  it.each(["material_director","material_staff","budget_staff","engineering_tech","engineering_foreman"])("台账可见业务岗位%s可只读查看合同详情（200 OK，无审批写动作）", async role => {
+    const db = contractDetailDatabaseFixture();
+    const scopeDb = {userPosition:{findMany:async({where}:{where:{projectId:unknown}})=>where.projectId===null?[]:[{projectId:"project-1",positionId:"role"}]},position:{findMany:async()=>[{id:"role",key:role}]},projectMember:{findMany:async()=>[]}};
+    const service = new ContractReadService(db as never,new ProjectVisibilityService(scopeDb as never));
+    const detail = await service.getDetail("HT-2026-009",["project-1"],"reader");
+    expect(detail.id).toBe("HT-2026-009");
+    expect(detail.availableActions.filter(action=>action.enabled&&["review_approval","approve","submit_approval"].includes(action.key))).toEqual([]);
   });
 
   it("真实创建提交或签批参与事实保留本人合同敏感读取",async()=>{
@@ -1914,13 +1923,12 @@ describe("ContractReadService", () => {
     await expect(new ContractReadService(db as never,new ProjectVisibilityService(scopes as never)).getDetail("HT-2026-009",["project-1"],"reader")).resolves.toMatchObject({id:"HT-2026-009",settlementPayment:{summary:[],calculationNote:expect.stringContaining("不展示汇总余额")}});
   });
 
-  it("真实全局技术管理员保留合同读取但不补成业务审批身份",async()=>{
+  it("真实全局技术管理员严格隔离合同业务详情（404）",async()=>{
     const db=contractDetailDatabaseFixture();
     const scopes={userPosition:{findMany:async({where}:{where:{projectId:unknown}})=>where.projectId===null?[{positionId:"admin",projectId:null}]:[]},position:{findMany:async()=>[{id:"admin",key:"super_admin"}]},projectMember:{findMany:async()=>[]}};
-    const result=await new ContractReadService(db as never,new ProjectVisibilityService(scopes as never)).getDetail("HT-2026-009",["project-1"],"technical-reader");
-    expect(result.id).toBe("HT-2026-009");
-    expect(result.availableActions.filter(action=>action.enabled&&["review_approval","approve"].includes(action.key))).toEqual([]);
-    expect(result.settlementPayment.summary).toEqual([]);
+    await expect(
+      new ContractReadService(db as never,new ProjectVisibilityService(scopes as never)).getDetail("HT-2026-009",["project-1"],"technical-reader")
+    ).rejects.toThrow("未找到合同");
   });
 
   it("已冻结给当前合法受托人的待审批合同可在签批前读取原单", async()=>{
@@ -3586,9 +3594,9 @@ describe("ContractReadService", () => {
     };
 
     it.each([
-      ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.map((role) => [role, ["chairman","general_manager","deputy_general_manager","contract_director","contract_staff","budget_director","finance_director","finance_staff","finance_accountant","comprehensive_director","comprehensive_staff","super_admin"].includes(role) ? "full" : "summary"] as const),
-      ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS.map((role) => [role, ["contract_staff","comprehensive_staff","project_manager"].includes(role) ? "full" : "summary"] as const),
-      ...CONTRACT_SUMMARY_VIEW_ROLE_KEYS.map((role) => [role, "summary"] as const)
+      ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.map((role) => [role, role === "super_admin" ? "none" : "full"] as const),
+      ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS.map((role) => [role, "full"] as const),
+      ...CONTRACT_SUMMARY_VIEW_ROLE_KEYS.map((role) => [role, "none"] as const)
     ])("resolves %s to %s visibility", (role, expected) => {
       const service = new ContractReadService({} as never) as unknown as {
         getContractVisibilityLevel(roleKeys: string[]): string;
@@ -3667,7 +3675,7 @@ describe("ContractReadService", () => {
     it.each([
       ["u1", ["contract_staff"], 1],
       ["u2", ["contract_director"], 2],
-      ["u3", ["super_admin"], 2],
+      ["u3", ["super_admin"], 0],
       ["u1", ["project_manager"], 1],
       ["u4", ["project_manager"], 0],
       ["u5", ["employee"], 0]
@@ -3686,7 +3694,7 @@ describe("ContractReadService", () => {
       expect(result.rows).toHaveLength(expected);
     });
 
-    it.each(["employee", "material_staff", "budget_staff", "engineering_tech", "engineering_foreman"])("returns only the 7-field public summary to unrelated %s", async (role) => {
+    it.each(["employee", "super_admin"])("strictly isolates unrelated %s from formal contracts in lifecycleLedger", async (role) => {
       const formalContracts = [
         { id: "c1", projectId: "p1", code: "HT-1", temporaryCode: null, name: "正式合同", counterparty: "甲方", ownerUserId: "u1", voidedAt: null, updatedAt: now, contractTypeKey: "engineering_general" },
         { id: "c2", projectId: "p1", code: null, temporaryCode: "CG-2", name: "他人草稿", counterparty: "乙方", ownerUserId: "u2", voidedAt: null, updatedAt: now, contractTypeKey: "engineering_general" }
@@ -3698,34 +3706,28 @@ describe("ContractReadService", () => {
       const service = makeLedgerService(formalContracts, formalVersions, [role]);
       const result = await service.lifecycleLedger("formal_ledger", 1, 10, ["p1"], "emp");
       expect(result.summary).toEqual({
-        formal_ledger: 1,
+        formal_ledger: 0,
         my_drafts: 0,
         returned_for_revision: 0,
         ended: 0
       });
+      expect(result.rows).toHaveLength(0);
+    });
+
+    it.each(["material_director", "material_staff", "budget_staff", "engineering_tech", "engineering_foreman"])("grants full read-only formal_ledger visibility to ledger-visible business role %s", async (role) => {
+      const formalContracts = [
+        { id: "c1", projectId: "p1", code: "HT-1", temporaryCode: null, name: "正式合同", counterparty: "甲方", ownerUserId: "u1", voidedAt: null, updatedAt: now, contractTypeKey: "engineering_general" },
+        { id: "c2", projectId: "p1", code: null, temporaryCode: "CG-2", name: "他人草稿", counterparty: "乙方", ownerUserId: "u2", voidedAt: null, updatedAt: now, contractTypeKey: "engineering_general" }
+      ];
+      const formalVersions = [
+        ledgerVersion("c1", "c1-v1", 1, "effective", { effectiveAt: now }),
+        ledgerVersion("c2", "c2-v1", 1, "draft")
+      ];
+      const service = makeLedgerService(formalContracts, formalVersions, [role]);
+      const result = await service.lifecycleLedger("formal_ledger", 1, 10, ["p1"], "emp");
+      expect(result.summary.formal_ledger).toBe(1);
       expect(result.rows).toHaveLength(1);
-      const row = result.rows[0];
-      expect(row.visibility).toBe("summary");
-      expect(row).toEqual(expect.objectContaining({
-        contractId: "c1",
-        contractNo: "HT-1",
-        name: "正式合同",
-        project: "项目一",
-        counterparty: "甲方",
-        type: "engineering_general",
-        status: "effective"
-      }));
-      expect(row.effectiveDate).toBeTruthy();
-      for (const forbidden of [
-        "amount",
-        "paymentTermsVersion",
-        "version",
-        "currentNode",
-        "returnReason",
-        "pendingOwner"
-      ]) {
-        expect(row).not.toHaveProperty(forbidden);
-      }
+      expect(result.rows[0].contractNo).toBe("HT-1");
     });
 
     it("keeps the formal ledger free of drafts and ended applications", async () => {
@@ -4723,7 +4725,7 @@ describe("ContractReadService", () => {
       );
     });
 
-    it("allows super_admin/comprehensive_staff to view confirmed SignedContractSettlement in funds tab and masks raw HT-OPEN-* in paymentRows", async () => {
+    it("allows comprehensive_staff to view confirmed SignedContractSettlement in funds tab and masks raw HT-OPEN-* in paymentRows while isolating super_admin", async () => {
       const confirmedAt = new Date("2026-07-01T00:00:00.000Z");
       const reviewedAt = new Date("2026-08-15T00:00:00.000Z");
       const prisma = {
@@ -4828,13 +4830,13 @@ describe("ContractReadService", () => {
           .mockResolvedValue(new Map([["proj-1", ["comprehensive_staff"]]])),
         effectiveRoleScopes: jest
           .fn()
-          .mockResolvedValue({ globalRoleKeys: ["super_admin"], projectRoleKeys: [] })
+          .mockResolvedValue({ globalRoleKeys: ["comprehensive_staff"], projectRoleKeys: [] })
       };
 
       const detail = await new ContractReadService(
         prisma as never,
         visibility as never
-      ).getDetail("HT-2026-108", ["proj-1"], "u-admin");
+      ).getDetail("HT-2026-108", ["proj-1"], "u-staff");
 
       expect(detail.settlementPayment.settlementRows.map((r) => r.settlementNo)).toEqual([
         "HT-2026-108 · 历史期初",
@@ -5134,7 +5136,7 @@ describe("ContractReadService", () => {
       expect(invisibleProject.meta.total).toBe(0);
     });
 
-    it("filters employee summary rows on formal_ledger by projectId and keyword without leaking internal fields", async () => {
+    it("isolates pure employee from formal_ledger contracts regardless of projectId or keyword filter", async () => {
       const { prisma } = buildFourViewFixture();
       const visibility = {
         effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
@@ -5156,16 +5158,7 @@ describe("ContractReadService", () => {
         { query: { projectId: "p2", keyword: "商混", sortDirection: "desc" } }
       );
 
-      expect(filtered.rows).toHaveLength(1);
-      expect(filtered.rows[0]).toMatchObject({
-        contractNo: "HT-2026-F2",
-        name: "商混正式合同",
-        visibility: "summary"
-      });
-      // Must NOT expose internal projectId, occurredAt, or amount on summary rows
-      expect(filtered.rows[0]).not.toHaveProperty("projectId");
-      expect(filtered.rows[0]).not.toHaveProperty("occurredAt");
-      expect(filtered.rows[0]).not.toHaveProperty("amount");
+      expect(filtered.rows).toHaveLength(0);
     });
 
     it("enforces visibleProjectIds and project action role in listCreateOptions and per-project export role in exportLedger (P1-1, P1-8)", async () => {

@@ -587,16 +587,30 @@ export class SettlementReadService {
     requestedAmountCents: bigint;
     paidAmountCents: bigint;
     activeRequestCount: number;
+    activeRequests: Array<{
+      id: string;
+      status: string;
+      paymentTermsStageId?: string | null;
+      requestedAmountCents: bigint;
+      paidAmountCents: bigint;
+    }>;
   }> {
     const client = this.prisma as unknown as {
       paymentRequest?: {
         findMany(args: {
           where: { settlementId: string };
-          select: { id: true; status: true; requestedAmountCents: true; paidAmountCents: true };
+          select: {
+            id: true;
+            status: true;
+            paymentTermsStageId: true;
+            requestedAmountCents: true;
+            paidAmountCents: true;
+          };
         }): Promise<
           Array<{
             id: string;
             status: string;
+            paymentTermsStageId?: string | null;
             requestedAmountCents: bigint;
             paidAmountCents: bigint;
           }>
@@ -611,20 +625,28 @@ export class SettlementReadService {
     };
 
     if (!client.paymentRequest?.findMany) {
-      return { requestedAmountCents: 0n, paidAmountCents: 0n, activeRequestCount: 0 };
+      return { requestedAmountCents: 0n, paidAmountCents: 0n, activeRequestCount: 0, activeRequests: [] };
     }
 
     const requests = await client.paymentRequest.findMany({
       where: { settlementId },
-      select: { id: true, status: true, requestedAmountCents: true, paidAmountCents: true }
+      select: {
+        id: true,
+        status: true,
+        paymentTermsStageId: true,
+        requestedAmountCents: true,
+        paidAmountCents: true
+      }
     });
-    const activeRequests = requests.filter((request) => !["rejected", "withdrawn", "voided"].includes(request.status));
+    const activeRequests = requests.filter(
+      (request) => !["rejected", "withdrawn", "voided", "abandoned"].includes(request.status)
+    );
     const requestedAmountCents = sumDbMoneyToBigInt(
       activeRequests.map((request) => request.requestedAmountCents),
       "付款申请金额"
     );
     if (!activeRequests.length) {
-      return { requestedAmountCents, paidAmountCents: 0n, activeRequestCount: 0 };
+      return { requestedAmountCents, paidAmountCents: 0n, activeRequestCount: 0, activeRequests: [] };
     }
 
     if (!client.paymentExecution?.findMany) {
@@ -634,7 +656,8 @@ export class SettlementReadService {
           activeRequests.map((request) => request.paidAmountCents),
           "付款实付金额"
         ),
-        activeRequestCount: activeRequests.length
+        activeRequestCount: activeRequests.length,
+        activeRequests
       };
     }
 
@@ -648,8 +671,57 @@ export class SettlementReadService {
         executions.map((execution) => execution.amountCents),
         "付款实付金额"
       ),
-      activeRequestCount: activeRequests.length
+      activeRequestCount: activeRequests.length,
+      activeRequests
     };
+  }
+
+  private async requestedAmountBySettlementIds(
+    settlementIds: readonly string[]
+  ): Promise<Map<string, bigint>> {
+    const result = new Map<string, bigint>();
+    if (!settlementIds.length) return result;
+    const client = this.prisma as unknown as {
+      paymentRequest?: {
+        findMany(args: {
+          where: { settlementId: { in: string[] } };
+          select: { settlementId: true; status: true; requestedAmountCents: true };
+        }): Promise<
+          Array<{
+            settlementId?: string | null;
+            status: string;
+            requestedAmountCents: bigint;
+          }>
+        >;
+      };
+    };
+    if (typeof client.paymentRequest?.findMany !== "function") return result;
+    const rows = await client.paymentRequest.findMany({
+      where: { settlementId: { in: [...settlementIds] } },
+      select: { settlementId: true, status: true, requestedAmountCents: true }
+    });
+    for (const row of rows) {
+      if (!row?.settlementId || ["rejected", "withdrawn", "voided", "abandoned"].includes(row.status)) {
+        continue;
+      }
+      const prev = result.get(row.settlementId) ?? 0n;
+      result.set(row.settlementId, prev + dbMoneyToBigInt(row.requestedAmountCents, "付款申请金额"));
+    }
+    return result;
+  }
+
+  private hasRemainingPayableBalance(
+    settlement: { status: string; payableAmountCents?: bigint | null },
+    requestedAmountCents?: bigint
+  ): boolean {
+    if (!["effective", "partially_paid"].includes(settlement.status)) {
+      return true;
+    }
+    if (settlement.payableAmountCents == null || requestedAmountCents === undefined) {
+      return true;
+    }
+    const payable = dbMoneyToBigInt(settlement.payableAmountCents, "本期可付金额");
+    return payable - requestedAmountCents > 0n;
   }
 
   async listRecent(
@@ -674,7 +746,7 @@ export class SettlementReadService {
           .filter((id): id is string => typeof id === "string" && id.length > 0)
       )
     ];
-    const [contracts, terms, projects, preparers] = await Promise.all([
+    const [contracts, terms, projects, preparers, requestedBySettlementId] = await Promise.all([
       contractIds.length
         ? this.prisma.contract.findMany({ where: { id: { in: contractIds } } })
         : Promise.resolve([]),
@@ -686,7 +758,8 @@ export class SettlementReadService {
         : Promise.resolve([]),
       preparerIds.length && typeof this.prisma.user?.findMany === "function"
         ? this.prisma.user.findMany({ where: { id: { in: preparerIds } }, select: { id: true, name: true } })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      this.requestedAmountBySettlementIds(settlements.map((s) => s.id))
     ]);
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
     const classificationByVersion = await contractClassifications(this.prisma, settlements.map((s) => s.contractVersionId));
@@ -697,6 +770,10 @@ export class SettlementReadService {
     const rows = settlements.map((settlement) => {
       const contract = contractById.get(settlement.contractId);
       const termsVersion = termsById.get(settlement.paymentTermsVersionId);
+      const hasRemainingPayable = this.hasRemainingPayableBalance(
+        settlement,
+        requestedBySettlementId.get(settlement.id)
+      );
       return this.settlementLedgerRow(
         settlement,
         contract,
@@ -708,7 +785,8 @@ export class SettlementReadService {
           projectId: settlement.projectId,
           status: settlement.status
         },
-        settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null
+        settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null,
+        hasRemainingPayable
       );
     });
     await this.attachPendingHandlersToRows(rows, internalOptions?.actorUserId);
@@ -937,7 +1015,14 @@ export class SettlementReadService {
       Record<string, unknown>,
       { createdAtMs: number; updatedAtMs: number; amountCents: bigint | null; code: string }
     >();
+    const requestedBySettlementId = await this.requestedAmountBySettlementIds(
+      selectedSettlements.map((s) => s.id)
+    );
     const formalRows = selectedSettlements.map((settlement) => {
+      const hasRemainingPayable = this.hasRemainingPayableBalance(
+        settlement,
+        requestedBySettlementId.get(settlement.id)
+      );
       const row = this.settlementLedgerRow(
         settlement,
         contractById.get(settlement.contractId),
@@ -951,7 +1036,8 @@ export class SettlementReadService {
           lifecycleKind: "formal_record",
           lifecycleUpdatedAt: settlement.updatedAt.toISOString()
         },
-        settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null
+        settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null,
+        hasRemainingPayable
       );
       sortMetaByRow.set(row, {
         createdAtMs: (settlement.createdAt ?? settlement.updatedAt).getTime(),
@@ -1377,13 +1463,24 @@ export class SettlementReadService {
         ? { available: await this.settlementDocuments?.canDownloadPendingApprovalPdf(settlement.id, actorUserId) ?? false, incomplete: true }
         : await this.approvalForms.downloadAvailability("settlement", settlement.id, actorUserId)
       : undefined;
+    const payableAmountCents = settlement.payableAmountCents ?? null;
+    const hasRemainingPayable =
+      !["effective", "partially_paid"].includes(settlement.status) ||
+      payableAmountCents === null ||
+      dbMoneyToBigInt(payableAmountCents, "本期可付金额") - paymentActivity.requestedAmountCents > 0n;
+    const retentionWithheldCents =
+      payableAmountCents !== null &&
+      dbMoneyToBigInt(settlement.amountCents, "结算金额") > dbMoneyToBigInt(payableAmountCents, "本期可付金额")
+        ? dbMoneyToBigInt(settlement.amountCents, "结算金额") - dbMoneyToBigInt(payableAmountCents, "本期可付金额")
+        : 0n;
     const availableActions = this.settlementActions(
       settlement.status,
       roleKeys,
       archiveFiles,
       settlement.governanceVersion,
       generationFailed,
-      approvalDocument
+      approvalDocument,
+      hasRemainingPayable
     );
     const taxFactSummary = await this.taxFactSummary(
       settlement,
@@ -1433,7 +1530,7 @@ export class SettlementReadService {
         { label: "责任部门", value: "合同部" },
         {
           label: "下一步动作",
-          value: this.nextActionLabel(settlement.status, generationFailed),
+          value: this.nextActionLabel(settlement.status, generationFailed, hasRemainingPayable),
           tone: status.tone
         }
       ],
@@ -1468,9 +1565,12 @@ export class SettlementReadService {
         accountPeriod: `${stage.dueDays}天`,
         invoiceRequirement: stage.requiresInvoice ? "需提供发票" : "不要求发票",
         triggerCondition: this.paymentRuleTriggerLabel(stage.triggerEvent),
-        paymentRequestStatus: paymentRequest?.status
-          ? this.paymentRequestStatusLabel(paymentRequest.status)
-          : this.defaultPaymentRequestStatus(settlement.status)
+        paymentRequestStatus: this.stagePaymentRequestStatus(
+          stage,
+          settlement.status,
+          paymentActivity.activeRequests,
+          paymentRequest
+        )
       })),
       settlementLines,
       payableCalculation: this.payableCalculation(
@@ -1478,7 +1578,11 @@ export class SettlementReadService {
         paymentActivity,
         historicalAdvanceDeductionCents
       ),
-      paymentBlockMessage: this.paymentBlockMessage(settlement.status),
+      paymentBlockMessage: this.paymentBlockMessage(
+        settlement.status,
+        hasRemainingPayable,
+        retentionWithheldCents
+      ),
       archiveFiles,
       approvalTimeline,
       availableActions,
@@ -1863,7 +1967,8 @@ export class SettlementReadService {
     archiveFiles: SettlementDetailReadModel["archiveFiles"],
     governanceVersion?: number | null,
     generationFailed = false,
-    approvalDocument?: { available: boolean; incomplete?: boolean }
+    approvalDocument?: { available: boolean; incomplete?: boolean },
+    hasRemainingPayable = true
   ): DetailActionReadModel[] {
     const workflowActions = [
       detailAction({
@@ -1958,7 +2063,7 @@ export class SettlementReadService {
 
     if (["effective", "partially_paid", "paid"].includes(status)) {
       return [
-        ...(status === "effective" || status === "partially_paid"
+        ...((status === "effective" || status === "partially_paid") && hasRemainingPayable
           ? [
               detailAction({
                 key: "create_payment",
@@ -2041,9 +2146,16 @@ export class SettlementReadService {
     return labels[status] ?? "状态待确认";
   }
 
-  private nextActionLabel(status: string, generationFailed = false): string {
+  private nextActionLabel(
+    status: string,
+    generationFailed = false,
+    hasRemainingPayable = true
+  ): string {
     if (status === "pending_generation" && generationFailed) {
       return "审批结果不受影响，请合同部主管重试生成";
+    }
+    if ((status === "effective" || status === "partially_paid") && !hasRemainingPayable) {
+      return "本期可付已全部申请（待财务付款）";
     }
     const labels: Record<string, string> = {
       in_approval: "查看历史审批",
@@ -2149,6 +2261,49 @@ export class SettlementReadService {
     ];
   }
 
+  private stagePaymentRequestStatus(
+    stage: {
+      id: string;
+      name: string;
+      stageType?: string | null;
+      triggerAnchor?: string | null;
+      triggerEvent?: string | null;
+    },
+    settlementStatus: string,
+    activeRequests: ReadonlyArray<{
+      status: string;
+      paymentTermsStageId?: string | null;
+    }>,
+    fallbackPaymentRequest?: { status?: string | null; paymentTermsStageId?: string | null } | null
+  ): string {
+    const isRetentionStage =
+      stage.stageType === "retention" ||
+      stage.triggerAnchor === "final_settlement_effective" ||
+      stage.triggerEvent === "warranty_expired" ||
+      stage.name.includes("质保金");
+    const exactStageRequest = activeRequests.find(
+      (request) => request.paymentTermsStageId === stage.id
+    );
+    if (exactStageRequest) {
+      return this.paymentRequestStatusLabel(exactStageRequest.status);
+    }
+    if (fallbackPaymentRequest?.paymentTermsStageId === stage.id && fallbackPaymentRequest.status) {
+      return this.paymentRequestStatusLabel(fallbackPaymentRequest.status);
+    }
+    if (isRetentionStage) {
+      return ["effective", "partially_paid", "paid"].includes(settlementStatus)
+        ? "未申请（未到期）"
+        : "未开放";
+    }
+    const genericRequest =
+      activeRequests.find((request) => !request.paymentTermsStageId) ??
+      (fallbackPaymentRequest && !fallbackPaymentRequest.paymentTermsStageId ? fallbackPaymentRequest : null);
+    if (genericRequest?.status) {
+      return this.paymentRequestStatusLabel(genericRequest.status);
+    }
+    return this.defaultPaymentRequestStatus(settlementStatus);
+  }
+
   private defaultPaymentRequestStatus(status: string): string {
     if (status === "paid") return "已付清";
     return status === "effective" || status === "partially_paid" ? "可创建" : "未开放";
@@ -2187,7 +2342,16 @@ export class SettlementReadService {
     return /[\u4e00-\u9fff]/u.test(trimmed) ? trimmed : "按合同约定节点执行";
   }
 
-  private paymentBlockMessage(status: string): string {
+  private paymentBlockMessage(
+    status: string,
+    hasRemainingPayable = true,
+    retentionWithheldCents = 0n
+  ): string {
+    if ((status === "effective" || status === "partially_paid") && !hasRemainingPayable) {
+      return retentionWithheldCents > 0n
+        ? "本期可付金额已全部发起付款申请，当前剩余可申请余额为 ¥0.00（未到期质保金待质保期满后按约定办理）。"
+        : "本期可付金额已全部发起付款申请，当前剩余可申请余额为 ¥0.00。";
+    }
     if (status === "effective") {
       return "结算已生效，可按绑定付款条款版本创建付款申请；付款比例和账期必须追溯当前版本。";
     }
@@ -2235,10 +2399,11 @@ export class SettlementReadService {
     termsVersion?: { versionNo: number } | null,
     project?: { name: string } | null,
     lifecycle: Record<string, unknown> = {},
-    initiatorName?: string | null
+    initiatorName?: string | null,
+    hasRemainingPayable = true
   ) {
     const status = this.statusView(settlement.status);
-    const nextAction = this.nextActionLabel(settlement.status);
+    const nextAction = this.nextActionLabel(settlement.status, false, hasRemainingPayable);
     const pendingOwner = this.currentOwnerLabel(settlement.status);
     return {
       id: settlement.code,

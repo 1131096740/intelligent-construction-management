@@ -31,8 +31,21 @@ import { formatRmbUppercaseFromCents } from "./rmb-uppercase";
 
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const HUNDRED = new Prisma.Decimal(100);
-const FULL_CONTRACT_GLOBAL_ROLES = new Set<string>(CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS);
+const FULL_CONTRACT_GLOBAL_ROLES = new Set<string>(
+  CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.filter((role) => role !== "super_admin")
+);
 const FULL_CONTRACT_PROJECT_ROLES = new Set<string>(CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS);
+const STATEMENT_FINANCE_READ_ROLES = new Set<string>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "comprehensive_director",
+  "contract_director",
+  "project_manager"
+]);
 
 export interface CounterpartyStatementSupplementalItem {
   sequenceNo: number;
@@ -52,6 +65,12 @@ export interface CounterpartyStatementSettlementItem {
   amountCents: string;
   amountYuan: string;
   amountDisplay: string;
+  payableAmountCents?: string;
+  payableAmountYuan?: string;
+  payableAmountDisplay?: string;
+  retentionWithheldCents?: string;
+  retentionWithheldYuan?: string;
+  retentionWithheldDisplay?: string;
 }
 
 export interface CounterpartyStatementPaymentItem {
@@ -97,6 +116,12 @@ export interface CounterpartyStatementReadModel {
     cumulativeEffectiveSettlementCents: string;
     cumulativeEffectiveSettlementYuan: string;
     cumulativeEffectiveSettlementDisplay: string;
+    cumulativePayableCents: string;
+    cumulativePayableYuan: string;
+    cumulativePayableDisplay: string;
+    retentionWithheldCents: string;
+    retentionWithheldYuan: string;
+    retentionWithheldDisplay: string;
     cumulativePaidCents: string;
     cumulativePaidYuan: string;
     cumulativePaidDisplay: string;
@@ -228,9 +253,10 @@ export class CounterpartyStatementService {
       const canViewFullContract = roleKeys.some(
         (role) => FULL_CONTRACT_GLOBAL_ROLES.has(role) || FULL_CONTRACT_PROJECT_ROLES.has(role)
       );
+      const canReadStatementFinance = roleKeys.some((role) => STATEMENT_FINANCE_READ_ROLES.has(role));
       const canReadSettlements = hasSensitiveLedgerReadRole("settlement", roleKeys);
       const canReadPayments = hasSensitiveLedgerReadRole("payment_request", roleKeys);
-      if (!canViewFullContract || !canReadSettlements || !canReadPayments) {
+      if (!canViewFullContract || !canReadStatementFinance || !canReadSettlements || !canReadPayments) {
         throw new ForbiddenException("当前账号无权生成该合同的《工程款对账单》");
       }
       throw new BadRequestException("仅已生效合同支持生成《工程款对账单》");
@@ -239,9 +265,10 @@ export class CounterpartyStatementService {
     const canViewFullContract = roleKeys.some(
       (role) => FULL_CONTRACT_GLOBAL_ROLES.has(role) || FULL_CONTRACT_PROJECT_ROLES.has(role)
     );
+    const canReadStatementFinance = roleKeys.some((role) => STATEMENT_FINANCE_READ_ROLES.has(role));
     const canReadSettlements = hasSensitiveLedgerReadRole("settlement", roleKeys);
     const canReadPayments = hasSensitiveLedgerReadRole("payment_request", roleKeys);
-    if (!canViewFullContract || !canReadSettlements || !canReadPayments) {
+    if (!canViewFullContract || !canReadStatementFinance || !canReadSettlements || !canReadPayments) {
       throw new ForbiddenException("当前账号无权生成该合同的《工程款对账单》");
     }
 
@@ -441,11 +468,13 @@ export class CounterpartyStatementService {
 
     const settlementItems: CounterpartyStatementSettlementItem[] = [];
     let cumulativeEffectiveSettlementCents = 0n;
+    let cumulativePayableCents = 0n;
 
     if (takeover && takeover.historicalSettledCents > 0n) {
       const takeoverAt = takeover.historicalBalanceConfirmedAt ?? cutoffEnd;
       if (takeoverAt <= cutoffEnd) {
         cumulativeEffectiveSettlementCents += takeover.historicalSettledCents;
+        cumulativePayableCents += takeover.historicalSettledCents;
         settlementItems.push({
           id: `takeover-settled-${takeover.id}`,
           code: "历史接管期初",
@@ -456,7 +485,13 @@ export class CounterpartyStatementService {
             : null,
           amountCents: takeover.historicalSettledCents.toString(),
           amountYuan: formatMoneyCentsAsPlainYuan(takeover.historicalSettledCents),
-          amountDisplay: formatDisplayMoney(takeover.historicalSettledCents)
+          amountDisplay: formatDisplayMoney(takeover.historicalSettledCents),
+          payableAmountCents: takeover.historicalSettledCents.toString(),
+          payableAmountYuan: formatMoneyCentsAsPlainYuan(takeover.historicalSettledCents),
+          payableAmountDisplay: formatDisplayMoney(takeover.historicalSettledCents),
+          retentionWithheldCents: "0",
+          retentionWithheldYuan: "0.00",
+          retentionWithheldDisplay: formatDisplayMoney(0n)
         });
       }
     }
@@ -464,7 +499,11 @@ export class CounterpartyStatementService {
     for (const row of systemSettlements) {
       const refDate = row.periodEnd ?? row.updatedAt ?? row.createdAt;
       if (refDate > cutoffEnd) continue;
+      const rowPayableCents = row.payableAmountCents ?? row.amountCents;
+      const rowRetentionCents =
+        row.amountCents > rowPayableCents ? row.amountCents - rowPayableCents : 0n;
       cumulativeEffectiveSettlementCents += row.amountCents;
+      cumulativePayableCents += rowPayableCents;
       settlementItems.push({
         id: row.id,
         code: row.code,
@@ -473,7 +512,13 @@ export class CounterpartyStatementService {
         effectiveDate: shanghaiDateOnly(refDate),
         amountCents: row.amountCents.toString(),
         amountYuan: formatMoneyCentsAsPlainYuan(row.amountCents),
-        amountDisplay: formatDisplayMoney(row.amountCents)
+        amountDisplay: formatDisplayMoney(row.amountCents),
+        payableAmountCents: rowPayableCents.toString(),
+        payableAmountYuan: formatMoneyCentsAsPlainYuan(rowPayableCents),
+        payableAmountDisplay: formatDisplayMoney(rowPayableCents),
+        retentionWithheldCents: rowRetentionCents.toString(),
+        retentionWithheldYuan: formatMoneyCentsAsPlainYuan(rowRetentionCents),
+        retentionWithheldDisplay: formatDisplayMoney(rowRetentionCents)
       });
     }
 
@@ -485,6 +530,7 @@ export class CounterpartyStatementService {
       if (legacySettlementCodes.has(code)) continue;
       const amountCents = decimalYuanToCents(row.amountYuan);
       cumulativeEffectiveSettlementCents += amountCents;
+      cumulativePayableCents += amountCents;
       settlementItems.push({
         id: row.id,
         code,
@@ -493,7 +539,13 @@ export class CounterpartyStatementService {
         effectiveDate: shanghaiDateOnly(refDate),
         amountCents: amountCents.toString(),
         amountYuan: formatMoneyCentsAsPlainYuan(amountCents),
-        amountDisplay: formatDisplayMoney(amountCents)
+        amountDisplay: formatDisplayMoney(amountCents),
+        payableAmountCents: amountCents.toString(),
+        payableAmountYuan: formatMoneyCentsAsPlainYuan(amountCents),
+        payableAmountDisplay: formatDisplayMoney(amountCents),
+        retentionWithheldCents: "0",
+        retentionWithheldYuan: "0.00",
+        retentionWithheldDisplay: formatDisplayMoney(0n)
       });
     }
 
@@ -619,7 +671,8 @@ export class CounterpartyStatementService {
       cumulativeEffectiveSettlementCents > receivedInvoiceCents
         ? cumulativeEffectiveSettlementCents - receivedInvoiceCents
         : 0n;
-    const payableUnpaidCents = cumulativeEffectiveSettlementCents - cumulativePaidCents;
+    const retentionWithheldCents = cumulativeEffectiveSettlementCents - cumulativePayableCents;
+    const payableUnpaidCents = cumulativePayableCents - cumulativePaidCents;
     const remainingContractAmountCents = effectiveContractAmountCents - cumulativePaidCents;
 
     const resolvedRelationship = downstreamContractRelationship({
@@ -674,6 +727,12 @@ export class CounterpartyStatementService {
         cumulativeEffectiveSettlementCents: cumulativeEffectiveSettlementCents.toString(),
         cumulativeEffectiveSettlementYuan: formatMoneyCentsAsPlainYuan(cumulativeEffectiveSettlementCents),
         cumulativeEffectiveSettlementDisplay: formatDisplayMoney(cumulativeEffectiveSettlementCents),
+        cumulativePayableCents: cumulativePayableCents.toString(),
+        cumulativePayableYuan: formatMoneyCentsAsPlainYuan(cumulativePayableCents),
+        cumulativePayableDisplay: formatDisplayMoney(cumulativePayableCents),
+        retentionWithheldCents: retentionWithheldCents.toString(),
+        retentionWithheldYuan: formatMoneyCentsAsPlainYuan(retentionWithheldCents),
+        retentionWithheldDisplay: formatDisplayMoney(retentionWithheldCents),
         cumulativePaidCents: cumulativePaidCents.toString(),
         cumulativePaidYuan: formatMoneyCentsAsPlainYuan(cumulativePaidCents),
         cumulativePaidDisplay: formatDisplayMoney(cumulativePaidCents),
@@ -698,7 +757,7 @@ export class CounterpartyStatementService {
       settlements: settlementItems,
       payments: paymentItems,
       basisNote:
-        `本对账单基于系统截至 ${asOfDate} 已归档生效合同、已复核补充协议、已生效结算、已登记实付（含已确认实付更正与借款抵扣，已扣减实际退款）及已登记有效发票数据实时汇总生成；应付未付余额 = 累计已生效结算金额 - 累计已付工程款总额，欠票金额 = 累计已付工程款总额 - 累计已收发票金额（负值按 0.00 计）。`
+        `本对账单基于系统截至 ${asOfDate} 已归档生效合同、已复核补充协议、已生效结算、已登记实付（含已确认实付更正与借款抵扣，已扣减实际退款）及已登记有效发票数据实时汇总生成；应付款总额（扣除质保金） = 累计已生效结算金额 - 质保金扣留（未到期），当期应付未付余额 = 应付款总额（扣除质保金） - 累计已付工程款总额（不含未到期质保金扣留），欠票金额 = 累计已付工程款总额 - 累计已收发票金额（负值按 0.00 计）。`
     };
 
     await this.audit.record(this.prisma, {

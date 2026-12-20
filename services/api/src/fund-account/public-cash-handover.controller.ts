@@ -10,7 +10,7 @@ export class PublicCashHandoverController {
   constructor(private readonly handovers: PublicCashHandoverService) {}
 
   @Get()
-  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director", "chairman")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager")
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.handovers.list(user.id);
   }

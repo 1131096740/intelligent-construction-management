@@ -366,8 +366,8 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
           { businessId: businessType === "settlement" ? "s-applicant" : "p-applicant", roleKeys: ["employee"], preparedByUserId: "other" },
           { businessId: businessType === "settlement" ? "s-approver" : "p-delegated", roleKeys: ["contract_staff"], preparedByUserId: "other" },
           { businessId: businessType === "settlement" ? "s-represented" : "p-unrelated", roleKeys: ["super_admin"], preparedByUserId: "other" },
-          // Unrelated stranger record
-          { businessId: "stranger-record", roleKeys: ["material_staff"], preparedByUserId: "other" }
+          // Unrelated stranger record (ordinary employee without participation)
+          { businessId: "stranger-record", roleKeys: ["employee"], preparedByUserId: "other" }
         ];
 
         // Baseline: single-item check for every item
@@ -403,7 +403,8 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
         expect(actual.has("role-employee")).toBe(false);
         expect(actual.has("revoked-no-roles")).toBe(false);
         expect(actual.has("stranger-record")).toBe(false);
-        expect(actual.has("role-contract_director")).toBe(businessType === "settlement");
+        expect(actual.has("role-contract_director")).toBe(true);
+        expect(actual.has("role-material_director")).toBe(true);
         expect(actual.has("role-chairman")).toBe(true);
         expect(actual.has("role-finance_director")).toBe(true);
         expect(actual.has("own-prepared")).toBe(true);

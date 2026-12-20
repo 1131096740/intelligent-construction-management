@@ -1415,7 +1415,7 @@ describe("SettlementReadService", () => {
     const visibility = {
       effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
         new Map([
-          ["p1", ["contract_staff"]],
+          ["p1", ["employee"]],
           ["p2", ["contract_director"]]
         ])
       )
@@ -1429,7 +1429,7 @@ describe("SettlementReadService", () => {
       status: "  ",
       archiveStatus: ""
     });
-    // unreadable-p1 is filtered out by sensitiveBusinessReadAllowedBatch because contract_staff can only read own settlements on p1
+    // unreadable-p1 is filtered out by sensitiveBusinessReadAllowedBatch because pure employee can only read own settlements on p1
     expect(blankFiltered.meta.total).toBe(6);
     expect(blankFiltered.rows.map((row) => row.settlementNo)).not.toContain("JS-UNREADABLE-P1");
     expect(blankFiltered.summary.all).toBe(6);

@@ -1685,7 +1685,7 @@ export class ApprovalProgressService {
       }
       if (instance.businessType === "actual_purchase_batch_correction") {
         if (actorScopes.globalRoleKeys.some(role => GLOBAL_VIEW_ROLES.has(role))) return true;
-        return Boolean(projectId && actorScopes.projectRoleKeys.some(role => role !== "super_admin"));
+        return Boolean(projectId && actorScopes.projectRoleKeys.some(role => role !== "super_admin" && role !== "employee"));
       }
       return false;
     })();

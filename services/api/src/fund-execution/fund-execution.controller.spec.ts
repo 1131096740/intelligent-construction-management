@@ -39,7 +39,14 @@ describe("FundExecutionController authorization wiring", () => {
   it("retains finance writer gates on commands that do not accept approval delegation and allows executive capability reads", () => {
     expect(
       Reflect.getMetadata(REQUIRED_POSITIONS_KEY, handler("capabilities"))
-    ).toEqual(["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager"]);
+    ).toEqual([
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager"
+    ]);
     for (const method of [
       "create",
       "update",

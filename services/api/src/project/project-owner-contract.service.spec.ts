@@ -247,68 +247,35 @@ describe("ProjectOwnerContractService", () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it("filters out non-effective owner contracts and masks amounts, terms, and fileIds for project employees (P1-4)", async () => {
+  it("strictly isolates project-only employees and super_admin from owner contracts while allowing material_director read-only detail (Wave 1)", async () => {
     const { service, tx } = buildHarness();
     tx.userPosition.findMany.mockResolvedValue([]);
     tx.projectMember.findMany.mockResolvedValue([{ positionKey: "employee" }]);
     tx.position.findMany.mockResolvedValue([]);
     const effectiveContract = (await tx.projectOwnerContract.findMany())[0];
-    const pendingContract = {
-      ...effectiveContract,
-      id: "oc-pending",
-      contractCode: "YZ-2026-002",
-      status: "pending_confirm"
-    };
-    const effectiveSupp = (await tx.projectOwnerContractSupplement.findMany())[0];
-    const pendingSupp = {
-      ...effectiveSupp,
-      id: "supp-pending",
-      status: "pending_confirm"
-    };
-    tx.projectOwnerContract.findMany.mockResolvedValue([effectiveContract, pendingContract]);
-    tx.projectOwnerContractSupplement.findMany.mockResolvedValue([effectiveSupp, pendingSupp]);
 
-    const res = await service.listByProject("proj-1", "emp-1");
-    expect(res.contracts).toHaveLength(1);
-    expect(res.contracts[0]).toMatchObject({
-      id: "oc-1",
-      contractCode: "YZ-2026-001",
-      amountCents: null,
-      estimatedAmountCents: null,
-      supplementDeltaCents: null,
-      effectiveAmountCents: null,
-      taxRateBps: null,
-      paymentTermsSummary: null,
-      retentionSummary: null,
-      fileId: null,
-      fileContentSha256Snapshot: null,
-      availableActions: []
-    });
-    expect(res.contracts[0].supplements).toHaveLength(1);
-    expect(res.contracts[0].supplements[0]).toMatchObject({
-      id: "supp-1",
-      amountDeltaCents: null,
-      fileId: null,
-      fileContentSha256Snapshot: null,
-      availableActions: []
-    });
-    expect(res.summary).toEqual({
-      totalCount: 1,
-      effectiveCount: 1,
-      pendingConfirmCount: 0,
-      effectiveFixedTotalCents: null,
-      hasUncappedEffective: false
-    });
-
-    tx.projectOwnerContract.findFirst.mockResolvedValueOnce(pendingContract);
-    await expect(service.getDetail("proj-1", "oc-pending", "emp-1")).rejects.toThrow(
+    await expect(service.listByProject("proj-1", "emp-1")).rejects.toThrow(
       ForbiddenException
     );
 
     tx.projectOwnerContract.findFirst.mockResolvedValueOnce(effectiveContract);
-    const detail = await service.getDetail("proj-1", "oc-1", "emp-1");
-    expect(detail.contract.amountCents).toBeNull();
-    expect(detail.contract.fileId).toBeNull();
+    await expect(service.getDetail("proj-1", "oc-1", "emp-1")).rejects.toThrow(
+      ForbiddenException
+    );
+
+    tx.userPosition.findMany.mockResolvedValue([{ positionId: "pos-md", projectId: null }]);
+    tx.projectMember.findMany.mockResolvedValue([]);
+    tx.position.findMany.mockResolvedValue([{ id: "pos-md", key: "material_director" }]);
+    tx.projectOwnerContract.findFirst.mockResolvedValueOnce(effectiveContract);
+    const mdDetail = await service.getDetail("proj-1", "oc-1", "md-1");
+    expect(mdDetail.contract.contractCode).toBe("YZ-2026-001");
+    expect(mdDetail.contract.amountCents).toBe("100000000");
+
+    tx.userPosition.findMany.mockResolvedValue([{ positionId: "pos-sa", projectId: null }]);
+    tx.position.findMany.mockResolvedValue([{ id: "pos-sa", key: "super_admin" }]);
+    await expect(service.listByProject("proj-1", "admin-1")).rejects.toThrow(
+      ForbiddenException
+    );
   });
 
   it("blocks global-only employees without project membership from reading project owner contracts (P1-4)", async () => {

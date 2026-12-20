@@ -3431,7 +3431,7 @@ describe("SettlementService", () => {
     );
   });
 
-  it("rejects draft settlement Excel export after the draft stage", async () => {
+  it("rejects draft settlement Excel export after the draft stage with BadRequestException (400)", async () => {
     const tx = {
       settlement: {
         findUnique: jest.fn().mockResolvedValue({
@@ -3445,9 +3445,16 @@ describe("SettlementService", () => {
     };
     const settlementService = new SettlementService(prisma as never, audit as never);
 
-    await expect(settlementService.exportDraftExcel("settlement-1", "contract-staff-1")).rejects.toThrow(
-      "当前结算单不是待审批或已退回状态，不能导出草稿明细表。请在结算发起或退回后再导出"
-    );
+    await expect(settlementService.exportDraftExcel("settlement-1", "contract-staff-1")).rejects.toMatchObject({
+      status: 400,
+      message: "已生效结算不支持导出草稿表格，请下载正式归档件"
+    });
+
+    tx.settlement.findUnique.mockResolvedValueOnce({ id: "settlement-2", status: "partially_paid" });
+    await expect(settlementService.exportDraftExcel("settlement-2", "contract-staff-1")).rejects.toMatchObject({
+      status: 400,
+      message: "已生效结算不支持导出草稿表格，请下载正式归档件"
+    });
   });
 
   it("exports approval signature rows with frozen node names, role labels, and approver names", async () => {

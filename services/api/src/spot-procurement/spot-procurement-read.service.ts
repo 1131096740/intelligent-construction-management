@@ -23,6 +23,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
   Optional
 } from "@nestjs/common";
 import {
@@ -708,8 +709,10 @@ export class SpotProcurementReadService {
     const procurement = await this.prisma.spotProcurement.findUnique({
       where: { id: procurementId }
     });
+    if (!procurement) {
+      throw new NotFoundException("未找到该零星采购单");
+    }
     if (
-      !procurement ||
       (await this.access.resolveProcurementViewAccess(
         procurement.id,
         actorUserId

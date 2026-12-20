@@ -13,7 +13,9 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
-  Optional
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma, type ContractVersion, type Settlement, type SettlementDraft } from "@prisma/client";
 import {
@@ -2589,7 +2591,7 @@ export class SettlementService {
     void _actorUserId;
 
     if (!this.prisma) {
-      throw new Error("结算明细表导出服务暂不可用，请稍后重试或联系管理员");
+      throw new ServiceUnavailableException("结算明细表导出服务暂不可用，请稍后重试或联系管理员");
     }
 
     const source = await this.prisma.$transaction(async (tx) => {
@@ -2598,11 +2600,14 @@ export class SettlementService {
       });
 
       if (!settlement) {
-        throw new Error("结算单不存在，无法导出结算明细表。请刷新结算台账后重试");
+        throw new NotFoundException("结算单不存在，无法导出结算明细表。请刷新结算台账后重试");
       }
 
       if (!["approval_pending", "approval_rejected"].includes(settlement.status)) {
-        throw new Error("当前结算单不是待审批或已退回状态，不能导出草稿明细表。请在结算发起或退回后再导出");
+        if (["effective", "partially_paid", "paid"].includes(settlement.status)) {
+          throw new BadRequestException("已生效结算不支持导出草稿表格，请下载正式归档件");
+        }
+        throw new BadRequestException("当前结算单不是待审批或已退回状态，不能导出草稿明细表。请在结算发起或退回后再导出");
       }
 
       return this.loadSettlementDocumentInput(tx, settlement.id, true);

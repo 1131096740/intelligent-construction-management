@@ -115,6 +115,7 @@ describe("navigation entry access matrix", () => {
       "historical_operating_takeover",
       "historical_expense",
       "fund_account",
+      "fund_execution_cases",
       "fund_movement_workbench",
       "fund_flow",
       "company_transfer_ledger",
@@ -128,7 +129,6 @@ describe("navigation entry access matrix", () => {
     }
     for (const denied of [
       "fund_handling_workbench",
-      "fund_execution_cases",
       "audit_logs",
       "employee_management"
     ] as NavigationEntryKey[]) {
