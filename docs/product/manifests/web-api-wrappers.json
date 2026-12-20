@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 607,
-    "reachableProductionModuleCount": 594
+    "productionModuleCount": 610,
+    "reachableProductionModuleCount": 596
   },
   "wrappers": [
     {
@@ -9601,7 +9601,8 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
+        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -13008,7 +13009,8 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/general-procurement/GeneralProcurementWorkbenchPage.vue"
+        "apps/web-admin/src/pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
+        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -27203,6 +27205,7 @@
         "apps/web-admin/src/api/spot-procurement.api.test.ts"
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/search/GlobalSearchPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue"
       ],
       "unreachableConsumers": []

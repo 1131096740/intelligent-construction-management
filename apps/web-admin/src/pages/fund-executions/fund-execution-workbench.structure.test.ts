@@ -44,7 +44,7 @@ describe("fund execution workbench structure", () => {
   });
 
   it("registers a role-controlled route without putting a case identifier in the URL", () => {
-    expect(navMenu).toContain('label: "资金执行案件"');
+    expect(navMenu).toContain('label: "银行流水认领"');
     expect(navMenu).toContain('path: "/资金执行案件"');
     expect(routes).toContain('path: "资金执行案件"');
     expect(routes).not.toContain('path: "资金执行案件/:caseId"');
