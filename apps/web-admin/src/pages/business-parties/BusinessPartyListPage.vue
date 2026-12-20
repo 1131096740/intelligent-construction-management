@@ -6,7 +6,7 @@
           v-if="canCreate"
           to="/合作单位档案/新建"
           appearance="button-primary"
-          size="small"
+          size="medium"
           label="新建合作单位"
         />
       </template>
@@ -26,7 +26,6 @@
           <t-tab-panel value="active" :label="`启用中 ${activeCount}`" />
           <t-tab-panel value="inactive" :label="`已停用 ${parties.length - activeCount}`" />
         </t-tabs>
-        <span class="party-tabs-count">当前显示 {{ visibleParties.length }} 家</span>
       </div>
 
       <div class="jg-ledger-card__toolbar party-toolbar">
@@ -75,7 +74,7 @@
               class="party-link"
               :to="businessPartyDetailPath(row.id)"
               :label="row.name || '未命名单位'"
-              :new-tab="true"
+              :new-tab="false"
             />
           </template>
           <template #unifiedSocialCreditCode="{ row }">
@@ -123,7 +122,7 @@
               class="party-link"
               :to="businessPartyDetailPath(row.id)"
               label="查看详情"
-              :new-tab="true"
+              :new-tab="false"
             />
           </template>
         </JgLedgerTable>
@@ -143,7 +142,7 @@
                 class="party-link"
                 :to="businessPartyDetailPath(party.id)"
                 :label="party.name || '未命名单位'"
-                :new-tab="true"
+                :new-tab="false"
               />
               <t-tag :theme="party.status === 'active' ? 'success' : 'default'" size="small" variant="light">
                 {{ party.status === "active" ? "启用" : "停用" }}
@@ -162,7 +161,15 @@
                   >
                     {{ categoryLabel(cat) }}
                   </t-tag>
-                  <span v-if="!(party.categories?.length)">未分类</span>
+                  <t-tag
+                    v-if="party.autoCreatedSource"
+                    size="small"
+                    variant="outline"
+                    theme="default"
+                  >
+                    自动建档
+                  </t-tag>
+                  <span v-if="!(party.categories?.length) && !party.autoCreatedSource">未分类</span>
                 </dd>
               </div>
               <div>
@@ -175,6 +182,16 @@
                 <dt>创建时间</dt><dd>{{ formatPartyTime(party.createdAt) }}</dd>
               </div>
             </dl>
+            <div class="party-record__actions">
+              <JgBusinessRecordLink
+                class="party-link"
+                :to="businessPartyDetailPath(party.id)"
+                appearance="button-outline"
+                size="small"
+                label="查看详情"
+                :new-tab="false"
+              />
+            </div>
           </li>
         </ul>
       </div>
@@ -425,6 +442,14 @@ onMounted(() => {
 .party-record dl > :first-child { grid-column: 1 / -1; }
 .party-record dt { color: var(--jg-color-text-secondary); }
 .party-record dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+
+.party-record__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--jg-space-sm-plus);
+  padding-top: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) dashed var(--jg-color-border);
+}
 
 @container jg-page (max-width: 720px) {
   .party-tabs-count { display: none; }

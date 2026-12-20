@@ -9,7 +9,8 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     expect(source).toContain("useUrlQuerySync");
     expect(source).toContain("只看逾期");
     expect(source).toContain("待复核/归档");
-    expect(source).toContain("重置筛选");
+    expect(source).toContain(':show-reset="true"');
+    expect(source).toContain('@reset="resetFilters"');
     expect(source).toContain('readSingleRouteQuery(route.query, "projectId")');
     expect(source).toContain('normalizeLegacyProject: () => ""');
   });

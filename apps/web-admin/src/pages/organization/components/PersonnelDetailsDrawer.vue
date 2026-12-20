@@ -310,7 +310,9 @@ async function repreviewPending() {
       </p>
       <t-button
         v-if="!history"
+        class="personnel-inline-btn"
         variant="outline"
+        size="small"
         :loading="busy"
         @click="loadHistory"
       >
@@ -365,9 +367,12 @@ async function repreviewPending() {
             :disabled="locked"
             clearable
           /></label>
-          <label v-if="action !== 'adjust'">核实入职日期<t-input
+          <label v-if="action !== 'adjust'">核实入职日期<t-date-picker
             v-model="startedOn"
-            placeholder="例如 2026-01-01"
+            value-type="YYYY-MM-DD"
+            format="YYYY-MM-DD"
+            clearable
+            placeholder="请选择核实入职日期"
             :disabled="locked"
           /></label>
           <template v-if="action !== 'adjust'">
@@ -403,7 +408,9 @@ async function repreviewPending() {
               @update:model-value="changeRole(index, $event)"
             />
             <t-button
+              class="personnel-inline-btn"
               variant="text"
+              size="small"
               :disabled="locked"
               @click="roleRows.splice(index, 1)"
             >
@@ -411,7 +418,9 @@ async function repreviewPending() {
             </t-button>
           </div>
           <t-button
+            class="personnel-inline-btn"
             variant="outline"
+            size="small"
             :disabled="locked || roleRows.length >= 20"
             @click="roleRows.push({ operation: 'add', scope: 'project', projectId: '', roleKey: '' })"
           >
@@ -433,7 +442,9 @@ async function repreviewPending() {
               :options="projectOptions"
             /></label>
             <t-button
+              class="personnel-inline-btn"
               variant="text"
+              size="small"
               :disabled="locked"
               @click="rosterRows.splice(index, 1)"
             >
@@ -441,7 +452,9 @@ async function repreviewPending() {
             </t-button>
           </div>
           <t-button
+            class="personnel-inline-btn"
             variant="outline"
+            size="small"
             :disabled="locked || rosterRows.length >= 20"
             @click="rosterRows.push({ operation: 'join', projectId: '' })"
           >
@@ -453,14 +466,6 @@ async function repreviewPending() {
           :maxlength="500"
           :disabled="locked"
         /></label>
-        <t-button
-          theme="primary"
-          :loading="phase === 'reading'"
-          :disabled="locked"
-          @click="previewChange"
-        >
-          预览办理影响
-        </t-button>
       </template>
       <t-alert
         v-if="phase === 'reading'"
@@ -510,31 +515,10 @@ async function repreviewPending() {
             placeholder="请输入本人当前登录密码"
             :disabled="busy"
           /></label>
-          <t-button
-            theme="primary"
-            :disabled="busy || !password"
-            :loading="phase === 'submitting'"
-            @click="applyChange"
-          >
-            确认办理
-          </t-button>
         </template>
       </template>
       <template v-if="uncertain">
         <p>{{ actionLabels[command?.action ?? ''] }} · {{ command?.reason }}</p>
-        <t-button
-          :loading="busy"
-          @click="verifyResult"
-        >
-          核对办理结果
-        </t-button>
-        <t-button
-          :disabled="busy"
-          variant="outline"
-          @click="repreviewPending"
-        >
-          按原内容重新预览
-        </t-button>
         <t-alert
           v-if="verificationMessage"
           theme="info"
@@ -581,6 +565,9 @@ async function repreviewPending() {
           {{ actionLabels[change.action] || '人员调整' }} · {{ formatBeijingDate(change.createdAt) }} · {{ change.reason }}
         </p>
       </section>
+    </div>
+
+    <template #footer>
       <t-button
         variant="outline"
         :disabled="phase === 'submitting'"
@@ -588,13 +575,48 @@ async function repreviewPending() {
       >
         {{ uncertain ? '关闭并保留待核实办理' : '关闭' }}
       </t-button>
-    </div>
+      <template v-if="uncertain">
+        <t-button
+          :disabled="busy"
+          variant="outline"
+          @click="repreviewPending"
+        >
+          按原内容重新预览
+        </t-button>
+        <t-button
+          theme="primary"
+          :loading="busy"
+          @click="verifyResult"
+        >
+          核对办理结果
+        </t-button>
+      </template>
+      <t-button
+        v-if="action && !uncertain && !preview?.canApply"
+        theme="primary"
+        :loading="phase === 'reading'"
+        :disabled="locked"
+        @click="previewChange"
+      >
+        预览办理影响
+      </t-button>
+      <t-button
+        v-if="preview?.canApply"
+        theme="primary"
+        :disabled="busy || !password"
+        :loading="phase === 'submitting'"
+        @click="applyChange"
+      >
+        确认办理
+      </t-button>
+    </template>
   </JgSlideDrawer>
 </template>
 
 <style scoped>
 .personnel-details, .personnel-details label, .arrangement, .history { display: grid; min-width: 0; gap: var(--jg-space-md); }
 .personnel-details { padding: var(--jg-space-xl); }
+.personnel-inline-btn { justify-self: start; }
 .actions { display: flex; gap: var(--jg-space-sm); flex-wrap: wrap; }
 .arrangement { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 h2, h3, p { margin: 0; overflow-wrap: anywhere; }

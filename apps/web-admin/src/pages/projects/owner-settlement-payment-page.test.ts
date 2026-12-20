@@ -388,7 +388,7 @@ describe("OwnerSettlementPaymentPage", () => {
       ).value;
       expect(settlementCard.isOver).toBe(true);
       expect(settlementCard.badgeTheme).toBe("danger");
-      expect(settlementCard.badgeText).toBe("⚠️ 已超结 ¥150,000.00");
+      expect(settlementCard.badgeText).toBe("已超结 ¥150,000.00");
 
       const paymentCard = (
         state.paymentControlCard as {
@@ -397,7 +397,7 @@ describe("OwnerSettlementPaymentPage", () => {
       ).value;
       expect(paymentCard.isOver).toBe(true);
       expect(paymentCard.badgeTheme).toBe("danger");
-      expect(paymentCard.badgeText).toBe("⚠️ 已超付 ¥80,000.00");
+      expect(paymentCard.badgeText).toBe("已超付 ¥80,000.00");
 
       const receivableCard = (
         state.receivableProgressCard as {

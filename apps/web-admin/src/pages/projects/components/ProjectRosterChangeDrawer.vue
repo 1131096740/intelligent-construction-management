@@ -218,13 +218,6 @@ async function repreviewPending() {
         :readonly="busy || Boolean(uncertainChange)"
         :options-by-field="options"
       />
-      <t-button
-        :loading="busy"
-        :disabled="Boolean(uncertainChange)"
-        @click="previewChange"
-      >
-        预览调整
-      </t-button>
       <t-alert
         v-if="phase === 'reading'"
         theme="info"
@@ -241,19 +234,6 @@ async function repreviewPending() {
         :title="message"
       />
       <template v-if="uncertainChange">
-        <t-button
-          :loading="busy"
-          @click="verifyLatestRoster"
-        >
-          核对办理结果
-        </t-button>
-        <t-button
-          :disabled="busy"
-          variant="outline"
-          @click="repreviewPending"
-        >
-          按原内容重新预览
-        </t-button>
         <t-alert
           v-if="verificationMessage"
           theme="info"
@@ -290,16 +270,11 @@ async function repreviewPending() {
               :disabled="busy"
             />
           </label>
-          <t-button
-            theme="primary"
-            :loading="busy"
-            :disabled="!password"
-            @click="submitChange"
-          >
-            确认{{ actionLabel }}
-          </t-button>
         </template>
       </template>
+    </div>
+
+    <template #footer>
       <t-button
         variant="outline"
         :disabled="phase === 'submitting'"
@@ -307,7 +282,40 @@ async function repreviewPending() {
       >
         取消
       </t-button>
-    </div>
+      <template v-if="uncertainChange">
+        <t-button
+          :disabled="busy"
+          variant="outline"
+          @click="repreviewPending"
+        >
+          按原内容重新预览
+        </t-button>
+        <t-button
+          theme="primary"
+          :loading="busy"
+          @click="verifyLatestRoster"
+        >
+          核对办理结果
+        </t-button>
+      </template>
+      <t-button
+        v-if="!uncertainChange && !preview?.canApply"
+        theme="primary"
+        :loading="busy"
+        @click="previewChange"
+      >
+        预览调整
+      </t-button>
+      <t-button
+        v-if="preview?.canApply"
+        theme="primary"
+        :loading="busy"
+        :disabled="!password"
+        @click="submitChange"
+      >
+        确认{{ actionLabel }}
+      </t-button>
+    </template>
   </JgSlideDrawer>
 </template>
 

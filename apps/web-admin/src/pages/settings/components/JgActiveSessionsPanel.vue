@@ -157,6 +157,7 @@ import {
   type ActiveSessionItem
 } from "../../../api/auth-sessions.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 import { useAuthStore } from "../../../auth/auth.store";
 import { useTablePreferences } from "../../../app/use-table-preferences";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
@@ -227,19 +228,7 @@ function onResetPreferences() {
 }
 
 function formatSessionTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  const parts = new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  }).formatToParts(date);
-  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "00";
-  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}`;
+  return formatBeijingDateTime(iso, { seconds: false, emptyText: "—" });
 }
 
 function sessionActionEnabled(key: "revoke_session" | "revoke_other_sessions") {

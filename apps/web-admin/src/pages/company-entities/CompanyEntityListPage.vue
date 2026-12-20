@@ -23,7 +23,6 @@
           <t-tab-panel value="active" label="启用中" />
           <t-tab-panel value="inactive" label="已停用" />
         </t-tabs>
-        <span class="company-tabs-count">当前共 {{ rows.length }} 家</span>
       </div>
 
       <JgFilterBar
@@ -412,6 +411,10 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   border: 1px solid var(--jg-color-border);
   border-radius: 4px;
   background: var(--jg-color-bg-panel);
+}
+
+.company-rules-toggle summary::-webkit-details-marker {
+  display: none;
 }
 
 .company-rules-toggle p {

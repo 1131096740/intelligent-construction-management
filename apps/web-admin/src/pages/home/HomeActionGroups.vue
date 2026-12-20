@@ -67,6 +67,7 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
             查看全部 {{ group.countText }} 项
           </t-button>
           <JgBusinessRecordLink
+            :new-tab="true"
             :to="group.targetPath"
             label="前往办理"
           />

@@ -152,7 +152,7 @@
                 :theme="filters.actionGroup === 'approval' ? 'primary' : 'default'"
                 @click="applyApprovalActionPreset('approval')"
               >
-                待审批
+                待审批（{{ pendingActionGroupCounts.approval }}）
               </t-button>
               <t-button
                 v-if="activeView === 'pendingApproval'"
@@ -161,15 +161,7 @@
                 :theme="filters.actionGroup === 'review' ? 'primary' : 'default'"
                 @click="applyApprovalActionPreset('review')"
               >
-                待复核/归档
-              </t-button>
-              <t-button
-                v-if="hasAnyFilter"
-                size="small"
-                variant="text"
-                @click="resetFilters"
-              >
-                重置筛选
+                待复核/归档（{{ pendingActionGroupCounts.review }}）
               </t-button>
             </t-space>
           </template>
@@ -186,41 +178,8 @@
                 aria-label="按经办人或申请人筛选"
               />
             </div>
-            <div
-              v-if="isWorkItemView"
-              class="approval-advanced-field approval-advanced-field--checkbox"
-            >
-              <t-checkbox v-model="filters.overdueOnly">
-                只看逾期
-              </t-checkbox>
-            </div>
           </template>
           </JgFilterBar>
-        </div>
-      </template>
-
-      <template
-        v-if="activeView === 'pendingApproval' && (!compactRecords || mobileFiltersExpanded)"
-        #banners
-      >
-        <div
-          class="approval-quick-filter"
-          role="group"
-          aria-label="办理类型快速筛选"
-        >
-          <t-radio-group
-            v-model="syncedApprovalActionGroup"
-            variant="default-filled"
-            size="small"
-          >
-            <t-radio-button
-              v-for="option in approvalActionGroupFilterOptions"
-              :key="option.value"
-              :value="option.value"
-            >
-              {{ option.label }}（{{ pendingActionGroupCounts[option.value] }}）
-            </t-radio-button>
-          </t-radio-group>
         </div>
       </template>
 
@@ -400,7 +359,7 @@
                     variant="text"
                     theme="primary"
                     size="small"
-                    @click="openProgressDrawer(row)"
+                    @click="openProgressDialog(row)"
                   >
                     查看进度
                   </t-button>
@@ -474,7 +433,7 @@
                     variant="outline"
                     theme="primary"
                     size="small"
-                    @click="openProgressDrawer(row)"
+                    @click="openProgressDialog(row)"
                   >
                     查看进度
                   </t-button>
@@ -516,84 +475,84 @@
     </JgLedgerCard>
 
     <t-dialog
-      :visible="Boolean(progressDrawerRow)"
-      :header="progressDrawerTitle"
-      width="min(860px, 94vw)"
-      placement="top"
+      :visible="Boolean(progressDialogRow)"
+      :header="progressDialogTitle"
+      width="min(800px, 94vw)"
+      placement="center"
       :footer="false"
       destroy-on-close
-      @close="closeProgressDrawer"
+      @close="closeProgressDialog"
     >
       <div
-        v-if="progressDrawerRow"
-        class="approval-progress-drawer"
+        v-if="progressDialogRow"
+        class="approval-progress-dialog"
       >
-        <div class="approval-progress-drawer__summary">
-          <div class="approval-progress-drawer__head">
-            <div class="approval-progress-drawer__badges">
+        <div class="approval-progress-dialog__summary">
+          <div class="approval-progress-dialog__head">
+            <div class="approval-progress-dialog__badges">
               <t-tag
                 size="small"
-                :theme="progressDrawerRow.statusTheme"
+                :theme="progressDialogRow.statusTheme"
                 variant="light"
               >
-                {{ progressDrawerRow.statusLabel }}
+                {{ progressDialogRow.statusLabel }}
               </t-tag>
               <t-tag
                 size="small"
                 theme="default"
                 variant="light-outline"
               >
-                {{ progressDrawerRow.businessTypeLabel }}
+                {{ progressDialogRow.businessTypeLabel }}
               </t-tag>
-              <span class="jg-mono-code">{{ progressDrawerRow.businessCode }}</span>
+              <span class="jg-mono-code">{{ progressDialogRow.businessCode }}</span>
             </div>
             <JgBusinessRecordLink
-              v-if="progressDrawerRow.targetPath"
-              :to="resolveRowTarget(progressDrawerRow)"
+              v-if="progressDialogRow.targetPath"
+              :to="resolveRowTarget(progressDialogRow)"
               :new-tab="true"
               appearance="button-outline"
               size="small"
               label="查看原单"
             />
           </div>
-          <p class="approval-progress-drawer__matter">
-            {{ progressDrawerRow.summary }}
+          <p class="approval-progress-dialog__matter">
+            {{ progressDialogRow.summary }}
           </p>
-          <dl class="approval-progress-drawer__facts">
+          <dl class="approval-progress-dialog__facts">
             <div>
               <dt>项目</dt>
-              <dd>{{ progressDrawerRow.projectName }}</dd>
+              <dd>{{ progressDialogRow.projectName }}</dd>
             </div>
             <div>
               <dt>收款人/相对方</dt>
-              <dd>{{ progressDrawerRow.payeeName }}</dd>
+              <dd>{{ progressDialogRow.payeeName }}</dd>
             </div>
             <div>
               <dt>经办人</dt>
               <dd>
-                {{ progressDrawerRow.handlerName }}
+                {{ progressDialogRow.handlerName }}
                 <span
-                  v-if="progressDrawerRow.proxyApplicantSubtitle"
+                  v-if="progressDialogRow.proxyApplicantSubtitle"
                   class="approval-cell-sub"
-                >（{{ progressDrawerRow.proxyApplicantSubtitle }}）</span>
+                >（{{ progressDialogRow.proxyApplicantSubtitle }}）</span>
               </dd>
             </div>
             <div>
               <dt>金额</dt>
-              <dd>{{ progressDrawerRow.amountText }}</dd>
+              <dd>{{ progressDialogRow.amountText }}</dd>
             </div>
             <div>
               <dt>提交时间</dt>
-              <dd>{{ progressDrawerRow.submittedAtText }}</dd>
+              <dd>{{ progressDialogRow.submittedAtText }}</dd>
             </div>
             <div>
               <dt>当前待办人</dt>
               <dd>
                 <JgPendingHandlerCell
-                  :names="progressDrawerRow.currentHandlerNames"
-                  :mode="progressDrawerRow.currentHandlerMode"
-                  :subtitle="progressDrawerRow.currentHandlerSubtitle"
-                  :fallback="progressDrawerRow.currentNode"
+                  :names="progressDialogRow.currentHandlerNames"
+                  :mode="progressDialogRow.currentHandlerMode"
+                  :subtitle="progressDialogRow.currentHandlerSubtitle"
+                  :fallback="progressDialogRow.currentNode"
                 />
               </dd>
             </div>
@@ -601,15 +560,15 @@
         </div>
 
         <ApprovalProgressPanel
-          v-if="progressDrawerTarget.hasTarget"
-          :instance-id="progressDrawerTarget.instanceId"
-          :business-type="progressDrawerTarget.businessType"
-          :business-id="progressDrawerTarget.businessId"
+          v-if="progressDialogTarget.hasTarget"
+          :instance-id="progressDialogTarget.instanceId"
+          :business-type="progressDialogTarget.businessType"
+          :business-id="progressDialogTarget.businessId"
           :viewer="activeView === 'viewable'"
         />
         <p
           v-else
-          class="approval-progress-drawer__empty"
+          class="approval-progress-dialog__empty"
         >
           当前事项无独立审批进度流，请点击上方「查看原单」进入业务单据核对与办理。
         </p>
@@ -1062,7 +1021,7 @@ const approvalLedgerTabs = computed<JgLedgerCardTab[]>(() =>
 );
 
 const activeAdvancedFilterCount = computed(() =>
-  [filters.value.applicantName, isWorkItemView.value && filters.value.overdueOnly].filter(Boolean).length
+  [filters.value.applicantName].filter(Boolean).length
 );
 
 const activeFilterCount = computed(() => [
@@ -1158,22 +1117,22 @@ function resetFilters() {
   );
 }
 
-const progressDrawerRow = ref<ApprovalCenterRow | null>(null);
-const progressDrawerTarget = computed(() =>
-  resolveApprovalProgressDrawerTarget(progressDrawerRow.value)
+const progressDialogRow = ref<ApprovalCenterRow | null>(null);
+const progressDialogTarget = computed(() =>
+  resolveApprovalProgressDrawerTarget(progressDialogRow.value)
 );
-const progressDrawerTitle = computed(() => {
-  const row = progressDrawerRow.value;
+const progressDialogTitle = computed(() => {
+  const row = progressDialogRow.value;
   if (!row) return "审批进度";
   return `${row.businessTypeLabel} · 审批进度`;
 });
 
-function openProgressDrawer(row: ApprovalCenterRow) {
-  progressDrawerRow.value = row;
+function openProgressDialog(row: ApprovalCenterRow) {
+  progressDialogRow.value = row;
 }
 
-function closeProgressDrawer() {
-  progressDrawerRow.value = null;
+function closeProgressDialog() {
+  progressDialogRow.value = null;
 }
 
 async function loadWorkItems(force?: unknown) {
@@ -1343,12 +1302,6 @@ onBeforeUnmount(() => {
   min-width: 168px;
 }
 
-.approval-advanced-field--checkbox {
-  align-self: center;
-  min-width: auto;
-  padding-top: var(--jg-space-md);
-}
-
 .approval-advanced-field__label {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
@@ -1380,13 +1333,6 @@ p {
 .approval-table-summary {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
-}
-
-.approval-quick-filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
 }
 
 .approval-quick-chips {
@@ -1517,13 +1463,13 @@ p {
   font-size: var(--jg-font-size-meta);
 }
 
-.approval-progress-drawer {
+.approval-progress-dialog {
   display: grid;
   gap: var(--jg-space-md);
   min-width: 0;
 }
 
-.approval-progress-drawer__summary {
+.approval-progress-dialog__summary {
   display: grid;
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
@@ -1532,7 +1478,7 @@ p {
   border-radius: var(--jg-radius-panel);
 }
 
-.approval-progress-drawer__head {
+.approval-progress-dialog__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1540,21 +1486,21 @@ p {
   gap: var(--jg-space-sm);
 }
 
-.approval-progress-drawer__badges {
+.approval-progress-dialog__badges {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
 }
 
-.approval-progress-drawer__matter {
+.approval-progress-dialog__matter {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-semibold);
   overflow-wrap: anywhere;
 }
 
-.approval-progress-drawer__facts {
+.approval-progress-dialog__facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--jg-space-xs) var(--jg-space-md);
@@ -1562,22 +1508,22 @@ p {
   font-size: var(--jg-font-size-meta);
 }
 
-.approval-progress-drawer__facts > div {
+.approval-progress-dialog__facts > div {
   display: grid;
   gap: 2px;
 }
 
-.approval-progress-drawer__facts dt {
+.approval-progress-dialog__facts dt {
   color: var(--jg-color-text-tertiary);
 }
 
-.approval-progress-drawer__facts dd {
+.approval-progress-dialog__facts dd {
   margin: 0;
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
 }
 
-.approval-progress-drawer__empty {
+.approval-progress-dialog__empty {
   padding: var(--jg-space-lg);
   text-align: center;
   color: var(--jg-color-text-secondary);

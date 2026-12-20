@@ -3,11 +3,11 @@
     class="organization-page jg-responsive-workspace"
     data-jg-scroll-owner="child"
   >
-    <header v-if="!embedded" class="page-head">
-      <div>
-        <h1>组织权限</h1>
-      </div>
-      <div class="page-actions">
+    <JgPageHeader
+      v-if="!embedded"
+      title="组织权限"
+    >
+      <template #actions>
         <details class="org-rules-toggle">
           <summary>入职与安全说明</summary>
           <p>新增人员后，用手机号和公司初始密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
@@ -15,14 +15,14 @@
         <t-button
           v-if="capabilities?.canCreateUser"
           theme="primary"
-          size="small"
+          size="medium"
           :disabled="refreshing"
           @click="createUserVisible = true"
         >
           新增人员和账号
         </t-button>
-      </div>
-    </header>
+      </template>
+    </JgPageHeader>
 
     <t-alert
       v-if="directoryMessage"
@@ -451,6 +451,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useAuthStore } from "../../auth/auth.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { loadPendingPersonnel } from "./personnel-pending";
 import { usePersonnelMobile } from "./use-personnel-mobile";
@@ -782,30 +783,11 @@ async function refreshPage() {
   line-height: var(--jg-line-height-body);
 }
 
-.page-head,
-.page-actions,
 .position-tags,
 .readiness-tags {
   display: flex;
   align-items: center;
   gap: var(--jg-space-sm);
-}
-
-.page-head {
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-
-.page-actions {
-  flex-wrap: wrap;
-}
-
-.page-head h1,
-.page-head h2 {
-  margin: 0;
-  color: var(--jg-color-text-primary);
-  font-size: 16px;
-  font-weight: 600;
 }
 
 .org-rules-toggle {
@@ -821,6 +803,10 @@ async function refreshPage() {
   border: 1px solid var(--jg-color-border);
   border-radius: 4px;
   background: var(--jg-color-bg-panel);
+}
+
+.org-rules-toggle summary::-webkit-details-marker {
+  display: none;
 }
 
 .org-rules-toggle p {
@@ -947,7 +933,8 @@ async function refreshPage() {
 .employee-cards { padding: 12px; }
 
 .department-name {
-  white-space: pre;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .position-tags {

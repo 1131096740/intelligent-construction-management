@@ -136,10 +136,12 @@ describe("project operating overview structure", () => {
     expect(source).not.toContain("总包代付登记");
   });
 
-  it("uses the existing TDesign project selector and maintenance disclosure", () => {
+  it("uses the existing TDesign project selector and project maintenance dialogs", () => {
     expect(source).toContain("<t-select");
-    expect(source).toContain("<t-collapse");
-    expect(source).toContain("项目维护");
+    expect(source).toContain("<t-dialog");
+    expect(source).toContain("新建项目");
+    expect(source).toContain("项目改名");
+    expect(source).toContain("更多操作");
   });
 
   it("defines construction-enterprise paid and project external paid as a non-additive pair", () => {

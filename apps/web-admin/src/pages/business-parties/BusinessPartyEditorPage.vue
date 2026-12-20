@@ -10,10 +10,10 @@
         >
           修改资料
         </t-button>
-        <t-button v-if="canMaintain" variant="outline" size="small" :disabled="saving || loading" @click="statusVisible = true">
+        <t-button v-if="canMaintain" variant="outline" size="medium" :disabled="saving || loading" @click="statusVisible = true">
           {{ party?.status === "active" ? "停用" : "重新启用" }}
         </t-button>
-        <t-button variant="text" size="small" @click="returnToPartyList">返回档案</t-button>
+        <t-button variant="text" size="medium" @click="returnToPartyList">返回档案</t-button>
       </template>
     </JgPageHeader>
 
@@ -86,6 +86,8 @@
     <t-dialog
       v-model:visible="editVisible"
       header="修改合作单位资料"
+      width="min(640px, 94vw)"
+      placement="center"
       :confirm-btn="{ content: '保存新版本', loading: saving }"
       :cancel-btn="{ content: '取消', disabled: saving }"
       :close-btn="!saving"
@@ -100,8 +102,10 @@
     <t-dialog
       v-model:visible="statusVisible"
       :header="party?.status === 'active' ? '停用合作单位' : '重新启用合作单位'"
+      width="min(480px, 94vw)"
+      placement="center"
       body="此操作保留全部档案、历史版本和既有业务记录。确认继续？"
-      :confirm-btn="{ content: '确认', loading: saving }"
+      :confirm-btn="{ content: '确认', theme: party?.status === 'active' ? 'danger' : 'primary', loading: saving }"
       :cancel-btn="{ content: '取消', disabled: saving }"
       :close-btn="!saving"
       :close-on-overlay-click="false"

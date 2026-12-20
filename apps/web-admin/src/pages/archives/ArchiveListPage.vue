@@ -277,6 +277,7 @@
                 v-if="row.contractId"
                 theme="primary"
                 variant="text"
+                size="small"
                 :disabled="bundleBusy || projectOptionsLoading"
                 @click="openContractBundleDialog(row)"
               >
@@ -364,6 +365,7 @@
                 v-if="row.contractId"
                 theme="primary"
                 variant="text"
+                size="small"
                 :disabled="bundleBusy || projectOptionsLoading"
                 @click="openContractBundleDialog(row)"
               >
@@ -398,7 +400,8 @@
       :confirm-btn="{ content: '确认打包下载', loading: packageBusy }"
       cancel-btn="取消"
       :close-on-overlay-click="false"
-      width="520px"
+      width="min(480px, 94vw)"
+      placement="center"
       @confirm="confirmPackageDownload"
       @close="packageDialogVisible = false"
     >
@@ -415,6 +418,8 @@
     <t-dialog
       :visible="Boolean(bundleTarget)"
       :header="bundleTarget?.type === 'contract' ? '打包合同档案' : '打包下载项目档案'"
+      width="min(640px, 94vw)"
+      placement="center"
       :confirm-btn="{
         content: '确认打包下载',
         loading: bundleBusy,
@@ -454,7 +459,7 @@
     <t-dialog
       :visible="Boolean(previewState)"
       :header="previewState ? `资料预览 · ${previewState.fileName}` : '资料预览'"
-      width="min(980px, 94vw)"
+      mode="full-screen"
       :footer="false"
       :destroy-on-close="true"
       @close="closeArchivePreview"
@@ -1121,7 +1126,6 @@ function statusTagTheme(tone: ArchiveTone) {
   gap: var(--jg-space-xs);
 }
 
-.selection-hint { color: var(--jg-color-text-secondary); }
 .archive-table-count {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
