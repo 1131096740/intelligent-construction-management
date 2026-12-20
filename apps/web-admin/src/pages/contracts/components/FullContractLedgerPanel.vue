@@ -191,82 +191,104 @@
         v-if="!loadError"
         class="jg-ledger-card__table"
       >
-        <JgLedgerTable
-          v-if="loading || displayedRows.length"
-          scroll-mode="viewport"
-          row-key="id"
-          size="small"
-          table-width-mode="wide"
-          :preferences="fullContractTablePrefs"
-          :data="displayedRows"
-          :loading="loading"
-          @sort-change="handleTableSortChange"
-          @reset-preferences="handlePreferencesReset"
+        <div
+          v-if="!isCompact"
+          class="jg-desktop-record-list"
         >
-          <template #relationship="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="relationshipTheme(row.relationship)"
-            >
-              {{ relationshipShortLabel(row.relationship) }}
-            </t-tag>
-          </template>
-          <template #sourceMode="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="sourceModeTheme(row.sourceMode)"
-            >
-              {{ sourceModeLabel(row.sourceMode) }}
-            </t-tag>
-          </template>
-          <template #reference="{ row }">
-            <JgBusinessRecordLink
-              :new-tab="false"
-              :to="rowDetailTarget(row)"
-              :label="row.reference || '—'"
-              mono
-            />
-          </template>
-          <template #initiatorName="{ row }">
-            {{ row.initiatorName || "—" }}
-          </template>
-          <template #counterparty="{ row }">
-            {{ resolveCounterpartyName(row) }}
-          </template>
-          <template #amount="{ row }">
-            <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
-          </template>
-          <template #createdAt="{ row }">
-            {{ formatBeijingDateTime(row.createdAt) }}
-          </template>
-          <template #occurredAt="{ row }">
-            {{ formatBeijingDate(row.occurredAt) }}
-          </template>
-          <template #statusLabel="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              theme="success"
-            >
-              {{ row.statusLabel || "已生效" }}
-            </t-tag>
-          </template>
-          <template #operation="{ row }">
-            <JgBusinessRecordLink
-              :new-tab="false"
-              :to="rowDetailTarget(row)"
-              :label="row.relationship === 'owner' ? '查看 / 补充协议' : '查看详情'"
-            />
-          </template>
-        </JgLedgerTable>
+          <JgLedgerTable
+            v-if="loading || displayedRows.length"
+            scroll-mode="viewport"
+            row-key="id"
+            size="small"
+            table-width-mode="wide"
+            :preferences="fullContractTablePrefs"
+            :data="displayedRows"
+            :loading="loading"
+            @sort-change="handleTableSortChange"
+            @reset-preferences="handlePreferencesReset"
+          >
+            <template #relationship="{ row }">
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="relationshipTheme(row.relationship)"
+              >
+                {{ relationshipShortLabel(row.relationship) }}
+              </t-tag>
+            </template>
+            <template #sourceMode="{ row }">
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="sourceModeTheme(row.sourceMode)"
+              >
+                {{ sourceModeLabel(row.sourceMode) }}
+              </t-tag>
+            </template>
+            <template #reference="{ row }">
+              <JgBusinessRecordLink
+                :new-tab="false"
+                :to="rowDetailTarget(row)"
+                :label="row.reference || '—'"
+                mono
+              />
+            </template>
+            <template #initiatorName="{ row }">
+              {{ row.initiatorName || "—" }}
+            </template>
+            <template #counterparty="{ row }">
+              {{ resolveCounterpartyName(row) }}
+            </template>
+            <template #amount="{ row }">
+              <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
+            </template>
+            <template #createdAt="{ row }">
+              {{ formatBeijingDateTime(row.createdAt) }}
+            </template>
+            <template #occurredAt="{ row }">
+              {{ formatBeijingDate(row.occurredAt) }}
+            </template>
+            <template #statusLabel="{ row }">
+              <t-tag
+                size="small"
+                variant="light"
+                theme="success"
+              >
+                {{ row.statusLabel || "已生效" }}
+              </t-tag>
+            </template>
+            <template #operation="{ row }">
+              <JgBusinessRecordLink
+                :new-tab="false"
+                :to="rowDetailTarget(row)"
+                :label="row.relationship === 'owner' ? '查看 / 补充协议' : '查看详情'"
+              />
+            </template>
+          </JgLedgerTable>
 
-        <JgResultState
+          <JgResultState
+            v-else
+            empty-title="当前筛选条件下暂无已入账合同"
+            empty-description="可切换合同分类、入账来源或清空关键词后重试；草稿与审批中合同请前往「合同工作台」查看。"
+          />
+        </div>
+
+        <div
           v-else
-          empty-title="当前筛选条件下暂无已入账合同"
-          empty-description="可切换合同分类、入账来源或清空关键词后重试；草稿与审批中合同请前往「合同工作台」查看。"
-        />
+          class="jg-mobile-record-list full-contract-mobile-list"
+          :aria-busy="loading"
+        >
+          <BusinessMobileCards
+            v-if="loading || displayedRows.length"
+            :items="mobileLedgerCards"
+            :loading="loading"
+          />
+          <JgResultState
+            v-else
+            empty-title="当前筛选条件下暂无已入账合同"
+            empty-description="可切换合同分类、入账来源或清空关键词后重试；草稿与审批中合同请前往「合同工作台」查看。"
+          />
+        </div>
       </div>
     </section>
   </section>
@@ -291,10 +313,12 @@ import { useAuthStore } from "../../../auth/auth.store";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../../app/use-table-preferences";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../../components/BusinessMobileCards.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
 import { resolveNextDefaultDescTableSort } from "../contract-list.config";
@@ -307,6 +331,7 @@ defineProps<{
 }>();
 
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
@@ -462,6 +487,30 @@ const displayedRows = computed(() => {
   if (!filters.relationship) return rows;
   return rows.filter((row) => row.relationship === filters.relationship);
 });
+
+const mobileLedgerCards = computed<BusinessMobileCard[]>(() =>
+  displayedRows.value.map((row) => ({
+    id: row.id,
+    title: row.name || row.reference || "已入账合同",
+    code: row.reference || "—",
+    meta: [relationshipShortLabel(row.relationship), sourceModeLabel(row.sourceMode)]
+      .filter((item) => item && item !== "—")
+      .join(" · "),
+    status: row.statusLabel || "已生效",
+    tone: "success",
+    amount: formatRowAmount(row),
+    facts: [
+      { label: "所属项目", value: row.projectName || "—" },
+      { label: "甲方", value: row.signingParty || "—" },
+      { label: "乙方", value: resolveCounterpartyName(row) },
+      { label: "经办人", value: row.initiatorName || "—" },
+      { label: "创建时间", value: formatBeijingDateTime(row.createdAt) },
+      { label: "生效日期", value: formatBeijingDate(row.occurredAt) }
+    ],
+    nextAction: row.relationship === "owner" ? "查看 / 补充协议" : "查看详情",
+    to: rowDetailTarget(row)
+  }))
+);
 
 const subtotalCards = computed(() => {
   const byRel = new Map((ledger.value?.totals ?? []).map((item) => [item.relationship, item]));
@@ -795,5 +844,9 @@ onMounted(() => {
 
 .data-feedback {
   margin: var(--jg-space-md);
+}
+
+.full-contract-mobile-list {
+  padding: var(--jg-space-sm) var(--jg-space-md) var(--jg-space-md);
 }
 </style>

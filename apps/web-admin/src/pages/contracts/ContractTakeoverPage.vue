@@ -72,7 +72,8 @@
           </t-button>
         </div>
         <div
-          class="jg-table-region jg-table-region--wide"
+          v-if="!isCompact"
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
           data-jg-scroll-owner="child"
         >
           <JgLedgerTable
@@ -191,6 +192,137 @@
               </div>
             </template>
           </JgLedgerTable>
+        </div>
+
+        <div
+          v-else
+          class="jg-mobile-record-list takeover-mobile-list"
+          :aria-busy="listLoading"
+        >
+          <p
+            v-if="listLoading && !sortedRecords.length"
+            class="takeover-mobile-status"
+            role="status"
+          >
+            正在读取历史合同接管记录，请稍候…
+          </p>
+          <t-empty
+            v-else-if="!sortedRecords.length"
+            description="暂无历史合同接管记录，点击上方「新建历史合同接管」开始录入。"
+          />
+          <article
+            v-for="row in sortedRecords"
+            v-else
+            :key="row.takeoverId"
+            class="takeover-mobile-card"
+          >
+            <div class="takeover-mobile-card__head">
+              <div class="takeover-mobile-card__title-group">
+                <h3>{{ row.contractName || "未命名历史合同" }}</h3>
+                <JgBusinessRecordLink
+                  :new-tab="false"
+                  :to="takeoverCodeRoute(row)"
+                  :label="row.contractNo || '待分配'"
+                  mono
+                />
+              </div>
+              <div class="takeover-mobile-card__tags">
+                <t-tag
+                  size="small"
+                  variant="light"
+                  :theme="statusTheme(row.takeoverStatus)"
+                >
+                  {{ statusText(row.takeoverStatus) }}
+                </t-tag>
+                <t-tag
+                  v-if="row.pendingOpeningPaidCorrectionCount && row.pendingOpeningPaidCorrectionCount > 0"
+                  size="small"
+                  variant="light"
+                  theme="warning"
+                >
+                  待复核已付更正
+                </t-tag>
+              </div>
+            </div>
+            <strong class="takeover-mobile-card__amount amount-num">
+              {{ row.amountNature === 'uncapped' || row.amountYuan === null ? '无固定总价' : `¥ ${formatMoney(row.amountYuan)}` }}
+            </strong>
+            <div class="takeover-mobile-card__chips">
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="relationshipTheme(row.contractRelationship)"
+              >
+                {{ relationshipShortLabel(row.contractRelationship) }}
+              </t-tag>
+              <span class="takeover-mobile-card__meta">{{ contractTypeLabel(row.contractTypeKey) }}</span>
+            </div>
+            <dl class="takeover-mobile-card__facts">
+              <div>
+                <dt>所属项目</dt>
+                <dd>{{ row.projectName || "—" }}</dd>
+              </div>
+              <div>
+                <dt>甲方</dt>
+                <dd>{{ row.partyAName || "—" }}</dd>
+              </div>
+              <div>
+                <dt>乙方</dt>
+                <dd>{{ row.counterparty || "—" }}</dd>
+              </div>
+              <div>
+                <dt>历史期初</dt>
+                <dd class="amount-num">
+                  已结 {{ formatMoney(row.historicalSettledYuan) }} / {{ row.contractRelationship === "upward" ? "已收" : "已付" }} {{ formatMoney(row.historicalPaidYuan) }}
+                </dd>
+              </div>
+              <div>
+                <dt>录入人</dt>
+                <dd>{{ row.createdByName || "—" }}</dd>
+              </div>
+              <div>
+                <dt>创建时间</dt>
+                <dd>{{ formatBeijingDateTime(row.createdAt) }}</dd>
+              </div>
+            </dl>
+            <footer class="takeover-mobile-card__actions">
+              <t-button
+                size="small"
+                theme="primary"
+                variant="outline"
+                @click="openRecord(row.takeoverId)"
+              >
+                {{ row.canFinanceReview ? "去核对期初" : row.canReview ? "去复核" : row.canReviewOpeningPaidCorrection ? "复核已付更正" : row.canEdit ? "继续编辑" : "查看详情" }}
+              </t-button>
+              <JgBusinessRecordLink
+                v-if="row.takeoverStatus === 'confirmed'"
+                business-type="contract"
+                :record-id="row.contractId"
+                label="合同台账详情"
+                :new-tab="false"
+              />
+              <t-button
+                v-if="row.canDeleteDraft"
+                size="small"
+                theme="danger"
+                variant="text"
+                :disabled="busy"
+                @click="openAbandonDialog(row.takeoverId, 'delete_pristine_draft', 'list')"
+              >
+                删除草稿
+              </t-button>
+              <t-button
+                v-else-if="row.canAbandon"
+                size="small"
+                theme="danger"
+                variant="text"
+                :disabled="busy"
+                @click="openAbandonDialog(row.takeoverId, 'abandon_application', 'list')"
+              >
+                放弃申请
+              </t-button>
+            </footer>
+          </article>
         </div>
       </section>
     </template>
@@ -951,6 +1083,7 @@ import {
   type NotionBillDocument
 } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { apiFetch } from "../../api/api-fetch";
 import { saveBlob } from "../../api/core-flow-read.api";
 import { formatApiErrorMessage, formatUnknownApiError } from "../../api/error-message";
@@ -1149,6 +1282,7 @@ async function abandonTakeoverWithCapability(id: string, reason: string) {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 
 const rootEl = ref<HTMLElement>();
 const mode = ref<"list" | "editor">("list");
@@ -2256,5 +2390,21 @@ onMounted(async () => {
 @media (max-width: 767px) {
   .opening-fields, .summary-grid { grid-template-columns: minmax(0, 1fr); }
   .takeover-header { padding: var(--jg-space-sm); }
+  .filter-select { width: 100%; }
+  .takeover-mobile-list { display: grid; gap: var(--jg-space-md); }
+  .takeover-mobile-status { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+  .takeover-mobile-card { display: grid; gap: var(--jg-space-sm); min-width: 0; padding: var(--jg-space-md); background: var(--jg-color-bg-surface); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+  .takeover-mobile-card__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-xs) var(--jg-space-sm); }
+  .takeover-mobile-card__title-group { display: grid; gap: var(--jg-space-xs); min-width: 0; flex: 1 1 180px; }
+  .takeover-mobile-card__title-group h3 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); overflow-wrap: anywhere; }
+  .takeover-mobile-card__tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jg-space-xs); }
+  .takeover-mobile-card__amount { font-size: var(--jg-font-size-summary-value); font-weight: var(--jg-font-weight-bold); color: var(--jg-color-brand); line-height: var(--jg-line-height-tight); }
+  .takeover-mobile-card__chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
+  .takeover-mobile-card__meta { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+  .takeover-mobile-card__facts { display: grid; gap: var(--jg-space-xs); margin: 0; }
+  .takeover-mobile-card__facts > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--jg-space-sm); font-size: var(--jg-font-size-meta); }
+  .takeover-mobile-card__facts dt { color: var(--jg-color-text-tertiary); }
+  .takeover-mobile-card__facts dd { margin: 0; color: var(--jg-color-text-primary); overflow-wrap: anywhere; }
+  .takeover-mobile-card__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--jg-space-sm); padding-top: var(--jg-space-xs); border-top: 1px solid var(--jg-color-border-subtle); }
 }
 </style>

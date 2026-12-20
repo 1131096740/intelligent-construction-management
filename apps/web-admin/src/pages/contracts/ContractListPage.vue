@@ -12,6 +12,9 @@
           <t-dropdown
             :options="newContractDropdownOptions"
             trigger="click"
+            placement="bottom-left"
+            :min-column-width="260"
+            :max-column-width="380"
             @click="handleNewContractOption"
           >
             <t-button
@@ -19,11 +22,31 @@
               size="medium"
             >
               新建合同（送审）
+              <template #suffix>
+                <svg
+                  class="contract-dropdown-chevron"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6.5 9.5L12 15L17.5 9.5"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="square"
+                  />
+                </svg>
+              </template>
             </t-button>
           </t-dropdown>
           <t-dropdown
             :options="signedRecordDropdownOptions"
             trigger="click"
+            placement="bottom-left"
+            :min-column-width="260"
+            :max-column-width="400"
             @click="handleSignedRecordOption"
           >
             <t-button
@@ -36,6 +59,9 @@
           <t-dropdown
             :options="takeoverDropdownOptions"
             trigger="click"
+            placement="bottom-left"
+            :min-column-width="260"
+            :max-column-width="400"
             @click="handleTakeoverOption"
           >
             <t-button
@@ -175,6 +201,7 @@
                 近30天
               </t-button>
               <t-button
+                v-if="activeTab !== 'my_drafts'"
                 size="small"
                 :variant="serverFilters.status === 'in_approval' ? 'base' : 'outline'"
                 :theme="serverFilters.status === 'in_approval' ? 'primary' : 'default'"
@@ -183,6 +210,7 @@
                 审批中
               </t-button>
               <t-button
+                v-if="activeTab !== 'my_drafts'"
                 size="small"
                 :variant="serverFilters.status === 'effective' ? 'base' : 'outline'"
                 :theme="serverFilters.status === 'effective' ? 'primary' : 'default'"
@@ -263,6 +291,7 @@
           :data="displayedRows"
           :foot-data="contractPageFootData"
           :loading="ledgerLoading"
+          :horizontal-scroll-affixed-bottom="true"
           table-width-mode="wide"
           column-settings-label="列设置"
           @sort-change="handleContractTableSortChange"
@@ -1418,8 +1447,12 @@ watch(() => props.formalLedgerOnly, (formal, previousFormal) => {
   if (formal && !previousFormal) void loadFormalProjects();
 });
 watch(contractTablePrefs.storageKey, syncPersistedSortIntoServerFilters, { immediate: true });
-watch(activeTab, () => {
+watch(activeTab, (nextTab) => {
   if (syncingExternalContractQuery) return;
+  if (nextTab === "my_drafts" && (serverFilters.status === "in_approval" || serverFilters.status === "effective")) {
+    serverFilters.status = "";
+    appliedServerFilters.value = { ...appliedServerFilters.value, status: "" };
+  }
   lifecycleMeta.value.page = 1;
   void loadContractLifecycleLedger();
 });
@@ -1485,6 +1518,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+
+.contract-dropdown-chevron {
+  display: block;
+  flex-shrink: 0;
 }
 
 .sr-only {
@@ -1634,8 +1672,25 @@ onBeforeUnmount(() => {
   margin: var(--jg-space-md);
 }
 
-.data-section :deep(.t-table__content) {
-  overflow-x: auto;
+.data-section :deep(.t-table th.t-table__cell--fixed-right) {
+  background: var(--jg-color-bg-muted);
+}
+
+.data-section :deep(.t-table tbody > tr > td.t-table__cell--fixed-right) {
+  background: var(--jg-color-bg-surface);
+}
+
+.data-section :deep(.t-table tbody > tr:nth-child(even) > td.t-table__cell--fixed-right) {
+  background: var(--jg-color-bg-zebra);
+}
+
+.data-section :deep(.t-table tbody > tr:hover > td.t-table__cell--fixed-right),
+.data-section :deep(.t-table tbody > tr.t-table__row--hover > td.t-table__cell--fixed-right) {
+  background: var(--jg-color-bg-table-hover);
+}
+
+.data-section :deep(.t-table__content--scrollable-to-right .t-table__cell--fixed-right-first) {
+  border-left: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .data-section :deep(.t-table th) {

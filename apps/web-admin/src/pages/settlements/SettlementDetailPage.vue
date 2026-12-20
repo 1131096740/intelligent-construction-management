@@ -628,7 +628,7 @@
             :refresh-key="`${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
           />
           <DutySmsStatusPanel
-            v-if="settlementDetail.settlementId && isSettlementActionEnabled('confirm_archive')"
+            v-if="settlementDetail.settlementId && canConfirmSettlementArchive && isSettlementActionEnabled('confirm_archive')"
             domain="settlements"
             label="结算归档待办短信"
             :business-id="settlementDetail.settlementId"
@@ -670,11 +670,12 @@
 </template>
 
 <script setup lang="ts">
-import type {
-  BusinessEntryDraftPayload,
-  BusinessEntryFrozenSnapshot,
-  CoreFlowTone,
-  SettlementDetailReadModel
+import {
+  canPerform,
+  type BusinessEntryDraftPayload,
+  type BusinessEntryFrozenSnapshot,
+  type CoreFlowTone,
+  type SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
@@ -798,8 +799,16 @@ const settlementOverviewMetaView = computed(() => settlementDetailMetaView.value
 const settlementBaseInfoUniqueView = computed(() =>
   settlementOverviewBaseInfo(settlementBaseInfoView.value)
 );
+function sanitizeDisplayBusinessCode(raw: string | null | undefined, fallback = "—"): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return fallback;
+  if (/^seed[-_]/iu.test(trimmed)) return fallback;
+  if (/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(trimmed)) return fallback;
+  return trimmed;
+}
+
 const settlementDetailHeaderView = computed(() => {
-  const routeCode = String(route.params.settlementId ?? "").trim() || "-";
+  const routeCode = sanitizeDisplayBusinessCode(String(route.params.settlementId ?? ""), "—");
   if (!settlementDetail.value) {
     return {
       businessCode: routeCode,
@@ -812,12 +821,16 @@ const settlementDetailHeaderView = computed(() => {
       amount: "-"
     };
   }
-  return buildSettlementDetailHeader(
+  const header = buildSettlementDetailHeader(
     routeCode,
     settlementDetail.value.title,
     settlementDetailMetaView.value,
     settlementBaseInfoView.value
   );
+  return {
+    ...header,
+    businessCode: sanitizeDisplayBusinessCode(header.businessCode, "—")
+  };
 });
 usePageTitle(
   () =>
@@ -919,8 +932,18 @@ const settlementHeaderPrimaryAction = computed(() => {
   return action?.enabled ? action : null;
 });
 const canRunSettlementAction = computed(() => Boolean(settlementDetail.value?.settlementId));
+const userRoleKeys = computed(() => [
+  ...(auth.user?.roleKeys ?? []),
+  ...(auth.user?.globalRoleKeys ?? [])
+]);
+const canUploadSettlementArchive = computed(() =>
+  canPerform("settlement.archive.upload", userRoleKeys.value)
+);
+const canConfirmSettlementArchive = computed(() =>
+  canPerform("settlement.archive.confirm", userRoleKeys.value)
+);
 const canRecordSettlementRecovery = computed(() =>
-  auth.user?.roleKeys.includes("finance_staff") || auth.user?.globalRoleKeys.includes("finance_staff")
+  userRoleKeys.value.includes("finance_staff")
 );
 const showSettlementFileActions = computed(() =>
   canRunSettlementAction.value || isSettlementActionEnabled("generate_pdf_archive")
@@ -945,6 +968,12 @@ const actionFeedbackState = computed<"success" | "error">(() =>
 );
 
 function isSettlementActionEnabled(key: string) {
+  if ((key === "upload_archive" || key === "generate_pdf_archive") && !canUploadSettlementArchive.value) {
+    return false;
+  }
+  if ((key === "confirm_archive" || key === "retry_signed_document_generation") && !canConfirmSettlementArchive.value) {
+    return false;
+  }
   return settlementActionByKey.value.get(key)?.enabled ?? false;
 }
 
@@ -1447,6 +1476,25 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
   .settlement-detail-page--has-mobile-primary :deep(.jg-detail-header__actions > .t-button--theme-primary) {
     display: none;
+  }
+
+  .detail-back-bar {
+    flex-wrap: wrap;
+  }
+
+  .settlement-detail-page :deep(.jg-detail-header__layout) {
+    padding: var(--jg-space-md);
+    gap: var(--jg-space-sm);
+  }
+
+  .settlement-detail-page :deep(.jg-detail-header__actions) {
+    width: 100%;
+    gap: var(--jg-space-xs);
+  }
+
+  .settlement-detail-page :deep(.jg-detail-header__actions > .t-button) {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 }
 

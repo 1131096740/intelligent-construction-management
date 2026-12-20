@@ -186,7 +186,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     label: "合同编号",
     required: true,
     defaultVisible: true,
-    defaultWidth: 184,
+    defaultWidth: 176,
     minWidth: 176,
     cellRole: "code",
     sortable: true
@@ -196,7 +196,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     label: "合同名称",
     required: true,
     defaultVisible: true,
-    defaultWidth: 230,
+    defaultWidth: 184,
     minWidth: 180,
     cellRole: "full-name"
   },
@@ -204,7 +204,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     key: "project",
     label: "项目",
     defaultVisible: true,
-    defaultWidth: 220,
+    defaultWidth: 180,
     minWidth: 180,
     cellRole: "full-name"
   },
@@ -212,7 +212,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     key: "partyA",
     label: "甲方",
     defaultVisible: true,
-    defaultWidth: 184,
+    defaultWidth: 148,
     minWidth: 148,
     cellRole: "full-name"
   },
@@ -220,7 +220,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     key: "partyB",
     label: "乙方",
     defaultVisible: true,
-    defaultWidth: 184,
+    defaultWidth: 148,
     minWidth: 148,
     cellRole: "full-name"
   },
@@ -228,7 +228,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     key: "contractRelationshipLabel",
     label: "合同分类",
     defaultVisible: true,
-    defaultWidth: 120,
+    defaultWidth: 112,
     minWidth: 112,
     cellRole: "short"
   },
@@ -246,7 +246,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     key: "initiatorName",
     label: "经办人",
     defaultVisible: true,
-    defaultWidth: 108,
+    defaultWidth: 96,
     minWidth: 96,
     cellRole: "short"
   },
@@ -254,7 +254,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     key: "currentNode",
     label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
     defaultVisible: true,
-    defaultWidth: 168,
+    defaultWidth: 136,
     minWidth: 132,
     cellRole: "full-name"
   },
@@ -262,7 +262,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     key: "createdAt",
     label: "提交时间",
     defaultVisible: true,
-    defaultWidth: 156,
+    defaultWidth: 148,
     minWidth: 148,
     cellRole: "time",
     sortable: true
@@ -329,7 +329,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 180,
+    defaultWidth: 168,
     minWidth: 168,
     cellRole: "actions",
     resizable: false

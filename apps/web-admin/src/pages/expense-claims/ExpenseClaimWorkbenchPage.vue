@@ -23,7 +23,6 @@ import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import { displayExpenseAmount } from "./expense-claim-money";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
   useTablePreferences,
@@ -33,7 +32,7 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToYuanText, formatYuanDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
@@ -500,7 +499,7 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
   meta: row.projectName,
   status: row.statusLabel,
   tone: statusTone(row.status, Boolean(row.latestRejection)),
-  amount: `${row.isOfflineBackfill ? "实付" : "申请"} ${displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents)}`,
+  amount: `${row.isOfflineBackfill ? "实付" : "申请"} ${formatLedgerMoney(row.requestedAmountYuan, row.requestedAmountCents)}`,
   facts: [
     ...(row.latestRejection
       ? [{ label: "驳回意见", value: `${row.latestRejection.actorName}：${row.latestRejection.comment || "已驳回，请核对修改"}` }]
@@ -547,6 +546,13 @@ function statusTone(value: string, hasRejection = false) {
   if (value === "rejected" || (value === "draft" && hasRejection)) return "danger" as const;
   if (["approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(value)) return "warning" as const;
   return "default" as const;
+}
+
+function formatLedgerMoney(amountYuan: string | null | undefined, amountCents: string): string {
+  if (amountYuan != null && amountYuan.trim() !== "") {
+    return formatYuanDisplay(amountYuan);
+  }
+  return formatYuanDisplay(centsTextToYuanText(amountCents));
 }
 
 function settledAmount(row: UnifiedExpenseWorkbenchRow) {
@@ -1010,7 +1016,7 @@ onMounted(async () => {
               {{ row.isOfflineBackfill ? row.claimTypeLabel : claimTypeLabel(row.claimType) }}
             </template>
             <template #requestedAmount="{ row }">
-              <span class="expense-amount expense-amount--strong">{{ displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents) }}</span>
+              <span class="expense-amount expense-amount--strong">{{ formatLedgerMoney(row.requestedAmountYuan, row.requestedAmountCents) }}</span>
             </template>
             <template #settledAmount="{ row }">
               <span class="expense-amount">{{ settledAmount(row) }}</span>

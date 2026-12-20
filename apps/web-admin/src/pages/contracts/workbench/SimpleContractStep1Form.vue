@@ -65,7 +65,7 @@
                 :options="partyASelectOptions"
                 filterable
                 :disabled="disabled"
-                :placeholder="partyASelectOptions.length ? '请选择项目有效参与公司' : '当前项目尚未配置有效参与公司'"
+                :placeholder="!projectId ? '请先选择所属项目' : (partyASelectOptions.length ? '请选择项目有效参与公司' : '当前项目尚未配置有效参与公司')"
                 @change="choosePartyA"
               />
             </label>
@@ -105,7 +105,7 @@
                 :options="partyASelectOptions"
                 filterable
                 :disabled="disabled"
-                :placeholder="partyASelectOptions.length ? '请选择项目有效我方参与公司' : '当前项目尚未配置有效参与公司'"
+                :placeholder="!projectId ? '请先选择所属项目' : (partyASelectOptions.length ? '请选择项目有效我方参与公司' : '当前项目尚未配置有效参与公司')"
                 @change="choosePartyB"
               />
             </label>

@@ -263,7 +263,21 @@ export function buildSettlementDetailHeader(
 const SETTLEMENT_PAYMENT_REQUEST_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
   not_open: "未开放",
   not_started: "未发起",
-  none: "未发起"
+  none: "未发起",
+  draft: "草稿",
+  approval_pending: "审批中",
+  in_approval: "审批中",
+  approved_pending_payment: "已审批待付款",
+  partially_paid: "部分已付",
+  paid: "已付清",
+  rejected: "已退回",
+  approval_rejected: "已退回",
+  returned_for_revision: "退回待修改",
+  withdrawn: "已撤回",
+  withdrawn_for_revision: "已撤回",
+  payment_blocked: "付款受阻",
+  abandoned: "已作废",
+  voided: "已作废"
 });
 
 const SETTLEMENT_TRIGGER_CONDITION_LABELS: Readonly<Record<string, string>> = Object.freeze({

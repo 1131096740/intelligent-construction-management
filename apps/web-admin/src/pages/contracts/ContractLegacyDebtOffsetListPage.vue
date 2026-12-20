@@ -10,6 +10,8 @@ import { formatUnknownApiError } from "../../api/error-message";
 import type { FundReceiptStatus } from "../../api/fund-account-advance.api";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatYuanDisplay } from "../../lib/money";
+import { useCompactViewport } from "../../composables/useCompactViewport";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 
 function formatLedgerMoney(value: string | null | undefined): string {
   return formatYuanDisplay(value, { currencyPrefix: "" });
@@ -17,6 +19,7 @@ function formatLedgerMoney(value: string | null | undefined): string {
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport();
 
 const loading = ref(true);
 const loadError = ref("");
@@ -42,6 +45,26 @@ const statusOptions = [
 
 const items = computed<ContractLegacyDebtOffsetRecord[]>(
   () => data.value?.items ?? []
+);
+
+const mobileItems = computed<BusinessMobileCard[]>(() =>
+  items.value.map((row) => ({
+    id: row.id,
+    title: row.project.name,
+    code: `${row.code} · ${row.occurredOn}`,
+    meta: `${row.sourceKindLabel} · ${row.contractCodeSnapshot || row.contractNameSnapshot || "—"}`,
+    status: row.statusLabel,
+    tone: statusTheme(row.status),
+    amount: `¥${formatLedgerMoney(row.amountYuan)}`,
+    facts: [
+      { label: "老项目", value: row.legacyProjectName },
+      { label: "往来单位", value: row.supplierName },
+      ...(row.linkedCompanyNameSnapshot
+        ? [{ label: "分账主体", value: row.linkedCompanyNameSnapshot }]
+        : [])
+    ],
+    nextAction: "查看详情"
+  }))
 );
 
 const summary = computed(() => data.value?.summary ?? null);
@@ -217,7 +240,10 @@ onMounted(() => {
       <t-alert v-if="loadError" theme="error" :message="loadError" class="legacy-offset-error" />
 
       <t-loading :loading="loading">
-        <div class="jg-table-region jg-table-region--wide">
+        <div
+          v-if="!isCompact"
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        >
           <t-table
             :data="items"
             row-key="id"
@@ -266,6 +292,17 @@ onMounted(() => {
               </t-button>
             </template>
           </t-table>
+        </div>
+        <div
+          v-else
+          class="jg-mobile-record-list legacy-offset-mobile-list"
+        >
+          <BusinessMobileCards
+            :items="mobileItems"
+            :loading="loading"
+            empty-text="暂无老项目旧欠抵扣记录"
+            @open="openDetail"
+          />
         </div>
       </t-loading>
     </t-card>
@@ -366,6 +403,10 @@ onMounted(() => {
 @media (max-width: 767px) {
   .filter-item {
     width: 100%;
+  }
+  .legacy-offset-mobile-list {
+    display: grid;
+    gap: var(--jg-space-md);
   }
 }
 </style>

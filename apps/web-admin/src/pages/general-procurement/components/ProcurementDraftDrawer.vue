@@ -120,12 +120,14 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     v-else
     :visible="visible"
     :title="detail ? '修改综合采购申请' : '新建综合采购申请'"
-    subtitle="先明确需要什么；规格、数量、单价、预计总价、到位日期及说明未定可留空。保存只是草稿，提交后才进入审批。"
     size="large"
     :busy="busy"
     @close="close"
   >
     <section class="jg-surface-panel procurement-draft-panel">
+      <p class="procurement-draft-intro">
+        先明确需要什么；规格、数量、单价、预计总价、到位日期及说明未定可留空。保存只是草稿，提交后才进入审批。
+      </p>
       <t-loading v-if="loading" :delay="200" />
       <t-alert
         v-if="error"
@@ -292,6 +294,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
 </template>
 <style scoped>
 .procurement-draft-panel { padding: var(--jg-space-xl); display: grid; gap: var(--jg-space-md); min-width: 0; }
+.procurement-draft-intro { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); line-height: var(--jg-line-height-body); }
 .request-form { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; gap: var(--jg-space-md); margin-top: var(--jg-space-md); }
 .request-form > * { min-width: 0; max-width: 100%; }
 .request-field { display: grid; gap: var(--jg-space-xs); min-width: 0; }

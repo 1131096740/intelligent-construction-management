@@ -48,7 +48,10 @@
       <div class="jg-ledger-card__tabs party-section-heading">
         <h2 id="party-history-title">版本历史</h2>
       </div>
-      <div class="jg-table-region jg-table-region--standard">
+      <div
+        v-if="!isCompact"
+        class="jg-table-region jg-table-region--standard jg-desktop-record-list"
+      >
         <JgLedgerTable
           row-key="id"
           size="small"
@@ -80,6 +83,75 @@
             <small class="party-version__caption">创建人 {{ creatorName(row) }}</small>
           </template>
         </JgLedgerTable>
+      </div>
+      <div
+        v-else
+        class="jg-mobile-record-list party-version-mobile-list"
+        :aria-busy="loading"
+      >
+        <p
+          v-if="loading && !sortedVersions.length"
+          class="party-version__caption"
+          role="status"
+        >
+          正在读取版本历史，请稍候…
+        </p>
+        <t-empty
+          v-else-if="!sortedVersions.length"
+          description="暂无版本"
+        />
+        <article
+          v-for="row in sortedVersions"
+          v-else
+          :key="row.id"
+          class="party-version-mobile-card"
+        >
+          <div class="party-version__heading">
+            <strong>V{{ row.versionNo }}</strong>
+            <t-tag
+              v-if="row.versionNo === latestVersionNo"
+              size="small"
+              theme="primary"
+              variant="light"
+            >
+              当前版本
+            </t-tag>
+          </div>
+          <dl class="party-version-mobile-card__facts">
+            <div>
+              <dt>单位名称</dt>
+              <dd>{{ snapshot(row).name || "未记录" }}</dd>
+            </div>
+            <div>
+              <dt>信用代码</dt>
+              <dd>{{ snapshot(row).unifiedSocialCreditCode || "未填写" }}</dd>
+            </div>
+            <div>
+              <dt>附件资料</dt>
+              <dd>
+                <div
+                  v-for="file in snapshot(row).attachments"
+                  :key="`${file.fileId}-${file.name}`"
+                  class="party-version-mobile-card__file"
+                >
+                  {{ attachmentLabels[file.category] || "其他附件" }} · {{ file.name }} · {{ file.validUntil || "无有效期" }}
+                </div>
+                <span
+                  v-if="!(snapshot(row).attachments?.length)"
+                  class="party-version__caption"
+                >无附件</span>
+              </dd>
+            </div>
+            <div>
+              <dt>创建时间</dt>
+              <dd>{{ dateLabel(row.createdAt) }}</dd>
+            </div>
+            <div>
+              <dt>创建人</dt>
+              <dd>{{ creatorName(row) }}</dd>
+            </div>
+          </dl>
+        </article>
       </div>
     </section>
 
@@ -124,6 +196,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { TableSort } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
@@ -156,6 +229,7 @@ interface AttachmentDraft {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 const attachmentLabels: Record<AttachmentDraft["category"], string> = {
   business_license: "营业执照",
   bank_account: "银行账户",
@@ -414,6 +488,51 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
 @container jg-page (max-width: 620px) {
   .party-facts {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .party-version-mobile-list {
+    display: grid;
+    gap: var(--jg-space-sm);
+    padding: var(--jg-space-sm) var(--jg-space-md) var(--jg-space-md);
+  }
+
+  .party-version-mobile-card {
+    display: grid;
+    gap: var(--jg-space-sm);
+    min-width: 0;
+    padding: var(--jg-space-md);
+    border: 1px solid var(--jg-color-border);
+    border-radius: var(--jg-radius-panel);
+    background: var(--jg-color-bg-surface);
+  }
+
+  .party-version-mobile-card__facts {
+    display: grid;
+    gap: var(--jg-space-xs);
+    margin: 0;
+  }
+
+  .party-version-mobile-card__facts > div {
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    gap: var(--jg-space-sm);
+    font-size: var(--jg-font-size-meta);
+  }
+
+  .party-version-mobile-card__facts dt {
+    color: var(--jg-color-text-tertiary);
+  }
+
+  .party-version-mobile-card__facts dd {
+    margin: 0;
+    color: var(--jg-color-text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .party-version-mobile-card__file {
+    overflow-wrap: anywhere;
   }
 }
 </style>
