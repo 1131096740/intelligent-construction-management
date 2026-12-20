@@ -33,18 +33,41 @@ const INACTIVE_RECORD_STATUSES = new Set([
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "草稿",
+  submitted: "已提交",
   approval_pending: "审批中",
   in_approval: "审批中",
+  pending_review: "待复核",
+  pending_confirm: "待确认",
+  pending_archive_confirm: "待归档确认",
+  archive_pending: "待归档确认",
+  pending_generation: "待生成文件",
+  approved: "已通过",
+  approved_pending_seal: "待用印",
   approved_pending_payment: "待财务付款",
   approved_pending_archive: "待归档",
   approved_pending_procurement: "已批准待采购",
   partially_paid: "部分已付",
   paid: "已付清",
+  settled: "已结清",
+  payment_blocked: "付款受阻",
   effective: "已生效",
+  confirmed: "已确认",
+  reviewed: "复核通过",
+  locked: "已办结锁定",
   archived: "已归档",
+  completed: "已完成",
   closed: "已办结",
   returned: "已退回",
   returned_to_applicant: "已退回",
+  returned_for_revision: "退回待修改",
+  rejected: "已退回",
+  approval_rejected: "已退回",
+  withdrawn: "已撤回",
+  withdrawn_for_revision: "已撤回",
+  superseded: "已替代",
+  abandoned: "已作废",
+  voided: "已作废",
+  invalidated: "已失效",
   active: "有效"
 };
 
@@ -92,7 +115,7 @@ function parseOptionalBigInt(value?: bigint | string | null): bigint | null {
 }
 
 function statusLabelOf(status: string): string {
-  return STATUS_LABELS[status] ?? status;
+  return STATUS_LABELS[status] ?? "处理中";
 }
 
 function daysBetween(a: Date, b: Date): number {

@@ -12,23 +12,33 @@ import type {
 
 const PRICING_NATURE_LABELS: Record<string, string> = {
   fixed_total: "固定总价",
+  provisional_total: "暂定总价",
   unit_price: "固定单价",
   unit_price_open: "开口单价",
   cost_plus: "成本加酬金",
+  framework: "框架合同",
   framework_rate: "框架费率",
   other: "其他计价"
 };
 
 const AMOUNT_LIMIT_LABELS: Record<string, string> = {
   capped: "有固定总价上限",
-  unlimited: "无固定总价（按实结算）"
+  unlimited: "无固定总价（按实结算）",
+  uncapped: "无固定总价（按实结算）"
 };
 
 const TAX_MODE_LABELS: Record<string, string> = {
   single_rate: "单一税率",
+  multiple_rate: "多税率",
   mixed_rate: "多税率",
   tax_exclusive: "不含税",
   tax_exempt: "免税"
+};
+
+const INVOICE_TYPE_LABELS: Record<string, string> = {
+  vat_special: "增值税专用发票",
+  vat_general: "增值税普通发票",
+  none: "无票"
 };
 
 const SIGNED_CHANGE_STATUS_LABELS: Record<string, string> = {
@@ -120,9 +130,12 @@ function formatTaxInfo(version: {
   defaultTaxRatePercent: { toString(): string } | null;
   invoiceType: string | null;
 }): string {
-  const modeLabel = TAX_MODE_LABELS[version.taxMode] ?? version.taxMode;
+  const modeLabel = TAX_MODE_LABELS[version.taxMode] ?? "其他税率模式";
   const rate = version.defaultTaxRatePercent !== null ? `${Number(version.defaultTaxRatePercent.toString())}%` : "未填税率";
-  const invoice = version.invoiceType?.trim() || "未填票种";
+  const rawInvoice = version.invoiceType?.trim() || "";
+  const invoice = rawInvoice
+    ? (INVOICE_TYPE_LABELS[rawInvoice] ?? (/[\u4e00-\u9fff]/u.test(rawInvoice) ? rawInvoice : "其他发票类型"))
+    : "未填票种";
   return `${modeLabel} · ${rate} · ${invoice}`;
 }
 
@@ -272,7 +285,7 @@ export class ContractDiffService {
         id: sc.id,
         sequenceNo: sc.sequenceNo,
         status: sc.status,
-        statusLabel: SIGNED_CHANGE_STATUS_LABELS[sc.status] ?? sc.status,
+        statusLabel: SIGNED_CHANGE_STATUS_LABELS[sc.status] ?? "处理中",
         summary: sc.summary,
         beforeAmountYuan: beforeYuan,
         afterAmountYuan: afterYuan,
@@ -356,8 +369,8 @@ export class ContractDiffService {
       const baseCounterparty = extractCounterpartyFromSnapshots(basePartySnaps, contract.counterparty);
       const targetCounterparty = extractCounterpartyFromSnapshots(targetPartySnaps, contract.counterparty);
 
-      const basePricing = `${PRICING_NATURE_LABELS[baseVersion.pricingNature] ?? baseVersion.pricingNature} · ${AMOUNT_LIMIT_LABELS[baseVersion.amountLimitType] ?? baseVersion.amountLimitType}`;
-      const targetPricing = `${PRICING_NATURE_LABELS[targetVersion.pricingNature] ?? targetVersion.pricingNature} · ${AMOUNT_LIMIT_LABELS[targetVersion.amountLimitType] ?? targetVersion.amountLimitType}`;
+      const basePricing = `${PRICING_NATURE_LABELS[baseVersion.pricingNature] ?? "其他计价"} · ${AMOUNT_LIMIT_LABELS[baseVersion.amountLimitType] ?? "按合同约定"}`;
+      const targetPricing = `${PRICING_NATURE_LABELS[targetVersion.pricingNature] ?? "其他计价"} · ${AMOUNT_LIMIT_LABELS[targetVersion.amountLimitType] ?? "按合同约定"}`;
 
       const baseTax = formatTaxInfo(baseVersion);
       const targetTax = formatTaxInfo(targetVersion);

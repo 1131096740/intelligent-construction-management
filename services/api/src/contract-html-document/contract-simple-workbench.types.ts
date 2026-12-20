@@ -244,7 +244,13 @@ export function readSimpleForm({ contract, version, parties, paymentText }: Simp
     partyB: legacyParty("party_b", { name: contract.counterparty }),
     amountYuan: isUncappedVersion ? null : (version.amountYuan?.toNumber() ?? (version.amountCents ? Number(version.amountCents) / 100 : null)),
     taxRatePercent: version.defaultTaxRatePercent?.toString(),
-    invoiceType: { vat_special: "增值税专用发票", vat_general: "增值税普通发票", none: "无票" }[version.invoiceType ?? ""] ?? version.invoiceType,
+    invoiceType: (() => {
+      const raw = version.invoiceType?.trim() || "";
+      if (!raw) return "";
+      const mapped = ({ vat_special: "增值税专用发票", vat_general: "增值税普通发票", none: "无票" } as Record<string, string>)[raw];
+      if (mapped) return mapped;
+      return /[\u4e00-\u9fff]/u.test(raw) ? raw : "其他发票类型";
+    })(),
     pricingMode: fields.pricingMode,
     signDate: fields.changeSigningDate ?? fields.signingDate ?? fields.signedOn ?? fields.signDate,
     startDate: fields.startDate ?? fields.rentalStartDate ?? fields.plannedStartDate,

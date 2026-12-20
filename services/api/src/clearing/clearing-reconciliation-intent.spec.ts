@@ -316,6 +316,6 @@ describe("freezeClearingReconciliationIntent", () => {
         }],
         ordinaryAllocations: []
       }
-    })).rejects.toThrow("无法精确映射 allocation 的旧退回");
+    })).rejects.toThrow("无法精确映射分摊记录的旧退回");
   });
 });

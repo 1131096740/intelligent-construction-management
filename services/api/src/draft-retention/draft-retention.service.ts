@@ -142,7 +142,7 @@ export class DraftRetentionService {
         candidateCount: unboundFiles.truncated ? 0 : unboundFiles.count,
         oldestCandidateAt: iso(unboundFiles.oldest),
         applyScope: "temporary",
-        rule: "活动文件超过 24 小时，且全量业务绑定与 replacement chain 均无引用",
+        rule: "活动文件超过 24 小时，且全量业务绑定与文件替换链均无引用",
         ...(unboundFiles.truncated
           ? { blockedReason: "FILE_SCAN_TRUNCATED" }
           : {})
@@ -154,7 +154,7 @@ export class DraftRetentionService {
         candidateCount: billImports,
         oldestCandidateAt: iso(billImportStats._min.createdAt),
         applyScope: "temporary",
-        rule: "仅 preview/failed 且超过 7 天；已应用导入永久保留"
+        rule: "仅预览或失败记录且超过 7 天；已应用导入永久保留"
       },
       {
         key: "settlement_contract_import_preview",
@@ -208,7 +208,7 @@ export class DraftRetentionService {
         candidateCount: saveReceipts,
         oldestCandidateAt: iso(saveReceiptStats._min.createdAt),
         applyScope: "temporary",
-        rule: "仅 ContractDraftSaveRequest 超过 7 天；提交审批幂等记录和 AuditLog 永久保留"
+        rule: "仅草稿自动保存临时收据超过 7 天；提交审批防重记录和审计日志永久保留"
       },
       {
         key: "pristine_abandoned_contract_draft",
@@ -217,7 +217,7 @@ export class DraftRetentionService {
         candidateCount: abandonedDrafts,
         oldestCandidateAt: iso(abandonedDraftStats._min.abandonedAt),
         applyScope: "business_purge",
-        rule: "至少 7 天宽限且执行前重新锁定证明全程纯净；仅 abandoned 原始草稿可候选，effective/superseded（含历史生效版本）永久排除；默认永远只预览"
+        rule: "至少 7 天宽限且执行前重新锁定证明全程纯净；仅已废弃的原始草稿可候选，已生效或已被替代（含历史生效版本）永久排除；默认永远只预览"
       },
       {
         key: "contract_draft_checkpoint",
@@ -226,7 +226,7 @@ export class DraftRetentionService {
         candidateCount: 0,
         oldestCandidateAt: null,
         applyScope: "retain_only",
-        rule: "Release C1 只读保留；Release C2 必须另行授权后才可讨论删除"
+        rule: "当前阶段只读保留；后续阶段须另行授权后才可讨论删除"
       }
     ];
     return {
@@ -242,7 +242,7 @@ export class DraftRetentionService {
       categories,
       fileScanTruncated: unboundFiles.truncated,
       notice:
-        "这是只读候选预览。临时保留 apply 与业务草稿物理 purge 使用不同授权门；任何正式文件、审批冻结文件、归档、历史付款凭证和 checkpoint 均不在本次删除范围。"
+        "这是只读候选预览。临时文件清理与业务草稿彻底删除使用不同授权门；任何正式文件、审批冻结文件、归档、历史付款凭证和草稿检查点均不在本次删除范围。"
     };
   }
 

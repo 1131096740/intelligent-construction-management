@@ -3833,13 +3833,22 @@ function projectExpenseSubtypeLabel(expenseSubtype: string) {
 }
 
 function projectExpenseStatusLabel(status: string) {
-  if (status === "approval_pending") return "审批中";
-  if (status === "approved_pending_payment") return "审批通过待付款";
-  if (status === "partially_paid") return "部分付款";
-  if (status === "paid") return "已付款";
-  if (status === "payment_blocked") return "付款受阻";
-  if (status === "rejected") return "已驳回";
-  if (status === "withdrawn") return "已撤回";
-  if (status === "voided") return "已作废";
-  return status;
+  const labels: Record<string, string> = {
+    draft: "草稿",
+    in_approval: "审批中",
+    approval_pending: "审批中",
+    approved_pending_payment: "审批通过待付款",
+    partially_paid: "部分付款",
+    paid: "已付款",
+    payment_blocked: "付款受阻",
+    returned: "已退回",
+    returned_for_revision: "退回待修改",
+    rejected: "已驳回",
+    approval_rejected: "已退回",
+    withdrawn: "已撤回",
+    withdrawn_for_revision: "已撤回",
+    abandoned: "已作废",
+    voided: "已作废"
+  };
+  return labels[status] ?? "处理中";
 }

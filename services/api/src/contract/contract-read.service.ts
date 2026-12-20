@@ -4247,7 +4247,7 @@ export class ContractReadService {
       manual_amount: "人工确认金额"
     };
 
-    return labels[basis] ?? basis;
+    return labels[basis] ?? "按合同约定";
   }
 
   private ratioLabel(ratioBps: number | null): string {
