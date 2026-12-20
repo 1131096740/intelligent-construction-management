@@ -624,16 +624,23 @@ defineExpose({
                 已绑定
               </t-tag>
             </div>
-            <t-button
+            <t-popconfirm
               v-if="!item.uploaded"
-              size="small"
-              variant="text"
               theme="danger"
-              :disabled="busy"
-              @click="removeAttachment(item.id)"
+              content="确认移除该附件？"
+              confirm-btn="确认移除"
+              cancel-btn="取消"
+              @confirm="removeAttachment(item.id)"
             >
-              移除
-            </t-button>
+              <t-button
+                size="small"
+                variant="text"
+                theme="danger"
+                :disabled="busy"
+              >
+                移除
+              </t-button>
+            </t-popconfirm>
           </li>
         </ul>
       </section>

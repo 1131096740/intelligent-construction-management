@@ -31,7 +31,6 @@ import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../../lib/money";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../../lib/ledger-plain-text";
-import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
 import {
   resolveSpotPaymentMerchantPayeeDisplay,
   spotPaymentStatusSemantic,
@@ -283,7 +282,7 @@ function sortQueryParam(): string | undefined {
 }
 
 function openDetail(paymentId: string) {
-  openRouteInNewTab(router, `/零星材料付款/${encodeURIComponent(paymentId)}`);
+  void router.push(`/零星材料付款/${encodeURIComponent(paymentId)}`);
 }
 
 async function loadPayments() {

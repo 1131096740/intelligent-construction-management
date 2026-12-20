@@ -504,24 +504,24 @@ defineExpose({ clearReceiptVoucherPicker });
         :message="receiptReadonlyAlertMessage"
       />
 
+      <t-alert
+        v-else-if="!receiptEntryDefinition"
+        theme="error"
+        :title="isSelfOperated ? '业主直接收款字段读取失败' : '施工企业资金事实字段读取失败'"
+        :message="receiptEntryDefinitionError || '请稍后重试'"
+      />
+
       <form
         v-else
         class="receipt-form"
         @submit.prevent="emit('submit-receipt')"
       >
         <BusinessEntryForm
-          v-if="receiptEntryDefinition"
           :model-value="receiptEntryPayload"
           :definition="receiptEntryDefinition"
           :errors="receiptEntryErrors"
           :options-by-field="receiptEntryOptionsByField"
           @update:model-value="handleReceiptEntryUpdate"
-        />
-        <t-alert
-          v-else
-          theme="error"
-          :title="isSelfOperated ? '业主直接收款字段读取失败' : '施工企业资金事实字段读取失败'"
-          :message="receiptEntryDefinitionError || '请稍后重试'"
         />
 
         <UpwardRemittanceFundLinkagePanel

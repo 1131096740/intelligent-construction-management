@@ -14,7 +14,21 @@ const categoryOptions = computed(() => options.value?.requestEntryDefinition?.fi
 const legacy = computed(() => Boolean(props.detail && props.detail.requestProtocolVersion !== 2));
 const options = ref<ProcurementOptions>(); const loading = ref(false); const busy = ref(false); const error = ref("");
 const scope = ref<"project" | "company_daily">("company_daily"); const projectId = ref(""); const companyEntityId = ref(""); const category = ref<GeneralProcurementCategory>("office_supplies");
-const reason = ref(""); const estimate = ref(""); const requestKey = ref(""); const lines = ref<GeneralProcurementRequestLine[]>([]);
+const reason = ref(""); const estimate = ref(""); const estimateTouched = ref(false); const requestKey = ref(""); const lines = ref<GeneralProcurementRequestLine[]>([]);
+function validatePositiveEstimate(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/u.test(trimmed) || Number(trimmed) <= 0) {
+    return "预计金额须为大于 0 的数字（最多四位小数），未定可留空";
+  }
+  return "";
+}
+const estimateError = computed(() =>
+  estimateTouched.value ? validatePositiveEstimate(estimate.value) : ""
+);
+function handleEstimateBlur() {
+  estimateTouched.value = true;
+}
 const pendingPayload = ref<(ProcurementRequestDraft & { requestKey: string })>();
 const baseline = ref(""); const dirty = computed(() => Boolean(baseline.value) && baseline.value !== JSON.stringify([scope.value, projectId.value, companyEntityId.value, category.value, reason.value, estimate.value, lines.value]));
 const closeConfirm = ref(false); const history = ref<GeneralProcurementRequestLine[][]>([]); const editorPending = ref(false);
@@ -56,7 +70,7 @@ const blankLine = (): GeneralProcurementRequestLine => ({ id: crypto.randomUUID(
 let generation = 0;
 watch(() => props.visible, async visible => {
   const own = ++generation; if (!visible || legacy.value) return;
-  loading.value = true; error.value = ""; history.value = []; editorPending.value = false; editorBuffered.value = false; ownerId.value = auth.user?.id ?? ""; pendingPayload.value = undefined; requestKey.value = crypto.randomUUID();
+  loading.value = true; error.value = ""; estimateTouched.value = false; history.value = []; editorPending.value = false; editorBuffered.value = false; ownerId.value = auth.user?.id ?? ""; pendingPayload.value = undefined; requestKey.value = crypto.randomUUID();
   try {
     const result = await fetchProcurementOptions(); if (own !== generation || !props.visible) return;
     if (result.requestEntryDefinition?.key !== "general_procurement.request" || result.requestEntryDefinition.version !== 2) throw new Error("申请字段已更新，请刷新后再填写");
@@ -75,6 +89,9 @@ async function save() {
   try {
     if (!ownerId.value || auth.user?.id !== ownerId.value) throw new Error("登录状态已变化，请保留当前填写，重新登录后再核对");
     if (editorPending.value) throw new Error("请先确认当前单元格的填写，再保存草稿");
+    estimateTouched.value = true;
+    const estimateValidationError = validatePositiveEstimate(estimate.value);
+    if (estimateValidationError) throw new Error(estimateValidationError);
     if (!lines.value.length || lines.value.some(line => !line.name.trim())) throw new Error("请为每一行填写采购名称，其他未定内容可留空");
     if (scope.value === "project" && !projectId.value) throw new Error("请选择所属项目");
     const payload: ProcurementRequestDraft = { requestProtocolVersion: 2, scope: scope.value, projectId: scope.value === "project" ? projectId.value : null,
@@ -186,7 +203,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
           v-model="companyEntityId"
           :options="options?.companies.map(item => ({ value: item.id, label: item.name })) ?? []"
           :disabled="busy || !!pendingPayload"
-          placeholder="承担公司未定可留空"
+          placeholder="选填，费用承担公司"
           aria-label="费用承担公司"
           clearable
           filterable
@@ -206,16 +223,23 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         <t-input
           v-model="estimate"
           :disabled="busy || !!pendingPayload"
-          placeholder="整单独立预计金额（元，最多四位小数），未定可留空"
+          :status="estimateError ? 'error' : undefined"
+          placeholder="选填，预计金额（元）"
           aria-label="整单独立预计金额"
+          @blur="handleEstimateBlur"
         />
+        <small
+          v-if="estimateError"
+          class="request-field__error"
+          role="alert"
+        >{{ estimateError }}</small>
       </div>
       <div class="request-field">
         <label class="request-field__label">用途说明</label>
         <t-textarea
           v-model="reason"
           :disabled="busy || !!pendingPayload"
-          placeholder="用途或补充说明，未定可留空"
+          placeholder="选填，用途或补充说明"
           aria-label="用途说明"
         />
       </div>
@@ -300,5 +324,6 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
 .request-field { display: grid; gap: var(--jg-space-xs); min-width: 0; }
 .request-field__label { font-size: var(--jg-font-size-body); font-weight: 500; color: var(--jg-color-text-secondary); }
 .request-field__required { color: var(--jg-color-danger); }
+.request-field__error { font-size: var(--jg-font-size-meta); color: var(--jg-color-danger); }
 .request-form__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--jg-space-sm); padding-top: var(--jg-space-xs); }
 </style>

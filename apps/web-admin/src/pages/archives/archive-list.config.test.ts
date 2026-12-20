@@ -24,6 +24,7 @@ import {
   formatArchiveDocumentNo,
   formatArchiveLastAction,
   isInternalArchiveIdentifier,
+  resolveEffectiveArchiveDownloadAccess,
   resolveNextArchiveTableSort,
   sortArchiveLedgerRows,
   type ArchiveLedgerRow
@@ -310,6 +311,39 @@ describe("archive ledger page configuration", () => {
     );
     expect(statusOptions.map((item) => item.value)).toContain("待确认");
     expect(statusOptions.map((item) => item.value)).toContain("已入账");
+  });
+
+  it("blocks contract_director from downloading/previewing payment vouchers (FK-2026-006) with a tooltip reason, gates audit log link, and aligns desktop checkboxes to top", () => {
+    const paymentVoucher = archiveRow({
+      id: "voucher-fk-2026-006",
+      documentType: "付款凭证",
+      businessRef: "FK-2026-006",
+      targetPath: "/付款管理/pay-6",
+      canDownload: true,
+      disabledReason: null
+    });
+    const contractArchive = archiveRow({
+      id: "contract-ht-2026-002",
+      documentType: "合同归档件",
+      businessRef: "HT-2026-002",
+      targetPath: "/合同管理/c-2",
+      canDownload: true,
+      disabledReason: null
+    });
+
+    const denied = resolveEffectiveArchiveDownloadAccess(paymentVoucher, ["contract_director"]);
+    expect(denied.canDownload).toBe(false);
+    expect(denied.disabledReason).toContain("无权预览或下载该付款档案");
+
+    expect(resolveEffectiveArchiveDownloadAccess(paymentVoucher, ["finance_director"]).canDownload).toBe(true);
+    expect(resolveEffectiveArchiveDownloadAccess(paymentVoucher, ["chairman"]).canDownload).toBe(true);
+    expect(resolveEffectiveArchiveDownloadAccess(contractArchive, ["contract_director"]).canDownload).toBe(true);
+
+    const pageSource = readFileSync(new URL("./ArchiveListPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain('v-if="canViewAuditLogs"');
+    expect(pageSource).toContain('navigationEntryRoleKeys("audit_logs")');
+    expect(pageSource).toContain("resolveEffectiveArchiveDownloadAccess");
+    expect(pageSource).toMatch(/td\.t-table__cell--selectable[\s\S]*?vertical-align:\s*top;/u);
   });
 });
 

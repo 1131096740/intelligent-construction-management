@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createSSRApp, effectScope, h, nextTick, reactive, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -584,7 +585,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
           ]);
       }
     });
-    for (const name of ["TAlert", "TButton", "TInput", "TSelect", "TTextarea", "TUpload", "TTag"]) {
+    for (const name of ["TAlert", "TButton", "TInput", "TSelect", "TTextarea", "TUpload", "TTag", "TPopconfirm"]) {
       app.component(name, {
         props: ["message"],
         setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
@@ -607,5 +608,32 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     expect(html).toContain("保存为草稿");
     expect(html).toContain("直接提交付款审批");
     expect(html).not.toContain("还可申请");
+  });
+
+  it("附件移除使用红色二次确认 popconfirm，综合采购新建弹窗支持预计金额失焦正数校验、单行删除与精简 placeholder", () => {
+    const paymentDialogSource = readFileSync(
+      new URL("./components/GeneralProcurementPaymentDialog.vue", import.meta.url),
+      "utf8"
+    );
+    expect(paymentDialogSource).toContain('<t-popconfirm');
+    expect(paymentDialogSource).toContain('theme="danger"');
+    expect(paymentDialogSource).toContain('content="确认移除该附件？"');
+    expect(paymentDialogSource).toContain('@confirm="removeAttachment(item.id)"');
+
+    const draftDrawerSource = readFileSync(
+      new URL("./components/ProcurementDraftDrawer.vue", import.meta.url),
+      "utf8"
+    );
+    expect(draftDrawerSource).toContain("validatePositiveEstimate");
+    expect(draftDrawerSource).toContain('@blur="handleEstimateBlur"');
+    expect(draftDrawerSource).toContain('placeholder="选填，预计金额（元）"');
+    expect(draftDrawerSource).not.toContain('placeholder="整单独立预计金额（元，最多四位小数），未定可留空"');
+
+    const requestGridSource = readFileSync(
+      new URL("./components/GeneralProcurementRequestGrid.vue", import.meta.url),
+      "utf8"
+    );
+    expect(requestGridSource).toContain("JgBusinessGridRowActionsCell");
+    expect(requestGridSource).toContain("remove: removeLine");
   });
 });

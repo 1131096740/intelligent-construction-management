@@ -551,4 +551,49 @@ describe("ProjectOperatingOverviewPage self-operated general contractor flow", (
       scope.stop();
     }
   });
+
+  it("does not request project_upstream_fund_fact operation=edit for comprehensive_director and keeps upstream funds read-only", async () => {
+    const previousAuthUser = { ...runtime.authUser };
+    runtime.authUser.roleKeys = ["comprehensive_director"];
+    runtime.authUser.globalRoleKeys = ["comprehensive_director"];
+    runtime.route.query.projectId = "proj-ext";
+    runtime.route.query.tab = "operations";
+    runtime.fetchProjectOperatingOverview.mockResolvedValue(
+      makeOverview("external_construction_enterprise")
+    );
+
+    const { scope, state } = setupOverviewPage();
+    try {
+      await (state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      expect(runtime.fetchBusinessEntryDefinition).not.toHaveBeenCalled();
+      expect((state.canWriteCurrentProjectUpstreamFunds as { value: boolean }).value).toBe(false);
+    } finally {
+      Object.assign(runtime.authUser, previousAuthUser);
+      scope.stop();
+    }
+  });
+
+  it("degrades to read-only without error banner when project_upstream_fund_fact definition returns 403", async () => {
+    runtime.route.query.projectId = "proj-ext";
+    runtime.route.query.tab = "operations";
+    runtime.fetchProjectOperatingOverview.mockResolvedValue(
+      makeOverview("external_construction_enterprise")
+    );
+    runtime.fetchBusinessEntryDefinition.mockRejectedValueOnce(
+      Object.assign(new Error("Forbidden"), { status: 403 })
+    );
+
+    const { scope, state } = setupOverviewPage();
+    try {
+      await (state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      expect((state.canWriteCurrentProjectUpstreamFunds as { value: boolean }).value).toBe(false);
+      expect((state.receiptEntryDefinitionError as { value: string }).value).toBe("");
+    } finally {
+      scope.stop();
+    }
+  });
 });
