@@ -2,9 +2,8 @@
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
-import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import {
   actOutboundLoanWriteOffApproval,
   fetchOutboundLoanWriteOffDetail,
@@ -17,7 +16,6 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { borrowerKindLabel, formatLoanLedgerYuan } from "./loan-ledger.helpers";
-import { formatOutboundLoanRoleLabel } from "./components/OutboundLoanFormHelpers";
 import OutboundLoanApprovalPanel, {
   type OutboundLoanApprovalSubmitPayload
 } from "./components/OutboundLoanApprovalPanel.vue";
@@ -79,22 +77,6 @@ const approvalRefreshKey = computed(() =>
 
 function formatTime(iso: string | null | undefined): string {
   return iso ? chinaDateTimeInput(new Date(iso)) : "—";
-}
-
-function formatRole(roleKey: string | null | undefined): string {
-  return formatOutboundLoanRoleLabel(roleKey);
-}
-
-function formatAction(action: string): string {
-  if (action === "approve") return "同意通过";
-  if (action === "return_to_applicant") return "退回修改";
-  if (action === "returned") return "已退回";
-  if (action === "reject") return "驳回";
-  if (action === "withdraw") return "撤回";
-  if (action === "remind") return "催办提醒";
-  if (action === "transfer") return "转办";
-  if (action === "delegate") return "委托代办";
-  return formatLedgerStatusToken(action, "审批操作");
 }
 
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
@@ -174,7 +156,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
       payload.action === "withdraw"
         ? await withdrawWriteOffWithCapability(detail.value.id, actionPayload)
         : await approveOrRejectWriteOffWithCapability(detail.value.id, actionPayload);
-    MessagePlugin.success(
+    toastSuccess(
       payload.action === "approve"
         ? "坏账核销审批已通过并留存本人手写签名"
         : payload.action === "reject"
@@ -351,37 +333,6 @@ onMounted(load);
         :error="actionError"
         @submit="handleApprovalSubmit"
       />
-
-      <t-card
-        v-if="detail.approvalLogs.length > 0"
-        title="审批签批留痕记录"
-        :bordered="true"
-      >
-        <ul class="outbound-loan-write-off-detail__logs">
-          <li
-            v-for="log in detail.approvalLogs"
-            :key="log.id"
-            class="outbound-loan-write-off-detail__log-item"
-          >
-            <div class="outbound-loan-write-off-detail__log-head">
-              <strong>{{ formatAction(log.action) }}</strong>
-              <t-tag
-                size="small"
-                variant="light"
-              >
-                {{ formatRole(log.approvedRoleKey) }}
-              </t-tag>
-              <span class="outbound-loan-write-off-detail__hint">{{ formatTime(log.createdAt) }}</span>
-            </div>
-            <p
-              v-if="log.comment"
-              class="outbound-loan-write-off-detail__log-comment"
-            >
-              {{ log.comment }}
-            </p>
-          </li>
-        </ul>
-      </t-card>
     </div>
   </JgActionPageShell>
 </template>
@@ -435,38 +386,5 @@ onMounted(load);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
-}
-
-.outbound-loan-write-off-detail__logs {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-sm);
-}
-
-.outbound-loan-write-off-detail__log-item {
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-muted);
-}
-
-.outbound-loan-write-off-detail__log-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.outbound-loan-write-off-detail__log-comment {
-  margin: var(--jg-space-xs) 0 0;
-  font-size: var(--jg-font-size-body);
-  color: var(--jg-color-text-secondary);
-}
-
-.outbound-loan-write-off-detail__hint {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-muted);
 }
 </style>

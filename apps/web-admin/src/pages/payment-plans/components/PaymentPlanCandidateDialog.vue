@@ -183,7 +183,7 @@ function handleConfirm() {
   <t-dialog
     :visible="visible"
     header="批量选择本项目可付款合同"
-    width="860px"
+    width="min(800px, 94vw)"
     :close-on-overlay-click="false"
     @close="handleClose"
   >

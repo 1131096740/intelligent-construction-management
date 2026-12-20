@@ -208,8 +208,8 @@ describe("ProjectFundDisputeWorkbenchPage ledger config and structure", () => {
     expect(pageSource).toContain('pageId: "project-fund-dispute-ledger"');
     expect(pageSource).toContain("schemaVersion: 2");
     expect(pageSource).toContain('<JgLedgerSummaryCell :text="row.disputeSummary"');
-    expect(pageSource).toContain('@click="selectEntry(row.id)"');
-    expect(pageSource).toContain("查看详情");
+    expect(pageSource).toContain(':show-view-detail="true"');
+    expect(pageSource).toContain('@view-detail="selectEntry(row.id)"');
     expect(pageSource).toContain('@sort-change="handleTableSortChange"');
     expect(pageSource).not.toContain("<t-table");
   });

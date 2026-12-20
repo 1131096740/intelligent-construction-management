@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin, type TableSort } from "tdesign-vue-next";
+import { type TableSort } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
 import { getActivePinia } from "pinia";
 
 import { useAuthStore } from "../../auth/auth.store";
@@ -238,7 +243,12 @@ const mobileCards = computed(() => sortedFilteredRows.value.map((row) => ({
   meta: row.counterpartyNameSnapshot,
   status: projectFundDisputeStatusLabels[row.status],
   amount: `¥${centsTextToYuanText(row.amountCents)}`,
-  nextAction: "查看事项",
+  facts: [
+    { label: "经办人", value: row.handlerName || "—" },
+    { label: "变化类型", value: projectFundDisputeEntryKindLabels[row.entryKind] },
+    { label: "提交时间", value: formatBeijingDateTime(row.createdAt) }
+  ],
+  nextAction: "查看详情",
   to: resolveBusinessRecordRoute("project_fund_dispute", row.id, {
     projectId: selectedProjectId.value
   })
@@ -249,6 +259,25 @@ async function selectEntry(id: string) {
   detailVisible.value = true;
   await nextTick();
   selectedDetail.value?.focus();
+}
+
+const evidenceDownloading = ref(false);
+async function downloadDisputeEvidence(entry: ProjectFundDisputeEntryReadModel & { businessCode?: string }) {
+  if (!entry.evidenceFileId || evidenceDownloading.value) return;
+  evidenceDownloading.value = true;
+  try {
+    const capability = await getPrivateFileDownloadTicketCapability(entry.evidenceFileId);
+    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+      throw new Error("当前账号无权下载该证据附件");
+    }
+    await downloadPrivateFileByTicket(entry.evidenceFileId, {
+      downloadReason: `争议冻结资金 ${entry.businessCode ?? entry.id} 证据附件下载`
+    });
+  } catch (failure) {
+    toastError(formatUnknownApiError(failure, "证据附件下载失败"));
+  } finally {
+    evidenceDownloading.value = false;
+  }
 }
 
 function closeEntryDetail() {
@@ -550,7 +579,7 @@ async function saveDraft() {
     });
     draftVisible.value = false;
     await loadWorkbench();
-    await MessagePlugin.success("一般争议资金草稿已保存，尚未进入正式账");
+    await toastSuccess("一般争议资金草稿已保存，尚未进入正式账");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "保存一般争议资金草稿失败");
   } finally {
@@ -640,7 +669,7 @@ async function executeAction(values: { reason: string }) {
     }
     actionVisible.value = false;
     await loadWorkbench();
-    await MessagePlugin.success(`${actionTitle.value}已完成`);
+    await toastSuccess(`${actionTitle.value}已完成`);
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, `${actionTitle.value}失败`);
   } finally {
@@ -663,7 +692,7 @@ async function handleDeleteDraft(row: ProjectFundDisputeEntryReadModel) {
     await deleteProjectFundDisputeDraftWithCapability(row);
     if (selectedEntryId.value === row.id) selectedEntryId.value = "";
     await loadWorkbench();
-    await MessagePlugin.success("未提交草稿已删除");
+    await toastSuccess("未提交草稿已删除");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "删除争议冻结资金草稿失败");
   } finally {
@@ -828,6 +857,7 @@ async function sha256File(file: File) {
           scroll-mode="viewport"
           hover
           :loading="loading"
+          table-width-mode="wide"
           empty="暂无争议冻结资金记录"
           @sort-change="handleTableSortChange"
           @reset-preferences="handleResetTablePreferences"
@@ -864,24 +894,16 @@ async function sha256File(file: File) {
             </t-tag>
           </template>
           <template #actions="{ row }">
-            <div class="dispute-row-actions">
-              <t-button
-                size="small"
-                variant="text"
-                theme="primary"
-                @click="selectEntry(row.id)"
-              >
-                查看详情
-              </t-button>
-              <CashRestrictionEntryActions
-                :actions="row.actions"
-                :can-append="row.status === 'confirmed' && capabilities.prepare"
-                :can-delete-draft="Boolean(row.canDeleteDraft)"
-                witness-label="独立见证"
-                @select="(action) => selectEntryAction(row, action)"
-                @delete="handleDeleteDraft(row)"
-              />
-            </div>
+            <CashRestrictionEntryActions
+              :actions="row.actions"
+              :can-append="row.status === 'confirmed' && capabilities.prepare"
+              :can-delete-draft="Boolean(row.canDeleteDraft)"
+              :show-view-detail="true"
+              witness-label="独立见证"
+              @view-detail="selectEntry(row.id)"
+              @select="(action) => selectEntryAction(row, action)"
+              @delete="handleDeleteDraft(row)"
+            />
           </template>
         </JgLedgerTable>
       </div>
@@ -909,7 +931,22 @@ async function sha256File(file: File) {
             <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
             <div><dt>变化类型</dt><dd>{{ projectFundDisputeEntryKindLabels[selectedRow.entryKind] }}</dd></div>
             <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
-            <div><dt>证据</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
+            <div>
+              <dt>证据</dt>
+              <dd>
+                <t-button
+                  v-if="selectedRow.evidenceFileId"
+                  size="small"
+                  variant="text"
+                  theme="primary"
+                  :loading="evidenceDownloading"
+                  @click="downloadDisputeEvidence(selectedRow)"
+                >
+                  下载原资料
+                </t-button>
+                <span v-else>未显示附件</span>
+              </dd>
+            </div>
             <div><dt>确认时间</dt><dd>{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
           </dl>
           <CashRestrictionEntryActions
@@ -947,7 +984,22 @@ async function sha256File(file: File) {
           <div><dt>经办人</dt><dd>{{ selectedRow.handlerName || "—" }}</dd></div>
           <div><dt>业务发生日</dt><dd class="jg-mono-code">{{ selectedRow.occurredAt }}</dd></div>
           <div><dt>提交时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.createdAt, { seconds: true }) }}</dd></div>
-          <div><dt>证据状态</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
+          <div>
+            <dt>证据状态</dt>
+            <dd>
+              <t-button
+                v-if="selectedRow.evidenceFileId"
+                size="small"
+                variant="text"
+                theme="primary"
+                :loading="evidenceDownloading"
+                @click="downloadDisputeEvidence(selectedRow)"
+              >
+                下载原资料
+              </t-button>
+              <span v-else>未显示附件</span>
+            </dd>
+          </div>
           <div><dt>确认时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
           <div><dt>争议说明</dt><dd>{{ selectedRow.disputeSummary || "—" }}</dd></div>
           <div v-if="selectedRow.resolutionBasisSummary"><dt>解除依据</dt><dd>{{ selectedRow.resolutionBasisSummary }}</dd></div>
@@ -974,7 +1026,7 @@ async function sha256File(file: File) {
       :close-on-overlay-click="false"
       destroy-on-close
       top="4vh"
-      width="720px"
+      width="min(800px, 94vw)"
       @confirm="saveDraft"
       @closed="() => { if (!draftVisible) resetDraft(); }"
     >
@@ -1240,13 +1292,6 @@ async function sha256File(file: File) {
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
 }
-.dispute-row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs);
-}
-
 @media (max-width: 767px) {
   .project-filter { width: 100%; }
   .desktop-table { display: none; }

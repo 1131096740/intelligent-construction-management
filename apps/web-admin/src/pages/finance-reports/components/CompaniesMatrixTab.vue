@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
-import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
+import { type PrimaryTableCol } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   exportCompaniesMatrixExcel,
@@ -216,9 +217,9 @@ async function handleExportExcel() {
   exporting.value = true;
   try {
     const result = await exportCompaniesMatrixExcel();
-    MessagePlugin.success(`已导出公司分账与往来矩阵表：${result.fileName}`);
+    toastSuccess(`已导出公司分账与往来矩阵表：${result.fileName}`);
   } catch (error) {
-    MessagePlugin.error(formatUnknownApiError(error, "导出公司分账与往来矩阵表失败"));
+    toastError(formatUnknownApiError(error, "导出公司分账与往来矩阵表失败"));
   } finally {
     exporting.value = false;
   }

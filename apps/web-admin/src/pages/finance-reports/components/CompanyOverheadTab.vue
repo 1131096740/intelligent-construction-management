@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
-import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
+import { type PrimaryTableCol } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   exportCompanyOverheadExcel,
@@ -280,9 +281,9 @@ async function handleExportExcel() {
       year: filters.year,
       month: filters.month === "" ? null : filters.month
     });
-    MessagePlugin.success(`已导出公司费用总表：${result.fileName}`);
+    toastSuccess(`已导出公司费用总表：${result.fileName}`);
   } catch (error) {
-    MessagePlugin.error(formatUnknownApiError(error, "导出公司日常费用与财务费用总表失败"));
+    toastError(formatUnknownApiError(error, "导出公司日常费用与财务费用总表失败"));
   } finally {
     exporting.value = false;
   }

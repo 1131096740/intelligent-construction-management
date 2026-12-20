@@ -13,7 +13,6 @@ import type {
   FundReceiptOpeningTreatment,
   FundReceiptStatus
 } from "../../api/fund-account-advance.api";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const props = defineProps<{
@@ -83,11 +82,11 @@ async function load() {
 }
 
 function openCreate() {
-  openRouteInNewTab(router, "/资金账户/统筹资金入账/新建");
+  void router.push("/资金账户/统筹资金入账/新建");
 }
 
 function openDetail(id: string) {
-  openRouteInNewTab(router, `/资金账户/统筹资金入账/${encodeURIComponent(id)}`);
+  void router.push(`/资金账户/统筹资金入账/${encodeURIComponent(id)}`);
 }
 
 defineExpose({ reload: load });

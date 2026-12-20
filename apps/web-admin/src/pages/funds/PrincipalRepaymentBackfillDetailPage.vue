@@ -6,7 +6,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
@@ -325,7 +325,7 @@ async function submitConfirm() {
       idempotencyKey: confirmForm.idempotencyKey
     });
     confirmDialogVisible.value = false;
-    MessagePlugin.success("财务主管复核确认已生效，出资方滚动待还本金已同步更新");
+    toastSuccess("财务主管复核确认已生效，出资方滚动待还本金已同步更新");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
@@ -353,7 +353,7 @@ async function submitReturn() {
       returnReason: returnForm.returnReason.trim()
     });
     returnDialogVisible.value = false;
-    MessagePlugin.success("已退回原提单出纳修改或作废放弃");
+    toastSuccess("已退回原提单出纳修改或作废放弃");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
@@ -381,7 +381,7 @@ async function submitCancel() {
       cancelReason: cancelForm.cancelReason.trim()
     });
     cancelDialogVisible.value = false;
-    MessagePlugin.success("已作废放弃该退回单");
+    toastSuccess("已作废放弃该退回单");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "作废放弃失败");
   } finally {
@@ -416,7 +416,7 @@ async function submitReverse() {
       confirmationPassword: passwordToSubmit
     });
     reverseDialogVisible.value = false;
-    MessagePlugin.success("已完成冲销作废，对应出资方滚动待还本金已自动重算");
+    toastSuccess("已完成冲销作废，对应出资方滚动待还本金已自动重算");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "冲销作废失败");
   } finally {
@@ -446,10 +446,11 @@ onMounted(load);
       :message="actionError"
     />
 
-    <div
-      v-if="!loading && detail"
-      class="principal-backfill-detail"
-    >
+    <t-loading :loading="loading" text="正在加载已归还本金补录详情…">
+      <div
+        v-if="!loading && detail"
+        class="principal-backfill-detail"
+      >
       <t-card :bordered="true">
         <div class="principal-backfill-detail__head">
           <div class="principal-backfill-detail__tags">
@@ -670,13 +671,14 @@ onMounted(load);
           </div>
         </dl>
       </t-card>
-    </div>
+      </div>
+    </t-loading>
 
     <t-dialog
       v-model:visible="confirmDialogVisible"
       header="财务主管复核确认"
       :confirm-btn="{ content: '确认生效', loading: busy }"
-      width="600px"
+      width="min(640px, 94vw)"
       @confirm="submitConfirm"
     >
       <div class="principal-backfill-detail__dialog-body">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
+import { type PrimaryTableCol } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   exportInternalBankLedgerExcel,
@@ -125,9 +126,9 @@ async function handleExportExcel() {
       keyword: filters.keyword.trim() || undefined,
       onlyWithPosition: filters.onlyWithPosition
     });
-    MessagePlugin.success(`已导出对账文件：${result.fileName}`);
+    toastSuccess(`已导出对账文件：${result.fileName}`);
   } catch (error) {
-    MessagePlugin.error(formatUnknownApiError(error, "导出 Excel 对账表失败"));
+    toastError(formatUnknownApiError(error, "导出 Excel 对账表失败"));
   } finally {
     exporting.value = false;
   }

@@ -1871,4 +1871,8 @@ function goBack() {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+:deep(.t-date-picker) {
+  width: 100%;
+}
 </style>

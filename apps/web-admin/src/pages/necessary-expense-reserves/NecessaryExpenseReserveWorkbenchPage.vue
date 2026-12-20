@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin, type TableSort } from "tdesign-vue-next";
+import { type TableSort } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
 
 import { useAuthStore } from "../../auth/auth.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
@@ -245,6 +250,25 @@ async function selectEntry(id: string) {
   detailVisible.value = true;
   await nextTick();
   selectedDetail.value?.focus();
+}
+
+const evidenceDownloading = ref(false);
+async function downloadReserveEvidence(entry: NecessaryExpenseReserveEntryReadModel & { businessCode?: string }) {
+  if (!entry.evidenceFileId || evidenceDownloading.value) return;
+  evidenceDownloading.value = true;
+  try {
+    const capability = await getPrivateFileDownloadTicketCapability(entry.evidenceFileId);
+    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+      throw new Error("当前账号无权下载该证据附件");
+    }
+    await downloadPrivateFileByTicket(entry.evidenceFileId, {
+      downloadReason: `收尾与质保预留金 ${entry.businessCode ?? entry.id} 证据附件下载`
+    });
+  } catch (failure) {
+    toastError(formatUnknownApiError(failure, "证据附件下载失败"));
+  } finally {
+    evidenceDownloading.value = false;
+  }
 }
 
 function closeEntryDetail() {
@@ -557,7 +581,7 @@ async function saveDraft() {
     });
     draftVisible.value = false;
     await loadWorkbench();
-    await MessagePlugin.success("必要费用准备草稿已保存，尚未进入正式账");
+    await toastSuccess("必要费用准备草稿已保存，尚未进入正式账");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "保存必要费用准备草稿失败");
   } finally {
@@ -647,7 +671,7 @@ async function executeAction(values: { reason: string }) {
     }
     actionVisible.value = false;
     await loadWorkbench();
-    await MessagePlugin.success(`${actionTitle.value}已完成`);
+    await toastSuccess(`${actionTitle.value}已完成`);
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, `${actionTitle.value}失败`);
   } finally {
@@ -670,7 +694,7 @@ async function handleDeleteDraft(row: NecessaryExpenseReserveEntryReadModel) {
     await deleteNecessaryExpenseReserveDraftWithCapability(row);
     if (selectedEntryId.value === row.id) selectedEntryId.value = "";
     await loadWorkbench();
-    await MessagePlugin.success("未提交草稿已删除");
+    await toastSuccess("未提交草稿已删除");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "删除收尾与质保预留金草稿失败");
   } finally {
@@ -835,6 +859,7 @@ async function sha256File(file: File) {
           row-key="id"
           size="small"
           scroll-mode="viewport"
+          hover
           :loading="loading"
           table-width-mode="wide"
           empty="暂无收尾与质保预留金记录"
@@ -922,7 +947,22 @@ async function sha256File(file: File) {
             <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
             <div><dt>变化类型</dt><dd>{{ necessaryExpenseReserveEntryKindLabels[selectedRow.entryKind] }}</dd></div>
             <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
-            <div><dt>证据</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
+            <div>
+              <dt>证据</dt>
+              <dd>
+                <t-button
+                  v-if="selectedRow.evidenceFileId"
+                  size="small"
+                  variant="text"
+                  theme="primary"
+                  :loading="evidenceDownloading"
+                  @click="downloadReserveEvidence(selectedRow)"
+                >
+                  下载原资料
+                </t-button>
+                <span v-else>未显示附件</span>
+              </dd>
+            </div>
             <div><dt>确认时间</dt><dd>{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
           </dl>
           <CashRestrictionEntryActions
@@ -963,7 +1003,22 @@ async function sha256File(file: File) {
           <div><dt>提交时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.createdAt, { seconds: true }) }}</dd></div>
           <div><dt>依据摘要</dt><dd>{{ selectedSubject?.basisSummary || "—" }}</dd></div>
           <div><dt>本次原因</dt><dd>{{ selectedRow.reason || "—" }}</dd></div>
-          <div><dt>证据状态</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
+          <div>
+            <dt>证据状态</dt>
+            <dd>
+              <t-button
+                v-if="selectedRow.evidenceFileId"
+                size="small"
+                variant="text"
+                theme="primary"
+                :loading="evidenceDownloading"
+                @click="downloadReserveEvidence(selectedRow)"
+              >
+                下载原资料
+              </t-button>
+              <span v-else>未显示附件</span>
+            </dd>
+          </div>
           <div><dt>确认时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
         </dl>
         <div class="restriction-detail-actions">
@@ -988,7 +1043,7 @@ async function sha256File(file: File) {
       :close-on-overlay-click="false"
       destroy-on-close
       top="4vh"
-      width="720px"
+      width="min(800px, 94vw)"
       @confirm="saveDraft"
       @closed="() => { if (!draftVisible) resetDraft(); }"
     >

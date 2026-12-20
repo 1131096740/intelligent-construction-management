@@ -27,13 +27,14 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { formatLedgerStatusToken, sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
+import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
@@ -162,60 +163,6 @@ function statusTagTheme(status: string): "default" | "primary" | "warning" | "da
       return "danger";
     default:
       return "default";
-  }
-}
-
-function nodeStatusLabel(
-  status: "pending" | "current" | "approved" | "rejected",
-  isParallel = false
-): string {
-  switch (status) {
-    case "approved":
-      return "已通过";
-    case "current":
-      return isParallel ? "办理中" : "当前待办人";
-    case "rejected":
-      return "已驳回";
-    default:
-      return "待审批";
-  }
-}
-
-function nodeStatusTheme(
-  status: "pending" | "current" | "approved" | "rejected"
-): "default" | "primary" | "warning" | "danger" | "success" {
-  switch (status) {
-    case "approved":
-      return "success";
-    case "current":
-      return "primary";
-    case "rejected":
-      return "danger";
-    default:
-      return "default";
-  }
-}
-
-function actionLabel(action: string): string {
-  switch (action) {
-    case "approve":
-      return "同意";
-    case "return_to_applicant":
-      return "退回修订";
-    case "returned":
-      return "已退回";
-    case "reject":
-      return "驳回";
-    case "withdraw":
-      return "撤回";
-    case "remind":
-      return "催办提醒";
-    case "transfer":
-      return "转办";
-    case "delegate":
-      return "委托代办";
-    default:
-      return formatLedgerStatusToken(action, "审批操作");
   }
 }
 
@@ -1205,40 +1152,31 @@ onMounted(() => {
 
 <template>
   <div class="temp-detail-page">
-    <header class="temp-detail-header">
-      <div class="temp-detail-header__left">
-        <t-button
-          variant="outline"
-          size="small"
-          @click="router.push('/待补合同暂付款')"
+    <JgPageHeader
+      :title="item ? item.code : '待补合同暂付款详情'"
+      :subtitle="item ? `${item.projectCode} ${item.projectName} · 收款方：${item.payeeNameSnapshot}` : '正在加载暂付款详情...'"
+      back-label="返回暂付款台账"
+      @back="router.push('/待补合同暂付款')"
+    >
+      <template
+        v-if="item"
+        #actions
+      >
+        <t-tag
+          :theme="item.isOverdue ? 'danger' : statusTagTheme(item.status)"
+          variant="light"
         >
-          返回台账
-        </t-button>
-        <div v-if="item">
-          <div class="temp-detail-header__title-row">
-            <h1 class="temp-detail-header__title">
-              {{ item.code }}
-            </h1>
-            <t-tag
-              :theme="item.isOverdue ? 'danger' : statusTagTheme(item.status)"
-              variant="light"
-            >
-              {{ item.statusLabel }}
-            </t-tag>
-            <t-tag
-              v-if="item.isOverdue"
-              theme="danger"
-              variant="light"
-            >
-              超期 {{ item.overdueDays }} 天未补签
-            </t-tag>
-          </div>
-          <p class="temp-detail-header__subtitle">
-            {{ item.projectCode }} {{ item.projectName }} · 收款方：{{ item.payeeNameSnapshot }}
-          </p>
-        </div>
-      </div>
-    </header>
+          {{ item.statusLabel }}
+        </t-tag>
+        <t-tag
+          v-if="item.isOverdue"
+          theme="danger"
+          variant="light"
+        >
+          超期 {{ item.overdueDays }} 天未补签
+        </t-tag>
+      </template>
+    </JgPageHeader>
 
     <t-alert
       v-if="loadError"
@@ -1520,37 +1458,17 @@ onMounted(() => {
         :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
       />
 
-      <!-- 4-Duty Approval Card (Parallel or Legacy Serial) -->
+      <!-- Approval Action Card (nodes & logs are rendered by ApprovalProgressPanel above) -->
       <t-card
-        v-if="approval"
+        v-if="approval && (approval.canApprove || approval.canWithdraw)"
         :bordered="true"
         :title="
           isMainApprovalParallel
-            ? '四岗位特批多人审批进度（项目经理、合同部主管、财务主管、董事长/总经理）'
-            : '四岗位特批审批进度（项目经理 → 合同部主管 → 财务主管 → 董事长/总经理）'
+            ? '办理审批（多人特批）'
+            : '办理审批'
         "
       >
-        <div class="approval-nodes">
-          <div
-            v-for="node in approval.nodes"
-            :key="node.index"
-            class="approval-node-pill"
-          >
-            <span class="approval-node-pill__name">{{ node.index + 1 }}. {{ node.name }}</span>
-            <t-tag
-              :theme="nodeStatusTheme(node.status)"
-              variant="light"
-              size="small"
-            >
-              {{ nodeStatusLabel(node.status, isMainApprovalParallel) }}
-            </t-tag>
-          </div>
-        </div>
-
-        <div
-          v-if="approval.canApprove || approval.canWithdraw"
-          class="approval-action-box"
-        >
+        <div class="approval-action-box">
           <template v-if="approval.canApprove">
             <div
               v-if="mainPendingDuties.length > 1"
@@ -1606,30 +1524,12 @@ onMounted(() => {
                 :autosize="{ minRows: 2, maxRows: 4 }"
               />
             </div>
-            <template v-if="mainRequiresSelfReview">
-              <t-alert
-                theme="warning"
-                title="自审确认要求"
-                message="您同时是本单发起人与当前审批岗位办理人，须填写自审原因并输入登录密码确认。"
-              />
-              <div class="two-col">
-                <div class="field-group">
-                  <span class="field-label">自审原因</span>
-                  <t-input
-                    v-model="approveSelfReason"
-                    placeholder="填写自审说明"
-                  />
-                </div>
-                <div class="field-group">
-                  <span class="field-label">当前登录密码</span>
-                  <t-input
-                    v-model="approveSelfPassword"
-                    type="password"
-                    placeholder="输入登录密码确认"
-                  />
-                </div>
-              </div>
-            </template>
+            <t-alert
+              v-if="mainRequiresSelfReview"
+              theme="warning"
+              title="自审确认要求"
+              message="您同时是本单发起人与当前审批岗位办理人，点击「同意通过」后将在确认弹窗中填写自审原因并输入登录密码确认。"
+            />
             <div class="action-row">
               <t-button
                 theme="primary"
@@ -1675,30 +1575,6 @@ onMounted(() => {
                 撤回审批（退回修订）
               </t-button>
             </t-popconfirm>
-          </div>
-        </div>
-
-        <div
-          v-if="approval.logs.length"
-          class="log-list"
-        >
-          <div class="section-subtitle">
-            审批留痕
-          </div>
-          <div
-            v-for="log in approval.logs"
-            :key="log.id"
-            class="log-row"
-          >
-            <strong>{{ log.actorName }}</strong>
-            <t-tag
-              size="small"
-              variant="light"
-            >
-              {{ actionLabel(log.action) }}
-            </t-tag>
-            <span class="log-row__comment">{{ log.comment || "无备注" }}</span>
-            <span class="log-row__time">{{ formatBeijingDateTime(log.createdAt, { seconds: true }) }}</span>
           </div>
         </div>
       </t-card>
@@ -2201,20 +2077,11 @@ onMounted(() => {
                   v-model="expenseReviewComments[conv.id]"
                   placeholder="填写审批意见（驳回必填）"
                 />
-                <div
+                <t-alert
                   v-if="expenseRequiresSelfReview(conv)"
-                  class="two-col"
-                >
-                  <t-input
-                    v-model="expenseReviewSelfReasons[conv.id]"
-                    placeholder="自审原因"
-                  />
-                  <t-input
-                    v-model="expenseReviewPasswords[conv.id]"
-                    type="password"
-                    placeholder="当前登录密码"
-                  />
-                </div>
+                  theme="warning"
+                  message="当前岗位为本人自审，点击「同意转费用」后将在确认弹窗中填写自审原因并输入登录密码确认。"
+                />
                 <div class="action-row">
                   <t-button
                     theme="primary"
@@ -2408,40 +2275,6 @@ onMounted(() => {
   gap: var(--jg-space-lg);
 }
 
-.temp-detail-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--jg-space-md);
-}
-
-.temp-detail-header__left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--jg-space-md);
-}
-
-.temp-detail-header__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.temp-detail-header__title {
-  margin: 0;
-  font-size: var(--jg-font-size-page-title);
-  color: var(--jg-color-text-primary);
-}
-
-.temp-detail-header__subtitle {
-  margin: var(--jg-space-xs) 0 0;
-  font-size: var(--jg-font-size-body);
-  color: var(--jg-color-text-secondary);
-}
-
 .temp-detail-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
@@ -2547,29 +2380,6 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 
-.approval-nodes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-md);
-  margin-bottom: var(--jg-space-md);
-}
-
-.approval-node-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-muted);
-}
-
-.approval-node-pill__name {
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-medium);
-  color: var(--jg-color-text-primary);
-}
-
 .approval-action-box {
   display: grid;
   gap: var(--jg-space-md);
@@ -2577,16 +2387,13 @@ onMounted(() => {
   border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
-  margin-bottom: var(--jg-space-md);
 }
 
-.log-list,
 .history-list {
   display: grid;
   gap: var(--jg-space-sm);
 }
 
-.log-row,
 .history-row {
   display: flex;
   flex-wrap: wrap;
@@ -2616,15 +2423,9 @@ onMounted(() => {
   gap: var(--jg-space-xs);
 }
 
-.log-row__comment,
 .history-row__meta {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
-}
-
-.log-row__time {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-tertiary);
 }
 
 .upload-inline {

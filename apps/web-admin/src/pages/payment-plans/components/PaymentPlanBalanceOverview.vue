@@ -236,7 +236,7 @@ const showDetailPanels = computed(() => {
               <dt>当前可用余额</dt>
               <dd
                 v-if="row.balanceStatus === 'known'"
-                class="jg-money--outflow"
+                class="jg-money"
               >
                 {{ formatPlanMoney(row.currentBalanceCents) }}
               </dd>
@@ -257,7 +257,7 @@ const showDetailPanels = computed(() => {
               <dt>口径一 · 仅扣本期剩余</dt>
               <dd
                 v-if="row.balanceStatus === 'known'"
-                :class="row.afterCurrentInsufficient ? 'jg-money--risk' : 'jg-money--outflow'"
+                :class="row.afterCurrentInsufficient ? 'jg-money--risk' : 'jg-money'"
               >
                 {{ formatPlanMoney(row.afterCurrentPlanCents) }}
               </dd>
@@ -272,7 +272,7 @@ const showDetailPanels = computed(() => {
               <dt>口径二 · 综合净剩余</dt>
               <dd
                 v-if="row.balanceStatus === 'known'"
-                :class="row.comprehensiveInsufficient ? 'jg-money--risk' : 'jg-money--outflow'"
+                :class="row.comprehensiveInsufficient ? 'jg-money--risk' : 'jg-money'"
               >
                 {{ formatPlanMoney(row.comprehensiveNetCents) }}
               </dd>
@@ -351,7 +351,7 @@ const showDetailPanels = computed(() => {
         <dl class="account-card__metrics">
           <div class="account-card__metric">
             <dt>施工企业账上留存资金</dt>
-            <dd class="jg-money--outflow">
+            <dd class="jg-money">
               {{
                 affiliateOverview.retainedFundsCents !== null
                   ? formatPlanMoney(affiliateOverview.retainedFundsCents)
@@ -367,7 +367,7 @@ const showDetailPanels = computed(() => {
           </div>
           <div class="account-card__metric">
             <dt>冻结 / 预留 / 争议金额</dt>
-            <dd class="jg-money--outflow">
+            <dd class="jg-money">
               {{ formatPlanMoney(affiliateOverview.frozenFundsCents, "¥0.00") }}
               / {{ formatPlanMoney(affiliateOverview.necessaryExpenseReserveCents, "¥0.00") }}
               / {{ formatPlanMoney(affiliateOverview.disputedFundsCents, "¥0.00") }}

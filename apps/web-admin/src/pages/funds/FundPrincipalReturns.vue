@@ -21,7 +21,6 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   canExecuteFundAccount,
   normalizeDirectorProxyReason,
@@ -284,8 +283,7 @@ function toggleContributorExpanded(key: string) {
 }
 
 function openCreateBackfill(contributorKey?: string) {
-  openRouteInNewTab(
-    router,
+  void router.push(
     contributorKey
       ? { path: "/资金账户/已归还本金补录/新建", query: { contributorKey } }
       : "/资金账户/已归还本金补录/新建"
@@ -776,7 +774,7 @@ async function submitReversePayment() {
                   v-if="origin.sourceKind === 'advance_receipt'"
                   :to="`/资金账户/垫资借款/${encodeURIComponent(origin.sourceId)}`"
                   :label="origin.code || '查看借入单'"
-                  :new-tab="true"
+                  :new-tab="false"
                 />
               </div>
 
@@ -945,7 +943,7 @@ async function submitReversePayment() {
               <JgBusinessRecordLink
                 :to="`/资金账户/已归还本金补录/${encodeURIComponent(bf.id)}`"
                 :label="bf.code"
-                :new-tab="true"
+                :new-tab="false"
               />
               <strong class="jg-money">{{ formatLedgerMoney(bf.amountYuan) }}</strong>
               <t-tag

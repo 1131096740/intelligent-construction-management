@@ -201,7 +201,7 @@ async function loadOptions() {
 }
 
 // Create Drawer state
-const drawerVisible = ref(false);
+const createDialogVisible = ref(false);
 const submitting = ref(false);
 const uploadingAttachment = ref(false);
 const formError = ref("");
@@ -341,7 +341,7 @@ async function openCreateDrawer() {
   restoringDraftForm = true;
   try {
     resetCreateFormFields();
-    drawerVisible.value = true;
+    createDialogVisible.value = true;
     await nextTick();
   } finally {
     restoringDraftForm = false;
@@ -355,17 +355,17 @@ async function openCreateDrawerForDraft(draftId: string) {
     loadError.value = "当前账号暂无发起待补合同暂付款的权限，无法恢复该草稿。";
     return;
   }
-  if (drawerVisible.value && formDraft.draftId.value === draftId) return;
-  if (drawerVisible.value && formDraft.hasUnsavedChanges.value) {
+  if (createDialogVisible.value && formDraft.draftId.value === draftId) return;
+  if (createDialogVisible.value && formDraft.hasUnsavedChanges.value) {
     const allow = await formDraft.requestLeaveGuard();
     if (!allow) return;
   }
   await ensurePartyOptionsLoaded();
-  if (!drawerVisible.value) {
+  if (!createDialogVisible.value) {
     restoringDraftForm = true;
     try {
       resetCreateFormFields();
-      drawerVisible.value = true;
+      createDialogVisible.value = true;
       await nextTick();
     } finally {
       restoringDraftForm = false;
@@ -379,17 +379,17 @@ async function handleResumeDraft(summary: UserFormDraftSummary) {
 }
 
 async function requestCloseCreateDrawer() {
-  if (submitting.value || !drawerVisible.value) return;
+  if (submitting.value || !createDialogVisible.value) return;
   const allowClose = await formDraft.requestLeaveGuard();
   if (!allowClose) return;
-  drawerVisible.value = false;
+  createDialogVisible.value = false;
   formDraft.resetDraftState();
   draftRecheckWarnings.value = [];
   refreshDraftListPanel();
 }
 
 function handleCreateDrawerVisibleChange(nextVisible: boolean) {
-  if (!nextVisible && drawerVisible.value) {
+  if (!nextVisible && createDialogVisible.value) {
     void requestCloseCreateDrawer();
   }
 }
@@ -496,7 +496,7 @@ async function submitCreate() {
     });
     await formDraft.consumeDraft();
     refreshDraftListPanel();
-    drawerVisible.value = false;
+    createDialogVisible.value = false;
     await router.push(`/待补合同暂付款/${encodeURIComponent(created.id)}`);
   } catch (error) {
     formError.value = formatUnknownApiError(error, "发起未签合同急付申请失败");
@@ -644,7 +644,7 @@ async function applyAdvanceDraft(draft: UserFormDraftDetail) {
 const formDraft = useServerFormDraft({
   formKey: "temporary_contract_advance",
   schemaVersion: 1,
-  enabled: computed(() => drawerVisible.value && canCreateAny.value),
+  enabled: computed(() => createDialogVisible.value && canCreateAny.value),
   isSubmitting: submitting,
   autoRestoreFromRoute: false,
   getSnapshot: () => ({
@@ -875,7 +875,7 @@ onMounted(async () => {
 
         <template #code="{ row }">
           <JgBusinessRecordLink
-            :new-tab="true"
+            :new-tab="false"
             business-type="temporary_contract_advance"
             :record-id="row.id"
             :label="row.code"
@@ -963,7 +963,7 @@ onMounted(async () => {
 
         <template #actions="{ row }">
           <JgBusinessRecordLink
-            :new-tab="true"
+            :new-tab="false"
             business-type="temporary_contract_advance"
             :record-id="row.id"
             label="办理/查看"
@@ -983,9 +983,9 @@ onMounted(async () => {
     </t-card>
 
     <t-dialog
-      :visible="drawerVisible"
+      :visible="createDialogVisible"
       header="发起未签合同急付特批"
-      width="680px"
+      width="min(640px, 94vw)"
       placement="top"
       :close-on-overlay-click="false"
       @close="requestCloseCreateDrawer"
@@ -1169,7 +1169,7 @@ onMounted(async () => {
       </div>
 
       <template #footer>
-        <div class="temp-advance-drawer-footer">
+        <div class="temp-advance-dialog-footer">
           <t-button
             variant="outline"
             :disabled="submitting"
@@ -1383,7 +1383,7 @@ onMounted(async () => {
   margin-top: var(--jg-space-xs);
 }
 
-.temp-advance-drawer-footer {
+.temp-advance-dialog-footer {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

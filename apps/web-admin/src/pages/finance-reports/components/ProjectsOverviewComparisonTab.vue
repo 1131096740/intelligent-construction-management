@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, toRef } from "vue";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
-import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
+import { type PrimaryTableCol } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   exportProjectsOverviewComparisonExcel,
@@ -245,9 +246,9 @@ async function handleExportExcel() {
       keyword: filters.keyword.trim() || undefined,
       mode: filters.mode
     });
-    MessagePlugin.success(`已导出多项目对比表：${result.fileName}`);
+    toastSuccess(`已导出多项目对比表：${result.fileName}`);
   } catch (error) {
-    MessagePlugin.error(formatUnknownApiError(error, "导出多项目经营对比总表失败"));
+    toastError(formatUnknownApiError(error, "导出多项目经营对比总表失败"));
   } finally {
     exporting.value = false;
   }
@@ -272,13 +273,6 @@ onMounted(() => {
       @search="handleSearchReport"
       @reset="handleResetFilters"
     >
-      <t-select
-        v-model="filters.mode"
-        class="fr-mode-select"
-        :options="PROJECT_MODE_FILTER_OPTIONS"
-        aria-label="按工程模式筛选"
-        @change="handleSearchReport"
-      />
       <t-space
         size="small"
         class="fr-quick-chips"

@@ -201,7 +201,7 @@
           <template #paymentNo="{ row }">
             <div class="payment-no-cell">
               <JgBusinessRecordLink
-                :new-tab="true"
+                :new-tab="!isIntraDomainPaymentPath(row.detailPath)"
                 :to="row.detailPath"
                 :business-type="row.detailPath ? undefined : 'payment'"
                 :record-id="row.detailPath ? undefined : row.id"
@@ -296,7 +296,7 @@
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="!isIntraDomainPaymentPath(row.detailPath)"
               :to="row.detailPath"
               :business-type="row.detailPath ? undefined : 'payment'"
               :record-id="row.detailPath ? undefined : row.id"
@@ -389,7 +389,7 @@
             </template>
             <template #actions>
               <JgBusinessRecordLink
-                :new-tab="true"
+                :new-tab="!isIntraDomainPaymentPath(row.detailPath)"
                 :to="row.detailPath"
                 :business-type="row.detailPath ? undefined : 'payment'"
                 :record-id="row.detailPath ? undefined : row.id"
@@ -912,6 +912,10 @@ function mobilePaymentFacts(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): 
     facts.push({ key: "paymentMatter", label: "付款事由", value: row.paymentMatter, fullWidth: true });
   }
   return facts;
+}
+
+function isIntraDomainPaymentPath(detailPath?: string): boolean {
+  return !detailPath || detailPath.startsWith("/付款管理");
 }
 
 function formatPaidAmount(amountCents: string | undefined) {
