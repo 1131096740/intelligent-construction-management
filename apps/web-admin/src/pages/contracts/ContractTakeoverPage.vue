@@ -621,7 +621,7 @@
             </div>
             <div>
               <dt>发票与税率</dt>
-              <dd>{{ form.invoiceType || "默认增值税专用发票" }} · {{ form.taxRatePercent ? `${form.taxRatePercent}%` : "按清单/默认税率" }}</dd>
+              <dd>{{ formatTaxInvoiceType(form.invoiceType) }} · {{ form.taxRatePercent ? `${form.taxRatePercent}%` : "按清单/默认税率" }}</dd>
             </div>
             <div>
               <dt>{{ isUpwardContract ? "接管前历史已结 / 已收（施工企业已付我方）" : "接管前历史已结 / 已付" }}</dt>
@@ -1204,7 +1204,7 @@ function formatTaxInvoiceType(raw: string | null | undefined): string {
   if (raw === "vat_special" || raw === "增值税专用发票") return "增值税专用发票";
   if (raw === "vat_general" || raw === "增值税普通发票") return "增值税普通发票";
   if (raw === "none" || raw === "无需发票") return "暂无需发票";
-  return raw?.trim() || "默认增值税专用发票";
+  return formatLedgerStatusToken(raw, "默认增值税专用发票");
 }
 
 function taxRevisionStatusLabel(status: string): string {

@@ -27,6 +27,7 @@ const props = defineProps<{
   businessId?: string;
   refreshKey?: string;
   viewer?: boolean;
+  fallbackToViewable?: boolean;
   presentation?: "diagram";
 }>();
 const auth = useAuthStore();
@@ -132,6 +133,19 @@ async function load() {
         result.push(...(page.items as ReminderAwareFlow[]));
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
+      if (!result.length && !props.viewer && props.fallbackToViewable) {
+        try {
+          let viewerCursor: string | undefined;
+          do {
+            const page = await fetchRelatedApprovals({ businessType: props.businessType, businessId: props.businessId, cursor: viewerCursor, view: "viewable" });
+            if (own !== generation) return;
+            result.push(...(page.items as ReminderAwareFlow[]));
+            viewerCursor = page.nextCursor ?? undefined;
+          } while (viewerCursor);
+        } catch {
+          // Non-participants without read-only progress access keep the normal empty state.
+        }
+      }
     }
     if (own === generation) {
       for (const flow of result) {
@@ -368,7 +382,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId], () => {
   historyRoundsExpanded.value = false;
   reminderFeedback.value = {};
 });
-watch(() => [props.instanceId, props.businessType, props.businessId, props.refreshKey, props.viewer], () => { void load(); }, { immediate: true });
+watch(() => [props.instanceId, props.businessType, props.businessId, props.refreshKey, props.viewer, props.fallbackToViewable], () => { void load(); }, { immediate: true });
 </script>
 
 <template>

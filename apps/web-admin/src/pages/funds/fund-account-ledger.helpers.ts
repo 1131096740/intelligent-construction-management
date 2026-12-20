@@ -1,4 +1,5 @@
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import type {
   FundAccount,
   FundAccountLedgerBusinessKind,
@@ -224,6 +225,39 @@ const LEGACY_STATUS_LABELS: Record<string, string> = {
   returned: "已退回待重登",
   withdrawn: "已撤回"
 };
+
+const REGISTRATION_HISTORY_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  ...LEGACY_KIND_LABELS,
+  transfer: "资金转款到账",
+  advance_receipt: "垫资到账登记",
+  principal_return: "本金归还扣减",
+  payment_refund: "退款回补入账",
+  employee_loan_disbursement: "暂支放款扣减",
+  employee_loan_repayment: "暂支退回入账",
+  cash_return_receipt: "项目现金回流登记",
+  cash_return_reversal: "项目现金回流冲销",
+  non_operating_income: "营业外收入登记",
+  company_pool_receipt: "统筹资金入账登记"
+});
+
+const REGISTRATION_HISTORY_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  confirmed: "已核对登记",
+  pending_review: "待财务主管复核",
+  returned: "已退回待重新登记",
+  withdrawn: "已撤回"
+});
+
+export function formatFundRegistrationKindLabel(kind: string | null | undefined): string {
+  const key = typeof kind === "string" ? kind.trim() : "";
+  if (!key) return "资金变动登记";
+  return REGISTRATION_HISTORY_KIND_LABELS[key] ?? formatLedgerStatusToken(key, "资金变动登记");
+}
+
+export function formatFundRegistrationStatusLabel(status: string | null | undefined): string {
+  const key = typeof status === "string" ? status.trim() : "";
+  if (!key) return "状态待核对";
+  return REGISTRATION_HISTORY_STATUS_LABELS[key] ?? formatLedgerStatusToken(key, "状态待核对");
+}
 
 /**
  * 解析带正负号的十进制金额字符串为「万分之一元」（1e-4）BigInt，避免浮点精度误差。

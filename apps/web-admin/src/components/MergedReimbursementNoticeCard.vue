@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { centsTextToYuanText } from "../lib/money";
+import { formatLedgerStatusToken } from "../lib/ledger-plain-text";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "./JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../lib/inline-file-gallery";
@@ -66,15 +67,21 @@ const claimStatusLabel = computed(() => {
       {
         draft: "草稿",
         approval_pending: "审批中",
+        in_approval: "审批中",
         approved_pending_payment: "待付款",
         partially_paid: "部分已付",
         paid: "已付清",
         offset_completed: "已冲账结清",
         rejected: "已驳回",
+        approval_rejected: "审批驳回",
+        returned: "已退回",
+        returned_to_applicant: "退回申请人修改",
         voided: "已放弃",
-        withdrawn: "已撤回"
+        withdrawn: "已撤回",
+        cancelled: "已作废",
+        canceled: "已作废"
       } as Record<string, string>
-    )[status] ?? status
+    )[status] ?? formatLedgerStatusToken(status, "处理中")
   );
 });
 

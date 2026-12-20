@@ -27,5 +27,6 @@ describe("self-service account settings", () => {
     expect(settingsPage).toContain('const isSuperAdmin = computed(() => auth.user?.globalRoleKeys?.includes("super_admin") === true);');
     expect(settingsPage).not.toContain("SYSTEM_HEALTH_ROLES");
     expect(settingsPage).not.toContain("canViewSystemHealth");
+    expect(settingsPage).not.toContain("<code>{{ entry.key }}</code>");
   });
 });

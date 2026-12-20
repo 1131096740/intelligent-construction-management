@@ -7,6 +7,7 @@ import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import type { FundAccountsReadModel, FundBalanceRegistration } from "../../api/fund-account.api";
+import { formatFundRegistrationKindLabel, formatFundRegistrationStatusLabel } from "./fund-account-ledger.helpers";
 
 const srcRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -146,6 +147,12 @@ function compileFundAccountsPage(mocks: {
     }
     if (name === "../../api/error-message") return { formatUnknownApiError: (_e: unknown, fallback: string) => fallback };
     if (name === "../../lib/new-tab-navigation") return { openRouteInNewTab: vi.fn() };
+    if (name === "./fund-account-ledger.helpers") {
+      return {
+        formatFundRegistrationKindLabel,
+        formatFundRegistrationStatusLabel
+      };
+    }
     if (name === "../../lib/use-unsaved-changes-guard") {
       return {
         useUnsavedChangesGuard: () => ({

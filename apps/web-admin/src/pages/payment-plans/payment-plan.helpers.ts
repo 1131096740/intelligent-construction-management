@@ -25,6 +25,7 @@ import {
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { todayBeijingDate } from "../../lib/date-display";
 import { formatCentsDisplay } from "../../lib/money";
+import { formatLedgerRoleLabel, formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 
 export type PaymentPlanTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -196,7 +197,7 @@ export const PAYMENT_PLAN_LIST_COLUMNS: readonly JgLedgerColumnDefinition<Paymen
 ];
 
 export function paymentPlanStatusLabel(status: string): string {
-  return (PAYMENT_PLAN_STATUS_LABELS as Record<string, string>)[status] ?? status;
+  return (PAYMENT_PLAN_STATUS_LABELS as Record<string, string>)[status] ?? formatLedgerStatusToken(status, "状态待核对");
 }
 
 export function paymentPlanStatusTone(status: string): PaymentPlanTone {
@@ -219,11 +220,11 @@ export function paymentPlanStatusTone(status: string): PaymentPlanTone {
 }
 
 export function paymentPlanPeriodLabel(periodType: string): string {
-  return (PAYMENT_PLAN_PERIOD_TYPE_LABELS as Record<string, string>)[periodType] ?? periodType;
+  return (PAYMENT_PLAN_PERIOD_TYPE_LABELS as Record<string, string>)[periodType] ?? formatLedgerStatusToken(periodType, "其他周期");
 }
 
 export function paymentPlanSourceLabel(sourceType: string): string {
-  return (PAYMENT_PLAN_SOURCE_TYPE_LABELS as Record<string, string>)[sourceType] ?? sourceType;
+  return (PAYMENT_PLAN_SOURCE_TYPE_LABELS as Record<string, string>)[sourceType] ?? formatLedgerStatusToken(sourceType, "其他来源");
 }
 
 export function paymentPlanSourceOptionsForSubject(
@@ -815,7 +816,7 @@ export function buildLiveApprovalRoleLabels(
   for (const roleKey of conditionalRoles) {
     fixed.push({
       roleKey,
-      label: conditionalLabelMap[roleKey] ?? roleKey,
+      label: conditionalLabelMap[roleKey] ?? formatLedgerRoleLabel(roleKey, "审批岗位"),
       conditional: true
     });
   }

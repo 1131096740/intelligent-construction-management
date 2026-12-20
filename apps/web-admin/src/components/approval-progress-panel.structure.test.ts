@@ -785,5 +785,45 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(collectText(selfParallel.root)).toContain("丁文锦");
     expect(collectText(selfParallel.root)).not.toContain("代办");
     selfParallel.app.unmount();
+
+    // 5. fallbackToViewable：非参与者默认查询为空时自动回退只读 viewable 视图
+    fetchRelatedApprovals
+      .mockResolvedValueOnce({ items: [], nextCursor: null })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            ...baseFlow,
+            id: "inst-viewer-only",
+            businessType: "settlement",
+            businessId: "s-1",
+            viewerOnly: true,
+            nodes: [
+              {
+                name: "合同部主管审核",
+                mode: "或签",
+                status: "处理中",
+                participants: [{ id: "u-cd", name: "陈主管" }],
+                pending: [{ id: "u-cd", name: "陈主管" }],
+                legacyRoster: false
+              }
+            ]
+          }
+        ],
+        nextCursor: null
+      });
+    const viewerFallback = await mountWithProps({
+      businessType: "settlement",
+      businessId: "s-1",
+      fallbackToViewable: true
+    });
+    expect(fetchRelatedApprovals).toHaveBeenCalledWith(
+      expect.objectContaining({ businessType: "settlement", businessId: "s-1", view: "participant" })
+    );
+    expect(fetchRelatedApprovals).toHaveBeenCalledWith(
+      expect.objectContaining({ businessType: "settlement", businessId: "s-1", view: "viewable" })
+    );
+    expect(collectText(viewerFallback.root)).toContain("你当前只有查看权");
+    expect(collectText(viewerFallback.root)).toContain("合同部主管审核");
+    viewerFallback.app.unmount();
   });
 });

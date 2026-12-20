@@ -3,6 +3,7 @@ import type {
   PaymentOutboundLoanOffsetCandidate
 } from "../../api/registered-payment-execution.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 
 export const CROSS_PARTY_DIRECTOR_ONLY_NOTICE =
   "跨名抵扣借款需由财务主管本人登录密码确认办理";
@@ -149,7 +150,7 @@ export function formatOffsetStatusBadge(status: string): {
   if (status === "confirmed") {
     return { label: "已生效", theme: "success" };
   }
-  return { label: status || "处理中", theme: "default" };
+  return { label: formatLedgerStatusToken(status, "处理中"), theme: "default" };
 }
 
 export function isZeroCashOffsetRecord(

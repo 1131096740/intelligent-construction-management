@@ -21,6 +21,7 @@ describe("system governance readonly configuration", () => {
       label: "系统管理员",
       description: "技术管理角色，不参与业务审批。"
     });
+    expect(roleGroup?.description).not.toContain("super_admin");
   });
 
   it("keeps status dictionaries aligned with shared domain enums", () => {

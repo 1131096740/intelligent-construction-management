@@ -4,6 +4,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import {
   actOutboundLoanWriteOffApproval,
   fetchOutboundLoanWriteOffDetail,
@@ -86,9 +87,14 @@ function formatRole(roleKey: string | null | undefined): string {
 
 function formatAction(action: string): string {
   if (action === "approve") return "同意通过";
+  if (action === "return_to_applicant") return "退回修改";
+  if (action === "returned") return "已退回";
   if (action === "reject") return "驳回";
   if (action === "withdraw") return "撤回";
-  return action;
+  if (action === "remind") return "催办提醒";
+  if (action === "transfer") return "转办";
+  if (action === "delegate") return "委托代办";
+  return formatLedgerStatusToken(action, "审批操作");
 }
 
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
