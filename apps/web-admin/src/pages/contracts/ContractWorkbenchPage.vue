@@ -110,7 +110,7 @@
       role="alert"
     >
       <template
-        v-if="!editable && !snapshot"
+        v-if="!editable && !snapshot && !fallbackContractDetail"
         #operation
       >
         <t-button
@@ -232,6 +232,25 @@
       />
     </template>
     <t-alert
+      v-else-if="fallbackContractDetail"
+      theme="info"
+      :title="fallbackContractDetail.isEffective ? '该合同已生效，无需在草稿工作台编辑' : '当前合同无法在草稿工作台编辑'"
+      :message="fallbackContractDetail.isEffective
+        ? `「${fallbackContractDetail.title}」已生效并进入合同台账，请前往合同详情页查看正文、结算与付款进度。`
+        : `「${fallbackContractDetail.title}」当前状态不可在草稿工作台编辑，请前往合同详情页查看当前办理进度。`"
+    >
+      <template #operation>
+        <t-button
+          theme="primary"
+          variant="outline"
+          size="small"
+          @click="router.push(`/合同管理/${encodeURIComponent(fallbackContractDetail.id)}`)"
+        >
+          打开合同详情
+        </t-button>
+      </template>
+    </t-alert>
+    <t-alert
       v-else-if="snapshot"
       theme="info"
       :message="`当前合同状态为「${statusLabel}」，可前往合同详情查看进度和资料。`"
@@ -272,7 +291,7 @@ const SimpleContractStep3Submit = defineAsyncComponent(() => import("./workbench
 const route = useRoute();
 const router = useRouter();
 const {
-  step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, originalContractInfo, wordDirty, savedAt, previousStatus, loading, error, projectError,
+  step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, fallbackContractDetail, originalContractInfo, wordDirty, savedAt, previousStatus, loading, error, projectError,
   operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
   status, bodyStale, details, hasUnsavedChanges, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
   queueFiles, removeFile, importBill, exportBill, submit

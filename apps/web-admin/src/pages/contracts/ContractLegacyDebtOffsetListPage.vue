@@ -217,54 +217,56 @@ onMounted(() => {
       <t-alert v-if="loadError" theme="error" :message="loadError" class="legacy-offset-error" />
 
       <t-loading :loading="loading">
-        <t-table
-          :data="items"
-          row-key="id"
-          :bordered="true"
-          :hover="true"
-          :columns="[
-            { colKey: 'code', title: '核销单号 / 发生日期', width: 170 },
-            { colKey: 'project', title: '新项目 / 关联合同', minWidth: 220 },
-            { colKey: 'legacyProjectName', title: '所抵系统外老项目', minWidth: 180 },
-            { colKey: 'supplierName', title: '供应商 / 班组', minWidth: 160 },
-            { colKey: 'amountYuan', title: '抵扣核销金额', width: 150, align: 'right' },
-            { colKey: 'status', title: '状态', width: 135 },
-            { colKey: 'actions', title: '操作', width: 110 }
-          ]"
-        >
-          <template #code="{ row }">
-            <div class="cell-primary">{{ row.code }}</div>
-            <div class="cell-secondary">{{ row.occurredOn }}</div>
-          </template>
-          <template #project="{ row }">
-            <div class="cell-primary">{{ row.project.name }}</div>
-            <div class="cell-secondary">
-              {{ row.sourceKindLabel }} · {{ row.contractCodeSnapshot || row.contractNameSnapshot || "—" }}
-            </div>
-          </template>
-          <template #legacyProjectName="{ row }">
-            <div class="cell-primary">{{ row.legacyProjectName }}</div>
-          </template>
-          <template #supplierName="{ row }">
-            <div class="cell-primary">{{ row.supplierName }}</div>
-            <div v-if="row.linkedCompanyNameSnapshot" class="cell-secondary">
-              分账主体：{{ row.linkedCompanyNameSnapshot }}
-            </div>
-          </template>
-          <template #amountYuan="{ row }">
-            <span class="amount-cell">¥{{ formatLedgerMoney(row.amountYuan) }}</span>
-          </template>
-          <template #status="{ row }">
-            <t-tag :theme="statusTheme(row.status)" variant="light">
-              {{ row.statusLabel }}
-            </t-tag>
-          </template>
-          <template #actions="{ row }">
-            <t-button size="small" variant="text" theme="primary" @click="openDetail(row.id)">
-              查看详情
-            </t-button>
-          </template>
-        </t-table>
+        <div class="jg-table-region jg-table-region--wide">
+          <t-table
+            :data="items"
+            row-key="id"
+            :bordered="true"
+            :hover="true"
+            :columns="[
+              { colKey: 'code', title: '核销单号 / 发生日期', width: 170 },
+              { colKey: 'project', title: '新项目 / 关联合同', minWidth: 220 },
+              { colKey: 'legacyProjectName', title: '所抵系统外老项目', minWidth: 180 },
+              { colKey: 'supplierName', title: '供应商 / 班组', minWidth: 160 },
+              { colKey: 'amountYuan', title: '抵扣核销金额', width: 150, align: 'right' },
+              { colKey: 'status', title: '状态', width: 135 },
+              { colKey: 'actions', title: '操作', width: 110 }
+            ]"
+          >
+            <template #code="{ row }">
+              <div class="cell-primary">{{ row.code }}</div>
+              <div class="cell-secondary">{{ row.occurredOn }}</div>
+            </template>
+            <template #project="{ row }">
+              <div class="cell-primary">{{ row.project.name }}</div>
+              <div class="cell-secondary">
+                {{ row.sourceKindLabel }} · {{ row.contractCodeSnapshot || row.contractNameSnapshot || "—" }}
+              </div>
+            </template>
+            <template #legacyProjectName="{ row }">
+              <div class="cell-primary">{{ row.legacyProjectName }}</div>
+            </template>
+            <template #supplierName="{ row }">
+              <div class="cell-primary">{{ row.supplierName }}</div>
+              <div v-if="row.linkedCompanyNameSnapshot" class="cell-secondary">
+                分账主体：{{ row.linkedCompanyNameSnapshot }}
+              </div>
+            </template>
+            <template #amountYuan="{ row }">
+              <span class="amount-cell">¥{{ formatLedgerMoney(row.amountYuan) }}</span>
+            </template>
+            <template #status="{ row }">
+              <t-tag :theme="statusTheme(row.status)" variant="light">
+                {{ row.statusLabel }}
+              </t-tag>
+            </template>
+            <template #actions="{ row }">
+              <t-button size="small" variant="text" theme="primary" @click="openDetail(row.id)">
+                查看详情
+              </t-button>
+            </template>
+          </t-table>
+        </div>
       </t-loading>
     </t-card>
   </section>
@@ -360,5 +362,10 @@ onMounted(() => {
 .amount-cell {
   font-weight: 600;
   color: var(--jg-color-text-primary);
+}
+@media (max-width: 767px) {
+  .filter-item {
+    width: 100%;
+  }
 }
 </style>

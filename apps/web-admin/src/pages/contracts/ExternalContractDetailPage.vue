@@ -38,12 +38,14 @@ import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport();
 
 const applicationId = computed(() => String(route.params.applicationId ?? ""));
 const detail = ref<ExternalContractApplicationDetail | null>(null);
@@ -528,7 +530,7 @@ onMounted(() => {
     <t-card v-if="detail" :bordered="true">
       <div class="ext-detail-header">
         <div>
-          <t-space align="center">
+          <t-space align="center" break-line>
             <h2 class="ext-detail-title">{{ detail.contractName }}</h2>
             <t-tag :theme="detail.applicationType === 'outside' ? 'warning' : 'primary'" variant="light">
               {{ typeBadgeText }}
@@ -544,7 +546,7 @@ onMounted(() => {
           </p>
         </div>
 
-        <t-space>
+        <t-space break-line>
           <t-button
             v-if="detail.availableActions.includes('edit')"
             variant="outline"
@@ -620,7 +622,7 @@ onMounted(() => {
         class="ext-section"
       />
 
-      <t-descriptions :column="2" bordered class="ext-section">
+      <t-descriptions :column="isCompact ? 1 : 2" bordered class="ext-section">
         <t-descriptions-item label="甲方（施工企业）">{{ detail.affiliateNameSnapshot }}</t-descriptions-item>
         <t-descriptions-item
           :label="detail.applicationType === 'upward' ? '乙方（我方参与公司）' : '乙方（下游合作单位）'"
@@ -643,13 +645,13 @@ onMounted(() => {
         <t-descriptions-item label="实际签订日期">
           {{ detail.signedAt ? formatBeijingDate(detail.signedAt) : "待双方签章归档时登记" }}
         </t-descriptions-item>
-        <t-descriptions-item label="主要内容摘要" :span="2">
+        <t-descriptions-item label="主要内容摘要" :span="isCompact ? 1 : 2">
           {{ detail.summary }}
         </t-descriptions-item>
-        <t-descriptions-item v-if="detail.paymentTermsSummary" label="付款及结算条款" :span="2">
+        <t-descriptions-item v-if="detail.paymentTermsSummary" label="付款及结算条款" :span="isCompact ? 1 : 2">
           {{ detail.paymentTermsSummary }}
         </t-descriptions-item>
-        <t-descriptions-item v-if="detail.advanceAllowed" label="合同预付款约定" :span="2">
+        <t-descriptions-item v-if="detail.advanceAllowed" label="合同预付款约定" :span="isCompact ? 1 : 2">
           上限 {{ detail.advanceLimitCents ? `${centsTextToYuanText(detail.advanceLimitCents)} 元` : "—" }} ·
           {{ detail.advanceTermsSummary }}
         </t-descriptions-item>
@@ -727,7 +729,7 @@ onMounted(() => {
               </t-radio-group>
             </t-form-item>
             <t-form-item v-else-if="pendingDuties.length === 1" label="当前审批岗位">
-              <t-space align="center" size="small">
+              <t-space align="center" size="small" break-line>
                 <t-tag theme="primary" variant="light">{{ pendingDuties[0].name }}</t-tag>
                 <t-tag v-if="detail.reviewContext.isParallel" theme="default" variant="outline">多人审批</t-tag>
               </t-space>

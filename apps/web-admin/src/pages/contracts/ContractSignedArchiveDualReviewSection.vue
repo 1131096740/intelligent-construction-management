@@ -149,6 +149,12 @@
         class="dual-review-dialog-form"
         @submit.prevent="confirmSubmitForDirector"
       >
+        <t-alert
+          v-if="submitDialogError"
+          theme="error"
+          :message="submitDialogError"
+          class="dual-review-alert"
+        />
         <p>提交后将由合同部主管二次核对并确认归档生效；请先核对文件顺序及本轮签章内容。</p>
         <t-checkbox v-model="submitMatching">我已人工核对原件与本轮合同内容一致</t-checkbox>
         <div class="dual-review-main-actions">
@@ -173,6 +179,12 @@
         class="dual-review-dialog-form"
         @submit.prevent="submitDirectorConfirm"
       >
+        <t-alert
+          v-if="directorConfirmError"
+          theme="error"
+          :message="directorConfirmError"
+          class="dual-review-alert"
+        />
         <p>确认归档后双方签章原件不可替换，合同版本将正式生效。</p>
         <t-checkbox v-model="directorMatching">我已核对双方签章原件清晰完整且与本轮审批合同一致</t-checkbox>
         <div class="dual-review-main-actions">
@@ -197,6 +209,12 @@
         class="dual-review-dialog-form"
         @submit.prevent="submitDirectorReturn"
       >
+        <t-alert
+          v-if="directorReturnError"
+          theme="error"
+          :message="directorReturnError"
+          class="dual-review-alert"
+        />
         <p>退回后合同经办人需按原因补正并重新上传双方签章扫描件。</p>
         <t-textarea
           v-model="returnReason"
@@ -280,10 +298,13 @@ const canDirectorConfirm = ref(false);
 const canDirectorReturn = ref(false);
 
 const submitDialog = ref(false);
+const submitDialogError = ref("");
 const submitMatching = ref(false);
 const directorConfirmDialog = ref(false);
+const directorConfirmError = ref("");
 const directorMatching = ref(false);
 const directorReturnDialog = ref(false);
+const directorReturnError = ref("");
 const returnReason = ref("");
 
 let disposed = false;
@@ -343,15 +364,15 @@ watch(
   { immediate: true }
 );
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, targetError = error) {
   if (busy.value || props.externalBusy) return;
   busy.value = true;
-  error.value = "";
+  targetError.value = "";
   notice.value = "";
   try {
     await action();
   } catch (cause) {
-    error.value = formatUnknownApiError(cause, "归档复核操作未完成，请刷新合同详情后重试");
+    targetError.value = formatUnknownApiError(cause, "归档复核操作未完成，请刷新合同详情后重试");
   } finally {
     busy.value = false;
   }
@@ -419,6 +440,7 @@ function moveFile(index: number, delta: number) {
 
 function openSubmitDialog() {
   submitMatching.value = false;
+  submitDialogError.value = "";
   submitDialog.value = true;
 }
 
@@ -435,7 +457,6 @@ async function confirmSubmitForDirector() {
     documentContentRevision: current.documentContentRevision,
     documentContentFingerprint: current.documentContentFingerprint
   };
-  submitDialog.value = false;
   await run(async () => {
     for (const item of files.value) {
       if (!item.fileId) {
@@ -458,14 +479,16 @@ async function confirmSubmitForDirector() {
       () => !disposed && epoch === scopeEpoch
     );
     if (disposed || epoch !== scopeEpoch) return;
+    submitDialog.value = false;
     files.value = [];
     notice.value = "双方签章原件已提交，等待合同部主管二次确认归档";
     emit("completed", { actor, versionId, kind: "archive_submitted" });
-  });
+  }, submitDialogError);
 }
 
 function openDirectorConfirmDialog() {
   directorMatching.value = false;
+  directorConfirmError.value = "";
   directorConfirmDialog.value = true;
 }
 
@@ -477,7 +500,6 @@ async function submitDirectorConfirm() {
   const versionId = current.contractVersionId;
   const reviewId = review.reviewId;
   const actor = props.actorUserId;
-  directorConfirmDialog.value = false;
   await run(async () => {
     await confirmSignedContractArchiveV2Review(
       versionId,
@@ -489,13 +511,15 @@ async function submitDirectorConfirm() {
       () => !disposed && epoch === scopeEpoch
     );
     if (disposed || epoch !== scopeEpoch) return;
+    directorConfirmDialog.value = false;
     notice.value = "合同部主管已确认双方签章原件归档，合同已正式生效";
     emit("completed", { actor, versionId, kind: "archive_confirmed" });
-  });
+  }, directorConfirmError);
 }
 
 function openDirectorReturnDialog() {
   returnReason.value = "";
+  directorReturnError.value = "";
   directorReturnDialog.value = true;
 }
 
@@ -504,7 +528,7 @@ async function submitDirectorReturn() {
   const review = pendingArchiveReview.value;
   const trimmed = returnReason.value.trim();
   if (!trimmed) {
-    error.value = "请填写退回补正原因";
+    directorReturnError.value = "请填写退回补正原因";
     return;
   }
   if (!canDirectorReturn.value || !current || !review || !props.actorUserId) return;
@@ -523,7 +547,7 @@ async function submitDirectorReturn() {
     directorReturnDialog.value = false;
     notice.value = "已退回双方签章原件，待经办人补正后重新上传";
     emit("completed", { actor, versionId, kind: "archive_returned" });
-  });
+  }, directorReturnError);
 }
 </script>
 

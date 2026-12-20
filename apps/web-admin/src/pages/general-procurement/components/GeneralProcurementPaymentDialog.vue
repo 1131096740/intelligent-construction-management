@@ -673,9 +673,6 @@ defineExpose({
 .gp-payment-dialog__body {
   display: grid;
   gap: var(--jg-space-md);
-  max-height: min(65vh, 520px);
-  overflow-y: auto;
-  padding-right: var(--jg-space-xs);
   min-width: 0;
 }
 
@@ -798,16 +795,17 @@ defineExpose({
 }
 
 @media (max-width: 767px) {
-  .gp-payment-dialog__body {
-    max-height: min(60vh, 460px);
-  }
-
   .gp-payment-dialog__grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .gp-payment-dialog__footer {
-    justify-content: stretch;
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .gp-payment-dialog__footer :deep(.t-button) {
+    width: 100%;
   }
 }
 </style>

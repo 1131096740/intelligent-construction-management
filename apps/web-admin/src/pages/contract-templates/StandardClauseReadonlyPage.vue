@@ -58,7 +58,7 @@
       </template>
       <template #cards>
         <t-card
-          v-for="clause in clauses"
+          v-for="clause in sortedClauses"
           :key="clause.standardClauseVersionId"
           :title="clause.name"
           bordered

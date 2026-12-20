@@ -84,7 +84,6 @@
             :preferences="takeoverTablePrefs"
             :data="sortedRecords"
             empty="暂无历史合同接管记录，点击右上角「新建历史合同接管」开始录入。"
-            hide-mobile-swipe-hint
             @sort-change="handleTakeoverSortChange"
             @reset-preferences="syncLastTakeoverSort"
           >
@@ -850,6 +849,7 @@
       confirm-text="确认推送财务"
       confirm-theme="primary"
       :loading="operation === 'submit'"
+      :error="submitConfirmError"
       @confirm="handleSubmitReview"
     />
 
@@ -865,6 +865,7 @@
       :require-reason="Boolean(snapshot?.requiresFinanceSelfReview)"
       reason-label="自审原因"
       :loading="operation === 'finance_confirm'"
+      :error="financeConfirmError"
       @confirm="handleFinanceConfirm"
     />
 
@@ -877,6 +878,7 @@
       require-reason
       reason-label="退回原因"
       :loading="operation === 'finance_reject'"
+      :error="financeRejectError"
       @confirm="handleFinanceReject"
     />
 
@@ -892,6 +894,7 @@
       :require-reason="Boolean(snapshot?.requiresReviewSelfReview)"
       reason-label="自审原因"
       :loading="operation === 'approve'"
+      :error="approveConfirmError"
       @confirm="handleApproveReview"
     />
 
@@ -904,6 +907,7 @@
       require-reason
       reason-label="退回原因"
       :loading="operation === 'reject'"
+      :error="rejectDialogError"
       @confirm="handleRejectReview"
     />
 
@@ -918,6 +922,7 @@
       :require-reason="abandonDialogAction === 'abandon_application'"
       reason-label="放弃原因"
       :loading="operation === 'abandon'"
+      :error="abandonDialogError"
       @confirm="handleAbandonTakeover"
     />
 
@@ -1356,11 +1361,23 @@ watch(
 );
 
 const submitConfirmVisible = ref(false);
+const submitConfirmError = ref("");
 const financeConfirmVisible = ref(false);
+const financeConfirmError = ref("");
 const financeRejectVisible = ref(false);
+const financeRejectError = ref("");
 const approveConfirmVisible = ref(false);
+const approveConfirmError = ref("");
 const rejectDialogVisible = ref(false);
+const rejectDialogError = ref("");
 const abandonDialogVisible = ref(false);
+const abandonDialogError = ref("");
+watch(submitConfirmVisible, (visible) => { if (visible) submitConfirmError.value = ""; });
+watch(financeConfirmVisible, (visible) => { if (visible) financeConfirmError.value = ""; });
+watch(financeRejectVisible, (visible) => { if (visible) financeRejectError.value = ""; });
+watch(approveConfirmVisible, (visible) => { if (visible) approveConfirmError.value = ""; });
+watch(rejectDialogVisible, (visible) => { if (visible) rejectDialogError.value = ""; });
+watch(abandonDialogVisible, (visible) => { if (visible) abandonDialogError.value = ""; });
 const abandonDialogTargetId = ref("");
 const abandonDialogAction = ref<"delete_pristine_draft" | "abandon_application">("abandon_application");
 const abandonDialogOrigin = ref<"list" | "editor">("editor");
@@ -2013,18 +2030,22 @@ async function handleBillExport() {
 }
 
 async function handleSubmitReview() {
-  submitConfirmVisible.value = false;
+  submitConfirmError.value = "";
   const saved = await saveDraft();
-  if (!saved || !takeoverId.value) return;
+  if (!saved || !takeoverId.value) {
+    submitConfirmError.value = error.value || "草稿尚未保存完成，请检查必填项后重试";
+    return;
+  }
   operation.value = "submit";
   error.value = "";
   try {
     const updated = await submitTakeoverReviewWithCapability(takeoverId.value);
     applySnapshot(updated);
+    submitConfirmVisible.value = false;
     takeoverLeaveGuard.markSubmitted();
     MessagePlugin.success("已推送财务专员/财务主管核对期初金额");
   } catch (failure) {
-    error.value = formatUnknownApiError(failure, "推送财务核对失败");
+    submitConfirmError.value = formatUnknownApiError(failure, "推送财务核对失败");
   } finally {
     operation.value = "";
   }
@@ -2035,10 +2056,9 @@ function openFinanceRejectDialog() {
 }
 
 async function handleFinanceConfirm(payload: { reason: string; password: string }) {
-  financeConfirmVisible.value = false;
   if (!takeoverId.value) return;
   operation.value = "finance_confirm";
-  error.value = "";
+  financeConfirmError.value = "";
   try {
     const updated = await confirmTakeoverFinanceWithCapability(takeoverId.value, {
       historicalSettledYuan: isGenericContract.value ? 0 : historicalSettledYuan.value,
@@ -2047,9 +2067,10 @@ async function handleFinanceConfirm(payload: { reason: string; password: string 
       ...(payload.reason ? { selfReviewReason: payload.reason } : {})
     });
     applySnapshot(updated);
+    financeConfirmVisible.value = false;
     MessagePlugin.success("财务期初金额已确认，已自动转合同部主管复核归档");
   } catch (failure) {
-    error.value = formatUnknownApiError(failure, "财务确认期初金额失败");
+    financeConfirmError.value = formatUnknownApiError(failure, "财务确认期初金额失败");
   } finally {
     operation.value = "";
   }
@@ -2059,14 +2080,14 @@ async function handleFinanceReject(payload: { reason: string }) {
   const reason = payload.reason.trim();
   if (!takeoverId.value || !reason) return;
   operation.value = "finance_reject";
-  error.value = "";
+  financeRejectError.value = "";
   try {
     const updated = await rejectTakeoverFinanceWithCapability(takeoverId.value, reason);
     applySnapshot(updated);
     financeRejectVisible.value = false;
     MessagePlugin.success("已退回经办人修改");
   } catch (failure) {
-    error.value = formatUnknownApiError(failure, "退回修改失败");
+    financeRejectError.value = formatUnknownApiError(failure, "退回修改失败");
   } finally {
     operation.value = "";
   }
@@ -2080,33 +2101,33 @@ async function handleRejectReview(payload: { reason: string }) {
   const reason = payload.reason.trim();
   if (!takeoverId.value || !reason) return;
   operation.value = "reject";
-  error.value = "";
+  rejectDialogError.value = "";
   try {
     const updated = await rejectTakeoverReviewWithCapability(takeoverId.value, reason);
     applySnapshot(updated);
     rejectDialogVisible.value = false;
     MessagePlugin.success("已退回经办人修改");
   } catch (failure) {
-    error.value = formatUnknownApiError(failure, "退回修改失败");
+    rejectDialogError.value = formatUnknownApiError(failure, "退回修改失败");
   } finally {
     operation.value = "";
   }
 }
 
 async function handleApproveReview(payload: { reason: string; password: string }) {
-  approveConfirmVisible.value = false;
   if (!takeoverId.value) return;
   operation.value = "approve";
-  error.value = "";
+  approveConfirmError.value = "";
   try {
     const updated = await approveTakeoverReviewWithCapability(takeoverId.value, {
       confirmationPassword: payload.password,
       ...(payload.reason ? { selfReviewReason: payload.reason } : {})
     });
     applySnapshot(updated);
+    approveConfirmVisible.value = false;
     MessagePlugin.success("复核通过，历史合同已归档生效并进入合同台账");
   } catch (failure) {
-    error.value = formatUnknownApiError(failure, "复核通过失败");
+    approveConfirmError.value = formatUnknownApiError(failure, "复核通过失败");
   } finally {
     operation.value = "";
   }
@@ -2130,7 +2151,7 @@ async function handleAbandonTakeover(payload: { reason: string }) {
   const reason = payload.reason.trim();
   if (action === "abandon_application" && !reason) return;
   operation.value = "abandon";
-  error.value = "";
+  abandonDialogError.value = "";
   try {
     if (action === "delete_pristine_draft") {
       await deleteTakeoverDraftWithCapability(id);
@@ -2149,7 +2170,7 @@ async function handleAbandonTakeover(payload: { reason: string }) {
       await loadList();
     }
   } catch (failure) {
-    error.value = formatUnknownApiError(
+    abandonDialogError.value = formatUnknownApiError(
       failure,
       action === "delete_pristine_draft" ? "删除草稿失败" : "放弃历史合同接管失败"
     );
@@ -2188,6 +2209,7 @@ onMounted(async () => {
 .takeover-title h1 { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-title); overflow-wrap: anywhere; }
 @container jg-page (max-width: 960px) {
   .takeover-header { flex-direction: column; align-items: stretch; }
+  .takeover-title { flex: 0 0 auto; }
   .takeover-actions { width: 100%; }
 }
 .filter-select { width: var(--jg-layout-form-field-min-width-wide); }

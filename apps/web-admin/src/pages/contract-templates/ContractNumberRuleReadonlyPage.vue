@@ -55,7 +55,7 @@
       </template>
       <template #cards>
         <t-card
-          v-for="rule in activeRules"
+          v-for="rule in sortedRules"
           :key="rule.id"
           :title="rule.name"
           bordered

@@ -303,6 +303,7 @@
       :require-reason="Boolean(reviewTarget?.requiresSelfReview)"
       reason-label="自审原因"
       :loading="reviewing"
+      :error="approveError"
       @confirm="handleApprove"
     />
 
@@ -315,6 +316,7 @@
       require-reason
       reason-label="驳回原因"
       :loading="reviewing"
+      :error="rejectError"
       @confirm="handleReject"
     />
 
@@ -609,20 +611,25 @@ async function handleSubmit() {
   }
 }
 
+const approveError = ref("");
+const rejectError = ref("");
+
 function openApproveDialog(item: SimpleOpeningPaidCorrectionView) {
   reviewTarget.value = item;
+  approveError.value = "";
   approveDialogVisible.value = true;
 }
 
 function openRejectDialog(item: SimpleOpeningPaidCorrectionView) {
   reviewTarget.value = item;
+  rejectError.value = "";
   rejectDialogVisible.value = true;
 }
 
 async function handleApprove(payload: { reason: string; password: string }) {
   if (!reviewTarget.value) return;
   reviewing.value = true;
-  error.value = "";
+  approveError.value = "";
   try {
     await reviewCorrectionWithCapability(props.takeoverId, reviewTarget.value.id, {
       decision: "approve",
@@ -634,7 +641,7 @@ async function handleApprove(payload: { reason: string; password: string }) {
     await loadData();
     emit("updated");
   } catch (cause) {
-    error.value = formatUnknownApiError(cause, "复核通过历史期初已付更正失败");
+    approveError.value = formatUnknownApiError(cause, "复核通过历史期初已付更正失败");
   } finally {
     reviewing.value = false;
   }
@@ -644,7 +651,7 @@ async function handleReject(payload: { reason: string }) {
   const reason = payload.reason.trim();
   if (!reviewTarget.value || !reason) return;
   reviewing.value = true;
-  error.value = "";
+  rejectError.value = "";
   try {
     await reviewCorrectionWithCapability(props.takeoverId, reviewTarget.value.id, {
       decision: "reject",
@@ -655,7 +662,7 @@ async function handleReject(payload: { reason: string }) {
     await loadData();
     emit("updated");
   } catch (cause) {
-    error.value = formatUnknownApiError(cause, "驳回历史期初已付更正失败");
+    rejectError.value = formatUnknownApiError(cause, "驳回历史期初已付更正失败");
   } finally {
     reviewing.value = false;
   }

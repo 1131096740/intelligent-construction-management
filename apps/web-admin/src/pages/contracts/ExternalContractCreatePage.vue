@@ -733,7 +733,7 @@ onMounted(() => {
         </div>
 
         <div class="ext-actions">
-          <t-space>
+          <t-space break-line>
             <t-button
               variant="outline"
               :loading="saving"

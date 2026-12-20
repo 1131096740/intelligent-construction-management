@@ -47,15 +47,21 @@
         >
           批量复制
         </t-button>
-        <t-button
-          size="small"
-          variant="text"
-          theme="danger"
-          :disabled="disabled"
-          @click="deleteRows"
+        <t-popconfirm
+          content="确认删除已选中的清单行？删除后需重新录入。"
+          :confirm-btn="{ content: '确认删除', theme: 'danger' }"
+          cancel-btn="取消"
+          @confirm="deleteRows"
         >
-          批量删除
-        </t-button>
+          <t-button
+            size="small"
+            variant="text"
+            theme="danger"
+            :disabled="disabled"
+          >
+            批量删除
+          </t-button>
+        </t-popconfirm>
         <t-button
           size="small"
           variant="text"
@@ -324,7 +330,7 @@
 <script setup lang="ts">
 import { AutoComplete as TAutoComplete } from "tdesign-vue-next";
 import { computed, defineComponent, h, nextTick, reactive, ref, watch } from "vue";
-import { Button, Input, Select, Textarea } from "tdesign-vue-next";
+import { Button, Input, Popconfirm, Select, Textarea } from "tdesign-vue-next";
 import type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "../../../api/simple-contract-workbench.api";
 import { formatNotionBillCell, formatNotionBillMoney, notionBillTaxPresets } from "@jiangkong/shared-domain";
 import { billCellValue, newBillRow, parseSpreadsheet, pasteBillCells, priceBill, setBillCell, tagNames } from "./notion-bill.utils";
@@ -607,7 +613,14 @@ const SlotEditor = defineComponent({
         })]),
         h("div", { class: "bill-actions" }, [
           h(Button, { size: "small", theme: "primary", disabled: !editor.name.trim(), onClick: saveColumn }, () => editor.id ? "保存列" : "添加列"),
-          editor.id && h(Button, { size: "small", variant: "text", theme: "danger", onClick: () => deleteColumn(editor.id) }, () => "删除列")
+          editor.id && h(Popconfirm, {
+            content: "确认删除该列及此列下所有数据？",
+            confirmBtn: { content: "确认删除", theme: "danger" },
+            cancelBtn: "取消",
+            onConfirm: () => deleteColumn(editor.id)
+          }, {
+            default: () => h(Button, { size: "small", variant: "text", theme: "danger" }, () => "删除列")
+          })
         ])
       ];
     };

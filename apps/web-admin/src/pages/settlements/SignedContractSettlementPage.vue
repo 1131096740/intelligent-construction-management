@@ -260,15 +260,21 @@
             >
               提交主管复核
             </t-button>
-            <t-button
+            <t-popconfirm
               v-if="selected?.canUpdate"
-              theme="danger"
-              variant="outline"
-              :loading="busy"
-              @click="removeDraft"
+              content="确认删除这份草稿？删除后无法恢复。"
+              :confirm-btn="{ content: '确认删除', theme: 'danger' }"
+              cancel-btn="保留草稿"
+              @confirm="removeDraft"
             >
-              删除草稿
-            </t-button>
+              <t-button
+                theme="danger"
+                variant="outline"
+                :loading="busy"
+              >
+                删除草稿
+              </t-button>
+            </t-popconfirm>
           </t-space>
           <p
             v-if="amountValidationError"
@@ -283,13 +289,19 @@
         v-if="overview?.canRegister && selected?.state === 'pending_review'"
         class="signed-settlements__actions"
       >
-        <t-button
-          variant="outline"
-          :loading="busy"
-          @click="withdrawPending"
+        <t-popconfirm
+          content="确认撤回为草稿重新修改？"
+          confirm-btn="确认撤回"
+          cancel-btn="取消"
+          @confirm="withdrawPending"
         >
-          撤回为草稿重新修改
-        </t-button>
+          <t-button
+            variant="outline"
+            :loading="busy"
+          >
+            撤回为草稿重新修改
+          </t-button>
+        </t-popconfirm>
       </div>
       <section v-if="selected?.canReview" class="signed-settlements__section" aria-label="主管复核">
         <h2>主管复核</h2>

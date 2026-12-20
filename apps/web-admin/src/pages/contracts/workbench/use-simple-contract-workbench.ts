@@ -150,6 +150,7 @@ export function useSimpleContractWorkbench() {
   const form = ref(newForm("", false));
   const notionBill = ref(emptyNotionBill());
   const snapshot = shallowRef<SimpleContractWorkbench>();
+  const fallbackContractDetail = shallowRef<{ id: string; versionId: string; title: string; stage: string; isEffective: boolean } | null>(null);
   const originalContractInfo = shallowRef<SimpleOriginalContractSummary | null>(null);
   const projects = ref<Array<{ label: string; value: string }>>([]);
   const partyAOptions = ref<Array<{ companyId: string; name: string; creditCode?: string | null }>>([]);
@@ -288,6 +289,7 @@ export function useSimpleContractWorkbench() {
     step.value = 1;
     error.value = "";
     snapshot.value = undefined;
+    fallbackContractDetail.value = null;
     originalContractInfo.value = null;
     wordDirty.value = false;
     previousStatus.value = "";
@@ -311,7 +313,27 @@ export function useSimpleContractWorkbench() {
           if (explicitVersion || !(failure instanceof SimpleWorkbenchApiError) || ![400, 404].includes(failure.status)) throw failure;
           const detail = await fetchContractDetail(routeId);
           expectedVersion = detail.contractVersionId;
-          value = await fetchSimpleContractWorkbench(expectedVersion);
+          try {
+            value = await fetchSimpleContractWorkbench(expectedVersion);
+          } catch (innerFailure) {
+            if (innerFailure instanceof SimpleWorkbenchApiError && [400, 404].includes(innerFailure.status)) {
+              if (sequence !== loadSequence) return;
+              const contractKey = detail.contractId || detail.id || routeId;
+              fallbackContractDetail.value = {
+                id: contractKey,
+                versionId: detail.contractVersionId,
+                title: detail.title,
+                stage: detail.contractLifecycleStage ?? "",
+                isEffective:
+                  detail.contractLifecycleStage === "protected_formal" ||
+                  detail.v2Lifecycle?.state === "archived" ||
+                  detail.richBodyLifecycle?.status === "effective"
+              };
+              error.value = "";
+              return;
+            }
+            throw innerFailure;
+          }
         }
         if (sequence !== loadSequence) return;
         if (value.version.id !== expectedVersion || (explicitVersion && !matchesContract(value, routeId))) {
@@ -565,7 +587,7 @@ export function useSimpleContractWorkbench() {
   }
 
   return {
-    step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, originalContractInfo, richBody, wordDirty, savedAt, previousStatus, loading,
+    step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, fallbackContractDetail, originalContractInfo, richBody, wordDirty, savedAt, previousStatus, loading,
     error, projectError, operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
     status, bodyStale, details, hasUnsavedChanges, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
     queueFiles, removeFile, importBill, exportBill, submit
