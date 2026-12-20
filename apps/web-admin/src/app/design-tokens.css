@@ -460,7 +460,8 @@
   white-space: nowrap;
 }
 
-.jg-money {
+.jg-money,
+.jg-amount {
   font-family: var(--jg-font-family-sans);
   font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;

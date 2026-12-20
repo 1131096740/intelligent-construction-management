@@ -975,13 +975,13 @@ async function refreshPage() {
 }
 
 @container jg-page (max-width: 840px) {
+  .organization-grid {
+    grid-template-columns: 1fr;
+  }
+
   .org-rules-toggle p {
     left: 0;
     right: auto;
-  }
-
-  .organization-grid {
-    grid-template-columns: 1fr;
   }
 
   .filter-bar {

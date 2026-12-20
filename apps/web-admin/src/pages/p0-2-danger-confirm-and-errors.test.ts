@@ -239,7 +239,9 @@ vi.mock("../pages/organization/use-personnel-mobile", () => ({
 }));
 
 vi.mock("../composables/useCompactViewport", () => ({
-  useCompactContainer: () => ref(false)
+  useCompactContainer: () => ref(false),
+  useCompactViewport: () => ref(false),
+  useMobileViewport: () => ref(false)
 }));
 
 import SensitiveActionDialog from "../components/SensitiveActionDialog.vue";

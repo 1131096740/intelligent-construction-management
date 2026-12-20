@@ -37,7 +37,7 @@ defineProps<{
       >
         <slot
           name="actions"
-          v-bind="slotProps"
+          :file="slotProps.file"
         />
       </template>
     </EvidenceFileCards>
