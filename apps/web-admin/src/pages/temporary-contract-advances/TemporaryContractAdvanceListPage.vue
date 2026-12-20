@@ -1154,16 +1154,31 @@ onMounted(async () => {
             v-if="uploadedAttachments.length"
             class="temp-advance-file-list"
           >
-            <t-tag
+            <span
               v-for="file in uploadedAttachments"
               :key="file.id"
-              closable
-              variant="light"
-              theme="primary"
-              @close="removeAttachment(file.id)"
+              class="temp-advance-file-item"
             >
-              {{ file.originalName }}
-            </t-tag>
+              <t-tag
+                variant="light"
+                theme="primary"
+              >
+                {{ file.originalName }}
+              </t-tag>
+              <t-popconfirm
+                theme="danger"
+                content="确认移除该附件？"
+                @confirm="removeAttachment(file.id)"
+              >
+                <t-button
+                  variant="text"
+                  theme="danger"
+                  size="small"
+                >
+                  移除
+                </t-button>
+              </t-popconfirm>
+            </span>
           </div>
         </div>
       </div>
@@ -1381,6 +1396,12 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: var(--jg-space-xs);
   margin-top: var(--jg-space-xs);
+}
+
+.temp-advance-file-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 .temp-advance-dialog-footer {

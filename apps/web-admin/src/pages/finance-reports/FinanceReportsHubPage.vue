@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
+import { useAuthStore } from "../../auth/auth.store";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -11,12 +13,14 @@ import CounterpartyGlobalLedgerTab from "./components/CounterpartyGlobalLedgerTa
 import ProjectsOverviewComparisonTab from "./components/ProjectsOverviewComparisonTab.vue";
 import {
   FINANCE_REPORT_TAB_OPTIONS,
+  canAccessReportRoute,
   normalizeFinanceReportTab,
   type FinanceReportTabKey
 } from "./finance-reports.helpers";
 
 const route = useRoute();
 const router = useRouter();
+const auth = getActivePinia() ? useAuthStore() : null;
 const isCompact = useCompactViewport();
 
 const activeTab = ref<FinanceReportTabKey>(normalizeFinanceReportTab(route.query.tab));
@@ -43,6 +47,9 @@ const internalBankLocation = computed(() => {
     ? { path: "/资金账户/内部银行总表", query: { projectId } }
     : "/资金账户/内部银行总表";
 });
+const canOpenInternalBank = computed(() =>
+  canAccessReportRoute(router, auth?.user, internalBankLocation.value)
+);
 
 function handleTabChange(nextValue: string | number) {
   const normalized = normalizeFinanceReportTab(String(nextValue));
@@ -69,6 +76,7 @@ function handleTabChange(nextValue: string | number) {
   >
     <template #actions>
       <JgBusinessRecordLink
+        v-if="canOpenInternalBank"
         :to="internalBankLocation"
         appearance="button-primary"
         label="进入内部银行总表 →"

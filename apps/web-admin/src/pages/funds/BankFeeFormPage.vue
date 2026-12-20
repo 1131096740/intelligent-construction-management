@@ -523,7 +523,7 @@ onMounted(initPage);
       <t-alert
         v-if="!accountOptions.length"
         theme="warning"
-        message="当前暂无可用的启用公司对公资金账户，无法登记银行扣费（公共现金账户不支持登记银行扣费）。"
+        message="当前暂无已完成期初余额核验的启用公司对公资金账户，请先在「资金账户 → 各公司资金」完成对应公司对公户的期初余额登记与核验后再登记银行扣费（公共现金账户不支持登记银行扣费）。"
       />
 
       <t-card
@@ -600,7 +600,10 @@ onMounted(initPage);
             {{ openingPolicy.postOpeningDisabledReason.value }}
           </p>
           <p
-            v-if="openingPolicy.includedInOpeningDisabledReason.value"
+            v-if="
+              openingPolicy.includedInOpeningDisabledReason.value &&
+                openingPolicy.includedInOpeningDisabledReason.value !== openingPolicy.postOpeningDisabledReason.value
+            "
             class="bank-fee-form__hint"
           >
             {{ openingPolicy.includedInOpeningDisabledReason.value }}
@@ -828,14 +831,20 @@ onMounted(initPage);
             <span class="bank-fee-form__file-name">
               已上传：{{ evidenceFile.originalName }}
             </span>
-            <t-button
-              variant="text"
-              size="small"
-              :disabled="submitting"
-              @click="clearEvidenceFile"
+            <t-popconfirm
+              theme="danger"
+              content="确认移除该附件？"
+              @confirm="clearEvidenceFile"
             >
-              移除附件
-            </t-button>
+              <t-button
+                variant="text"
+                theme="danger"
+                size="small"
+                :disabled="submitting"
+              >
+                移除附件
+              </t-button>
+            </t-popconfirm>
           </div>
         </div>
 

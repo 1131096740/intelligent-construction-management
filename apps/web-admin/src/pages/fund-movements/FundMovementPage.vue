@@ -23,7 +23,7 @@ import {
   useTablePreferences,
   type JgLedgerColumnDefinition
 } from "../../app/use-table-preferences";
-import { centsTextToYuanText } from "../../lib/money";
+import { formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { isSafeInternalHref } from "../../lib/new-tab-navigation";
 import { getActivePinia } from "pinia";
@@ -169,7 +169,7 @@ watch(tablePrefs.storageKey, () => {
 });
 
 function amount(value: string) {
-  return `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value);
 }
 function kindLabel(kind: string) {
   return kindLabels[kind as FundMovementKind] ?? "资金移动";

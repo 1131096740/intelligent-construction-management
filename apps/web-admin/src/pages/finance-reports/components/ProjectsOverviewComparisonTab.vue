@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, toRef } from "vue";
+import { getActivePinia } from "pinia";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { type PrimaryTableCol } from "tdesign-vue-next";
+import { useAuthStore } from "../../../auth/auth.store";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -24,10 +26,12 @@ import {
   buildReportDrilldownQuery,
   formatReportYuan,
   internalBankPositionTag,
-  reportAmountToneClass
+  reportAmountToneClass,
+  resolveReportDrilldownTarget
 } from "../finance-reports.helpers";
 
 const compactRecords = useCompactViewport();
+const auth = getActivePinia() ? useAuthStore() : null;
 
 function mobileProjectFacts(row: ProjectsOverviewComparisonRow): JgMobileRecordFact[] {
   return [
@@ -98,7 +102,7 @@ interface ReportKpiCard {
   value: string;
   tone: string;
   hint: string;
-  to: RouteLocationRaw;
+  to: RouteLocationRaw | null;
 }
 
 const summaryCards = computed<ReportKpiCard[]>(() => {
@@ -107,7 +111,16 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
   const pid = drilldownProjectId.value;
   const projectQuery = buildReportDrilldownQuery({ projectId: pid });
   const listQuery = buildReportDrilldownQuery({ projectId: pid, q: filters.keyword });
-  return [
+  const rawCards: Array<{
+    label: string;
+    value: string;
+    tone: string;
+    hint: string;
+    to: RouteLocationRaw;
+    fallbackTo?: RouteLocationRaw | null;
+    fallbackHint?: string;
+    readonlyHint?: string;
+  }> = [
     {
       label: "对比项目数",
       value: `${s.projectCount} 个`,
@@ -179,6 +192,24 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       to: { path: "/资金账户/内部银行总表", query: projectQuery }
     }
   ];
+  return rawCards.map((card) => {
+    const resolved = resolveReportDrilldownTarget({
+      router,
+      userRoles: auth?.user,
+      to: card.to,
+      hint: card.hint,
+      fallbackTo: card.fallbackTo,
+      fallbackHint: card.fallbackHint,
+      readonlyHint: card.readonlyHint
+    });
+    return {
+      label: card.label,
+      value: card.value,
+      tone: card.tone,
+      hint: resolved.hint,
+      to: resolved.to
+    };
+  });
 });
 
 const columns: PrimaryTableCol<ProjectsOverviewComparisonRow>[] = [
@@ -306,33 +337,58 @@ onMounted(() => {
       class="fr-kpi-grid fr-kpi-grid--five"
       aria-label="多项目经营汇总指标"
     >
-      <RouterLink
+      <template
         v-for="item in summaryCards"
         :key="item.label"
-        :to="item.to"
-        class="fr-kpi-link"
-        :aria-label="`${item.label} ${item.value}，${item.hint}`"
       >
-        <t-card
-          class="fr-kpi-card fr-kpi-card--interactive"
-          :bordered="true"
+        <RouterLink
+          v-if="item.to"
+          :to="item.to"
+          class="fr-kpi-link"
+          :aria-label="`${item.label} ${item.value}，${item.hint}`"
         >
-          <div class="fr-kpi-card__head">
-            <span class="fr-kpi-card__label">{{ item.label }}</span>
-            <span
-              class="fr-kpi-card__arrow"
-              aria-hidden="true"
-            >→</span>
-          </div>
-          <div
-            class="fr-kpi-card__value fr-mono"
-            :class="item.tone"
+          <t-card
+            class="fr-kpi-card fr-kpi-card--interactive"
+            :bordered="true"
           >
-            {{ item.value }}
-          </div>
-          <div class="fr-kpi-card__hint">{{ item.hint }}</div>
-        </t-card>
-      </RouterLink>
+            <div class="fr-kpi-card__head">
+              <span class="fr-kpi-card__label">{{ item.label }}</span>
+              <span
+                class="fr-kpi-card__arrow"
+                aria-hidden="true"
+              >→</span>
+            </div>
+            <div
+              class="fr-kpi-card__value fr-mono"
+              :class="item.tone"
+            >
+              {{ item.value }}
+            </div>
+            <div class="fr-kpi-card__hint">{{ item.hint }}</div>
+          </t-card>
+        </RouterLink>
+        <div
+          v-else
+          class="fr-kpi-link fr-kpi-link--readonly"
+          :aria-label="`${item.label} ${item.value}，${item.hint}`"
+        >
+          <t-card
+            class="fr-kpi-card"
+            :bordered="true"
+          >
+            <div class="fr-kpi-card__head">
+              <span class="fr-kpi-card__label">{{ item.label }}</span>
+            </div>
+            <div
+              class="fr-kpi-card__value fr-mono"
+              :class="item.tone"
+            >
+              {{ item.value }}
+            </div>
+            <div class="fr-kpi-card__hint">{{ item.hint }}</div>
+          </t-card>
+        </div>
+      </template>
     </section>
 
     <JgResultState

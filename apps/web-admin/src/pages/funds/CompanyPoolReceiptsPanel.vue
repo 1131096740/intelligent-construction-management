@@ -211,6 +211,19 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.pool-receipts-panel :deep(.t-loading__parent) {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.pool-receipts-panel .jg-table-region {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 .panel-toolbar {
   display: flex;

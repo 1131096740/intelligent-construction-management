@@ -7,7 +7,7 @@ import { fetchCompanyOwnedBankOptions, fetchFundAdvanceContributorOptions, FundA
 import type { FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { formatYuanDisplay } from "../../lib/money";
 
 const props = defineProps<{ accounts: FundAccount[]; projects: Array<{ id: string; name: string }>; projectId?: string }>();
 const emit = defineEmits<{ saved: [] }>();
@@ -110,7 +110,7 @@ async function loadBankOptions() {
   try {
     const options = await fetchCompanyOwnedBankOptions(companyId);
     if (actor !== actorId.value || scope !== form.scopeKey || mode.value !== "company_owned" || !visible.value) return;
-    bankOptions.value = options.map(row => ({ label: `${row.occurredOn} · ¥${row.amountYuan}`, value: row.value }));
+    bankOptions.value = options.map(row => ({ label: `${row.occurredOn} · ${formatYuanDisplay(row.amountYuan)}`, value: row.value }));
   } catch (failure) {
     if (actor === actorId.value && scope === form.scopeKey) error.value = formatUnknownApiError(failure, "已核验银行入账读取失败");
   }
@@ -211,7 +211,7 @@ async function submit(replay: boolean) {
 
 function openFullScreenAdvanceCreate(projectId?: string) {
   const query = projectId ? { projectId } : undefined;
-  openRouteInNewTab(router, { path: "/资金账户/垫资借款/新建", ...(query ? { query } : {}) });
+  void router.push({ path: "/资金账户/垫资借款/新建", ...(query ? { query } : {}) });
 }
 
 watch(() => [props.projectId, accountOptions.value.length] as const, ([projectId, count]) => {

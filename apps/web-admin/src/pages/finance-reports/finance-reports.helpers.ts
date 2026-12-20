@@ -1,3 +1,5 @@
+import type { RoleKey } from "@jiangkong/shared-domain";
+import type { RouteLocationRaw, Router } from "vue-router";
 import type {
   CompanySubledgerSummaryRow,
   InterCompanyMatrixRow,
@@ -265,4 +267,97 @@ export function sumReportYuanStrings(values: ReadonlyArray<string | null | undef
   const whole = abs / 100n;
   const cents = String(abs % 100n).padStart(2, "0");
   return `${negative ? "-" : ""}${whole.toString()}.${cents}`;
+}
+
+export function subtractReportYuanStrings(
+  left: string | null | undefined,
+  right: string | null | undefined
+): string {
+  const negatedRight =
+    right && right.trim()
+      ? right.trim().startsWith("-")
+        ? right.trim().slice(1)
+        : `-${right.trim()}`
+      : "0.00";
+  return sumReportYuanStrings([left, negatedRight]);
+}
+
+export function resolveCounterpartyPayableAndRetention(row: {
+  settledYuan?: string | null;
+  payableYuan?: string | null;
+  retentionWithheldYuan?: string | null;
+}): { payableYuan: string; retentionWithheldYuan: string } {
+  const settled = row.settledYuan ?? "0.00";
+  if (row.payableYuan !== undefined && row.payableYuan !== null) {
+    const retention =
+      row.retentionWithheldYuan !== undefined && row.retentionWithheldYuan !== null
+        ? row.retentionWithheldYuan
+        : subtractReportYuanStrings(settled, row.payableYuan);
+    return { payableYuan: row.payableYuan, retentionWithheldYuan: retention };
+  }
+  const retention =
+    row.retentionWithheldYuan !== undefined && row.retentionWithheldYuan !== null
+      ? row.retentionWithheldYuan
+      : "0.00";
+  const payable = subtractReportYuanStrings(settled, retention);
+  return { payableYuan: payable, retentionWithheldYuan: retention };
+}
+
+export function canAccessReportRoute(
+  router: Pick<Router, "resolve">,
+  userRoles: { roleKeys?: readonly RoleKey[]; globalRoleKeys?: readonly RoleKey[] } | null | undefined,
+  to: RouteLocationRaw
+): boolean {
+  const resolved = router.resolve(to);
+  if (!resolved.matched.length) return false;
+  const globalRoles = new Set<RoleKey>(userRoles?.globalRoleKeys ?? []);
+  const allRoles = new Set<RoleKey>([...(userRoles?.roleKeys ?? []), ...globalRoles]);
+  for (const record of resolved.matched) {
+    const meta = record.meta as
+      | {
+          accessMode?: string;
+          requiredGlobalRoleKeys?: readonly RoleKey[];
+          requiredRoleKeys?: readonly RoleKey[];
+        }
+      | undefined;
+    if (!meta || meta.accessMode !== "role_scoped") continue;
+    if (Array.isArray(meta.requiredGlobalRoleKeys) && meta.requiredGlobalRoleKeys.length > 0) {
+      if (!meta.requiredGlobalRoleKeys.some((role) => globalRoles.has(role))) {
+        return false;
+      }
+    }
+    if (Array.isArray(meta.requiredRoleKeys) && meta.requiredRoleKeys.length > 0) {
+      if (!meta.requiredRoleKeys.some((role) => allRoles.has(role))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function resolveReportDrilldownTarget(options: {
+  router: Pick<Router, "resolve">;
+  userRoles: { roleKeys?: readonly RoleKey[]; globalRoleKeys?: readonly RoleKey[] } | null | undefined;
+  to: RouteLocationRaw;
+  hint: string;
+  fallbackTo?: RouteLocationRaw | null;
+  fallbackHint?: string;
+  readonlyHint?: string;
+}): { to: RouteLocationRaw | null; hint: string } {
+  if (canAccessReportRoute(options.router, options.userRoles, options.to)) {
+    return { to: options.to, hint: options.hint };
+  }
+  if (
+    options.fallbackTo &&
+    canAccessReportRoute(options.router, options.userRoles, options.fallbackTo)
+  ) {
+    return {
+      to: options.fallbackTo,
+      hint: options.fallbackHint ?? options.hint
+    };
+  }
+  return {
+    to: null,
+    hint: options.readonlyHint ?? "当前岗位只读汇总"
+  };
 }

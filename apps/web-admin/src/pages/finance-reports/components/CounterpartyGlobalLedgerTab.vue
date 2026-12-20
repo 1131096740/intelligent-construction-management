@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, toRef } from "vue";
+import { getActivePinia } from "pinia";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { type PrimaryTableCol } from "tdesign-vue-next";
+import { useAuthStore } from "../../../auth/auth.store";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -29,16 +31,22 @@ import {
   formatReportYuan,
   isNonZeroYuan,
   reportAmountToneClass,
+  resolveCounterpartyPayableAndRetention,
+  resolveReportDrilldownTarget,
   sumReportYuanStrings
 } from "../finance-reports.helpers";
 
 const compactRecords = useCompactViewport();
+const auth = getActivePinia() ? useAuthStore() : null;
 
 function mobileCounterpartyFacts(row: CounterpartyGlobalLedgerRow): JgMobileRecordFact[] {
+  const { payableYuan, retentionWithheldYuan } = resolveCounterpartyPayableAndRetention(row);
   return [
     { key: "scopeCounts", label: "项目 / 合同", value: `${row.projectCount} 项目 / ${row.contractCount} 份` },
     { key: "contractAmount", label: "总签约额", amount: row.contractAmountYuan },
     { key: "settled", label: "累计结算", amount: row.settledYuan },
+    { key: "retentionWithheld", label: "质保金扣留", amount: retentionWithheldYuan },
+    { key: "payable", label: "应付款总额", amount: payableYuan },
     { key: "paidCash", label: "实付现金", amount: row.paidCashYuan },
     { key: "paidLoanOffset", label: "借款抵扣", amount: row.paidLoanOffsetYuan },
     {
@@ -116,16 +124,19 @@ interface ReportKpiCard {
   value: string;
   tone: string;
   hint: string;
-  to: RouteLocationRaw;
+  to: RouteLocationRaw | null;
 }
 
 function mobileDetailContractFacts(row: CounterpartyDetailContractItem): JgMobileRecordFact[] {
+  const { payableYuan, retentionWithheldYuan } = resolveCounterpartyPayableAndRetention(row);
   return [
     { key: "project", label: "所属项目", value: row.projectName || "—", fullWidth: true },
     { key: "company", label: "签约公司", value: row.companyName || "—" },
     { key: "category", label: "合同类型", value: row.categoryLabel || "—" },
     { key: "contractAmount", label: "签约额", amount: row.contractAmountYuan },
     { key: "settled", label: "累计结算", amount: row.settledYuan },
+    { key: "retentionWithheld", label: "质保金扣留", amount: retentionWithheldYuan },
+    { key: "payable", label: "应付款总额", amount: payableYuan },
     { key: "paidCash", label: "实付现金", amount: row.paidCashYuan },
     { key: "paidLoanOffset", label: "借款抵扣", amount: row.paidLoanOffsetYuan },
     { key: "legacyDebtOffset", label: "旧欠抵扣", amount: row.legacyDebtOffsetYuan }
@@ -176,7 +187,16 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
     projectId: projectIdFilter.value,
     q: filters.keyword
   });
-  return [
+  const rawCards: Array<{
+    label: string;
+    value: string;
+    tone: string;
+    hint: string;
+    to: RouteLocationRaw;
+    fallbackTo?: RouteLocationRaw | null;
+    fallbackHint?: string;
+    readonlyHint?: string;
+  }> = [
     {
       label: "往来单位总数",
       value: `${s.counterpartyCount} 家`,
@@ -252,16 +272,41 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       value: formatReportYuan(s.totalInboundAdvancePayableYuan),
       tone: "fr-amount--neutral",
       hint: "查看资金账户",
-      to: { path: "/资金账户", query: buildReportDrilldownQuery({ projectId: projectIdFilter.value }) }
+      to: { path: "/资金账户", query: buildReportDrilldownQuery({ projectId: projectIdFilter.value }) },
+      fallbackTo: {
+        path: "/资金账户/内部银行总表",
+        query: buildReportDrilldownQuery({ projectId: projectIdFilter.value })
+      },
+      fallbackHint: "查看内部银行"
     },
     {
       label: "欠票合计",
       value: formatReportYuan(s.totalUninvoicedYuan),
       tone: "fr-amount--warning",
       hint: "核查发票记录",
-      to: { path: "/全局发票与清分分配", query: baseQuery }
+      to: { path: "/全局发票与清分分配", query: baseQuery },
+      fallbackTo: null,
+      readonlyHint: "点击下方单位行核对欠票明细"
     }
   ];
+  return rawCards.map((card) => {
+    const resolved = resolveReportDrilldownTarget({
+      router,
+      userRoles: auth?.user,
+      to: card.to,
+      hint: card.hint,
+      fallbackTo: card.fallbackTo,
+      fallbackHint: card.fallbackHint,
+      readonlyHint: card.readonlyHint
+    });
+    return {
+      label: card.label,
+      value: card.value,
+      tone: card.tone,
+      hint: resolved.hint,
+      to: resolved.to
+    };
+  });
 });
 
 const ledgerColumns: PrimaryTableCol<CounterpartyGlobalLedgerRow>[] = [
@@ -269,6 +314,8 @@ const ledgerColumns: PrimaryTableCol<CounterpartyGlobalLedgerRow>[] = [
   { colKey: "scopeCounts", title: "项目 / 合同", width: 124, align: "center" },
   { colKey: "contractAmountYuan", title: "总签约额", width: 164, align: "right" },
   { colKey: "settledYuan", title: "累计结算", width: 156, align: "right" },
+  { colKey: "retentionWithheldYuan", title: "质保金扣留", width: 156, align: "right" },
+  { colKey: "payableYuan", title: "应付款总额", width: 164, align: "right" },
   { colKey: "paidCashYuan", title: "实付现金", width: 156, align: "right" },
   { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 152, align: "right" },
   { colKey: "unpaidPayableYuan", title: "应付未付", width: 160, align: "right" },
@@ -287,6 +334,8 @@ const detailContractColumns: PrimaryTableCol<CounterpartyDetailContractItem>[] =
   { colKey: "categoryLabel", title: "合同类型", width: 112 },
   { colKey: "contractAmountYuan", title: "签约额", width: 164, align: "right" },
   { colKey: "settledYuan", title: "累计结算", width: 164, align: "right" },
+  { colKey: "retentionWithheldYuan", title: "质保金扣留", width: 164, align: "right" },
+  { colKey: "payableYuan", title: "应付款总额", width: 164, align: "right" },
   { colKey: "paidCashYuan", title: "实付现金", width: 164, align: "right" },
   { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 164, align: "right" },
   { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
@@ -450,33 +499,58 @@ onMounted(() => {
       class="fr-kpi-grid fr-kpi-grid--four"
       aria-label="供应商全局对账汇总指标"
     >
-      <RouterLink
+      <template
         v-for="item in summaryCards"
         :key="item.label"
-        :to="item.to"
-        class="fr-kpi-link"
-        :aria-label="`${item.label} ${item.value}，${item.hint}`"
       >
-        <t-card
-          class="fr-kpi-card fr-kpi-card--interactive"
-          :bordered="true"
+        <RouterLink
+          v-if="item.to"
+          :to="item.to"
+          class="fr-kpi-link"
+          :aria-label="`${item.label} ${item.value}，${item.hint}`"
         >
-          <div class="fr-kpi-card__head">
-            <span class="fr-kpi-card__label">{{ item.label }}</span>
-            <span
-              class="fr-kpi-card__arrow"
-              aria-hidden="true"
-            >→</span>
-          </div>
-          <div
-            class="fr-kpi-card__value fr-mono"
-            :class="item.tone"
+          <t-card
+            class="fr-kpi-card fr-kpi-card--interactive"
+            :bordered="true"
           >
-            {{ item.value }}
-          </div>
-          <div class="fr-kpi-card__hint">{{ item.hint }}</div>
-        </t-card>
-      </RouterLink>
+            <div class="fr-kpi-card__head">
+              <span class="fr-kpi-card__label">{{ item.label }}</span>
+              <span
+                class="fr-kpi-card__arrow"
+                aria-hidden="true"
+              >→</span>
+            </div>
+            <div
+              class="fr-kpi-card__value fr-mono"
+              :class="item.tone"
+            >
+              {{ item.value }}
+            </div>
+            <div class="fr-kpi-card__hint">{{ item.hint }}</div>
+          </t-card>
+        </RouterLink>
+        <div
+          v-else
+          class="fr-kpi-link fr-kpi-link--readonly"
+          :aria-label="`${item.label} ${item.value}，${item.hint}`"
+        >
+          <t-card
+            class="fr-kpi-card"
+            :bordered="true"
+          >
+            <div class="fr-kpi-card__head">
+              <span class="fr-kpi-card__label">{{ item.label }}</span>
+            </div>
+            <div
+              class="fr-kpi-card__value fr-mono"
+              :class="item.tone"
+            >
+              {{ item.value }}
+            </div>
+            <div class="fr-kpi-card__hint">{{ item.hint }}</div>
+          </t-card>
+        </div>
+      </template>
     </section>
 
     <JgResultState
@@ -574,6 +648,12 @@ onMounted(() => {
         <template #settledYuan="{ row }">
           <span class="fr-mono">{{ formatReportYuan(row.settledYuan) }}</span>
         </template>
+        <template #retentionWithheldYuan="{ row }">
+          <span class="fr-mono">{{ formatReportYuan(resolveCounterpartyPayableAndRetention(row).retentionWithheldYuan) }}</span>
+        </template>
+        <template #payableYuan="{ row }">
+          <span class="fr-mono">{{ formatReportYuan(resolveCounterpartyPayableAndRetention(row).payableYuan) }}</span>
+        </template>
         <template #paidCashYuan="{ row }">
           <span class="fr-mono">{{ formatReportYuan(row.paidCashYuan) }}</span>
         </template>
@@ -642,6 +722,14 @@ onMounted(() => {
           <div class="fr-detail-strip__item">
             <span class="fr-detail-strip__label">累计结算</span>
             <strong class="fr-mono">{{ formatReportYuan(activeRow.settledYuan) }}</strong>
+          </div>
+          <div class="fr-detail-strip__item">
+            <span class="fr-detail-strip__label">质保金扣留</span>
+            <strong class="fr-mono">{{ formatReportYuan(resolveCounterpartyPayableAndRetention(activeRow).retentionWithheldYuan) }}</strong>
+          </div>
+          <div class="fr-detail-strip__item">
+            <span class="fr-detail-strip__label">应付款总额</span>
+            <strong class="fr-mono">{{ formatReportYuan(resolveCounterpartyPayableAndRetention(activeRow).payableYuan) }}</strong>
           </div>
           <div class="fr-detail-strip__item">
             <span class="fr-detail-strip__label">累计已付（实付 + 抵扣）</span>
@@ -736,6 +824,12 @@ onMounted(() => {
               </template>
               <template #settledYuan="{ row }">
                 <span class="fr-mono">{{ formatReportYuan(row.settledYuan) }}</span>
+              </template>
+              <template #retentionWithheldYuan="{ row }">
+                <span class="fr-mono">{{ formatReportYuan(resolveCounterpartyPayableAndRetention(row).retentionWithheldYuan) }}</span>
+              </template>
+              <template #payableYuan="{ row }">
+                <span class="fr-mono">{{ formatReportYuan(resolveCounterpartyPayableAndRetention(row).payableYuan) }}</span>
               </template>
               <template #paidCashYuan="{ row }">
                 <span class="fr-mono">{{ formatReportYuan(row.paidCashYuan) }}</span>

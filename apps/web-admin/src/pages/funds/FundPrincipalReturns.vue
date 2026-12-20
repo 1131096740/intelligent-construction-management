@@ -30,6 +30,7 @@ import {
   validateDirectorProxyReason
 } from "../../lib/payment-execution-role";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
+import { formatYuanDisplay } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import { readPrincipalReturnCommand, runPrincipalReturnCommand } from "./principal-return-command";
 
@@ -1016,9 +1017,9 @@ async function submitReversePayment() {
         class="principal-returns__application"
       >
         <p>
-          <strong>{{ statusNames[application.status] }}</strong> · 申请 ¥{{ application.requestedYuan }}<template v-if="application.approvedYuan !== null">
-            · 批准 ¥{{ application.approvedYuan }}
-          </template> · 已付 ¥{{ application.paidYuan }}
+          <strong>{{ statusNames[application.status] }}</strong> · 申请 {{ formatYuanDisplay(application.requestedYuan) }}<template v-if="application.approvedYuan !== null">
+            · 批准 {{ formatYuanDisplay(application.approvedYuan) }}
+          </template> · 已付 {{ formatYuanDisplay(application.paidYuan) }}
         </p>
         <ul v-if="application.payments.length">
           <li
@@ -1027,7 +1028,7 @@ async function submitReversePayment() {
           >
             <div class="principal-returns__payment-line">
               <span>
-                {{ payment.paidOn }} · {{ accountName(payment.scopeKey) }} · ¥{{ payment.amountYuan }} · {{ payment.evidenceReference }}
+                {{ payment.paidOn }} · {{ accountName(payment.scopeKey) }} · {{ formatYuanDisplay(payment.amountYuan) }} · {{ payment.evidenceReference }}
               </span>
               <t-tag
                 v-if="payment.status === 'reversed'"
@@ -1065,7 +1066,7 @@ async function submitReversePayment() {
                 v-for="line in payment.sourceAllocations"
                 :key="line.sourceBatchId"
               >
-                {{ line.sourceLabel }} · ¥{{ line.amountYuan }}
+                {{ line.sourceLabel }} · {{ formatYuanDisplay(line.amountYuan) }}
               </li>
             </ul>
           </li>
@@ -1179,7 +1180,7 @@ async function submitReversePayment() {
           <t-form-item
             v-for="(source, index) in sources"
             :key="source.id"
-            :label="`来源 ${index + 1} · ${source.sourceName || '待核对来源'} · 可用 ¥${source.amountYuan}`"
+            :label="`来源 ${index + 1} · ${source.sourceName || '待核对来源'} · 可用 ${formatYuanDisplay(source.amountYuan)}`"
           >
             <t-input
               v-model="allocations[source.id!]"

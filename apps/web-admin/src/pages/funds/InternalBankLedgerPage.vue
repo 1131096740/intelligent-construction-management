@@ -117,6 +117,45 @@ const hasActiveFilters = computed(
 
 const poolBreakdownRows = computed(() => buildPoolComponentBreakdownRows(ledger.value));
 
+const totalPhysicalAccountCount = computed(() => ledger.value?.physicalAccounts.length ?? 0);
+const verifiedPhysicalAccountCount = computed(
+  () =>
+    (ledger.value?.physicalAccounts ?? []).filter(
+      (account) => account.hasOpening && account.confirmedBalanceYuan !== null
+    ).length
+);
+const hasUnverifiedPhysicalAccounts = computed(
+  () =>
+    totalPhysicalAccountCount.value > 0 &&
+    verifiedPhysicalAccountCount.value < totalPhysicalAccountCount.value
+);
+const physicalBalanceKpiValue = computed(() => {
+  if (!ledger.value) return "—";
+  if (hasUnverifiedPhysicalAccounts.value) {
+    return `待核对（已核 ${verifiedPhysicalAccountCount.value}/${totalPhysicalAccountCount.value} 户）`;
+  }
+  return formatInternalBankAmount(ledger.value.physicalTotalBalanceYuan);
+});
+const physicalBalanceKpiMeta = computed(() => {
+  if (!ledger.value) return "";
+  if (hasUnverifiedPhysicalAccounts.value) {
+    return `共 ${totalPhysicalAccountCount.value} 个账户，尚有 ${totalPhysicalAccountCount.value - verifiedPhysicalAccountCount.value} 个账户未完成期初核验（已核账户实盘合计 ${formatInternalBankAmount(ledger.value.physicalTotalBalanceYuan)}）`;
+  }
+  return `汇总 ${totalPhysicalAccountCount.value} 个账户（含启用中公司对公户及公共现金）`;
+});
+const reconciliationBannerTheme = computed<"success" | "warning">(() =>
+  ledger.value?.reconciliation.isBalanced && !hasUnverifiedPhysicalAccounts.value
+    ? "success"
+    : "warning"
+);
+const reconciliationBannerTitle = computed(() => {
+  if (!ledger.value) return "";
+  if (hasUnverifiedPhysicalAccounts.value) {
+    return `期初余额待核对（已核 ${verifiedPhysicalAccountCount.value}/${totalPhysicalAccountCount.value} 户）· 暂不判定账实平账`;
+  }
+  return ledger.value.reconciliation.statusLabel;
+});
+
 const physicalAccountColumns: PrimaryTableCol<InternalBankPhysicalAccountItem>[] = [
   { colKey: "accountName", title: "资金账户名称", minWidth: 200, ellipsis: true },
   { colKey: "accountKind", title: "账户类型", width: 140 },
@@ -294,11 +333,14 @@ onMounted(() => {
           :bordered="true"
         >
           <div class="ib-kpi-card__label">物理资金实盘总余额</div>
-          <div class="ib-kpi-card__value ib-kpi-card__value--brand">
-            {{ formatInternalBankAmount(ledger.physicalTotalBalanceYuan) }}
+          <div
+            class="ib-kpi-card__value"
+            :class="hasUnverifiedPhysicalAccounts ? 'ib-amount--warning' : 'ib-kpi-card__value--brand'"
+          >
+            {{ physicalBalanceKpiValue }}
           </div>
           <div class="ib-kpi-card__meta">
-            汇总 {{ ledger.physicalAccounts.length }} 个账户（含启用中公司对公户及公共现金）
+            {{ physicalBalanceKpiMeta }}
           </div>
         </t-card>
 
@@ -346,11 +388,17 @@ onMounted(() => {
       <!-- 账实勾稽强校验横幅 -->
       <t-alert
         v-if="ledger"
-        :theme="ledger.reconciliation.isBalanced ? 'success' : 'warning'"
-        :title="ledger.reconciliation.statusLabel"
+        :theme="reconciliationBannerTheme"
+        :title="reconciliationBannerTitle"
       >
         <template #message>
           <div class="ib-recon-banner">
+            <div
+              v-if="hasUnverifiedPhysicalAccounts"
+              class="ib-recon-banner__formula"
+            >
+              当前尚有 {{ totalPhysicalAccountCount - verifiedPhysicalAccountCount }} 个物理账户未完成期初余额登记与核验（已核 {{ verifiedPhysicalAccountCount }}/{{ totalPhysicalAccountCount }} 户），请先在「资金账户」完成全部账户期初核验后再核对总分平账。
+            </div>
             <div class="ib-recon-banner__formula">
               物理资金实盘总余额
               <strong>{{ formatInternalBankAmount(ledger.reconciliation.physicalTotalBalanceYuan) }}</strong>
@@ -422,6 +470,9 @@ onMounted(() => {
             >
               {{ row.accountKind === "public_cash" ? "公共现金" : "公司对公户" }}
             </t-tag>
+          </template>
+          <template #asOfDate="{ row }">
+            <span class="ib-mono">{{ row.asOfDate || "—" }}</span>
           </template>
           <template #confirmedBalanceYuan="{ row }">
             <span
@@ -703,6 +754,9 @@ onMounted(() => {
             scroll-mode="natural"
             empty="该项目在核对日后暂无动余额资金流入或流出记录"
           >
+            <template #occurredDate="{ row }">
+              <span class="ib-mono">{{ row.occurredDate || "—" }}</span>
+            </template>
             <template #summary="{ row }">
               <div class="ib-flow-summary">
                 <div class="ib-flow-summary__title">{{ row.summary }}</div>
@@ -902,6 +956,10 @@ onMounted(() => {
 
 .ib-amount--negative {
   color: var(--jg-color-danger);
+}
+
+.ib-amount--warning {
+  color: var(--jg-color-warning);
 }
 
 .ib-amount--neutral {

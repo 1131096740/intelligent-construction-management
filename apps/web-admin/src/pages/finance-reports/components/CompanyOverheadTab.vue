@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
+import { getActivePinia } from "pinia";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { type PrimaryTableCol } from "tdesign-vue-next";
+import { useAuthStore } from "../../../auth/auth.store";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -26,10 +28,12 @@ import {
   buildReportDrilldownQuery,
   formatReportYuan,
   isNonZeroYuan,
-  reportAmountToneClass
+  reportAmountToneClass,
+  resolveReportDrilldownTarget
 } from "../finance-reports.helpers";
 
 const compactRecords = useCompactViewport();
+const auth = getActivePinia() ? useAuthStore() : null;
 
 function mobileMonthlyFacts(row: CompanyOverheadMonthlyRow): JgMobileRecordFact[] {
   return [
@@ -140,7 +144,7 @@ interface OverheadKpiCard {
   meta: string;
   tone: string;
   hint: string;
-  to: RouteLocationRaw;
+  to: RouteLocationRaw | null;
 }
 
 const summaryCards = computed<OverheadKpiCard[]>(() => {
@@ -153,7 +157,14 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
     dateTo: periodRange.dateTo
   });
   const projectQuery = buildReportDrilldownQuery({ projectId: projectIdFilter.value });
-  return [
+  const rawCards: Array<{
+    label: string;
+    value: string;
+    meta: string;
+    tone: string;
+    hint: string;
+    to: RouteLocationRaw;
+  }> = [
     {
       label: "公司日常员工报销",
       value: formatReportYuan(s.reimbursementExpenseYuan),
@@ -203,6 +214,22 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
       to: { path: "/资金流水", query: periodQuery }
     }
   ];
+  return rawCards.map((card) => {
+    const resolved = resolveReportDrilldownTarget({
+      router,
+      userRoles: auth?.user,
+      to: card.to,
+      hint: card.hint
+    });
+    return {
+      label: card.label,
+      value: card.value,
+      meta: card.meta,
+      tone: card.tone,
+      hint: resolved.hint,
+      to: resolved.to
+    };
+  });
 });
 
 const monthlyColumns: PrimaryTableCol<CompanyOverheadMonthlyRow>[] = [
@@ -366,35 +393,62 @@ onMounted(() => {
       class="fr-kpi-grid fr-kpi-grid--three"
       aria-label="公司日常费用汇总指标"
     >
-      <RouterLink
+      <template
         v-for="item in summaryCards"
         :key="item.label"
-        :to="item.to"
-        class="fr-kpi-link"
-        :aria-label="`${item.label} ${item.value}，${item.hint}`"
       >
-        <t-card
-          class="fr-kpi-card fr-kpi-card--interactive"
-          :bordered="true"
+        <RouterLink
+          v-if="item.to"
+          :to="item.to"
+          class="fr-kpi-link"
+          :aria-label="`${item.label} ${item.value}，${item.hint}`"
         >
-          <div class="fr-kpi-card__head">
-            <span class="fr-kpi-card__label">{{ item.label }}</span>
-            <span
-              class="fr-kpi-card__arrow"
-              aria-hidden="true"
-            >→</span>
-          </div>
-          <div
-            class="fr-kpi-card__value fr-mono"
-            :class="item.tone"
+          <t-card
+            class="fr-kpi-card fr-kpi-card--interactive"
+            :bordered="true"
           >
-            {{ item.value }}
-          </div>
-          <div class="fr-kpi-card__meta">
-            {{ item.meta }} · <span class="fr-kpi-card__hint">{{ item.hint }}</span>
-          </div>
-        </t-card>
-      </RouterLink>
+            <div class="fr-kpi-card__head">
+              <span class="fr-kpi-card__label">{{ item.label }}</span>
+              <span
+                class="fr-kpi-card__arrow"
+                aria-hidden="true"
+              >→</span>
+            </div>
+            <div
+              class="fr-kpi-card__value fr-mono"
+              :class="item.tone"
+            >
+              {{ item.value }}
+            </div>
+            <div class="fr-kpi-card__meta">
+              {{ item.meta }} · <span class="fr-kpi-card__hint">{{ item.hint }}</span>
+            </div>
+          </t-card>
+        </RouterLink>
+        <div
+          v-else
+          class="fr-kpi-link fr-kpi-link--readonly"
+          :aria-label="`${item.label} ${item.value}，${item.hint}`"
+        >
+          <t-card
+            class="fr-kpi-card"
+            :bordered="true"
+          >
+            <div class="fr-kpi-card__head">
+              <span class="fr-kpi-card__label">{{ item.label }}</span>
+            </div>
+            <div
+              class="fr-kpi-card__value fr-mono"
+              :class="item.tone"
+            >
+              {{ item.value }}
+            </div>
+            <div class="fr-kpi-card__meta">
+              {{ item.meta }} · <span class="fr-kpi-card__hint">{{ item.hint }}</span>
+            </div>
+          </t-card>
+        </div>
+      </template>
     </section>
 
     <JgResultState

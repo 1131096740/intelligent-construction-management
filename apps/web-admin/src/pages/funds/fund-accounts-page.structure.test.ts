@@ -7,6 +7,7 @@ import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import type { FundAccountsReadModel, FundBalanceRegistration } from "../../api/fund-account.api";
+import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 import { formatFundRegistrationKindLabel, formatFundRegistrationStatusLabel } from "./fund-account-ledger.helpers";
 
 const srcRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -146,6 +147,7 @@ function compileFundAccountsPage(mocks: {
       };
     }
     if (name === "../../api/error-message") return { formatUnknownApiError: (_e: unknown, fallback: string) => fallback };
+    if (name === "../../lib/money") return { formatCentsDisplay, formatYuanDisplay };
     if (name === "../../lib/new-tab-navigation") return { openRouteInNewTab: vi.fn() };
     if (name === "./fund-account-ledger.helpers") {
       return {
@@ -481,7 +483,7 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     await flush();
 
     expect(findNodes(accRoot, (node) => node.tag === "TAlert" && String(node.props.message ?? "").includes("会计只读查账视图"))).toHaveLength(1);
-    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "transfers-custody")).toHaveLength(0);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "transfers-custody")).toHaveLength(1);
     expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "accounts")).toHaveLength(1);
     expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "receipts")).toHaveLength(1);
     expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "principal-returns")).toHaveLength(1);
@@ -671,7 +673,8 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     const priorSection = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "原有效登记")[0];
     expect(priorSection).toBeDefined();
     expect(collectText(priorSection)).toContain("期初余额登记");
-    expect(collectText(priorSection)).toContain("¥50,000.0000");
+    expect(collectText(priorSection)).toContain("¥50,000.00");
+    expect(collectText(priorSection)).not.toContain(".0000");
     app.unmount();
   });
 

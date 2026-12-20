@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { fetchFundReview, fetchFundAccount, fetchFundBalanceRegistration, fetchFundAccounts, fetchFundAccountTabBadges, registerFundOpening, requestFundCorrection, confirmFundCorrection, returnFundCorrection, withdrawFundCorrection, type FundAccount, type FundAccountSource, type FundAccountTabBadges, type FundRegisteredPayment, type FundAccountsReadModel, type FundBalanceRegistration } from "../../api/fund-account.api";
 import { fetchFundAdvances, type FundAdvanceRecord } from "../../api/fund-account-advance.api";
@@ -36,6 +36,7 @@ import FundAccountTransfers from "./FundAccountTransfers.vue";
 import PublicCashHandoverPanel from "./PublicCashHandoverPanel.vue";
 import FundAccountLedgerPanel from "./components/FundAccountLedgerPanel.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { formatYuanDisplay } from "../../lib/money";
 import { formatFundRegistrationKindLabel, formatFundRegistrationStatusLabel } from "./fund-account-ledger.helpers";
 const auth = useAuthStore();
 const route = useRoute();
@@ -106,6 +107,9 @@ const canOperateFundTabs = computed(() =>
 const isAccountantReadonly = computed(() =>
   !canOperateFundTabs.value && userRoleSet.value.has("finance_accountant")
 );
+const canViewTransfersCustodyTab = computed(() =>
+  canOperateFundTabs.value || isAccountantReadonly.value
+);
 const canRegisterNonOperatingIncome = computed(() =>
   data.value.accounts.some(account => account.canRegisterAdvance)
 );
@@ -132,7 +136,12 @@ function tabToGroup(tab: string): FundAccountGroup {
 }
 function normalizeAllowedTab(tab: unknown): string {
   if (typeof tab !== "string" || !VALID_FUND_TABS.has(tab)) return "cash";
-  if (!canOperateFundTabs.value && !READONLY_FUND_TABS.has(tab)) return "history";
+  if (!canOperateFundTabs.value && !READONLY_FUND_TABS.has(tab)) {
+    if (canViewTransfersCustodyTab.value && (tab === "transfers" || tab === "handover")) {
+      return tab;
+    }
+    return "history";
+  }
   return tab;
 }
 const activeView = ref(normalizeAllowedTab(route.query.tab));
@@ -163,20 +172,14 @@ const editing = ref<FundAccount | null>(null);
 const mode = ref<"opening" | "correction">("opening");
 const saving = ref(false);
 const formError = ref("");
+const openingFormErrorRef = ref<HTMLElement | null>(null);
 const success = ref("");
 const sources = ref<FundAccountSource[]>([]);
 const coveredExecutionIds = ref<string[]>([]);
 const coverageConfirmed = ref(false);
-const coveragePaymentLabel = (payment: FundRegisteredPayment) => `${payment.code} · ${payment.paidAt} · ¥${payment.amountYuan} · ${payment.registeredByName} · ${payment.openingEvidence}`;
+const coveragePaymentLabel = (payment: FundRegisteredPayment) => `${payment.code} · ${payment.paidAt} · ${formatYuanDisplay(payment.amountYuan)} · ${payment.registeredByName} · ${payment.openingEvidence}`;
 const coverageOptions = computed(() => (editing.value?.registeredPayments ?? []).map(payment=>({label:coveragePaymentLabel(payment),value:payment.executionId})));
-function formatYuanWithCommas(value: string) {
-  const trimmed = value.trim();
-  const match = /^(-?)(\d+)(\.\d+)?$/u.exec(trimmed);
-  if (!match) return trimmed;
-  const [, sign, intPart, fracPart = ""] = match;
-  return `${sign}${intPart.replace(/\B(?=(\d{3})+(?!\d))/gu, ",")}${fracPart}`;
-}
-const availableAmount = (value: string | null) => value === null ? "可用金额待核对" : `¥${formatYuanWithCommas(value)}`;
+const availableAmount = (value: string | null) => value === null ? "可用金额待核对" : formatYuanDisplay(value);
 const lineageOptions = ref<Array<{label:string;value:string}>>([]);
 const today = () => chinaDateOnly();
 const form = reactive({ balanceYuan: "", asOfDate: today(), evidenceReference: "", reconciliationNote: "", reason: "", idempotencyKey: "", claimInitialCustody: true });
@@ -273,7 +276,7 @@ const myReturnedItems = computed(() => {
     items.push({
       key: `ret-backfill:${item.id}`,
       title: `${item.accountName} · 线下补录（${item.code}）`,
-      subtitle: `${item.businessTypeLabel} · ¥${formatYuanWithCommas(item.paidAmountYuan)} · 付款日 ${item.paidOn}`,
+      subtitle: `${item.businessTypeLabel} · ${formatYuanDisplay(item.paidAmountYuan)} · 付款日 ${item.paidOn}`,
       detailPath: `/线下已付补录/${encodeURIComponent(item.id)}`,
       editPath: `/线下已付补录/${encodeURIComponent(item.id)}/修改`
     });
@@ -283,7 +286,7 @@ const myReturnedItems = computed(() => {
     items.push({
       key: `ret-cr:${item.id}`,
       title: `${item.project?.name || "多项目混池（公司统筹）"} · 项目现金回流（${item.code}）`,
-      subtitle: `实收 ¥${formatYuanWithCommas(item.netCashReceivedYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      subtitle: `实收 ${formatYuanDisplay(item.netCashReceivedYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/项目现金回流/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/项目现金回流/${encodeURIComponent(item.id)}/修改`
     });
@@ -293,7 +296,7 @@ const myReturnedItems = computed(() => {
     items.push({
       key: `ret-adv:${item.id}`,
       title: `${item.accountName} · 垫资/借款（${item.code}）`,
-      subtitle: `本金 ¥${formatYuanWithCommas(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      subtitle: `本金 ${formatYuanDisplay(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/垫资借款/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/垫资借款/${encodeURIComponent(item.id)}/修改`
     });
@@ -303,7 +306,7 @@ const myReturnedItems = computed(() => {
     items.push({
       key: `ret-noi:${item.id}`,
       title: `${item.accountName} · 营业外收入（${item.code}）`,
-      subtitle: `${item.incomeCategoryLabel} · ¥${formatYuanWithCommas(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      subtitle: `${item.incomeCategoryLabel} · ${formatYuanDisplay(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/营业外收入/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/营业外收入/${encodeURIComponent(item.id)}/修改`
     });
@@ -313,7 +316,7 @@ const myReturnedItems = computed(() => {
     items.push({
       key: `ret-pool:${item.id}`,
       title: `${item.accountName} · 统筹资金入账（${item.code}）`,
-      subtitle: `${item.receiptCategoryLabel} · ¥${formatYuanWithCommas(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      subtitle: `${item.receiptCategoryLabel} · ${formatYuanDisplay(item.amountYuan)} · 到账日 ${item.receivedOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/统筹资金入账/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/统筹资金入账/${encodeURIComponent(item.id)}/修改`
     });
@@ -331,7 +334,7 @@ const myReturnedItems = computed(() => {
     items.push({
       key: `ret-prb:${item.id}`,
       title: `${channelLabel} · 已归还本金补录（${item.code}）`,
-      subtitle: `冲抵出资方：${item.contributorNameSnapshot}${thirdPartyNote} · ¥${formatYuanWithCommas(item.amountYuan)} · 付款日 ${item.paidOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      subtitle: `冲抵出资方：${item.contributorNameSnapshot}${thirdPartyNote} · ${formatYuanDisplay(item.amountYuan)} · 付款日 ${item.paidOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/已归还本金补录/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/已归还本金补录/${encodeURIComponent(item.id)}/修改`
     });
@@ -341,7 +344,7 @@ const myReturnedItems = computed(() => {
     items.push({
       key: `ret-bf:${item.id}`,
       title: `${item.companyName} · 银行扣费（${item.code}）`,
-      subtitle: `${item.feeCategoryLabel} · ¥${formatYuanWithCommas(item.amountYuan)} · 扣费日 ${item.occurredOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
+      subtitle: `${item.feeCategoryLabel} · ${formatYuanDisplay(item.amountYuan)} · 扣费日 ${item.occurredOn}${item.returnReason ? ` · 退回原因：${item.returnReason}` : ""}`,
       detailPath: `/资金账户/银行扣费/${encodeURIComponent(item.id)}`,
       editPath: `/资金账户/银行扣费/${encodeURIComponent(item.id)}/修改`
     });
@@ -360,7 +363,7 @@ const targetMetrics = computed(() => {
 });
 const projectOptions = computed(() => data.value.projects.map(project => ({ label: project.name, value: project.id })));
 const projectName = (source: Pick<FundAccountSource, "projectStatus" | "projectId">) => source.projectStatus === "project" ? data.value.projects.find(project => project.id === source.projectId)?.name ?? "原登记项目" : source.projectStatus === "company_daily" ? "公司日常（不属于项目）" : "项目归属待核对";
-const amount = (value: string | null) => value === null ? "余额待核对（未知）" : `¥${formatYuanWithCommas(value)}`;
+const amount = (value: string | null) => value === null ? "余额待核对（未知）" : formatYuanDisplay(value);
 let loadRevision = 0;
 let todoDetailsRevision = 0;
 function clearTodoDetails() {
@@ -581,7 +584,7 @@ async function open(account: FundAccount, kind: "opening" | "correction") {
   try {
     const loadedAccount = await fetchFundAccount(account.scopeKey);
     if (revision !== selectionRevision) return;
-    lineageOptions.value = loadedAccount.sources.map((original, no) => ({label: `原来源${no + 1}：${original.sourceName || "出资方待核对"} · ${original.amountYuan ?? "可用分摊待核对"}元`, value: original.id!}));
+    lineageOptions.value = loadedAccount.sources.map((original, no) => ({label: `原来源${no + 1}：${original.sourceName || "出资方待核对"} · ${original.amountYuan ? formatYuanDisplay(original.amountYuan) : "可用分摊待核对"}`, value: original.id!}));
     mode.value = kind; formError.value = ""; success.value = "";
     Object.assign(form, {
       balanceYuan: kind === "correction" ? loadedAccount.balanceYuan ?? "" : "",
@@ -609,7 +612,23 @@ const balanceInput = computed(() => ({
   ...(mode.value === "opening" && editing.value?.kind === "public_cash" && form.claimInitialCustody ? { claimInitialCustody: true } : { claimInitialCustody: undefined }),
   ...(mode.value === "correction" ? {coveredExecutionIds:[...coveredExecutionIds.value]} : {})
 }));
+const openingFormErrorTick = ref(0);
+watch(openingFormErrorTick, () => {
+  if (!formError.value) return;
+  void nextTick(() => {
+    openingFormErrorRef.value?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  });
+});
+const balanceFormValidationError = computed(() => {
+  if (!form.asOfDate.trim()) return "请选择核对日期";
+  if (!form.evidenceReference.trim()) return "请填写核对依据";
+  if (!form.reconciliationNote.trim()) return "请填写核对说明";
+  if (!form.reason.trim()) return "请填写登记或更正原因";
+  return "";
+});
 async function submitOpeningBalance() {
+  const validationError = balanceFormValidationError.value;
+  if (validationError) { formError.value = validationError; openingFormErrorTick.value += 1; return; }
   saving.value = true; formError.value = "";
   const input = balanceInput.value;
   const request = registerFundOpening(input);
@@ -619,13 +638,15 @@ async function submitOpeningBalance() {
       openingDialogBaseline.value = "";
     }
     success.value = "期初登记已保存，未新增收入，也未再次扣减历史支出"; await load();
-  }, failure => { formError.value = formatUnknownApiError(failure, "登记失败，输入与重试凭据已保留"); });
+  }, failure => { formError.value = formatUnknownApiError(failure, "登记失败，输入与重试凭据已保留"); openingFormErrorTick.value += 1; });
   saving.value = false;
 }
 async function submitCorrectionBalance() {
+  const validationError = balanceFormValidationError.value;
+  if (validationError) { formError.value = validationError; openingFormErrorTick.value += 1; return; }
   const coveredPaymentCount = coverageOptions.value.length;
   const coverageWasConfirmed = coverageConfirmed.value;
-  if (coveredPaymentCount && !coverageWasConfirmed) { formError.value = "请明确本次核对金额已包含的实付清单，并确认未勾选实付继续扣减"; return; }
+  if (coveredPaymentCount && !coverageWasConfirmed) { formError.value = "请明确本次核对金额已包含的实付清单，并确认未勾选实付继续扣减"; openingFormErrorTick.value += 1; return; }
   saving.value = true; formError.value = "";
   const input = balanceInput.value;
   const request = requestFundCorrection(input);
@@ -635,7 +656,7 @@ async function submitCorrectionBalance() {
       openingDialogBaseline.value = "";
     }
     success.value = "余额核对更正已提交，财务主管复核前有效余额保持原登记"; await load();
-  }, failure => { formError.value = formatUnknownApiError(failure, "登记失败，输入与重试凭据已保留"); });
+  }, failure => { formError.value = formatUnknownApiError(failure, "登记失败，输入与重试凭据已保留"); openingFormErrorTick.value += 1; });
   saving.value = false;
 }
 async function openReview(row: FundBalanceRegistration) {
@@ -713,28 +734,32 @@ function canBackfillAccount(account: FundAccount): boolean {
   return roles.has("finance_staff") || roles.has("finance_director");
 }
 function openOfflineBackfill(scopeKey: string) {
-  openRouteInNewTab(router, { path: "/线下已付补录/新建", query: { account: scopeKey } });
+  void router.push({ path: "/线下已付补录/新建", query: { account: scopeKey } });
 }
 function openBankFeeCreate(scopeKey: string) {
-  openRouteInNewTab(router, { path: "/资金账户/银行扣费/新建", query: { account: scopeKey } });
+  void router.push({ path: "/资金账户/银行扣费/新建", query: { account: scopeKey } });
 }
 function openOfflineBackfillDetail(id: string) {
-  openRouteInNewTab(router, `/线下已付补录/${encodeURIComponent(id)}`);
+  void router.push(`/线下已付补录/${encodeURIComponent(id)}`);
 }
 function openNonOperatingIncomeCreate() {
-  openRouteInNewTab(router, "/资金账户/营业外收入/新建");
+  void router.push("/资金账户/营业外收入/新建");
 }
 function openCompanyPoolReceiptCreate() {
-  openRouteInNewTab(router, "/资金账户/统筹资金入账/新建");
+  void router.push("/资金账户/统筹资金入账/新建");
 }
 function openInternalBankLedger() {
-  openRouteInNewTab(router, "/资金账户/内部银行总表");
+  void router.push("/资金账户/内部银行总表");
 }
 function openFundReceiptRoute(path: string) {
+  if (path.startsWith("/资金账户/") || path.startsWith("/线下已付补录/")) {
+    void router.push(path);
+    return;
+  }
   openRouteInNewTab(router, path);
 }
 function resumeFormDraft(draft: UserFormDraftSummary) {
-  openRouteInNewTab(router, buildUserFormDraftRoutePath(draft.formKey, draft.id));
+  void router.push(buildUserFormDraftRoutePath(draft.formKey, draft.id));
 }
 function openEvidenceById(registrationId: string) {
   const row = findHistoryRowById(registrationId);
@@ -751,10 +776,19 @@ function openWithdrawalById(registrationId: string) {
 function openLedgerDetail(detailPath: string) {
   if (detailPath.startsWith("/资金账户?tab=")) {
     const tab = detailPath.slice("/资金账户?tab=".length).split("&")[0];
-    if (VALID_FUND_TABS.has(tab) && (canOperateFundTabs.value || READONLY_FUND_TABS.has(tab))) {
+    if (
+      VALID_FUND_TABS.has(tab) &&
+      (canOperateFundTabs.value ||
+        READONLY_FUND_TABS.has(tab) ||
+        (canViewTransfersCustodyTab.value && (tab === "transfers" || tab === "handover")))
+    ) {
       activeView.value = tab;
       return;
     }
+    return;
+  }
+  if (detailPath.startsWith("/资金账户/") || detailPath.startsWith("/线下已付补录/")) {
+    void router.push(detailPath);
     return;
   }
   openRouteInNewTab(router, detailPath);
@@ -969,7 +1003,7 @@ onMounted(load);
           >
             <div class="fund-accounts__pending-meta">
               <strong>{{ item.accountName }} · 线下补录（{{ item.code }}）</strong>
-              <span>{{ item.businessTypeLabel }} · 实付 ¥{{ formatYuanWithCommas(item.paidAmountYuan) }} · 付款日 {{ item.paidOn }} · 制单人：{{ item.createdByName }} · {{ item.summary }}</span>
+              <span>{{ item.businessTypeLabel }} · 实付 {{ formatYuanDisplay(item.paidAmountYuan) }} · 付款日 {{ item.paidOn }} · 制单人：{{ item.createdByName }} · {{ item.summary }}</span>
             </div>
             <div class="fund-accounts__actions">
               <t-button
@@ -997,7 +1031,7 @@ onMounted(load);
           >
             <div class="fund-accounts__pending-meta">
               <strong>{{ item.project?.name || '多项目混池（公司统筹）' }} · 项目现金回流（{{ item.code }}）</strong>
-              <span>实收现金 ¥{{ formatYuanWithCommas(item.netCashReceivedYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
+              <span>实收现金 {{ formatYuanDisplay(item.netCashReceivedYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
             </div>
             <div class="fund-accounts__actions">
               <t-button
@@ -1017,7 +1051,7 @@ onMounted(load);
           >
             <div class="fund-accounts__pending-meta">
               <strong>{{ item.accountName }} · 垫资/借款（{{ item.code }}）</strong>
-              <span>本金 ¥{{ formatYuanWithCommas(item.amountYuan) }} · 出资方：{{ item.contributorNameSnapshot || '待核对' }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
+              <span>本金 {{ formatYuanDisplay(item.amountYuan) }} · 出资方：{{ item.contributorNameSnapshot || '待核对' }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
             </div>
             <div class="fund-accounts__actions">
               <t-button
@@ -1037,7 +1071,7 @@ onMounted(load);
           >
             <div class="fund-accounts__pending-meta">
               <strong>{{ item.accountName }} · 营业外收入（{{ item.code }}）</strong>
-              <span>{{ item.incomeCategoryLabel }} · 实收 ¥{{ formatYuanWithCommas(item.amountYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
+              <span>{{ item.incomeCategoryLabel }} · 实收 {{ formatYuanDisplay(item.amountYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
             </div>
             <div class="fund-accounts__actions">
               <t-button
@@ -1057,7 +1091,7 @@ onMounted(load);
           >
             <div class="fund-accounts__pending-meta">
               <strong>{{ item.accountName }} · 统筹资金入账（{{ item.code }}）</strong>
-              <span>{{ item.receiptCategoryLabel }} · ¥{{ formatYuanWithCommas(item.amountYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
+              <span>{{ item.receiptCategoryLabel }} · {{ formatYuanDisplay(item.amountYuan) }} · 到账日 {{ item.receivedOn }} · 制单人：{{ item.createdByName }}</span>
             </div>
             <div class="fund-accounts__actions">
               <t-button
@@ -1077,7 +1111,7 @@ onMounted(load);
           >
             <div class="fund-accounts__pending-meta">
               <strong>{{ item.project.name }} · 老项目旧欠抵扣（{{ item.code }}）</strong>
-              <span>所抵老项目：{{ item.legacyProjectName }} · 供应商：{{ item.supplierName }} · ¥{{ formatYuanWithCommas(item.amountYuan) }}</span>
+              <span>所抵老项目：{{ item.legacyProjectName }} · 供应商：{{ item.supplierName }} · {{ formatYuanDisplay(item.amountYuan) }}</span>
             </div>
             <div class="fund-accounts__actions">
               <t-button
@@ -1102,7 +1136,7 @@ onMounted(load);
                 <template v-if="item.thirdPartyPayeeEnabled && item.actualPayeeName">
                   （第三方代收：{{ item.actualPayeeName }}）
                 </template>
-                · 归还 ¥{{ formatYuanWithCommas(item.amountYuan) }} · 付款日 {{ item.paidOn }} · 制单人：{{ item.createdByName }}
+                · 归还 {{ formatYuanDisplay(item.amountYuan) }} · 付款日 {{ item.paidOn }} · 制单人：{{ item.createdByName }}
               </span>
             </div>
             <div class="fund-accounts__actions">
@@ -1124,7 +1158,7 @@ onMounted(load);
             <div class="fund-accounts__pending-meta">
               <strong>{{ item.companyName }} · 历史银行扣费（{{ item.code }}）</strong>
               <span>
-                {{ item.feeCategoryLabel }} · ¥{{ formatYuanWithCommas(item.amountYuan) }} · 扣费日 {{ item.occurredOn }} · 制单人：{{ item.createdBy.name }}
+                {{ item.feeCategoryLabel }} · {{ formatYuanDisplay(item.amountYuan) }} · 扣费日 {{ item.occurredOn }} · 制单人：{{ item.createdBy.name }}
               </span>
             </div>
             <div class="fund-accounts__actions">
@@ -1219,7 +1253,7 @@ onMounted(load);
             </template>
           </t-tab-panel>
           <t-tab-panel
-            v-if="canOperateFundTabs"
+            v-if="canViewTransfersCustodyTab"
             value="transfers-custody"
             label="内部调拨与保管"
           />
@@ -1256,7 +1290,7 @@ onMounted(load);
         </t-tabs>
       </div>
       <div
-        v-if="activeGroup === 'accounts' || activeGroup === 'receipts' || (canOperateFundTabs && activeGroup === 'transfers-custody')"
+        v-if="activeGroup === 'accounts' || activeGroup === 'receipts' || (canViewTransfersCustodyTab && activeGroup === 'transfers-custody')"
         class="fund-accounts__subtabs"
         role="tablist"
         aria-label="子视图切换"
@@ -1358,7 +1392,7 @@ onMounted(load);
             </t-tag>
           </t-button>
         </template>
-        <template v-else-if="canOperateFundTabs && activeGroup === 'transfers-custody'">
+        <template v-else-if="canViewTransfersCustodyTab && activeGroup === 'transfers-custody'">
           <t-button
             :theme="activeView === 'transfers' ? 'primary' : 'default'"
             :variant="activeView === 'transfers' ? 'base' : 'outline'"
@@ -1412,10 +1446,11 @@ onMounted(load);
           :can-operate="canOperateFundTabs"
         />
         <FundAccountTransfers
-          v-if="canOperateFundTabs && activeView === 'transfers'"
+          v-if="canViewTransfersCustodyTab && activeView === 'transfers'"
           :accounts="data.accounts"
           :projects="data.projects"
           :account-loading="loading"
+          :can-operate="canOperateFundTabs"
           @refresh-accounts="load"
         />
         <FundPrincipalReturns
@@ -1424,7 +1459,10 @@ onMounted(load);
           :account-loading="loading"
           @refresh-accounts="load"
         />
-        <PublicCashHandoverPanel v-if="canOperateFundTabs && activeView === 'handover'" />
+        <PublicCashHandoverPanel
+          v-if="canViewTransfersCustodyTab && activeView === 'handover'"
+          :can-operate="canOperateFundTabs"
+        />
         <div
           v-if="(activeView === 'cash' || activeView === 'company') && loading && !data.accounts.length && !error"
           class="fund-accounts__cards"
@@ -1583,7 +1621,7 @@ onMounted(load);
                     :key="source.id || index"
                     class="fund-accounts__source-row"
                   >
-                    <span>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ projectName(source) }}<span v-if="source.originalContributorName !== undefined"> · 原到账出资方：{{ source.originalContributorName || '待核对' }}</span><span v-if="source.pendingAllocation">（原核对 ¥{{ source.reconciledAmountYuan }}，实付分摊待核对）</span></span>
+                    <span>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ projectName(source) }}<span v-if="source.originalContributorName !== undefined"> · 原到账出资方：{{ source.originalContributorName || '待核对' }}</span><span v-if="source.pendingAllocation">（原核对 {{ formatYuanDisplay(source.reconciledAmountYuan) }}，实付分摊待核对）</span></span>
                     <strong class="jg-money">{{ availableAmount(source.amountYuan) }}</strong>
                   </li>
                 </ul>
@@ -1593,7 +1631,7 @@ onMounted(load);
               v-if="account.unallocatedPaymentAmountYuan && account.unallocatedPaymentAmountYuan !== '0.0000'"
               class="fund-account-row__warn"
             >
-              已扣实付 ¥{{ formatYuanWithCommas(account.unallocatedPaymentAmountYuan) }} 的来源分摊待核对；账户余额已扣减，不会再向各来源重复扣款。
+              已扣实付 {{ formatYuanDisplay(account.unallocatedPaymentAmountYuan) }} 的来源分摊待核对；账户余额已扣减，不会再向各来源重复扣款。
             </p>
             <p class="fund-account-row__note">
               来源金额是同一余额的归属明细，不是另一份账户余额或新到账。
@@ -1641,7 +1679,7 @@ onMounted(load);
       >
         <div class="fund-accounts__payment">
           <strong>{{ payment.code }}</strong>
-          <strong>¥{{ payment.amountYuan }}</strong>
+          <strong>{{ formatYuanDisplay(payment.amountYuan) }}</strong>
         </div>
         <p>{{ payment.paidAt }} · {{ payment.registeredByName }} · {{ payment.openingEvidence }}</p>
       </t-card>
@@ -1680,7 +1718,7 @@ onMounted(load);
             v-for="(source, index) in targetReview.sources"
             :key="source.id || index"
           >
-            ¥{{ source.amountYuan }} · {{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ projectName(source) }}
+            {{ formatYuanDisplay(source.amountYuan) }} · {{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ projectName(source) }}
           </li>
         </ul>
       </t-card>
@@ -1728,6 +1766,16 @@ onMounted(load);
       :close-on-overlay-click="false"
       @close="closeEditing"
     >
+      <div
+        v-if="formError"
+        ref="openingFormErrorRef"
+        class="fund-accounts__dialog-error"
+      >
+        <t-alert
+          theme="error"
+          :message="formError"
+        />
+      </div>
       <t-alert
         theme="warning"
         message="先核对实际余额与依据。历史支出已包含在期初；差额不自动登记为收入。余额未知留空，已知为零才填0。核对日期须早于后续要从该账户登记付款的日期。"
@@ -1752,7 +1800,7 @@ onMounted(load);
             v-model="form.asOfDate"
             value-type="YYYY-MM-DD"
             aria-label="核对日期"
-            placeholder="请选择核对日期（须早于待登记付款日期）"
+            placeholder="请选择核对日期"
           />
         </t-form-item>
         <t-form-item
@@ -1876,11 +1924,6 @@ onMounted(load);
           添加来源归属
         </t-button>
       </t-form>
-      <t-alert
-        v-if="formError"
-        theme="error"
-        :message="formError"
-      />
       <template #footer>
         <t-button
           variant="outline"
@@ -1932,7 +1975,7 @@ onMounted(load);
         >
           <div class="fund-accounts__payment">
             <strong>{{ payment.code }}</strong>
-            <strong>¥{{ payment.amountYuan }}</strong>
+            <strong>{{ formatYuanDisplay(payment.amountYuan) }}</strong>
           </div>
           <p>{{ payment.paidAt }} · {{ payment.registeredByName }} · {{ payment.openingEvidence }}</p>
         </t-card>
@@ -2423,6 +2466,10 @@ onMounted(load);
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--jg-space-sm);
+}
+
+.fund-accounts__dialog-error {
+  margin-bottom: var(--jg-space-sm);
 }
 
 p,
