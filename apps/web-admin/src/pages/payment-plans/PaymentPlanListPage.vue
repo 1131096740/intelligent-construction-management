@@ -94,7 +94,7 @@ const tablePrefs = useTablePreferences<PaymentPlanSummary>({
 
 const canCreate = computed(() => Boolean(createCapability.value?.canCreate));
 const createBlockedReason = computed(
-  () => createCapability.value?.blockedReason ?? "当前账号无权新建项目资金计划"
+  () => createCapability.value?.blockedReason?.trim() || "当前账号无权新建项目资金计划"
 );
 
 const ledgerCountText = computed(() => `共 ${totalCount.value} 份资金计划`);

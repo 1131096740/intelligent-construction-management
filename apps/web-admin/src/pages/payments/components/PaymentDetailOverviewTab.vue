@@ -348,4 +348,16 @@ const latestSnapshotSummaryItems = computed(() => {
     border-left: 0;
   }
 }
+
+@container jg-page (min-width: 768px) and (max-width: 960px) {
+  .meta-grid > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  .meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

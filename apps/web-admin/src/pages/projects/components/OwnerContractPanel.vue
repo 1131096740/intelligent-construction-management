@@ -32,7 +32,9 @@ import {
 } from "../../../lib/contract-pricing-mode";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
@@ -44,6 +46,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   changed: [];
 }>();
+
+const isCompact = useCompactViewport();
 
 const data = ref<ProjectOwnerContractsListResponse | null>(null);
 const loading = ref(false);
@@ -168,19 +172,49 @@ function resolveContractContractorName(row: ProjectOwnerContractItemReadModel): 
 const pricingMethodOptions = CONTRACT_PRICING_MODE_OPTIONS;
 
 const columns = computed<PrimaryTableCol[]>(() => [
-  { colKey: "contractCode", title: "业主主合同编号", width: 170 },
-  { colKey: "contractName", title: "合同名称", minWidth: 200 },
-  { colKey: "ownerName", title: "业主单位（甲方）", minWidth: 180 },
+  { colKey: "contractCode", title: "业主主合同编号", width: 148 },
+  { colKey: "contractName", title: "合同名称", minWidth: 168 },
+  { colKey: "ownerName", title: "业主单位（甲方）", minWidth: 144 },
   {
     colKey: "contractorParty",
     title: isSelfOperated.value ? "我方总包公司（乙方）" : "施工企业（乙方）",
-    minWidth: 180
+    minWidth: 144
   },
   { colKey: "effectiveAmount", title: "当前有效总额（元）", width: 170, align: "right", className: "jg-money" },
-  { colKey: "signedAt", title: "签订日期", width: 120 },
-  { colKey: "status", title: "状态", width: 120 },
-  { colKey: "operation", title: "操作", width: 250, fixed: "right" }
+  { colKey: "signedAt", title: "签订日期", width: 112 },
+  { colKey: "status", title: "状态", width: 112 },
+  { colKey: "operation", title: "操作", width: 196 }
 ]);
+
+function mobileContractFacts(row: ProjectOwnerContractItemReadModel): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "ownerName", label: "业主单位（甲方）", value: row.ownerName || "—", fullWidth: true },
+    {
+      key: "contractorParty",
+      label: isSelfOperated.value ? "我方总包公司" : "施工企业",
+      value: resolveContractContractorName(row),
+      fullWidth: true
+    },
+    { key: "signedAt", label: "签订日期", value: formatBeijingDate(row.signedAt), mono: true }
+  ];
+  if (row.amountNature === "uncapped" && row.estimatedAmountCents) {
+    facts.push({
+      key: "estimated",
+      label: "预估参考",
+      value: `${centsTextToYuanText(row.estimatedAmountCents)} 元`,
+      mono: true
+    });
+  }
+  if (row.supplementDeltaCents && row.supplementDeltaCents !== "0") {
+    facts.push({
+      key: "supplementDelta",
+      label: "补充协议调整",
+      value: `${centsTextToYuanText(row.supplementDeltaCents)} 元`,
+      mono: true
+    });
+  }
+  return facts;
+}
 
 const actionDialogMeta = computed(() => {
   const modal = actionModal.value;
@@ -853,13 +887,102 @@ defineExpose({ openRecord, reload: load });
     </div>
 
     <t-loading :loading="loading" :delay="200" show-overlay>
-      <div class="owner-contract-panel__table-wrap">
-      <t-table
+      <div
+        v-if="isCompact"
+        class="owner-contract-panel__mobile-list"
+      >
+        <template v-if="data?.contracts.length">
+          <JgMobileRecordCard
+            v-for="row in data.contracts"
+            :key="row.id"
+            :title="row.contractName"
+            :code="row.contractCode"
+            :status-label="statusLabel(row.status)"
+            :status-tone="statusTheme(row.status)"
+            :amount-cents="row.effectiveAmountCents"
+            amount-empty-text="无固定总价"
+            amount-label="当前有效总额"
+            :facts="mobileContractFacts(row)"
+          >
+            <template
+              v-if="row.selfConfirmed"
+              #tags
+            >
+              <t-tag
+                size="small"
+                variant="outline"
+              >
+                主管自认
+              </t-tag>
+            </template>
+            <template #actions>
+              <t-link
+                theme="primary"
+                @click="
+                  openProtectedFilePreview(
+                    row.fileId,
+                    '业主主合同原件',
+                    `${row.contractName}（${row.contractCode}）原件`,
+                    `${row.contractCode || row.contractName}-业主主合同原件.pdf`,
+                    [`业主：${row.ownerName}`, `签订日期：${formatBeijingDate(row.signedAt)}`]
+                  )
+                "
+              >
+                查看原件
+              </t-link>
+              <t-link
+                v-if="row.availableActions.includes('confirm')"
+                theme="primary"
+                @click="openAction({ kind: 'confirm_contract', contract: row })"
+              >
+                确认生效
+              </t-link>
+              <t-link
+                v-if="row.availableActions.includes('return')"
+                theme="danger"
+                @click="openAction({ kind: 'return_contract', contract: row })"
+              >
+                退回
+              </t-link>
+              <t-link
+                v-if="row.availableActions.includes('withdraw')"
+                @click="openAction({ kind: 'withdraw_contract', contract: row })"
+              >
+                撤回
+              </t-link>
+              <t-link
+                v-if="row.availableActions.includes('record_supplement')"
+                theme="primary"
+                @click="openSupplement(row)"
+              >
+                登记补充协议
+              </t-link>
+              <t-link
+                v-if="row.availableActions.includes('void')"
+                theme="danger"
+                @click="openAction({ kind: 'void_contract', contract: row })"
+              >
+                作废
+              </t-link>
+            </template>
+          </JgMobileRecordCard>
+        </template>
+        <t-empty
+          v-else
+          description="当前项目暂未登记业主主合同"
+        />
+      </div>
+      <div
+        v-else
+        class="jg-table-region jg-table-region--wide"
+      >
+        <div class="owner-contract-panel__table-wrap">
+          <t-table
         row-key="id"
         size="small"
         :columns="columns"
         :data="data?.contracts ?? []"
-        :scroll="{ x: 1280 }"
+        :scroll="{ x: 1180 }"
         empty="当前项目暂未登记业主主合同"
       >
         <template #contractorParty="{ row }">
@@ -942,6 +1065,7 @@ defineExpose({ openRecord, reload: load });
           </t-space>
         </template>
       </t-table>
+        </div>
       </div>
 
       <div
@@ -1249,6 +1373,12 @@ defineExpose({ openRecord, reload: load });
   min-width: 0;
   width: 100%;
   overflow-x: auto;
+}
+
+.owner-contract-panel__mobile-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
 }
 
 .owner-contract-panel__header {

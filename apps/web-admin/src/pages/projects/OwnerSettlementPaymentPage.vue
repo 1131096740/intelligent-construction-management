@@ -3,7 +3,10 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { getActivePinia } from "pinia";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
-import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
+import {
+  PROJECT_OVERVIEW_READ_ROLE_KEYS,
+  normalizeBusinessAmount
+} from "@jiangkong/shared-domain";
 import {
   fetchProjects,
   type CreatePrivateFileDownloadTicketPayload,
@@ -39,9 +42,11 @@ import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import UpwardRemittanceFundLinkagePanel from "./components/UpwardRemittanceFundLinkagePanel.vue";
 import { useUpwardRemittanceFundLinkage } from "./components/useUpwardRemittanceFundLinkage";
 import {
@@ -62,6 +67,15 @@ const POSITIVE_YUAN_2DP_PATTERN = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/u;
 const route = useRoute();
 const router = useRouter();
 const auth = getActivePinia() ? useAuthStore() : null;
+const isCompact = useCompactViewport();
+const canViewProjectOverview = computed(() => {
+  const user = auth?.user;
+  if (!user) return false;
+  const roles = new Set([...(user.globalRoleKeys ?? []), ...(user.roleKeys ?? [])]);
+  return PROJECT_OVERVIEW_READ_ROLE_KEYS.some(
+    (role) => role !== "super_admin" && roles.has(role)
+  );
+});
 
 const projects = ref<ProjectOptionReadModel[]>([]);
 const loadingProjects = ref(false);
@@ -71,6 +85,7 @@ const overview = ref<OwnerSettlementPaymentOverview | null>(null);
 const projectProfile = ref<ProjectOperatingProfileReadModel | null>(null);
 const loadingOverview = ref(false);
 const loadError = ref("");
+const loadErrorIsPermission = ref(false);
 const successMessage = ref("");
 const voucherActionError = ref("");
 const voucherBusyId = ref("");
@@ -101,7 +116,7 @@ const disableFutureDate = computed(() => ({
 }));
 
 const isOperatingLedgerEnabled = computed(() =>
-  Boolean(overview.value?.operatingLedgerEffectiveDate)
+  !loadError.value && Boolean(overview.value?.operatingLedgerEffectiveDate)
 );
 
 const canRecordSettlement = computed(
@@ -236,6 +251,33 @@ const paymentColumns: PrimaryTableCol<OwnerPaymentLedgerItem>[] = [
   { colKey: "recordedByName", title: "登记人", width: 110, ellipsis: true },
   { colKey: "recordedAt", title: "登记时间", width: 160 }
 ];
+
+function mobileSettlementFacts(row: OwnerSettlementLedgerItem): JgMobileRecordFact[] {
+  return [
+    { key: "ownerName", label: "业主名称", value: row.ownerName || "—", fullWidth: true },
+    { key: "settledAt", label: "结算日期", value: formatBeijingDate(row.settledAt), mono: true },
+    { key: "recordedBy", label: "登记人", value: row.recordedByName || "—" },
+    ...(row.remark ? [{ key: "remark", label: "说明", value: row.remark, fullWidth: true }] : []),
+    { key: "recordedAt", label: "登记时间", value: formatBeijingDateTime(row.recordedAt), mono: true, fullWidth: true }
+  ];
+}
+
+function mobilePaymentFacts(row: OwnerPaymentLedgerItem): JgMobileRecordFact[] {
+  return [
+    { key: "ownerName", label: "付款业主", value: row.ownerName || "—", fullWidth: true },
+    { key: "paidAt", label: "付款日期", value: formatBeijingDate(row.paidAt), mono: true },
+    { key: "recordedBy", label: "登记人", value: row.recordedByName || "—" },
+    ...(row.remark ? [{ key: "remark", label: "说明", value: row.remark, fullWidth: true }] : []),
+    { key: "recordedAt", label: "登记时间", value: formatBeijingDateTime(row.recordedAt), mono: true, fullWidth: true }
+  ];
+}
+
+function isPermissionApiError(error: unknown): boolean {
+  if (typeof error === "object" && error !== null && "status" in error) {
+    return (error as { status?: unknown }).status === 403;
+  }
+  return false;
+}
 
 function extractUploadRequestKeys(files: readonly UploadFile[]): string[] {
   return files
@@ -770,6 +812,7 @@ async function loadOverview(projectId = selectedProjectId.value) {
   const requestId = ++overviewRequestSeq;
   loadingOverview.value = true;
   loadError.value = "";
+  loadErrorIsPermission.value = false;
   voucherActionError.value = "";
   try {
     const [data, profile] = await Promise.all([
@@ -783,7 +826,10 @@ async function loadOverview(projectId = selectedProjectId.value) {
     if (requestId !== overviewRequestSeq) return;
     overview.value = null;
     projectProfile.value = null;
-    loadError.value = formatUnknownApiError(error, "加载业主结算与收款失败");
+    loadErrorIsPermission.value = isPermissionApiError(error);
+    loadError.value = loadErrorIsPermission.value
+      ? formatUnknownApiError(error, "当前账号无权查看该项目的业主结算与收款")
+      : formatUnknownApiError(error, "加载业主结算与收款失败");
   } finally {
     if (requestId === overviewRequestSeq) {
       loadingOverview.value = false;
@@ -813,6 +859,7 @@ async function handleProjectChange(value: unknown) {
 async function loadProjects() {
   loadingProjects.value = true;
   loadError.value = "";
+  loadErrorIsPermission.value = false;
   try {
     const list = await fetchProjects();
     projects.value = list;
@@ -827,7 +874,11 @@ async function loadProjects() {
       overview.value = null;
     }
   } catch (error) {
-    loadError.value = formatUnknownApiError(error, "加载项目列表失败");
+    overview.value = null;
+    loadErrorIsPermission.value = isPermissionApiError(error);
+    loadError.value = loadErrorIsPermission.value
+      ? formatUnknownApiError(error, "当前账号无权查看项目列表")
+      : formatUnknownApiError(error, "加载项目列表失败");
   } finally {
     loadingProjects.value = false;
   }
@@ -900,7 +951,7 @@ defineExpose({
     >
       <template #actions>
         <JgBusinessRecordLink
-          v-if="selectedProjectId"
+          v-if="selectedProjectId && canViewProjectOverview"
           :to="{ path: '/项目经营', query: { projectId: selectedProjectId } }"
           appearance="button-outline"
           label="查看项目经营"
@@ -960,7 +1011,7 @@ defineExpose({
           经营账启用日：{{ overview.operatingLedgerEffectiveDate }}
         </t-tag>
         <t-tag
-          v-else-if="overview && !overview.operatingLedgerEffectiveDate"
+          v-else-if="overview && !loadError && !overview.operatingLedgerEffectiveDate"
           size="small"
           variant="light"
           theme="warning"
@@ -986,7 +1037,7 @@ defineExpose({
     />
 
     <t-alert
-      v-if="overview && !isOperatingLedgerEnabled"
+      v-if="overview && !loadError && !isOperatingLedgerEnabled"
       theme="warning"
       message="该项目尚未启用项目经营账，请先在「项目经营 → 项目设置」启用项目经营账后再登记业主结算与付款。"
     />
@@ -1003,13 +1054,14 @@ defineExpose({
       v-if="loadError || (loadingOverview && !overview) || (!loadingProjects && projects.length === 0)"
       :loading="loadingOverview && !overview"
       :has-results="Boolean(overview)"
-      :error="loadError"
+      :error="loadErrorIsPermission ? '' : loadError"
+      :permission-reason="loadErrorIsPermission ? loadError : ''"
       empty-title="暂无可查看的项目"
       empty-description="当前账号下暂无已分配项目，请联系项目负责人或综合部。"
       @retry="loadOverview"
     />
 
-    <template v-if="overview">
+    <template v-if="overview && !loadError">
       <section
         class="owner-control-grid"
         aria-label="项目经营控制对照"
@@ -1141,8 +1193,84 @@ defineExpose({
             value="settlements"
             :label="`业主每期结算（${settlements.length} 条）`"
           >
-            <JgLedgerTable
-              :data="settlements"
+            <div
+              v-if="isCompact"
+              class="owner-mobile-card-list"
+            >
+              <t-loading
+                v-if="loadingOverview && !settlements.length"
+                text="正在加载业主结算"
+              />
+              <template v-else-if="settlements.length">
+                <JgMobileRecordCard
+                  v-for="row in settlements"
+                  :key="row.id"
+                  :title="row.periodLabel || '业主结算'"
+                  :amount="row.amountYuan"
+                  amount-label="结算金额"
+                  :amount-tone="isNegativeYuan(row.amountYuan) ? 'risk' : 'neutral'"
+                  :facts="mobileSettlementFacts(row)"
+                >
+                  <template
+                    v-if="row.isHistorical || isNegativeYuan(row.amountYuan)"
+                    #tags
+                  >
+                    <t-tag
+                      v-if="row.isHistorical"
+                      size="small"
+                      variant="light"
+                      theme="default"
+                    >
+                      历史期次
+                    </t-tag>
+                    <t-tag
+                      v-if="isNegativeYuan(row.amountYuan)"
+                      size="small"
+                      variant="light"
+                      theme="danger"
+                    >
+                      冲减
+                    </t-tag>
+                  </template>
+                  <template
+                    v-if="row.voucherFileId"
+                    #actions
+                  >
+                    <t-button
+                      size="small"
+                      variant="outline"
+                      theme="primary"
+                      :loading="voucherBusyId === `${row.voucherFileId}:preview`"
+                      :disabled="Boolean(voucherBusyId)"
+                      @click="openVoucherFile(row.voucherFileId, 'preview', '业主结算')"
+                    >
+                      预览凭证
+                    </t-button>
+                    <t-button
+                      size="small"
+                      variant="outline"
+                      theme="default"
+                      :loading="voucherBusyId === `${row.voucherFileId}:download`"
+                      :disabled="Boolean(voucherBusyId)"
+                      @click="openVoucherFile(row.voucherFileId, 'download', '业主结算')"
+                    >
+                      下载凭证
+                    </t-button>
+                  </template>
+                </JgMobileRecordCard>
+              </template>
+              <JgResultState
+                v-else
+                empty-title="暂无业主结算记录"
+                empty-description="点击右上角「登记业主结算」即可按期补录或新增"
+              />
+            </div>
+            <div
+              v-show="!isCompact"
+              class="jg-table-region jg-table-region--wide"
+            >
+              <JgLedgerTable
+                :data="settlements"
               :columns="settlementColumns"
               row-key="id"
               :loading="loadingOverview"
@@ -1230,18 +1358,88 @@ defineExpose({
                 </div>
                 <span v-else>—</span>
               </template>
-              <template #recordedAt="{ row }">
-                <span class="jg-money">{{ formatBeijingDateTime(row.recordedAt) }}</span>
-              </template>
-            </JgLedgerTable>
+                <template #recordedAt="{ row }">
+                  <span class="jg-money">{{ formatBeijingDateTime(row.recordedAt) }}</span>
+                </template>
+              </JgLedgerTable>
+            </div>
           </t-tab-panel>
 
           <t-tab-panel
             value="payments"
             :label="`业主实际付款（${payments.length} 条）`"
           >
-            <JgLedgerTable
-              :data="payments"
+            <div
+              v-if="isCompact"
+              class="owner-mobile-card-list"
+            >
+              <t-loading
+                v-if="loadingOverview && !payments.length"
+                text="正在加载业主收款"
+              />
+              <template v-else-if="payments.length">
+                <JgMobileRecordCard
+                  v-for="row in payments"
+                  :key="row.id"
+                  :title="row.periodLabel || '业主付款'"
+                  :status-label="row.status === 'pending_confirm' ? '待确认' : undefined"
+                  :status-tone="row.status === 'pending_confirm' ? 'warning' : undefined"
+                  :amount="row.amountYuan"
+                  amount-label="实付金额"
+                  amount-tone="inflow"
+                  :facts="mobilePaymentFacts(row)"
+                >
+                  <template
+                    v-if="row.isHistorical"
+                    #tags
+                  >
+                    <t-tag
+                      size="small"
+                      variant="light"
+                      theme="default"
+                    >
+                      历史期次
+                    </t-tag>
+                  </template>
+                  <template
+                    v-if="row.voucherFileId"
+                    #actions
+                  >
+                    <t-button
+                      size="small"
+                      variant="outline"
+                      theme="primary"
+                      :loading="voucherBusyId === `${row.voucherFileId}:preview`"
+                      :disabled="Boolean(voucherBusyId)"
+                      @click="openVoucherFile(row.voucherFileId, 'preview', '业主付款')"
+                    >
+                      预览凭证
+                    </t-button>
+                    <t-button
+                      size="small"
+                      variant="outline"
+                      theme="default"
+                      :loading="voucherBusyId === `${row.voucherFileId}:download`"
+                      :disabled="Boolean(voucherBusyId)"
+                      @click="openVoucherFile(row.voucherFileId, 'download', '业主付款')"
+                    >
+                      下载凭证
+                    </t-button>
+                  </template>
+                </JgMobileRecordCard>
+              </template>
+              <JgResultState
+                v-else
+                empty-title="暂无业主付款记录"
+                empty-description="点击右上角「登记业主付款」即可按期补录或新增"
+              />
+            </div>
+            <div
+              v-show="!isCompact"
+              class="jg-table-region jg-table-region--wide"
+            >
+              <JgLedgerTable
+                :data="payments"
               :columns="paymentColumns"
               row-key="id"
               :loading="loadingOverview"
@@ -1323,10 +1521,11 @@ defineExpose({
                 </div>
                 <span v-else>—</span>
               </template>
-              <template #recordedAt="{ row }">
-                <span class="jg-money">{{ formatBeijingDateTime(row.recordedAt) }}</span>
-              </template>
-            </JgLedgerTable>
+                <template #recordedAt="{ row }">
+                  <span class="jg-money">{{ formatBeijingDateTime(row.recordedAt) }}</span>
+                </template>
+              </JgLedgerTable>
+            </div>
           </t-tab-panel>
         </t-tabs>
       </section>
@@ -1840,6 +2039,13 @@ defineExpose({
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-body);
+}
+
+.owner-mobile-card-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-sm);
 }
 
 @media (max-width: 1023px) {

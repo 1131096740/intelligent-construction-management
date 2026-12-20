@@ -53,6 +53,7 @@
           对上已签补录
         </t-button>
         <JgBusinessRecordLink
+          v-if="canReadHistoricalContractTakeover"
           :to="{ path: '/历史合同接管', query: { projectId } }"
           appearance="button-outline"
           size="small"
@@ -207,6 +208,7 @@ import type { DropdownOption, TableSort } from "tdesign-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { getActivePinia } from "pinia";
+import { HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import {
   useTablePreferences,
@@ -253,6 +255,12 @@ const auth = getActivePinia() ? useAuthStore() : null;
 const canManageContracts = computed(() =>
   canManageContractRecords(auth?.user?.roleKeys ?? [])
 );
+const canReadHistoricalContractTakeover = computed(() => {
+  const user = auth?.user;
+  if (!user) return false;
+  const roles = new Set([...(user.globalRoleKeys ?? []), ...(user.roleKeys ?? [])]);
+  return HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS.some((role) => roles.has(role));
+});
 
 const applications = ref<ExternalContractApplicationListItem[]>([]);
 const loadingApps = ref(false);

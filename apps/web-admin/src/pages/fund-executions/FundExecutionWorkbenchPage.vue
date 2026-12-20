@@ -472,15 +472,26 @@ async function loadWorkbench() {
   errorMessage.value = "";
   try {
     if (canManageFundExecution.value) {
-      const [caseRows, capability, observations, reversalBankOptions, reversals] = await Promise.all([
+      const [caseRows, capability] = await Promise.all([
         fetchFundExecutionCases(),
-        fetchFundExecutionCapabilities(),
-        fetchFundExecutionObservationOptions("fund_execution_case"),
-        fetchFundExecutionObservationOptions("fund_execution_reversal"),
-        fetchFundExecutionReversalOptions()
+        fetchFundExecutionCapabilities()
       ]);
+      const canCreateAny = Boolean(capability.createCase || capability.createReversal);
+      const [observations, reversalBankOptions, reversals] = canCreateAny
+        ? await Promise.all([
+            capability.createCase
+              ? fetchFundExecutionObservationOptions("fund_execution_case")
+              : Promise.resolve([]),
+            capability.createReversal
+              ? fetchFundExecutionObservationOptions("fund_execution_reversal")
+              : Promise.resolve([]),
+            capability.createReversal
+              ? fetchFundExecutionReversalOptions()
+              : Promise.resolve([])
+          ])
+        : [[], [], []];
       cases.value = caseRows;
-      canCreateExecution.value = Boolean(capability.createCase || capability.createReversal);
+      canCreateExecution.value = canCreateAny;
       observationOptions.value = observations;
       reversalObservations.value = reversalBankOptions;
       reversalOptions.value = reversals;

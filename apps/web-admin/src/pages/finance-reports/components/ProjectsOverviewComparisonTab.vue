@@ -195,7 +195,7 @@ const columns: PrimaryTableCol<ProjectsOverviewComparisonRow>[] = [
   { colKey: "affiliateRetainedYuan", title: "施工企业留存", width: 164, align: "right" },
   { colKey: "externalPaidYuan", title: "对外实付", width: 164, align: "right" },
   { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
-  { colKey: "internalBankNetPositionYuan", title: "内部银行净头寸", width: 236, align: "right", fixed: "right" }
+  { colKey: "internalBankNetPositionYuan", title: "内部银行净头寸", width: 236, align: "right" }
 ];
 
 async function loadReport() {
@@ -396,15 +396,18 @@ onMounted(() => {
           empty-title="当前筛选条件下暂无可对比项目"
         />
       </div>
-      <JgLedgerTable
+      <div
         v-else
-        row-key="projectId"
-        :data="report?.rows ?? []"
-        :columns="columns"
-        :loading="loading"
-        scroll-mode="natural"
-        empty="当前筛选条件下暂无可对比项目"
+        class="jg-table-region jg-table-region--wide"
       >
+        <JgLedgerTable
+          row-key="projectId"
+          :data="report?.rows ?? []"
+          :columns="columns"
+          :loading="loading"
+          scroll-mode="natural"
+          empty="当前筛选条件下暂无可对比项目"
+        >
         <template #projectName="{ row }">
           <div class="fr-project-cell">
             <JgBusinessRecordLink
@@ -493,7 +496,8 @@ onMounted(() => {
             </t-tag>
           </div>
         </template>
-      </JgLedgerTable>
+        </JgLedgerTable>
+      </div>
     </JgLedgerCard>
   </div>
 </template>

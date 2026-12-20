@@ -145,7 +145,7 @@ const companyColumns: PrimaryTableCol<CompanySubledgerSummaryRow>[] = [
   { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
   { colKey: "invoicedYuan", title: "已收发票", width: 164, align: "right" },
   { colKey: "uninvoicedYuan", title: "欠票金额", width: 164, align: "right" },
-  { colKey: "netInterCompanyReceivableYuan", title: "净内部应收 / 应付", width: 220, align: "right", fixed: "right" }
+  { colKey: "netInterCompanyReceivableYuan", title: "净内部应收 / 应付", width: 200, align: "right" }
 ];
 
 const matrixGridRows = computed<CompanyMatrixGridRow[]>(() =>
@@ -314,16 +314,19 @@ onMounted(() => {
             empty-title="暂无启用中的我方公司主体"
           />
         </div>
-        <JgLedgerTable
+        <div
           v-else
-          row-key="companyId"
-          :data="report?.companies ?? []"
-          :columns="companyColumns"
-          :loading="loading"
-          :show-toolbar="false"
-          scroll-mode="natural"
-          empty="暂无启用中的我方公司主体"
+          class="jg-table-region jg-table-region--wide"
         >
+          <JgLedgerTable
+            row-key="companyId"
+            :data="report?.companies ?? []"
+            :columns="companyColumns"
+            :loading="loading"
+            :show-toolbar="false"
+            scroll-mode="natural"
+            empty="暂无启用中的我方公司主体"
+          >
           <template #companyName="{ row }">
             <span class="fr-company-name">{{ row.companyName }}</span>
           </template>
@@ -380,7 +383,8 @@ onMounted(() => {
               {{ formatReportYuan(row.netInterCompanyReceivableYuan, { signed: true }) }}
             </span>
           </template>
-        </JgLedgerTable>
+          </JgLedgerTable>
+        </div>
       </JgLedgerCard>
 
       <JgLedgerCard
