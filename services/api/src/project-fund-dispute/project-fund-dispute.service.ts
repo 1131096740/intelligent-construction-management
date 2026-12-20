@@ -889,7 +889,7 @@ export class ProjectFundDisputeService {
       ) AS "duplicateExists"
     `);
     if (crossSource[0]?.duplicateExists) {
-      throw new ConflictException("duplicate_blocked：该经济事项已由必要费用准备正式来源覆盖");
+      throw new ConflictException("重复入账已拦截：该经济事项已由必要费用准备正式来源覆盖");
     }
     const clearingDuplicate =
       await this.clearingReconciliation.readProjectFundDisputeDuplicateInTransaction(
@@ -905,12 +905,12 @@ export class ProjectFundDisputeService {
       );
     if (clearingDuplicate === "active") {
       throw new ConflictException(
-        "duplicate_blocked：该经济事项已由 #275 待对账、覆盖或继续暂扣正式关系覆盖"
+        "重复入账已拦截：该经济事项已由清分待对账/覆盖或继续暂扣正式关系覆盖"
       );
     }
     if (clearingDuplicate === "integrity_conflict") {
       throw new ConflictException(
-        "duplicate_suspected：#275 核对关系不完整，无法证明该事项未被正式覆盖"
+        "疑似重复扣减待复核：清分核对关系不完整，无法证明该事项未被正式覆盖"
       );
     }
     const duplicate = await tx.$queryRaw<Array<{ duplicateExists: boolean }>>(Prisma.sql`
@@ -989,7 +989,7 @@ export class ProjectFundDisputeService {
         FROM matched
     `);
     if (duplicate[0]?.duplicateExists) {
-      throw new ConflictException("duplicate_blocked：该经济事项已由 #275 待对账/暂扣、必要准备、成本、应付、资金变动或其他正式来源覆盖");
+      throw new ConflictException("重复入账已拦截：该经济事项已由清分待对账/覆盖或继续暂扣正式关系、必要准备、成本、应付、资金变动或其他正式来源覆盖");
     }
     const suspected = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT impact."id"
@@ -1010,7 +1010,7 @@ export class ProjectFundDisputeService {
        LIMIT 1
     `);
     if (suspected[0]) {
-      throw new ConflictException("duplicate_suspected：存在同金额、同资金主体但缺少可比经济身份的正式扣减，请补充依据后复核");
+      throw new ConflictException("疑似重复扣减待复核：存在同金额、同资金主体但缺少可比经济身份的正式扣减，请补充依据后复核");
     }
   }
 
@@ -1547,7 +1547,7 @@ function validateTransitionCommand(command: ProjectFundDisputeTransitionCommand)
     throw new BadRequestException("记录版本号必须为正整数，请刷新页面后重试");
   }
   if (!/^[0-9a-f]{64}$/u.test(command.expectedFingerprint)) {
-    throw new BadRequestException("expectedFingerprint 必须是 SHA-256");
+    throw new BadRequestException("数据校验指纹格式无效，请刷新页面后重试");
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(command.idempotencyKey)) {
     throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");

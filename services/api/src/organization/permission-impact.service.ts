@@ -83,7 +83,7 @@ const BLOCKING_ISSUE_MESSAGES: Record<RoleRemovalBlockingIssueCode, string> = {
   target_project_missing: "待撤销岗位所属项目不存在",
   target_assignment_missing: "未找到待撤销的规范岗位事实",
   target_assignment_ambiguous: "待撤销的规范岗位事实不唯一",
-  legacy_shadow_assignment: "项目范围仍存在会继续授权的 UserPosition 遗留岗位",
+  legacy_shadow_assignment: "项目范围仍存在会继续授权的旧版遗留岗位分配",
   last_active_global_super_admin: "不能撤销最后一个启用的全局超级管理员"
 };
 
@@ -110,11 +110,11 @@ const ADDITION_BLOCKING_ISSUE_MESSAGES: Record<RoleAdditionBlockingIssueCode, st
   target_project_inactive: "待新增岗位所属项目已停用",
   target_assignment_exists: "该规范岗位事实已存在",
   target_assignment_ambiguous: "该规范岗位事实存在重复",
-  project_super_admin_forbidden: "super_admin 不允许新增到项目范围",
+  project_super_admin_forbidden: "超级管理员不允许新增到项目范围",
   global_role_scope_required: "该岗位只能新增到全局范围",
   project_role_scope_required: "该岗位只能新增到项目范围",
   engineering_director_already_active: "当前已有启用的公司工程技术部部长，请先预览并完成更换",
-  legacy_shadow_assignment: "项目范围存在 UserPosition 遗留岗位",
+  legacy_shadow_assignment: "项目范围存在旧版遗留岗位分配",
   canonical_role_writes_not_ready: "权限事实完整性未通过，不能新增岗位"
 };
 

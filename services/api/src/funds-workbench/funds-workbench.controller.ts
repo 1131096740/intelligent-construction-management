@@ -10,7 +10,7 @@ export class FundsWorkbenchController {
   constructor(private readonly funds: FundsWorkbenchService) {}
 
   @Get()
-  @RequireScopedPositions("finance_staff", "finance_director", "comprehensive_director")
+  @RequireScopedPositions("finance_staff", "finance_director", "comprehensive_director", "chairman")
   @ServiceScopedAuth("服务层按登录人全局与项目级财务/综合主管范围过滤资金工作台")
   list(
     @CurrentUser() user: AuthenticatedUser,

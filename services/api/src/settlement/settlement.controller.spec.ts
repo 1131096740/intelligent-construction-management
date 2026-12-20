@@ -160,14 +160,23 @@ describe("SettlementController authorization wiring", () => {
     ["uploadArchiveFile", "settlement.archive.upload"],
     ["confirmArchiveFile", "settlement.archive.confirm"],
     ["generatePdfArchive", "settlement.archive.upload"],
-    ["uploadArchivePrivateFile", "settlement.archive.upload"],
-    ["downloadDraftExcel", "settlement.archive.upload"],
-    ["downloadAttachmentTemplate", "settlement.archive.upload"]
+    ["uploadArchivePrivateFile", "settlement.archive.upload"]
   ])("guards %s with the %s action", (method, action) => {
     const handler = (SettlementController.prototype as unknown as Record<string, object>)[method];
 
     expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler)).toBe(action);
   });
+
+  it.each(["downloadDraftExcel", "downloadAttachmentTemplate"])(
+    "guards %s with scoped ledger read positions so chairman can read/download",
+    (method) => {
+      const handler = (SettlementController.prototype as unknown as Record<string, object>)[method];
+
+      expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, handler)).toEqual(LEDGER_READ_POSITION_KEYS);
+      expect(Reflect.getMetadata(POSITION_SCOPE_KEY, handler)).toBe("scoped");
+    }
+  );
 
   it("allows downloadLatestApprovalPdf without project approval action metadata", () => {
     expect(

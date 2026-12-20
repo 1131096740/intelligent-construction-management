@@ -4,14 +4,15 @@ import type { ProjectVisibilityService } from "../auth/project-visibility.servic
 import { companyTransferRoles } from "../company-transfer/company-transfer.access";
 
 export async function assertBankVerificationProjectFinance(tx: Prisma.TransactionClient, visibility: ProjectVisibilityService,
-  actor: string, projectId: string) {
+  actor: string, projectId: string, readOnly = false) {
   if (!(await visibility.visibleProjectIdsInTransaction(tx,actor)).includes(projectId)) {
     throw new ForbiddenException("无权核验本项目银行流水");
   }
   const roles=(await visibility.effectiveRoleKeysByProjectInTransaction(tx,actor,[projectId])).get(projectId)??[];
-  if (!roles.some(role=>role==="finance_staff" || role==="finance_accountant" || role==="finance_director")) {
+  if (!roles.some(role=>role==="finance_staff" || role==="finance_accountant" || role==="finance_director" || (readOnly && role==="chairman"))) {
     throw new ForbiddenException("银行流水由所属项目财务岗位办理");
   }
+  return roles;
 }
 
 export async function canReviewPendingBankVerification(tx: Prisma.TransactionClient, visibility: ProjectVisibilityService,

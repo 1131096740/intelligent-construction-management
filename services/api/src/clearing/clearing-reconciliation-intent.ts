@@ -24,7 +24,7 @@ type FreezeInput = {
 export async function freezeClearingReconciliationIntent(
   input: FreezeInput
 ): Promise<Record<string, unknown>> {
-  const operation = requiredText(input.draft.operation, "核对意图 operation 不能为空");
+  const operation = requiredText(input.draft.operation, "核对意图操作类型不能为空");
   if (operation === "open_item" || operation === "replace_item") {
     return freezeItemDefinition(input, operation);
   }
@@ -40,7 +40,7 @@ export async function freezeClearingReconciliationIntent(
   if (operation === "reverse_definition") {
     return freezeDefinitionReversal(input);
   }
-  throw new BadRequestException("当前核对意图 operation 不受支持");
+  throw new BadRequestException("当前核对意图操作类型不受支持");
 }
 
 async function freezeItemDefinition(
@@ -53,18 +53,18 @@ async function freezeItemDefinition(
     "待核对定义意图"
   );
   if (input.eventKind !== "pending_reconciliation") {
-    throw new BadRequestException("待核对定义只能由 pending_reconciliation 决策");
+    throw new BadRequestException("待核对定义只能由待对账事项决策");
   }
   const itemDraft = requireRecord(
     input.draft.itemDefinition,
     "待核对定义格式不正确"
   );
-  const mode = requiredText(itemDraft.mode, "待核对定义 mode 不能为空");
+  const mode = requiredText(itemDraft.mode, "待核对定义模式不能为空");
   if (
     (operation === "open_item" && mode !== "independent" && mode !== "addition") ||
     (operation === "replace_item" && mode !== "replacement")
   ) {
-    throw new BadRequestException("待核对 operation 与定义 mode 不匹配");
+    throw new BadRequestException("待核对操作类型与定义模式不匹配");
   }
   const definitionKeys = mode === "independent"
     ? ["mode", "amountCents"]
@@ -97,27 +97,27 @@ async function freezeItemDefinition(
   } else if (mode === "addition") {
     additionOfItemId = requiredText(
       itemDraft.additionOfItemId,
-      "新增待核对项必须引用父 item"
+      "新增待核对项必须引用父核对项"
     );
     const parent = await input.tx.clearingReconciliationItem.findUnique({
       where: { id: additionOfItemId }
     });
     if (!parent || parent.clearingCaseId !== input.clearingCase.id) {
-      throw new BadRequestException("新增待核对项父 item 不存在或跨案");
+      throw new BadRequestException("新增待核对项父核对项不存在或跨案");
     }
     itemId = randomUUID();
     lineageRootItemId = parent.lineageRootItemId;
   } else {
     replacementTargetRevisionId = requiredText(
       itemDraft.replacesRevisionId,
-      "替代待核对定义必须引用当前 revision"
+      "替代待核对定义必须引用当前版本"
     );
     const target = await input.tx.clearingReconciliationRevision.findUnique({
       where: { id: replacementTargetRevisionId },
       include: { item: true }
     });
     if (!target || target.clearingCaseId !== input.clearingCase.id) {
-      throw new BadRequestException("替代目标 revision 不存在或跨案");
+      throw new BadRequestException("替代目标版本不存在或跨案");
     }
     const later = await input.tx.clearingReconciliationRevision.findFirst({
       where: {
@@ -136,13 +136,13 @@ async function freezeItemDefinition(
       ? null
       : requiredText(
           itemDraft.correctsDefinitionReversalId,
-          "定义纠正必须引用 exact definition reversal"
+          "定义纠正必须引用对应的原定义冲销记录"
         );
     if ((reversal?.id ?? null) !== requestedCorrection) {
       throw new ConflictException("替代目标的定义反向状态已漂移，请刷新后重试");
     }
     if (reversal && target.revisionNo !== 1) {
-      throw new ConflictException("只有首次 open 定义反向后可使用 corrected replacement");
+      throw new ConflictException("只有首次新建定义冲销后才可使用纠正替代");
     }
     const [open] = await input.tx.$queryRaw<Array<{ openAmountCents: bigint }>>(Prisma.sql`
       SELECT (
@@ -251,14 +251,14 @@ async function freezeCoverageAddition(input: FreezeInput): Promise<Record<string
   assertExactKeys(
     input.draft,
     ["operation", "targetRevisionId", "coverages"],
-    "coverage_added 核对意图"
+    "补充暂扣覆盖核对意图"
   );
   if (input.eventKind !== "coverage_added") {
     throw new BadRequestException("当前操作与“补充暂扣覆盖”事项类型不匹配，请返回列表重新选择");
   }
   const targetRevisionId = requiredText(
     input.draft.targetRevisionId,
-    "补充覆盖必须引用目标 revision"
+    "补充覆盖必须引用目标版本"
   );
   const targetRevision = await input.tx.clearingReconciliationRevision.findUnique({
     where: { id: targetRevisionId }
@@ -267,7 +267,7 @@ async function freezeCoverageAddition(input: FreezeInput): Promise<Record<string
     !targetRevision ||
     targetRevision.clearingCaseId !== input.clearingCase.id
   ) {
-    throw new BadRequestException("补充覆盖目标 revision 不存在或跨案");
+    throw new BadRequestException("补充覆盖目标版本不存在或跨案");
   }
   const [later, reversal] = await Promise.all([
     input.tx.clearingReconciliationRevision.findFirst({
@@ -282,7 +282,7 @@ async function freezeCoverageAddition(input: FreezeInput): Promise<Record<string
     })
   ]);
   if (later || reversal) {
-    throw new ConflictException("只能给当前有效 revision 补充覆盖");
+    throw new ConflictException("只能给当前有效版本补充覆盖");
   }
   if (!Array.isArray(input.draft.coverages) || input.draft.coverages.length === 0) {
     throw new BadRequestException("补充暂扣覆盖时必须填写实际暂扣明细");
@@ -331,7 +331,7 @@ async function freezeCoverageAddition(input: FreezeInput): Promise<Record<string
     !capacity ||
     capacity.activeCoverageCents + total > capacity.openAmountCents
   ) {
-    throw new ConflictException("补充覆盖超过目标 revision 当前未解决金额");
+    throw new ConflictException("补充覆盖超过目标版本当前未解决金额");
   }
   return {
     schema: "clearing_reconciliation_intent/V1",
@@ -369,14 +369,14 @@ async function freezeResolution(input: FreezeInput): Promise<Record<string, unkn
           ? "continued_withheld"
           : null;
   if (!resultKind) {
-    throw new BadRequestException("resolve 与清算事件类型不匹配");
+    throw new BadRequestException("解决核对操作与清算事件类型不匹配");
   }
   if (
     !Array.isArray(input.draft.resolutions) ||
     input.draft.resolutions.length === 0 ||
     !Array.isArray(input.draft.ordinaryAllocations)
   ) {
-    throw new BadRequestException("resolve 必须提供解决项及完整 ordinary allocation 数组");
+    throw new BadRequestException("解决核对必须提供解决项及完整的普通分摊数组");
   }
   if (!input.selectionRefs) {
     throw new ConflictException("清算处理来源校验服务未启用，暂无法继续，请联系管理员");
@@ -407,13 +407,13 @@ async function freezeResolution(input: FreezeInput): Promise<Record<string, unkn
     );
     const revisionId = requiredText(
       resolutionDraft.reconciliationRevisionId,
-      "解决项必须引用目标 revision"
+      "解决项必须引用目标版本"
     );
     const revision = await input.tx.clearingReconciliationRevision.findUnique({
       where: { id: revisionId }
     });
     if (!revision || revision.clearingCaseId !== input.clearingCase.id) {
-      throw new BadRequestException("解决目标 revision 不存在或跨案");
+      throw new BadRequestException("解决目标版本不存在或跨案");
     }
     await assertCurrentRevision(input, revision);
     if (!Array.isArray(resolutionDraft.lines) || resolutionDraft.lines.length === 0) {
@@ -445,14 +445,14 @@ async function freezeResolution(input: FreezeInput): Promise<Record<string, unkn
         throw new BadRequestException("当前解决行来源类型未获准");
       }
       if (resultKind === "continued_withheld" && sourceKind !== "withheld_coverage") {
-        throw new BadRequestException("继续暂扣只能引用已有 withheld coverage");
+        throw new BadRequestException("继续暂扣只能引用已有暂扣覆盖");
       }
       if (
         resultKind === "real_return" &&
         sourceKind !== "withheld_coverage" &&
         sourceKind !== "prior_economic_event"
       ) {
-        throw new BadRequestException("真实退回只能使用 withheld coverage 或既有经济事件");
+        throw new BadRequestException("真实退回只能使用暂扣覆盖或既有经济事件");
       }
       if (resultKind === "final_confirmed" && sourceKind === "prior_economic_event") {
         throw new BadRequestException("最终解决不得使用既有经济事件退回来源");
@@ -492,7 +492,7 @@ async function freezeResolution(input: FreezeInput): Promise<Record<string, unkn
             "confirmed" ||
           !/^[0-9a-f]{64}$/.test(coverage.withheldEventVersion.fingerprint)
         ) {
-          throw new BadRequestException("withheld coverage 选择已过期或跨 revision");
+          throw new BadRequestException("暂扣覆盖选择已过期或跨版本");
         }
         coverageId = coverage.id;
         sourceEventVersionId = coverage.withheldEventVersionId;
@@ -512,7 +512,7 @@ async function freezeResolution(input: FreezeInput): Promise<Record<string, unkn
         const nextCoverageConsumed =
           (coverageConsumed.get(coverage.id) ?? 0n) + amountCents;
         if (nextCoverageConsumed > openCoverage) {
-          throw new ConflictException("withheld coverage 可用金额已漂移，请重新准备版本");
+          throw new ConflictException("暂扣覆盖可用金额已漂移，请重新准备版本");
         }
         coverageConsumed.set(coverage.id, nextCoverageConsumed);
       } else if (sourceKind === "authority_cap") {
@@ -530,7 +530,7 @@ async function freezeResolution(input: FreezeInput): Promise<Record<string, unkn
             revision: input.clearingCase.revision
           })
         ) {
-          throw new BadRequestException("authority cap 选择已过期或权威坐标不完整");
+          throw new BadRequestException("授权额度上限选择已过期或依据信息不完整");
         }
         sourceEventVersionId = null;
         allocationSourceKind = "authority_cap";
@@ -659,7 +659,7 @@ async function freezeResolutionReversal(
     throw new BadRequestException("当前操作与“冲销原处理结果”类型不匹配，请返回列表重新选择");
   }
   if (!Array.isArray(input.draft.reversals) || input.draft.reversals.length === 0) {
-    throw new BadRequestException("解决技术反向必须提供 exact reversal 数组");
+    throw new BadRequestException("解决技术反向必须提供精确反向记录数组");
   }
   const resolutions: Array<Record<string, unknown>> = [];
   const eventAllocations: Array<Record<string, unknown>> = [];
@@ -676,7 +676,7 @@ async function freezeResolutionReversal(
     );
     const targetResolutionId = requiredText(
       draft.resolutionId,
-      "解决技术反向必须引用原 resolution"
+      "解决技术反向必须引用原解决记录"
     );
     const target = await input.tx.clearingReconciliationResolution.findUnique({
       where: { id: targetResolutionId },
@@ -722,11 +722,11 @@ async function freezeResolutionReversal(
       );
       const targetLineId = requiredText(
         lineDraft.resolutionLineId,
-        "解决技术反向行必须引用原 line"
+        "解决技术反向行必须引用原解决行"
       );
       const targetLine = target.lines.find((line) => line.id === targetLineId);
       if (!targetLine) {
-        throw new BadRequestException("解决技术反向行不属于原 resolution");
+        throw new BadRequestException("解决技术反向行不属于原解决记录");
       }
       const lineAmount = positiveCents(lineDraft.amountCents);
       const lineReversed = await input.tx.clearingReconciliationResolutionLine.aggregate({
@@ -854,7 +854,7 @@ async function freezeDefinitionReversal(
     throw new BadRequestException("定义反向事件金额必须等于目标定义金额");
   }
   if (!/^[0-9a-f]{64}$/.test(target.decisionEventVersion.fingerprint)) {
-    throw new ConflictException("定义反向目标版本 fingerprint 损坏");
+    throw new ConflictException("定义反向目标版本校验指纹损坏");
   }
   const [capacity] = await input.tx.$queryRaw<Array<{ exceedsCapacity: boolean }>>(Prisma.sql`
     WITH restored_revision AS (
@@ -999,7 +999,7 @@ async function freezeCoverageSelections(
     );
     if (!selected || !/^[0-9a-f]{64}$/.test(selected.fingerprint)) {
       throw new BadRequestException(
-        "待核对覆盖来源选择已过期、非同案已确认暂扣或 fingerprint 无效"
+        "待核对覆盖来源选择已过期、非同案已确认暂扣或校验指纹无效"
       );
     }
     if (selectedBySource.has(selected.id)) {
@@ -1150,7 +1150,7 @@ async function assertCurrentRevision(
     })
   ]);
   if (later || reversal) {
-    throw new ConflictException("核对目标已不是当前有效 revision，请刷新后重试");
+    throw new ConflictException("核对目标已不是当前有效版本，请刷新后重试");
   }
 }
 
@@ -1163,7 +1163,7 @@ async function revisionNo(
     select: { revisionNo: true }
   });
   if (!revision) {
-    throw new ConflictException("解决目标 revision 已不存在");
+    throw new ConflictException("解决目标版本已不存在");
   }
   return revision.revisionNo;
 }
@@ -1202,7 +1202,7 @@ function frozenResolutionLineSource(
       }
     }
   }
-  throw new ConflictException("原解决冻结意图缺少 exact resolution line");
+  throw new ConflictException("原解决冻结意图缺少对应的原解决行");
 }
 
 function frozenEventAllocationSource(
@@ -1210,7 +1210,7 @@ function frozenEventAllocationSource(
   clearingAllocationId: string
 ): Record<string, unknown> {
   if (!Array.isArray(intent.eventAllocations)) {
-    throw new ConflictException("原解决冻结意图缺少完整 allocation plan");
+    throw new ConflictException("原解决冻结意图缺少完整分摊计划");
   }
   for (const rawAllocation of intent.eventAllocations) {
     const allocation = requireRecord(rawAllocation, "原解决冻结 allocation 损坏");
@@ -1221,7 +1221,7 @@ function frozenEventAllocationSource(
       );
     }
   }
-  throw new ConflictException("原解决冻结意图缺少 exact allocation");
+  throw new ConflictException("原解决冻结意图缺少对应的分摊记录");
 }
 
 async function openCoverageAmount(
@@ -1340,7 +1340,7 @@ async function freezePriorEconomicSource(
   `);
   if (legacyReturn?.hasLegacyReturn) {
     throw new ConflictException(
-      "既有经济事件已有无法精确映射 allocation 的旧退回，必须失败关闭"
+      "既有经济事件已有无法精确映射分摊记录的旧退回，必须失败关闭"
     );
   }
   const [capacity] = await input.tx.$queryRaw<Array<{ remaining: bigint }>>(Prisma.sql`
@@ -1416,7 +1416,7 @@ async function freezeOrdinaryAllocations(
 ): Promise<Array<Record<string, unknown>>> {
   if (drafts.length === 0) return [];
   if (resultKind === "continued_withheld") {
-    throw new BadRequestException("继续暂扣不得带 ordinary allocation");
+    throw new BadRequestException("继续暂扣不得带普通分摊");
   }
   if (!input.selectionRefs) {
     throw new ConflictException("清算来源校验服务未启用，暂无法继续，请联系管理员");
@@ -1449,7 +1449,7 @@ async function freezeOrdinaryAllocations(
         sourceKind !== "final_confirmed" &&
         sourceKind !== "supplemental")
     ) {
-      throw new BadRequestException("ordinary allocation 来源类型与结果事件不匹配");
+      throw new BadRequestException("普通分摊来源类型与结果事件不匹配");
     }
     let sourceEventVersionId: string | null = null;
     let frozenSource: Record<string, unknown>;
@@ -1469,7 +1469,7 @@ async function freezeOrdinaryAllocations(
           revision: input.clearingCase.revision
         })
       ) {
-        throw new BadRequestException("ordinary authority cap 选择已过期或坐标不完整");
+        throw new BadRequestException("普通授权额度上限选择已过期或依据信息不完整");
       }
       const [cap] = await input.tx.$queryRaw<Array<{ remaining: bigint }>>(Prisma.sql`
         SELECT (${input.clearingCase.authoritativeGrossCapCents}::bigint - COALESCE(SUM(
@@ -1496,7 +1496,7 @@ async function freezeOrdinaryAllocations(
         priorEconomicConsumed
       );
       if (prior.allocationSourceKind !== sourceKind) {
-        throw new BadRequestException("ordinary 既有经济事件类型与选择不一致");
+        throw new BadRequestException("普通既有经济事件类型与选择不一致");
       }
       sourceEventVersionId = prior.sourceEventVersionId;
       sourceRemaining = prior.sourceAllocationRemainingCents;
@@ -1520,7 +1520,7 @@ async function freezeOrdinaryAllocations(
           })
       );
       if (!selected || !/^[0-9a-f]{64}$/.test(selected.fingerprint)) {
-        throw new BadRequestException("ordinary 来源选择已过期、未确认或跨案");
+        throw new BadRequestException("普通来源选择已过期、未确认或跨案");
       }
       sourceEventVersionId = selected.id;
       const [available] = await input.tx.$queryRaw<Array<{ remaining: bigint }>>(Prisma.sql`
@@ -1561,7 +1561,7 @@ async function freezeOrdinaryAllocations(
             .reduce((sum, plan) => sum + BigInt(String(plan.amountCents)), 0n)
         : 0n;
       if (alreadyPlanned + amountCents > sourceRemaining + plannedCoverageRelief) {
-        throw new ConflictException("ordinary allocation 来源容量已漂移，请重新准备版本");
+        throw new ConflictException("普通分摊来源容量已漂移，请重新准备版本");
       }
     }
     output.push({

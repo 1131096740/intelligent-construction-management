@@ -104,7 +104,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (selectedProjectId.value) {
     const label =
       projectOptions.value.find((opt) => opt.value === selectedProjectId.value)?.label ??
-      selectedProjectId.value;
+      "已选项目";
     chips.push({ key: "projectId", label: "项目", valueLabel: label });
   }
   if (selectedPeriodType.value) {

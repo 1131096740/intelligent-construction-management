@@ -141,7 +141,15 @@ it("资金转款短信沿台账的公司级岗位授权，只转发已登录的�
   const { PATH_METADATA }=await import("@nestjs/common/constants");
   const { RetryDutyNotificationDto }=await import("../approval/retry-duty-notification.dto");
   const { createApiValidationPipe }=await import("../validation/api-validation");
-  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController))
+  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController.prototype.list))
+    .toEqual(["finance_staff","finance_director","comprehensive_director","chairman"]);
+  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController.prototype.register))
+    .toEqual(["finance_staff","finance_director","comprehensive_director"]);
+  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController.prototype.dutySmsStatus))
+    .toEqual(["finance_staff","finance_director","comprehensive_director"]);
+  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController.prototype.retryDutySms))
+    .toEqual(["finance_staff","finance_director","comprehensive_director"]);
+  expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController.prototype.act))
     .toEqual(["finance_staff","finance_director","comprehensive_director"]);
   expect(Reflect.getMetadata(PATH_METADATA,FundAccountTransferController.prototype.dutySmsStatus)).toBe(":id/duty-sms");
   expect(Reflect.getMetadata(PATH_METADATA,FundAccountTransferController.prototype.retryDutySms)).toBe(":id/duty-sms/retry");

@@ -163,7 +163,7 @@ describePostgres("POL-280 project fund dispute PostgreSQL 16", () => {
     const sameEvidenceSubmitted = await transition(sameEvidenceIncrease, "submit", FINANCE_STAFF_ID);
     const sameEvidenceAttested = await transition(sameEvidenceSubmitted, "attest", PROJECT_MANAGER_ID);
     await expect(transition(sameEvidenceAttested, "confirm", FINANCE_DIRECTOR_ID))
-      .rejects.toThrow(/duplicate_blocked/u);
+      .rejects.toThrow(/重复入账已拦截/u);
     await expect(prisma.operatingFact.count({
       where: {
         sourceType: "project_fund_dispute_entry",
@@ -614,7 +614,7 @@ describePostgres("POL-280 project fund dispute PostgreSQL 16", () => {
     const blockedSubmitted = await transition(blockedDraft, "submit", FINANCE_STAFF_ID);
     const blockedAttested = await transition(blockedSubmitted, "attest", PROJECT_MANAGER_ID);
     await expect(transition(blockedAttested, "confirm", FINANCE_DIRECTOR_ID))
-      .rejects.toThrow(/duplicate_blocked/u);
+      .rejects.toThrow(/重复入账已拦截/u);
 
     const clearingEvidence = await createEvidenceFixture("POL280-PG-CLEARING");
     const clearingBasis = "2".repeat(64);
@@ -686,7 +686,7 @@ describePostgres("POL-280 project fund dispute PostgreSQL 16", () => {
     const clearingSubmitted = await transition(clearingDraft, "submit", FINANCE_STAFF_ID);
     const clearingAttested = await transition(clearingSubmitted, "attest", PROJECT_MANAGER_ID);
     await expect(transition(clearingAttested, "confirm", FINANCE_DIRECTOR_ID))
-      .rejects.toThrow(/duplicate_blocked/u);
+      .rejects.toThrow(/重复入账已拦截/u);
 
     const concurrentBasis = "3".repeat(64);
     const concurrentDisputeEvidence = await createEvidenceFixture(
@@ -766,7 +766,7 @@ describePostgres("POL-280 project fund dispute PostgreSQL 16", () => {
     );
     expect(concurrentRejected?.reason).toMatchObject({ status: 409 });
     expect(String(concurrentRejected?.reason?.message)).toMatch(
-      /duplicate_blocked/u
+      /重复入账已拦截/u
     );
 
     const sharedEvidence = await createEvidenceFixture("POL280-PG-SAME-EVIDENCE");
@@ -785,7 +785,7 @@ describePostgres("POL-280 project fund dispute PostgreSQL 16", () => {
     const sameEvidenceSubmitted = await transition(sameEvidenceDraft, "submit", FINANCE_STAFF_ID);
     const sameEvidenceAttested = await transition(sameEvidenceSubmitted, "attest", PROJECT_MANAGER_ID);
     await expect(transition(sameEvidenceAttested, "confirm", FINANCE_DIRECTOR_ID))
-      .rejects.toThrow(/duplicate_blocked/u);
+      .rejects.toThrow(/重复入账已拦截/u);
 
     await expect(service.saveDraft({
       ...draftCommand({ businessCode: "POL280-PG-C", basis: "9".repeat(64), amountCents: 1n }),

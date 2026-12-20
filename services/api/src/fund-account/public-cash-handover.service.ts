@@ -23,7 +23,7 @@ export class PublicCashHandoverService {
 
   async list(actorId: string) {
     return this.command(async tx => {
-      const roles = await this.activeRoles(tx, actorId);
+      const roles = await this.activeRoles(tx, actorId, [CASH, ...FINANCE, "chairman"]);
       const account = await tx.registeredFundAccount.findUnique({ where: { scopeKey: "public_cash" },
         select: { id: true, writeRevision: true, publicCashCustody: {
           select: { currentCustodian: { select: { id: true, name: true, isActive: true } } }

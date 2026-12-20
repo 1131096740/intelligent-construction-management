@@ -36,6 +36,7 @@ import FundAccountTransfers from "./FundAccountTransfers.vue";
 import PublicCashHandoverPanel from "./PublicCashHandoverPanel.vue";
 import FundAccountLedgerPanel from "./components/FundAccountLedgerPanel.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { formatFundRegistrationKindLabel, formatFundRegistrationStatusLabel } from "./fund-account-ledger.helpers";
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
@@ -1710,7 +1711,7 @@ onMounted(load);
         :key="entry.row.id"
         :title="entry.account.name"
       >
-        <p>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记', advance_reversal: '垫资/借款冲销', principal_return: '本金归还扣减', principal_return_reversal: '本金归还冲销回补', operational_payment: '业务实付扣减', expense_payment_reversal: '报销实付冲销回补', payment_refund: '退款回补入账', payment_correction: '付款更正变动', employee_loan_disbursement: '暂支放款扣减', employee_loan_repayment: '暂支退回入账', employee_loan_repayment_reversal: '暂支退回冲销', cash_return_receipt: '项目现金回流登记', cash_return_reversal: '项目现金回流冲销', non_operating_income: '营业外收入登记', non_operating_income_reversal: '营业外收入冲销', company_pool_receipt: '统筹资金入账登记', company_pool_receipt_reversal: '统筹资金入账冲销', upward_remittance_receipt: '对上合同工程款到账', upward_remittance_correction: '对上合同工程款更正', upward_remittance_reversal: '对上合同工程款冲减', owner_direct_receipt: '业主直接工程款到账', owner_direct_correction: '业主直接收款更正', owner_direct_reversal: '业主直接收款冲减' } as Record<string, string>)[entry.row.kind] ?? entry.row.kind }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</p>
+        <p>{{ formatFundRegistrationKindLabel(entry.row.kind) }} · {{ formatFundRegistrationStatusLabel(entry.row.status) }}</p>
         <p>{{ amount(entry.row.balanceYuan) }} · 核对日期 {{ entry.row.asOfDate }}</p>
         <p>依据：{{ entry.row.evidenceReference }}</p>
       </t-card>

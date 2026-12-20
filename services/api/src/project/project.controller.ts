@@ -511,7 +511,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/upstream-fund-facts")
-  @RequireProjectRole("project.upstream_fund_fact.record")
+  @RequireScopedPositions(...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS)
   upstreamFundFacts(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -603,7 +603,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/construction-enterprise-deductions")
-  @RequireProjectRole("project.construction_enterprise_deduction.record")
+  @RequireScopedPositions(...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS)
   constructionEnterpriseDeductions(
     @Param("projectId") projectId: string,
     @Query() query: ListProjectConstructionEnterpriseDeductionsDto

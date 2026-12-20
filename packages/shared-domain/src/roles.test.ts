@@ -67,7 +67,8 @@ describe("role constants", () => {
       "finance_staff",
       "finance_accountant",
       "finance_director",
-      "comprehensive_director"
+      "comprehensive_director",
+      "chairman"
     ]);
     expect(CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS).toEqual([
       "contract_staff",
@@ -75,7 +76,8 @@ describe("role constants", () => {
       "finance_staff",
       "finance_accountant",
       "finance_director",
-      "comprehensive_director"
+      "comprehensive_director",
+      "chairman"
     ]);
     expect(GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS).toEqual(
       expect.arrayContaining([

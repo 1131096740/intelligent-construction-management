@@ -27,7 +27,7 @@ describe("版式资料访问沿用版式资源查看规则", () => {
     for (const role of ["employee", "chairman", "finance_staff", "super_admin", "contract_staff", "contract_director"]) {
       const { tx, fileId } = fixture(status, role);
       await expect(resolveLayoutTemplateFileAccess(tx as never, fileId, "reader", "application/pdf"))
-        .resolves.toBe(role === "contract_director" || role === "contract_staff" && ["stopped", "revoked"].includes(status));
+        .resolves.toBe(role === "contract_director" || (role === "contract_staff" || role === "chairman") && ["stopped", "revoked"].includes(status));
       expect(tx.userPosition.findMany).toHaveBeenCalledWith({ where: { userId: "reader", projectId: null } });
     }
   });

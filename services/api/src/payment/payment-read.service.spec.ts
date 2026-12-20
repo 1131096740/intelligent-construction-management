@@ -3920,5 +3920,15 @@ describe("PaymentReadService", () => {
         disabledReason: "请通过「下载审批单 PDF」专用入口下载"
       })
     ]);
+
+    const labelInternals = service as unknown as {
+      allocationTypeLabel: (allocationType: string) => string;
+      paymentPdfPurposeLabel: (templateKey: string) => string;
+    };
+    expect(labelInternals.allocationTypeLabel("settlement")).toBe("结算款付款分摊");
+    expect(labelInternals.allocationTypeLabel("historical_advance")).toBe("历史预付款抵扣");
+    expect(labelInternals.allocationTypeLabel("abnormal_overpay")).toBe("超额付款待核对");
+    expect(labelInternals.allocationTypeLabel("unknown_alloc")).toBe("其他分摊/抵扣");
+    expect(labelInternals.paymentPdfPurposeLabel("custom_internal_template")).toBe("付款归档 PDF");
   });
 });

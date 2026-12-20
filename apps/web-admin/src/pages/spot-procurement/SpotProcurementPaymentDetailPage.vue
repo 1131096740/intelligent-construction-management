@@ -19,6 +19,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import { formatBeijingDate } from "../../lib/date-display";
 import {
   eligibleOperationalFundingSources,
@@ -716,6 +717,40 @@ function dateTime(value: string | null | undefined) {
 function refundDateText(value: string | null | undefined) {
   if (!value) return "—";
   try { return chinaDateOnly(value); } catch { return "日期待核对"; }
+}
+
+const ARCHIVE_TRIGGER_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  "payment.execution.record": "登记实际付款",
+  "payment.approval.completed": "付款审批通过",
+  "payment.approve": "付款审批通过",
+  "payment.invoice.append": "补传发票资料",
+  "payment.invoice.invalidate": "作废发票资料",
+  "procurement.abnormal_termination.confirmed": "采购异常终止确认",
+  "discrepancy.changed": "差异处理变更",
+  "refund.record": "登记退款",
+  "approval.approve": "审批通过",
+  "approval.reject": "审批驳回",
+  "approval.return": "审批退回",
+  "approval.return_to_applicant": "退回申请人修改"
+});
+
+const ARCHIVE_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  generated: "已生成",
+  pending: "生成中",
+  failed: "生成失败，待重试"
+});
+
+function formatArchiveTriggerLabel(raw: string | null | undefined): string {
+  const key = typeof raw === "string" ? raw.trim() : "";
+  if (!key) return "业务变动自动归档";
+  return ARCHIVE_TRIGGER_LABELS[key] ?? formatLedgerStatusToken(key, "业务变动自动归档");
+}
+
+function formatArchiveStatusLabel(statusLabel: string | null | undefined, status: string | null | undefined): string {
+  const label = typeof statusLabel === "string" ? statusLabel.trim() : "";
+  if (label && !/^[a-z][a-z0-9_.-]*$/u.test(label)) return label;
+  const key = typeof status === "string" ? status.trim() : "";
+  return ARCHIVE_STATUS_LABELS[key] ?? formatLedgerStatusToken(label || key, "待重试");
 }
 
 function selectPaymentTab(value: unknown) {
@@ -3474,9 +3509,11 @@ function canInvalidateInvoiceRow(row: {
         >
           <template #versionNo="{row}">
             V{{ row.versionNo }}
+          </template><template #trigger="{row}">
+            {{ formatArchiveTriggerLabel(row.trigger) }}
           </template><template #status="{row}">
             <JgStatusTag
-              :label="row.statusLabel ?? (row.status === 'generated' ? '已生成' : '待重试')"
+              :label="formatArchiveStatusLabel(row.statusLabel, row.status)"
               :tone="row.status === 'generated' ? 'success' : 'danger'"
             />
           </template><template #files="{row}">

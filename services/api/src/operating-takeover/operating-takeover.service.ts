@@ -128,7 +128,7 @@ export class OperatingTakeoverService {
   ) {}
 
   async capability(projectId: string, actorUserId: string) {
-    const roles = await this.assertProjectAction(projectId, actorUserId, "operating_takeover.manage");
+    const roles = await this.assertProjectAction(projectId, actorUserId, "operating_takeover.read");
     return {
       projectId,
       scenes: await this.sceneList(projectId, actorUserId),
@@ -154,9 +154,9 @@ export class OperatingTakeoverService {
   }
 
   async sceneList(projectId: string, actorUserId: string) {
-    const { project, roles } = await this.assertProjectActionWithProject(projectId, actorUserId, "operating_takeover.manage");
+    const { project, roles } = await this.assertProjectActionWithProject(projectId, actorUserId, "operating_takeover.read");
     return OPERATING_TAKEOVER_SCENE_DEFINITIONS.filter((definition) =>
-      definition.permissions?.view?.some((role) => roles.includes(role)) &&
+      (roles.includes("chairman") || definition.permissions?.view?.some((role) => roles.includes(role))) &&
       (project.contractingMode !== "self_operated" || !SELF_OPERATED_FORBIDDEN_TAKEOVER_SCENES.has(definition.key))
     ).map((definition) => ({
         key: definition.key,
@@ -322,7 +322,7 @@ export class OperatingTakeoverService {
   }
 
   async list(projectId: string, actorUserId: string) {
-    await this.assertProjectAction(projectId, actorUserId, "operating_takeover.manage");
+    await this.assertProjectAction(projectId, actorUserId, "operating_takeover.read");
     const batches = await this.prisma.operatingTakeoverBatch.findMany({
       where: { projectId },
       orderBy: { createdAt: "desc" }
@@ -331,7 +331,7 @@ export class OperatingTakeoverService {
   }
 
   async detail(projectId: string, batchId: string, actorUserId: string) {
-    const { project, roles } = await this.assertProjectActionWithProject(projectId, actorUserId, "operating_takeover.manage");
+    const { project, roles } = await this.assertProjectActionWithProject(projectId, actorUserId, "operating_takeover.read");
     const batch = await this.prisma.operatingTakeoverBatch.findFirst({
       where: { id: batchId, projectId },
       include: {

@@ -9,7 +9,8 @@ describe("project fund dispute permissions", () => {
       "contract_director",
       "finance_accountant",
       "finance_director",
-      "project_manager"
+      "project_manager",
+      "chairman"
     ]);
     expect(ACTION_REQUIRED_ROLES["project_fund_dispute.prepare"]).toEqual([
       "contract_staff",

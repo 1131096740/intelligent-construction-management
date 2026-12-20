@@ -112,7 +112,7 @@ export class ExpenseClaimBatchRegisteredFundingDto {
 
   @IsOptional()
   @IsIn(["not_included", "included_in_opening"], {
-    message: "期初核对口径必须是 not_included 或 included_in_opening"
+    message: "期初核对口径必须是未含期初或已含期初"
   })
   openingTreatment?: "not_included" | "included_in_opening";
 

@@ -1,5 +1,6 @@
 import type { DetailActionReadModel, EvidenceFileReadModel } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 
 export type SettlementDetailTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -257,6 +258,36 @@ export function buildSettlementDetailHeader(
     nextStep: valueFor(meta, "下一步动作", "-"),
     amount: valueFor(baseInfo, "结算金额", "-")
   };
+}
+
+const SETTLEMENT_PAYMENT_REQUEST_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  not_open: "未开放",
+  not_started: "未发起",
+  none: "未发起"
+});
+
+const SETTLEMENT_TRIGGER_CONDITION_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  contract_effective: "合同归档生效",
+  settlement_effective: "结算归档确认生效",
+  final_settlement_effective: "最终结算归档生效",
+  warranty_expired: "质保期满",
+  acceptance_passed: "竣工验收通过"
+});
+
+export function formatSettlementPaymentRequestStatus(raw: string | null | undefined): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return "未开放";
+  const mapped = SETTLEMENT_PAYMENT_REQUEST_STATUS_LABELS[trimmed.toLowerCase()];
+  if (mapped) return mapped;
+  return formatLedgerStatusToken(trimmed, "状态待核对");
+}
+
+export function formatSettlementTriggerCondition(raw: string | null | undefined): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return "按合同付款约定执行";
+  const mapped = SETTLEMENT_TRIGGER_CONDITION_LABELS[trimmed.toLowerCase()];
+  if (mapped) return mapped;
+  return formatLedgerStatusToken(trimmed, "按合同付款约定执行");
 }
 
 export function settlementOverviewBaseInfo(items: readonly SettlementDetailMetaItem[]) {

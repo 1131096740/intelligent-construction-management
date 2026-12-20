@@ -117,10 +117,16 @@ export class FundExecutionSelectionOptionsService {
   ) {}
 
   async capabilities(actorUserId: string) {
-    await this.assertGlobalFinanceActor(actorUserId);
+    const canWrite = await this.hasGlobalFinanceActor(actorUserId);
+    if (!canWrite) {
+      const canRead = await this.hasGlobalExecutiveReadActor(actorUserId);
+      if (!canRead) {
+        throw new ForbiddenException("只有全系统财务或管理层只读岗位可以查看资金执行能力");
+      }
+    }
     return {
-      createCase: true,
-      createReversal: true
+      createCase: canWrite,
+      createReversal: canWrite
     };
   }
 
@@ -249,7 +255,7 @@ export class FundExecutionSelectionOptionsService {
     }));
   }
 
-  private async assertGlobalFinanceActor(actorUserId: string) {
+  private async hasGlobalFinanceActor(actorUserId: string): Promise<boolean> {
     const [actor] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT user_row."id"
       FROM "User" user_row
@@ -266,7 +272,31 @@ export class FundExecutionSelectionOptionsService {
         )
       FOR KEY SHARE
     `);
-    if (!actor) {
+    return Boolean(actor);
+  }
+
+  private async hasGlobalExecutiveReadActor(actorUserId: string): Promise<boolean> {
+    const [actor] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT user_row."id"
+      FROM "User" user_row
+      WHERE user_row."id" = ${actorUserId}
+        AND user_row."isActive" = TRUE
+        AND EXISTS (
+          SELECT 1
+          FROM "UserPosition" user_position
+          INNER JOIN "Position" position
+            ON position."id" = user_position."positionId"
+          WHERE user_position."userId" = user_row."id"
+            AND user_position."projectId" IS NULL
+            AND position."key" IN ('chairman', 'general_manager', 'deputy_general_manager')
+        )
+      FOR KEY SHARE
+    `);
+    return Boolean(actor);
+  }
+
+  private async assertGlobalFinanceActor(actorUserId: string) {
+    if (!(await this.hasGlobalFinanceActor(actorUserId))) {
       throw new ForbiddenException("当前用户没有资金执行操作权限");
     }
   }

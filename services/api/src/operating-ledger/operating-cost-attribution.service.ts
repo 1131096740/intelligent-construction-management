@@ -6,7 +6,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { canPerform, chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
+import { PROJECT_OVERVIEW_READ_ROLE_KEYS, canPerform, chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
@@ -97,9 +97,12 @@ export class OperatingCostAttributionService {
 
   async list(projectId: string, actor: string) {
     const roles = await this.requireProject(this.prisma, projectId, actor);
+    const overviewReaders: readonly RoleKey[] = PROJECT_OVERVIEW_READ_ROLE_KEYS.filter((role) => role !== "super_admin");
     if (
+      !canPerform("operating_cost_attribution.read", roles) &&
       !canPerform("operating_cost_attribution.request", roles) &&
-      !canPerform("operating_cost_attribution.review", roles)
+      !canPerform("operating_cost_attribution.review", roles) &&
+      !roles.some((role) => overviewReaders.includes(role))
     ) {
       return { candidates: [], confirmations: [] };
     }

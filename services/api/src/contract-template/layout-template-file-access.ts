@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
-export const LAYOUT_TEMPLATE_READ_ROLES = ["contract_staff", "contract_director"] as const;
+export const LAYOUT_TEMPLATE_READ_ROLES = ["contract_staff", "contract_director", "chairman"] as const;
 
 /** null means this file is not a layout resource; other private-file rules still apply. */
 export async function resolveLayoutTemplateFileAccess(

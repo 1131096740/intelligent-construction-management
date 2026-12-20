@@ -12,7 +12,10 @@ import {
   computePeriodDates,
   createEditableLineFromOurCompanyCandidate,
   evaluateEditableLineCapacity,
+  paymentPlanPeriodLabel,
+  paymentPlanSourceLabel,
   paymentPlanSourceOptionsForSubject,
+  paymentPlanStatusLabel,
   requiresMatterAndExplanationForSource,
   sumSubjectAmountCents
 } from "./payment-plan.helpers";
@@ -296,5 +299,11 @@ describe("payment-plan.helpers", () => {
     ]);
     expect(rolesBoth.map((r) => r.roleKey)).toContain("material_director");
     expect(rolesBoth.map((r) => r.roleKey)).toContain("comprehensive_director");
+  });
+
+  it("falls back to plain Chinese labels for unknown English enum values", () => {
+    expect(paymentPlanStatusLabel("unknown_status")).toBe("状态待核对");
+    expect(paymentPlanPeriodLabel("unknown_period")).toBe("其他周期");
+    expect(paymentPlanSourceLabel("unknown_source")).toBe("其他来源");
   });
 });

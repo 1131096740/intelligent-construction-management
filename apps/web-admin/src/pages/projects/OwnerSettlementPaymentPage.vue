@@ -1033,7 +1033,7 @@ defineExpose({
             </t-tag>
           </div>
           <p class="owner-control-card__subtitle">
-            业主累计结算 vs 下游累计结算
+            业主累计结算与下游累计结算对比
           </p>
           <dl class="owner-control-card__metrics">
             <div class="owner-control-card__metric-row">
@@ -1076,7 +1076,7 @@ defineExpose({
             </t-tag>
           </div>
           <p class="owner-control-card__subtitle">
-            业主累计付款 vs 下游累计实付
+            业主累计付款与下游累计实付对比
           </p>
           <dl class="owner-control-card__metrics">
             <div class="owner-control-card__metric-row">

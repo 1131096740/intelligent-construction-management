@@ -5,6 +5,8 @@ import {
   collectAccountLedgerEntries,
   escapeCsvCell,
   filterLedgerEntries,
+  formatFundRegistrationKindLabel,
+  formatFundRegistrationStatusLabel,
   formatLedgerMoney,
   isLedgerReceiptEntry,
   LEDGER_BUSINESS_KIND_OPTIONS,
@@ -1354,5 +1356,16 @@ describe("fund-account-ledger.helpers", () => {
     ]);
     expect(legacyCollected[1]?.businessKindLabel).toBe("业主直接工程款到账");
     expect(legacyCollected[2]?.businessKindLabel).toBe("业主直接收款冲减");
+  });
+
+  it("原有效登记类型与状态标签统一映射中文并安全兜底未知英文枚举", () => {
+    expect(formatFundRegistrationKindLabel("bank_fee")).toBe("银行手续费");
+    expect(formatFundRegistrationKindLabel("outbound_loan_disbursement")).toBe("对外出借放款");
+    expect(formatFundRegistrationKindLabel("outbound_loan_repayment_reversal")).toBe("对外出借收回本金冲销");
+    expect(formatFundRegistrationKindLabel("principal_repayment_backfill")).toBe("已归还本金补录");
+    expect(formatFundRegistrationKindLabel("unknown_kind_token")).toBe("资金变动登记");
+    expect(formatFundRegistrationStatusLabel("confirmed")).toBe("已核对登记");
+    expect(formatFundRegistrationStatusLabel("pending_review")).toBe("待财务主管复核");
+    expect(formatFundRegistrationStatusLabel("unknown_status_token")).toBe("状态待核对");
   });
 });

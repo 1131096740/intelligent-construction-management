@@ -38,11 +38,37 @@ const SNAKE_CASE_WORKFLOW_TOKEN_LABELS: Readonly<Record<string, string>> = Objec
   pending_finance: "待财务审核",
   pending_payment: "待付款",
   approved_pending_payment: "已审批待付款",
+  approved_pending_archive: "已批待归档",
+  approved_pending_seal: "已批待用印",
+  approved_pending_disbursement: "已批待放款",
+  approval_rejected: "审批驳回",
+  in_seal: "用印中",
+  seal_approved_pending_archive: "已用印待归档",
   partially_paid: "部分已付",
+  partially_disbursed: "部分已放款",
+  offset_completed: "已冲账结清",
   pending_seal: "待用印",
   pending_archive: "待归档",
+  pending_archive_confirm: "待归档确认",
+  archive_pending: "待归档确认",
+  pending_generation: "签批文件生成中",
+  pending_finance_review: "待财务复核",
+  pending_contract_confirmation: "待主管确认",
+  pending_reconciliation: "待对账核实",
   pending_confirm: "待确认",
   pending_disbursement: "待放款",
+  payment_blocked: "付款已阻塞",
+  returned_for_revision: "退回待修改",
+  returned_to_applicant: "退回申请人修改",
+  withdrawn_for_revision: "已撤回待修改",
+  scheduled_active: "生效中",
+  scheduled_inactive: "未生效",
+  vat_special: "增值税专用发票",
+  vat_general: "增值税普通发票",
+  spot_purchase: "零星采购",
+  return_to_applicant: "退回修改",
+  transfer_approval: "转办审批",
+  delegate_approval: "委托代办",
   needs_supplement: "待补充资料",
   direct_v2: "直接录入",
   real_application: "采购申请",
@@ -80,6 +106,12 @@ const EXACT_STATUS_TOKEN_LABELS: Readonly<Record<string, string>> = Object.freez
   cancelled: "已作废",
   canceled: "已作废",
   voided: "已作废",
+  abandoned: "已放弃",
+  superseded: "已被新版替代",
+  revoked: "已撤销",
+  stopped: "已停止",
+  discarded: "已丢弃",
+  deleting: "删除中",
   reversed: "已红冲",
   closed: "已办结",
   completed: "已完成",
@@ -92,6 +124,12 @@ const EXACT_STATUS_TOKEN_LABELS: Readonly<Record<string, string>> = Object.freez
   active: "进行中",
   ended: "已结束",
   stale: "长期未推进",
+  approve: "同意通过",
+  reject: "驳回",
+  withdraw: "撤回",
+  remind: "催办提醒",
+  transfer: "转办",
+  delegate: "委托代办",
   reimbursement: "报销",
   loan: "借款",
   approval: "待审批",
@@ -147,7 +185,9 @@ export function formatLedgerRoleLabel(
   return sanitizeLedgerDisplayText(trimmed, fallback);
 }
 
-/** 将英文状态/流程枚举转换为通俗中文 */
+const RAW_ENGLISH_TECHNICAL_TOKEN = /^[a-z][a-z0-9_.-]*$/u;
+
+/** 将英文状态/流程枚举转换为通俗中文；未知裸英文技术码统一回落为 fallback */
 export function formatLedgerStatusToken(
   token: string | null | undefined,
   fallback = "—"
@@ -157,7 +197,9 @@ export function formatLedgerStatusToken(
   if (!trimmed) return fallback;
   const exact = EXACT_STATUS_TOKEN_LABELS[trimmed.toLowerCase()];
   if (exact) return exact;
-  return sanitizeLedgerDisplayText(trimmed, fallback);
+  const sanitized = sanitizeLedgerDisplayText(trimmed, fallback);
+  if (RAW_ENGLISH_TECHNICAL_TOKEN.test(sanitized)) return fallback;
+  return sanitized;
 }
 
 /**

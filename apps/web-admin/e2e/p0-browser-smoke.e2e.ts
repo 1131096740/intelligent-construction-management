@@ -142,7 +142,7 @@ async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false,
   );
   await mockApprovalProgress(page, [
     { businessType: "contract_version", businessId: "contract-version-e2e" },
-    { businessType: "settlement", businessId: "JS-E2E-001" },
+    { businessType: "settlement", businessId: "settlement-e2e" },
     { businessType: "payment_request", businessId: "FK-E2E-001" }
   ]);
   await page.route("**/api/me/work-items", (route) =>

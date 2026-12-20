@@ -7,7 +7,8 @@ describe("necessary expense reserve permissions", () => {
     expect(ACTION_REQUIRED_ROLES["necessary_expense_reserve.read"]).toEqual([
       "finance_accountant",
       "finance_director",
-      "project_manager"
+      "project_manager",
+      "chairman"
     ]);
     expect(ACTION_REQUIRED_ROLES["necessary_expense_reserve.prepare"]).toEqual([
       "finance_accountant",

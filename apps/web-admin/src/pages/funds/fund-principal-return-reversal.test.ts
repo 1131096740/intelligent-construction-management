@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   filterLedgerEntries,
+  formatFundRegistrationKindLabel,
   resolveLedgerBusinessKindLabel
 } from "./fund-account-ledger.helpers";
 import type { FundAccountLedgerEntry } from "../../api/fund-account.api";
@@ -167,7 +168,8 @@ describe("Phase 3 principal return & expense payment reversal frontend", () => {
       resolve(__dirname, "./FundAccountsPage.vue"),
       "utf8"
     );
-    expect(pageSource).toContain("principal_return_reversal: '本金归还冲销回补'");
-    expect(pageSource).toContain("expense_payment_reversal: '报销实付冲销回补'");
+    expect(pageSource).toContain("formatFundRegistrationKindLabel");
+    expect(formatFundRegistrationKindLabel("principal_return_reversal")).toBe("本金归还冲销回补");
+    expect(formatFundRegistrationKindLabel("expense_payment_reversal")).toBe("报销实付冲销回补");
   });
 });

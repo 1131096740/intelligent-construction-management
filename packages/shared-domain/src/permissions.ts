@@ -84,10 +84,12 @@ export const BUSINESS_ACTIONS = [
   "clearing.return",
   "clearing.reopen",
   "clearing.reconciliation.reverse",
+  "operating_takeover.read",
   "operating_takeover.manage",
   "operating_takeover.confirm",
   "operating_takeover.activate",
   "operating_takeover.file.upload",
+  "history_expense.read",
   "history_expense.manage",
   "history_expense.verify",
   "history_expense.confirm",
@@ -143,6 +145,7 @@ export const BUSINESS_ACTIONS = [
   "spot_procurement.invoice_exception.confirm",
   "spot_procurement.vat_rate.manage",
   "spot_procurement.void",
+  "operating_cost_attribution.read",
   "operating_cost_attribution.request",
   "operating_cost_attribution.review",
   "fund_flow.read",
@@ -325,11 +328,12 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "project.operating_profile.manage": ["finance_accountant", "finance_director"],
   "project.basics.manage": ["comprehensive_director", "chairman", "general_manager", "deputy_general_manager"],
   "project.master_data.manage": ["comprehensive_director", "chairman"],
-  "operating_projection.detail.read": ["finance_staff", "finance_accountant", "finance_director"],
+  "operating_projection.detail.read": ["finance_staff", "finance_accountant", "finance_director", "chairman"],
   "necessary_expense_reserve.read": [
     "finance_accountant",
     "finance_director",
-    "project_manager"
+    "project_manager",
+    "chairman"
   ],
   "necessary_expense_reserve.prepare": ["finance_accountant", "finance_director"],
   "necessary_expense_reserve.submit": ["finance_accountant", "finance_director"],
@@ -341,7 +345,8 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "contract_director",
     "finance_accountant",
     "finance_director",
-    "project_manager"
+    "project_manager",
+    "chairman"
   ],
   "project_fund_dispute.prepare": [
     "contract_staff",
@@ -358,7 +363,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "project_fund_dispute.attest": ["project_manager", "contract_director"],
   "project_fund_dispute.confirm": ["finance_director"],
   "project_fund_dispute.return": ["finance_director"],
-  "clearing.read": ["finance_accountant", "finance_director"],
+  "clearing.read": ["finance_accountant", "finance_director", "chairman"],
   "clearing.prepare": ["finance_accountant", "finance_director"],
   "clearing.submit": ["finance_accountant", "finance_director"],
   "clearing.attest": ["finance_accountant", "finance_director"],
@@ -366,6 +371,13 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "clearing.return": ["finance_director"],
   "clearing.reopen": ["finance_director"],
   "clearing.reconciliation.reverse": ["finance_director"],
+  "operating_takeover.read": [
+    "contract_staff",
+    "contract_director",
+    "finance_accountant",
+    "finance_director",
+    "chairman"
+  ],
   "operating_takeover.manage": [
     "contract_staff",
     "contract_director",
@@ -379,6 +391,12 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "contract_director",
     "finance_accountant",
     "finance_director"
+  ],
+  "history_expense.read": [
+    "comprehensive_director",
+    "finance_accountant",
+    "finance_director",
+    "chairman"
   ],
   "history_expense.manage": ["comprehensive_director"],
   "history_expense.verify": ["finance_accountant", "finance_director"],
@@ -623,6 +641,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "spot_procurement.invoice_exception.confirm": ["finance_director"],
   "spot_procurement.vat_rate.manage": ["finance_director"],
   "spot_procurement.void": ["project_manager", "finance_director"],
+  "operating_cost_attribution.read": ["comprehensive_director", "finance_accountant", "finance_director", "chairman"],
   "operating_cost_attribution.request": ["comprehensive_director", "finance_accountant", "finance_director"],
   "operating_cost_attribution.review": ["finance_director"],
   "fund_flow.read": [

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { formatFundRegistrationKindLabel } from "./fund-account-ledger.helpers";
 
 const fundsDir = path.resolve(import.meta.dirname);
 
@@ -11,8 +12,9 @@ describe("Project Cash Return UI structure", () => {
     expect(source).toContain('"cash-returns"');
     expect(source).toContain("activeView === 'cash-returns'");
     expect(source).toContain("项目现金回流");
-    expect(source).toContain("cash_return_receipt: '项目现金回流登记'");
-    expect(source).toContain("cash_return_reversal: '项目现金回流冲销'");
+    expect(source).toContain("formatFundRegistrationKindLabel");
+    expect(formatFundRegistrationKindLabel("cash_return_receipt")).toBe("项目现金回流登记");
+    expect(formatFundRegistrationKindLabel("cash_return_reversal")).toBe("项目现金回流冲销");
   });
 
   it("exposes three-ledger preview, partial-return linkage, optional voucher upload, and guarded reversal across full-screen cash return pages", () => {

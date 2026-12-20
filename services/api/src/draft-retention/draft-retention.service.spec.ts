@@ -147,7 +147,7 @@ describe("DraftRetentionService", () => {
     ]);
     expect(result.categories.at(-1)).toMatchObject({
       candidateCount: 0,
-      rule: expect.stringMatching(/Release C1.*只读保留/u)
+      rule: expect.stringMatching(/当前阶段只读保留/u)
     });
     expect(client.contractVersion.aggregate).toHaveBeenCalledWith({
       where: {
@@ -162,7 +162,7 @@ describe("DraftRetentionService", () => {
     });
     expect(result.categories.find((category) => category.key === "pristine_abandoned_contract_draft"))
       .toMatchObject({
-        rule: expect.stringMatching(/effective\/superseded（含历史生效版本）永久排除/u)
+        rule: expect.stringMatching(/已生效或已被替代（含历史生效版本）永久排除/u)
       });
     expect(client.$transaction).not.toHaveBeenCalled();
   });

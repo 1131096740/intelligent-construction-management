@@ -1463,8 +1463,10 @@ export class SettlementReadService {
         ratio: this.ratioLabel(stage.ratioBps),
         accountPeriod: `${stage.dueDays}天`,
         invoiceRequirement: stage.requiresInvoice ? "需提供发票" : "不要求发票",
-        triggerCondition: stage.triggerEvent,
-        paymentRequestStatus: paymentRequest?.status ?? this.defaultPaymentRequestStatus(settlement.status)
+        triggerCondition: this.paymentRuleTriggerLabel(stage.triggerEvent),
+        paymentRequestStatus: paymentRequest?.status
+          ? this.paymentRequestStatusLabel(paymentRequest.status)
+          : this.defaultPaymentRequestStatus(settlement.status)
       })),
       settlementLines,
       payableCalculation: this.payableCalculation(
@@ -2020,9 +2022,15 @@ export class SettlementReadService {
   }
 
   private archiveFileStatusLabel(status: string): string {
-    if (status === "confirmed") return "已确认";
-    if (status === "pending_confirm") return "待确认";
-    return status;
+    const labels: Record<string, string> = {
+      confirmed: "已确认",
+      pending_confirm: "待确认",
+      active: "已生效",
+      voided: "已作废",
+      rejected: "已退回",
+      superseded: "已替代"
+    };
+    return labels[status] ?? "状态待确认";
   }
 
   private nextActionLabel(status: string, generationFailed = false): string {
@@ -2136,6 +2144,39 @@ export class SettlementReadService {
   private defaultPaymentRequestStatus(status: string): string {
     if (status === "paid") return "已付清";
     return status === "effective" || status === "partially_paid" ? "可创建" : "未开放";
+  }
+
+  private paymentRequestStatusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      draft: "草稿",
+      approval_pending: "审批中",
+      in_approval: "审批中",
+      approved_pending_payment: "已批待付",
+      partially_paid: "部分已付",
+      paid: "已付清",
+      rejected: "已退回",
+      approval_rejected: "已退回",
+      returned_for_revision: "退回待修改",
+      withdrawn: "已撤回",
+      withdrawn_for_revision: "已撤回",
+      payment_blocked: "付款受阻",
+      abandoned: "已作废",
+      voided: "已作废"
+    };
+    return labels[status] ?? "处理中";
+  }
+
+  private paymentRuleTriggerLabel(triggerEvent: string): string {
+    const labels: Record<string, string> = {
+      settlement_effective: "结算归档确认生效",
+      contract_effective: "合同归档确认生效",
+      delivery_accepted: "验收合格",
+      warranty_expired: "质保期满"
+    };
+    const trimmed = triggerEvent.trim();
+    if (!trimmed) return "按合同约定节点执行";
+    if (labels[trimmed]) return labels[trimmed];
+    return /[\u4e00-\u9fff]/u.test(trimmed) ? trimmed : "按合同约定节点执行";
   }
 
   private paymentBlockMessage(status: string): string {

@@ -149,7 +149,7 @@ describePostgres("POL-279 necessary expense reserve PostgreSQL 16", () => {
     const sameEvidenceSubmitted = await transition(sameEvidenceIncrease, "submit", FINANCE_STAFF_ID);
     const sameEvidenceAttested = await transition(sameEvidenceSubmitted, "attest", PROJECT_MANAGER_ID);
     await expect(transition(sameEvidenceAttested, "confirm", FINANCE_DIRECTOR_ID))
-      .rejects.toThrow(/duplicate_blocked/u);
+      .rejects.toThrow(/重复入账已拦截/u);
 
     const increaseEvidence = await createEvidenceFixture("POL279-PG-001-increase");
     await expect(service.saveDraft(draftCommand({
@@ -398,7 +398,7 @@ describePostgres("POL-279 necessary expense reserve PostgreSQL 16", () => {
     const blockedSubmitted = await transition(blockedDraft, "submit", FINANCE_STAFF_ID);
     const blockedAttested = await transition(blockedSubmitted, "attest", PROJECT_MANAGER_ID);
     await expect(transition(blockedAttested, "confirm", FINANCE_DIRECTOR_ID))
-      .rejects.toThrow(/duplicate_blocked/u);
+      .rejects.toThrow(/重复入账已拦截/u);
 
     const sharedEvidence = await createEvidenceFixture("POL279-PG-SAME-EVIDENCE");
     await createAndConfirmEstablishment(
@@ -416,7 +416,7 @@ describePostgres("POL-279 necessary expense reserve PostgreSQL 16", () => {
     const sameEvidenceSubmitted = await transition(sameEvidenceDraft, "submit", FINANCE_STAFF_ID);
     const sameEvidenceAttested = await transition(sameEvidenceSubmitted, "attest", PROJECT_MANAGER_ID);
     await expect(transition(sameEvidenceAttested, "confirm", FINANCE_DIRECTOR_ID))
-      .rejects.toThrow(/duplicate_blocked/u);
+      .rejects.toThrow(/重复入账已拦截/u);
 
     await expect(service.saveDraft({
       ...draftCommand({ businessCode: "POL279-PG-C", basis: "9".repeat(64), amountCents: 1n }),

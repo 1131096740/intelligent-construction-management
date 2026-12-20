@@ -41,7 +41,7 @@ export class HistoryExpenseController {
   constructor(private readonly historyExpenses: HistoryExpenseService) {}
 
   @Get("capability")
-  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director", "chairman")
   capability(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.capability(projectId, user.id);
   }
@@ -104,13 +104,13 @@ export class HistoryExpenseController {
   }
 
   @Get("batches")
-  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director", "chairman")
   list(@Param("projectId") projectId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.list(projectId, user.id);
   }
 
   @Get("batches/:batchId")
-  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireScopedPositions("comprehensive_director", "finance_accountant", "finance_director", "chairman")
   detail(
     @Param("projectId") projectId: string,
     @Param("batchId") batchId: string,

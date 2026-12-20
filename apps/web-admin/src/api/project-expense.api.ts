@@ -857,7 +857,7 @@ function normalizeProjectExpenseExecutionRecord<TContext>(
       normalizedIdempotencyKey
     )
   ) {
-    throw new Error("项目支出实付幂等键必须为 UUIDv4");
+    throw new Error("系统防重编号格式无效，请刷新页面后重试");
   }
   const amountCents = requiredProjectExpenseExecutionText(
     input.amountCents,
@@ -1161,7 +1161,7 @@ function normalizeProjectExpenseFinanceRecord<TContext>(
     )
   ) {
     throw new Error(
-      "项目支出财务入账幂等键必须为 UUIDv4"
+      "系统防重编号格式无效，请刷新页面后重试"
     );
   }
   const amountCents = requiredProjectExpenseFinanceText(

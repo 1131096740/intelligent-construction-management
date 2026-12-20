@@ -3,10 +3,10 @@ import type { Prisma } from "@prisma/client";
 import type { ProjectVisibilityService } from "../auth/project-visibility.service";
 
 export async function requireUpwardReceiptFinance(tx:Prisma.TransactionClient,visibility:ProjectVisibilityService,
-  actor:string,projectId:string,confirm=false) {
+  actor:string,projectId:string,confirm=false,readOnly=false) {
   if(!(await visibility.visibleProjectIdsInTransaction(tx,actor)).includes(projectId))throw new ForbiddenException("无权核对该项目到账");
   const roles=(await visibility.effectiveRoleKeysByProjectInTransaction(tx,actor,[projectId])).get(projectId)??[];
-  if(!roles.some(role=>role==="finance_director" || (!confirm&&(role==="finance_staff"||role==="finance_accountant"))))throw new ForbiddenException("到账核销由项目财务办理");
+  if(!roles.some(role=>role==="finance_director" || (!confirm&&(role==="finance_staff"||role==="finance_accountant")) || (readOnly&&role==="chairman")))throw new ForbiddenException("到账核销由项目财务办理");
   return roles;
 }
 

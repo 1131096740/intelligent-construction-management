@@ -1790,7 +1790,7 @@ describe("ClearingService", () => {
           { sourceSelectionRef: "fac1.short-lived", amountCents: "30" }
         ]
       }
-    })).rejects.toThrow("超过目标 revision 当前未解决金额");
+    })).rejects.toThrow("补充覆盖超过目标版本当前未解决金额");
     expect(tx.clearingEvent.create).toHaveBeenCalledTimes(1);
   });
 

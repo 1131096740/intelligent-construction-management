@@ -146,7 +146,7 @@ it("checks role authorization and status before running bcrypt on attribution re
   expect(confirmPassword).not.toHaveBeenCalled();
 });
 
-it("returns empty read-only payload without 403 for executive/viewer project roles while keeping write endpoints guarded", async () => {
+it("returns read-only cost attribution data without 403 for chairman while keeping write endpoints guarded", async () => {
   const { tx } = fixture();
   const prisma = { ...tx, $transaction: async (execute: (client: typeof tx) => Promise<unknown>) => execute(tx) };
   const visibility = {
@@ -161,11 +161,10 @@ it("returns empty read-only payload without 403 for executive/viewer project rol
     {} as never
   );
 
-  await expect(service.list(projectId, "chairman-1")).resolves.toEqual({
-    candidates: [],
-    confirmations: []
-  });
-  expect(tx.operatingCostAttributionConfirmation.findMany).not.toHaveBeenCalled();
+  const chairmanView = await service.list(projectId, "chairman-1");
+  expect(chairmanView.candidates).toHaveLength(1);
+  expect(chairmanView.confirmations).toEqual([]);
+  expect(tx.operatingCostAttributionConfirmation.findMany).toHaveBeenCalled();
   await expect(service.list(projectId, "outsider-1")).rejects.toThrow(ForbiddenException);
 
   expect(Reflect.getMetadata(SERVICE_SCOPED_AUTH_KEY, OperatingCostAttributionController.prototype.list)).toBeTruthy();

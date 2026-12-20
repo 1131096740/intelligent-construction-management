@@ -216,13 +216,19 @@ export class SettlementController {
   }
 
   @Get(":settlementId/attachment-templates/:templateKey/download")
-  @RequireProjectRole("settlement.archive.upload")
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与结算查阅权限校验附件模板下载")
   async downloadAttachmentTemplate(
     @Param("settlementId") settlementId: string,
     @Param("templateKey") templateKey: string,
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
   ) {
+    await this.settlementRead.getDetail(
+      settlementId,
+      await this.projectVisibility.visibleProjectIds(user.id),
+      user.id
+    );
     const result = await this.attachmentTemplates.exportTemplate(settlementId, templateKey, user.id);
     response.set({
       "Content-Type": SETTLEMENT_ATTACHMENT_TEMPLATE_MIME,
@@ -421,12 +427,18 @@ export class SettlementController {
   }
 
   @Get(":settlementId/draft-excel")
-  @RequireProjectRole("settlement.archive.upload")
+  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目与结算查阅权限校验草稿明细表下载")
   async downloadDraftExcel(
     @Param("settlementId") settlementId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
   ) {
+    await this.settlementRead.getDetail(
+      settlementId,
+      await this.projectVisibility.visibleProjectIds(user.id),
+      user.id
+    );
     const result = await this.settlements.exportDraftExcel(settlementId, user.id);
     response.set({
       "Content-Type": XLSX_MIME,

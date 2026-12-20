@@ -75,9 +75,9 @@ async function getTemplateValidationResponse(
 }
 
 describe("ContractTemplateController authorization wiring", () => {
-  const maintenancePositions = ["contract_staff", "contract_director"];
+  const maintenancePositions = ["contract_staff", "contract_director", "chairman"];
   const publicationPositions = ["contract_director"];
-  const scenarioGovernancePositions = ["contract_director", "super_admin"];
+  const scenarioGovernancePositions = ["contract_director", "super_admin", "chairman"];
   const maintenanceMethods = [
     "createLayout",
     "getLayoutTemplate",

@@ -174,7 +174,7 @@ export const readonlyDictionaryGroups: ReadonlyDictionaryGroup[] = [
   {
     id: "roles",
     title: "岗位字典",
-    description: "系统岗位用于项目授权、审批候选人和审计展示；super_admin 仅用于技术管理。",
+    description: "系统岗位用于项目授权、审批候选人和审计展示；系统管理员仅用于技术维护，不参与业务审批。",
     entries: roleKeys.map((key) => ({
       key,
       label: roleLabels[key],

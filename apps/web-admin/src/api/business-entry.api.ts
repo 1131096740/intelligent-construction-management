@@ -68,14 +68,14 @@ export type BusinessEntryRequestScope =
   | { scope: "project"; projectId: string };
 
 function projectIdForScope(scope: BusinessEntryRequestScope) {
-  if (!scope || typeof scope !== "object") throw new Error("业务场景 scope 无效");
+  if (!scope || typeof scope !== "object") throw new Error("业务表单场景参数无效");
   if (scope.scope === "project") {
     if (typeof scope.projectId !== "string" || !scope.projectId.trim()) {
       throw new Error("项目业务场景必须绑定项目");
     }
     return scope.projectId;
   }
-  if (scope.scope !== "global") throw new Error("业务场景 scope 无效");
+  if (scope.scope !== "global") throw new Error("业务表单场景参数无效");
   if ("projectId" in scope && scope.projectId !== undefined) {
     throw new Error("全局业务场景不得携带项目上下文");
   }

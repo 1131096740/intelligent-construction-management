@@ -1417,7 +1417,7 @@ function reviewDecisionLabel(decision: string): string {
   if (decision === "approved") return "复核通过";
   if (decision === "returned") return "退回修改";
   if (decision === "revoked") return "复核已撤销";
-  return decision;
+  return "复核状态待确认";
 }
 
 function receiptStatusLabel(status: string): string {
@@ -1430,7 +1430,7 @@ function receiptStatusLabel(status: string): string {
     review_revoked: "复核已撤销",
     invalidated: "已失效"
   };
-  return labels[status] ?? status;
+  return labels[status] ?? "状态待确认";
 }
 
 function statusColor(status: string): string {

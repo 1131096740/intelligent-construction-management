@@ -259,7 +259,7 @@ describe("NecessaryExpenseReserveService public business seam", () => {
     await expect(result).rejects.toBeInstanceOf(ConflictException);
     await expect(result).rejects.toMatchObject({
       status: 409,
-      message: "POL-279 release or reversal exceeds remaining reserve capacity"
+      message: "释放或技术冲销金额超过当前剩余预留额度，请刷新核对"
     });
     expect(harness.prisma.$transaction).toHaveBeenCalledTimes(1);
   });
@@ -599,7 +599,7 @@ describe("NecessaryExpenseReserveService public business seam", () => {
       draftRevision: 1,
       payloadSnapshot: { replacementImpacts: [] },
       replacements: []
-    })).rejects.toThrow(/duplicate_blocked/u);
+    })).rejects.toThrow(/重复入账已拦截/u);
     const duplicateQuery = harness.tx.$queryRaw.mock.calls[2]?.[0] as { strings?: readonly string[] };
     const duplicateSql = duplicateQuery.strings?.join("?") ?? "";
     expect(duplicateSql).toContain(

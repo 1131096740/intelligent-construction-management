@@ -946,7 +946,7 @@ export class NecessaryExpenseReserveService {
       ) AS "duplicateExists"
     `);
     if (crossSource[0]?.duplicateExists) {
-      throw new ConflictException("duplicate_blocked：该经济事项已由一般争议资金正式来源覆盖");
+      throw new ConflictException("重复入账已拦截：该经济事项已由一般争议资金正式来源覆盖");
     }
     const duplicate = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT impact."id"
@@ -977,7 +977,7 @@ export class NecessaryExpenseReserveService {
        LIMIT 1
     `);
     if (duplicate[0]) {
-      throw new ConflictException("duplicate_blocked：该经济事项已由预计清算、成本、应付或其他正式来源覆盖");
+      throw new ConflictException("重复入账已拦截：该经济事项已由预计清算、成本、应付或其他正式来源覆盖");
     }
     const suspected = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT impact."id"
@@ -995,7 +995,7 @@ export class NecessaryExpenseReserveService {
        LIMIT 1
     `);
     if (suspected[0]) {
-      throw new ConflictException("duplicate_suspected：存在同金额、同资金主体但缺少可比经济身份的正式扣减，请补充依据后复核");
+      throw new ConflictException("疑似重复扣减待复核：存在同金额、同资金主体但缺少可比经济身份的正式扣减，请补充依据后复核");
     }
   }
 
@@ -1560,7 +1560,7 @@ function necessaryExpenseReserveConflictMessage(error: unknown): string {
     const remainingCapacityReason =
       "POL-279 release or reversal exceeds remaining reserve capacity";
     if (message.includes(remainingCapacityReason)) {
-      return remainingCapacityReason;
+      return "释放或技术冲销金额超过当前剩余预留额度，请刷新核对";
     }
   }
   return "必要准备并发或容量校验冲突，请刷新后重试";
@@ -1592,7 +1592,7 @@ function validateTransitionCommand(command: NecessaryExpenseReserveTransitionCom
     throw new BadRequestException("记录版本号必须为正整数，请刷新页面后重试");
   }
   if (!/^[0-9a-f]{64}$/u.test(command.expectedFingerprint)) {
-    throw new BadRequestException("expectedFingerprint 必须是 SHA-256");
+    throw new BadRequestException("数据校验指纹格式无效，请刷新页面后重试");
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(command.idempotencyKey)) {
     throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");

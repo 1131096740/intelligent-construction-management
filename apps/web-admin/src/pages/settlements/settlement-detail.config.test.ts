@@ -4,6 +4,8 @@ import {
   buildSettlementFlowSummary,
   buildSettlementDetailHeader,
   buildSettlementSignatureEvidenceSlots,
+  formatSettlementPaymentRequestStatus,
+  formatSettlementTriggerCondition,
   settlementBaseInfo,
   settlementArchiveResponsibilities,
   settlementAttachmentTemplates,
@@ -241,5 +243,23 @@ describe("settlement detail page configuration", () => {
     expect(source).toContain("activeTab.value = \"overview\"");
     expect(source).toContain("settlementId !== routeSettlementId()");
     expect(source).toContain("void reloadSettlementDetail()");
+  });
+
+  it("maps payment rule enums to Chinese, separates empty states, clears tab feedback, and enables read-only progress fallback", () => {
+    expect(formatSettlementPaymentRequestStatus("partially_paid")).toBe("部分已付");
+    expect(formatSettlementPaymentRequestStatus("approved_pending_payment")).toBe("已审批待付款");
+    expect(formatSettlementPaymentRequestStatus("未开放")).toBe("未开放");
+    expect(formatSettlementPaymentRequestStatus("unknown_payment_state")).toBe("状态待核对");
+
+    expect(formatSettlementTriggerCondition("settlement_effective")).toBe("结算归档确认生效");
+    expect(formatSettlementTriggerCondition("质保期满")).toBe("质保期满");
+    expect(formatSettlementTriggerCondition("unknown_trigger_key")).toBe("按合同付款约定执行");
+
+    const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
+    expect(source).toMatch(/<JgAttachmentPanel\s+v-if="settlementArchiveFilesView\.length"[\s\S]*?<JgResultState\s+v-else/u);
+    expect(source).toMatch(/<ApprovalTimeline\s+v-if="settlementApprovalTimelineView\.length"[\s\S]*?<JgResultState\s+v-else/u);
+    expect(source).toMatch(/watch\(activeTab,\s*\(\)\s*=>\s*\{\s*archiveActionMessage\.value\s*=\s*"";\s*\}\)/u);
+    expect(source).toContain(':business-id="settlementDetail.settlementId || settlementDetail.id"');
+    expect(source).toContain(':fallback-to-viewable="true"');
   });
 });

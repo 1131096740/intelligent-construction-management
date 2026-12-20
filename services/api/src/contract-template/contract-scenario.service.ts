@@ -17,6 +17,7 @@ import type {
 } from "./dto/contract-scenario.dto";
 
 const GOVERNANCE_ROLES = new Set(["contract_director", "super_admin"]);
+const GOVERNANCE_READ_ROLES = new Set(["contract_director", "super_admin", "chairman"]);
 
 @Injectable()
 export class ContractScenarioService {
@@ -135,7 +136,7 @@ export class ContractScenarioService {
 
   async listGovernance(actorUserId: string) {
     return this.prisma.$transaction(async (tx) => {
-      await this.assertGovernanceRole(tx, actorUserId);
+      await this.assertGovernanceReadRole(tx, actorUserId);
       const scenarios = await tx.contractBusinessScenario.findMany({
         select: {
           id: true,
@@ -309,6 +310,26 @@ export class ContractScenarioService {
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted
     });
+  }
+
+  private async assertGovernanceReadRole(
+    tx: {
+      userPosition: { findMany(args: unknown): Promise<Array<{ positionId: string }>> };
+      position: { findMany(args: unknown): Promise<Array<{ key: string }>> };
+    },
+    actorUserId: string
+  ) {
+    const assignments = await tx.userPosition.findMany({
+      where: { userId: actorUserId, projectId: null }
+    });
+    const positions = assignments.length
+      ? await tx.position.findMany({
+          where: { id: { in: assignments.map((assignment) => assignment.positionId) } }
+        })
+      : [];
+    if (!positions.some((position) => GOVERNANCE_READ_ROLES.has(position.key))) {
+      throw new ForbiddenException("只有全局合同主管、董事长或超级管理员可以查看合同业务场景");
+    }
   }
 
   private async assertGovernanceRole(

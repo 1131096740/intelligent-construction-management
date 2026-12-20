@@ -4055,19 +4055,19 @@ export class PaymentReadService {
       return "零星采购审批单 PDF";
     }
 
-    return `付款归档 PDF（${templateKey}）`;
+    return "付款归档 PDF";
   }
 
   private allocationTypeLabel(allocationType: string) {
-    if (allocationType === "contract_due_payment") {
-      return "合同累计结算付款分摊";
-    }
+    const labels: Record<string, string> = {
+      contract_due_payment: "合同累计结算付款分摊",
+      advance_deduction: "预付款扣回",
+      settlement: "结算款付款分摊",
+      historical_advance: "历史预付款抵扣",
+      abnormal_overpay: "超额付款待核对"
+    };
 
-    if (allocationType === "advance_deduction") {
-      return "预付款扣回";
-    }
-
-    return allocationType;
+    return labels[allocationType] ?? "其他分摊/抵扣";
   }
 
   private approvalStatusView(status: string): { label: string; tone: CoreFlowTone } {

@@ -46,7 +46,7 @@ export class QueryProjectsOverviewReportDto {
   @IsString({ message: "承接模式参数必须是文本" })
   @IsIn([...PROJECTS_OVERVIEW_MODES, ""], {
     message:
-      "承接模式仅支持 all、external_construction_enterprise 或 self_operated_general_contractor"
+      "承接模式仅支持全部、外部施工企业或自营总包"
   })
   mode?: string;
 }

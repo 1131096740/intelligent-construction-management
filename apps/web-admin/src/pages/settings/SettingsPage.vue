@@ -286,7 +286,6 @@
                   >
                     <dt>
                       {{ entry.label }}
-                      <code>{{ entry.key }}</code>
                     </dt>
                     <dd>{{ entry.description }}</dd>
                   </template>

@@ -68,8 +68,8 @@
         <div class="detail-cockpit__main">
       <ApprovalRejectionBanner
         business-type="settlement"
-        :business-id="settlementDetail.id"
-        :refresh-key="`${settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length}:${continuousApprovalSignal}`"
+        :business-id="settlementDetail.settlementId || settlementDetail.id"
+        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length}:${continuousApprovalSignal}`"
       />
       <nav
         class="detail-navigation"
@@ -515,9 +515,12 @@
               <p>权限范围内可直接在线预览或下载，自动签发短时链接并记录审计。</p>
             </div>
           </header>
-          <JgAttachmentPanel :files="settlementArchiveFilesView" />
+          <JgAttachmentPanel
+            v-if="settlementArchiveFilesView.length"
+            :files="settlementArchiveFilesView"
+          />
           <JgResultState
-            v-if="!settlementArchiveFilesView.length"
+            v-else
             empty-title="暂无归档资料"
             empty-description="归档文件上传并关联后，将在此显示文件状态和下载能力。"
           />
@@ -594,9 +597,12 @@
               <p>按发生顺序保留审批节点、处理人和意见。</p>
             </div>
           </header>
-          <ApprovalTimeline :items="settlementApprovalTimelineView" />
+          <ApprovalTimeline
+            v-if="settlementApprovalTimelineView.length"
+            :items="settlementApprovalTimelineView"
+          />
           <JgResultState
-            v-if="!settlementApprovalTimelineView.length"
+            v-else
             empty-title="暂无审批记录"
             empty-description="审批流程开始后，将在此显示节点处理记录。"
           />
@@ -620,8 +626,9 @@
           />
           <ApprovalProgressPanel
             business-type="settlement"
-            :business-id="settlementDetail.id"
-            :refresh-key="`${settlementDetail.id ?? ''}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
+            :business-id="settlementDetail.settlementId || settlementDetail.id"
+            :fallback-to-viewable="true"
+            :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
           />
         </aside>
       </div>
@@ -707,6 +714,8 @@ import { buildFileUploadSummary } from "../../components/file-upload-summary.con
 import type { SettlementDetailTone } from "./settlement-detail.config";
 import {
   buildSettlementDetailHeader,
+  formatSettlementPaymentRequestStatus,
+  formatSettlementTriggerCondition,
   isGovernedSettlementEvidence,
   settlementAttachmentTemplates,
   settlementDetailTabs,
@@ -820,7 +829,13 @@ const settlementEffectivenessStepsView = computed(() =>
 );
 const settlementTaxFactSummaryView = computed(() => settlementDetail.value?.taxFactSummary ?? []);
 const settlementArchiveResponsibilitiesView = computed(() => settlementDetail.value?.archiveResponsibilities ?? []);
-const settlementPaymentRulesView = computed(() => settlementDetail.value?.paymentRules ?? []);
+const settlementPaymentRulesView = computed(() =>
+  (settlementDetail.value?.paymentRules ?? []).map((rule) => ({
+    ...rule,
+    triggerCondition: formatSettlementTriggerCondition(rule.triggerCondition),
+    paymentRequestStatus: formatSettlementPaymentRequestStatus(rule.paymentRequestStatus)
+  }))
+);
 const settlementPayableCalculationView = computed(() => settlementDetail.value?.payableCalculation ?? {
   items: [],
   note: "详情读取成功后显示本期可付金额、已申请付款、已实付和剩余可申请金额。"
@@ -989,6 +1004,10 @@ async function reloadSettlementDetail() {
     if (requestId === settlementDetailRequestId) detailLoading.value = false;
   }
 }
+
+watch(activeTab, () => {
+  archiveActionMessage.value = "";
+});
 
 watch(
   () => route.params.settlementId,

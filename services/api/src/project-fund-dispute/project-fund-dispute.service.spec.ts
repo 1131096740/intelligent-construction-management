@@ -652,7 +652,7 @@ describe("ProjectFundDisputeService public business seam", () => {
       draftRevision: 1,
       payloadSnapshot: { replacementImpacts: [] },
       replacements: []
-    }, "finance-director-1")).rejects.toThrow(/duplicate_blocked/u);
+    }, "finance-director-1")).rejects.toThrow(/重复入账已拦截/u);
     const duplicateQuery = harness.tx.$queryRaw.mock.calls[2]?.[0] as { strings?: readonly string[] };
     const duplicateSql = duplicateQuery.strings?.join("?") ?? "";
     expect(duplicateSql).toContain(
@@ -703,7 +703,7 @@ describe("ProjectFundDisputeService public business seam", () => {
       draftRevision: 1,
       payloadSnapshot: { replacementImpacts: [] },
       replacements: []
-    }, "finance-director-1")).rejects.toThrow(/duplicate_blocked/u);
+    }, "finance-director-1")).rejects.toThrow(/重复入账已拦截/u);
     expect(
       harness.clearingReconciliation
         .readProjectFundDisputeDuplicateInTransaction

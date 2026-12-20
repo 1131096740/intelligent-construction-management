@@ -34,13 +34,13 @@ export class CompanyHistoryExpenseController {
   constructor(private readonly historyExpenses: CompanyHistoryExpenseService) {}
 
   @Get("capability")
-  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director", "chairman")
   capability(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.capability(companyEntityId, user.id);
   }
 
   @Get("ledger")
-  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director", "chairman")
   ledger(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.ledger(companyEntityId, user.id);
   }
@@ -103,13 +103,13 @@ export class CompanyHistoryExpenseController {
   }
 
   @Get("batches")
-  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director", "chairman")
   list(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.list(companyEntityId, user.id);
   }
 
   @Get("batches/:batchId")
-  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director")
+  @RequireGlobalPositions("comprehensive_director", "finance_accountant", "finance_director", "chairman")
   detail(
     @Param("companyEntityId") companyEntityId: string,
     @Param("batchId") batchId: string,

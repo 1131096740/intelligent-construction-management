@@ -4883,6 +4883,20 @@ function discrepancyStatusLabel(status: string) {
   return labels[status] ?? "差异状态未读取";
 }
 
+function archiveTriggerLabel(trigger: string): string {
+  const labels: Record<string, string> = {
+    "payment.approval.completed": "付款审批通过自动归档",
+    "payment.approve": "付款审批通过自动归档",
+    "payment.execution.record": "登记实际付款更新归档",
+    "payment.invoice.append": "补传发票更新归档",
+    "payment.invoice.invalidate": "发票作废更新归档",
+    "procurement.abnormal_termination.confirmed": "采购异常终止更新归档",
+    "expense_claim.approval.auto_close": "关联报销审批办结自动归档",
+    "receipt.review.approved": "收货复核通过生成"
+  };
+  return labels[trigger] ?? (/[\u4e00-\u9fff]/u.test(trigger) ? trigger : "系统自动归档");
+}
+
 function archiveReadModels(
   archives: SpotProcurementPaymentArchive[],
   filesByArchiveId: ReadonlyMap<string, SpotProcurementPaymentArchiveFile[]>
@@ -4890,7 +4904,7 @@ function archiveReadModels(
   return archives.map((archive) => ({
     id: archive.id,
     versionNo: archive.versionNo,
-    trigger: archive.archiveTrigger,
+    trigger: archiveTriggerLabel(archive.archiveTrigger),
     status: archive.status,
     generatedPackageFileId: archive.generatedPackageFileId,
     createdAt: archive.createdAt.toISOString(),

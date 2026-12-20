@@ -557,7 +557,7 @@ function normalizePaymentExecutionRecord<TContext>(
       normalizedIdempotencyKey
     )
   ) {
-    throw new Error("实际付款幂等键必须为 UUIDv4");
+    throw new Error("系统防重编号格式无效，请刷新页面后重试");
   }
   const amountCents = requiredPaymentExecutionText(
     input.amountCents,

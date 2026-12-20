@@ -855,7 +855,7 @@ export class LayoutTemplateService {
   private async assertAnyGlobalRole(
     tx: RoleClient,
     actorUserId: string,
-    roleKeys: readonly ("contract_staff" | "contract_director")[]
+    roleKeys: readonly ("contract_staff" | "contract_director" | "chairman")[]
   ) {
     let roles: string[];
     try {

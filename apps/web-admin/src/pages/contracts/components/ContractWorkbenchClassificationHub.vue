@@ -662,7 +662,7 @@ function appStatusMeta(status: ExternalContractApplicationStatus): { label: stri
     rejected: { label: "已驳回", tone: "danger", pending: false },
     abandoned: { label: "已作废", tone: "default", pending: false }
   };
-  return map[status] ?? { label: status, tone: "default", pending: false };
+  return map[status] ?? { label: formatLedgerStatusToken(status, "处理中"), tone: "default", pending: false };
 }
 
 function sourceBadgeTheme(sourceKey: SourceKey): TagTone {

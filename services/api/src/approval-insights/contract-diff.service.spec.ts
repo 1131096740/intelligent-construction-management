@@ -433,4 +433,77 @@ describe("ContractDiffService", () => {
     expect(mixed.changeReason).toBe("生效增项 5 万");
     expect(mixed.fieldDiffs.find((f) => f.key === "amount")?.after).toBe("¥550000.00");
   });
+
+  it("translates framework, provisional_total, uncapped, multiple_rate, and invoiceType enums to Chinese", async () => {
+    const prisma = {
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-enum",
+          projectId: "proj-1",
+          ownerUserId: "user-owner",
+          contractTypeKey: "material_purchase",
+          code: "HT-2026-100",
+          name: "框架采购合同",
+          counterparty: "钢厂"
+        })
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "v-1",
+            versionNo: 1,
+            changeType: "initial",
+            status: "superseded",
+            firstSubmittedAt: new Date("2026-10-01T00:00:00Z"),
+            amountCents: 0n,
+            amountLimitType: "uncapped",
+            baseVersionId: null,
+            supersedesVersionId: null,
+            changeReason: null,
+            pricingNature: "framework",
+            taxMode: "multiple_rate",
+            defaultTaxRatePercent: null,
+            invoiceType: "vat_special",
+            paymentAgreementText: "按实结算",
+            draftData: {},
+            createdAt: new Date("2026-10-01T00:00:00Z")
+          },
+          {
+            id: "v-2",
+            versionNo: 2,
+            changeType: "supplemental",
+            status: "in_approval",
+            firstSubmittedAt: new Date("2026-12-01T00:00:00Z"),
+            amountCents: 10000000n,
+            amountLimitType: "capped",
+            baseVersionId: "v-1",
+            supersedesVersionId: "v-1",
+            changeReason: "调整计价口径",
+            pricingNature: "provisional_total",
+            taxMode: "unknown_tax_mode",
+            defaultTaxRatePercent: { toString: () => "9" },
+            invoiceType: "vat_general",
+            paymentAgreementText: "按暂定总价执行",
+            draftData: {},
+            createdAt: new Date("2026-12-01T00:00:00Z")
+          }
+        ])
+      },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["contract_director"], projectRoleKeys: [] })
+    };
+
+    const diff = await new ContractDiffService(prisma as never, visibility as never).getContractDiff("user-1", "c-enum");
+    const pricing = diff.fieldDiffs.find((f) => f.key === "pricing");
+    const tax = diff.fieldDiffs.find((f) => f.key === "tax");
+    expect(pricing?.before).toBe("框架合同 · 无固定总价（按实结算）");
+    expect(pricing?.after).toBe("暂定总价 · 有固定总价上限");
+    expect(tax?.before).toBe("多税率 · 未填税率 · 增值税专用发票");
+    expect(tax?.after).toBe("其他税率模式 · 9% · 增值税普通发票");
+  });
 });

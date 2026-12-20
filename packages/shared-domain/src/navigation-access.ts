@@ -72,12 +72,13 @@ export const AUDIT_READ_ROLE_KEYS = [
   "super_admin"
 ] as const satisfies readonly RoleKey[];
 
-/** 资金账户（`GET /fund-accounts`）的只读岗位（含会计只读查账）。 */
+/** 资金账户（`GET /fund-accounts`）的只读岗位（含会计与董事长只读查账）。 */
 export const FUND_ACCOUNT_READ_ROLE_KEYS = [
   "finance_staff",
   "finance_accountant",
   "finance_director",
-  "comprehensive_director"
+  "comprehensive_director",
+  "chairman"
 ] as const satisfies readonly RoleKey[];
 
 /** 统一借款总台账（`GET /loan-ledgers/*`）的只读岗位（D11 7 角色门禁，会计与高管全量只读）。 */
@@ -91,17 +92,42 @@ export const LOAN_LEDGER_READ_ROLE_KEYS = [
   "comprehensive_director"
 ] as const satisfies readonly RoleKey[];
 
-/** 资金办理工作台及资金账户写入口的办理岗位（不含只读会计）。 */
+/** 资金办理工作台及资金账户写入口的办理岗位（不含只读会计与董事长）。 */
 export const FUND_HANDLING_WORKBENCH_ROLE_KEYS = [
   "finance_staff",
   "finance_director",
   "comprehensive_director"
 ] as const satisfies readonly RoleKey[];
 
+/** 资金办理工作台只读查阅岗位（含董事长全站只读查看）。 */
+export const FUND_HANDLING_WORKBENCH_READ_ROLE_KEYS = [
+  ...FUND_HANDLING_WORKBENCH_ROLE_KEYS,
+  "chairman"
+] as const satisfies readonly RoleKey[];
+
 /** 资金执行能力（`GET /fund-executions/capabilities`）的只读岗位。 */
 export const FUND_EXECUTION_READ_ROLE_KEYS = [
   "finance_staff",
-  "finance_director"
+  "finance_director",
+  "chairman"
+] as const satisfies readonly RoleKey[];
+
+/** 资金移动历史归档只读查阅岗位（保持原会计/财务主管入口并开放董事长只读）。 */
+export const FUND_MOVEMENT_READ_ROLE_KEYS = [
+  "finance_accountant",
+  "finance_director",
+  "chairman"
+] as const satisfies readonly RoleKey[];
+
+/** 统一财务更正中心只读查阅岗位。 */
+export const CORRECTION_CENTER_READ_ROLE_KEYS = [
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "comprehensive_director",
+  "contract_staff",
+  "contract_director",
+  "chairman"
 ] as const satisfies readonly RoleKey[];
 
 /**
@@ -125,6 +151,19 @@ export const ORGANIZATION_DIRECTORY_READ_ROLE_KEYS = [
 export const SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS = [
   "contract_director",
   "super_admin"
+] as const satisfies readonly RoleKey[];
+
+/** 结算模板治理台账只读查阅岗位（含董事长全局只读查看）。 */
+export const SETTLEMENT_TEMPLATE_READ_ROLE_KEYS = [
+  ...SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS,
+  "chairman"
+] as const satisfies readonly RoleKey[];
+
+/** 合同模板库入口只读查阅岗位（含董事长全局只读查看）。 */
+export const CONTRACT_TEMPLATE_LIBRARY_READ_ROLE_KEYS = [
+  "contract_staff",
+  "contract_director",
+  "chairman"
 ] as const satisfies readonly RoleKey[];
 
 /** 非技术管理员的业务岗位集合（避免 `super_admin` 混入业务审批与日常办理侧栏）。 */
@@ -205,6 +244,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   historical_operating_takeover: {
     kind: "actions",
     actions: [
+      "operating_takeover.read",
       "operating_takeover.manage",
       "operating_takeover.confirm",
       "operating_takeover.activate",
@@ -214,6 +254,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   historical_expense: {
     kind: "actions",
     actions: [
+      "history_expense.read",
       "history_expense.manage",
       "history_expense.verify",
       "history_expense.confirm",
@@ -250,12 +291,12 @@ export const NAVIGATION_ENTRY_ACCESS = {
     roles: HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS
   },
   contract_template_library: {
-    kind: "actions",
-    actions: ["contract.create", "contract.submit"]
+    kind: "positions",
+    roles: CONTRACT_TEMPLATE_LIBRARY_READ_ROLE_KEYS
   },
   settlement_template_workbench: {
     kind: "positions",
-    roles: SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS,
+    roles: SETTLEMENT_TEMPLATE_READ_ROLE_KEYS,
     globalOnly: true
   },
   settlement_workbench: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
@@ -303,15 +344,10 @@ export const NAVIGATION_ENTRY_ACCESS = {
   fund_account: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS },
   loan_ledger: { kind: "positions", roles: LOAN_LEDGER_READ_ROLE_KEYS },
   correction_center: {
-    kind: "actions",
-    actions: [
-      "payment.execution",
-      "project.construction_payment_correction.request",
-      "project.construction_payment_correction.confirm",
-      "contract.create"
-    ]
+    kind: "positions",
+    roles: CORRECTION_CENTER_READ_ROLE_KEYS
   },
-  fund_handling_workbench: { kind: "positions", roles: FUND_HANDLING_WORKBENCH_ROLE_KEYS },
+  fund_handling_workbench: { kind: "positions", roles: FUND_HANDLING_WORKBENCH_READ_ROLE_KEYS },
   fund_execution_cases: {
     kind: "positions",
     roles: [...new Set<RoleKey>([...FUND_EXECUTION_READ_ROLE_KEYS, ...FINAL_APPROVAL_ROLES, "deputy_general_manager"])]
@@ -321,7 +357,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
     actions: ["fund_flow.read", "contract.create"]
   },
   fund_flow: { kind: "actions", actions: ["fund_flow.read"] },
-  fund_movement_workbench: { kind: "actions", actions: ["payment.finance_record"] },
+  fund_movement_workbench: { kind: "positions", roles: FUND_MOVEMENT_READ_ROLE_KEYS },
 
   ledger_contract: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
   ledger_settlement: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },

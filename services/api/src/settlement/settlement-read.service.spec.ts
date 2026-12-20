@@ -687,7 +687,7 @@ describe("SettlementReadService", () => {
       accountPeriod: "20天",
       invoiceRequirement: "需提供发票",
       triggerCondition: "结算归档确认生效",
-      paymentRequestStatus: "approved_pending_payment"
+      paymentRequestStatus: "已批待付"
     });
     expect(detail.payableCalculation.items).toEqual([
       { label: "本期结算金额", value: "¥580,000.00" },
@@ -1609,5 +1609,29 @@ describe("SettlementReadService", () => {
     expect(paidSteps[3]).toMatchObject({ label: "结算生效", status: "已付清", tone: "success" });
     expect(internals.defaultPaymentRequestStatus("paid")).toBe("已付清");
     expect(internals.paymentBlockMessage("paid")).toContain("已完成全部付款");
+  });
+
+  it("translates paymentRequestStatus, triggerEvent, and archiveFileStatusLabel to Chinese with safe fallbacks", () => {
+    const service = new SettlementReadService({} as never);
+    const internals = service as unknown as {
+      paymentRequestStatusLabel: (status: string) => string;
+      paymentRuleTriggerLabel: (triggerEvent: string) => string;
+      archiveFileStatusLabel: (status: string) => string;
+    };
+
+    expect(internals.paymentRequestStatusLabel("partially_paid")).toBe("部分已付");
+    expect(internals.paymentRequestStatusLabel("approved_pending_payment")).toBe("已批待付");
+    expect(internals.paymentRequestStatusLabel("unknown_status")).toBe("处理中");
+
+    expect(internals.paymentRuleTriggerLabel("settlement_effective")).toBe("结算归档确认生效");
+    expect(internals.paymentRuleTriggerLabel("contract_effective")).toBe("合同归档确认生效");
+    expect(internals.paymentRuleTriggerLabel("验收后7日内")).toBe("验收后7日内");
+    expect(internals.paymentRuleTriggerLabel("raw_enum_event")).toBe("按合同约定节点执行");
+
+    expect(internals.archiveFileStatusLabel("active")).toBe("已生效");
+    expect(internals.archiveFileStatusLabel("voided")).toBe("已作废");
+    expect(internals.archiveFileStatusLabel("rejected")).toBe("已退回");
+    expect(internals.archiveFileStatusLabel("superseded")).toBe("已替代");
+    expect(internals.archiveFileStatusLabel("unknown_archive_state")).toBe("状态待确认");
   });
 });

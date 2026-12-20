@@ -49,7 +49,7 @@
             {{ profile.takeoverCompletedDate || "未完成" }}
           </t-descriptions-item>
           <t-descriptions-item label="经营接管状态">
-            {{ PROJECT_OPERATING_TAKEOVER_STATUS_LABELS[profile.takeoverStatus] || profile.takeoverStatus }}
+            {{ PROJECT_OPERATING_TAKEOVER_STATUS_LABELS[profile.takeoverStatus] || formatLedgerStatusToken(profile.takeoverStatus, "接管状态待核对") }}
           </t-descriptions-item>
           <t-descriptions-item label="承包模式">
             {{ PROJECT_CONTRACTING_MODE_LABELS[effectiveContractingMode] }}
@@ -317,6 +317,7 @@ import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { formatBeijingDate } from "../../../lib/date-display";
+import { formatLedgerStatusToken } from "../../../lib/ledger-plain-text";
 import {
   addProjectParticipatingCompany,
   assignProjectConstructionEnterprise,

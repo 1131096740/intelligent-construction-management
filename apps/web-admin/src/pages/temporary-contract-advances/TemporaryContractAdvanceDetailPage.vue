@@ -27,7 +27,7 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
+import { formatLedgerStatusToken, sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -202,12 +202,20 @@ function actionLabel(action: string): string {
       return "同意";
     case "return_to_applicant":
       return "退回修订";
+    case "returned":
+      return "已退回";
     case "reject":
       return "驳回";
     case "withdraw":
       return "撤回";
+    case "remind":
+      return "催办提醒";
+    case "transfer":
+      return "转办";
+    case "delegate":
+      return "委托代办";
     default:
-      return action;
+      return formatLedgerStatusToken(action, "审批操作");
   }
 }
 

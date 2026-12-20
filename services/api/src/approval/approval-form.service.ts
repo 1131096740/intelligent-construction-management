@@ -2462,7 +2462,7 @@ export class ApprovalFormService implements OnModuleDestroy {
 
     for (const item of plan.items) {
       const sourceLabel =
-        PAYMENT_PLAN_SOURCE_TYPE_LABELS[item.sourceType as PaymentPlanSourceType] ?? item.sourceType;
+        PAYMENT_PLAN_SOURCE_TYPE_LABELS[item.sourceType as PaymentPlanSourceType] ?? "其他来源";
       const matterParts = [item.paymentMatter, item.remark]
         .map((s) => s?.trim())
         .filter((s): s is string => Boolean(s));
@@ -2477,8 +2477,8 @@ export class ApprovalFormService implements OnModuleDestroy {
       };
       if (item.paymentSubjectType === "our_company") {
         ourCompanyItems.push(row);
-        const key = item.plannedPayerAccountScopeKey ?? "unknown";
-        const name = item.plannedPayerAccountNameSnapshot ?? key;
+        const key = item.plannedPayerAccountScopeKey?.trim() || "unassigned_account";
+        const name = item.plannedPayerAccountNameSnapshot?.trim() || "未指定账户";
         const entry = accountMap.get(key);
         if (entry) {
           entry.itemCount += 1;
@@ -2495,7 +2495,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       projectName: plan.project.name,
       planTitle: plan.title,
       periodLabel:
-        PAYMENT_PLAN_PERIOD_TYPE_LABELS[plan.periodType as PaymentPlanPeriodType] ?? plan.periodType,
+        PAYMENT_PLAN_PERIOD_TYPE_LABELS[plan.periodType as PaymentPlanPeriodType] ?? "其他周期",
       periodRange: `${plan.periodStartDate} ~ ${plan.periodEndDate}`,
       remark: plan.remark,
       hideAffiliateSection,

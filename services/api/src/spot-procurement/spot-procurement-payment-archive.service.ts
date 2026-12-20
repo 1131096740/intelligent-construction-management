@@ -496,9 +496,9 @@ async function renderPaymentArchiveDetail(input: {
     ["退款金额", yuan(input.snapshot.refundAmountCents)],
     ["净付金额", yuan(input.snapshot.netPaidAmountCents)],
     ["剩余金额", yuan(input.snapshot.remainingAmountCents)],
-    ["当前状态", input.snapshot.paymentStatus],
+    ["当前状态", paymentStatusLabel(input.snapshot.paymentStatus)],
     ["拟付款方式", input.methods.map(paymentMethodLabel).join("、") || "未读取"],
-    ["归档触发", input.snapshot.trigger]
+    ["归档触发", archiveTriggerLabel(input.snapshot.trigger)]
   ];
   for (const [label, value] of rows) {
     y = drawPairRow(doc, y, label, value, width);
@@ -618,6 +618,38 @@ function formatDate(value: Date) {
   return approvalDate(value);
 }
 
+function paymentStatusLabel(value: string) {
+  const labels: Record<string, string> = {
+    draft: "付款草稿",
+    approval_pending: "付款审批中",
+    approved: "审批已通过",
+    approved_pending_payment: "已批待付",
+    partially_paid: "部分已付",
+    paid: "公司付款已付",
+    settled: "已结清",
+    returned: "已退回",
+    rejected: "已驳回",
+    withdrawn: "已撤回",
+    voided: "已作废",
+    invalidated: "已失效"
+  };
+  return labels[value] ?? "处理中";
+}
+
+function archiveTriggerLabel(value: string) {
+  const labels: Record<string, string> = {
+    "payment.approval.completed": "付款审批通过自动归档",
+    "payment.approve": "付款审批通过自动归档",
+    "payment.execution.record": "登记实际付款更新归档",
+    "payment.invoice.append": "补传发票更新归档",
+    "payment.invoice.invalidate": "发票作废更新归档",
+    "procurement.abnormal_termination.confirmed": "采购异常终止更新归档",
+    "expense_claim.approval.auto_close": "关联报销审批办结自动归档",
+    "receipt.review.approved": "收货复核通过生成"
+  };
+  return labels[value] ?? (/[\u4e00-\u9fff]/u.test(value) ? value : "系统自动归档");
+}
+
 function paymentMethodLabel(value: string) {
   const labels: Record<string, string> = {
     cash: "现金",
@@ -628,7 +660,7 @@ function paymentMethodLabel(value: string) {
     bank_transfer: "网银转账",
     other: "其他"
   };
-  return labels[value] ?? value;
+  return labels[value] ?? "其他方式";
 }
 
 function safeErrorType(error: unknown) {

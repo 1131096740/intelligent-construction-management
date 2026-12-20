@@ -29,7 +29,7 @@ export class FundAccountController {
   @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
   tabBadges(@CurrentUser() actor: AuthenticatedUser) { return this.accounts.getTabBadges(actor.id); }
   @Get("upward-remittance/company-context")
-  @RequireGlobalPositions("finance_staff", "finance_director", "finance_accountant")
+  @RequireGlobalPositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
   readUpwardRemittanceCompanyContext(
     @CurrentUser() actor: AuthenticatedUser,
     @Query() query: QueryUpwardRemittanceCompanyContextDto

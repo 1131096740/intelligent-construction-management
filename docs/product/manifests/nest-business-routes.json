@@ -977,6 +977,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director"
@@ -999,6 +1000,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director"
@@ -1021,6 +1023,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director"
@@ -1063,6 +1066,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director"
@@ -1378,6 +1382,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -1727,6 +1732,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "contract_staff"
       ],
@@ -1786,6 +1792,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "contract_staff"
       ],
@@ -2143,6 +2150,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -2164,6 +2172,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -2190,6 +2199,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -2216,6 +2226,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -2242,6 +2253,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -2268,6 +2280,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -2294,6 +2307,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -2338,6 +2352,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "contract_staff"
       ],
@@ -2760,6 +2775,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -3723,6 +3739,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_director",
         "finance_staff"
@@ -3767,6 +3784,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director",
@@ -3790,6 +3808,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director",
@@ -3867,6 +3886,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director",
@@ -3926,6 +3946,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director",
@@ -3949,6 +3970,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
+        "comprehensive_director",
         "finance_accountant",
         "finance_director",
         "finance_staff"
@@ -3971,8 +3994,11 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
+        "deputy_general_manager",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -4145,6 +4171,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "finance_accountant",
         "finance_director",
         "finance_staff"
@@ -4167,6 +4194,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "finance_accountant",
         "finance_director",
         "finance_staff"
@@ -4189,6 +4217,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_director",
         "finance_staff"
@@ -4301,6 +4330,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "finance_accountant",
         "finance_director"
       ],
@@ -4376,6 +4406,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "finance_accountant",
         "finance_director"
       ],
@@ -4942,6 +4973,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "finance_accountant",
         "finance_director",
         "finance_staff"
@@ -4996,6 +5028,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "finance_accountant",
         "finance_director",
         "finance_staff"
@@ -5050,6 +5083,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "finance_accountant",
         "finance_director",
         "finance_staff"
@@ -6377,10 +6411,26 @@
       "sourceFile": "services/api/src/project/project.controller.ts",
       "authorizationScope": "guard_metadata_only",
       "authentication": "authenticated",
-      "guardAuthorization": "project_action",
+      "guardAuthorization": "positions",
       "isPublic": false,
-      "requiredPositions": [],
-      "requiredProjectAction": "project.construction_enterprise_deduction.record",
+      "requiredPositions": [
+        "budget_director",
+        "budget_staff",
+        "chairman",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "contract_director",
+        "contract_staff",
+        "deputy_general_manager",
+        "engineering_department_director",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager",
+        "material_director",
+        "project_manager"
+      ],
+      "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -6484,6 +6534,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -6509,6 +6560,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -6534,6 +6586,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -6559,6 +6612,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -6584,6 +6638,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -6609,6 +6664,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -6688,6 +6744,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -6881,6 +6938,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director"
@@ -6903,6 +6961,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director"
@@ -6925,6 +6984,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_accountant",
         "finance_director"
@@ -7030,7 +7090,7 @@
       "guardAuthorization": "project_action",
       "isPublic": false,
       "requiredPositions": [],
-      "requiredProjectAction": "operating_takeover.manage",
+      "requiredProjectAction": "operating_takeover.read",
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -7048,7 +7108,7 @@
       "guardAuthorization": "project_action",
       "isPublic": false,
       "requiredPositions": [],
-      "requiredProjectAction": "operating_takeover.manage",
+      "requiredProjectAction": "operating_takeover.read",
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -7066,7 +7126,7 @@
       "guardAuthorization": "project_action",
       "isPublic": false,
       "requiredPositions": [],
-      "requiredProjectAction": "operating_takeover.manage",
+      "requiredProjectAction": "operating_takeover.read",
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -7084,7 +7144,7 @@
       "guardAuthorization": "project_action",
       "isPublic": false,
       "requiredPositions": [],
-      "requiredProjectAction": "operating_takeover.manage",
+      "requiredProjectAction": "operating_takeover.read",
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -7102,7 +7162,7 @@
       "guardAuthorization": "project_action",
       "isPublic": false,
       "requiredPositions": [],
-      "requiredProjectAction": "operating_takeover.manage",
+      "requiredProjectAction": "operating_takeover.read",
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -7120,7 +7180,7 @@
       "guardAuthorization": "project_action",
       "isPublic": false,
       "requiredPositions": [],
-      "requiredProjectAction": "operating_takeover.manage",
+      "requiredProjectAction": "operating_takeover.read",
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -7138,7 +7198,7 @@
       "guardAuthorization": "project_action",
       "isPublic": false,
       "requiredPositions": [],
-      "requiredProjectAction": "operating_takeover.manage",
+      "requiredProjectAction": "operating_takeover.read",
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -7539,10 +7599,26 @@
       "sourceFile": "services/api/src/project/project.controller.ts",
       "authorizationScope": "guard_metadata_only",
       "authentication": "authenticated",
-      "guardAuthorization": "project_action",
+      "guardAuthorization": "positions",
       "isPublic": false,
-      "requiredPositions": [],
-      "requiredProjectAction": "project.upstream_fund_fact.record",
+      "requiredPositions": [
+        "budget_director",
+        "budget_staff",
+        "chairman",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "contract_director",
+        "contract_staff",
+        "deputy_general_manager",
+        "engineering_department_director",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager",
+        "material_director",
+        "project_manager"
+      ],
+      "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -7750,6 +7826,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "finance_director",
         "finance_staff"
@@ -7772,6 +7849,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -7793,6 +7871,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -7814,6 +7893,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -7835,6 +7915,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -7856,6 +7937,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -7877,6 +7959,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -8085,10 +8168,33 @@
       "sourceFile": "services/api/src/settlement/settlement.controller.ts",
       "authorizationScope": "guard_metadata_only",
       "authentication": "authenticated",
-      "guardAuthorization": "project_action",
+      "guardAuthorization": "positions",
       "isPublic": false,
-      "requiredPositions": [],
-      "requiredProjectAction": "settlement.archive.upload",
+      "requiredPositions": [
+        "budget_director",
+        "budget_staff",
+        "chairman",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "contract_director",
+        "contract_staff",
+        "deputy_general_manager",
+        "employee",
+        "engineering_department_director",
+        "engineering_department_member",
+        "engineering_director",
+        "engineering_foreman",
+        "engineering_tech",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager",
+        "material_director",
+        "material_staff",
+        "project_manager",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -8121,10 +8227,33 @@
       "sourceFile": "services/api/src/settlement/settlement.controller.ts",
       "authorizationScope": "guard_metadata_only",
       "authentication": "authenticated",
-      "guardAuthorization": "project_action",
+      "guardAuthorization": "positions",
       "isPublic": false,
-      "requiredPositions": [],
-      "requiredProjectAction": "settlement.archive.upload",
+      "requiredPositions": [
+        "budget_director",
+        "budget_staff",
+        "chairman",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "contract_director",
+        "contract_staff",
+        "deputy_general_manager",
+        "employee",
+        "engineering_department_director",
+        "engineering_department_member",
+        "engineering_director",
+        "engineering_foreman",
+        "engineering_tech",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager",
+        "material_director",
+        "material_staff",
+        "project_manager",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -8201,6 +8330,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -8308,6 +8438,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -8626,6 +8757,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "contract_staff"
       ],
@@ -11921,6 +12053,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "comprehensive_director",
         "contract_director",
         "contract_staff",
@@ -15066,6 +15199,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "finance_accountant",
         "finance_director",
         "finance_staff"
@@ -19363,6 +19497,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],
@@ -19384,6 +19519,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "chairman",
         "contract_director",
         "super_admin"
       ],

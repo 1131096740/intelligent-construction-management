@@ -20,17 +20,18 @@ export interface PrepareReceiptMatch {projectId:string;receiptFactId:string;sett
 export class UpwardReceiptMatchService {
  constructor(private readonly prisma:PrismaService,private readonly visibility:ProjectVisibilityService,private readonly auth:AuthService,private readonly audit:AuditService,private readonly sources:OperatingSourceReplayService,
   @Optional() private readonly notifications?:UpwardReceiptMatchNotificationService){}
- private async authorize(tx:Prisma.TransactionClient,actor:string,projectId:string,confirm=false){
-  return requireUpwardReceiptFinance(tx,this.visibility,actor,projectId,confirm);
+ private async authorize(tx:Prisma.TransactionClient,actor:string,projectId:string,confirm=false,readOnly=false){
+  return requireUpwardReceiptFinance(tx,this.visibility,actor,projectId,confirm,readOnly);
  }
  async list(actor:string,projectId:string){return this.prisma.$transaction(async tx=>{
-  const roles=await this.authorize(tx,actor,projectId);
+  const roles=await this.authorize(tx,actor,projectId,false,true);
+  const canPrepare=roles.some(role=>role==="finance_director"||role==="finance_staff"||role==="finance_accountant");
   const receipts=await tx.operatingFact.findMany({where:{projectId,sourceType:"fund_execution",direction:"inflow",status:"confirmed",impacts:{some:{impactKind:"company_project_funds_increase",direction:"increase"}}},include:{impacts:true}});
   const reversedIds=new Set((await tx.fundExecution.findMany({where:{reversesFundExecutionId:{in:receipts.flatMap(r=>r.fundExecutionId?[r.fundExecutionId]:[])}},select:{reversesFundExecutionId:true}})).map(r=>r.reversesFundExecutionId));
   const availableReceipts=receipts.filter(r=>!reversedIds.has(r.fundExecutionId));
   const settlements=await tx.projectAffiliateSettlementFact.findMany({where:{projectId,entryKind:"original",status:"confirmed",affiliateCompanyContractId:{not:null}}});
   const matches=await tx.upwardReceiptMatch.findMany({where:{projectId},orderBy:{createdAt:"desc"}});
-  return {canPrepare:true,canReview:roles.includes("finance_director"),receipts:await Promise.all(availableReceipts.map(async r=>({id:r.id,label:`到账 ${businessDay(r.occurredAt)} · ${requireLegacyOperatingCents(r).toString()} 分`,amountCents:requireLegacyOperatingCents(r).toString(),matchedCents:(await matchedUpwardReceipts(tx,{receiptFactId:r.id})).toString(),occurredAt:r.occurredAt}))),settlements:settlements.map(s=>({id:s.ledgerId,label:`${s.periodLabel} · ${s.counterpartyName}`})),matches:matches.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director")}))};
+  return {canPrepare,canReview:roles.includes("finance_director"),receipts:await Promise.all(availableReceipts.map(async r=>({id:r.id,label:`到账 ${businessDay(r.occurredAt)} · ${requireLegacyOperatingCents(r).toString()} 分`,amountCents:requireLegacyOperatingCents(r).toString(),matchedCents:(await matchedUpwardReceipts(tx,{receiptFactId:r.id})).toString(),occurredAt:r.occurredAt}))),settlements:settlements.map(s=>({id:s.ledgerId,label:`${s.periodLabel} · ${s.counterpartyName}`})),matches:matches.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director")}))};
  });}
  private async context(tx:Prisma.TransactionClient,input:PrepareReceiptMatch,amount:bigint,excludeId?:string){
   const receipt=await tx.operatingFact.findFirst({where:{id:input.receiptFactId,projectId:input.projectId,sourceType:"fund_execution",direction:"inflow",status:"confirmed"},include:{impacts:true}});

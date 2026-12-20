@@ -12,6 +12,7 @@ import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { formatBeijingDate } from "../../../lib/date-display";
+import { formatLedgerRoleLabel } from "../../../lib/ledger-plain-text";
 import { OrganizationApiError, fetchEmploymentHistory,
   fetchPersonnelResult, type EmploymentHistory, type OrganizationDirectory,
   type OrganizationDirectoryUser, type OrganizationManagementCapabilities, type PersonnelCommand, type PersonnelPreview } from "../../../api/organization.api";
@@ -194,7 +195,7 @@ function changeRole(index: number, draft: BusinessEntryDraftPayload) {
 function roleOptions(row: RoleRow) {
   if (row.operation === "add") return organizationRoleAdditionOptions(props.user, row.scope, row.projectId, positions.value);
   const existing = row.scope === "global" ? props.user.globalPositions : props.user.projectPositions
-    .filter((project) => project.projectId === row.projectId).flatMap((project) => project.keys.map((key, index) => ({ key, name: project.names[index] ?? key })));
+    .filter((project) => project.projectId === row.projectId).flatMap((project) => project.keys.map((key, index) => ({ key, name: project.names[index] ?? formatLedgerRoleLabel(key, "业务岗位") })));
   return existing.filter((role) => positions.value.some((position) => position.key === role.key)).map((role) => ({ value: role.key, label: role.name }));
 }
 function buildCommand(): PersonnelCommand {
@@ -366,7 +367,7 @@ async function repreviewPending() {
           /></label>
           <label v-if="action !== 'adjust'">核实入职日期<t-input
             v-model="startedOn"
-            placeholder="YYYY-MM-DD"
+            placeholder="例如 2026-01-01"
             :disabled="locked"
           /></label>
           <template v-if="action !== 'adjust'">

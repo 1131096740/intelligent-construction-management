@@ -223,15 +223,18 @@ describe("InvoiceLedgerService retained read models", () => {
 
     await expect(harness.service.globalInvoiceCapabilities(ACTORS.globalFinanceStaff)).resolves.toEqual({
       create: true,
-      correct: false
+      correct: false,
+      read: true
     });
     await expect(harness.service.globalInvoiceCapabilities(ACTORS.financeDirector)).resolves.toEqual({
       create: true,
-      correct: true
+      correct: true,
+      read: true
     });
     await expect(harness.service.globalInvoiceCapabilities(ACTORS.handler)).resolves.toEqual({
       create: false,
-      correct: false
+      correct: false,
+      read: false
     });
   });
 

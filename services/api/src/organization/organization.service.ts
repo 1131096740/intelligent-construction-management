@@ -162,14 +162,14 @@ export interface PermissionIntegrityReadModel {
 
 const PERMISSION_INTEGRITY_MESSAGES: Record<PermissionIntegrityIssueCode, string> = {
   duplicate_global_assignment: "同一人员存在重复的全局岗位分配",
-  legacy_project_user_position: "检测到项目级 UserPosition 遗留岗位事实",
-  dual_source_project_role: "同一项目岗位同时存在于 UserPosition 和 ProjectMember",
+  legacy_project_user_position: "检测到项目级旧版岗位分配遗留记录",
+  dual_source_project_role: "同一项目岗位同时存在于全局岗位表与项目成员表",
   invalid_role: "岗位键不在系统固定岗位范围内",
-  project_super_admin: "super_admin 不允许分配到项目范围",
+  project_super_admin: "超级管理员不允许分配到项目范围",
   global_scope_mismatch: "项目级岗位被错误写入全局范围，不会获得全项目权限",
   project_scope_mismatch: "全局岗位仍停留在项目范围，请受控迁移到全局岗位",
   orphan_user: "岗位分配关联的人员不存在",
-  orphan_position: "UserPosition 关联的固定岗位不存在",
+  orphan_position: "岗位分配关联的固定岗位不存在",
   orphan_project: "项目岗位分配关联的项目不存在"
 };
 
