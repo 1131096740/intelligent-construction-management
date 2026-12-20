@@ -3740,8 +3740,11 @@
       "requiredPositions": [
         "chairman",
         "comprehensive_director",
+        "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3785,9 +3788,11 @@
       "requiredPositions": [
         "chairman",
         "comprehensive_director",
+        "deputy_general_manager",
         "finance_accountant",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3809,9 +3814,11 @@
       "requiredPositions": [
         "chairman",
         "comprehensive_director",
+        "deputy_general_manager",
         "finance_accountant",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3887,9 +3894,11 @@
       "requiredPositions": [
         "chairman",
         "comprehensive_director",
+        "deputy_general_manager",
         "finance_accountant",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3947,9 +3956,11 @@
       "requiredPositions": [
         "chairman",
         "comprehensive_director",
+        "deputy_general_manager",
         "finance_accountant",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3971,9 +3982,11 @@
       "requiredPositions": [
         "chairman",
         "comprehensive_director",
+        "deputy_general_manager",
         "finance_accountant",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3995,6 +4008,7 @@
       "requiredPositions": [
         "chairman",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager"
@@ -7829,8 +7843,11 @@
       "requiredPositions": [
         "chairman",
         "comprehensive_director",
+        "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,

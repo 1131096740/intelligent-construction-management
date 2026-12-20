@@ -116,7 +116,10 @@
       </div>
     </section>
 
-    <div class="execution-boundary">
+    <div
+      class="execution-boundary"
+      :class="{ 'execution-boundary--gentle': gentleExecutionNotice }"
+    >
       <span aria-hidden="true" />
       <strong>实付办理说明</strong>
       <p>{{ executionBlockMessage }}</p>
@@ -138,6 +141,7 @@ const props = defineProps<{
   baseInfo: Array<{ label: string; value: string }>;
   traceRules: string[];
   executionBlockMessage: string;
+  gentleExecutionNotice?: boolean;
 }>();
 
 const PLACEHOLDER_LABEL_PATTERN =
@@ -290,6 +294,14 @@ const latestSnapshotSummaryItems = computed(() => {
   margin-top: var(--jg-space-xs);
   border-radius: 50%;
   background: var(--jg-color-warning);
+}
+
+.execution-boundary--gentle {
+  background: var(--jg-color-bg-muted);
+}
+
+.execution-boundary--gentle > span {
+  background: var(--jg-color-text-muted);
 }
 
 .execution-boundary strong {

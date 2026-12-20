@@ -302,7 +302,7 @@
             </div>
           </header>
 
-          <BusinessActionPanel :actions="settlementDetail.availableActions" />
+          <BusinessActionPanel :actions="settlementAvailableActionsView" />
 
           <t-alert
             v-if="settlementDetail.disabledReasons.length"
@@ -388,7 +388,7 @@
               </div>
               <div class="action-buttons">
                 <t-button
-                  v-if="canRunSettlementAction"
+                  v-if="canDownloadSettlementDraftExcel"
                   variant="outline"
                   :loading="archiveActionBusy === 'draftExcel'"
                   @click="downloadSettlementDraft"
@@ -728,6 +728,9 @@ import {
   formatSettlementPaymentRequestStatus,
   formatSettlementTriggerCondition,
   isGovernedSettlementEvidence,
+  isSettlementDraftExcelAvailable,
+  isSettlementRemainingRequestableExhausted,
+  SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE,
   settlementAttachmentTemplates,
   settlementDetailTabs,
   settlementLineColumns,
@@ -827,9 +830,14 @@ const settlementDetailHeaderView = computed(() => {
     settlementDetailMetaView.value,
     settlementBaseInfoView.value
   );
+  const nextStep =
+    settlementRemainingRequestableExhausted.value && /创建付款申请/.test(header.nextStep)
+      ? SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE
+      : header.nextStep;
   return {
     ...header,
-    businessCode: sanitizeDisplayBusinessCode(header.businessCode, "—")
+    businessCode: sanitizeDisplayBusinessCode(header.businessCode, "—"),
+    nextStep
   };
 });
 usePageTitle(
@@ -863,10 +871,21 @@ const settlementPayableCalculationView = computed(() => settlementDetail.value?.
   items: [],
   note: "详情读取成功后显示本期可付金额、已申请付款、已实付和剩余可申请金额。"
 });
-const settlementLinesView = computed(() => settlementDetail.value?.settlementLines ?? []);
-const settlementPaymentBlockMessageView = computed(() =>
-  settlementDetail.value?.paymentBlockMessage ?? "详情读取成功后显示付款申请规则。"
+const settlementRemainingRequestableExhausted = computed(() =>
+  isSettlementRemainingRequestableExhausted(settlementPayableCalculationView.value.items)
 );
+const settlementLinesView = computed(() => settlementDetail.value?.settlementLines ?? []);
+const settlementPaymentBlockMessageView = computed(() => {
+  const rawMessage =
+    settlementDetail.value?.paymentBlockMessage ?? "详情读取成功后显示付款申请规则。";
+  if (
+    settlementRemainingRequestableExhausted.value &&
+    !/尚未|不可|暂不可|未生效|阻塞|限制/.test(rawMessage)
+  ) {
+    return SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE;
+  }
+  return rawMessage;
+});
 const settlementPaymentBlocked = computed(() =>
   /尚未|不可|暂不可|未生效|阻塞|限制/.test(settlementPaymentBlockMessageView.value)
 );
@@ -918,8 +937,19 @@ const settlementArchiveRecordOptions = computed(() => settlementArchiveFilesView
   label: `${file.fileName}（${file.statusLabel}）`,
   value: file.recordId
 })));
+const settlementAvailableActionsView = computed(() =>
+  (settlementDetail.value?.availableActions ?? []).map((action) =>
+    settlementRemainingRequestableExhausted.value && action.key === "create_payment"
+      ? {
+          ...action,
+          enabled: false,
+          disabledReason: SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE
+        }
+      : action
+  )
+);
 const settlementActionByKey = computed(() =>
-  new Map((settlementDetail.value?.availableActions ?? []).map((action) => [action.key, action]))
+  new Map(settlementAvailableActionsView.value.map((action) => [action.key, action]))
 );
 const canRegenerateSettlementSignatureEvidence = computed(() =>
   isSettlementActionEnabled("confirm_archive") &&
@@ -928,10 +958,19 @@ const canRegenerateSettlementSignatureEvidence = computed(() =>
 const settlementHeaderPrimaryAction = computed(() => {
   const primaryAction = settlementDetail.value?.primaryAction;
   if (!primaryAction) return null;
+  if (settlementRemainingRequestableExhausted.value && primaryAction === "create_payment") {
+    return null;
+  }
   const action = settlementActionByKey.value.get(primaryAction);
   return action?.enabled ? action : null;
 });
 const canRunSettlementAction = computed(() => Boolean(settlementDetail.value?.settlementId));
+const currentSettlementStatusLabel = computed(
+  () => settlementDetailMetaView.value.find((item) => item.label === "当前状态")?.value ?? ""
+);
+const canDownloadSettlementDraftExcel = computed(
+  () => canRunSettlementAction.value && isSettlementDraftExcelAvailable(currentSettlementStatusLabel.value)
+);
 const userRoleKeys = computed(() => [
   ...(auth.user?.roleKeys ?? []),
   ...(auth.user?.globalRoleKeys ?? [])

@@ -311,11 +311,14 @@
           <template #partyB="{ row }">
             {{ row.partyB || row.counterparty || "待确定" }}
           </template>
+          <template #contractRelationshipLabel="{ row }">
+            {{ resolveContractRowRelationshipLabel(row) }}
+          </template>
           <template #initiatorName="{ row }">
             {{ row.initiatorName || "—" }}
           </template>
           <template #amount="{ row }">
-            <strong class="contract-amount jg-money">{{ row.amount }}</strong>
+            <strong class="contract-amount jg-money">{{ formatContractRowAmount(row.amount) }}</strong>
           </template>
           <template #version="{ row }">
             {{ formatContractVersionLabel(row.version) }}
@@ -425,7 +428,7 @@
                 :code="formalLedgerOnly ? row.name : row.contractNo"
                 :status-label="visibleContractColumnKeys.includes('currentNode') ? sanitizeLedgerDisplayText(row.currentNode, '—') : undefined"
                 :status-tone="statusTagTheme(row.nodeTone)"
-                :amount="isLedgerView && visibleContractColumnKeys.includes('amount') ? row.amount : undefined"
+                :amount="isLedgerView && visibleContractColumnKeys.includes('amount') ? formatContractRowAmount(row.amount) : undefined"
                 :amount-label="isLedgerView && visibleContractColumnKeys.includes('amount') ? '金额 / 控制金额' : ''"
                 :facts="mobileContractFacts(row)"
               >
@@ -577,6 +580,7 @@ import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
+import { formatYuanDisplay } from "../../lib/money";
 import {
   formatCentsBigIntYuan,
   sumDisplayAmounts
@@ -774,9 +778,40 @@ const lifecycleMeta = ref({
   total: 0,
   totalPages: 0
 });
+function formatContractRowAmount(raw: string | null | undefined): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return "—";
+  const cleaned = trimmed
+    .replace(/[,，\s]/gu, "")
+    .replace(/^([+-]?)[¥￥]/u, "$1")
+    .replace(/元$/u, "");
+  if (/^[+-]?\d+(?:\.\d+)?$/u.test(cleaned)) {
+    return formatYuanDisplay(cleaned, { mode: "summary" });
+  }
+  return trimmed;
+}
+
+function resolveContractRowRelationshipLabel(row: ContractLedgerRow & ContractLifecycleLedgerRow): string {
+  const raw = row.contractRelationshipLabel?.trim() ?? "";
+  if (raw && raw !== "待确认分类") {
+    return raw;
+  }
+  if (!isLedgerView.value || row.status === "draft" || row.lifecycleKind === "pristine_draft") {
+    if (row.takeoverId || isHistoricalTakeoverLedgerRow(row)) {
+      const hint = `${row.name ?? ""} ${row.contractNo ?? ""}`;
+      if (hint.includes("对上")) return "对上（施工企业—我方）";
+      if (hint.includes("表外")) return "表外（施工企业签约）";
+    }
+    return "表内（我方签约）";
+  }
+  return raw || "—";
+}
+
 const contractPageFootData = computed(() => {
   if (!displayedRows.value.length) return [];
-  const { totalCents, count } = sumDisplayAmounts(displayedRows.value.map((row) => row.amount));
+  const { totalCents, count } = sumDisplayAmounts(
+    displayedRows.value.map((row) => formatContractRowAmount(row.amount))
+  );
   const firstColKey = String(contractTablePrefs.resolvedColumns.value[0]?.colKey ?? "contractNo");
   return [
     {
@@ -1020,6 +1055,8 @@ function formatMobileDetailValue(
   if (key === "createdAt") return formatContractTimestamp(row.createdAt);
   if (key === "updatedAt") return formatContractTimestamp(row.updatedAt);
   if (key === "version") return formatContractVersionLabel(row.version);
+  if (key === "amount") return formatContractRowAmount(row.amount);
+  if (key === "contractRelationshipLabel") return resolveContractRowRelationshipLabel(row);
   const raw = row[key];
   return raw === null || raw === undefined || raw === "" ? "—" : String(raw);
 }

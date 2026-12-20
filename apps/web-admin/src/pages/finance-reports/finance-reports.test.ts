@@ -12,6 +12,8 @@ import {
   internalBankPositionTag,
   normalizeFinanceReportTab,
   reportAmountToneClass,
+  resolveCounterpartyPayableAndRetention,
+  resolveReportDrilldownTarget,
   sumReportYuanStrings
 } from "./finance-reports.helpers";
 
@@ -235,5 +237,97 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(projectsSource).toContain("applyModePreset");
     expect(overheadSource).toContain("本月");
     expect(overheadSource).toContain("重置筛选");
+  });
+
+  it("exposes payable and retention columns in counterparty ledger & guards drilldowns by role", () => {
+    expect(counterpartiesSource).toContain('{ colKey: "retentionWithheldYuan", title: "质保金扣留"');
+    expect(counterpartiesSource).toContain('{ colKey: "payableYuan", title: "应付款总额"');
+    expect(
+      resolveCounterpartyPayableAndRetention({
+        settledYuan: "100000.00",
+        retentionWithheldYuan: "5000.00"
+      })
+    ).toEqual({
+      payableYuan: "95000.00",
+      retentionWithheldYuan: "5000.00"
+    });
+    expect(
+      resolveCounterpartyPayableAndRetention({
+        settledYuan: "100000.00",
+        payableYuan: "92000.00"
+      })
+    ).toEqual({
+      payableYuan: "92000.00",
+      retentionWithheldYuan: "8000.00"
+    });
+
+    const fakeRouter = {
+      resolve(to: unknown) {
+        const path = typeof to === "string" ? to : (to as { path?: string })?.path ?? "";
+        if (path === "/资金账户") {
+          return {
+            matched: [
+              {
+                meta: {
+                  accessMode: "role_scoped",
+                  requiredGlobalRoleKeys: ["chairman", "finance_director", "finance_staff"]
+                }
+              }
+            ]
+          };
+        }
+        if (path === "/全局发票与清分分配") {
+          return {
+            matched: [
+              {
+                meta: {
+                  accessMode: "role_scoped",
+                  requiredGlobalRoleKeys: ["chairman", "finance_director", "finance_accountant"]
+                }
+              }
+            ]
+          };
+        }
+        if (path === "/资金账户/内部银行总表") {
+          return {
+            matched: [
+              {
+                meta: {
+                  accessMode: "role_scoped",
+                  requiredGlobalRoleKeys: ["chairman", "general_manager", "deputy_general_manager"]
+                }
+              }
+            ]
+          };
+        }
+        return { matched: [{ meta: { accessMode: "authenticated_any" } }] };
+      }
+    };
+
+    const gmFundTarget = resolveReportDrilldownTarget({
+      router: fakeRouter as never,
+      userRoles: { roleKeys: ["general_manager"], globalRoleKeys: ["general_manager"] },
+      to: { path: "/资金账户" },
+      hint: "查看资金账户",
+      fallbackTo: { path: "/资金账户/内部银行总表" },
+      fallbackHint: "查看内部银行"
+    });
+    expect(gmFundTarget).toEqual({
+      to: { path: "/资金账户/内部银行总表" },
+      hint: "查看内部银行"
+    });
+
+    const dgmInvoiceTarget = resolveReportDrilldownTarget({
+      router: fakeRouter as never,
+      userRoles: { roleKeys: ["deputy_general_manager"], globalRoleKeys: ["deputy_general_manager"] },
+      to: { path: "/全局发票与清分分配" },
+      hint: "核查发票记录",
+      fallbackTo: null,
+      readonlyHint: "点击下方单位行核对欠票明细"
+    });
+    expect(dgmInvoiceTarget).toEqual({
+      to: null,
+      hint: "点击下方单位行核对欠票明细"
+    });
   });
 });

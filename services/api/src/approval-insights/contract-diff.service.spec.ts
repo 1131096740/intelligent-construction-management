@@ -227,9 +227,9 @@ describe("ContractDiffService", () => {
     visibility.visibleProjectIds.mockResolvedValue(["proj-1"]);
     await expect(service.getContractDiff("user-emp", "c-secret")).rejects.toThrow(ForbiddenException);
 
-    // material_director cannot read non-material/equipment contract diff
-    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["material_director"] });
-    await expect(service.getContractDiff("user-mat", "c-secret")).rejects.toThrow(ForbiddenException);
+    // super_admin is isolated from business contract diffs
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["super_admin"], projectRoleKeys: [] });
+    await expect(service.getContractDiff("user-sa", "c-secret")).rejects.toThrow(ForbiddenException);
   });
 
   it("excludes other users' private unsubmitted draft versions from contract diffs and rejects direct draft targeting", async () => {

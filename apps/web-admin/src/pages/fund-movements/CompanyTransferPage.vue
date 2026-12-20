@@ -50,7 +50,7 @@ import { downloadPrivateFileByTicket, uploadPrivateFile } from "../../api/core-f
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import {
   canActorExecuteCompanyAccount,
   normalizeDirectorProxyReason,
@@ -309,12 +309,12 @@ const originals = computed(() => [
   ...(data.value?.legacyOptions ?? []).map(r => ({
     value: `${r.legacyType}:${r.id}`,
     approvalFlow: r.approvalFlow,
-    label: `${r.reference} · 未清 ${money(r.remainingCents)} · 可申请 ${money(r.availableCents)}`
+    label: `${r.reference} · 未清 ${formatCentsDisplay(r.remainingCents)} · 可申请 ${formatCentsDisplay(r.availableCents)}`
   })),
   ...(data.value?.originalLoans ?? []).map(r => ({
     value: `loan:${r.id}`,
     approvalFlow: undefined,
-    label: `${r.code} · ${r.sourceCompany} → ${r.destinationCompany} · 未清 ${money(r.remainingCents)} · 可申请 ${money(r.availableCents)}`
+    label: `${r.code} · ${r.sourceCompany} → ${r.destinationCompany} · 未清 ${formatCentsDisplay(r.remainingCents)} · 可申请 ${formatCentsDisplay(r.availableCents)}`
   })),
   ...(data.value?.originalProxies ?? []).map(r => ({
     value: `proxy:${r.id}`,
@@ -322,7 +322,6 @@ const originals = computed(() => [
     label: `代付 ${r.source.reference} · ${r.source.actualPayer.name}`
   }))
 ]);
-const money = centsTextToYuanText;
 
 function isV2Transfer(row: TransferRow | null | undefined): boolean {
   return row?.protocolVersion === 2;
@@ -436,8 +435,10 @@ function sourceBatchLabel(batch: CompanyTransferAvailableSourceBatch): string {
       : batch.projectStatus === "company_daily"
         ? "公司日常"
         : "统筹/待归属";
-  const available = batch.amountYuan ?? (batch.amountCents ? money(batch.amountCents) : "待核对");
-  return `${name}（${scope} · 可用 ¥${available}）`;
+  const available = batch.amountYuan
+    ? formatYuanDisplay(batch.amountYuan)
+    : (batch.amountCents ? formatCentsDisplay(batch.amountCents) : "待核对");
+  return `${name}（${scope} · 可用 ${available}）`;
 }
 
 const balanceColumns = [
@@ -461,7 +462,7 @@ const balanceRows = computed(() => (data.value?.balances ?? []).map((balance) =>
   const facts = balanceColumns.map(({ colKey, title }) => ({
     colKey,
     label: title,
-    value: balance[colKey] === undefined ? "待核对" : `¥${money(balance[colKey])}`
+    value: balance[colKey] === undefined ? "待核对" : formatCentsDisplay(balance[colKey])
   }));
   return {
     id: `${balance.companyId}:${balance.projectId}`,
@@ -820,7 +821,7 @@ async function save() {
       if (BigInt(amountCents) <= 0n) throw new Error("本次转账金额必须大于零");
       const maxRemaining = ctx.remainingCents ? BigInt(ctx.remainingCents) : remainingTransferCents(row);
       if (BigInt(amountCents) > maxRemaining) {
-        throw new Error(`本次转账金额超过剩余待转额度（¥${money(maxRemaining.toString())}）`);
+        throw new Error(`本次转账金额超过剩余待转额度（${formatCentsDisplay(maxRemaining.toString())}）`);
       }
       const sourceAllocations = eligibleRegisteredSources.value.flatMap(source => {
         const raw = (registeredAllocations.value[source.id] ?? "").trim();
@@ -1214,7 +1215,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           联动资金账户
         </t-tag>
         <JgStatusTag :label="sanitizeLedgerDisplayText(r.statusLabel, '—')" />
-        <strong>¥{{ money(r.amountCents) }}</strong>
+        <strong>{{ formatCentsDisplay(r.amountCents) }}</strong>
       </header>
       <div
         v-if="r.currentHandlerNames?.length"
@@ -1238,10 +1239,10 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       />
       <p v-if="r.onBehalfRepayment">第三家公司代还：{{ r.sourceCompany }} 代 {{ r.repaymentDebtorCompany }} 归还 {{ r.destinationCompany }}</p>
       <p v-if="isV2Transfer(r)">
-        申请 ¥{{ money(r.amountCents) }} · 已实付 ¥{{ money(r.sentCents) }} · 剩余待转 ¥{{ money(remainingTransferCents(r).toString()) }}
+        申请 {{ formatCentsDisplay(r.amountCents) }} · 已实付 {{ formatCentsDisplay(r.sentCents) }} · 剩余待转 {{ formatCentsDisplay(remainingTransferCents(r).toString()) }}
       </p>
       <p v-else>
-        申请 {{ money(r.amountCents) }} · 已出款 {{ money(r.sentCents) }} · 已到账 {{ money(r.receivedCents) }} · 已退回 {{ money(r.returnedCents) }} · 在途 {{ money(r.inTransitCents) }} 元
+        申请 {{ formatCentsDisplay(r.amountCents) }} · 已出款 {{ formatCentsDisplay(r.sentCents) }} · 已到账 {{ formatCentsDisplay(r.receivedCents) }} · 已退回 {{ formatCentsDisplay(r.returnedCents) }} · 在途 {{ formatCentsDisplay(r.inTransitCents) }}
       </p>
       <p>{{ r.reason }}</p>
       <p v-if="r.originalReference">归还原往来：{{ r.originalReference }}</p>
@@ -1364,7 +1365,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         >
           <div class="transfer-execution-item__main">
             <span class="jg-mono-code">{{ exec.paidOn }}</span>
-            <strong class="jg-money">¥{{ money(exec.amountCents) }}</strong>
+            <strong class="jg-money">{{ formatCentsDisplay(exec.amountCents) }}</strong>
             <t-tag
               :theme="exec.status === 'confirmed' ? 'success' : 'default'"
               variant="light"
@@ -1452,7 +1453,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <div v-for="event in r.events" :key="event.id">
           <p>
             {{ event.kind === 'outgoing' ? '出款' : event.kind === 'incoming' ? '到账' : event.kind === 'settled_return' ? '到账后退回' : '未到账退回' }}
-            {{ money(event.amountCents) }} 元 · {{ formatBeijingDate(event.occurredAt) }}
+            {{ formatCentsDisplay(event.amountCents) }} · {{ formatBeijingDate(event.occurredAt) }}
           </p>
           <t-button
             v-if="r.canReadOriginalDebtCorrections && r.approvalFlow === 'proxy_repayment_parallel' && event.kind === 'outgoing'"
@@ -1600,7 +1601,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             </t-form-item>
           </template>
           <template v-else-if="['approve', 'reject', 'withdraw'].includes(mode)">
-            <p>{{ selected?.kindLabel }} · {{ selected?.code }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} · {{ money(selected?.amountCents ?? '0') }} 元</p>
+            <p>{{ selected?.kindLabel }} · {{ selected?.code }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} · {{ formatCentsDisplay(selected?.amountCents ?? '0') }}</p>
             <t-form-item :label="approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'">
               <t-textarea v-model="comment" />
             </t-form-item>
@@ -1655,19 +1656,19 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           <template v-else-if="mode === 'registered_execute'">
             <p class="transfer-exec-summary">
               {{ selected?.code }} · {{ selected?.kindLabel }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} ·
-              已转 ¥{{ money(selected?.sentCents ?? '0') }} / 批准 ¥{{ money(selected?.amountCents ?? '0') }}
+              已转 {{ formatCentsDisplay(selected?.sentCents ?? '0') }} / 批准 {{ formatCentsDisplay(selected?.amountCents ?? '0') }}
             </p>
             <p v-if="registeredContextLoading" role="status">正在读取转出/转入公司资金账户余额与可用来源批次...</p>
             <template v-else-if="registeredContext">
               <div class="transfer-account-cards">
                 <div class="transfer-account-card">
                   <strong>转出账户：{{ registeredContext.source.companyName }}</strong>
-                  <p>当前登记余额：{{ registeredContext.source.balanceYuan !== null ? `¥${registeredContext.source.balanceYuan}` : '待核对' }}</p>
+                  <p>当前登记余额：{{ registeredContext.source.balanceYuan !== null ? formatYuanDisplay(registeredContext.source.balanceYuan) : '待核对' }}</p>
                   <p>最近核对日：{{ registeredContext.source.asOfDate || '未完成期初核对' }}</p>
                 </div>
                 <div class="transfer-account-card">
                   <strong>转入账户：{{ registeredContext.destination.companyName }}</strong>
-                  <p>当前登记余额：{{ registeredContext.destination.balanceYuan !== null ? `¥${registeredContext.destination.balanceYuan}` : '待核对' }}</p>
+                  <p>当前登记余额：{{ registeredContext.destination.balanceYuan !== null ? formatYuanDisplay(registeredContext.destination.balanceYuan) : '待核对' }}</p>
                   <p>最近核对日：{{ registeredContext.destination.asOfDate || '未完成期初核对' }}</p>
                 </div>
               </div>
@@ -1742,7 +1743,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               message="冲销将同步恢复转出公司与转入公司的资金账户余额及来源批次；若转入批次已被后续付款占用或双方账户跨过已确认余额更正，系统将自动拦截。"
             />
             <p v-if="selectedReversalExecution">
-              待冲销转账：{{ selected?.code }} · {{ selectedReversalExecution.paidOn }} · ¥{{ money(selectedReversalExecution.amountCents) }}
+              待冲销转账：{{ selected?.code }} · {{ selectedReversalExecution.paidOn }} · {{ formatCentsDisplay(selectedReversalExecution.amountCents) }}
             </p>
             <t-form-item label="冲销原因（必填）" required-mark>
               <t-textarea
@@ -1757,7 +1758,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                 <t-select
                   v-model="outgoing"
                   :popup-props="transferSelectPopupProps"
-                  :options="(selected?.events ?? []).filter(e => e.canRefund && BigInt(e.remainingCents) > 0n).map(e => ({ value: e.id, label: `${formatBeijingDate(e.occurredAt)} · 尚可退回 ${money(e.remainingCents)} 元` }))"
+                  :options="(selected?.events ?? []).filter(e => e.canRefund && BigInt(e.remainingCents) > 0n).map(e => ({ value: e.id, label: `${formatBeijingDate(e.occurredAt)} · 尚可退回 ${formatCentsDisplay(e.remainingCents)}` }))"
                 />
               </t-form-item>
               <t-form-item label="退款或银行退回原因">
@@ -1768,7 +1769,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               <t-select
                 v-model="outgoing"
                 :popup-props="transferSelectPopupProps"
-                :options="(selected?.events ?? []).filter(e => e.canReconcile && BigInt(e.remainingCents) > 0n).map(e => ({ value: e.id, label: `${formatBeijingDate(e.occurredAt)} · 尚待核对 ${money(e.remainingCents)} 元` }))"
+                :options="(selected?.events ?? []).filter(e => e.canReconcile && BigInt(e.remainingCents) > 0n).map(e => ({ value: e.id, label: `${formatBeijingDate(e.occurredAt)} · 尚待核对 ${formatCentsDisplay(e.remainingCents)}` }))"
               />
             </t-form-item>
             <t-form-item label="已核验且未认领的实际银行流水">

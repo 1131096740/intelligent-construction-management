@@ -39,7 +39,7 @@ import {
   smartCompressFiles
 } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { centsTextToYuanText } from "../../lib/money";
+import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 import { resolveExpensePayeeDisplay } from "../../lib/expense-payee-display";
 import {
   resolveOperationalPaymentOpeningPolicy,
@@ -173,7 +173,7 @@ const confirmBatchDialogLabel = computed(() =>
 
 function formatPayerAccountOptionLabel(account: FundAccount) {
   const asOf = formatBeijingDate(account.asOfDate, "未核对");
-  const bal = account.balanceYuan !== null ? `余额 ¥${account.balanceYuan}` : "余额待核对";
+  const bal = account.balanceYuan !== null ? `余额 ${formatYuanDisplay(account.balanceYuan)}` : "余额待核对";
   return `${account.name}（核对日 ${asOf} · ${bal}）`;
 }
 
@@ -606,9 +606,9 @@ function liveSourceHint(claimId: string, source: FundAccount["sources"][number])
   const currentUsed = safeParseCents(sourceAllocationsByClaim.value[claimId]?.[source.id]);
   const totalUsed = otherUsed + currentUsed;
   const remaining = totalPool > totalUsed ? totalPool - totalUsed : 0n;
-  const base = `当前池剩 ¥${centsTextToYuanText(remaining.toString())}`;
+  const base = `当前池剩 ${formatCentsDisplay(remaining.toString())}`;
   if (otherUsed > 0n) {
-    return `${base}（同批其他单已占 ¥${centsTextToYuanText(otherUsed.toString())}）`;
+    return `${base}（同批其他单已占 ${formatCentsDisplay(otherUsed.toString())}）`;
   }
   return base;
 }
@@ -907,8 +907,8 @@ function goBack() {
         <t-alert
           theme="success"
           :message="recoveredFromReload
-            ? `该合并实付批次已登记完成（批次号 ${completedResult.code} · 实付总额 ¥${centsTextToYuanText(completedResult.totalAmountCents)} · 共 ${completedResult.claimCount} 张报销单）`
-            : `合并实付登记完成！批次号 ${completedResult.code} · 实付总额 ¥${centsTextToYuanText(completedResult.totalAmountCents)} · 共 ${completedResult.claimCount} 张报销单`"
+            ? `该合并实付批次已登记完成（批次号 ${completedResult.code} · 实付总额 ${formatCentsDisplay(completedResult.totalAmountCents)} · 共 ${completedResult.claimCount} 张报销单）`
+            : `合并实付登记完成！批次号 ${completedResult.code} · 实付总额 ${formatCentsDisplay(completedResult.totalAmountCents)} · 共 ${completedResult.claimCount} 张报销单`"
         />
         <div class="batch-payment__done-meta">
           <span>实际付款账户：{{ completedResult.actualPayerName }}</span>
@@ -922,7 +922,7 @@ function goBack() {
             :to="`/费用与报销/${encodeURIComponent(exec.expenseClaimId)}`"
             appearance="button-outline"
             size="small"
-            :label="`查看报销单（¥${centsTextToYuanText(exec.amountCents)}）`"
+            :label="`查看报销单（${formatCentsDisplay(exec.amountCents)}）`"
             :new-tab="true"
           />
           <t-button
@@ -973,7 +973,7 @@ function goBack() {
             </div>
             <div class="batch-payment__hero-total">
               <span>合并实付总额（共 {{ preview.claimCount }} 张）</span>
-              <strong>¥{{ centsTextToYuanText(preview.totalAmountCents) }}</strong>
+              <strong>{{ formatCentsDisplay(preview.totalAmountCents) }}</strong>
             </div>
           </div>
 
@@ -1042,7 +1042,7 @@ function goBack() {
               <div class="batch-payment__claim-right">
                 <div class="batch-payment__claim-amount">
                   <span>全额结清</span>
-                  <strong>¥{{ centsTextToYuanText(claim.remainingPayableCents) }}</strong>
+                  <strong>{{ formatCentsDisplay(claim.remainingPayableCents) }}</strong>
                 </div>
                 <t-button
                   size="small"
@@ -1148,8 +1148,8 @@ function goBack() {
                   <strong>
                     {{
                       payer.kind === "public_cash"
-                        ? `公共现金当前可用余额 ¥${payer.balanceYuan ?? "0.00"}（系统自动扣减）`
-                        : `${payer.name} · 可用余额 ¥${payer.balanceYuan ?? "0.00"}（系统自动按顺序扣减）`
+                        ? `公共现金当前可用余额 ${formatYuanDisplay(payer.balanceYuan ?? "0.00")}（系统自动扣减）`
+                        : `${payer.name} · 可用余额 ${formatYuanDisplay(payer.balanceYuan ?? "0.00")}（系统自动按顺序扣减）`
                     }}
                   </strong>
                   <span>
@@ -1184,7 +1184,7 @@ function goBack() {
                     {{
                       (autoAllocationPreview.eligibleSourcesByClaim[claim.id] ?? [])
                         .filter((s) => safeParseCents(sourceAllocationsByClaim[claim.id]?.[s.id!]) > 0n)
-                        .map((s) => `${sourceLabel(s)} ¥${centsTextToYuanText(sourceAllocationsByClaim[claim.id]?.[s.id!] ?? '0')}`)
+                        .map((s) => `${sourceLabel(s)} ${formatCentsDisplay(sourceAllocationsByClaim[claim.id]?.[s.id!] ?? '0')}`)
                         .join(" + ")
                     }}
                   </span>
@@ -1228,8 +1228,8 @@ function goBack() {
                     <span> · {{ claimScopeLabel(claim) }}</span>
                   </div>
                   <div class="batch-payment__alloc-card-metrics">
-                    <span>应结 ¥{{ centsTextToYuanText(claim.remainingPayableCents) }}</span>
-                    <span>已配 ¥{{ centsTextToYuanText(allocationValidation.claimAllocatedCents[claim.id] ?? '0') }}</span>
+                    <span>应结 {{ formatCentsDisplay(claim.remainingPayableCents) }}</span>
+                    <span>已配 {{ formatCentsDisplay(allocationValidation.claimAllocatedCents[claim.id] ?? '0') }}</span>
                   </div>
                 </div>
 
@@ -1249,7 +1249,7 @@ function goBack() {
                     class="batch-payment__source-row"
                   >
                     <div class="batch-payment__source-meta">
-                      <strong>{{ sourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</strong>
+                      <strong>{{ sourceLabel(source) }} · 可用 {{ formatYuanDisplay(source.amountYuan) }}</strong>
                       <small>{{ liveSourceHint(claim.id, source) }}</small>
                     </div>
                     <div class="batch-payment__source-input">
@@ -1313,7 +1313,7 @@ function goBack() {
                       class="batch-payment__cost-field"
                     >
                       <span class="jg-field-label">
-                        {{ opt.lineNumber ? `第 ${opt.lineNumber} 行 · ` : "" }}{{ opt.description || "原确认费用" }} · 可分摊 ¥{{ centsTextToYuanText(opt.availableAmountCents) }}
+                        {{ opt.lineNumber ? `第 ${opt.lineNumber} 行 · ` : "" }}{{ opt.description || "原确认费用" }} · 可分摊 {{ formatCentsDisplay(opt.availableAmountCents) }}
                       </span>
                       <JgMoneyInput
                         unit="cents"
@@ -1460,7 +1460,7 @@ function goBack() {
           </div>
           <div>
             <dt>合并实付总额</dt>
-            <dd class="batch-payment__confirm-total">¥{{ centsTextToYuanText(preview.totalAmountCents) }}</dd>
+            <dd class="batch-payment__confirm-total">{{ formatCentsDisplay(preview.totalAmountCents) }}</dd>
           </div>
           <div v-if="isDirectorProxy && (frozenBatchDraft?.directorProxyReason || directorProxyReason.trim())">
             <dt>财务主管代办原因</dt>

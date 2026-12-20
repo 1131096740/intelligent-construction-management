@@ -1321,4 +1321,18 @@ describe("spot procurement web pages", () => {
     expect(workbench).toContain('v-if="canCreateSpotProcurement"');
     expect(workbench).toContain("if (!canCreateSpotProcurement.value) return;");
   });
+
+  it("prevents silent 800ms server draft creation on cancel, surfaces draft actions in detail header, and uses router.push for payment detail navigation", () => {
+    const workbench = pageSource("SpotProcurementWorkbenchPage.vue");
+    const detail = pageSource("SpotProcurementDetailPage.vue");
+    const paymentTab = pageSource("components/SpotProcurementPaymentTabPanel.vue");
+
+    expect(workbench).not.toContain("void persistDraft(true)");
+    expect(workbench).toMatch(/function discardCreate\(\)[\s\S]*?recovery\?\.complete\(\)[\s\S]*?resetCreateForm\(\)/u);
+
+    expect(detail).toMatch(/<JgDetailHeader[\s\S]*?<template #actions>[\s\S]*?actionEnabled\('edit_draft'\)[\s\S]*?<BusinessDraftAction/u);
+
+    expect(paymentTab).not.toContain("openRouteInNewTab");
+    expect(paymentTab).toContain("router.push(`/零星材料付款/${encodeURIComponent(paymentId)}`)");
+  });
 });

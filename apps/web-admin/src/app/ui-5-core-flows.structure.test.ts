@@ -12,7 +12,7 @@ function readSrc(relativePath: string): string {
 describe("核心业务链路决策纠偏与 2K/4K 居中限宽守卫 (#477)", () => {
   it("合同详情 ZIP 电子归档按钮降级为 outline 且保留二次确认对话框", () => {
     const source = readSrc("pages/contracts/ContractDetailPage.vue");
-    expect(source).toMatch(/v-if="isEffectiveContract"\s+variant="outline"[\s\S]*?一键打包电子归档 \(ZIP\)/u);
+    expect(source).toMatch(/v-if="isEffectiveContract"[\s\S]*?variant="outline"[\s\S]*?一键打包电子归档 \(ZIP\)/u);
     expect(source).toContain('v-model:visible="archiveBundleDialog"');
   });
 

@@ -71,13 +71,15 @@ export const AUDIT_READ_ROLE_KEYS = [
   "super_admin"
 ] as const satisfies readonly RoleKey[];
 
-/** 资金账户（`GET /fund-accounts`）的只读岗位（含会计与董事长只读查账）。 */
+/** 资金账户（`GET /fund-accounts`）的只读岗位（含会计与三高管只读查账）。 */
 export const FUND_ACCOUNT_READ_ROLE_KEYS = [
   "finance_staff",
   "finance_accountant",
   "finance_director",
   "comprehensive_director",
-  "chairman"
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
 ] as const satisfies readonly RoleKey[];
 
 /** 统一借款总台账（`GET /loan-ledgers/*`）的只读岗位（D11 7 角色门禁，会计与高管全量只读）。 */
@@ -104,9 +106,10 @@ export const FUND_HANDLING_WORKBENCH_READ_ROLE_KEYS = [
   "chairman"
 ] as const satisfies readonly RoleKey[];
 
-/** 资金执行能力（`GET /fund-executions/capabilities`）的只读岗位。 */
+/** 资金执行能力（`GET /fund-executions/capabilities`）的只读岗位（含会计只读查账，保持制单复核分离）。 */
 export const FUND_EXECUTION_READ_ROLE_KEYS = [
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "chairman"
 ] as const satisfies readonly RoleKey[];

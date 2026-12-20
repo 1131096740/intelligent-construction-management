@@ -1,7 +1,28 @@
 import { Prisma } from "@prisma/client";
-const COMMON_READ_ROLES = ["chairman", "general_manager", "deputy_general_manager", "finance_staff", "finance_accountant", "finance_director", "comprehensive_director", "project_manager"];
+const COMMON_READ_ROLES = [
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "comprehensive_director",
+  "comprehensive_staff",
+  "contract_director",
+  "contract_staff",
+  "budget_director",
+  "budget_staff",
+  "material_director",
+  "material_staff",
+  "engineering_department_director",
+  "engineering_department_member",
+  "engineering_director",
+  "engineering_foreman",
+  "engineering_tech",
+  "project_manager"
+];
 const READ_ROLES = {
-  settlement: new Set([...COMMON_READ_ROLES, "contract_director"]),
+  settlement: new Set(COMMON_READ_ROLES),
   payment_request: new Set(COMMON_READ_ROLES)
 };
 const BATCH_CHUNK_SIZE = 5_000;

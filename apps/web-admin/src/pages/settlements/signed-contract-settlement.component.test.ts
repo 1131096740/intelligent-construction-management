@@ -38,6 +38,16 @@ type Ref<T> = { value: T };
 type SignedSettlementBindings = {
   amount: Ref<string>;
   amountValidationError: Ref<string>;
+  expectedYuan: Ref<string>;
+  contractKey: Ref<string>;
+  auxExpanded: Ref<boolean>;
+  settlementCategory: Ref<"progress" | "final">;
+  deductionAmountYuan: Ref<string>;
+  retentionAmountYuan: Ref<string>;
+  auxDetailNote: Ref<string>;
+  invoiceSlotDraft: Ref<{ invoiceType: string; invoiceNumber: string; taxRatePercent: string }>;
+  handleContractChange: () => unknown;
+  show: (row: Record<string, unknown>) => void;
 };
 
 function setupPage() {
@@ -86,6 +96,77 @@ describe("SignedContractSettlementPage UX polish", () => {
 
     bindings.amount.value = "-0.0049";
     expect(bindings.amountValidationError.value).toContain("绝对值不能小于 0.01 元");
+
+    scope.stop();
+  });
+
+  it("never throws on oversized or malformed amounts and surfaces field-level validation error", () => {
+    const { bindings, scope } = setupPage();
+
+    expect(() => {
+      bindings.amount.value = "999999999999999999999";
+      return bindings.amountValidationError.value;
+    }).not.toThrow();
+    expect(bindings.amountValidationError.value).toContain("超出可保存范围");
+    expect(bindings.expectedYuan.value).toBe("");
+
+    expect(() => {
+      bindings.amount.value = "abc";
+      return bindings.amountValidationError.value;
+    }).not.toThrow();
+    expect(bindings.amountValidationError.value).not.toBe("");
+
+    scope.stop();
+  });
+
+  it("resets auxiliary deduction fields and invoice slot draft when switching records or contracts", () => {
+    const { bindings, scope } = setupPage();
+
+    bindings.contractKey.value = "inside:con-1";
+    bindings.handleContractChange();
+    bindings.auxExpanded.value = true;
+    bindings.settlementCategory.value = "final";
+    bindings.deductionAmountYuan.value = "500";
+    bindings.retentionAmountYuan.value = "1000";
+    bindings.auxDetailNote.value = "扣款备注A";
+    bindings.invoiceSlotDraft.value = {
+      ...bindings.invoiceSlotDraft.value,
+      invoiceType: "vat_special",
+      invoiceNumber: "INV-001",
+      taxRatePercent: "9"
+    };
+
+    bindings.show({
+      id: "s-2",
+      contractKind: "inside",
+      contractId: "con-2",
+      number: "JS-002",
+      amountYuan: "2000.00",
+      state: "draft",
+      attachments: [],
+      canUpdate: true,
+      canReview: false,
+      canReadAttachments: false
+    });
+
+    expect(bindings.auxExpanded.value).toBe(false);
+    expect(bindings.settlementCategory.value).toBe("progress");
+    expect(bindings.deductionAmountYuan.value).toBe("");
+    expect(bindings.retentionAmountYuan.value).toBe("");
+    expect(bindings.auxDetailNote.value).toBe("");
+    expect(bindings.invoiceSlotDraft.value.invoiceNumber).toBe("");
+    expect(bindings.invoiceSlotDraft.value.taxRatePercent).toBe("");
+
+    bindings.deductionAmountYuan.value = "300";
+    bindings.invoiceSlotDraft.value = {
+      ...bindings.invoiceSlotDraft.value,
+      invoiceNumber: "INV-002"
+    };
+    bindings.contractKey.value = "inside:con-3";
+    bindings.handleContractChange();
+
+    expect(bindings.deductionAmountYuan.value).toBe("");
+    expect(bindings.invoiceSlotDraft.value.invoiceNumber).toBe("");
 
     scope.stop();
   });

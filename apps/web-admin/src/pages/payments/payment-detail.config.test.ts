@@ -149,6 +149,17 @@ describe("payment detail page configuration", () => {
     expect(executionCodeCol?.width).toBeGreaterThanOrEqual(164);
   });
 
+  it("verifies download streams before showing success, deduplicates evidence downloads and blocked notices", () => {
+    const detailPage = readFileSync(new URL("./PaymentDetailPage.vue", import.meta.url), "utf8");
+    expect(detailPage).toContain("apiFetch(ticket.downloadUrl, { maxRetries: 0 })");
+    expect(detailPage).toContain("saveBlob(blob, ticket.fileName || \"付款凭证\")");
+    expect(detailPage).not.toContain("openUrlInNewTab(apiDownloadUrl");
+    expect(detailPage).toContain("payment-evidence-cards");
+    expect(detailPage).toContain("UNIFIED_EXECUTION_READONLY_NOTICE");
+    expect(detailPage).toContain("paymentUniqueDisabledReasons");
+    expect(detailPage).toContain("paymentUniqueBlockedReasons");
+  });
+
   it("advances currentNode away from 已批待付 when the payment reaches a terminal paid state", () => {
     expect(
       buildPaymentDetailHeader(

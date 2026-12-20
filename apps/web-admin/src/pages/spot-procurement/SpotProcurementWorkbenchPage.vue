@@ -148,10 +148,20 @@ function closeCreate() {
 function discardCreate() {
   clearTimeout(createSaveTimer);
   recoverySaver.cancel();
+  try {
+    recovery?.complete();
+  } catch {
+    // Best-effort cleanup when local storage is unavailable.
+  }
+  recoveryReady.value = false;
+  recovery = undefined;
+  submissionUncertain.value = false;
+  localDraftId.value = crypto.randomUUID();
   createCloseConfirm.value = false;
   createVisible.value = false;
   createEditorPending.value = false;
   createEditorBuffered.value = false;
+  resetCreateForm();
 }
 function keepCreate() {createCloseConfirm.value = false; queueCreateSave();}
 function beforeCreateUnload(event: BeforeUnloadEvent) {
@@ -183,9 +193,10 @@ let createSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let savedCreateSignature = "";
 function queueCreateSave() {
   clearTimeout(createSaveTimer);
-  if (createEditorBuffered.value || createCloseConfirm.value || !createVisible.value || !recoveryReady.value || submissionUncertain.value || createDisabledReason.value || JSON.stringify(createForm) === savedCreateSignature) return;
-  createSaveStatus.value = "有待保存修改";
-  createSaveTimer = setTimeout(() => {if (!createBusy.value) void persistDraft(true);}, 800);
+  if (createEditorBuffered.value || createCloseConfirm.value || !createVisible.value || !recoveryReady.value || submissionUncertain.value) return;
+  createSaveStatus.value = hasUnsavedCreate.value
+    ? "已暂存本机，点击「保存草稿」后保存到系统"
+    : "";
 }
 onBeforeUnmount(() => clearTimeout(createSaveTimer));
 

@@ -10,6 +10,10 @@ import {
 } from "../../api/public-cash-handover.api";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
+import { formatYuanDisplay } from "../../lib/money";
+
+const props = withDefaults(defineProps<{ canOperate?: boolean }>(), { canOperate: true });
+const canOperate = computed(() => props.canOperate);
 
 const auth = useAuthStore();
 const actor = computed(() => auth.user?.id ?? "");
@@ -28,7 +32,7 @@ const handoverDialogMode = ref<"start" | "confirm" | null>(null);
 const handoverDialogError = ref("");
 const handoverDialogBusy = ref(false);
 const storageKey = (actorId: string) => `jg:public-cash-handover:${actorId}`;
-const amount = (value: string | null) => value === null ? "待核对" : `¥${value}`;
+const amount = (value: string | null) => value === null ? "待核对" : formatYuanDisplay(value);
 const statusText: Record<PublicCashHandover["status"], string> = {
   pending: "待新保管人确认", superseded: "有新现金记录，须重新盘点",
   confirmed: "交接完成", awaiting_reconciliation: "交接完成，差额待核对"
@@ -133,7 +137,7 @@ const handoverDialogFacts = computed<SensitiveActionFact[]>(() => {
     return [
       { label: "当前保管人", value: model.value?.currentCustodian?.name || "待核对" },
       { label: "新保管人", value: nextCustodianName },
-      { label: "实际交出金额", value: `¥${deliveredYuan.value.trim()}`, emphasis: true },
+      { label: "实际交出金额", value: formatYuanDisplay(deliveredYuan.value.trim()), emphasis: true },
       { label: "交付和盘点依据", value: evidence.value.trim() }
     ];
   }
@@ -141,7 +145,7 @@ const handoverDialogFacts = computed<SensitiveActionFact[]>(() => {
     return [
       { label: "交接方向", value: `${selected.value.fromName} → ${selected.value.toName}` },
       { label: "原交出金额", value: amount(selected.value.deliveredYuan) },
-      { label: "实点接收金额", value: `¥${receivedYuan.value.trim()}`, emphasis: true },
+      { label: "实点接收金额", value: formatYuanDisplay(receivedYuan.value.trim()), emphasis: true },
       { label: "交接时系统余额", value: amount(selected.value.expectedBalanceYuan) }
     ];
   }
@@ -248,12 +252,12 @@ watch(actor, owner => {
       <p v-if="model">
         当前保管人 {{ model.currentCustodian?.name || '待核对' }}{{ model.currentCustodian?.isActive === false ? '（账号已停用）' : '' }}
       </p>
-      <t-popconfirm v-if="claimAllowed" content="确认由你本人担任公共现金首任保管人？" @confirm="claim">
+      <t-popconfirm v-if="canOperate && claimAllowed" content="确认由你本人担任公共现金首任保管人？" @confirm="claim">
         <t-button :loading="saving">登记本人为首任保管人</t-button>
       </t-popconfirm>
-      <t-alert v-if="pending" theme="warning" message="有一笔交接结果尚未确认，请按原内容重试。" />
-      <t-button v-if="recoveryAllowed" :loading="saving" @click="retryPending">按原凭据重试</t-button>
-      <t-space v-if="startAllowed" direction="vertical">
+      <t-alert v-if="canOperate && pending" theme="warning" message="有一笔交接结果尚未确认，请按原内容重试。" />
+      <t-button v-if="canOperate && recoveryAllowed" :loading="saving" @click="retryPending">按原凭据重试</t-button>
+      <t-space v-if="canOperate && startAllowed" direction="vertical">
         <label>
           新保管人
           <t-select v-model="toCustodianId" :options="options" placeholder="选择新保管人" />
@@ -268,7 +272,7 @@ watch(actor, owner => {
         </label>
         <t-button :loading="saving" :disabled="!toCustodianId || !deliveredYuan.trim() || !evidence.trim()" @click="openStartConfirm">发起现金交接</t-button>
       </t-space>
-      <t-space v-if="selected && confirmAllowed" direction="vertical">
+      <t-space v-if="canOperate && selected && confirmAllowed" direction="vertical">
         <p>原交出 {{ amount(selected.deliveredYuan) }}。请填写你实际点收的金额。</p>
         <label>
           实点接收金额（元）
@@ -294,7 +298,7 @@ watch(actor, owner => {
           余额沿用原账，差额请由财务在公共现金发起余额核对更正。
         </p>
         <t-button
-          v-if="row.canConfirm && !pending"
+          v-if="canOperate && row.canConfirm && !pending"
           variant="outline"
           :disabled="saving"
           @click="selected = row; receivedYuan = ''"

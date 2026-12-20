@@ -13,7 +13,7 @@ export class FundAccountTransferController {
     @Optional() private readonly notifications?: FundAccountTransferNotificationService) {}
 
   @Get()
-  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director", "chairman")
+  @RequireGlobalPositions("finance_staff", "finance_accountant", "finance_director", "comprehensive_director", "chairman", "general_manager", "deputy_general_manager")
   list(@CurrentUser() actor: AuthenticatedUser) { return this.transfers.list(actor.id); }
 
   @Post()

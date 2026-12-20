@@ -7,14 +7,20 @@ import { formatUnknownApiError } from "../../api/error-message";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
+import { formatYuanDisplay } from "../../lib/money";
 import { useAuthStore } from "../../auth/auth.store";
 import { readFundTransferCommand, submitFundTransferCommand, type FundTransferCommand } from "./fund-transfer-command";
 
-const props = defineProps<{
-  accounts: FundAccount[];
-  projects: Array<{ id: string; name: string }>;
-  accountLoading: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    accounts: FundAccount[];
+    projects: Array<{ id: string; name: string }>;
+    accountLoading: boolean;
+    canOperate?: boolean;
+  }>(),
+  { canOperate: true }
+);
+const canOperate = computed(() => props.canOperate !== false);
 const emit = defineEmits<{ refreshAccounts: [] }>();
 const auth = useAuthStore();
 const actorId = computed(() => auth.user?.id ?? "");
@@ -67,7 +73,7 @@ const sourceLabel = (source: FundAvailableSource) => {
   const project = source.projectStatus === "project"
     ? props.projects.find(item => item.id === source.projectId)?.name ?? "原登记项目"
     : source.projectStatus === "company_daily" ? "公司日常" : "项目归属待核对";
-  return `${source.sourceName || "出资方待核对"} · ${project} · 可用 ¥${source.amountYuan}`;
+  return `${source.sourceName || "出资方待核对"} · ${project} · 可用 ${formatYuanDisplay(source.amountYuan)}`;
 };
 const canTransferFrom = (scopeKey: string) => scopeKey === "public_cash"
   ? model.value?.canRegisterCash === true
@@ -133,7 +139,7 @@ onBeforeUnmount(() => { viewRevision++; });
 watch(selectedCompany, () => { allocations.value = {}; });
 
 function openRegistration(nextDirection: "cash" | "company") {
-  if (disabledRegister.value || !(nextDirection === "cash" ? model.value?.canRegisterCash : model.value?.canRegisterCompany)) return;
+  if (!canOperate.value || disabledRegister.value || !(nextDirection === "cash" ? model.value?.canRegisterCash : model.value?.canRegisterCompany)) return;
   registrationAccounts.value = props.accounts.filter(hasBalance);
   direction.value = nextDirection;
   selectedCompany.value = "";
@@ -144,7 +150,7 @@ function openRegistration(nextDirection: "cash" | "company") {
   error.value = "";
 }
 function openAction(transfer: FundTransfer, action: FundTransferAction) {
-  if (!canDraft.value || !(action === "resubmit" || action === "return" ? transfer.canResolveRejection : transfer.canReceive)) return;
+  if (!canOperate.value || !canDraft.value || !(action === "resubmit" || action === "return" ? transfer.canResolveRejection : transfer.canReceive)) return;
   selectedAction.value = { transfer, action };
   reference.value = "";
   error.value = "";
@@ -256,7 +262,10 @@ async function submit(proposal: FundTransferCommand | null) {
     class="fund-transfers"
     aria-label="资金转款"
   >
-    <div class="fund-transfers__actions">
+    <div
+      v-if="canOperate"
+      class="fund-transfers__actions"
+    >
       <t-button
         v-if="model?.canRegisterCash"
         :disabled="disabledRegister || !eligibleSources(cash).length"
@@ -288,7 +297,7 @@ async function submit(proposal: FundTransferCommand | null) {
       :message="error"
     />
     <t-card
-      v-if="pending"
+      v-if="canOperate && pending"
       title="原转款结果待核对"
     >
       <p>原内容和办理凭据已保留。使用原凭据获取结果，避免再次登记。</p>
@@ -315,7 +324,7 @@ async function submit(proposal: FundTransferCommand | null) {
         :key="transfer.id"
         :title="`${label(transfer.sourceScopeKey)} → ${label(transfer.destinationScopeKey)}`"
       >
-        <p>{{ transfer.transferredOn }} · ¥{{ transfer.amountYuan }} · {{ statusLabel[transfer.status] }}</p>
+        <p>{{ transfer.transferredOn }} · {{ formatYuanDisplay(transfer.amountYuan) }} · {{ statusLabel[transfer.status] }}</p>
         <p v-if="transfer.status === 'pending_receipt' || transfer.status === 'rejected_held'">
           转出资金已占用，收款账户尚未增加可用余额。
         </p>
@@ -335,7 +344,7 @@ async function submit(proposal: FundTransferCommand | null) {
           :business-id="transfer.id"
         />
         <div
-          v-if="transfer.canReceive || transfer.canResolveRejection"
+          v-if="canOperate && (transfer.canReceive || transfer.canResolveRejection)"
           class="fund-transfers__actions"
         >
           <template v-if="transfer.canReceive">
@@ -375,7 +384,7 @@ async function submit(proposal: FundTransferCommand | null) {
       v-if="direction"
       :visible="true"
       :header="direction === 'cash' ? '登记现金转公司' : '登记公司转公共现金'"
-      width="var(--jg-layout-form-max-width)"
+      width="min(640px, 94vw)"
       :close-on-overlay-click="false"
       :confirm-btn="{ content: '登记转出', disabled: !registerAllowed || !canDraft || !destination || !sourceRows.length, loading: busy }"
       :cancel-btn="{ content: '取消', disabled: busy }"
@@ -383,8 +392,13 @@ async function submit(proposal: FundTransferCommand | null) {
       @close="closeForm"
     >
       <div class="fund-transfers__form">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
         <label>
-          {{ direction === 'cash' ? '收款公司' : '转出公司' }}
+          <span class="fund-transfers__field-label">{{ direction === 'cash' ? '收款公司' : '转出公司' }}<span class="fund-transfers__required" aria-hidden="true">*</span></span>
           <t-select
             v-model="selectedCompany"
             aria-label="选择公司"
@@ -393,7 +407,7 @@ async function submit(proposal: FundTransferCommand | null) {
           />
         </label>
         <label>
-          转出日期
+          <span class="fund-transfers__field-label">转出日期<span class="fund-transfers__required" aria-hidden="true">*</span></span>
           <t-date-picker
             v-model="date"
             value-type="YYYY-MM-DD"
@@ -424,7 +438,7 @@ async function submit(proposal: FundTransferCommand | null) {
           hint="仅从转出公司对公户余额额外扣减并归入「公司日常 / 财务费用」，绝不计入公共现金到账金额。"
         />
         <label>
-          转出依据
+          <span class="fund-transfers__field-label">转出依据<span class="fund-transfers__required" aria-hidden="true">*</span></span>
           <t-textarea
             v-model="reference"
             aria-label="转出依据"
@@ -432,39 +446,36 @@ async function submit(proposal: FundTransferCommand | null) {
             :disabled="busy"
           />
         </label>
-        <t-alert
-          v-if="error"
-          theme="error"
-          :message="error"
-        />
       </div>
     </t-dialog>
     <t-dialog
       v-if="selectedAction"
       :visible="true"
       :header="actionLabel[selectedAction.action]"
-      width="var(--jg-layout-form-max-width)"
+      width="min(640px, 94vw)"
       :close-on-overlay-click="false"
       :confirm-btn="{ content: actionLabel[selectedAction.action], loading: busy, disabled: !actionAllowed || !canDraft }"
       :cancel-btn="{ content: '取消', disabled: busy }"
       @confirm="submitAction"
       @close="closeForm"
     >
-      <p>{{ label(selectedAction.transfer.sourceScopeKey) }} → {{ label(selectedAction.transfer.destinationScopeKey) }} · ¥{{ selectedAction.transfer.amountYuan }}</p>
-      <p>{{ actionPrompt[selectedAction.action] }}</p>
-      <label>
-        办理依据
-        <t-textarea
-          v-model="reference"
-          :maxlength="1000"
-          :disabled="busy"
+      <div class="fund-transfers__form">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
         />
-      </label>
-      <t-alert
-        v-if="error"
-        theme="error"
-        :message="error"
-      />
+        <p>{{ label(selectedAction.transfer.sourceScopeKey) }} → {{ label(selectedAction.transfer.destinationScopeKey) }} · {{ formatYuanDisplay(selectedAction.transfer.amountYuan) }}</p>
+        <p>{{ actionPrompt[selectedAction.action] }}</p>
+        <label>
+          <span class="fund-transfers__field-label">办理依据<span class="fund-transfers__required" aria-hidden="true">*</span></span>
+          <t-textarea
+            v-model="reference"
+            :maxlength="1000"
+            :disabled="busy"
+          />
+        </label>
+      </div>
     </t-dialog>
   </section>
 </template>
@@ -472,6 +483,8 @@ async function submit(proposal: FundTransferCommand | null) {
 <style scoped>
 .fund-transfers, .fund-transfers__form { display: grid; gap: var(--jg-space-md); margin-top: var(--jg-space-lg); min-width: 0; }
 .fund-transfers__form label { display: grid; gap: var(--jg-space-xs); }
+.fund-transfers__field-label { display: inline-flex; align-items: center; gap: var(--jg-space-xs); }
+.fund-transfers__required { color: var(--jg-color-danger); font-weight: var(--jg-font-weight-semibold); }
 .fund-transfers__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 p, li { overflow-wrap: anywhere; }
 </style>

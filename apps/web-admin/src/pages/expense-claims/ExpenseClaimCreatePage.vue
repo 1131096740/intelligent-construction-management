@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
-import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
+import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
@@ -79,6 +79,8 @@ const loadingOptions = ref(false);
 const saving = ref(false);
 const submittingAfterSave = ref(false);
 const error = ref("");
+const formContainerRef = ref<HTMLElement | null>(null);
+const errorAlertRef = ref<HTMLElement | null>(null);
 const fieldErrors = reactive({
   reason: "",
   applicantName: "",
@@ -1151,25 +1153,51 @@ function payload(): CreateExpenseClaimPayload {
   };
 }
 
+function scrollToValidationError(message: string, level: "warning" | "error" = "warning") {
+  error.value = message;
+  if (level === "error") {
+    toastError(message);
+  } else {
+    toastWarning(message);
+  }
+  void nextTick(() => {
+    const firstInvalidField = formContainerRef.value?.querySelector<HTMLElement>(
+      ".t-is-error, .t-form__status--error, [aria-invalid='true']"
+    );
+    const target = firstInvalidField ?? errorAlertRef.value;
+    target?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  });
+}
+
 async function save(submitImmediately = false) {
   if (submissionUncertain.value) {
-    error.value = "上次保存的结果尚未确认，请先返回“费用与报销工作台”的“我的草稿”核对，避免重复创建。";
+    scrollToValidationError(
+      "上次保存的结果尚未确认，请先返回“费用与报销工作台”的“我的草稿”核对，避免重复创建。"
+    );
     return;
   }
   if (attachmentUploading.value) {
-    error.value = "附件正在上传中，请稍候完成后再保存或提交。";
+    scrollToValidationError("附件正在上传中，请稍候完成后再保存或提交。");
     return;
   }
   if (failedAttachmentFiles.value.length > 0) {
-    error.value = `有 ${failedAttachmentFiles.value.length} 份附件尚未上传成功，请先点击“重试上传失败附件”或“清除失败记录”后再保存或提交。`;
+    scrollToValidationError(
+      `有 ${failedAttachmentFiles.value.length} 份附件尚未上传成功，请先点击“重试上传失败附件”或“清除失败记录”后再保存或提交。`
+    );
     return;
   }
   if (saving.value) return;
-  error.value = validateAll();
-  if (error.value) {
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  validateCategoryOnBlur();
+  validatePaymentSubjectOnBlur();
+  validateApplicantUserOnBlur();
+  validateApplicantNameOnBlur();
+  validateReasonOnBlur();
+  const validationError = validateAll();
+  if (validationError) {
+    scrollToValidationError(validationError, "warning");
     return;
   }
+  error.value = "";
   saving.value = true;
   submittingAfterSave.value = submitImmediately;
   creationRequestStarted = false;
@@ -1221,7 +1249,8 @@ async function save(submitImmediately = false) {
       submissionUncertain.value = false;
       persistRecovery();
     }
-    error.value = formatUnknownApiError(requestError, "创建费用申请失败");
+    const apiMessage = formatUnknownApiError(requestError, "创建费用申请失败");
+    scrollToValidationError(apiMessage, "error");
   } finally {
     saving.value = false;
     submittingAfterSave.value = false;
@@ -1322,6 +1351,7 @@ onBeforeUnmount(() => {
     @back="requestBack"
   >
     <section
+      ref="formContainerRef"
       class="expense-claim-create jg-surface-panel"
       :inert="saving || undefined"
     >
@@ -1346,13 +1376,17 @@ onBeforeUnmount(() => {
           已核对记录，结束本次填写
         </t-button>
       </t-popconfirm>
-      <t-alert
+      <div
         v-if="error"
-        theme="error"
-        :message="error"
-        close
-        @close="error = ''"
-      />
+        ref="errorAlertRef"
+      >
+        <t-alert
+          theme="error"
+          :message="error"
+          close
+          @close="error = ''"
+        />
+      </div>
 
       <t-loading :loading="loadingOptions" :delay="200">
         <template v-if="options">

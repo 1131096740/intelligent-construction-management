@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from "@nestjs/common";
+import { Body, Controller, Get, Header, NotFoundException, Param, Post, Put, Query, StreamableFile, type PipeTransform } from "@nestjs/common";
 import { IsIn, IsInt, IsString, MaxLength, Min, ValidateIf } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -33,6 +33,26 @@ class SaveRichBodyInput extends RichBodyRevisionInput {
   title?: string;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+class FriendlyRichDraftIdPipe implements PipeTransform<string, string> {
+  transform(value: string): string {
+    if (typeof value !== "string" || !UUID_RE.test(value.trim())) {
+      throw new NotFoundException("未找到该合同草稿");
+    }
+    return value.trim();
+  }
+}
+
+class FriendlyRichFileIdPipe implements PipeTransform<string, string> {
+  transform(value: string): string {
+    if (typeof value !== "string" || !UUID_RE.test(value.trim())) {
+      throw new NotFoundException("未找到该合同草稿附件");
+    }
+    return value.trim();
+  }
+}
+
 @ContractCutoverSurface()
 @Controller("contract-drafts")
 export class ContractHtmlDocumentController {
@@ -41,27 +61,27 @@ export class ContractHtmlDocumentController {
   @Get(":contractVersionId/rich-body")
   @ServiceScopedAuth("服务层按合同版本所属项目与参与者身份校验富文本正文读取权限")
   @Header("Cache-Control", "no-store")
-  getRichBody(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+  getRichBody(@Param("contractVersionId", FriendlyRichDraftIdPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.documents.get(id, user.id);
   }
 
   @Post(":contractVersionId/rich-body/generate")
   @RequireProjectRole("contract.create")
-  generateRichBody(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser,
+  generateRichBody(@Param("contractVersionId", FriendlyRichDraftIdPipe) id: string, @CurrentUser() user: AuthenticatedUser,
     @Body() input: GenerateRichBodyInput = {}) {
     return this.documents.generate(id, user.id, input);
   }
 
   @Put(":contractVersionId/rich-body")
   @RequireProjectRole("contract.create")
-  saveRichBody(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser,
+  saveRichBody(@Param("contractVersionId", FriendlyRichDraftIdPipe) id: string, @CurrentUser() user: AuthenticatedUser,
     @Body() input: SaveRichBodyInput) {
     return this.documents.save(id, user.id, input);
   }
 
   @Post(":contractVersionId/rich-body/pdf")
   @RequireProjectRole("contract.create")
-  generateRichBodyPdf(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+  generateRichBodyPdf(@Param("contractVersionId", FriendlyRichDraftIdPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.documents.generatePdf(id, user.id);
   }
 
@@ -69,7 +89,7 @@ export class ContractHtmlDocumentController {
   @ServiceScopedAuth("服务层按合同版本所属项目与参与者身份校验对方盖章扫描件读取权限")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
-  async readCounterpartyScan(@Param("contractVersionId", ParseUUIDPipe) id: string, @Param("fileId", ParseUUIDPipe) fileId: string,
+  async readCounterpartyScan(@Param("contractVersionId", FriendlyRichDraftIdPipe) id: string, @Param("fileId", FriendlyRichFileIdPipe) fileId: string,
     @CurrentUser() user: AuthenticatedUser, @Query("download") download?: string) {
     const { buffer, fileName, mimeType } = await this.documents.readCounterpartyScan(id, fileId, user.id);
     return new StreamableFile(buffer, {
@@ -82,7 +102,7 @@ export class ContractHtmlDocumentController {
   @ServiceScopedAuth("服务层按合同版本所属项目与参与者身份校验富文本正文PDF读取权限")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
-  async readRichBodyPdf(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser,
+  async readRichBodyPdf(@Param("contractVersionId", FriendlyRichDraftIdPipe) id: string, @CurrentUser() user: AuthenticatedUser,
     @Query("download") download?: string) {
     const { buffer, fileName } = await this.documents.readPdf(id, user.id);
     return new StreamableFile(buffer, {

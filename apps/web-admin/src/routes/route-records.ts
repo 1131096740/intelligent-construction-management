@@ -147,7 +147,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "合同工作台",
         component: () => import("../pages/contracts/ContractListPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "合同工作台" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("contract_workbench"), title: "合同工作台" }
       },
       {
         path: "合同台账",
@@ -236,7 +236,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "合同模板库/:templateId",
         component: () => import("../pages/contract-templates/ContractTemplateReadonlyDetailPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "合同模板版本", activeNavigationPath: "/合同模板库" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("contract_template_library"), title: "合同模板版本", activeNavigationPath: "/合同模板库" }
       },
       {
         path: "合同模板库/版式/:layoutTemplateId",
@@ -256,7 +256,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "合作单位档案",
         component: () => import("../pages/business-parties/BusinessPartyListPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "合作单位档案" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("business_parties"), title: "合作单位档案" }
       },
       {
         path: "合作单位档案/新建",
@@ -367,7 +367,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算工作台",
         component: () => import("../pages/settlements/SettlementListPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "结算工作台" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("settlement_workbench"), title: "结算工作台" }
       },
       {
         path: "结算台账",
@@ -913,7 +913,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "付款工作台",
         component: () => import("../pages/payments/PaymentWorkbenchPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "付款工作台" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("payment_workbench"), title: "付款工作台" }
       },
       {
         path: "付款工作台/新建",
@@ -927,7 +927,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "付款管理",
         component: () => import("../pages/payments/PaymentListPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "付款台账" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("ledger_payment"), title: "付款台账" }
       },
       {
         path: "付款管理/新建",

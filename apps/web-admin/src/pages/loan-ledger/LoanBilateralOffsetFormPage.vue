@@ -652,14 +652,20 @@ onMounted(initPage);
             <span class="bilateral-form__file-name">
               已上传：{{ evidenceFile.originalName }}
             </span>
-            <t-button
-              variant="text"
-              size="small"
-              :disabled="submitting"
-              @click="clearEvidenceFile"
+            <t-popconfirm
+              theme="danger"
+              content="确认移除该附件？"
+              @confirm="clearEvidenceFile"
             >
-              移除附件
-            </t-button>
+              <t-button
+                variant="text"
+                theme="danger"
+                size="small"
+                :disabled="submitting"
+              >
+                移除附件
+              </t-button>
+            </t-popconfirm>
           </div>
         </div>
 

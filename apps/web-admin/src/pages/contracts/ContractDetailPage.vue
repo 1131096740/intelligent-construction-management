@@ -58,14 +58,20 @@
         >
           发起付款
         </t-button>
-        <t-button
+        <t-tooltip
           v-if="isEffectiveContract"
-          variant="outline"
-          :loading="archiveBundleBusy"
-          @click="archiveBundleDialog = true"
+          :content="archiveBundleDisabledReason"
+          :disabled="!archiveBundleDisabledReason"
         >
-          一键打包电子归档 (ZIP)
-        </t-button>
+          <t-button
+            variant="outline"
+            :disabled="Boolean(archiveBundleDisabledReason)"
+            :loading="archiveBundleBusy"
+            @click="openArchiveBundleDialog"
+          >
+            一键打包电子归档 (ZIP)
+          </t-button>
+        </t-tooltip>
         <t-button
           v-if="canGenerateCounterpartyStatement"
           variant="outline"
@@ -797,7 +803,10 @@
         class="tab-content"
         aria-label="合同关联与审计"
       >
-        <section class="content-panel">
+        <section
+          v-if="contractDetailChainLinksView.length"
+          class="content-panel"
+        >
           <header class="section-heading">
             <div>
               <h2>关联记录</h2>
@@ -842,6 +851,7 @@
           aria-label="审批风控与进度驾驶舱"
         >
           <JgApprovalRiskSummaryCard
+            v-if="!isContractFundsSummaryRestricted"
             business-type="contract"
             :business-id="contractDetail.contractId || contractDetail.id"
             :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
@@ -1078,6 +1088,8 @@ import {
   contractSettlementBlockMessage,
   formatContractDetailYuan,
   matchesContractIdentity,
+  normalizeAndFilterContractChainLinks,
+  resolveContractHeaderNextStep,
   richContractTypeLabels,
   simpleContractRelationshipLabel,
   simpleContractSummary
@@ -1682,11 +1694,16 @@ const contractDetailHeaderView = computed(() => {
   const status = header.status === "合同状态未读取" && contractDetailVersionStatus.value
     ? contractVersionStatusLabel(contractDetailVersionStatus.value)
     : header.status;
+  const nextStep = resolveContractHeaderNextStep(
+    header.nextStep,
+    contractSettlementBlockMessageView.value
+  );
   return {
     ...header,
     businessCode: form?.contractNo || sanitizeDisplayBusinessCode(header.businessCode, "—"),
     title: form?.contractName || header.title,
     status,
+    nextStep,
     amount: form ? "" : header.amount
   };
 });
@@ -1763,6 +1780,11 @@ const contractSettlementPaymentView = computed(
     calculationNote: contractSettlementBlockMessage
   }
 );
+const isContractFundsSummaryRestricted = computed(() => {
+  const sp = contractDetail.value?.settlementPayment;
+  if (!sp) return false;
+  return sp.summary.length === 0 && /不展示汇总余额|权限范围有限|权限受限/.test(sp.calculationNote ?? "");
+});
 const legacyDebtSummary = ref<ContractLegacyDebtOffsetSummaryResponse | null>(null);
 const showLegacyDebtDeductStrip = computed(() => {
   const s = legacyDebtSummary.value;
@@ -1819,8 +1841,12 @@ const contractFundTimelineView = computed(() => buildContractFundTimeline(
   contractSettlementPaymentView.value.settlementRows,
   contractSettlementPaymentView.value.paymentRows
 ));
-const contractDetailChainLinksView = computed(
-  () => contractDetail.value?.chainLinks ?? contractDetailChainLinks
+const contractDetailChainLinksView = computed(() =>
+  normalizeAndFilterContractChainLinks(
+    contractDetail.value?.chainLinks ?? contractDetailChainLinks,
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
 );
 const contractChangeVersions = computed(() => normalizedChangeVersions.value);
 const contractChangeVersionRows = computed(() =>
@@ -2025,6 +2051,17 @@ const documentGroups = computed(() => {
     ...(archived.length || isEffectiveContract.value ? [{ label: "双方盖章最终归档件", files: archived }] : [])
   ];
 });
+
+const hasArchivableFiles = computed(() =>
+  documentGroups.value.some((group) => group.files.length > 0)
+);
+const archiveBundleDisabledReason = computed(() =>
+  hasArchivableFiles.value ? "" : "当前合同暂无可打包的电子归档附件"
+);
+function openArchiveBundleDialog() {
+  if (!hasArchivableFiles.value) return;
+  archiveBundleDialog.value = true;
+}
 
 const loadErrorState = computed<"error" | "permission">(() =>
   /无权|无权限|403|不可见/.test(contractDetailError.value) ? "permission" : "error"
@@ -2260,7 +2297,7 @@ async function downloadArchiveBundleWithCapability(contractId: string, archiveRe
 }
 
 async function downloadArchiveBundle() {
-  if (!isEffectiveContract.value || archiveBundleBusy.value) return;
+  if (!isEffectiveContract.value || !hasArchivableFiles.value || archiveBundleBusy.value) return;
   const routeId = routeContractId();
   const versionId = currentContractVersionId();
   const actorId = auth.user?.id;
@@ -2307,7 +2344,7 @@ async function openSupplementWorkbench() {
   supplementBusy.value = true;
   try {
     const originalContractId = await resolveContractRecordId(routeId);
-    if (current()) openRouteInNewTab(router, { path: "/合同工作台/新建", query: { originalContractId } });
+    if (current()) void router.push({ path: "/合同工作台/新建", query: { originalContractId } });
   } catch (error) {
     if (current()) setActionError(error, "无法打开变更与补充协议工作台");
   } finally {

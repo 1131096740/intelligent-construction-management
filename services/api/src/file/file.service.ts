@@ -283,7 +283,9 @@ const ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "finance_staff",
   "finance_accountant",
   "finance_director",
-  "chairman"
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
 ];
 const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_staff",
@@ -297,7 +299,14 @@ const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "project_manager"
 ];
-const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", "chairman"];
+const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+];
 const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director", "chairman"];
 const AFFILIATE_CONTRACT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_staff",

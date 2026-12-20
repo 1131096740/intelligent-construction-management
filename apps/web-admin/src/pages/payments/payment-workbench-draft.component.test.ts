@@ -87,7 +87,7 @@ interface WorkbenchBindings {
     amountCalculationExplanation: string;
   };
   draftRecheckWarnings: { value: string[] };
-  contractSelectOptions: { value: Array<{ value: string; disabled: boolean }> };
+  contractSelectOptions: { value: Array<{ label: string; value: string; disabled: boolean }> };
   payableContractCount: { value: number };
   showNoPayableContractsNotice: { value: boolean };
   selectedContractHint: { value: string };
@@ -464,6 +464,39 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     expect(bindings.submitDisabledReason.value).toBe("");
     await bindings.submitCreatePayment();
     expect(bindings.messageErrorSource.value).toBe("submit");
+
+    scope.stop();
+  });
+
+  it("distinguishes effective contracts lacking payable balance from non-effective contracts instead of claiming 均未生效", async () => {
+    runtime.fetchPaymentContractOptions.mockResolvedValue([
+      {
+        contractId: "con-effective-1",
+        contractVersionId: "cv-effective-1",
+        contractNo: "HT-2026-001",
+        contractName: "钢材采购合同",
+        counterparty: "钢材供应商",
+        contractTypeKey: null,
+        contractStatus: "effective",
+        contractStatusLabel: "已生效",
+        canCreatePayment: false,
+        paymentUnavailableReason: null,
+        settlements: []
+      }
+    ]);
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    expect(bindings.payableContractCount.value).toBe(0);
+    expect(bindings.noPayableContractsMessage.value).toContain("已生效");
+    expect(bindings.noPayableContractsMessage.value).toContain("当前无剩余可申请结算额");
+    expect(bindings.noPayableContractsMessage.value).not.toContain("均未生效");
+    expect(bindings.selectedContractHint.value).toContain("已生效");
+    expect(bindings.selectedContractHint.value).not.toContain("均未生效");
+    expect(bindings.contractSelectOptions.value[0]?.label).toContain("已生效");
 
     scope.stop();
   });

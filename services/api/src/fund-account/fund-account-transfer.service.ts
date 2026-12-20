@@ -32,7 +32,7 @@ export class FundAccountTransferService {
 
   async list(actorId: string) {
     return this.transaction(async tx => {
-      const roles = await this.authorize(tx, actorId, [...CASH, ...FINANCE, "chairman"]);
+      const roles = await this.authorize(tx, actorId, [...CASH, ...FINANCE, "finance_accountant", "chairman", "general_manager", "deputy_general_manager"]);
       const rows = await tx.registeredFundTransfer.findMany({
         include: { sourceAccount: true, destinationAccount: true, actions: { orderBy: { revision: "asc" } } },
         orderBy: { createdAt: "desc" }

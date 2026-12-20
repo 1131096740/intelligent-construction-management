@@ -33,10 +33,12 @@ import type {
 } from "./dto/project-owner-contract-actions.dto";
 
 const OWNER_CONTRACT_FULL_READ_ROLES = new Set<RoleKey>([
-  ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.filter((role) => role !== "super_admin"),
   ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
 ]);
-const OWNER_CONTRACT_SUMMARY_READ_ROLES = new Set<RoleKey>(CONTRACT_SUMMARY_VIEW_ROLE_KEYS);
+const OWNER_CONTRACT_SUMMARY_READ_ROLES = new Set<RoleKey>(
+  CONTRACT_SUMMARY_VIEW_ROLE_KEYS.filter((role) => role !== "employee")
+);
 
 function hasOwnerContractFullReadRole(roles: readonly RoleKey[]): boolean {
   return roles.some((role) => OWNER_CONTRACT_FULL_READ_ROLES.has(role));

@@ -1226,7 +1226,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
       >
         <t-form label-align="top">
           <div class="fund-execution-workbench__form-grid">
-            <t-form-item label="办理类型">
+            <t-form-item label="办理类型" required-mark>
               <t-radio-group
                 v-model="createForm.mode"
                 @change="changeCreateMode"
@@ -1243,6 +1243,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
             <t-form-item
               v-if="createForm.mode === 'reversal'"
               label="原业务事项"
+              required-mark
             >
               <t-select
                 v-model="createForm.targetSelectionRef"
@@ -1252,7 +1253,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
                 placeholder="选择服务端返回的可反向业务摘要"
               />
             </t-form-item>
-            <t-form-item label="银行流水候选">
+            <t-form-item label="银行流水候选" required-mark>
               <t-select
                 v-model="createForm.observationSelectionRef"
                 :options="observationSelectOptions"
@@ -1264,6 +1265,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
             <t-form-item
               class="fund-execution-workbench__reason"
               label="办理原因"
+              required-mark
             >
               <t-textarea
                 v-model="createForm.reason"
@@ -1673,11 +1675,15 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
 
 .fund-execution-workbench__create {
   max-width: var(--jg-layout-form-max-width);
+  padding: var(--jg-space-lg);
 }
 
 .fund-execution-workbench__submit-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-start;
+  gap: var(--jg-space-sm);
   margin-top: var(--jg-space-sm);
 }
 

@@ -1,6 +1,34 @@
 import type { DetailActionReadModel, EvidenceFileReadModel } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
+import { parseDisplayAmountToCents } from "../../lib/ledger-totals";
+
+export const SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE =
+  "当前应付款已全额申请（未到期质保金待到期后申请）";
+
+const DRAFT_OR_RETURNED_SETTLEMENT_STATUSES = new Set([
+  "草稿",
+  "审批退回",
+  "已退回",
+  "退回待修改",
+  "已撤回"
+]);
+
+/** 仅在结算处于草稿或退回/撤回态时展示「下载草稿表格」入口，避免已生效/付款中单据触发 500。 */
+export function isSettlementDraftExcelAvailable(statusLabel: string | null | undefined): boolean {
+  const normalized = typeof statusLabel === "string" ? statusLabel.trim() : "";
+  return DRAFT_OR_RETURNED_SETTLEMENT_STATUSES.has(normalized);
+}
+
+/** 根据后端核定的「剩余可申请」展示值判断当前是否已无剩余可申请付款额度。 */
+export function isSettlementRemainingRequestableExhausted(
+  items: readonly { label: string; value: string }[]
+): boolean {
+  const remainingItem = items.find((item) => item.label === "剩余可申请");
+  if (!remainingItem) return false;
+  const cents = parseDisplayAmountToCents(remainingItem.value);
+  return cents !== null && cents <= 0n;
+}
 
 export type SettlementDetailTone = "default" | "primary" | "warning" | "danger" | "success";
 

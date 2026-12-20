@@ -28,7 +28,7 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
-import { centsTextToYuanText } from "../../lib/money";
+import { formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { resolveFundFlowSourceLocation } from "./fund-flow-route";
@@ -422,7 +422,7 @@ async function exportRows() {
 }
 
 function amount(value: string) {
-  return `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value);
 }
 
 function formatSignedAmount(value: string, sign: "+" | "-" | "") {
@@ -430,7 +430,7 @@ function formatSignedAmount(value: string, sign: "+" | "-" | "") {
   if (cents === null) return amount(value);
   if (cents === 0n) return "¥0.00";
   const absText = (cents < 0n ? -cents : cents).toString();
-  return `${sign}¥${centsTextToYuanText(absText)}`;
+  return `${sign}${formatCentsDisplay(absText)}`;
 }
 
 function dateTime(value: string) {

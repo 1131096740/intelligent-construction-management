@@ -42,7 +42,6 @@ import {
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   CONTRACT_INVOICE_TYPES,
   CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
-  CONTRACT_SUMMARY_VIEW_ROLE_KEYS,
   CONTRACT_VERSION_STATUSES,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   canCreatePaymentFromSettlementStatus,
@@ -1618,7 +1617,7 @@ export class ContractReadService {
       return [];
     }
 
-    const [versions, takeovers, settlements] = await Promise.all([
+    const [versions, takeovers, settlements, settlementPaymentRequests] = await Promise.all([
       this.prisma.contractVersion.findMany({
         where: { contractId: { in: contractIds } },
         orderBy: [{ contractId: "asc" }, { versionNo: "desc" }]
@@ -1659,7 +1658,13 @@ export class ContractReadService {
       this.prisma.settlement.findMany({
         where: { projectId, contractId: { in: contractIds } },
         orderBy: [{ contractId: "asc" }, { createdAt: "desc" }]
-      })
+      }),
+      typeof this.prisma.paymentRequest?.findMany === "function"
+        ? this.prisma.paymentRequest.findMany({
+            where: { projectId, contractId: { in: contractIds } },
+            select: { settlementId: true, status: true, requestedAmountCents: true }
+          })
+        : Promise.resolve([])
     ]);
 
     const latestVersionByContractId = new Map<string, (typeof versions)[number]>();
@@ -1684,6 +1689,14 @@ export class ContractReadService {
     for (const settlement of settlements) {
       const rows = settlementsByContractId.get(settlement.contractId) ?? [];
       settlementsByContractId.set(settlement.contractId, [...rows, settlement]);
+    }
+    const requestedBySettlementId = new Map<string, bigint>();
+    for (const req of settlementPaymentRequests) {
+      if (!req?.settlementId || ["rejected", "withdrawn", "voided", "abandoned"].includes(req.status)) {
+        continue;
+      }
+      const prev = requestedBySettlementId.get(req.settlementId) ?? 0n;
+      requestedBySettlementId.set(req.settlementId, prev + BigInt(req.requestedAmountCents ?? 0n));
     }
 
     const systemOptions: ContractBusinessOptionReadModel[] = contractIds.length
@@ -1730,6 +1743,10 @@ export class ContractReadService {
           effectiveVersion.settlementMode !== "direct_payment" &&
           (uncappedAdvanceCap === null || uncappedAdvanceCap > 0n)
       );
+      const contractSettlements = settlementsByContractId.get(contract.id) ?? [];
+      const hasEffectiveSettlement = contractSettlements.some((settlement) =>
+        ["effective", "partially_paid", "paid"].includes(settlement.status)
+      );
       const paymentSubjectBlockReason =
         isUpwardContract
           ? "对上合同不从付款工作台发起我方付款"
@@ -1737,7 +1754,10 @@ export class ContractReadService {
             ? "签约主体尚未确认，不能发起付款申请"
             : null;
       const paymentTypeBlockReason =
-        contract.contractTypeKey === "generic_contract" || canApplyContractDirectPayment || !settlementTypeBlockReason
+        contract.contractTypeKey === "generic_contract" ||
+        canApplyContractDirectPayment ||
+        !settlementTypeBlockReason ||
+        hasEffectiveSettlement
           ? null
           : "请先明确合同类型，再发起付款申请";
 
@@ -1792,8 +1812,20 @@ export class ContractReadService {
         ...(canApplyContractDirectPayment ? { canApplyContractDirectPayment: true } : {}),
         ...(canApplyContractAdvance ? { canApplyContractAdvance: true } : {}),
         paymentUnavailableReason: paymentUnavailableReason ?? paymentSubjectBlockReason ?? paymentTypeBlockReason,
-        settlements: (settlementsByContractId.get(contract.id) ?? []).map((settlement) => {
-          const canCreatePayment = canCreatePaymentFromSettlementStatus(settlement.status as SettlementStatus);
+        settlements: contractSettlements.map((settlement) => {
+          const statusAllowsPayment = canCreatePaymentFromSettlementStatus(settlement.status as SettlementStatus);
+          const requestedCents = requestedBySettlementId.get(settlement.id) ?? 0n;
+          const payableCents = BigInt(settlement.payableAmountCents ?? 0n);
+          const remainingRequestable = payableCents - requestedCents;
+          const exhaustedByRequests =
+            statusAllowsPayment &&
+            settlement.payableAmountCents != null &&
+            requestedCents > 0n &&
+            remainingRequestable <= 0n;
+          const hasRetention =
+            settlement.payableAmountCents != null &&
+            BigInt(settlement.amountCents ?? 0n) > payableCents;
+          const canCreatePayment = statusAllowsPayment && !exhaustedByRequests;
           return {
             settlementId: settlement.id,
             settlementNo: settlement.code,
@@ -1804,7 +1836,13 @@ export class ContractReadService {
             status: settlement.status,
             statusLabel: this.settlementApprovalStatusLabel(settlement.status),
             canCreatePayment,
-            unavailableReason: canCreatePayment ? null : "结算未生效或已付款完成"
+            unavailableReason: canCreatePayment
+              ? null
+              : exhaustedByRequests
+                ? hasRetention
+                  ? "本期可付金额已全部申请完毕（未到期质保金暂不可申请）"
+                  : "本期可付金额已全部申请完毕"
+                : "结算未生效或已付款完成"
           };
         })
       };
@@ -2178,8 +2216,9 @@ export class ContractReadService {
       hasSensitiveLedgerReadRole("settlement", roleKeys) ||
       roleKeys.some(
         (role) =>
-          (CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS as readonly string[]).includes(role) ||
-          (CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS as readonly string[]).includes(role)
+          role !== "super_admin" &&
+          ((CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS as readonly string[]).includes(role) ||
+            (CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS as readonly string[]).includes(role))
       );
     const confirmedSignedSettlements =
       canReadSignedSettlements &&
@@ -2214,7 +2253,7 @@ export class ContractReadService {
       actorUserId &&
       draftLifecycle.contractLifecycleStage === "unsubmitted_draft" &&
       contract.ownerUserId !== actorUserId &&
-      !roleKeys.some((roleKey) => CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(roleKey))
+      !roleKeys.some((roleKey) => roleKey !== "super_admin" && CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(roleKey))
     ) {
       throw new NotFoundException("未找到合同，请刷新合同台账后重试");
     }
@@ -3313,7 +3352,7 @@ export class ContractReadService {
       return true;
     }
     return ownerUserId === actorUserId ||
-      projectRoleKeys.some((roleKey) => CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(roleKey));
+      projectRoleKeys.some((roleKey) => roleKey !== "super_admin" && CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(roleKey));
   }
 
   private async canReviewCurrentApproval(
@@ -4619,9 +4658,11 @@ export class ContractReadService {
   private getContractVisibilityLevel(
     roleKeys: readonly RoleKey[]
   ): ContractVisibilityLevel {
-    const fullRoles = ["chairman", "general_manager", "deputy_general_manager", "contract_director", "contract_staff", "budget_director", "finance_director", "finance_staff", "finance_accountant", "comprehensive_director", "comprehensive_staff", "project_manager", "super_admin"];
+    const fullRoles: readonly RoleKey[] = [
+      ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.filter((role) => role !== "super_admin"),
+      ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
+    ];
     if (roleKeys.some(role => fullRoles.includes(role))) return "full";
-    if (roleKeys.some(role => [...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS, ...CONTRACT_SUMMARY_VIEW_ROLE_KEYS].some(candidate => candidate === role))) return "summary";
     return "none";
   }
 

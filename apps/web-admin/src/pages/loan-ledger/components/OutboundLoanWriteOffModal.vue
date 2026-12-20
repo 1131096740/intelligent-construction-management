@@ -302,14 +302,20 @@ async function submitWriteOff() {
           class="outbound-loan-write-off-modal__file-row"
         >
           <span>已上传：{{ evidenceFile.originalName }}</span>
-          <t-button
-            variant="text"
-            size="small"
-            :disabled="submitting"
-            @click="evidenceFile = null"
+          <t-popconfirm
+            theme="danger"
+            content="确认移除该附件？"
+            @confirm="evidenceFile = null"
           >
-            移除
-          </t-button>
+            <t-button
+              variant="text"
+              theme="danger"
+              size="small"
+              :disabled="submitting"
+            >
+              移除
+            </t-button>
+          </t-popconfirm>
         </div>
       </div>
 

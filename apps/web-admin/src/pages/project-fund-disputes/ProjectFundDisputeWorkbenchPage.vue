@@ -63,7 +63,7 @@ import {
   sortProjectFundDisputeRows,
   type ProjectFundDisputeTableRow
 } from "./project-fund-dispute-list.config";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 
 const emptyCapabilities: ProjectFundDisputeCapabilities = {
   read: false,
@@ -81,6 +81,8 @@ const loading = ref(false);
 const isCompact = useCompactViewport();
 const submitting = ref(false);
 const errorMessage = ref("");
+const draftErrorMessage = ref("");
+const actionErrorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const keyword = ref("");
@@ -189,7 +191,7 @@ const confirmedIncreaseOptions = computed(() => disputes.value.flatMap((dispute)
     .filter((entry) => entry.status === "confirmed" && ["establish", "increase"].includes(entry.entryKind))
     .map((entry) => ({
       value: entry.id,
-      label: `${dispute.businessCode} · 第 ${entry.sequenceNo} 笔 · ¥${centsTextToYuanText(entry.amountCents)}`
+      label: `${dispute.businessCode} · 第 ${entry.sequenceNo} 笔 · ${formatCentsDisplay(entry.amountCents)}`
     }))
 ));
 const rows = computed<ProjectFundDisputeTableRow[]>(() =>
@@ -242,7 +244,7 @@ const mobileCards = computed(() => sortedFilteredRows.value.map((row) => ({
   code: row.businessCode,
   meta: row.counterpartyNameSnapshot,
   status: projectFundDisputeStatusLabels[row.status],
-  amount: `¥${centsTextToYuanText(row.amountCents)}`,
+  amount: formatCentsDisplay(row.amountCents),
   facts: [
     { label: "经办人", value: row.handlerName || "—" },
     { label: "变化类型", value: projectFundDisputeEntryKindLabels[row.entryKind] },
@@ -419,6 +421,7 @@ async function changeProject() {
 }
 
 function resetDraft() {
+  draftErrorMessage.value = "";
   Object.assign(draft, {
     disputeId: "",
     entryId: "",
@@ -524,21 +527,22 @@ async function persistProjectFundDisputeDraftWithCapability(
 }
 
 async function saveDraft() {
+  draftErrorMessage.value = "";
   const projectProfile = profile.value;
   const selfOperated = resolveProjectContractingMode(projectProfile) === "self_operated";
   const affiliateAssignmentId = selfOperated
     ? undefined
     : projectProfile?.constructionEnterprise?.assignmentId;
   if (!selfOperated && !affiliateAssignmentId) {
-    errorMessage.value = "项目尚未设置有效施工企业档案";
+    draftErrorMessage.value = "项目尚未设置有效施工企业档案";
     return;
   }
   if (selfOperated && draft.disputeKind === "inter_subject") {
-    errorMessage.value = "自营总包项目无外部施工企业，不可选择施工企业与参与公司资金归属争议";
+    draftErrorMessage.value = "自营总包项目无外部施工企业，不可选择施工企业与参与公司资金归属争议";
     return;
   }
   if (selfOperated && (draft.fundHolderKind === "construction_enterprise" || !draft.fundHolderId)) {
-    errorMessage.value = "自营总包项目请选择我方参与公司作为资金当前持有主体";
+    draftErrorMessage.value = "自营总包项目请选择我方参与公司作为资金当前持有主体";
     return;
   }
   submitting.value = true;
@@ -587,7 +591,7 @@ async function saveDraft() {
     await loadWorkbench();
     await toastSuccess("一般争议资金草稿已保存，尚未进入正式账");
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "保存一般争议资金草稿失败");
+    draftErrorMessage.value = formatUnknownApiError(error, "保存一般争议资金草稿失败");
   } finally {
     submitting.value = false;
   }
@@ -655,6 +659,7 @@ function openAction(
   entry: ProjectFundDisputeEntryReadModel,
   action: "submit" | "attest" | "confirm" | "return"
 ) {
+  actionErrorMessage.value = "";
   actionEntry.value = entry;
   pendingAction.value = action;
   actionVisible.value = true;
@@ -662,6 +667,7 @@ function openAction(
 
 async function executeAction(values: { reason: string }) {
   if (!actionEntry.value) return;
+  actionErrorMessage.value = "";
   submitting.value = true;
   try {
     if (pendingAction.value === "submit") {
@@ -677,7 +683,7 @@ async function executeAction(values: { reason: string }) {
     await loadWorkbench();
     await toastSuccess(`${actionTitle.value}已完成`);
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, `${actionTitle.value}失败`);
+    actionErrorMessage.value = formatUnknownApiError(error, `${actionTitle.value}失败`);
   } finally {
     submitting.value = false;
   }
@@ -885,7 +891,7 @@ async function sha256File(file: File) {
             {{ projectFundDisputeEntryKindLabels[row.entryKind as keyof typeof projectFundDisputeEntryKindLabels] }}
           </template>
           <template #amountCents="{ row }">
-            <span class="jg-amount jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span>
+            <span class="jg-amount jg-money">{{ formatCentsDisplay(row.amountCents) }}</span>
           </template>
           <template #createdAt="{ row }">
             <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
@@ -933,7 +939,7 @@ async function sha256File(file: File) {
           <h2>资金与证据</h2>
           <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
           <dl>
-            <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+            <div><dt>分录金额（元）</dt><dd class="jg-money">{{ formatCentsDisplay(selectedRow.amountCents) }}</dd></div>
             <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
             <div><dt>变化类型</dt><dd>{{ projectFundDisputeEntryKindLabels[selectedRow.entryKind] }}</dd></div>
             <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
@@ -985,7 +991,7 @@ async function sha256File(file: File) {
           <div><dt>业务编号</dt><dd class="jg-mono-code">{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</dd></div>
           <div><dt>争议相对方</dt><dd>{{ selectedRow.counterpartyNameSnapshot || "—" }}</dd></div>
           <div><dt>变化类型</dt><dd>{{ projectFundDisputeEntryKindLabels[selectedRow.entryKind] }}</dd></div>
-          <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+          <div><dt>分录金额（元）</dt><dd class="jg-money">{{ formatCentsDisplay(selectedRow.amountCents) }}</dd></div>
           <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
           <div><dt>经办人</dt><dd>{{ selectedRow.handlerName || "—" }}</dd></div>
           <div><dt>业务发生日</dt><dd class="jg-mono-code">{{ selectedRow.occurredAt }}</dd></div>
@@ -1036,45 +1042,46 @@ async function sha256File(file: File) {
       @confirm="saveDraft"
       @closed="() => { if (!draftVisible) resetDraft(); }"
     >
+      <t-alert
+        v-if="draftErrorMessage"
+        class="draft-dialog__error"
+        theme="error"
+        :message="draftErrorMessage"
+      />
       <t-form
         label-align="top"
         class="draft-form"
       >
-        <t-alert
-          v-if="errorMessage"
-          theme="error"
-          :message="errorMessage"
-        />
-        <t-form-item label="业务编号">
+        <t-form-item label="业务编号" required-mark>
           <t-input v-model="draft.businessCode" placeholder="例如 DJ-202612-001" />
         </t-form-item>
-        <t-form-item label="争议类型">
+        <t-form-item label="争议类型" required-mark>
           <t-select
             v-model="draft.disputeKind"
             :options="disputeKindOptions"
           />
         </t-form-item>
-        <t-form-item label="相对方类型">
+        <t-form-item label="相对方类型" required-mark>
           <t-select
             v-model="draft.counterpartyKind"
             :options="counterpartyKindOptions"
             placeholder="请选择相对方类型"
           />
         </t-form-item>
-        <t-form-item label="相对方编号或标识">
+        <t-form-item label="相对方编号或标识" required-mark>
           <t-input v-model="draft.counterpartyId" placeholder="合作单位编号或证件/业务标识" />
         </t-form-item>
-        <t-form-item label="相对方名称">
+        <t-form-item label="相对方名称" required-mark>
           <t-input v-model="draft.counterpartyNameSnapshot" placeholder="请输入对方单位或个人全称" />
         </t-form-item>
-        <t-form-item label="资金当前持有主体">
+        <t-form-item label="资金当前持有主体" required-mark>
           <t-select
             :value="`${draft.fundHolderKind}:${draft.fundHolderId}`"
             :options="holderOptions"
             @change="(value: unknown) => chooseHolder(String(value))"
           />
         </t-form-item>
-        <t-form-item label="本次变化">
+        <t-form-item label="本次变化" required-mark>
           <t-select
             v-model="draft.entryKind"
             :disabled="!draft.disputeId"
@@ -1089,23 +1096,24 @@ async function sha256File(file: File) {
         <t-form-item
           v-if="draft.entryKind === 'release' || draft.entryKind === 'technical_reversal'"
           label="所调整的已确认争议分录"
+          required-mark
         >
           <t-select
             v-model="draft.adjustsEntryId"
             :options="confirmedIncreaseOptions"
           />
         </t-form-item>
-        <t-form-item label="金额（元）">
+        <t-form-item label="金额（元）" required-mark>
           <JgMoneyInput
             v-model="draft.amountYuan"
             unit="yuan"
             placeholder="0.00"
           />
         </t-form-item>
-        <t-form-item label="业务发生日">
+        <t-form-item label="业务发生日" required-mark>
           <t-date-picker v-model="draft.occurredAt" />
         </t-form-item>
-        <t-form-item label="依据类型">
+        <t-form-item label="依据类型" required-mark>
           <t-select
             v-model="draft.basisKind"
             :options="basisKindOptions"
@@ -1118,17 +1126,18 @@ async function sha256File(file: File) {
         <t-form-item label="外部案号或内部依据编号" class="draft-form__full">
           <t-input v-model="draft.referenceCode" placeholder="选填" />
         </t-form-item>
-        <t-form-item label="争议摘要" class="draft-form__full">
+        <t-form-item label="争议摘要" required-mark class="draft-form__full">
           <t-textarea v-model="draft.disputeSummary" placeholder="请简述争议事由、金额来源与当前进展" />
         </t-form-item>
         <t-form-item
           v-if="draft.entryKind === 'release'"
           label="解决依据"
+          required-mark
           class="draft-form__full"
         >
           <t-textarea v-model="draft.resolutionBasisSummary" placeholder="请说明和解、撤诉或判决等解除依据" />
         </t-form-item>
-        <t-form-item label="上传依据附件（合同/凭证/照片）" class="draft-form__full">
+        <t-form-item label="上传依据附件（合同/凭证/照片）" required-mark class="draft-form__full">
           <t-upload
             v-model="evidenceFiles"
             theme="file-flow"
@@ -1148,8 +1157,10 @@ async function sha256File(file: File) {
       :description="actionDescription"
       :confirm-theme="pendingAction === 'return' ? 'danger' : 'primary'"
       :loading="submitting"
+      :error="actionErrorMessage"
       :require-reason="pendingAction === 'return'"
       @confirm="executeAction"
+      @cancel="actionErrorMessage = ''"
     />
   </section>
 </template>
@@ -1172,6 +1183,10 @@ async function sha256File(file: File) {
   gap: var(--jg-space-md);
 }
 
+.draft-dialog__error {
+  margin-bottom: var(--jg-space-md);
+}
+
 .draft-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1180,6 +1195,15 @@ async function sha256File(file: File) {
   overflow-y: auto;
   padding-right: var(--jg-space-xs);
   padding-bottom: var(--jg-space-md);
+}
+
+.draft-form :deep(.t-form__item) {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.draft-form :deep(.t-date-picker) {
+  width: 100%;
 }
 
 .draft-form__full {

@@ -592,7 +592,7 @@
 
           <template #receipt-confirm>
             <div
-              v-if="canWriteCurrentProjectUpstreamFunds && (directUpstreamReceipt || pendingReceiptAttempt)"
+              v-if="canWriteCurrentProjectUpstreamFunds && receiptEntryDefinition && (directUpstreamReceipt || pendingReceiptAttempt)"
               class="receipt-form__confirm"
             >
               <t-alert
@@ -1395,6 +1395,7 @@ const receiptForm = ref<ReceiptFormState>(createReceiptForm());
 const receiptVoucherFiles = ref<UploadFile[]>([]);
 const receiptEntryDefinition = ref<BusinessEntrySceneDefinition | null>(null);
 const receiptEntryDefinitionError = ref("");
+const receiptEntryForbidden = ref(false);
 const receiptEntryErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
 const participatingCompanyOptions = ref<ProjectParticipatingCompanyOption[]>([]);
 const participatingCompanyError = ref("");
@@ -2305,12 +2306,31 @@ const canWriteUpstreamFunds = computed(
   () =>
     !isAccountantReadonly.value &&
     (actorRoleSet.value.has("finance_director") ||
-      actorRoleSet.value.has("finance_staff") ||
-      actorRoleSet.value.has("comprehensive_director"))
+      actorRoleSet.value.has("finance_staff"))
 );
 const canWriteCurrentProjectUpstreamFunds = computed(() =>
-  isSelfOperatedProject.value ? canRecordUpwardRemittance.value : canWriteUpstreamFunds.value
+  !receiptEntryForbidden.value &&
+  (isSelfOperatedProject.value ? canRecordUpwardRemittance.value : canWriteUpstreamFunds.value)
 );
+function isProjectSelfOperated(projectId: string): boolean {
+  if (overview.value?.project.id === projectId) {
+    return overview.value.contractingMode === "self_operated";
+  }
+  return projects.value.find((project) => project.id === projectId)?.contractingMode === "self_operated";
+}
+function canRequestUpstreamEntryDefinition(projectId: string): boolean {
+  return isProjectSelfOperated(projectId)
+    ? canRecordUpwardRemittance.value
+    : canWriteUpstreamFunds.value;
+}
+function isForbiddenError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    (error as { status?: unknown }).status === 403
+  );
+}
 const canRecordConstructionPayments = computed(
   () =>
     !isAccountantReadonly.value &&
@@ -2856,19 +2876,24 @@ async function loadOperationsTabData(projectId: string) {
               error: formatUnknownApiError(error, "读取上游资金业务关联选项失败")
             }))
         : Promise.resolve({ options: null, error: "" }),
-      canWriteUpstreamFunds.value
+      canRequestUpstreamEntryDefinition(projectId)
         ? fetchBusinessEntryDefinition(
             "project_upstream_fund_fact",
             { scope: "project", projectId },
             { entityType: "project_upstream_fund_fact", entityId: projectId },
             "edit"
           )
-            .then((definition) => ({ definition, error: "" }))
-            .catch((error: unknown) => ({
-              definition: null,
-              error: formatUnknownApiError(error, "读取施工企业资金事实字段失败")
-            }))
-        : Promise.resolve({ definition: null, error: "" })
+            .then((definition) => ({ definition, error: "", forbidden: false }))
+            .catch((error: unknown) =>
+              isForbiddenError(error)
+                ? { definition: null, error: "", forbidden: true }
+                : {
+                    definition: null,
+                    error: formatUnknownApiError(error, "读取施工企业资金事实字段失败"),
+                    forbidden: false
+                  }
+            )
+        : Promise.resolve({ definition: null, error: "", forbidden: false })
     ]);
     if (selectedProjectId.value !== projectId) return;
     operationsLoadedForProject.value = projectId;
@@ -2881,6 +2906,7 @@ async function loadOperationsTabData(projectId: string) {
     upstreamFundReferenceOptionsError.value = nextUpstreamFundReferenceOptions.error;
     receiptEntryDefinition.value = nextReceiptEntryDefinition.definition;
     receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
+    receiptEntryForbidden.value = nextReceiptEntryDefinition.forbidden;
     normalizeReceiptReferenceSelections();
     projectExpenses.value = nextExpenses;
     financingQuotaWorkbench.value = nextFinancingQuota.workbench;
@@ -3118,6 +3144,7 @@ async function loadOverview() {
   upstreamReceiptPassword.value = "";
   receiptEntryDefinition.value = null;
   receiptEntryDefinitionError.value = "";
+  receiptEntryForbidden.value = false;
   receiptEntryErrors.value = [];
   participatingCompanyError.value = "";
   upstreamFundFactsError.value = "";
@@ -3183,19 +3210,24 @@ async function loadOverview() {
                   error: formatUnknownApiError(error, "读取上游资金业务关联选项失败")
                 }))
             : Promise.resolve({ options: null, error: "" }),
-          canWriteUpstreamFunds.value
+          canRequestUpstreamEntryDefinition(projectId)
             ? fetchBusinessEntryDefinition(
                 "project_upstream_fund_fact",
                 { scope: "project", projectId },
                 { entityType: "project_upstream_fund_fact", entityId: projectId },
                 "edit"
               )
-                .then((definition) => ({ definition, error: "" }))
-                .catch((error: unknown) => ({
-                  definition: null,
-                  error: formatUnknownApiError(error, "读取施工企业资金事实字段失败")
-                }))
-            : Promise.resolve({ definition: null, error: "" })
+                .then((definition) => ({ definition, error: "", forbidden: false }))
+                .catch((error: unknown) =>
+                  isForbiddenError(error)
+                    ? { definition: null, error: "", forbidden: true }
+                    : {
+                        definition: null,
+                        error: formatUnknownApiError(error, "读取施工企业资金事实字段失败"),
+                        forbidden: false
+                      }
+                )
+            : Promise.resolve({ definition: null, error: "", forbidden: false })
         ])
       : Promise.resolve([
           { facts: [] as ProjectUpstreamFundFactReadModel[], nextCursor: null as string | null, error: "" },
@@ -3204,7 +3236,7 @@ async function loadOverview() {
           { workbench: null, error: "" },
           { options: [] as ProjectParticipatingCompanyOption[], error: "" },
           { options: null, error: "" },
-          { definition: null, error: "" }
+          { definition: null, error: "", forbidden: false }
         ] as const);
     let nextOverview: ProjectOperatingOverviewReadModel | null = null;
     let overviewError = "";
@@ -3256,6 +3288,7 @@ async function loadOverview() {
         upstreamFundReferenceOptionsError.value = nextUpstreamFundReferenceOptions.error;
         receiptEntryDefinition.value = nextReceiptEntryDefinition.definition;
         receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
+        receiptEntryForbidden.value = nextReceiptEntryDefinition.forbidden;
         normalizeReceiptReferenceSelections();
         projectExpenses.value = nextExpenses;
         financingQuotaWorkbench.value = nextFinancingQuota.workbench;

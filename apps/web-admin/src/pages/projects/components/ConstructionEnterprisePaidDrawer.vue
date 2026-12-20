@@ -665,53 +665,55 @@ async function submitCorrectionConfirmation() {
         </div>
       </div>
 
-      <t-table
-        row-key="id"
-        :data="items"
-        :columns="[
-          { colKey: 'counterpartyName', title: '收款方' },
-          { colKey: 'source', title: '来源', width: 150 },
-          { colKey: 'occurredAt', title: '时间', width: 120 },
-          { colKey: 'amount', title: '金额', width: 150, align: 'right' },
-          { colKey: 'overpaid', title: '超付提示', width: 130 },
-          { colKey: 'actions', title: '操作', width: 110 }
-        ]"
-        :loading="loading"
-        size="small"
-      >
-        <template #source="{ row }">
-          {{ sourceLabel(row) }}
-        </template>
-        <template #occurredAt="{ row }">
-          {{ dateText(row.occurredAt) }}
-        </template>
-        <template #amount="{ row }">
-          <span :class="{ 'construction-paid-drawer__negative': row.direction === 'decrease' }">
-            {{ row.direction === "decrease" ? "-" : "" }}{{ formatYuan(row.amountCents.replace("-", "")) }}
-          </span>
-        </template>
-        <template #overpaid="{ row }">
-          <t-tag
-            v-if="row.overpaidCents !== '0'"
-            theme="warning"
-            variant="light"
-          >
-            {{ formatYuan(row.overpaidCents) }}
-          </t-tag>
-          <span v-else>—</span>
-        </template>
-        <template #actions="{ row }">
-          <t-button
-            v-if="canRequestCorrection(row)"
-            size="small"
-            variant="text"
-            @click="openCorrection(row)"
-          >
-            更正
-          </t-button>
-          <span v-else>—</span>
-        </template>
-      </t-table>
+      <div class="jg-table-region construction-paid-drawer__table">
+        <t-table
+          row-key="id"
+          :data="items"
+          :columns="[
+            { colKey: 'counterpartyName', title: '收款方' },
+            { colKey: 'source', title: '来源', width: 150 },
+            { colKey: 'occurredAt', title: '时间', width: 120 },
+            { colKey: 'amount', title: '金额', width: 150, align: 'right' },
+            { colKey: 'overpaid', title: '超付提示', width: 130 },
+            { colKey: 'actions', title: '操作', width: 110 }
+          ]"
+          :loading="loading"
+          size="small"
+        >
+          <template #source="{ row }">
+            {{ sourceLabel(row) }}
+          </template>
+          <template #occurredAt="{ row }">
+            {{ dateText(row.occurredAt) }}
+          </template>
+          <template #amount="{ row }">
+            <span :class="{ 'construction-paid-drawer__negative': row.direction === 'decrease' }">
+              {{ row.direction === "decrease" ? "-" : "" }}{{ formatYuan(row.amountCents.replace("-", "")) }}
+            </span>
+          </template>
+          <template #overpaid="{ row }">
+            <t-tag
+              v-if="row.overpaidCents !== '0'"
+              theme="warning"
+              variant="light"
+            >
+              {{ formatYuan(row.overpaidCents) }}
+            </t-tag>
+            <span v-else>—</span>
+          </template>
+          <template #actions="{ row }">
+            <t-button
+              v-if="canRequestCorrection(row)"
+              size="small"
+              variant="text"
+              @click="openCorrection(row)"
+            >
+              更正
+            </t-button>
+            <span v-else>—</span>
+          </template>
+        </t-table>
+      </div>
 
       <t-button
         v-if="nextCursor"
@@ -903,16 +905,27 @@ async function submitCorrectionConfirmation() {
 <style scoped>
 .construction-paid-drawer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
+  min-width: 0;
+}
+.construction-paid-drawer > * {
+  min-width: 0;
+}
+.construction-paid-drawer__table {
+  min-width: 0;
+  max-width: 100%;
 }
 .construction-paid-drawer__summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+  min-width: 0;
 }
 .construction-paid-drawer__summary div {
   display: grid;
   gap: 6px;
+  min-width: 0;
   padding: 12px;
   background: var(--jg-color-bg-muted);
   border-radius: var(--jg-radius-panel);

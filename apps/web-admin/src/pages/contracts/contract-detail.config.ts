@@ -1,4 +1,11 @@
-import { canPerform, CONTRACT_RELATIONSHIP_LABELS, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  canPerform,
+  CONTRACT_RELATIONSHIP_LABELS,
+  hasNavigationEntryAccess,
+  navigationEntryRoleKeys,
+  type NavigationEntryKey,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { formatRmbUppercaseFromCents } from "../../lib/rmb-uppercase";
 import { LEDGER_PENDING_HANDLER_COLUMN_TITLE, sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
@@ -401,4 +408,125 @@ export function matchesContractIdentity(
 function compactContractTitle(title: string, businessCode: string) {
   const prefix = `${businessCode} · `;
   return title.startsWith(prefix) ? title.slice(prefix.length) : title;
+}
+
+export interface ContractDetailChainLink {
+  label: string;
+  to: string;
+}
+
+const CONTRACT_CHAIN_ROUTE_CANONICAL_MAP: ReadonlyArray<{
+  pattern: RegExp;
+  replace: (match: RegExpExecArray) => string;
+  accessKey?: NavigationEntryKey;
+  globalOnly?: boolean;
+}> = [
+  {
+    pattern: /^\/contracts(?:\/)?(\?.*)?$/u,
+    replace: (match) => `/合同工作台${match[1] ?? ""}`,
+    accessKey: "contract_workbench"
+  },
+  {
+    pattern: /^\/合同工作台(?:\/)?(\?.*)?$/u,
+    replace: (match) => `/合同工作台${match[1] ?? ""}`,
+    accessKey: "contract_workbench"
+  },
+  {
+    pattern: /^\/settlements\/([^/?#]+)(\?.*)?$/u,
+    replace: (match) => `/结算管理/${match[1]}${match[2] ?? ""}`
+  },
+  {
+    pattern: /^\/settlements(?:\/)?(\?.*)?$/u,
+    replace: (match) => `/结算工作台${match[1] ?? ""}`,
+    accessKey: "settlement_workbench"
+  },
+  {
+    pattern: /^\/结算工作台(?:\/)?(\?.*)?$/u,
+    replace: (match) => `/结算工作台${match[1] ?? ""}`,
+    accessKey: "settlement_workbench"
+  },
+  {
+    pattern: /^\/archives(?:\/)?(\?.*)?$/u,
+    replace: (match) => `/资料库${match[1] ?? ""}`,
+    accessKey: "archives"
+  },
+  {
+    pattern: /^\/资料库(?:\/)?(\?.*)?$/u,
+    replace: (match) => `/资料库${match[1] ?? ""}`,
+    accessKey: "archives"
+  },
+  {
+    pattern: /^\/audit(?:\/)?(\?.*)?$/u,
+    replace: (match) => `/审计日志${match[1] ?? ""}`,
+    accessKey: "audit_logs",
+    globalOnly: true
+  },
+  {
+    pattern: /^\/审计日志(?:\/)?(\?.*)?$/u,
+    replace: (match) => `/审计日志${match[1] ?? ""}`,
+    accessKey: "audit_logs",
+    globalOnly: true
+  }
+];
+
+/**
+ * 将合同「关联与审计」链路的旧英文别名规范为中文路径，并按当前用户真实角色过滤无权访问的链接。
+ */
+export function normalizeAndFilterContractChainLinks(
+  links: readonly ContractDetailChainLink[],
+  roleKeys: readonly RoleKey[] | undefined,
+  globalRoleKeys: readonly RoleKey[] = roleKeys ?? []
+): ContractDetailChainLink[] {
+  const effectiveRoles = roleKeys ?? [];
+  const effectiveGlobalRoles = globalRoleKeys.length ? globalRoleKeys : effectiveRoles;
+  const result: ContractDetailChainLink[] = [];
+  for (const link of links) {
+    const rawTo = link.to.trim();
+    if (!rawTo) continue;
+    let normalizedTo = rawTo;
+    let allowed = true;
+    for (const rule of CONTRACT_CHAIN_ROUTE_CANONICAL_MAP) {
+      const match = rule.pattern.exec(rawTo);
+      if (!match) continue;
+      normalizedTo = rule.replace(match);
+      if (rule.accessKey) {
+        if (rule.globalOnly) {
+          const requiredGlobal = navigationEntryRoleKeys(rule.accessKey) ?? [];
+          allowed = requiredGlobal.some((role) => effectiveGlobalRoles.includes(role));
+        } else {
+          allowed = hasNavigationEntryAccess(rule.accessKey, effectiveRoles, effectiveGlobalRoles);
+        }
+      }
+      break;
+    }
+    if (allowed) {
+      result.push({ ...link, to: normalizedTo });
+    }
+  }
+  return result;
+}
+
+/**
+ * 协调合同详情顶部「下一步」与概览底部「结算前置说明」，避免同时出现「可发起结算」与「不支持结算」。
+ */
+export function resolveContractHeaderNextStep(
+  rawNextStep: string,
+  settlementBlockMessage: string
+): string {
+  if (!/发起结算/.test(rawNextStep)) {
+    return rawNextStep;
+  }
+  if (/合同类型未明确|不支持结算/.test(settlementBlockMessage)) {
+    return "请先核对合同类型";
+  }
+  if (/已完成最终结算/.test(settlementBlockMessage)) {
+    return "已完成最终结算";
+  }
+  if (/直接按.*申请付款/.test(settlementBlockMessage)) {
+    return "按付款条款发起付款";
+  }
+  if (/尚未生效|不能发起结算|暂不可|不可发起结算/.test(settlementBlockMessage)) {
+    return "暂不可发起结算";
+  }
+  return rawNextStep;
 }

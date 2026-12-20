@@ -24,7 +24,15 @@ describe("Upward remittance #780 3-state fund linkage, context endpoint, and rol
       REQUIRED_POSITIONS_KEY,
       FundAccountController.prototype.readUpwardRemittanceCompanyContext
     );
-    expect(roles).toEqual(["finance_staff", "finance_accountant", "finance_director", "comprehensive_director", "chairman"]);
+    expect(roles).toEqual([
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "comprehensive_director",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager"
+    ]);
   });
 
   it("computes receiving-company 3-state context accurately per role and opening state", async () => {

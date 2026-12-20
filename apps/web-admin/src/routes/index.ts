@@ -369,8 +369,7 @@ export async function resolveServerRouteAccess(
     // Any transport or authorization ambiguity remains fail-closed.
   }
   return {
-    path: "/合作单位档案",
-    query: { notice: "create-forbidden" }
+    path: "/首页"
   };
 }
 
@@ -564,7 +563,10 @@ router.beforeEach(async (to, from) => {
         const capability = await getBusinessPartyCreateCapability();
         return capability.availableActions.includes(action);
       });
-      if (serverAccess !== true) return serverAccess;
+      if (serverAccess !== true) {
+        routeForbiddenNotifier.notifyForbidden();
+        return serverAccess;
+      }
     }
   }
   const navigation = resolveRouteNavigation(to, from, routeAuth);

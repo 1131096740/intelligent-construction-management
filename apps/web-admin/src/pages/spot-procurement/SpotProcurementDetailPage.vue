@@ -1927,7 +1927,34 @@ onBeforeUnmount(() => {
         :primary-action-label="primaryAction?.label ?? ''"
         :primary-action-disabled="actionBusy"
         @primary-action="runPrimaryAction"
-      />
+      >
+        <template #actions>
+          <t-button
+            v-if="detail.procurement.status === 'draft' && submitApprovalAction?.enabled && primaryAction?.key !== 'submit_approval'"
+            theme="primary"
+            size="medium"
+            :loading="actionBusy"
+            @click="runSubmit"
+          >
+            {{ submitApprovalAction.label || "提交采购审批" }}
+          </t-button>
+          <t-button
+            v-if="detail.procurement.status === 'draft' && actionEnabled('edit_draft')"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openEdit()"
+          >
+            {{ actionLabel("edit_draft") || "编辑草稿" }}
+          </t-button>
+          <BusinessDraftAction
+            v-if="detail.procurement.status === 'draft' && (actionEnabled('delete_pristine_draft') || actionEnabled('abandon_application'))"
+            :actions="detail.availableActions"
+            :subject="draftActionSubject"
+            :execute="executeDraftAction"
+          />
+        </template>
+      </JgDetailHeader>
       <MultiDutySmsStatusPanel
         v-if="auth.user?.id && detail.procurement.id === procurementId && detail.currentVersion.requestProtocolVersion === 2 && (actionEnabled('review_approval') || detail.purchaseTask?.canHandle || (detail.procurement.status === 'draft' && detail.currentVersion.versionNo > 1 && actionEnabled('edit_draft')))"
         :key="`${auth.user.id}:${detail.procurement.id}:${detail.currentVersion.id}:${detail.procurement.status}`"
@@ -2132,6 +2159,7 @@ onBeforeUnmount(() => {
         <header><h2>审批与动作</h2><p>所有可办理性均按冻结审批流程和真实参与关系确定。</p></header>
         <BusinessActionPanel :actions="operationalActions" />
         <BusinessDraftAction
+          v-if="detail.procurement.status !== 'draft' || (!actionEnabled('delete_pristine_draft') && !actionEnabled('abandon_application'))"
           :actions="detail.availableActions"
           :subject="draftActionSubject"
           :execute="executeDraftAction"

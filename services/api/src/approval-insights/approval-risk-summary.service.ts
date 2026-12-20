@@ -374,6 +374,14 @@ export class ApprovalRiskSummaryService {
     const contractTotalCents = contractVersion?.amountCents ?? null;
     const isUnlimited = contractVersion?.amountLimitType === "unlimited";
     const cumulativeSettledCents = settlements.reduce((sum, s) => sum + s.amountCents, 0n);
+    const cumulativePayableCents = settlements.reduce(
+      (sum, s) => sum + (s.payableAmountCents ?? s.amountCents),
+      0n
+    );
+    const retentionWithheldCents =
+      cumulativeSettledCents > cumulativePayableCents
+        ? cumulativeSettledCents - cumulativePayableCents
+        : 0n;
 
     let cumulativePaidCents = 0n;
     let inFlightCents = 0n;
@@ -398,7 +406,10 @@ export class ApprovalRiskSummaryService {
     const basisCapCents = cumulativeSettledCents > 0n
       ? cumulativeSettledCents
       : (!isUnlimited && contractTotalCents && contractTotalCents > 0n ? contractTotalCents : null);
-    const remainingAfterCents = basisCapCents !== null ? basisCapCents - projectedPaidCents : null;
+    const payableCapCents = cumulativeSettledCents > 0n
+      ? cumulativePayableCents
+      : (!isUnlimited && contractTotalCents && contractTotalCents > 0n ? contractTotalCents : null);
+    const remainingAfterCents = payableCapCents !== null ? payableCapCents - projectedPaidCents : null;
 
     // Extract counterparty bank info
     const partySnap = partySnapshots.find((s) => ["party_b", "counterparty", "supplier", "subcontractor", "payee"].includes(s.roleKey));
@@ -417,7 +428,9 @@ export class ApprovalRiskSummaryService {
       flags.push({
         code: "over_budget",
         level: "danger",
-        title: cumulativeSettledCents > 0n ? "累计付款将超出生效结算额" : "累计付款将超出合同总金额",
+        title: cumulativeSettledCents > 0n
+          ? (retentionWithheldCents > 0n ? "累计付款将超出生效结算可付额" : "累计付款将超出生效结算额")
+          : "累计付款将超出合同总金额",
         detail: `本次批复后累计占用 ¥${formatMoneyCentsAsYuan(projectedPaidCents)}，超出控制基数 ¥${formatMoneyCentsAsYuan(-remainingAfterCents)}`
       });
     }
@@ -481,6 +494,16 @@ export class ApprovalRiskSummaryService {
         label: "累计生效结算",
         valueCents: cumulativeSettledCents.toString()
       },
+      ...(retentionWithheldCents > 0n
+        ? [
+            {
+              key: "retention_withheld",
+              label: "质保金扣留（未到期）",
+              valueCents: retentionWithheldCents.toString(),
+              tone: "default" as const
+            }
+          ]
+        : []),
       {
         key: "cumulative_paid",
         label: "累计已付",

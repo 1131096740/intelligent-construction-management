@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, START_LOCATION } from "vue-router";
-import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { ARCHIVE_READ_ROLE_KEYS, navigationEntryRoleKeys } from "@jiangkong/shared-domain";
 import {
   BrowserHistoryScrollPositionRegistry,
   ROUTE_FORBIDDEN_WARNING_MESSAGE,
@@ -90,7 +90,7 @@ describe("web admin routes", () => {
     return typeof redirect === "function" ? redirect({ params, query } as never, {} as never) : redirect;
   }
 
-  it("allows the business-party create route only when its server action is present", async () => {
+  it("allows the business-party create route only when its server action is present and falls back to /首页", async () => {
     const route = {
       fullPath: "/合作单位档案/新建",
       meta: { requiredServerAction: "business_party.create" as const }
@@ -98,12 +98,11 @@ describe("web admin routes", () => {
 
     await expect(resolveServerRouteAccess(route, async () => true)).resolves.toBe(true);
     await expect(resolveServerRouteAccess(route, async () => false)).resolves.toEqual({
-      path: "/合作单位档案",
-      query: { notice: "create-forbidden" }
+      path: "/首页"
     });
   });
 
-  it("fails the business-party create route closed when capability verification errors", async () => {
+  it("fails the business-party create route closed to /首页 when capability verification errors", async () => {
     await expect(
       resolveServerRouteAccess(
         {
@@ -115,9 +114,44 @@ describe("web admin routes", () => {
         }
       )
     ).resolves.toEqual({
-      path: "/合作单位档案",
-      query: { notice: "create-forbidden" }
+      path: "/首页"
     });
+  });
+
+  it("tightens the 6 high-frequency business routes to role_scoped and blocks super_admin and employee direct visits", () => {
+    const guardedRoutes = [
+      ["合同工作台", "contract_workbench"],
+      ["结算工作台", "settlement_workbench"],
+      ["付款工作台", "payment_workbench"],
+      ["付款管理", "ledger_payment"],
+      ["合作单位档案", "business_parties"],
+      ["合同模板库/:templateId", "contract_template_library"]
+    ] as const;
+
+    for (const [routePath, entryKey] of guardedRoutes) {
+      const record = childRoute(routePath);
+      const expectedRoles = navigationEntryRoleKeys(entryKey);
+      expect(record?.meta?.accessMode, `${routePath} 应为 role_scoped`).toBe("role_scoped");
+      expect(record?.meta?.requiredRoleKeys, `${routePath} 岗位集合应与导航入口 ${entryKey} 一致`).toEqual(
+        expectedRoles
+      );
+      for (const deniedRole of ["super_admin", "employee"] as const) {
+        expect(
+          resolveRouteAccess(
+            { meta: record?.meta ?? {}, fullPath: `/${routePath}` },
+            { isAuthenticated: true, roleKeys: [deniedRole], globalRoleKeys: [deniedRole] }
+          ),
+          `${deniedRole} 直访 /${routePath} 应重定向回 /首页`
+        ).toEqual({ path: "/首页" });
+      }
+      expect(
+        resolveRouteAccess(
+          { meta: record?.meta ?? {}, fullPath: `/${routePath}` },
+          { isAuthenticated: true, roleKeys: [expectedRoles![0]!], globalRoleKeys: [expectedRoles![0]!] }
+        ),
+        `获权岗位 ${expectedRoles![0]} 应可访问 /${routePath}`
+      ).toBe(true);
+    }
   });
 
   it("defines a public login route", () => {
@@ -1048,6 +1082,7 @@ describe("web admin routes", () => {
       "必要费用准备",
       "一般争议资金",
       "统一财务更正",
+      "资金执行案件",
       "老项目旧欠抵扣台账",
       "历史费用核实入账",
       "历史全局发票记录",

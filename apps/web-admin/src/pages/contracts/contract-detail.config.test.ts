@@ -18,6 +18,8 @@ import {
   detailEvidenceKinds,
   contractOverviewBaseInfo,
   matchesContractIdentity,
+  normalizeAndFilterContractChainLinks,
+  resolveContractHeaderNextStep,
   richContractTypeLabels
 } from "./contract-detail.config";
 
@@ -270,5 +272,63 @@ describe("contract detail page configuration", () => {
     expect(detailPageSource).not.toContain("capability.id !== routeId");
     expect(detailPageSource).not.toContain("capability.id !== currentRouteContractId");
     expect(detailPageSource).not.toContain("capability.id === contractId");
+  });
+
+  it("canonicalizes contract chain links to Chinese routes and filters links by user roles", () => {
+    const rawLinks = [
+      { label: "关联合同台账", to: "/contracts" },
+      { label: "关联结算", to: "/settlements" },
+      { label: "归档资料", to: "/archives" },
+      { label: "审计日志", to: "/audit" }
+    ];
+
+    // contract_staff has contract_workbench, settlement_workbench, archives; NO audit_logs
+    expect(
+      normalizeAndFilterContractChainLinks(rawLinks, ["contract_staff"], ["contract_staff"]).map((l) => l.to)
+    ).toEqual(["/合同工作台", "/结算工作台", "/资料库"]);
+
+    // chairman has all four
+    expect(
+      normalizeAndFilterContractChainLinks(rawLinks, ["chairman"], ["chairman"]).map((l) => l.to)
+    ).toEqual(["/合同工作台", "/结算工作台", "/资料库", "/审计日志"]);
+
+    // project_manager has contract_workbench & settlement_workbench; NO archives, NO audit_logs
+    expect(
+      normalizeAndFilterContractChainLinks(rawLinks, ["project_manager"], []).map((l) => l.to)
+    ).toEqual(["/合同工作台", "/结算工作台"]);
+
+    // specific settlement detail link stays visible and canonicalized
+    expect(
+      normalizeAndFilterContractChainLinks([{ label: "关联结算", to: "/settlements/JS-2026-018" }], ["employee"], [])
+    ).toEqual([{ label: "关联结算", to: "/结算管理/JS-2026-018" }]);
+  });
+
+  it("reconciles contradictory nextStep vs settlementBlockMessage and enforces archive/supplement UI guards", () => {
+    expect(
+      resolveContractHeaderNextStep("可发起结算", "合同类型未明确或不支持结算，请先核对合同类型")
+    ).toBe("请先核对合同类型");
+    expect(
+      resolveContractHeaderNextStep("可发起结算", "合同已生效，可发起结算")
+    ).toBe("可发起结算");
+
+    const detailPage = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
+    const signedChanges = readFileSync(new URL("./SignedContractChanges.vue", import.meta.url), "utf8");
+    const archiveSection = readFileSync(new URL("./ContractSignedArchiveSection.vue", import.meta.url), "utf8");
+    const dualReview = readFileSync(new URL("./ContractSignedArchiveDualReviewSection.vue", import.meta.url), "utf8");
+    const workbench = readFileSync(new URL("./ContractWorkbenchPage.vue", import.meta.url), "utf8");
+    const listPage = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
+
+    expect(detailPage).toContain("isContractFundsSummaryRestricted");
+    expect(detailPage).toContain("archiveBundleDisabledReason");
+    expect(detailPage).not.toContain('openRouteInNewTab(router, { path: "/合同工作台/新建"');
+    expect(signedChanges).toContain("formatYuanDisplay");
+    expect(signedChanges).toContain("<template #footer>");
+    expect(archiveSection).toContain('<t-popconfirm');
+    expect(archiveSection).toContain('content="确认移除该附件？"');
+    expect(dualReview).toContain('<t-popconfirm');
+    expect(dualReview).toContain('content="确认移除该附件？"');
+    expect(workbench).toContain("isUnavailableEditTarget");
+    expect(listPage).toContain("formatContractRowAmount");
+    expect(listPage).toContain("resolveContractRowRelationshipLabel");
   });
 });

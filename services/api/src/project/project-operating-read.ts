@@ -9,6 +9,10 @@ import {
 import { readProjectOwnerBalance } from "./project-owner-balance";
 import { BadRequestException, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import {
+  applyProjectOverviewIntegritySignals,
+  readProjectOverviewIntegritySignals
+} from "../operating-projection/project-overview-integrity";
 import type { ProjectContractingMode } from "@jiangkong/shared-domain";
 import { timingSafeEqual } from "node:crypto";
 import { moneyCentsToApi } from "../money/decimal-money";
@@ -997,7 +1001,13 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           contractDrilldownContracts: enrichedContracts,
           contractDrilldownAffiliateContracts: enrichedAffiliateContracts,
           contractDrilldownCompanyContracts: enrichedCompanyContracts,
-          contractDrilldownPaymentRequests: paymentRequestRows
+          contractDrilldownPaymentRequests: paymentRequestRows,
+          overviewIntegritySignals: await readProjectOverviewIntegritySignals(tx, projectId, {
+            paymentRequestRows,
+            companyEntityIds: [
+              ...(project?.generalContractorCompanyEntityId ? [project.generalContractorCompanyEntityId] : [])
+            ]
+          })
         };
       }
     );
@@ -1016,7 +1026,8 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     contractDrilldownContracts,
     contractDrilldownAffiliateContracts,
     contractDrilldownCompanyContracts,
-    contractDrilldownPaymentRequests
+    contractDrilldownPaymentRequests,
+    overviewIntegritySignals
   } = additional;
   const constructionEnterprisePaidSummary = {
     paidCents: moneyCentsToApi(constructionEnterprisePaid.summary.paidCents),
@@ -1076,11 +1087,20 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     }
   }
 
+  const reconciledIntegrity = applyProjectOverviewIntegritySignals(
+    projection,
+    overviewIntegritySignals
+  );
+  const reconciledProjection =
+    reconciledIntegrity === projection.integrity
+      ? projection
+      : { ...projection, integrity: reconciledIntegrity };
+
   const compatibilityGap =
     "旧经营总览仅保留导航兼容；正式金额统一取自经营投影，待审批金额按付款申请单汇总。";
   return {
-    projectionAsOf: projection.asOf,
-    projectionIntegrity: projection.integrity,
+    projectionAsOf: reconciledProjection.asOf,
+    projectionIntegrity: reconciledIntegrity,
     project,
     contractingMode,
     constructionEnterprise,
@@ -1142,12 +1162,12 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     counts: { contracts, settlements, payments },
     dataGaps: [
       compatibilityGap,
-      ...projection.integrity.notices,
-      ...(projection.evidence.gapFactCount > 0
-        ? [`存在 ${projection.evidence.gapFactCount} 条 C 级历史资料缺口，未进入正式金额。`]
+      ...reconciledIntegrity.notices,
+      ...(reconciledProjection.evidence.gapFactCount > 0
+        ? [`存在 ${reconciledProjection.evidence.gapFactCount} 条 C 级历史资料缺口，未进入正式金额。`]
         : [])
     ],
-    operatingProjection: projection,
+    operatingProjection: reconciledProjection,
     canExportOperatingProjection: canExportDetail
   };
 }

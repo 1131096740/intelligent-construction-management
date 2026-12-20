@@ -35,7 +35,7 @@ import { PrismaService } from "../database/prisma.service";
  */
 export const SIGNED_SETTLEMENT_LEDGER_READ_ROLE_KEYS = [
   ...new Set([
-    ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+    ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.filter((role) => role !== "super_admin"),
     ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
   ])
 ] as const;

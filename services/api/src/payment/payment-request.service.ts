@@ -252,19 +252,29 @@ export class PaymentRequestService {
   async registeredVoucherTicket(executionId: string, actorUserId: string) {
     if (!this.prisma || !this.files) throw new BadRequestException("私有凭证服务暂不可用，请稍后重试");
     const prisma = this.prisma;
-    const fileId = await prisma.$transaction(async tx=>{
-      const funding = await tx.registeredPaymentFunding.findUnique({where:{executionId}});
-      const execution = funding ? await tx.paymentExecution.findUnique({where:{id:executionId}}) : null;
-      const payment = execution ? await tx.paymentRequest.findUnique({where:{id:execution.paymentRequestId}}) : null;
-      if (!payment || !(await new ProjectVisibilityService(prisma).visibleProjectIdsInTransaction(tx,actorUserId)).includes(payment.projectId) ||
-        !(await sensitiveBusinessReadAllowed(tx,"payment_request",payment.id,actorUserId,await loadActorRoleKeys(tx,actorUserId,payment.projectId)))) {
+    const fileId = await prisma.$transaction(async tx => {
+      const execution = await tx.paymentExecution.findUnique({ where: { id: executionId } });
+      const payment = execution ? await tx.paymentRequest.findUnique({ where: { id: execution.paymentRequestId } }) : null;
+      if (
+        !execution ||
+        !payment ||
+        !(await new ProjectVisibilityService(prisma).visibleProjectIdsInTransaction(tx, actorUserId)).includes(payment.projectId) ||
+        !(await sensitiveBusinessReadAllowed(
+          tx,
+          "payment_request",
+          payment.id,
+          actorUserId,
+          await loadActorRoleKeys(tx, actorUserId, payment.projectId)
+        ))
+      ) {
         throw new ForbiddenException("当前账号无权读取该付款凭证");
       }
-      const voucher = await tx.registeredPaymentVoucher.findUnique({where:{executionId}});
-      if (!voucher) throw new BadRequestException("该笔实付凭证尚待补充");
-      return voucher.fileId;
+      const voucher = await tx.registeredPaymentVoucher.findUnique({ where: { executionId } });
+      const voucherFileId = voucher?.fileId ?? execution.voucherFileId ?? null;
+      if (!voucherFileId) throw new BadRequestException("该笔实付凭证尚待补充");
+      return voucherFileId;
     });
-    return this.files.createDownloadTicket(fileId,{actorUserId,downloadReason:"实际付款凭证下载"});
+    return this.files.createDownloadTicket(fileId, { actorUserId, downloadReason: "实际付款凭证下载" });
   }
 
   async attachRegisteredVoucher(executionId: string, actorUserId: string, fileId: string) {

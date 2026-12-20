@@ -399,4 +399,25 @@ describe("project operating overview structure", () => {
     expect(source).toContain('if (message.value) return null;');
     expect(source).toContain('label: "经营账暂未启用或暂无数据", theme: "warning"');
   });
+
+  it("isolates missing receipt definition from rendering broken password/submit controls, gates takeover write UI, adds expense detail error navigation, and wraps paid drawer table in jg-table-region", () => {
+    expect(operationsTabSource).toContain('v-else-if="!receiptEntryDefinition"');
+    expect(source).toContain("canWriteCurrentProjectUpstreamFunds && receiptEntryDefinition");
+
+    const takeoverSource = readLocal("./ProjectOperatingTakeoverPage.vue");
+    expect(takeoverSource).toContain("const canWriteTakeover = computed(() => canManage.value || canCreate.value);");
+    expect(takeoverSource).toContain('v-if="POL_215_WRITE_UI_ENABLED && canWriteTakeover"');
+    expect(takeoverSource).toContain('v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED && canWriteTakeover"');
+
+    const expenseDetailSource = readLocal("./ProjectExpenseApprovalDetailPage.vue");
+    expect(expenseDetailSource).toContain("← 返回项目经营");
+    expect(expenseDetailSource).toContain("返回首页");
+    expect(expenseDetailSource).toContain("goToProjectOperating");
+    expect(expenseDetailSource).toContain("goToHome");
+
+    const paidDrawerSource = readLocal("./components/ConstructionEnterprisePaidDrawer.vue");
+    expect(paidDrawerSource).toContain('class="jg-table-region construction-paid-drawer__table"');
+    expect(paidDrawerSource).toContain("grid-template-columns: minmax(0, 1fr);");
+    expect(paidDrawerSource).toContain("min-width: 0;");
+  });
 });

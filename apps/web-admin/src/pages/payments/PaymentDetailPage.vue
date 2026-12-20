@@ -189,6 +189,7 @@
           :base-info="paymentBaseInfoUniqueView"
           :trace-rules="paymentTraceRulesView"
           :execution-block-message="paymentExecutionBlockMessageView"
+          :gentle-execution-notice="isUnifiedExecutionReadOnlyActor"
         />
       </template>
 
@@ -212,7 +213,7 @@
 
           <BusinessDraftAction
             :actions="paymentDetail.availableActions"
-            :blocked-reasons="paymentDetail.blockedReasons"
+            :blocked-reasons="paymentUniqueBlockedReasons"
             :subject="paymentDraftActionSubject"
             :execute="executePaymentDraftAction"
           />
@@ -295,10 +296,10 @@
           </div>
 
           <t-alert
-            v-if="paymentDetail.disabledReasons.length"
+            v-if="paymentUniqueDisabledReasons.length"
             theme="info"
             title="当前不可办理原因"
-            :message="paymentDetail.disabledReasons.join('；')"
+            :message="paymentUniqueDisabledReasons.join('；')"
           />
 
           <BusinessEntryReadonlySnapshot
@@ -638,20 +639,10 @@
               <p>按当前单据可见权限在线预览或下载，系统自动记录访问审计。</p>
             </div>
           </header>
-          <EvidenceFileCards :files="paymentEvidenceFilesView">
-            <template #actions="{ file }">
-              <t-button
-                v-if="file.fileId && file.canDownload && isPaymentActionEnabled('download_file')"
-                size="small"
-                variant="outline"
-                :loading="actionBusy === 'download' && paymentActionForm.downloadFileId === file.fileId"
-                :disabled="Boolean(actionBusy)"
-                @click="requestPaymentFileDownload(file.fileId)"
-              >
-                下载文件
-              </t-button>
-            </template>
-          </EvidenceFileCards>
+          <EvidenceFileCards
+            class="payment-evidence-cards"
+            :files="paymentEvidenceFilesView"
+          />
         </section>
       </section>
 
@@ -744,9 +735,9 @@
       aria-label="统一实付办理"
     >
       <t-alert
-        v-if="registeredExecutionCapability?.supportedDomain && registeredExecutionCapability.blockedReason"
-        theme="warning"
-        :message="registeredExecutionCapability.blockedReason"
+        v-if="showRegisteredExecutionBlockedAlert"
+        :theme="isUnifiedExecutionReadOnlyActor ? 'info' : 'warning'"
+        :message="isUnifiedExecutionReadOnlyActor ? UNIFIED_EXECUTION_READONLY_NOTICE : registeredExecutionCapability?.blockedReason"
       />
       <t-alert
         v-if="registeredDetailRefreshWarning"
@@ -852,6 +843,7 @@ import {
   watch
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { apiFetch } from "../../api/api-fetch";
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchPaymentPlanDetail } from "../../api/payment-plan.api";
 import {
@@ -871,6 +863,7 @@ import {
   recordPaymentFinance,
   recordPaymentPdfArchive,
   reviseAndSubmitPaymentRequest,
+  saveBlob,
   transferPaymentApproval,
   uploadPaymentPdfArchivePrivateFile,
   withdrawPaymentApproval,
@@ -910,7 +903,7 @@ import {
   resolvePaymentSubmitLabel,
   validateDirectorProxyReason
 } from "../../lib/payment-execution-role";
-import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import {
@@ -1229,8 +1222,63 @@ usePageTitle(
       : "付款详情",
   { fallback: "付款详情" }
 );
+const UNIFIED_EXECUTION_READONLY_NOTICE =
+  "实际付款由财务出纳或综合部主管统一办理，当前账号仅供查阅。";
 const registeredExecutionCapability = computed(() => paymentDetail.value?.registeredExecutionCapability);
-const paymentTraceRulesView = computed(() => paymentDetail.value?.traceRules ?? []);
+const isUnifiedExecutionReadOnlyActor = computed(() =>
+  Boolean(
+    registeredExecutionCapability.value?.supportedDomain &&
+    !registeredExecutionCapability.value.allowedActor
+  )
+);
+const showRegisteredExecutionBlockedAlert = computed(() => {
+  const cap = registeredExecutionCapability.value;
+  if (!cap?.supportedDomain || !cap.blockedReason) return false;
+  if (activeTab.value === "overview") return false;
+  return true;
+});
+const paymentTraceRulesView = computed(() => {
+  const blocked = registeredExecutionCapability.value?.blockedReason?.trim() ?? "";
+  return (paymentDetail.value?.traceRules ?? []).filter((rule) => {
+    const trimmed = rule.trim();
+    if (!trimmed) return false;
+    if (isUnifiedExecutionReadOnlyActor.value && /当前账号无统一实付办理权限/.test(trimmed)) {
+      return false;
+    }
+    if (blocked && trimmed === blocked) {
+      return false;
+    }
+    return true;
+  });
+});
+const paymentUniqueBlockedReasons = computed(() => {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const reason of paymentDetail.value?.blockedReasons ?? []) {
+    const trimmed = reason.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+});
+const paymentUniqueDisabledReasons = computed(() => {
+  const draftBlocked = new Set<string>(paymentUniqueBlockedReasons.value);
+  for (const action of paymentDetail.value?.availableActions ?? []) {
+    if (action.key === "abandon_application" && !action.enabled && action.disabledReason?.trim()) {
+      draftBlocked.add(action.disabledReason.trim());
+    }
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const reason of paymentDetail.value?.disabledReasons ?? []) {
+    const trimmed = reason.trim();
+    if (!trimmed || seen.has(trimmed) || draftBlocked.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+});
 const paymentExecutionAllocationRowsView = computed<PaymentExecutionAllocationRow[]>(() =>
   (paymentDetail.value?.executionAllocations ?? []).map((allocation) => ({
     id: allocation.id,
@@ -1250,9 +1298,12 @@ const paymentExecutionCoverageRowsView = computed<
     paidAt: formatBeijingDate(row.paidAt)
   }))
 );
-const paymentExecutionBlockMessageView = computed(
-  () => paymentDetail.value?.executionBlockMessage ?? "详情读取成功后显示付款执行规则。"
-);
+const paymentExecutionBlockMessageView = computed(() => {
+  if (isUnifiedExecutionReadOnlyActor.value) {
+    return UNIFIED_EXECUTION_READONLY_NOTICE;
+  }
+  return paymentDetail.value?.executionBlockMessage ?? "详情读取成功后显示付款执行规则。";
+});
 const paymentDetailChainLinksView = computed(() => paymentDetail.value?.chainLinks ?? []);
 const affiliateRecordPaymentChainLink = computed(() =>
   paymentDetailChainLinksView.value.find((link) => link.to.includes("affiliatePaymentRequestId=")) ?? null
@@ -1822,10 +1873,6 @@ function requiredText(raw: string, label: string) {
 
 function currentPaymentId() {
   return requiredText(paymentDetail.value?.id ?? "", "付款编号");
-}
-
-function apiDownloadUrl(url: string) {
-  return url.startsWith("/files/") ? `/api${url}` : url;
 }
 
 function selectedUploadFile(files: UploadFile[]) {
@@ -2735,14 +2782,44 @@ function performPaymentWithdrawal() {
     withdrawPaymentApprovalWithCapability(currentPaymentId(), confirmation.expectedApprovalInstanceId));
 }
 
-function performPaymentFileDownload() {
+async function performPaymentFileDownload() {
   const fileId = requiredText(paymentActionForm.downloadFileId, "付款文件");
-  return runPaymentAction("download", async () => {
+  actionBusy.value = "download";
+  actionMessage.value = "";
+  try {
     const ticket = await downloadPaymentPrivateFileWithCapability(fileId, {
       downloadReason: "付款凭证资料下载"
     });
-    openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
-  });
+    const response = await apiFetch(ticket.downloadUrl, { maxRetries: 0 });
+    if (!response.ok) {
+      let errorMessage = response.status === 404
+        ? "文件不存在或已失效，请联系资料管理员核对"
+        : `下载文件失败（HTTP ${response.status}）`;
+      try {
+        const payload = (await response.clone().json()) as { message?: unknown };
+        if (typeof payload.message === "string" && payload.message.trim()) {
+          errorMessage = payload.message.trim();
+        } else if (Array.isArray(payload.message) && payload.message.length) {
+          errorMessage = payload.message.join("；");
+        }
+      } catch {
+        // 非 JSON 响应沿用默认错误说明
+      }
+      throw new Error(errorMessage);
+    }
+    const blob = await response.blob();
+    saveBlob(blob, ticket.fileName || "付款凭证");
+    actionMessageTone.value = "success";
+    actionMessage.value = `文件「${ticket.fileName || "付款凭证"}」已开始下载。`;
+    return true;
+  } catch (error) {
+    actionMessageTone.value = "danger";
+    const reason = formatUnknownApiError(error, "下载文件失败");
+    actionMessage.value = `操作未完成：${reason}。请核对后重试。`;
+    return false;
+  } finally {
+    actionBusy.value = "";
+  }
 }
 
 onMounted(async () => {
@@ -2895,6 +2972,10 @@ onBeforeUnmount(() => {
 .payment-nowrap {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.payment-evidence-cards :deep(.jg-inline-gallery__doc-error .jg-inline-gallery__actions > .t-button--theme-primary) {
+  display: none;
 }
 
 </style>

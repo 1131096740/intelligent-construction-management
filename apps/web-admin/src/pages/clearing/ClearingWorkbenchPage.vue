@@ -53,7 +53,7 @@ import {
   resolveProjectContractingMode,
   type ProjectOperatingProfileReadModel
 } from "../../api/project-operating-profile.api";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import {
   CLEARING_AUTHORITY_EVENT_ENTRY_DEFINITION,
@@ -93,6 +93,9 @@ const emptyCapabilities: ClearingCapabilities = {
 const loading = ref(false);
 const submitting = ref(false);
 const errorMessage = ref("");
+const caseDialogError = ref("");
+const eventDialogError = ref("");
+const actionDialogError = ref("");
 const retryTarget = ref<"initial" | "project" | null>(null);
 const lastErrorKey = ref("");
 let activeLoadToken = 0;
@@ -185,7 +188,7 @@ const sourceEventVersionOptions = computed(() =>
         .filter((version) => Boolean(version.confirmation) && version.id !== selectedEvent.value?.id)
         .map((version) => ({
           value: version.id,
-          label: `${clearingKindLabel(event.kind)} · 第 ${version.versionNo} 版 · ¥${centsTextToYuanText(version.amountCents)}`
+          label: `${clearingKindLabel(event.kind)} · 第 ${version.versionNo} 版 · ${formatCentsDisplay(version.amountCents)}`
         }))
       : []
   )
@@ -267,7 +270,7 @@ const confirmationEntryOptions = computed(() => ({
   sourceEventVersionId: sourceEventVersionOptions.value,
   sourceSelectionRef: visibleAllocationOptions.value.map((option) => ({
     value: option.selectionRef,
-    label: `${option.sourceKind === "withheld" ? "暂扣" : option.sourceKind === "final_confirmed" ? "最终扣项" : "补扣"} · 可用 ¥${centsTextToYuanText(option.remainingCents)}`
+    label: `${option.sourceKind === "withheld" ? "暂扣" : option.sourceKind === "final_confirmed" ? "最终扣项" : "补扣"} · 可用 ${formatCentsDisplay(option.remainingCents)}`
   }))
 }));
 const confirmationEntryPayload = computed<BusinessEntryDraftPayload>({
@@ -677,6 +680,7 @@ function openCaseCreate() {
   caseForm.governedSubjectKey = "";
   caseForm.category = "management_fee";
   caseForm.authoritativeGrossCapYuan = "";
+  caseDialogError.value = "";
   caseForm.authoritySelectionRef = "";
   caseForm.guaranteeTrancheYuan = "";
   caseDialogVisible.value = true;
@@ -684,6 +688,7 @@ function openCaseCreate() {
 
 async function saveCase() {
   if (!capabilities.value.availableActions.includes("clearing.prepare")) return;
+  caseDialogError.value = "";
   submitting.value = true;
   try {
     const base = {
@@ -721,7 +726,7 @@ async function saveCase() {
     await loadCases();
     await toastSuccess("清分事项已创建");
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "创建清分事项失败");
+    caseDialogError.value = formatUnknownApiError(error, "创建清分事项失败");
   } finally {
     submitting.value = false;
   }
@@ -729,6 +734,7 @@ async function saveCase() {
 
 function openEventCreate() {
   if (!capabilities.value.availableActions.includes("clearing.prepare")) return;
+  eventDialogError.value = "";
   editingEvent.value = null;
   eventForm.kind = "estimated";
   eventForm.amountYuan = "";
@@ -743,6 +749,7 @@ function openEventRevision(event: ClearingEventReadModel) {
   if (!capabilities.value.availableActions.includes("clearing.prepare")) return;
   const current = event.versions.find((version) => version.versionNo === event.currentVersionNo);
   if (!current || event.workflowStatus !== "draft") return;
+  eventDialogError.value = "";
   editingEvent.value = event;
   eventForm.kind = event.kind;
   eventForm.amountYuan = centsTextToYuanText(current.amountCents).replaceAll(",", "");
@@ -756,6 +763,7 @@ function openEventRevision(event: ClearingEventReadModel) {
 async function saveEvent() {
   if (!capabilities.value.availableActions.includes("clearing.prepare")) return;
   if (!detail.value) return;
+  eventDialogError.value = "";
   submitting.value = true;
   try {
     const base = {
@@ -794,13 +802,14 @@ async function saveEvent() {
     await refreshDetail();
     await toastSuccess(isRevision ? "清分草稿已修订" : "清分草稿已创建");
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "创建清分草稿失败");
+    eventDialogError.value = formatUnknownApiError(error, "创建清分草稿失败");
   } finally {
     submitting.value = false;
   }
 }
 
 function requestAction(action: "submit" | "attest" | "confirm" | "return" | "reopen", event: ClearingEventReadModel) {
+  actionDialogError.value = "";
   pendingAction.value = action;
   selectedEvent.value = event;
   const current = event.versions.find((version) => version.versionNo === event.currentVersionNo);
@@ -820,6 +829,7 @@ async function executeAction(values: { reason: string }) {
   const event = selectedEvent.value;
   const action = pendingAction.value;
   if (!event || !action) return;
+  actionDialogError.value = "";
   submitting.value = true;
   try {
     const base = {
@@ -868,7 +878,7 @@ async function executeAction(values: { reason: string }) {
     await refreshDetail();
     await toastSuccess("清分状态已更新");
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "清分操作失败");
+    actionDialogError.value = formatUnknownApiError(error, "清分操作失败");
   } finally {
     submitting.value = false;
   }
@@ -982,7 +992,7 @@ async function handleDeleteEventDraft(event: ClearingEventReadModel) {
 
 function currentAmount(event: ClearingEventReadModel) {
   const cents = event.versions.find((version) => version.versionNo === event.currentVersionNo)?.amountCents;
-  return cents === undefined ? "—" : centsTextToYuanText(cents);
+  return cents === undefined ? "—" : formatCentsDisplay(cents);
 }
 
 function assignStringValues(
@@ -1001,7 +1011,7 @@ function displaySubject(row: ClearingCaseReadModel) {
 }
 
 function authorityOptionLabel(option: import("../../api/clearing.api").AffiliateClearingAuthorityOption) {
-  const cap = option.grossCapCents ? ` · 上限 ${centsTextToYuanText(option.grossCapCents)} 元` : "";
+  const cap = option.grossCapCents ? ` · 上限 ${formatCentsDisplay(option.grossCapCents)}` : "";
   const period = option.period ? ` · ${option.period}` : "";
   return `${option.label ?? "权威业务选项"}${period}${cap}`;
 }
@@ -1150,7 +1160,7 @@ function formatCompactDateTime(value: string | null | undefined) {
             {{ clearingCategoryLabel(row.category) }}
           </template>
           <template #authoritativeGrossCapCents="{ row }">
-            <span class="clearing-amount jg-money">¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</span>
+            <span class="clearing-amount jg-money">{{ formatCentsDisplay(row.authoritativeGrossCapCents) }}</span>
           </template>
           <template #handlerName="{ row }">
             {{ row.handlerName?.trim() || "—" }}
@@ -1206,7 +1216,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           </div>
           <dl class="clearing-mobile-card__kv">
             <div><dt>分类</dt><dd>{{ clearingCategoryLabel(row.category) }}</dd></div>
-            <div><dt>权威毛额</dt><dd class="jg-money">¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</dd></div>
+            <div><dt>权威毛额</dt><dd class="jg-money">{{ formatCentsDisplay(row.authoritativeGrossCapCents) }}</dd></div>
             <div><dt>版本</dt><dd>第 {{ row.revision }} 版</dd></div>
           </dl>
           <div class="clearing-mobile-card__foot">
@@ -1270,7 +1280,7 @@ function formatCompactDateTime(value: string | null | undefined) {
         </div>
         <div>
           <dt>权威毛额</dt>
-          <dd class="jg-money">¥{{ centsTextToYuanText(detail.authoritativeGrossCapCents) }}</dd>
+          <dd class="jg-money">{{ formatCentsDisplay(detail.authoritativeGrossCapCents) }}</dd>
         </div>
         <div>
           <dt>事项修订</dt>
@@ -1295,7 +1305,7 @@ function formatCompactDateTime(value: string | null | undefined) {
             {{ row.handlerName?.trim() || "—" }}
           </template>
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? formatLedgerStatusToken(row.workflowStatus, "状态待核对") }}</template>
-          <template #amount="{ row }"><span class="jg-money">{{ currentAmount(row) === "—" ? "—" : `¥${currentAmount(row)}` }}</span></template>
+          <template #amount="{ row }"><span class="jg-money">{{ currentAmount(row) }}</span></template>
           <template #createdAt="{ row }">
             <span class="jg-mono-code">{{ formatCompactDateTime(row.createdAt) }}</span>
           </template>
@@ -1331,7 +1341,7 @@ function formatCompactDateTime(value: string | null | undefined) {
             <t-tag variant="light">{{ workflowLabels[event.workflowStatus] ?? formatLedgerStatusToken(event.workflowStatus, "状态待核对") }}</t-tag>
           </div>
           <dl class="card-fields">
-            <div><dt>当前金额</dt><dd class="jg-money">{{ currentAmount(event) === "—" ? "—" : `¥${currentAmount(event)}` }}</dd></div>
+            <div><dt>当前金额</dt><dd class="jg-money">{{ currentAmount(event) }}</dd></div>
             <div><dt>事由</dt><dd>{{ eventBusinessReason(event) || "—" }}</dd></div>
             <div><dt>经办人</dt><dd>{{ event.handlerName?.trim() || "—" }}</dd></div>
             <div><dt>提交时间</dt><dd>{{ formatCompactDateTime(event.createdAt) }}</dd></div>
@@ -1381,7 +1391,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           @reset-preferences="handleResetTimelinePreferences"
         >
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? formatLedgerStatusToken(row.workflowStatus, "状态待核对") }}</template>
-          <template #amountCents="{ row }"><span class="jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span></template>
+          <template #amountCents="{ row }"><span class="jg-money">{{ formatCentsDisplay(row.amountCents) }}</span></template>
           <template #createdAt="{ row }"><span class="jg-mono-code">{{ formatDate(row.createdAt) }}</span></template>
           <template #confirmedAt="{ row }"><span class="jg-mono-code">{{ formatDate(row.confirmedAt) }}</span></template>
         </JgLedgerTable>
@@ -1394,7 +1404,7 @@ function formatCompactDateTime(value: string | null | undefined) {
             <t-tag variant="light">{{ workflowLabels[version.workflowStatus] ?? formatLedgerStatusToken(version.workflowStatus, "状态待核对") }}</t-tag>
           </div>
           <dl class="card-fields">
-            <div><dt>金额</dt><dd class="jg-money">¥{{ centsTextToYuanText(version.amountCents) }}</dd></div>
+            <div><dt>金额</dt><dd class="jg-money">{{ formatCentsDisplay(version.amountCents) }}</dd></div>
             <div><dt>创建时间</dt><dd>{{ formatDate(version.createdAt) }}</dd></div>
             <div><dt>确认时间</dt><dd>{{ formatDate(version.confirmedAt) }}</dd></div>
           </dl>
@@ -1407,19 +1417,21 @@ function formatCompactDateTime(value: string | null | undefined) {
     <t-dialog
       v-model:visible="caseDialogVisible"
       header="新建清分事项"
+      width="min(680px, 94vw)"
       :confirm-btn="{ loading: submitting }"
       :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="saveCase"
-      @closed="handleCaseDialogClosed"
+      @closed="() => { caseDialogError = ''; handleCaseDialogClosed(); }"
     >
+      <t-alert
+        v-if="caseDialogError"
+        class="clearing-dialog__error"
+        theme="error"
+        :message="caseDialogError"
+      />
       <t-form label-align="top">
-        <t-alert
-          v-if="errorMessage"
-          theme="error"
-          :message="errorMessage"
-        />
         <BusinessEntryForm
           v-model="caseEntryPayload"
           :definition="CLEARING_CASE_ENTRY_DEFINITION"
@@ -1438,19 +1450,21 @@ function formatCompactDateTime(value: string | null | undefined) {
     <t-dialog
       v-model:visible="eventDialogVisible"
       :header="editingEvent ? '修改扣款对账草稿' : '新增扣款对账草稿'"
+      width="min(680px, 94vw)"
       :confirm-btn="{ loading: submitting }"
       :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="saveEvent"
-      @closed="handleEventDialogClosed"
+      @closed="() => { eventDialogError = ''; handleEventDialogClosed(); }"
     >
+      <t-alert
+        v-if="eventDialogError"
+        class="clearing-dialog__error"
+        theme="error"
+        :message="eventDialogError"
+      />
       <t-form label-align="top">
-        <t-alert
-          v-if="errorMessage"
-          theme="error"
-          :message="errorMessage"
-        />
         <BusinessEntryForm
           v-model="eventEntryPayload"
           :definition="activeEventDefinition"
@@ -1471,8 +1485,10 @@ function formatCompactDateTime(value: string | null | undefined) {
       :description="actionDescription"
       :confirm-theme="pendingAction === 'return' || pendingAction === 'reopen' ? 'danger' : 'primary'"
       :loading="submitting"
+      :error="actionDialogError"
       :require-reason="pendingAction === 'return' || pendingAction === 'reopen'"
       @confirm="executeAction"
+      @cancel="actionDialogError = ''"
     >
       <div
         v-if="pendingAction === 'confirm'"
@@ -1493,6 +1509,10 @@ function formatCompactDateTime(value: string | null | undefined) {
 .confirmation-fields {
   display: grid;
   gap: var(--jg-space-md);
+}
+
+.clearing-dialog__error {
+  margin-bottom: var(--jg-space-md);
 }
 
 .clearing-ledger__head {

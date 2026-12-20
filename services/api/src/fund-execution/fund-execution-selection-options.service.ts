@@ -288,7 +288,7 @@ export class FundExecutionSelectionOptionsService {
             ON position."id" = user_position."positionId"
           WHERE user_position."userId" = user_row."id"
             AND user_position."projectId" IS NULL
-            AND position."key" IN ('chairman', 'general_manager', 'deputy_general_manager')
+            AND position."key" IN ('finance_accountant', 'chairman', 'general_manager', 'deputy_general_manager')
         )
       FOR KEY SHARE
     `);

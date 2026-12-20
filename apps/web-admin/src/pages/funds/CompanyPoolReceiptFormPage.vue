@@ -477,9 +477,15 @@ onMounted(async () => {
           <t-form-item label="凭证附件（选传，私有加密存储）">
             <div v-if="evidenceFile" class="attached-file-row">
               <span>{{ evidenceFile.originalName }}</span>
-              <t-button size="small" variant="text" theme="danger" @click="clearEvidenceFile">
-                移除
-              </t-button>
+              <t-popconfirm
+                theme="danger"
+                content="确认移除该附件？"
+                @confirm="clearEvidenceFile"
+              >
+                <t-button size="small" variant="text" theme="danger">
+                  移除
+                </t-button>
+              </t-popconfirm>
             </div>
             <DurableFilePicker
               v-else

@@ -36,11 +36,30 @@
       </template>
     </JgPageHeader>
 
-    <t-alert
+    <div
       v-if="errorMessage"
-      theme="error"
-      :message="errorMessage"
-    />
+      class="expense-detail-error"
+    >
+      <t-alert
+        theme="error"
+        :message="errorMessage"
+      />
+      <div class="expense-detail-error__actions">
+        <t-button
+          variant="outline"
+          @click="goToProjectOperating"
+        >
+          ← 返回项目经营
+        </t-button>
+        <t-button
+          theme="primary"
+          variant="outline"
+          @click="goToHome"
+        >
+          返回首页
+        </t-button>
+      </div>
+    </div>
     <t-card
       v-else-if="!detail"
       title="审批详情"
@@ -480,7 +499,7 @@ import {
   shallowRef,
   watch
 } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -557,6 +576,13 @@ interface ProjectExpenseFinanceSelection {
 }
 
 const route = useRoute();
+const router = useRouter();
+function goToProjectOperating() {
+  void router?.push("/项目经营");
+}
+function goToHome() {
+  void router?.push("/首页");
+}
 const detail = ref<ProjectExpenseApprovalLifecycleDetailReadModel | null>(null);
 const projectExpenseWithdrawalCapability =
   shallowRef<ProjectExpenseApprovalLifecycleDetailReadModel | null>(null);
@@ -2270,6 +2296,17 @@ onBeforeUnmount(() => {
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.expense-detail-error {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.expense-detail-error__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
 }
 
 .summary-amount {

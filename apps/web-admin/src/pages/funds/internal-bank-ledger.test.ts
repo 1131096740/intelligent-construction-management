@@ -188,6 +188,10 @@ type SetupBindings = {
   ledger: Ref<InternalBankLedgerResponse | null>;
   flowPanelVisible: Ref<boolean>;
   projectFlows: Ref<InternalBankProjectFlowsResponse | null>;
+  hasUnverifiedPhysicalAccounts: Ref<boolean>;
+  physicalBalanceKpiValue: Ref<string>;
+  reconciliationBannerTheme: Ref<"success" | "warning">;
+  reconciliationBannerTitle: Ref<string>;
   openProjectFlows: (project: InternalBankProjectPositionItem) => Promise<void>;
   closeProjectFlows: () => void;
 };
@@ -274,5 +278,38 @@ describe("internal-bank-ledger helpers & page", () => {
     expect(source).not.toMatch(/<table\b/i);
     expect(source).not.toMatch(/<button\b/i);
     expect(source).not.toMatch(/<input\b/i);
+  });
+
+  it("shows pending verification KPI and warning banner when opening balances are unverified (0/2)", async () => {
+    mockFetchLedger.mockResolvedValueOnce({
+      ...sampleLedger,
+      physicalTotalBalanceYuan: "0.00",
+      physicalAccounts: sampleLedger.physicalAccounts.map((acc) => ({
+        ...acc,
+        hasOpening: false,
+        asOfDate: null,
+        confirmedBalanceYuan: null
+      })),
+      reconciliation: {
+        ...sampleLedger.reconciliation,
+        physicalTotalBalanceYuan: "0.00",
+        sumOfAllInternalPositionsYuan: "0.00",
+        reconciliationDiffYuan: "0.00",
+        isBalanced: true,
+        statusLabel: "总分一致 · 账实严丝合缝"
+      }
+    });
+
+    const component = InternalBankLedgerPage as unknown as {
+      setup: (props: Record<string, never>, ctx: { expose: () => void; emit: () => void }) => SetupBindings;
+    };
+    const bindings = scope.run(() => component.setup({}, { expose() {}, emit() {} }))!;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(bindings.hasUnverifiedPhysicalAccounts.value).toBe(true);
+    expect(bindings.physicalBalanceKpiValue.value).toBe("待核对（已核 0/2 户）");
+    expect(bindings.reconciliationBannerTheme.value).toBe("warning");
+    expect(bindings.reconciliationBannerTitle.value).not.toContain("账实严丝合缝");
+    expect(bindings.reconciliationBannerTitle.value).toContain("已核 0/2 户");
   });
 });

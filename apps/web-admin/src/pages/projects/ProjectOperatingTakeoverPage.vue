@@ -3,7 +3,7 @@
     <JgPageHeader title="老项目期初补录">
       <template #actions>
         <t-button
-          v-if="POL_215_WRITE_UI_ENABLED"
+          v-if="POL_215_WRITE_UI_ENABLED && canWriteTakeover"
           variant="outline"
           :disabled="!selectedProjectId"
           @click="downloadTemplate"
@@ -11,7 +11,7 @@
           下载组合模板
         </t-button>
         <t-button
-          v-if="POL_215_WRITE_UI_ENABLED"
+          v-if="POL_215_WRITE_UI_ENABLED && canWriteTakeover"
           theme="primary"
           :disabled="!selectedProjectId"
           @click="focusImportSection"
@@ -117,7 +117,7 @@
       </div>
 
       <div
-        v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED"
+        v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED && canWriteTakeover"
         ref="importSectionRef"
         class="panel takeover-pane takeover-form-pane takeover-section-block"
       >
@@ -400,33 +400,37 @@
               {{ reviewStatusLabel(row.reviewStatus) }}
             </template>
             <template #actions="{ row }">
-              <t-space>
+              <t-space v-if="POL_215_WRITE_UI_ENABLED && (canManage || canUploadAttachments)">
                 <t-link
-                  v-if="POL_215_WRITE_UI_ENABLED"
+                  v-if="canManage"
                   :disabled="detail.status === 'activated'"
                   @click="openRowEdit(row)"
                 >
                   编辑
                 </t-link>
                 <t-link
-                  v-if="POL_215_WRITE_UI_ENABLED"
+                  v-if="canUploadAttachments"
                   :disabled="detail.status === 'activated'"
                   @click="selectAttachmentTarget(row)"
                 >
                   附件
                 </t-link>
               </t-space>
+              <span v-else>—</span>
             </template>
           </JgLedgerTable>
           <div
-            v-if="POL_215_WRITE_UI_ENABLED"
+            v-if="POL_215_WRITE_UI_ENABLED && (canUploadAttachments || attachedGroups.length)"
             class="attachment-panel"
           >
             <h3 class="attachment-panel__title">批次附件与证据来源</h3>
             <p class="helper-text">
               原始 Excel 已绑定到批次；可继续补充批次或具体行的依据文件。附件只保存文件关联，不把附件文件名写入 Excel 字段。
             </p>
-            <div class="attachment-form">
+            <div
+              v-if="canUploadAttachments"
+              class="attachment-form"
+            >
               <div
                 v-if="attachmentTargetRow"
                 class="attachment-target"
@@ -903,6 +907,11 @@ const confirmationStatusTags = computed(() => {
   });
 });
 const canCreate = computed(() => actions.value.create === true);
+const canManage = computed(() => actions.value.manage === true);
+const canWriteTakeover = computed(() => canManage.value || canCreate.value);
+const canUploadAttachments = computed(
+  () => actions.value.fileUpload === true || actions.value.file_upload === true || canManage.value
+);
 const draftScene = computed(() => scenes.value.find((scene) => scene.key === draftSceneKey.value));
 const editingScene = computed(() => scenes.value.find((scene) => scene.key === editingRow.value?.sceneKey));
 const draftPayload = computed<BusinessEntryDraftPayload>({

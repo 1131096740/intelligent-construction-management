@@ -874,7 +874,7 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     const dialog = allNodes(root).find((n) => n.tag === "t-dialog-stub")!;
     expect(dialog).toBeDefined();
     expect(nodeText(dialog)).toContain("李出纳");
-    expect(nodeText(dialog)).toContain("¥5000.00");
+    expect(nodeText(dialog)).toContain("¥5,000.00");
 
     // Empty password blocks submit
     const confirmBtn = allNodes(dialog).find(

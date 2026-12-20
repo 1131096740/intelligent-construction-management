@@ -246,14 +246,18 @@ describe("SignedSettlementLedgerService", () => {
     );
   });
 
-  it("allows super_admin and comprehensive_staff to read rows while keeping summary-only employee excluded", async () => {
+  it("isolates super_admin and summary-only employee while allowing comprehensive_staff and material_director to read rows", async () => {
     const superAdmin = build({ "project-a": ["super_admin"], "project-b": ["super_admin"] });
     const superAdminPage = await superAdmin.service.list(["project-a", "project-b"], "admin-user");
-    expect(superAdminPage.rows.map((row) => row.settlementNo)).toEqual(["JS-A-001", "JS-B-001"]);
+    expect(superAdminPage.rows).toEqual([]);
 
     const compStaff = build({ "project-a": ["comprehensive_staff"], "project-b": ["employee"] });
     const compStaffPage = await compStaff.service.list(["project-a", "project-b"], "comp-user");
     expect(compStaffPage.rows.map((row) => row.settlementNo)).toEqual(["JS-A-001"]);
+
+    const materialDirector = build({ "project-a": ["material_director"], "project-b": ["material_director"] });
+    const materialDirectorPage = await materialDirector.service.list(["project-a", "project-b"], "md-user");
+    expect(materialDirectorPage.rows.map((row) => row.settlementNo)).toEqual(["JS-A-001", "JS-B-001"]);
   });
 
   it("notifies DownloadAnomalyMonitorService with source=ledger_export on exportLedger", async () => {

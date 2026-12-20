@@ -23,6 +23,7 @@
           </t-button>
         </t-dropdown>
         <JgBusinessRecordLink
+          v-if="canViewAuditLogs"
           to="/审计日志"
           appearance="button-outline"
           size="medium"
@@ -513,6 +514,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
+import { navigationEntryRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
 import type { DropdownOption, PrimaryTableCol } from "tdesign-vue-next";
 import { downloadContractArchiveBundle, downloadProjectArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -559,6 +561,7 @@ import {
   formatArchiveDateTime,
   formatArchiveDocumentNo,
   formatArchiveLastAction,
+  resolveEffectiveArchiveDownloadAccess,
   resolveNextArchiveTableSort,
   sortArchiveLedgerRows
 } from "./archive-list.config";
@@ -568,6 +571,14 @@ const ContinuousPdfPreview = defineAsyncComponent(
 );
 
 const auth = useAuthStore();
+const auditLogRoleKeys = navigationEntryRoleKeys("audit_logs") ?? [];
+const canViewAuditLogs = computed(() =>
+  (auth.user?.globalRoleKeys ?? []).some((role) => auditLogRoleKeys.includes(role))
+);
+const actorRoleKeys = computed<RoleKey[]>(() => [
+  ...(auth.user?.globalRoleKeys ?? []),
+  ...(auth.user?.roleKeys ?? [])
+]);
 const router = useRouter();
 const pageRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(pageRef, 840);
@@ -661,8 +672,25 @@ const archiveTableMinWidth = computed(() => {
   return `${total}px`;
 });
 
+const effectiveArchiveRows = computed<ArchiveLedgerRow[]>(() =>
+  archiveRows.value.map((row) => {
+    const access = resolveEffectiveArchiveDownloadAccess(row, actorRoleKeys.value);
+    if (
+      access.canDownload === row.canDownload &&
+      access.disabledReason === row.disabledReason
+    ) {
+      return row;
+    }
+    return {
+      ...row,
+      canDownload: access.canDownload,
+      disabledReason: access.disabledReason
+    };
+  })
+);
+
 const sortedArchiveRows = computed(() =>
-  sortArchiveLedgerRows(archiveRows.value, archiveTablePrefs.sort.value ?? ARCHIVE_LEDGER_DEFAULT_SORT)
+  sortArchiveLedgerRows(effectiveArchiveRows.value, archiveTablePrefs.sort.value ?? ARCHIVE_LEDGER_DEFAULT_SORT)
 );
 
 const pagedArchiveRows = computed(() => {
@@ -688,7 +716,7 @@ const summaryValues = computed(() => {
   return archiveSummaryItems.map((item, index) => ({ ...item, value: String(values[index] ?? 0) }));
 });
 const selectedRows = computed(() =>
-  archiveRows.value.filter((row) => selectedRowKeys.value.includes(row.id))
+  effectiveArchiveRows.value.filter((row) => selectedRowKeys.value.includes(row.id))
 );
 const packageSelectionError = computed(() =>
   archivePackageSelectionMessage(selectedRows.value)
@@ -1146,11 +1174,20 @@ function statusTagTheme(tone: ArchiveTone) {
 .archive-ledger-region :deep(.t-table__content > table) {
   min-width: var(--archive-table-min-width, var(--jg-layout-ledger-table-wide-min-width));
 }
-.ledger-panel :deep(.t-table th.t-table__cell--selectable),
-.ledger-panel :deep(.t-table td.t-table__cell--selectable) {
+.ledger-panel :deep(.t-table th.t-table__cell--selectable) {
   text-align: center;
   vertical-align: middle;
   padding-inline: var(--jg-space-sm);
+}
+.ledger-panel :deep(.t-table td.t-table__cell--selectable) {
+  text-align: center;
+  vertical-align: top;
+  padding-inline: var(--jg-space-sm);
+}
+.ledger-panel :deep(.t-table td.t-table__cell--selectable .t-checkbox) {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: top;
 }
 .ledger-panel :deep(.t-table:not(.t-table--bordered) .t-table__cell--selectable + th),
 .ledger-panel :deep(.t-table:not(.t-table--bordered) .t-table__cell--selectable + td) {

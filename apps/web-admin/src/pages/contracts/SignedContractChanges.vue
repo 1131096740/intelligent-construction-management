@@ -10,11 +10,12 @@
     :visible="visible"
     header="合同补充/变更"
     width="min(800px, 94vw)"
-    :footer="false"
+    placement="center"
     :close-on-overlay-click="false"
     @close="handleDialogClose"
     @update:visible="handleDialogVisibleChange"
   >
+    <div class="signed-change-dialog-body">
     <p v-if="loading">
       正在读取补充协议
     </p>
@@ -41,7 +42,7 @@
           class="signed-change-item"
         >
           <div>第 {{ row.sequenceNo }} 次 · {{ statusLabels[row.status] }} · {{ row.summary }}</div>
-          <div>变更 {{ row.amountDeltaYuan }} 元 · 变更后金额 {{ amount(row.effectiveAmountYuan) }}</div>
+          <div>变更 {{ formatDeltaAmount(row.amountDeltaYuan) }} · 变更后金额 {{ amount(row.effectiveAmountYuan) }}</div>
           <p
             v-if="row.paymentAgreementText"
             class="agreement-text"
@@ -77,6 +78,7 @@
 
       <form
         v-if="reviewTarget && detail.canReview"
+        id="signed-change-review-form"
         class="signed-change-form"
         @submit.prevent="review"
       >
@@ -96,17 +98,11 @@
             type="password"
           /></label>
         </template>
-        <t-button
-          :theme="decision === 'reject' ? 'danger' : 'primary'"
-          type="submit"
-          :loading="busy"
-        >
-          确认复核
-        </t-button>
       </form>
 
       <form
         v-else-if="detail.canSubmit && !detail.changes.some(row => row.status === 'pending_review')"
+        id="signed-change-submit-form"
         class="signed-change-form"
         @submit.prevent="submit"
       >
@@ -143,14 +139,37 @@
           theme="warning"
           :message="balanceWarning.message"
         />
+      </form>
+    </template>
+    </div>
+    <template #footer>
+      <div class="signed-change-footer">
         <t-button
-          theme="primary"
+          variant="outline"
+          :disabled="busy"
+          @click="handleDialogClose"
+        >
+          取消
+        </t-button>
+        <t-button
+          v-if="reviewTarget && detail?.canReview"
+          :theme="decision === 'reject' ? 'danger' : 'primary'"
           type="submit"
+          form="signed-change-review-form"
+          :loading="busy"
+        >
+          确认复核
+        </t-button>
+        <t-button
+          v-else-if="detail?.canSubmit && !detail.changes.some(row => row.status === 'pending_review')"
+          form="signed-change-submit-form"
+          type="submit"
+          theme="primary"
           :loading="busy"
         >
           提交合同部主管复核
         </t-button>
-      </form>
+      </div>
     </template>
   </t-dialog>
 </template>
@@ -162,6 +181,7 @@ import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import { toastSuccess } from "../../lib/feedback-toast";
+import { formatYuanDisplay } from "../../lib/money";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
@@ -245,7 +265,12 @@ const statusLabels = { pending_review: "待复核", approved: "已生效", rejec
 let generation = 0;
 
 function amount(value: string | null) {
-  return value === null ? "未约定" : `${value} 元`;
+  return value === null ? "未约定" : formatYuanDisplay(value);
+}
+
+function formatDeltaAmount(value: string | null | undefined) {
+  if (value === null || value === undefined || value.trim() === "") return "—";
+  return formatYuanDisplay(value);
 }
 
 async function downloadOriginal(fileId: string) {
@@ -390,6 +415,19 @@ async function review() {
 </script>
 
 <style scoped>
+.signed-change-dialog-body {
+  display: grid;
+  gap: var(--jg-space-sm);
+  max-height: min(62dvh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.signed-change-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
 .signed-change-form,
 .signed-change-form label,
 .signed-change-list {

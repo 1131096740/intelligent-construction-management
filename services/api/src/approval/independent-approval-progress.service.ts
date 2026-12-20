@@ -441,7 +441,7 @@ export class IndependentApprovalProgressService {
     if (hasGlobalViewRole) return true;
     if (subject.projectId) {
       const projectRoles = actorRoles.projects.get(subject.projectId);
-      return Boolean(projectRoles && [...projectRoles].some(role => role !== 'super_admin'));
+      return Boolean(projectRoles && [...projectRoles].some(role => role !== 'super_admin' && role !== 'employee'));
     }
     return false;
   }

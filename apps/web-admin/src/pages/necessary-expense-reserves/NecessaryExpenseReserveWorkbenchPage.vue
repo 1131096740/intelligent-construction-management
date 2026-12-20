@@ -63,7 +63,7 @@ import {
   toNecessaryExpenseReserveSortParam,
   type NecessaryExpenseReserveTableRow
 } from "./necessary-expense-reserve-list.config";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 
 const emptyCapabilities: NecessaryExpenseReserveCapabilities = {
   read: false,
@@ -81,6 +81,8 @@ const loading = ref(false);
 const isCompact = useCompactViewport();
 const submitting = ref(false);
 const errorMessage = ref("");
+const draftErrorMessage = ref("");
+const actionErrorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const workbenchProjectName = ref<string | null>(null);
@@ -196,7 +198,7 @@ const confirmedIncreaseOptions = computed(() => reserves.value.flatMap((reserve)
     .filter((entry) => entry.status === "confirmed" && ["establish", "increase"].includes(entry.entryKind))
     .map((entry) => ({
       value: entry.id,
-      label: `${reserve.businessCode} · 第 ${entry.sequenceNo} 笔 · ¥${centsTextToYuanText(entry.amountCents)}`
+      label: `${reserve.businessCode} · 第 ${entry.sequenceNo} 笔 · ${formatCentsDisplay(entry.amountCents)}`
     }))
 ));
 const selectedProjectName = computed(
@@ -233,7 +235,7 @@ const mobileCards = computed(() => sortedRows.value.map((row) => ({
   code: row.businessCode,
   meta: [row.projectName, row.custodianCompanyName].filter((v) => v && v !== "—").join(" · "),
   status: necessaryExpenseReserveStatusLabels[row.status],
-  amount: `¥${centsTextToYuanText(row.amountCents)}`,
+  amount: formatCentsDisplay(row.amountCents),
   facts: [
     { label: "经办人", value: row.preparedByName || "—" },
     { label: "准备原因/依据", value: row.reasonSummary || "—" },
@@ -438,6 +440,7 @@ async function changeProject() {
 }
 
 function resetDraft() {
+  draftErrorMessage.value = "";
   Object.assign(draft, {
     reserveId: "",
     entryId: "",
@@ -535,17 +538,18 @@ async function persistNecessaryExpenseReserveDraftWithCapability(
 }
 
 async function saveDraft() {
+  draftErrorMessage.value = "";
   const projectProfile = profile.value;
   const selfOperated = resolveProjectContractingMode(projectProfile) === "self_operated";
   const affiliateAssignmentId = selfOperated
     ? undefined
     : projectProfile?.constructionEnterprise?.assignmentId;
   if (!selfOperated && !affiliateAssignmentId) {
-    errorMessage.value = "项目尚未设置有效施工企业档案";
+    draftErrorMessage.value = "项目尚未设置有效施工企业档案";
     return;
   }
   if (selfOperated && (draft.fundHolderKind === "construction_enterprise" || !draft.fundHolderId)) {
-    errorMessage.value = "自营总包项目请选择我方参与公司作为资金当前持有主体";
+    draftErrorMessage.value = "自营总包项目请选择我方参与公司作为资金当前持有主体";
     return;
   }
   submitting.value = true;
@@ -589,7 +593,7 @@ async function saveDraft() {
     await loadWorkbench();
     await toastSuccess("必要费用准备草稿已保存，尚未进入正式账");
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "保存必要费用准备草稿失败");
+    draftErrorMessage.value = formatUnknownApiError(error, "保存必要费用准备草稿失败");
   } finally {
     submitting.value = false;
   }
@@ -657,6 +661,7 @@ function openAction(
   entry: NecessaryExpenseReserveEntryReadModel,
   action: "submit" | "attest" | "confirm" | "return"
 ) {
+  actionErrorMessage.value = "";
   actionEntry.value = entry;
   pendingAction.value = action;
   actionVisible.value = true;
@@ -664,6 +669,7 @@ function openAction(
 
 async function executeAction(values: { reason: string }) {
   if (!actionEntry.value) return;
+  actionErrorMessage.value = "";
   submitting.value = true;
   try {
     if (pendingAction.value === "submit") {
@@ -679,7 +685,7 @@ async function executeAction(values: { reason: string }) {
     await loadWorkbench();
     await toastSuccess(`${actionTitle.value}已完成`);
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, `${actionTitle.value}失败`);
+    actionErrorMessage.value = formatUnknownApiError(error, `${actionTitle.value}失败`);
   } finally {
     submitting.value = false;
   }
@@ -895,7 +901,7 @@ async function sha256File(file: File) {
             {{ necessaryExpenseReserveEntryKindLabels[row.entryKind as keyof typeof necessaryExpenseReserveEntryKindLabels] }}
           </template>
           <template #amountCents="{ row }">
-            <span class="jg-amount jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span>
+            <span class="jg-amount jg-money">{{ formatCentsDisplay(row.amountCents) }}</span>
           </template>
           <template #preparedByName="{ row }">
             {{ row.preparedByName || "—" }}
@@ -949,7 +955,7 @@ async function sha256File(file: File) {
           <h2>本次变化</h2>
           <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
           <dl>
-            <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+            <div><dt>分录金额（元）</dt><dd class="jg-money">{{ formatCentsDisplay(selectedRow.amountCents) }}</dd></div>
             <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
             <div><dt>变化类型</dt><dd>{{ necessaryExpenseReserveEntryKindLabels[selectedRow.entryKind] }}</dd></div>
             <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
@@ -1002,7 +1008,7 @@ async function sha256File(file: File) {
           <div><dt>所属项目</dt><dd>{{ selectedRow.projectName || "—" }}</dd></div>
           <div><dt>准备事项</dt><dd>{{ selectedRow.title || "—" }}</dd></div>
           <div><dt>变化类型</dt><dd>{{ necessaryExpenseReserveEntryKindLabels[selectedRow.entryKind] }}</dd></div>
-          <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+          <div><dt>分录金额（元）</dt><dd class="jg-money">{{ formatCentsDisplay(selectedRow.amountCents) }}</dd></div>
           <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
           <div><dt>经办人</dt><dd>{{ selectedRow.preparedByName || "—" }}</dd></div>
           <div><dt>业务发生日</dt><dd class="jg-mono-code">{{ selectedRow.occurredAt }}</dd></div>
@@ -1053,14 +1059,15 @@ async function sha256File(file: File) {
       @confirm="saveDraft"
       @closed="() => { if (!draftVisible) resetDraft(); }"
     >
+      <t-alert
+        v-if="draftErrorMessage"
+        class="draft-dialog__error"
+        theme="error"
+        :message="draftErrorMessage"
+      />
       <t-form label-align="top" class="draft-form">
-        <t-alert
-          v-if="errorMessage"
-          theme="error"
-          :message="errorMessage"
-        />
-        <t-form-item label="业务编号"><t-input v-model="draft.businessCode" placeholder="例如 ZY-202612-001" /></t-form-item>
-        <t-form-item label="准备原因类型">
+        <t-form-item label="业务编号" required-mark><t-input v-model="draft.businessCode" placeholder="例如 ZY-202612-001" /></t-form-item>
+        <t-form-item label="准备原因类型" required-mark>
           <t-select v-model="draft.reasonKind" :options="[
             { value: 'warranty_or_remediation', label: '质保、返修或缺陷整改' },
             { value: 'legal_or_compliance', label: '法律、合规或行政事项' },
@@ -1068,15 +1075,15 @@ async function sha256File(file: File) {
             { value: 'other_approved_necessary', label: '其他已批准必要准备' }
           ]" />
         </t-form-item>
-        <t-form-item label="事项名称"><t-input v-model="draft.title" placeholder="请输入事项简称" /></t-form-item>
-        <t-form-item label="资金当前持有主体">
+        <t-form-item label="事项名称" required-mark><t-input v-model="draft.title" placeholder="请输入事项简称" /></t-form-item>
+        <t-form-item label="资金当前持有主体" required-mark>
           <t-select
             :value="`${draft.fundHolderKind}:${draft.fundHolderId}`"
             :options="holderOptions"
             @change="(value: unknown) => chooseHolder(String(value))"
           />
         </t-form-item>
-        <t-form-item label="本次变化">
+        <t-form-item label="本次变化" required-mark>
           <t-select v-model="draft.entryKind" :disabled="!draft.reserveId" :options="[
             { value: 'establish', label: '建立准备' },
             { value: 'increase', label: '增加准备' },
@@ -1084,18 +1091,18 @@ async function sha256File(file: File) {
             { value: 'technical_reversal', label: '技术冲销' }
           ]" />
         </t-form-item>
-        <t-form-item v-if="draft.entryKind === 'release' || draft.entryKind === 'technical_reversal'" label="所调整的已确认准备">
+        <t-form-item v-if="draft.entryKind === 'release' || draft.entryKind === 'technical_reversal'" label="所调整的已确认准备" required-mark>
           <t-select v-model="draft.adjustsEntryId" :options="confirmedIncreaseOptions" />
         </t-form-item>
-        <t-form-item label="金额（元）">
+        <t-form-item label="金额（元）" required-mark>
           <JgMoneyInput
             v-model="draft.amountYuan"
             unit="yuan"
             placeholder="0.00"
           />
         </t-form-item>
-        <t-form-item label="业务发生日"><t-date-picker v-model="draft.occurredAt" /></t-form-item>
-        <t-form-item label="依据类型">
+        <t-form-item label="业务发生日" required-mark><t-date-picker v-model="draft.occurredAt" /></t-form-item>
+        <t-form-item label="依据类型" required-mark>
           <t-select
             v-model="draft.basisKind"
             :options="basisKindOptions"
@@ -1103,9 +1110,9 @@ async function sha256File(file: File) {
           />
         </t-form-item>
         <t-form-item label="关联业务单号（没有可留空，以所传附件为准）"><t-input v-model="draft.basisBusinessIdOrEvidenceSha256" placeholder="选填" /></t-form-item>
-        <t-form-item label="依据摘要" class="draft-form__full"><t-textarea v-model="draft.basisSummary" placeholder="请简述预留依据与核对要点" /></t-form-item>
-        <t-form-item label="本次登记原因" class="draft-form__full"><t-textarea v-model="draft.reason" placeholder="请说明本次建立或调整预留金的原因" /></t-form-item>
-        <t-form-item label="上传依据附件（合同/凭证/照片）" class="draft-form__full">
+        <t-form-item label="依据摘要" required-mark class="draft-form__full"><t-textarea v-model="draft.basisSummary" placeholder="请简述预留依据与核对要点" /></t-form-item>
+        <t-form-item label="本次登记原因" required-mark class="draft-form__full"><t-textarea v-model="draft.reason" placeholder="请说明本次建立或调整预留金的原因" /></t-form-item>
+        <t-form-item label="上传依据附件（合同/凭证/照片）" required-mark class="draft-form__full">
           <t-upload v-model="evidenceFiles" theme="file-flow" :auto-upload="false" :multiple="false" :upload-button="null" :cancel-upload-button="null" tips="依据文件将在提交登记时一并上传。" />
         </t-form-item>
       </t-form>
@@ -1117,8 +1124,10 @@ async function sha256File(file: File) {
       :description="actionDescription"
       :confirm-theme="pendingAction === 'return' ? 'danger' : 'primary'"
       :loading="submitting"
+      :error="actionErrorMessage"
       :require-reason="pendingAction === 'return'"
       @confirm="executeAction"
+      @cancel="actionErrorMessage = ''"
     />
   </section>
 </template>
@@ -1141,6 +1150,10 @@ async function sha256File(file: File) {
   gap: var(--jg-space-md);
 }
 
+.draft-dialog__error {
+  margin-bottom: var(--jg-space-md);
+}
+
 .draft-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1149,6 +1162,15 @@ async function sha256File(file: File) {
   overflow-y: auto;
   padding-right: var(--jg-space-xs);
   padding-bottom: var(--jg-space-md);
+}
+
+.draft-form :deep(.t-form__item) {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.draft-form :deep(.t-date-picker) {
+  width: 100%;
 }
 
 .draft-form__full {

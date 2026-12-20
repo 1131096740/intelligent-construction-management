@@ -1,3 +1,4 @@
+import type { RoleKey } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
@@ -418,6 +419,55 @@ export function filterArchiveLedgerRows(
       matchesKeyword
     );
   });
+}
+
+export const ARCHIVE_PAYMENT_DOWNLOAD_ROLE_KEYS = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "comprehensive_director",
+  "project_manager"
+]);
+
+export function isPaymentArchiveRow(
+  row: Pick<ArchiveLedgerRow, "id" | "documentType" | "targetPath">
+): boolean {
+  return (
+    row.documentType === "付款凭证" ||
+    row.documentType === "付款PDF留档" ||
+    row.id.startsWith("voucher-") ||
+    Boolean(row.targetPath?.startsWith("/付款管理/"))
+  );
+}
+
+export function resolveEffectiveArchiveDownloadAccess(
+  row: Pick<ArchiveLedgerRow, "id" | "documentType" | "targetPath" | "canDownload" | "disabledReason">,
+  actorRoleKeys: readonly RoleKey[] | undefined
+): { canDownload: boolean; disabledReason: string | null } {
+  if (!row.canDownload) {
+    return {
+      canDownload: false,
+      disabledReason: row.disabledReason ?? "当前资料暂不可下载"
+    };
+  }
+  if (isPaymentArchiveRow(row)) {
+    const hasPaymentReadRole = (actorRoleKeys ?? []).some((role) =>
+      ARCHIVE_PAYMENT_DOWNLOAD_ROLE_KEYS.has(role)
+    );
+    if (!hasPaymentReadRole) {
+      return {
+        canDownload: false,
+        disabledReason: "当前账号岗位无权预览或下载该付款档案（需财务、项目经理或管理层权限）"
+      };
+    }
+  }
+  return {
+    canDownload: true,
+    disabledReason: null
+  };
 }
 
 export function archiveDownloadActionDisabledReason(row: Pick<ArchiveLedgerRow, "canDownload" | "disabledReason">): string {

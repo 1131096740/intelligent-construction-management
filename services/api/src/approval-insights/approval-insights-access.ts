@@ -29,6 +29,14 @@ const CONTRACT_FULL_NON_ADMIN_ROLES = new Set<RoleKey>([
   "contract_director",
   "contract_staff",
   "budget_director",
+  "budget_staff",
+  "material_director",
+  "material_staff",
+  "engineering_department_director",
+  "engineering_department_member",
+  "engineering_director",
+  "engineering_foreman",
+  "engineering_tech",
   "finance_director",
   "finance_staff",
   "finance_accountant",
@@ -318,7 +326,7 @@ export function canReadContractVersionDraft(
   if (version.status !== "draft" || version.firstSubmittedAt) {
     return true;
   }
-  if (ownerUserId === actorUserId || scopes.isGlobalSuperAdmin) {
+  if (ownerUserId === actorUserId) {
     return true;
   }
   return scopes.effectiveRoleKeys.some(
@@ -344,7 +352,7 @@ export async function canReadContractFullRecord(
   if (!visibleProjectSet.has(contract.projectId)) {
     return { allowed: false, scopes };
   }
-  if (scopes.isGlobalSuperAdmin || contract.ownerUserId === actorUserId) {
+  if (contract.ownerUserId === actorUserId) {
     return { allowed: true, scopes };
   }
   if (scopes.effectiveRoleKeys.some((role) => CONTRACT_FULL_NON_ADMIN_ROLES.has(role))) {
