@@ -210,7 +210,7 @@ async function submitWriteOff() {
     header="发起坏账核销申请"
     width="min(640px, 94vw)"
     :confirm-btn="{ content: '提交多人审批', theme: 'danger', loading: submitting, disabled: uploading }"
-    :close-on-esc-keydown="false"
+    :close-on-esc-keydown="!(submitting || uploading)"
     :close-on-overlay-click="false"
     destroy-on-close
     @confirm="submitWriteOff"

@@ -872,18 +872,22 @@ onMounted(() => {
             aria-label="筛选来源类型"
             @change="loadOutbound"
           />
-          <t-checkbox
-            v-model="outboundFilters.overdueOnly"
-            @change="loadOutbound"
-          >
-            仅看已逾期
-          </t-checkbox>
-          <t-checkbox
-            v-model="outboundFilters.onlyOutstanding"
-            @change="loadOutbound"
-          >
-            仅看未还清
-          </t-checkbox>
+          <div class="loan-ledger__filter-check">
+            <t-checkbox
+              v-model="outboundFilters.overdueOnly"
+              @change="loadOutbound"
+            >
+              仅看已逾期
+            </t-checkbox>
+          </div>
+          <div class="loan-ledger__filter-check">
+            <t-checkbox
+              v-model="outboundFilters.onlyOutstanding"
+              @change="loadOutbound"
+            >
+              仅看未还清
+            </t-checkbox>
+          </div>
           <t-tag
             v-if="outboundFilters.counterpartyKey"
             theme="primary"
@@ -908,12 +912,14 @@ onMounted(() => {
           @search="loadEmployeeLoans"
           @reset="resetEmployeeFilters"
         >
-          <t-checkbox
-            v-model="employeeFilters.onlyOutstanding"
-            @change="loadEmployeeLoans"
-          >
-            仅看未清余额
-          </t-checkbox>
+          <div class="loan-ledger__filter-check">
+            <t-checkbox
+              v-model="employeeFilters.onlyOutstanding"
+              @change="loadEmployeeLoans"
+            >
+              仅看未清余额
+            </t-checkbox>
+          </div>
         </JgFilterBar>
 
         <!-- Tab 3: 我们欠别人（外部垫资借入） -->
@@ -929,12 +935,14 @@ onMounted(() => {
           @search="loadInbound"
           @reset="resetInboundFilters"
         >
-          <t-checkbox
-            v-model="inboundFilters.onlyOutstanding"
-            @change="loadInbound"
-          >
-            仅看未还清
-          </t-checkbox>
+          <div class="loan-ledger__filter-check">
+            <t-checkbox
+              v-model="inboundFilters.onlyOutstanding"
+              @change="loadInbound"
+            >
+              仅看未还清
+            </t-checkbox>
+          </div>
           <template #actions>
             <t-space
               v-if="!permissions.isReadOnly || permissions.canOpenFundAccounts"
@@ -989,12 +997,14 @@ onMounted(() => {
             aria-label="筛选内部互转类型"
             @change="loadCompanyTransfers"
           />
-          <t-checkbox
-            v-model="companyTransferFilters.onlyOutstanding"
-            @change="loadCompanyTransfers"
-          >
-            仅看未还清借款
-          </t-checkbox>
+          <div class="loan-ledger__filter-check">
+            <t-checkbox
+              v-model="companyTransferFilters.onlyOutstanding"
+              @change="loadCompanyTransfers"
+            >
+              仅看未还清借款
+            </t-checkbox>
+          </div>
           <template #actions>
             <t-button
               variant="outline"
@@ -2100,6 +2110,12 @@ onMounted(() => {
 
 .loan-ledger__filter-select {
   width: var(--jg-layout-form-field-min-width-wide);
+}
+
+.loan-ledger__filter-check {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--jg-layout-control-height);
 }
 
 .loan-ledger__tab-totals {

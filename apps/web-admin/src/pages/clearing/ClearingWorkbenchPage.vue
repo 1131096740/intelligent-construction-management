@@ -1419,7 +1419,7 @@ function formatCompactDateTime(value: string | null | undefined) {
       header="新建清分事项"
       width="min(680px, 94vw)"
       :confirm-btn="{ loading: submitting }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!submitting"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="saveCase"
@@ -1452,7 +1452,7 @@ function formatCompactDateTime(value: string | null | undefined) {
       :header="editingEvent ? '修改扣款对账草稿' : '新增扣款对账草稿'"
       width="min(680px, 94vw)"
       :confirm-btn="{ loading: submitting }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!submitting"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="saveEvent"

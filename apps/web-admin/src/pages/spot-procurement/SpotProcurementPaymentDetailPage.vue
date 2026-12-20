@@ -3579,7 +3579,7 @@ function canInvalidateInvoiceRow(row: {
         v-model:visible="payerVisible"
         header="维护我方付款主体"
         width="min(640px, 94vw)"
-        :close-on-esc-keydown="false"
+        :close-on-esc-keydown="!actionBusy"
         :close-on-overlay-click="false"
         destroy-on-close
         :confirm-btn="{ content: '确认变更', loading: actionBusy }"

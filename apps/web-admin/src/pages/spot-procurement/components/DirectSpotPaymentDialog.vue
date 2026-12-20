@@ -691,7 +691,7 @@ async function submit(submitImmediately: boolean) {
     :header="dialogHeader"
     width="min(820px, 95vw)"
     placement="center"
-    :close-on-esc-keydown="false"
+    :close-on-esc-keydown="!(busy || uploading)"
     :close-on-overlay-click="false"
     destroy-on-close
     :footer="false"

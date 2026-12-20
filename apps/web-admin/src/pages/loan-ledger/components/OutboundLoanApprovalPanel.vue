@@ -307,7 +307,7 @@ function submitWithdraw() {
       v-model:visible="rejectDialogVisible"
       header="确认驳回审批"
       :confirm-btn="{ content: '确认驳回', theme: 'danger', loading: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitReject"
@@ -338,8 +338,8 @@ function submitWithdraw() {
     <t-dialog
       v-model:visible="withdrawDialogVisible"
       header="确认撤回审批申请"
-      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: busy }"
-      :close-on-esc-keydown="false"
+      :confirm-btn="{ content: '确认撤回', theme: 'danger', loading: busy }"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitWithdraw"

@@ -129,15 +129,30 @@ const createSaveStatus = ref("");
 const createEditorPending = ref(false);
 const createEditorBuffered = ref(false);
 const createCloseConfirm = ref(false);
+const createLineEditorRef = ref<{ commitActiveEdit?: () => Promise<void> }>();
+function cleanDepartmentText(value?: string | null): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed === "未分配部门" || trimmed === "未分配") return "";
+  return trimmed;
+}
+const visibleApplicationTextSuggestions = computed(() =>
+  applicationTextSuggestions.value
+    .map((suggestion) => {
+      const department = cleanDepartmentText(suggestion.applicationDepartment);
+      const name = (suggestion.applicationName ?? "").trim();
+      const label = [department, name].filter(Boolean).join(" · ");
+      return { ...suggestion, cleanDepartment: department, cleanName: name, label };
+    })
+    .filter((suggestion) => Boolean(suggestion.label))
+);
 const hasUnsavedCreate = computed(() => createEditorBuffered.value || submissionUncertain.value ||
   (savedRequestDraft.value ? JSON.stringify(createForm) !== savedCreateSignature :
     createForm.lines.some(row => ["materialName", "specification", "unit", "quantity", "estimatedUnitPrice", "estimatedAmount", "note"].some(key => row[key]?.trim())) ||
-    [createForm.applicationDepartment, createForm.applicationName, createForm.requestedArrivalAt, createForm.estimatedTotalAmount, createForm.reason, createForm.note].some(value => value.trim())));
+    [cleanDepartmentText(createForm.applicationDepartment), createForm.applicationName, createForm.requestedArrivalAt, createForm.estimatedTotalAmount, createForm.reason, createForm.note].some(value => value.trim())));
 function createEditorInput(state: {pending: boolean; edited: boolean}) {
   createEditorPending.value = state.pending;
   createEditorBuffered.value = state.pending && (createEditorBuffered.value || state.edited);
-  if (createEditorBuffered.value) {clearTimeout(createSaveTimer); createSaveStatus.value = "当前单元格尚未确认，请按Tab或Enter后保存";}
-  else queueCreateSave();
+  if (!createEditorBuffered.value) queueCreateSave();
 }
 function closeCreate() {
   if (createBusy.value) return;
@@ -352,7 +367,9 @@ function writeRecoveryNow() {
   if (!recoveryReady.value || !recovery) return false;
   try {
     recovery.save({ form: createForm, id: localDraftId.value, uncertain: submissionUncertain.value, serverDraft: savedRequestDraft.value });
-    recoveryMessage.value = "填写已暂存本机，保存草稿后才能在其他设备继续。";
+    recoveryMessage.value = hasUnsavedCreate.value
+      ? "填写已暂存本机，保存草稿后才能在其他设备继续。"
+      : "";
     return true;
   } catch { recoveryMessage.value = "本机暂存失败，请保留当前页面并检查浏览器存储或其他已打开页面。"; return false; }
 }
@@ -513,7 +530,7 @@ const summary = computed(() => {
   };
 });
 
-const createDisabledReason = computed(() => {
+const createHardDisabledReason = computed(() => {
   if (!recoveryReady.value) return "正在恢复本机填写，请稍候。";
   if (submissionUncertain.value) return "上次保存结果待确认，请关闭窗口，到采购台账核对本次草稿，确认前不要重复创建。";
   if (fileBusy.quotation || fileBusy.photo) return "附件原文件仍在处理，请完成添加后保存。";
@@ -526,6 +543,11 @@ const createDisabledReason = computed(() => {
     return capabilities.value.unavailableReason ?? "当前账号无权在该项目新建零星采购。";
   }
   if (!entryDefinitions.value) return "零采填写定义尚未读取完成。";
+  return "";
+});
+
+const createDisabledReason = computed(() => {
+  if (createHardDisabledReason.value) return createHardDisabledReason.value;
   if (!createForm.lines.length) return "请至少填写一条材料明细。";
   for (const [index, line] of createForm.lines.entries()) {
     const rowNumber = index + 1;
@@ -534,6 +556,10 @@ const createDisabledReason = computed(() => {
   }
   return "";
 });
+
+const createSaveButtonDisabled = computed(() =>
+  createBusy.value || Boolean(createEditorPending.value ? createHardDisabledReason.value : createDisabledReason.value)
+);
 
 watch([createForm, entryDefinitions], queueCreateSave, {deep: true, flush: "post"});
 
@@ -733,7 +759,7 @@ async function openCreate() {
   resetCreateForm();
   localDraftId.value = crypto.randomUUID();
   submissionUncertain.value = false;
-  recoveryMessage.value = "正在恢复本机填写，请稍候。";
+  recoveryMessage.value = "";
   createError.value = "";
   createVisible.value = true;
   if (!creatableProjects.value.length) await loadReferenceData();
@@ -745,7 +771,13 @@ async function openCreate() {
     // A completed record starts an empty form; old window memory is never reused.
     await current.resume(async (saved) => {
       if (generation !== createOpenGeneration || current !== recovery || auth.user?.id !== owner || !createVisible.value) return;
-      if (saved) { Object.assign(createForm, saved.form); localDraftId.value = saved.id; submissionUncertain.value = saved.uncertain; savedRequestDraft.value = saved.serverDraft; }
+      if (saved) {
+        Object.assign(createForm, saved.form);
+        createForm.applicationDepartment = cleanDepartmentText(createForm.applicationDepartment);
+        localDraftId.value = saved.id;
+        submissionUncertain.value = saved.uncertain;
+        savedRequestDraft.value = saved.serverDraft;
+      }
       if (!createForm.projectId) createForm.projectId = creatableProjects.value.some((project) => project.id === filters.projectId)
         ? filters.projectId : creatableProjects.value.length === 1 ? creatableProjects.value[0]!.id : "";
       recoveryReady.value = true;
@@ -800,7 +832,7 @@ async function loadApplicationTextSuggestions(projectId: string) {
 function applyApplicationTextSuggestion(
   suggestion: SpotProcurementApplicationTextSuggestionReadModel
 ) {
-  createForm.applicationDepartment = suggestion.applicationDepartment;
+  createForm.applicationDepartment = cleanDepartmentText(suggestion.applicationDepartment);
   createForm.applicationName = suggestion.applicationName;
 }
 
@@ -832,11 +864,12 @@ function saveDraft(redirectToSubmit = false) {
 }
 
 async function persistDraft(automatic: boolean, redirectToSubmit = false) {
-  await nextTick();
-  if (createEditorPending.value && createEditorBuffered.value) {
-    createError.value = "请先按Tab或Enter确认当前单元格，填写仍保留，本次尚未保存";
-    return;
+  if (!automatic) {
+    await createLineEditorRef.value?.commitActiveEdit?.();
   }
+  await nextTick();
+  createEditorPending.value = false;
+  createEditorBuffered.value = false;
   const requestedSignature = JSON.stringify(createForm);
   clearTimeout(createSaveTimer);
   if (createBusy.value) return;
@@ -886,7 +919,7 @@ async function persistDraft(automatic: boolean, redirectToSubmit = false) {
             line: entryDefinitions.value.line.version
           }
         : undefined,
-      applicationDepartment: submittedForm.applicationDepartment.trim() || undefined,
+      applicationDepartment: cleanDepartmentText(submittedForm.applicationDepartment) || undefined,
       applicationName: submittedForm.applicationName.trim() || undefined,
       requestedArrivalAt: submittedForm.requestedArrivalAt || null,
       estimatedTotalAmount: submittedForm.estimatedTotalAmount?.trim() || null,
@@ -1451,7 +1484,7 @@ onMounted(() => {
       width="min(1180px, 94vw)"
       :close-on-overlay-click="false"
       :close-btn="!createBusy"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!createBusy"
       destroy-on-close
       @close="closeCreate"
     >
@@ -1466,7 +1499,7 @@ onMounted(() => {
         <t-button
           variant="outline"
           :loading="createBusy && !createRedirectToSubmit"
-          :disabled="createBusy || Boolean(createDisabledReason)"
+          :disabled="createSaveButtonDisabled"
           @click="saveDraft(false)"
         >
           保存草稿
@@ -1474,20 +1507,26 @@ onMounted(() => {
         <t-button
           theme="primary"
           :loading="createBusy && createRedirectToSubmit"
-          :disabled="createBusy || Boolean(createDisabledReason)"
+          :disabled="createSaveButtonDisabled"
           @click="saveDraft(true)"
         >
           保存并前往提交审批
         </t-button>
       </template>
-      <p role="status">
+      <p
+        v-if="createSaveStatus"
+        role="status"
+      >
         {{ createSaveStatus }}
       </p>
       <div
         class="create-form"
         :inert="createBusy || !recoveryReady || undefined"
       >
-        <p role="status">
+        <p
+          v-if="recoveryMessage"
+          role="status"
+        >
           {{ recoveryMessage }}
         </p>
         <t-popconfirm
@@ -1507,7 +1546,7 @@ onMounted(() => {
           />
         </div>
         <div class="form-grid">
-          <label class="form-field">
+          <label class="form-field form-field--wide">
             <span>项目 <b aria-hidden="true">*</b></span>
             <t-select
               :value="createForm.projectId"
@@ -1526,70 +1565,6 @@ onMounted(() => {
             >{{ createProjectFieldError }}</small>
             <small v-if="projectLockedByAttachments">附件属于当前项目；请先保存草稿，或移除附件后再切换项目。</small>
           </label>
-          <label class="form-field">
-            <span>申请部门（空白沿用本人部门）</span>
-            <t-input
-              v-model="createForm.applicationDepartment"
-              placeholder="如：工程部"
-            />
-          </label>
-          <label class="form-field">
-            <span>申请人（空白沿用本人姓名）</span>
-            <t-input
-              v-model="createForm.applicationName"
-              placeholder="留空则默认本人"
-            />
-          </label>
-          <section
-            v-if="applicationTextSuggestions.length"
-            class="form-field form-field--wide application-suggestions"
-          >
-            <span>同项目历史填写建议</span>
-            <div>
-              <t-button
-                v-for="suggestion in applicationTextSuggestions"
-                :key="suggestion.versionId"
-                size="small"
-                variant="outline"
-                @click="applyApplicationTextSuggestion(suggestion)"
-              >
-                {{ suggestion.applicationDepartment }} · {{ suggestion.applicationName }}
-              </t-button>
-            </div>
-            <small>仅复制文本，不创建账号或部门关系。</small>
-          </section>
-          <label class="form-field form-field--wide">
-            <span>要求采购到位日期（可空）</span>
-            <t-date-picker
-              v-model="createForm.requestedArrivalAt"
-              value-type="YYYY-MM-DD"
-            />
-            <small>未确定可留空。</small>
-          </label>
-          <label class="form-field form-field--wide"><span>申请预计总金额（元，可空）</span><t-input
-            v-model="createForm.estimatedTotalAmount"
-            placeholder="未确定请留空；仅供采购核对"
-            @blur="createFieldTouched.estimatedTotalAmount = true"
-          /><small
-            v-if="createAmountFieldError"
-            class="create-field-error"
-            role="alert"
-          >{{ createAmountFieldError }}</small></label>
-          <label class="form-field form-field--wide">
-            <span>物资用途及采购原因（可空）</span>
-            <t-textarea
-              v-model="createForm.reason"
-              :autosize="{ minRows: 2, maxRows: 5 }"
-              placeholder="说明现场为什么需要本次零星采购"
-            />
-          </label>
-          <label class="form-field form-field--wide">
-            <span>备注（可选）</span>
-            <t-textarea
-              v-model="createForm.note"
-              :autosize="{ minRows: 2, maxRows: 4 }"
-            />
-          </label>
         </div>
         <t-alert
           v-if="createForm.projectId && !capabilityBusy && (!capabilities?.enabled || !capabilities?.canCreate)"
@@ -1598,46 +1573,122 @@ onMounted(() => {
           :message="capabilities?.unavailableReason || '当前账号没有该项目的发起权限。'"
         />
         <ProcurementLineEditor
+          ref="createLineEditorRef"
           :key="localDraftId"
           v-model="createForm.lines"
           @editor-input="createEditorInput"
         />
-        <section class="attachment-section">
-          <div>
-            <h3>报价单、材料清单或其他说明附件（可选）</h3>
-            <p>{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。</p>
+        <details class="create-optional-section">
+          <summary>更多选填信息（申请部门、申请人、要求到位日期、预计总金额、用途、备注与附件）</summary>
+          <div class="create-optional-section__body">
+            <div class="form-grid">
+              <label class="form-field">
+                <span>申请部门（空白沿用本人部门）</span>
+                <t-input
+                  v-model="createForm.applicationDepartment"
+                  placeholder="如：工程部"
+                />
+              </label>
+              <label class="form-field">
+                <span>申请人（空白沿用本人姓名）</span>
+                <t-input
+                  v-model="createForm.applicationName"
+                  placeholder="留空则默认本人"
+                />
+              </label>
+              <section
+                v-if="visibleApplicationTextSuggestions.length"
+                class="form-field form-field--wide application-suggestions"
+              >
+                <span>同项目历史填写建议</span>
+                <div>
+                  <t-button
+                    v-for="suggestion in visibleApplicationTextSuggestions"
+                    :key="suggestion.versionId"
+                    size="small"
+                    variant="outline"
+                    @click="applyApplicationTextSuggestion(suggestion)"
+                  >
+                    {{ suggestion.label }}
+                  </t-button>
+                </div>
+                <small>仅复制文本，不创建账号或部门关系。</small>
+              </section>
+              <label class="form-field">
+                <span>要求采购到位日期（可空）</span>
+                <t-date-picker
+                  v-model="createForm.requestedArrivalAt"
+                  value-type="YYYY-MM-DD"
+                />
+                <small>未确定可留空。</small>
+              </label>
+              <label class="form-field">
+                <span>申请预计总金额（元，可空）</span>
+                <t-input
+                  v-model="createForm.estimatedTotalAmount"
+                  placeholder="未确定请留空；仅供采购核对"
+                  @blur="createFieldTouched.estimatedTotalAmount = true"
+                />
+                <small
+                  v-if="createAmountFieldError"
+                  class="create-field-error"
+                  role="alert"
+                >{{ createAmountFieldError }}</small>
+              </label>
+              <label class="form-field form-field--wide">
+                <span>物资用途及采购原因（可空）</span>
+                <t-textarea
+                  v-model="createForm.reason"
+                  :autosize="{ minRows: 2, maxRows: 5 }"
+                  placeholder="说明现场为什么需要本次零星采购"
+                />
+              </label>
+              <label class="form-field form-field--wide">
+                <span>备注（可选）</span>
+                <t-textarea
+                  v-model="createForm.note"
+                  :autosize="{ minRows: 2, maxRows: 4 }"
+                />
+              </label>
+            </div>
+            <section class="attachment-section">
+              <div>
+                <h3>报价单、材料清单或其他说明附件（可选）</h3>
+                <p>{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。</p>
+              </div>
+              <DurableFilePicker
+                ref="quotationPicker"
+                v-model="quotationFiles"
+                :owner="auth.user?.id || ''"
+                :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:quotation` : ''"
+                :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+                :limit-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+                :disabled="createBusy || submissionUncertain || !recoveryReady"
+                :run-mutation="changeAttachments"
+                @busy="fileBusy.quotation = $event"
+              />
+            </section>
+            <section class="attachment-section">
+              <div>
+                <h3>现场参考照片（可选）</h3>
+                <p>{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitText }}；仅作申请参考，不作为实际采购凭证。</p>
+              </div>
+              <DurableFilePicker
+                ref="photoPicker"
+                v-model="referencePhotoFiles"
+                :owner="auth.user?.id || ''"
+                :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:photo` : ''"
+                :accept="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptAttribute"
+                :limit-bytes="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitBytes"
+                :disabled="createBusy || submissionUncertain || !recoveryReady"
+                :run-mutation="changeAttachments"
+                @busy="fileBusy.photo = $event"
+              />
+            </section>
           </div>
-          <DurableFilePicker
-            ref="quotationPicker"
-            v-model="quotationFiles"
-            :owner="auth.user?.id || ''"
-            :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:quotation` : ''"
-            :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-            :limit-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
-            :disabled="createBusy || submissionUncertain || !recoveryReady"
-            :run-mutation="changeAttachments"
-            @busy="fileBusy.quotation = $event"
-          />
-        </section>
-        <section class="attachment-section">
-          <div>
-            <h3>现场参考照片（可选）</h3>
-            <p>{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitText }}；仅作申请参考，不作为实际采购凭证。</p>
-          </div>
-          <DurableFilePicker
-            ref="photoPicker"
-            v-model="referencePhotoFiles"
-            :owner="auth.user?.id || ''"
-            :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:photo` : ''"
-            :accept="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptAttribute"
-            :limit-bytes="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitBytes"
-            :disabled="createBusy || submissionUncertain || !recoveryReady"
-            :run-mutation="changeAttachments"
-            @busy="fileBusy.photo = $event"
-          />
-        </section>
+        </details>
         <t-alert
-          v-if="createError || createDisabledReason"
+          v-if="createError || (!createEditorPending && createDisabledReason)"
           :theme="createError ? 'error' : 'warning'"
           :title="createError ? '草稿暂未保存' : '完成必填项后可保存'"
           :message="createError || createDisabledReason"
@@ -1648,16 +1699,15 @@ onMounted(() => {
     <t-dialog
       :visible="createCloseConfirm"
       header="当前填写尚未保存"
-      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
       destroy-on-close
-      confirm-btn="放弃未确认修改并关闭"
+      :confirm-btn="{ content: '放弃未确认修改并关闭', theme: 'danger' }"
       cancel-btn="保留当前填写"
       @confirm="discardCreate"
       @cancel="keepCreate"
       @close="keepCreate"
     >
-      当前单元格或草稿还有未保存修改。本机暂存不代表服务器已保存；请先确认单元格，再保存草稿。
+      当前单元格或草稿还有未保存修改。本机暂存不代表服务器已保存；点击「保留当前填写」可继续编辑并保存草稿。
     </t-dialog>
   </section>
 </template>
@@ -1839,6 +1889,26 @@ onMounted(() => {
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
+}
+
+.create-optional-section {
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+}
+
+.create-optional-section summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.create-optional-section__body {
+  display: grid;
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
 }
 
 .export-error {
