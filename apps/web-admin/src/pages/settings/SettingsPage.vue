@@ -1220,6 +1220,15 @@ function submitCanvasSignature(signature: File) {
   text-align: right;
 }
 
+@container jg-page (max-width: 1080px) {
+  .account-grid,
+  .approval-flow-grid,
+  .dictionary-grid,
+  .config-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @container jg-page (max-width: 900px) {
   .settings-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -1239,19 +1248,9 @@ function submitCanvasSignature(signature: File) {
 }
 
 @container jg-page (max-width: 840px) {
-  .account-grid {
-    grid-template-columns: 1fr;
-  }
-
   .account-session-actions {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .approval-flow-grid,
-  .dictionary-grid,
-  .config-grid {
-    grid-template-columns: 1fr;
   }
 
   .dictionary-group dl,

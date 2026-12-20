@@ -183,6 +183,11 @@
             <small>{{ executionVoucherFileSummary }}</small>
           </div>
         </div>
+        <t-alert
+          v-if="executionValidationError"
+          theme="error"
+          :message="executionValidationError"
+        />
         <div class="execution-actions">
           <t-button
             theme="primary"
@@ -240,6 +245,11 @@
             />
           </label>
         </div>
+        <t-alert
+          v-if="financeValidationError"
+          theme="error"
+          :message="financeValidationError"
+        />
         <div class="execution-actions">
           <t-button
             theme="primary"
@@ -555,6 +565,8 @@ const loading = ref(false);
 const errorMessage = ref("");
 const actionMessage = ref("");
 const actionTone = ref<"success" | "error">("success");
+const executionValidationError = ref("");
+const financeValidationError = ref("");
 let executionDialogGeneration = 0;
 let executionOperationSequence = 0;
 let executionBusyOwnerId = 0;
@@ -1164,10 +1176,10 @@ function requestProjectExpenseExecution() {
       error: "",
       dialogGeneration: executionDialogGeneration
     });
+    executionValidationError.value = "";
     actionMessage.value = "";
   } catch (error) {
-    actionTone.value = "error";
-    actionMessage.value =
+    executionValidationError.value =
       formatUnknownApiError(error, "项目支出实付信息不完整");
   }
 }
@@ -1397,10 +1409,10 @@ function requestProjectExpenseFinance() {
       error: "",
       dialogGeneration: financeDialogGeneration
     });
+    financeValidationError.value = "";
     actionMessage.value = "";
   } catch (error) {
-    actionTone.value = "error";
-    actionMessage.value =
+    financeValidationError.value =
       formatUnknownApiError(error, "项目支出财务入账信息不完整");
   }
 }

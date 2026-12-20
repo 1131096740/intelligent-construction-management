@@ -166,20 +166,25 @@
         >
           我已核对员工本人及手机号
         </t-checkbox>
-        <t-textarea
-          v-model="reason"
-          label="处理说明"
-          placeholder="退回时请说明需要员工修改什么"
-          :maxlength="500"
-          :disabled="busy"
-        />
-        <t-input
-          v-model="password"
-          type="password"
-          placeholder="请输入本人当前登录密码"
-          autocomplete="current-password"
-          :disabled="busy"
-        />
+        <label class="application-field">
+          <span class="jg-field-label">处理说明</span>
+          <t-textarea
+            v-model="reason"
+            placeholder="退回时请说明需要员工修改什么"
+            :maxlength="500"
+            :disabled="busy"
+          />
+        </label>
+        <label class="application-field">
+          <span class="jg-field-label">当前账号登录密码</span>
+          <t-input
+            v-model="password"
+            type="password"
+            placeholder="请输入本人当前登录密码"
+            autocomplete="current-password"
+            :disabled="busy"
+          />
+        </label>
         <t-alert
           v-if="reviewMessage"
           theme="error"
@@ -346,6 +351,7 @@ async function reviewWithCapability(id: string, input: EmployeeReview) {
 .application-card { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
 .applications-content { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .application-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.application-field { display: grid; gap: var(--jg-space-xs); min-width: 0; }
 .role-row { padding: var(--jg-space-sm); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 h2 { font-size: var(--jg-font-size-section-title, 18px); overflow-wrap: anywhere; }
 </style>

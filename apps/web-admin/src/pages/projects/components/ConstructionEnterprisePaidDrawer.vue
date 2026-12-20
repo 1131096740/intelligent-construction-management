@@ -531,6 +531,7 @@ async function submitCorrectionRequest() {
     crossCorrectionWarning.value = response.crossCorrectionWarning ?? "";
     targetOpeningTreatment.value = response.targetOpeningTreatment ?? null;
     correctionStage.value = "confirm";
+    correctionError.value = "";
     message.value = crossedCorrection.value
       ? "更正已提出并检测到跨「余额核对更正」：须由财务主管核实余额后勾选仅更正业务台账并密码确认。"
       : "更正已提出（反转 + 重登），等待财务主管确认。";
@@ -736,6 +737,13 @@ async function submitCorrectionConfirmation() {
           theme="warning"
           message="更正已提出，须由财务主管在本人账号下确认。"
         />
+        <t-alert
+          v-else-if="correctionStage === 'confirm'"
+          theme="success"
+          :message="crossedCorrection
+            ? '更正已提出并检测到跨「余额核对更正」：须由财务主管核实余额后勾选仅更正业务台账并密码确认。'
+            : '更正已提出（反转 + 重登），等待财务主管确认。'"
+        />
         <label>
           更正后金额（元）
           <t-input
@@ -831,7 +839,7 @@ async function submitCorrectionConfirmation() {
         </label>
         <template v-if="correctionStage === 'confirm'">
           <t-alert
-            theme="normal"
+            theme="info"
             message="更正采用「反转 + 重登」：原记录保留，反向事实冲回后重登正确值；确认后两端汇总同步。"
           />
           <template v-if="crossedCorrection">

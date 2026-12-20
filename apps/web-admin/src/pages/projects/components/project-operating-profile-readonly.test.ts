@@ -58,6 +58,7 @@ function compileClientProfilePanel(): Vue.Component {
     "../../../api/business-entry.api": businessEntryApi,
     "../../../api/error-message": errorMessageModule,
     "../../../api/project-operating-profile.api": profileApi,
+    "../../../composables/useCompactViewport": { useMobileViewport: () => Vue.ref(false) },
     "../../../lib/date-display": { formatBeijingDate },
     "../../../lib/ledger-plain-text": ledgerPlainText
   };

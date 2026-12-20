@@ -1234,7 +1234,7 @@ function errorMessage(error: unknown, fallback: string) {
             : "外部合同、结算和付款只形成可复核不可变账本，不补造我方审批、用章或资金执行。" }}
         </p>
       </div>
-      <t-space>
+      <t-space break-line>
         <t-button
           v-if="data?.availableActions.includes('record_contract')"
           :theme="contractsOnly ? 'primary' : 'default'"
@@ -1325,7 +1325,7 @@ function errorMessage(error: unknown, fallback: string) {
               </t-tag>
             </template>
             <template #operation="{ row }">
-              <t-space size="small">
+              <t-space size="small" break-line>
                 <t-link
                   v-if="actionAvailable(row, 'confirm')"
                   theme="primary"
@@ -1404,7 +1404,7 @@ function errorMessage(error: unknown, fallback: string) {
               </t-tag>
             </template>
             <template #operation="{ row }">
-              <t-space size="small">
+              <t-space size="small" break-line>
                 <t-link
                   v-if="actionAvailable(row, 'confirm')"
                   theme="primary"
@@ -1479,7 +1479,7 @@ function errorMessage(error: unknown, fallback: string) {
               </t-tag>
             </template>
             <template #operation="{ row }">
-              <t-space size="small">
+              <t-space size="small" break-line>
                 <t-link
                   v-if="actionAvailable(row, 'confirm')"
                   theme="primary"
@@ -1571,22 +1571,26 @@ function errorMessage(error: unknown, fallback: string) {
             v-model="contractForm.amountYuan"
             label="合同金额（元）"
           />
-          <t-switch
-            v-model="contractForm.advanceAllowed"
-            label="冻结预付款约定"
-            :disabled="recordMode !== 'original'"
-          />
+          <label class="affiliate-ledger__switch-field">
+            <span class="jg-field-label">冻结预付款约定</span>
+            <t-switch
+              v-model="contractForm.advanceAllowed"
+              :disabled="recordMode !== 'original'"
+            />
+          </label>
           <template v-if="contractForm.advanceAllowed">
             <t-input
               v-model="contractForm.advanceLimitYuan"
               label="预付款上限（元）"
               :disabled="recordMode !== 'original'"
             />
-            <t-textarea
-              v-model="contractForm.advanceTermsSummary"
-              label="预付款约定摘要"
-              :disabled="recordMode !== 'original'"
-            />
+            <label class="affiliate-ledger__field">
+              <span class="jg-field-label">预付款约定摘要</span>
+              <t-textarea
+                v-model="contractForm.advanceTermsSummary"
+                :disabled="recordMode !== 'original'"
+              />
+            </label>
           </template>
         </template>
 
@@ -1723,17 +1727,19 @@ function errorMessage(error: unknown, fallback: string) {
           accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
           placeholder="选择外部合同、结算或付款依据"
         />
-        <t-textarea
-          :model-value="
-            recordType === 'contract'
-              ? contractForm.description
-              : recordType === 'settlement'
-                ? settlementForm.description
-                : paymentForm.description
-          "
-          label="说明"
-          @change="setDescription"
-        />
+        <label class="affiliate-ledger__field">
+          <span class="jg-field-label">说明</span>
+          <t-textarea
+            :model-value="
+              recordType === 'contract'
+                ? contractForm.description
+                : recordType === 'settlement'
+                  ? settlementForm.description
+                  : paymentForm.description
+            "
+            @change="setDescription"
+          />
+        </label>
         <t-alert
           v-if="recordError"
           theme="error"
@@ -1811,10 +1817,12 @@ function errorMessage(error: unknown, fallback: string) {
           :max="1"
           accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
         />
-        <t-textarea
-          v-model="supplementDescription"
-          label="补充依据说明"
-        />
+        <label class="affiliate-ledger__field">
+          <span class="jg-field-label">补充依据说明</span>
+          <t-textarea
+            v-model="supplementDescription"
+          />
+        </label>
         <t-alert
           v-if="supplementError"
           theme="error"
@@ -1877,7 +1885,21 @@ function errorMessage(error: unknown, fallback: string) {
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--jg-space-md);
+  padding: var(--jg-space-lg);
   padding-bottom: var(--jg-space-xl);
+}
+
+.affiliate-ledger__field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.affiliate-ledger__switch-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  justify-self: start;
 }
 
 @container jg-page (max-width: 1100px) {

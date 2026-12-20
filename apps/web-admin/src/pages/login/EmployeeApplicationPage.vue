@@ -190,4 +190,11 @@ async function changePasswordWithCapability() {
   display: block;
   font-weight: var(--jg-font-weight-regular);
 }
+
+@media (max-width: 767px) {
+  .application-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-sm);
+  }
+}
 </style>

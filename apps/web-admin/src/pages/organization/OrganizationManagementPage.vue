@@ -975,12 +975,25 @@ async function refreshPage() {
 }
 
 @container jg-page (max-width: 840px) {
+  .org-rules-toggle p {
+    left: 0;
+    right: auto;
+  }
+
   .organization-grid {
     grid-template-columns: 1fr;
   }
 
   .filter-bar {
-    grid-template-columns: 1fr;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .org-filter-keyword,
+  .org-filter-select {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: none;
   }
 }
 </style>

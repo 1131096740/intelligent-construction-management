@@ -835,7 +835,7 @@ async function submit() {
         </div>
 
         <t-alert
-          theme="normal"
+          theme="info"
           message="转我方一步确认后同步增加收款公司资金余额与项目资金池（核对后实收），不确认项目收入；我方后续再付下游不计入施工企业直接已付。"
         />
       </form>

@@ -211,6 +211,6 @@ async function updateOrganizationUserWithCapability(id: string, body: Parameters
 </template>
 
 <style scoped>
-.organization-details { display: grid; gap: var(--jg-space-md); }
+.organization-details { display: grid; gap: var(--jg-space-md); padding: var(--jg-space-lg); }
 .drawer-actions { display: flex; justify-content: flex-end; gap: var(--jg-space-sm); }
 </style>

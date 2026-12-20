@@ -1058,8 +1058,7 @@
   <t-dialog
     v-model:visible="costAttributionDialogVisible"
     :header="costAttributionReview ? '确认公共现金成本归属' : '发起公共现金成本归属'"
-    :confirm-btn="costAttributionReview ? '提交复核' : '发起确认'"
-    :loading="costAttributionBusy"
+    :confirm-btn="{ content: costAttributionReview ? '提交复核' : '发起确认', loading: costAttributionBusy }"
     width="520px"
     @confirm="costAttributionReview ? submitCostAttributionReview() : submitCostAttribution()"
   >

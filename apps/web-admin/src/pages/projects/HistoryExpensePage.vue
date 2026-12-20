@@ -734,6 +734,7 @@ function openVerify(row: HistoryExpenseRowReadModel) {
   verifyTarget.value = row;
   verifyOutcome.value = "verified";
   verifyNote.value = "";
+  verifyError.value = "";
   verifySource.value = String(row.values.sourceDescription ?? "");
   verifyDialog.value = true;
 }
@@ -742,15 +743,16 @@ async function submitVerify() {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.verify;
   if (!operationAllowed) {
-    toastWarning("当前岗位无历史费用核实权限");
+    verifyError.value = "当前岗位无历史费用核实权限";
     return;
   }
   const target = verifyTarget.value;
   if (!target) return;
   if (verifyOutcome.value !== "verified" && !verifyNote.value.trim()) {
-    MessageRenderer("请填写待核对或未发生的核实说明");
+    verifyError.value = "请填写待核对或未发生的核实说明";
     return;
   }
+  verifyError.value = "";
   actionLoading.value = true;
   try {
     detail.value = await verifyHistoryExpenseRow(
@@ -774,7 +776,7 @@ async function submitVerify() {
     await loadProject();
     await openBatch(batchId);
   } catch (error) {
-    message.value = formatUnknownApiError(error, "保存核实结果失败");
+    verifyError.value = formatUnknownApiError(error, "保存核实结果失败");
   } finally {
     actionLoading.value = false;
   }
@@ -783,6 +785,7 @@ async function submitVerify() {
 function openCorrection(row: HistoryExpenseRowReadModel) {
   correctionTarget.value = row;
   correctionReason.value = "";
+  correctionError.value = "";
   correctionAmount.value = String(row.values.amountYuan ?? "");
   correctionPaymentStatus.value = row.paymentStatus;
   correctionPaidAmount.value = String(row.values.paidAmountYuan ?? "");
@@ -798,9 +801,10 @@ async function submitCorrection() {
   const operationAllowed = currentCapability?.actions.correct;
   if (!operationAllowed || !detail.value || !correctionTarget.value) return;
   if (!correctionReason.value.trim()) {
-    toastWarning("请填写更正原因");
+    correctionError.value = "请填写更正原因";
     return;
   }
+  correctionError.value = "";
   actionLoading.value = true;
   try {
     detail.value = await correctHistoryExpenseRow(
@@ -827,7 +831,7 @@ async function submitCorrection() {
     await loadProject();
     await openBatch(batchId);
   } catch (error) {
-    message.value = formatUnknownApiError(error, "更正已入账历史费用失败");
+    correctionError.value = formatUnknownApiError(error, "更正已入账历史费用失败");
   } finally {
     actionLoading.value = false;
   }
@@ -835,6 +839,8 @@ async function submitCorrection() {
 
 const historyActionMode = ref<"confirm" | "activate" | null>(null);
 const historyActionError = ref("");
+const verifyError = ref("");
+const correctionError = ref("");
 
 const currentScopeLabel = computed(() => {
   if (scopeKind.value === "company") {
@@ -932,10 +938,6 @@ async function submitActivate(values: { password: string }) {
 
 function formatCreatedAt(value: string | null | undefined) {
   return formatBeijingDateTime(value);
-}
-
-function MessageRenderer(text: string) {
-  toastWarning(text);
 }
 
 onMounted(loadProjects);
@@ -1116,7 +1118,7 @@ onMounted(loadProjects);
       <div
         v-show="historyTab === 'import'"
         v-if="selectedScope && capability?.actions.manage"
-        class="history-pane history-form-pane jg-table-region"
+        class="history-pane history-form-pane"
       >
         <div class="history-import-inner">
           <p class="helper-text">
@@ -1162,16 +1164,17 @@ onMounted(loadProjects);
             预检 {{ precheck.summary.totalRows }} 行，阻断 {{ precheck.blockingRows }} 行，提醒
             {{ precheck.warningRows }} 行；起草前不写任何正式事实。
           </p>
-          <JgLedgerTable
-            row-key="rowNo"
-            size="small"
-            hover
-            :preferences="precheckTablePrefs"
-            :data="sortedPrecheckRows"
-            :loading="actionLoading"
-            @sort-change="handlePrecheckSortChange"
-            @reset-preferences="handleResetPrecheckPreferences"
-          >
+          <div class="jg-table-region">
+            <JgLedgerTable
+              row-key="rowNo"
+              size="small"
+              hover
+              :preferences="precheckTablePrefs"
+              :data="sortedPrecheckRows"
+              :loading="actionLoading"
+              @sort-change="handlePrecheckSortChange"
+              @reset-preferences="handleResetPrecheckPreferences"
+            >
             <template #rowNo="{ row }">{{ excelPreview?.worksheetRows[row.rowNo - 1] ?? row.rowNo }}</template>
             <template #purpose="{ row }"><JgLedgerSummaryCell :text="String(row.values.purpose ?? '')" /></template>
             <template #payeeName="{ row }">{{ rowPayeeName(row.values) }}</template>
@@ -1190,11 +1193,12 @@ onMounted(loadProjects);
               </t-tag>
             </template>
             <template #actions>—</template>
-          </JgLedgerTable>
+            </JgLedgerTable>
+          </div>
         </div>
       </div>
 
-      <div v-if="detail && historyTab === 'detail'" class="history-pane history-detail-pane jg-table-region">
+      <div v-if="detail && historyTab === 'detail'" class="history-pane history-detail-pane">
         <div class="history-detail-head">
           <div class="summary">
             <div><span>总行数</span><strong>{{ detail.totalRows }}</strong></div>
@@ -1222,16 +1226,17 @@ onMounted(loadProjects);
             </div>
           </div>
         </div>
-        <JgLedgerTable
-          row-key="id"
-          size="small"
-          hover
-          :preferences="detailTablePrefs"
-          :data="sortedDetailRows"
-          :loading="loading"
-          @sort-change="handleDetailSortChange"
-          @reset-preferences="handleResetDetailPreferences"
-        >
+        <div class="jg-table-region">
+          <JgLedgerTable
+            row-key="id"
+            size="small"
+            hover
+            :preferences="detailTablePrefs"
+            :data="sortedDetailRows"
+            :loading="loading"
+            @sort-change="handleDetailSortChange"
+            @reset-preferences="handleResetDetailPreferences"
+          >
           <template #businessRef="{ row }">
             <JgBusinessRecordLink
               :new-tab="true"
@@ -1288,11 +1293,13 @@ onMounted(loadProjects);
               />
             </t-space>
           </template>
-        </JgLedgerTable>
+          </JgLedgerTable>
+        </div>
       </div>
     </section>
 
     <t-dialog v-model:visible="correctionDialog" header="更正已入账历史费用" :confirm-btn="{ loading: actionLoading }" @confirm="submitCorrection">
+      <t-alert v-if="correctionError" theme="error" :message="correctionError" />
       <p v-if="correctionTarget" class="helper-text">
         第 {{ correctionTarget.rowNo }} 行 {{ correctionTarget.businessRef }} 已入账；更正会先冲销原事实再按新金额重登，原行和复核记录保留。
       </p>
@@ -1339,6 +1346,7 @@ onMounted(loadProjects);
     </t-dialog>
 
     <t-dialog v-model:visible="verifyDialog" header="核实历史费用行" :confirm-btn="{ loading: actionLoading }" @confirm="submitVerify">
+      <t-alert v-if="verifyError" theme="error" :message="verifyError" />
       <p v-if="verifyTarget" class="helper-text">
         第 {{ verifyTarget.rowNo }} 行 {{ verifyTarget.businessRef }}：{{ verifyTarget.values.purpose }}
       </p>

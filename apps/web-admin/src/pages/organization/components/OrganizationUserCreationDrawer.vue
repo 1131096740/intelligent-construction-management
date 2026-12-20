@@ -28,14 +28,6 @@
         <p class="creation-credential-hint">
           {{ createdResult.temporaryPassword ? '请通过线下安全渠道将该一次性随机初始密码告知本人，并提醒其 24 小时内首次登录立即修改。' : '请通过线下安全渠道提醒本人使用初始密码在 24 小时内首次登录并完成改密。' }}
         </p>
-        <div class="drawer-actions">
-          <t-button
-            theme="primary"
-            @click="acknowledgeAndClose"
-          >
-            {{ createdResult.temporaryPassword ? '我已知晓，关闭' : '完成并关闭' }}
-          </t-button>
-        </div>
       </template>
 
       <template v-else>
@@ -77,7 +69,7 @@
           :close="false"
         />
 
-        <t-form label-align="top">
+        <t-form class="user-creation-form" label-align="top">
           <BusinessEntryForm
             v-model="entryDraft"
             :definition="entryDefinition"
@@ -94,26 +86,35 @@
             />
           </t-form-item>
         </t-form>
-
-        <div class="drawer-actions">
-          <t-button
-            variant="outline"
-            :disabled="submitting"
-            @click="requestClose"
-          >
-            取消
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="submitting"
-            :disabled="hasNoDepartments"
-            @click="submitCreation"
-          >
-            创建人员和账号
-          </t-button>
-        </div>
       </template>
     </div>
+    <template #footer>
+      <template v-if="createdResult">
+        <t-button
+          theme="primary"
+          @click="acknowledgeAndClose"
+        >
+          {{ createdResult.temporaryPassword ? '我已知晓，关闭' : '完成并关闭' }}
+        </t-button>
+      </template>
+      <template v-else>
+        <t-button
+          variant="outline"
+          :disabled="submitting"
+          @click="requestClose"
+        >
+          取消
+        </t-button>
+        <t-button
+          theme="primary"
+          :loading="submitting"
+          :disabled="hasNoDepartments"
+          @click="submitCreation"
+        >
+          创建人员和账号
+        </t-button>
+      </template>
+    </template>
   </JgSlideDrawer>
 </template>
 
@@ -259,16 +260,12 @@ async function createOrganizationUserWithCapability(body: Parameters<typeof crea
   container-type: inline-size;
   display: grid;
   gap: var(--jg-space-md);
+  padding: var(--jg-space-lg);
 }
 
-.drawer-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.drawer-actions {
-  justify-content: flex-end;
+.user-creation-form {
+  display: grid;
+  gap: var(--jg-space-md);
 }
 
 .creation-credential-field {

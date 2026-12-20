@@ -92,9 +92,19 @@ withDefaults(defineProps<{
     background-image: none;
   }
 
+  .account-center {
+    padding: var(--jg-space-md);
+  }
+
   .account-panel {
+    padding: var(--jg-space-lg-plus) var(--jg-space-lg);
     background: var(--jg-color-bg-panel);
     backdrop-filter: none;
+  }
+
+  .account-link,
+  :deep(.account-link) {
+    min-height: 44px;
   }
 
   .account-page :deep(.site-filing-footer) {

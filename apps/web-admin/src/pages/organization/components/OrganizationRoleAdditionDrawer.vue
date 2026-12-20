@@ -414,6 +414,7 @@ async function applyOrganizationRoleAdditionWithCapability(body: Parameters<type
 .addition-drawer {
   container-name: organization-drawer;
   container-type: inline-size;
+  padding: var(--jg-space-lg);
 }
 
 .addition-section {

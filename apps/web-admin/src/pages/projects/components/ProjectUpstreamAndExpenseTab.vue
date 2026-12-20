@@ -496,16 +496,6 @@ defineExpose({ clearReceiptVoucherPicker });
           <h2>{{ receiptPanelTitle }}</h2>
           <p>{{ receiptPanelDescription }}</p>
         </div>
-        <t-button
-          v-if="canWriteUpstreamFunds"
-          theme="primary"
-          size="medium"
-          :loading="receiptSubmitting"
-          :disabled="receiptSubmitDisabled"
-          @click="emit('submit-receipt')"
-        >
-          {{ receiptSubmitButtonLabel }}
-        </t-button>
       </div>
 
       <t-alert
@@ -598,6 +588,18 @@ defineExpose({ clearReceiptVoucherPicker });
             :run-mutation="runPickerMutation"
             @update:model-value="emit('update:receiptVoucherFiles', $event)"
           />
+        </div>
+
+        <div class="operations-panel__actions">
+          <t-button
+            theme="primary"
+            size="medium"
+            :loading="receiptSubmitting"
+            :disabled="receiptSubmitDisabled"
+            @click="emit('submit-receipt')"
+          >
+            {{ receiptSubmitButtonLabel }}
+          </t-button>
         </div>
       </form>
 

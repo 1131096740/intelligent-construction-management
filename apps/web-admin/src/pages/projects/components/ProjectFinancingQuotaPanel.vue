@@ -81,17 +81,18 @@
     <t-card
       title="额度使用记录"
       :bordered="true"
-      class="financing-quota-card jg-table-region jg-table-region--standard"
+      class="financing-quota-card"
     >
-      <JgLedgerTable
-        row-key="id"
-        size="small"
-        :preferences="quotaTablePrefs"
-        :data="sortedQuotaRows"
-        empty="暂无项目垫资额度记录"
-        @sort-change="handleQuotaSortChange"
-        @reset-preferences="handleResetQuotaPreferences"
-      >
+      <div class="jg-table-region jg-table-region--standard">
+        <JgLedgerTable
+          row-key="id"
+          size="small"
+          :preferences="quotaTablePrefs"
+          :data="sortedQuotaRows"
+          empty="暂无项目垫资额度记录"
+          @sort-change="handleQuotaSortChange"
+          @reset-preferences="handleResetQuotaPreferences"
+        >
         <template #reason="{ row }">
           <div class="reason-cell">
             <JgLedgerSummaryCell :text="row.reason" />
@@ -194,7 +195,8 @@
             </t-button>
           </div>
         </template>
-      </JgLedgerTable>
+        </JgLedgerTable>
+      </div>
     </t-card>
 
     <ApprovalProgressPanel
@@ -207,20 +209,21 @@
     <t-card
       title="不可变资金使用记录"
       :bordered="true"
-      class="financing-quota-card jg-table-region jg-table-region--standard"
+      class="financing-quota-card"
     >
       <p class="usage-description">
         每笔实际付款保留自有资金、全部垫资额度与当前额度的借贷发生额，冲正也作为独立历史保留。
       </p>
-      <JgLedgerTable
-        row-key="key"
-        size="small"
-        :preferences="usageTablePrefs"
-        :data="sortedUsageRows"
-        empty="暂无垫资额度实际使用记录"
-        @sort-change="handleUsageSortChange"
-        @reset-preferences="handleResetUsagePreferences"
-      >
+      <div class="jg-table-region jg-table-region--standard">
+        <JgLedgerTable
+          row-key="key"
+          size="small"
+          :preferences="usageTablePrefs"
+          :data="sortedUsageRows"
+          empty="暂无垫资额度实际使用记录"
+          @sort-change="handleUsageSortChange"
+          @reset-preferences="handleResetUsagePreferences"
+        >
         <template #quota="{ row }">
           <div class="reason-cell">
             <strong>{{ row.quotaReason }}</strong>
@@ -257,7 +260,8 @@
         <template #occurredAt="{ row }">
           <span class="jg-mono-code">{{ formatDateTime(row.occurredAt) }}</span>
         </template>
-      </JgLedgerTable>
+        </JgLedgerTable>
+      </div>
     </t-card>
 
     <t-dialog
@@ -491,7 +495,9 @@
 
 <script setup lang="ts">
 import type { TableSort } from "tdesign-vue-next";
+import { getActivePinia } from "pinia";
 import type { RouteLocationRaw } from "vue-router";
+import { useAuthStore } from "../../../auth/auth.store";
 import { formatUnknownApiError } from "../../../api/error-message";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import {
@@ -738,15 +744,18 @@ const usageColumns: readonly JgLedgerColumnDefinition<UsageTableRow>[] = [
   { key: "occurredAt", label: "发生时间", defaultWidth: 168, minWidth: 140, cellRole: "time", sortable: true }
 ];
 
+const auth = getActivePinia() ? useAuthStore() : null;
 const quotaTablePrefs = useTablePreferences<ProjectFinancingQuotaRowReadModel>({
   pageId: "project-financing-quota-ledger",
   schemaVersion: 2,
+  userId: () => auth?.user?.id,
   columns: quotaColumns,
   defaultSort: DEFAULT_QUOTA_SORT
 });
 const usageTablePrefs = useTablePreferences<UsageTableRow>({
   pageId: "project-financing-quota-usage-ledger",
   schemaVersion: 2,
+  userId: () => auth?.user?.id,
   columns: usageColumns,
   defaultSort: DEFAULT_USAGE_SORT
 });

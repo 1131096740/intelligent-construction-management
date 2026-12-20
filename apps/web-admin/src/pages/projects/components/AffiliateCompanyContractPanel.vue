@@ -752,13 +752,15 @@ function errorMessage(error: unknown, fallback: string) {
           v-model="form.amountYuan"
           label="对上合同额（元）"
         />
-        <t-textarea
-          v-model="form.rightsObligationsSummary"
-          label="双方权利义务摘要"
-          :autosize="{ minRows: 4, maxRows: 8 }"
-          maxlength="2000"
-          :disabled="recordAttempted"
-        />
+        <label class="affiliate-company-contract__field">
+          <span class="jg-field-label">双方权利义务摘要</span>
+          <t-textarea
+            v-model="form.rightsObligationsSummary"
+            :autosize="{ minRows: 4, maxRows: 8 }"
+            maxlength="2000"
+            :disabled="recordAttempted"
+          />
+        </label>
         <t-upload
           v-model="signedFiles"
           theme="file"
@@ -840,6 +842,13 @@ function errorMessage(error: unknown, fallback: string) {
 .affiliate-company-contract__form {
   display: grid;
   gap: var(--jg-space-lg);
+  padding: var(--jg-space-lg);
+}
+
+.affiliate-company-contract__field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
 }
 
 @media (max-width: 767px) {

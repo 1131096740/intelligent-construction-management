@@ -1338,6 +1338,8 @@ defineExpose({
       header="登记业主结算"
       width="560px"
       :close-on-overlay-click="false"
+      :close-btn="!settlementSubmitting"
+      :close-on-esc-keydown="!settlementSubmitting"
       :confirm-btn="{
         content: '确认登记并入账',
         theme: 'primary',
@@ -1467,6 +1469,8 @@ defineExpose({
       :header="isSelfOperated ? '登记业主直接收款（入我方总包对公户）' : '登记业主付款'"
       :width="isSelfOperated ? '640px' : '560px'"
       :close-on-overlay-click="false"
+      :close-btn="!paymentSubmitting"
+      :close-on-esc-keydown="!paymentSubmitting"
       :confirm-btn="{
         content: '确认登记并入账',
         theme: 'primary',

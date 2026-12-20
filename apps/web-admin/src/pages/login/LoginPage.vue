@@ -87,14 +87,6 @@
         theme="error"
         :message="errorMessage"
       />
-      <div
-        v-if="showTwoFactorEscapeHint"
-        class="two-factor-escape"
-      >
-        <router-link class="account-link" to="/forgot-password">
-          短信验证不可用？董事长可前往使用恢复码应急逃生
-        </router-link>
-      </div>
       <div class="account-actions">
         <t-button
           theme="primary"
