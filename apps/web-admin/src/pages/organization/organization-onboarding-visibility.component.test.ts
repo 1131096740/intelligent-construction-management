@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import * as errorMessage from "../../api/error-message";
 import * as dateDisplay from "../../lib/date-display";
+import * as ledgerPlainText from "../../lib/ledger-plain-text";
 import * as tablePreferences from "../../app/use-table-preferences";
 import * as orgConfig from "./organization.config";
 import * as orgLedgerConfig from "./organization-ledger.config";
@@ -86,6 +87,7 @@ const EmployeeApplicationsCard = compile("./components/EmployeeApplicationsCard.
   "../../../auth/auth.store": { useAuthStore },
   "../../../app/use-table-preferences": tablePreferences,
   "../../../lib/date-display": dateDisplay,
+  "../../../lib/ledger-plain-text": ledgerPlainText,
   "../../../components/approval/ApprovalDocumentDownload.vue": { default: ApprovalDocumentDownloadStub },
   "../../../components/BusinessEntryForm.vue": { default: passthrough("entry-form") },
   "../../../components/JgFullscreenActionPage.vue": { default: passthrough("fullscreen-page") },
@@ -127,6 +129,7 @@ const PersonnelDetailsDrawer = compile("./components/PersonnelDetailsDrawer.vue"
     useUnsavedChangesGuard: () => ({ resetSubmitted: vi.fn(), markSubmitted: vi.fn(), confirmLeave: vi.fn() })
   },
   "../../../lib/date-display": dateDisplay,
+  "../../../lib/ledger-plain-text": ledgerPlainText,
   "../../../api/organization.api": {
     OrganizationApiError: class extends Error { status = 500; },
     fetchEmploymentHistory,

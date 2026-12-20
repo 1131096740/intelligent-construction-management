@@ -7,6 +7,7 @@ import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import { formatBeijingDate } from "../../../lib/date-display";
+import * as ledgerPlainText from "../../../lib/ledger-plain-text";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import * as errorMessageModule from "../../../api/error-message";
 import {
@@ -57,7 +58,8 @@ function compileClientProfilePanel(): Vue.Component {
     "../../../api/business-entry.api": businessEntryApi,
     "../../../api/error-message": errorMessageModule,
     "../../../api/project-operating-profile.api": profileApi,
-    "../../../lib/date-display": { formatBeijingDate }
+    "../../../lib/date-display": { formatBeijingDate },
+    "../../../lib/ledger-plain-text": ledgerPlainText
   };
   new Function("require", "exports", compiled)((name: string) => {
     if (Object.hasOwn(deps, name)) return deps[name];

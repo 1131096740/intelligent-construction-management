@@ -11,6 +11,7 @@ import { fetchProjectRoster, fetchProjectCreateCapability, fetchProjectUpdateCap
 const api = { fetchProjectRoster, fetchProjectCreateCapability, fetchProjectUpdateCapability, validateProjectCreation };
 import {useAuthStore} from "../../../auth/auth.store";
 import * as errors from "../../../api/error-message";
+import * as ledgerPlainText from "../../../lib/ledger-plain-text";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import {
   addProjectParticipatingCompany,
@@ -258,7 +259,8 @@ it("项目设置页在旧 3-scene mock 下默认保持外部施工企业模式�
     "../../../api/business-entry.api": { fetchBusinessEntryDefinition, validateBusinessEntryDraft },
     "../../../api/error-message": errors,
     "../../../api/project-operating-profile.api": operatingProfileApi,
-    "../../../lib/date-display": { formatBeijingDate }
+    "../../../lib/date-display": { formatBeijingDate },
+    "../../../lib/ledger-plain-text": ledgerPlainText
   });
 
   let boundExternal = false;
@@ -406,7 +408,8 @@ it("项目设置页支持切换绑定我方自营总包、锁定只读展示并�
     "../../../api/business-entry.api": { fetchBusinessEntryDefinition, validateBusinessEntryDraft },
     "../../../api/error-message": errors,
     "../../../api/project-operating-profile.api": operatingProfileApi,
-    "../../../lib/date-display": { formatBeijingDate }
+    "../../../lib/date-display": { formatBeijingDate },
+    "../../../lib/ledger-plain-text": ledgerPlainText
   });
 
   let boundSelfOperated = false;

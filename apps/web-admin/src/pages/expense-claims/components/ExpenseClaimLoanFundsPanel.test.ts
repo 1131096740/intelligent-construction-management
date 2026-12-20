@@ -173,10 +173,12 @@ describe("暂支备用金 / 借款前端页面与资金办理组件约束", () =
     expect(loanPanel).toContain("generate_expense_claim_loan_final_disbursement_pdf");
   });
 
-  it("资金账户页完整展示暂支放款、退回与冲销流水中文名称", () => {
-    expect(fundAccountsPage).toContain("employee_loan_disbursement: '暂支放款扣减'");
-    expect(fundAccountsPage).toContain("employee_loan_repayment: '暂支退回入账'");
-    expect(fundAccountsPage).toContain("employee_loan_repayment_reversal: '暂支退回冲销'");
+  it("资金账户页完整展示暂支放款、退回与冲销流水中文名称", async () => {
+    const { formatFundRegistrationKindLabel } = await import("../../funds/fund-account-ledger.helpers");
+    expect(fundAccountsPage).toContain("formatFundRegistrationKindLabel");
+    expect(formatFundRegistrationKindLabel("employee_loan_disbursement")).toBe("暂支放款扣减");
+    expect(formatFundRegistrationKindLabel("employee_loan_repayment")).toBe("暂支退回入账");
+    expect(formatFundRegistrationKindLabel("employee_loan_repayment_reversal")).toBe("暂支退回冲销");
   });
 
   it("账户读取报错时隐藏未完成期初核对的空态提示", () => {

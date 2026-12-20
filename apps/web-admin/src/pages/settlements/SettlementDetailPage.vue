@@ -68,8 +68,8 @@
         <div class="detail-cockpit__main">
       <ApprovalRejectionBanner
         business-type="settlement"
-        :business-id="settlementDetail.id"
-        :refresh-key="`${settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length}:${continuousApprovalSignal}`"
+        :business-id="settlementDetail.settlementId || settlementDetail.id"
+        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length}:${continuousApprovalSignal}`"
       />
       <nav
         class="detail-navigation"
