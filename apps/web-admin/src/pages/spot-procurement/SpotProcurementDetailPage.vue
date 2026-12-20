@@ -2502,6 +2502,7 @@ onBeforeUnmount(() => {
       confirm-btn="放弃未保存改动并关闭"
       cancel-btn="保留当前填写"
       @confirm="discardEdit"
+      @cancel="keepEdit"
       @close="keepEdit"
     >当前单元格或草稿还有未保存的修改。保留填写后可先确认单元格，再保存到服务器。</t-dialog>
 

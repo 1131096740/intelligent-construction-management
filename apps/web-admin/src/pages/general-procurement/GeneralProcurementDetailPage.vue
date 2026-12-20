@@ -12,6 +12,7 @@ import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/c
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -334,6 +335,7 @@ async function deleteDraft() {
   try {
     const row = detail.value;
     await deleteProcurementDraftWithCapability(row.id, row.revision);
+    toastSuccess("采购草稿已删除");
     await router.replace("/综合采购申请");
   } catch (cause) {
     error.value = formatUnknownApiError(cause, "删除草稿失败，请刷新后重试");
@@ -372,6 +374,7 @@ async function confirmAbandon() {
     const row = detail.value;
     await abandonProcurementWithCapability(row.id, row.revision, reason);
     abandonVisible.value = false;
+    toastSuccess("综合采购申请已放弃，原记录已移至「已结束」视图保留留痕");
     await router.replace("/综合采购申请");
   } catch (cause) {
     dialogError.value = formatUnknownApiError(cause, "放弃采购申请失败，请刷新后重试");
@@ -390,6 +393,7 @@ async function submit() {
   await runDialogAction(async () => {
     await submitProcurementWithCapability(detail.value!.id, detail.value!.revision);
     submitVisible.value = false;
+    toastSuccess("综合采购申请已提交审批");
   });
 }
 
@@ -443,6 +447,7 @@ async function decide(
       ...selfReview
     });
     review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
+    toastSuccess(decision === "approve" ? "审批已通过" : "已退回修改");
     continuousApprovalSignal.value += 1;
     if (route.params.procurementId === procurementId) await load();
   } catch (cause) {
@@ -463,6 +468,7 @@ async function withdraw() {
     if (!withdrawReason.value.trim()) throw new Error("请填写撤回原因");
     await withdrawProcurementWithCapability(detail.value!.id, detail.value!.revision, withdrawReason.value.trim());
     withdrawVisible.value = false;
+    toastSuccess("综合采购申请已撤回");
   });
 }
 
@@ -497,6 +503,7 @@ async function archive() {
       archiveNote.value.trim()
     );
     archiveVisible.value = false;
+    toastSuccess("采购资料已归档");
   });
 }
 function openPayment() {
@@ -530,6 +537,7 @@ async function confirmClose() {
     await closeProcurementWithCapability(detail.value!.id, detail.value!.revision, closeReason.value);
     closeVisible.value = false;
     closeReason.value = "";
+    toastSuccess("综合采购已标记办结");
   });
 }
 
@@ -554,6 +562,7 @@ async function cancelPayment() {
     if (!cancelReason.value.trim()) throw new Error("请填写撤销原因");
     await cancelProcurementPaymentWithCapability(detail.value!.id, cancelClaimId.value, cancelReason.value.trim());
     cancelVisible.value = false;
+    toastSuccess("已撤销付款草稿");
   });
 }
 
@@ -620,6 +629,15 @@ onMounted(load);
 </script>
 <template>
   <section class="procurement-detail jg-responsive-detail">
+    <div class="detail-back-bar">
+      <t-button
+        variant="text"
+        size="small"
+        @click="router.push('/综合采购申请')"
+      >
+        ← 返回综合采购申请
+      </t-button>
+    </div>
     <JgResultState
       :loading="loading"
       :error="loadError"
@@ -645,13 +663,6 @@ onMounted(load);
           :amount-label="detail.requestProtocolVersion === 2 ? '整单独立预计金额' : '原申请金额（参考）'"
         >
           <template #actions>
-            <t-button
-              variant="outline"
-              size="small"
-              @click="router.push('/综合采购申请')"
-            >
-              返回综合采购申请
-            </t-button>
             <ApprovalDocumentDownload
               business-type="general_procurement"
               :business-id="detail.id"
@@ -1148,6 +1159,10 @@ onMounted(load);
   margin: 0 0 14px;
   color: var(--jg-color-text-secondary);
   font-size: 12px;
+}
+.detail-back-bar {
+  display: flex;
+  align-items: center;
 }
 .procurement-facts {
   display: grid;

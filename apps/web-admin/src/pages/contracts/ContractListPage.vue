@@ -270,7 +270,7 @@
         >
           <template #contractNo="{ row }">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="false"
               :to="recordRouteLocation(row)"
               :label="row.contractNo"
               mono
@@ -333,7 +333,7 @@
                 :to="recordRouteLocation(row)"
                 size="small"
                 :label="recordActionLabel(row)"
-                :new-tab="true"
+                :new-tab="false"
               />
               <t-link
                 v-else
@@ -356,7 +356,7 @@
                 :route-context="{ signedChange: true }"
                 size="small"
                 label="补充/变更"
-                :new-tab="true"
+                :new-tab="false"
               />
             </div>
           </template>
@@ -439,7 +439,7 @@
                     appearance="mobile-primary"
                     size="small"
                     :label="recordActionLabel(row)"
-                    :new-tab="true"
+                    :new-tab="false"
                   />
                   <t-button
                     v-else
@@ -463,7 +463,7 @@
                     :route-context="{ signedChange: true }"
                     size="small"
                     label="补充/变更"
-                    :new-tab="true"
+                    :new-tab="false"
                   />
                 </template>
               </JgMobileRecordCard>
@@ -548,7 +548,6 @@ import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   formatCentsBigIntYuan,
   sumDisplayAmounts
@@ -1184,7 +1183,7 @@ function applyContractStatusPreset(status: string) {
 }
 
 function goNewContract() {
-  openRouteInNewTab(router, "/合同工作台/新建");
+  void router.push("/合同工作台/新建");
 }
 
 function handleNewContractOption(option: DropdownOption) {
@@ -1194,7 +1193,7 @@ function handleNewContractOption(option: DropdownOption) {
     return;
   }
   if ((value === "outside" || value === "upward") && !isSelectedProjectSelfOperated.value) {
-    openRouteInNewTab(router, {
+    void router.push({
       path: "/合同工作台/表外对上新建",
       query: {
         type: value,
@@ -1214,7 +1213,7 @@ function handleSignedRecordOption(option: DropdownOption) {
 function handleTakeoverOption(option: DropdownOption) {
   const value = String(option.value ?? "");
   if (value === "in_ledger" || ((value === "affiliate" || value === "upward") && !isSelectedProjectSelfOperated.value)) {
-    openRouteInNewTab(router, {
+    void router.push({
       path: "/历史合同接管",
       query: {
         relationship: value,
@@ -1226,7 +1225,7 @@ function handleTakeoverOption(option: DropdownOption) {
 
 function openQuickRecordPicker(target: "outside" | "upward" | "owner") {
   const effectiveTarget = isSelectedProjectSelfOperated.value ? "owner" : target;
-  openRouteInNewTab(router, {
+  void router.push({
     path: "/合同工作台/已签补录",
     query: {
       type: effectiveTarget,
@@ -1307,14 +1306,14 @@ function canInitiatePayment(row: ContractLedgerRow & ContractLifecycleLedgerRow)
 }
 
 function openDetail(contractId: string, versionId?: string, signedChange = false) {
-  openRouteInNewTab(router, {
+  void router.push({
     path: `/合同管理/${encodeURIComponent(contractId)}`,
     query: signedChange ? { signedChange: "1" } : versionId ? { versionId } : undefined
   });
 }
 
 function openLifecycleRow(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
-  openRouteInNewTab(router, {
+  void router.push({
     path: `/合同工作台/${encodeURIComponent(contractWorkbenchRouteContractId(row))}`,
     query: row.contractVersionId ? { versionId: row.contractVersionId } : undefined
   });
@@ -1346,7 +1345,7 @@ async function openHistoricalTakeoverRow(
     );
     return;
   }
-  openRouteInNewTab(router, target);
+  void router.push(target);
 }
 
 function canDeleteDraftFromLedger(row: ContractLedgerRow & ContractLifecycleLedgerRow) {

@@ -32,6 +32,7 @@ function compileClientSignedChanges(): Vue.Component {
     "@jiangkong/shared-domain": sharedDomain,
     "../../api/error-message": errorMessageModule,
     "../../components/JgInlineFileGallery.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../lib/feedback-toast": { toastSuccess: vi.fn() },
     "../../lib/use-unsaved-changes-guard": {
       useUnsavedChangesGuard: () => ({ requestClose: async () => true })
     },

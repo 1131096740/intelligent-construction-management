@@ -223,7 +223,7 @@
           </template>
           <template #reference="{ row }">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="false"
               :to="rowDetailTarget(row)"
               :label="row.reference || '—'"
               mono
@@ -255,7 +255,7 @@
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="false"
               :to="rowDetailTarget(row)"
               :label="row.relationship === 'owner' ? '查看 / 补充协议' : '查看详情'"
             />

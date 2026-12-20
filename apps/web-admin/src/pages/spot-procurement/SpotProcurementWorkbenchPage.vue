@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { canPerform, type SpotProcurementStatus } from "@jiangkong/shared-domain";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import {
   formatCentsBigIntYuan,
@@ -55,7 +55,6 @@ import { resolveSpotProcurementLegacySupplier } from "./spot-procurement-workben
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY,
   SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY,
@@ -599,7 +598,7 @@ function paymentDetailUrl(paymentId: string) {
 }
 
 function openDetail(procurementId: string) {
-  openRouteInNewTab(router, `/零星采购/${encodeURIComponent(procurementId)}`);
+  void router.push(`/零星采购/${encodeURIComponent(procurementId)}`);
 }
 
 async function loadWorkbench(page = 1) {
@@ -919,7 +918,7 @@ async function persistDraft(automatic: boolean, redirectToSubmit = false) {
     submissionUncertain.value = false;
     createVisible.value = false;
     resetCreateForm();
-    await MessagePlugin.success(
+    await toastSuccess(
       redirectToSubmit
         ? `草稿已保存（${result.code}），正在打开详情页供核对并提交审批。`
         : `零星材料采购草稿已保存，采购申请单号为 ${result.code}。`
@@ -1061,7 +1060,7 @@ const mobileRows = computed(() => rows.value.map((row) => ({
 function openMobileRow(id: string) {
   const row = rows.value.find((item) => item.id === id);
   if (row && canFillPaymentDraft(row) && isRealPaymentSummary(row.payment) && row.payment.paymentId) {
-    openRouteInNewTab(router, paymentDetailUrl(row.payment.paymentId));
+    void router.push(paymentDetailUrl(row.payment.paymentId));
   } else openDetail(id);
 }
 
@@ -1266,7 +1265,7 @@ onMounted(() => {
                 business-type="spot_procurement"
                 :record-id="item.id"
                 label="查看采购详情"
-                :new-tab="true"
+                :new-tab="false"
               />
             </template>
           </BusinessMobileCards>
@@ -1300,7 +1299,7 @@ onMounted(() => {
             </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
-                :new-tab="true"
+                :new-tab="false"
                 business-type="spot_procurement"
                 :record-id="row.id"
                 :label="row.code"
@@ -1353,7 +1352,7 @@ onMounted(() => {
                   v-if="canFillPaymentDraft(row)"
                   :to="paymentDetailUrl(row.payment.paymentId)"
                   label="填写付款申请"
-                  :new-tab="true"
+                  :new-tab="false"
                 />
               </div>
             </template>
@@ -1382,7 +1381,7 @@ onMounted(() => {
             </template>
             <template #operation="{ row }">
               <JgBusinessRecordLink
-                :new-tab="true"
+                :new-tab="false"
                 business-type="spot_procurement"
                 :record-id="row.id"
                 label="查看详情"
@@ -1644,6 +1643,7 @@ onMounted(() => {
       confirm-btn="放弃未确认修改并关闭"
       cancel-btn="保留当前填写"
       @confirm="discardCreate"
+      @cancel="keepCreate"
       @close="keepCreate"
     >
       当前单元格或草稿还有未保存修改。本机暂存不代表服务器已保存；请先确认单元格，再保存草稿。

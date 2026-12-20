@@ -60,17 +60,24 @@
         >
           预览
         </t-button>
-        <t-button
+        <t-popconfirm
           v-if="!readonly"
-          size="small"
-          variant="text"
+          content="确定删除该附件吗？"
+          confirm-btn="确认删除"
+          cancel-btn="取消"
           theme="danger"
-          :disabled="disabled"
-          :aria-label="`删除 ${file.originalName}`"
-          @click="$emit('remove', file.id)"
+          @confirm="$emit('remove', file.id)"
         >
-          删除
-        </t-button>
+          <t-button
+            size="small"
+            variant="text"
+            theme="danger"
+            :disabled="disabled"
+            :aria-label="`删除 ${file.originalName}`"
+          >
+            删除
+          </t-button>
+        </t-popconfirm>
       </li>
     </ul>
     <p
@@ -83,7 +90,7 @@
       :visible="Boolean(current)"
       :header="current?.originalName"
       :footer="false"
-      :width="760"
+      width="min(960px, 94vw)"
       @close="closePreview"
     >
       <t-alert
@@ -96,17 +103,43 @@
         :delay="200"
         text="正在读取附件"
       />
-      <img
+      <div
         v-else-if="previewImage"
-        class="preview-image"
-        :src="previewUrl"
-        :alt="current?.originalName"
+        class="preview-body"
       >
-      <iframe
+        <div class="preview-toolbar">
+          <t-button
+            size="small"
+            variant="outline"
+            :disabled="!previewBlob"
+            @click="openCurrentInNewTab"
+          >
+            新标签页打开
+          </t-button>
+          <t-button
+            size="small"
+            variant="outline"
+            theme="primary"
+            :disabled="!previewBlob"
+            @click="downloadCurrent"
+          >
+            下载原件
+          </t-button>
+        </div>
+        <img
+          class="preview-image"
+          :src="previewUrl"
+          :alt="current?.originalName"
+        >
+      </div>
+      <ContinuousPdfPreview
         v-else
-        class="preview-pdf"
-        :src="previewUrl"
-        :title="current?.originalName"
+        :url="previewUrl"
+        :blob="previewBlob"
+        :context-label="current?.originalName || 'PDF 附件'"
+        allow-download
+        download-label="下载原件"
+        @download="downloadCurrent"
       />
     </t-dialog>
   </section>
@@ -114,8 +147,12 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { saveBlob } from "../../../api/core-flow-read.api";
 import { fetchSimpleContractFileBlob, type SimpleContractFile } from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import ContinuousPdfPreview from "../../../components/files/ContinuousPdfPreview.vue";
+import { toastSuccess } from "../../../lib/feedback-toast";
+import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 
 type PendingFile = { id: string; file: File };
 type Item = Pick<SimpleContractFile, "id" | "originalName" | "mimeType" | "sizeBytes"> & { local?: File };
@@ -136,6 +173,7 @@ const dragging = ref(false);
 const current = ref<Item>();
 const previewError = ref("");
 const previewUrl = ref("");
+const previewBlob = ref<Blob | null>(null);
 const previewImage = ref(false);
 const thumbnails = ref<Record<string, string>>({});
 const items = computed<Item[]>(() => [
@@ -189,15 +227,28 @@ async function preview(file: Item) {
     if (current.value?.id !== file.id) return;
     previewImage.value = /^image\/(jpeg|png|webp)$/iu.test(blob.type);
     if (!previewImage.value && blob.type !== "application/pdf") throw new Error("附件格式不支持预览");
+    previewBlob.value = blob;
     previewUrl.value = URL.createObjectURL(blob);
   } catch (failure) {
     if (current.value?.id === file.id) previewError.value = formatUnknownApiError(failure, "读取附件失败");
   }
 }
 
+function downloadCurrent() {
+  if (!previewBlob.value || !current.value) return;
+  saveBlob(previewBlob.value, current.value.originalName || "附件原件");
+  toastSuccess("文件已开始下载");
+}
+
+function openCurrentInNewTab() {
+  if (!previewBlob.value) return;
+  openBlobInNewTab(previewBlob.value);
+}
+
 function closePreview() {
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
   current.value = undefined;
+  previewBlob.value = null;
   previewUrl.value = "";
   previewError.value = "";
 }
@@ -219,6 +270,7 @@ onBeforeUnmount(closePreview);
 .file-mark { display: grid; place-items: center; background: var(--jg-color-bg-brand-soft); color: var(--jg-color-brand); }
 .file-info { flex: 1; min-width: 0; display: grid; gap: var(--jg-space-xs); color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
+.preview-body { display: grid; gap: var(--jg-space-sm); }
+.preview-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jg-space-xs); }
 .preview-image { display: block; max-width: 100%; max-height: 70vh; margin-inline: auto; }
-.preview-pdf { display: block; width: 100%; height: 65vh; border: 0; }
 </style>

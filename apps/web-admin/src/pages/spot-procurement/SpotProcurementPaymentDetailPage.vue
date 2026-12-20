@@ -80,6 +80,7 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { statusSemanticToTone } from "../../components/jg-status-tag.config";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
+import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
@@ -148,6 +149,12 @@ const props = defineProps<{ workbenchAction?: "register" | "record" }>();
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const refundUploadSizeLimit = {
+  size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
+  unit: "B" as const,
+  message: `文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
+};
+
 const paymentWorkbenchReturn = computed(() => ({
   path: "/付款工作台",
   query: {
@@ -2484,8 +2491,23 @@ function canInvalidateInvoiceRow(row: {
     class="spot-payment-detail"
     :class="{ 'jg-responsive-flow spot-payment-detail--workbench': workbenchAction }"
   >
-    <div v-if="workbenchAction" class="jg-responsive-actions">
-      <router-link :to="paymentWorkbenchReturn">返回付款工作台</router-link>
+    <div class="detail-back-bar jg-responsive-actions">
+      <t-button
+        v-if="workbenchAction"
+        variant="text"
+        size="small"
+        @click="router.push(paymentWorkbenchReturn)"
+      >
+        ← 返回付款工作台
+      </t-button>
+      <t-button
+        v-else
+        variant="text"
+        size="small"
+        @click="router.push('/零星采购工作台?tab=payments')"
+      >
+        ← 返回零星采购工作台
+      </t-button>
     </div>
     <t-alert
       v-if="workbenchAction && actionMessage"
@@ -2756,12 +2778,6 @@ function canInvalidateInvoiceRow(row: {
             @click="openConfirmation('void')"
           >
             作废付款申请
-          </t-button>
-          <t-button
-            variant="outline"
-            @click="router.push('/零星采购工作台?tab=payments')"
-          >
-            返回工作台
           </t-button>
         </template>
       </JgDetailHeader>
@@ -3097,7 +3113,7 @@ function canInvalidateInvoiceRow(row: {
             <label><span>退款到账金额</span><t-input :value="money(detail.discrepancy.refundExpectedAmountCents)" readonly /></label>
             <label><span>到账日期</span><t-date-picker v-model="refundForm.receivedAt" value-type="YYYY-MM-DD" /></label>
             <label><span>到账方式</span><t-radio-group v-model="refundForm.refundMethod"><t-radio value="bank_transfer">银行转账</t-radio><t-radio value="cash">现金</t-radio></t-radio-group></label>
-            <label><span>退款到账凭证</span><t-upload v-model="refundFiles" theme="file-flow" :auto-upload="false" :multiple="false" :upload-button="null" :cancel-upload-button="null" tips="凭证将在确认登记退款时一并上传。" /></label>
+            <label><span>退款到账凭证</span><t-upload v-model="refundFiles" theme="file-flow" :auto-upload="false" :multiple="false" :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute" :size-limit="refundUploadSizeLimit" :upload-button="null" :cancel-upload-button="null" tips="凭证将在确认登记退款时一并上传。" /></label>
           </div>
           <t-popconfirm content="退款金额必须等于待退款差额，确认后写入到账事实。" @confirm="submitRefund">
             <t-button theme="primary" :loading="actionBusy">确认登记退款</t-button>
@@ -3562,7 +3578,7 @@ function canInvalidateInvoiceRow(row: {
         v-if="!workbenchAction"
         v-model:visible="payerVisible"
         header="维护我方付款主体"
-        width="min(620px, 94vw)"
+        width="min(640px, 94vw)"
         :close-on-esc-keydown="false"
         :close-on-overlay-click="false"
         destroy-on-close

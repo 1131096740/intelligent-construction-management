@@ -123,6 +123,14 @@
           class="pending-correction-actions"
         >
           <t-button
+            theme="primary"
+            size="small"
+            :loading="reviewing"
+            @click="openApproveDialog(pendingItem)"
+          >
+            复核通过并入账
+          </t-button>
+          <t-button
             theme="danger"
             variant="outline"
             size="small"
@@ -130,14 +138,6 @@
             @click="openRejectDialog(pendingItem)"
           >
             驳回退回
-          </t-button>
-          <t-button
-            theme="primary"
-            size="small"
-            :loading="reviewing"
-            @click="openApproveDialog(pendingItem)"
-          >
-            复核通过并入账
           </t-button>
         </div>
         <p
@@ -204,7 +204,7 @@
     <t-dialog
       v-model:visible="submitDialogVisible"
       :header="isUpward ? '发起接管前历史已收金额更正' : '发起接管前历史已付金额更正'"
-      :width="560"
+      width="min(640px, 94vw)"
       :confirm-btn="{
         content: '提交财务主管复核',
         theme: 'primary',
@@ -324,7 +324,7 @@
       :visible="Boolean(previewItem)"
       :header="previewItem?.attachmentFileName || '更正依据附件'"
       :footer="false"
-      :width="760"
+      width="min(960px, 94vw)"
       @close="closeAttachmentPreview"
     >
       <t-alert
@@ -338,38 +338,49 @@
         text="正在读取更正依据附件"
       />
       <div
-        v-else
+        v-else-if="previewIsImage"
         class="preview-body"
       >
         <div class="preview-toolbar">
           <t-button
             size="small"
             variant="outline"
+            :disabled="!previewBlob"
+            @click="openCurrentAttachmentInNewTab"
+          >
+            新标签页打开
+          </t-button>
+          <t-button
+            size="small"
+            variant="outline"
+            theme="primary"
             @click="downloadCurrentAttachment"
           >
             下载原件
           </t-button>
         </div>
         <img
-          v-if="previewIsImage"
           class="preview-image"
           :src="previewUrl"
           :alt="previewItem?.attachmentFileName || '更正依据附件'"
         >
-        <iframe
-          v-else
-          class="preview-pdf"
-          :src="previewUrl"
-          :title="previewItem?.attachmentFileName || '更正依据附件'"
-        />
       </div>
+      <ContinuousPdfPreview
+        v-else
+        :url="previewUrl"
+        :blob="previewBlob"
+        :context-label="previewItem?.attachmentFileName || '更正依据附件'"
+        allow-download
+        download-label="下载原件"
+        @download="downloadCurrentAttachment"
+      />
     </t-dialog>
   </t-card>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { MessagePlugin, type RequestMethodResponse, type UploadFile } from "tdesign-vue-next";
+import type { RequestMethodResponse, UploadFile } from "tdesign-vue-next";
 import { formatNotionBillMoney } from "@jiangkong/shared-domain";
 import { saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
@@ -382,9 +393,12 @@ import {
   type SimpleOpeningPaidCorrectionListResult,
   type SimpleOpeningPaidCorrectionView
 } from "../../../api/simple-contract-takeover.api";
+import ContinuousPdfPreview from "../../../components/files/ContinuousPdfPreview.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatBeijingDateTime } from "../../../lib/date-display";
+import { toastSuccess } from "../../../lib/feedback-toast";
 import { vInputMode } from "../../../lib/input-mode";
+import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 
 const props = defineProps<{
   takeoverId: string;
@@ -417,6 +431,7 @@ const reviewing = ref(false);
 
 const previewItem = ref<SimpleOpeningPaidCorrectionView | null>(null);
 const previewUrl = ref("");
+const previewBlob = ref<Blob | null>(null);
 const previewIsImage = ref(false);
 const previewError = ref("");
 
@@ -601,7 +616,7 @@ async function handleSubmit() {
         draftIdempotencyKey.value || `simple-opening-paid-${crypto.randomUUID()}`
     });
     submitDialogVisible.value = false;
-    MessagePlugin.success("历史期初已付更正已提交，已推送财务主管复核");
+    toastSuccess("历史期初已付更正已提交，已推送财务主管复核");
     await loadData();
     emit("updated");
   } catch (cause) {
@@ -637,7 +652,7 @@ async function handleApprove(payload: { reason: string; password: string }) {
       ...(payload.reason ? { selfReviewReason: payload.reason } : {})
     });
     approveDialogVisible.value = false;
-    MessagePlugin.success("已复核通过，历史期初金额与经营总账已同步更新");
+    toastSuccess("已复核通过，历史期初金额与经营总账已同步更新");
     await loadData();
     emit("updated");
   } catch (cause) {
@@ -658,7 +673,7 @@ async function handleReject(payload: { reason: string }) {
       reviewComment: reason
     });
     rejectDialogVisible.value = false;
-    MessagePlugin.success("已驳回该历史期初更正申请");
+    toastSuccess("已驳回该历史期初更正申请");
     await loadData();
     emit("updated");
   } catch (cause) {
@@ -678,10 +693,16 @@ async function openAttachmentPreview(item: SimpleOpeningPaidCorrectionView) {
       item.id
     );
     previewIsImage.value = fileBlob.type.startsWith("image/");
+    previewBlob.value = fileBlob;
     previewUrl.value = URL.createObjectURL(fileBlob);
   } catch (cause) {
     previewError.value = formatUnknownApiError(cause, "读取更正依据附件失败");
   }
+}
+
+function openCurrentAttachmentInNewTab() {
+  if (!previewBlob.value) return;
+  openBlobInNewTab(previewBlob.value);
 }
 
 async function downloadCurrentAttachment() {
@@ -693,6 +714,7 @@ async function downloadCurrentAttachment() {
       true
     );
     saveBlob(fileBlob, previewItem.value.attachmentFileName || "更正依据附件");
+    toastSuccess("文件已开始下载");
   } catch (cause) {
     previewError.value = formatUnknownApiError(cause, "下载更正依据附件失败");
   }
@@ -703,6 +725,7 @@ function closeAttachmentPreview() {
     URL.revokeObjectURL(previewUrl.value);
     previewUrl.value = "";
   }
+  previewBlob.value = null;
   previewIsImage.value = false;
   previewError.value = "";
   previewItem.value = null;
@@ -859,7 +882,9 @@ onBeforeUnmount(() => {
 
 .preview-toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--jg-space-xs);
 }
 
 .preview-image {
@@ -867,12 +892,5 @@ onBeforeUnmount(() => {
   max-height: 70vh;
   object-fit: contain;
   margin-inline: auto;
-}
-
-.preview-pdf {
-  width: 100%;
-  height: 70vh;
-  border: 1px solid var(--jg-color-border-subtle);
-  border-radius: var(--jg-radius-control);
 }
 </style>

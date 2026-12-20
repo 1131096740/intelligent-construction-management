@@ -89,7 +89,7 @@
           >
             <template #contractNo="{ row }">
               <JgBusinessRecordLink
-                :new-tab="true"
+                :new-tab="false"
                 :to="takeoverCodeRoute(row)"
                 :label="row.contractNo || '待分配'"
                 mono
@@ -166,7 +166,7 @@
                   business-type="contract"
                   :record-id="row.contractId"
                   label="合同台账详情"
-                  :new-tab="true"
+                  :new-tab="false"
                 />
                 <t-button
                   v-if="row.canDeleteDraft"
@@ -274,14 +274,6 @@
           </t-button>
           <template v-else-if="canFinanceReview">
             <t-button
-              theme="danger"
-              variant="outline"
-              :disabled="busy"
-              @click="openFinanceRejectDialog"
-            >
-              退回修改
-            </t-button>
-            <t-button
               theme="primary"
               :disabled="busy"
               :loading="operation === 'finance_confirm'"
@@ -289,16 +281,16 @@
             >
               确认期初并转主管
             </t-button>
-          </template>
-          <template v-else-if="canReview">
             <t-button
               theme="danger"
               variant="outline"
               :disabled="busy"
-              @click="openRejectDialog"
+              @click="openFinanceRejectDialog"
             >
               退回修改
             </t-button>
+          </template>
+          <template v-else-if="canReview">
             <t-button
               theme="primary"
               :disabled="busy"
@@ -307,6 +299,14 @@
             >
               复核通过并归档
             </t-button>
+            <t-button
+              theme="danger"
+              variant="outline"
+              :disabled="busy"
+              @click="openRejectDialog"
+            >
+              退回修改
+            </t-button>
           </template>
           <JgBusinessRecordLink
             v-else-if="currentStatus === 'confirmed' && snapshot"
@@ -314,7 +314,7 @@
             :record-id="snapshot.contract.id"
             appearance="button-primary"
             label="打开合同详情"
-            :new-tab="true"
+            :new-tab="false"
           />
         </div>
 
@@ -383,7 +383,7 @@
             business-type="contract"
             :record-id="snapshot.contract.id"
             label="前往合同详情"
-            :new-tab="true"
+            :new-tab="false"
           />
         </template>
       </t-alert>
@@ -746,7 +746,7 @@
                 business-type="contract"
                 :record-id="snapshot.contract.id"
                 label="打开合同详情"
-                :new-tab="true"
+                :new-tab="false"
               />
             </template>
           </t-alert>
@@ -804,14 +804,6 @@
           </t-button>
           <template v-else-if="canFinanceReview">
             <t-button
-              theme="danger"
-              variant="outline"
-              :disabled="busy"
-              @click="openFinanceRejectDialog"
-            >
-              退回经办人修改
-            </t-button>
-            <t-button
               theme="primary"
               :disabled="busy"
               :loading="operation === 'finance_confirm'"
@@ -819,16 +811,16 @@
             >
               确认期初金额并转合同部主管
             </t-button>
-          </template>
-          <template v-else-if="canReview">
             <t-button
               theme="danger"
               variant="outline"
               :disabled="busy"
-              @click="openRejectDialog"
+              @click="openFinanceRejectDialog"
             >
-              退回修改
+              退回经办人修改
             </t-button>
+          </template>
+          <template v-else-if="canReview">
             <t-button
               theme="primary"
               :disabled="busy"
@@ -836,6 +828,14 @@
               @click="approveConfirmVisible = true"
             >
               复核通过并归档入账
+            </t-button>
+            <t-button
+              theme="danger"
+              variant="outline"
+              :disabled="busy"
+              @click="openRejectDialog"
+            >
+              退回修改
             </t-button>
           </template>
         </div>
@@ -942,7 +942,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import {
   canPerform,
   formatNotionBillMoney,
@@ -1923,7 +1923,7 @@ async function saveDraft() {
   const id = await ensureSavedDraft();
   if (!id) return false;
   const uploaded = await flushPendingScans(id);
-  if (uploaded) MessagePlugin.success("历史合同草稿已保存");
+  if (uploaded) toastSuccess("历史合同草稿已保存");
   return uploaded;
 }
 
@@ -2006,7 +2006,7 @@ async function runBillImport(file: File) {
   try {
     const result = await importTakeoverBillWithCapability(id, file);
     notionBill.value = result.notionBill;
-    MessagePlugin.success("历史合同清单已导入");
+    toastSuccess("历史合同清单已导入");
   } catch (failure) {
     error.value = formatUnknownApiError(failure, "导入历史合同清单失败");
   } finally {
@@ -2043,7 +2043,7 @@ async function handleSubmitReview() {
     applySnapshot(updated);
     submitConfirmVisible.value = false;
     takeoverLeaveGuard.markSubmitted();
-    MessagePlugin.success("已推送财务专员/财务主管核对期初金额");
+    toastSuccess("已推送财务专员/财务主管核对期初金额");
   } catch (failure) {
     submitConfirmError.value = formatUnknownApiError(failure, "推送财务核对失败");
   } finally {
@@ -2068,7 +2068,7 @@ async function handleFinanceConfirm(payload: { reason: string; password: string 
     });
     applySnapshot(updated);
     financeConfirmVisible.value = false;
-    MessagePlugin.success("财务期初金额已确认，已自动转合同部主管复核归档");
+    toastSuccess("财务期初金额已确认，已自动转合同部主管复核归档");
   } catch (failure) {
     financeConfirmError.value = formatUnknownApiError(failure, "财务确认期初金额失败");
   } finally {
@@ -2085,7 +2085,7 @@ async function handleFinanceReject(payload: { reason: string }) {
     const updated = await rejectTakeoverFinanceWithCapability(takeoverId.value, reason);
     applySnapshot(updated);
     financeRejectVisible.value = false;
-    MessagePlugin.success("已退回经办人修改");
+    toastSuccess("已退回经办人修改");
   } catch (failure) {
     financeRejectError.value = formatUnknownApiError(failure, "退回修改失败");
   } finally {
@@ -2106,7 +2106,7 @@ async function handleRejectReview(payload: { reason: string }) {
     const updated = await rejectTakeoverReviewWithCapability(takeoverId.value, reason);
     applySnapshot(updated);
     rejectDialogVisible.value = false;
-    MessagePlugin.success("已退回经办人修改");
+    toastSuccess("已退回经办人修改");
   } catch (failure) {
     rejectDialogError.value = formatUnknownApiError(failure, "退回修改失败");
   } finally {
@@ -2125,7 +2125,7 @@ async function handleApproveReview(payload: { reason: string; password: string }
     });
     applySnapshot(updated);
     approveConfirmVisible.value = false;
-    MessagePlugin.success("复核通过，历史合同已归档生效并进入合同台账");
+    toastSuccess("复核通过，历史合同已归档生效并进入合同台账");
   } catch (failure) {
     approveConfirmError.value = formatUnknownApiError(failure, "复核通过失败");
   } finally {
@@ -2159,7 +2159,7 @@ async function handleAbandonTakeover(payload: { reason: string }) {
       await abandonTakeoverWithCapability(id, reason);
     }
     abandonDialogVisible.value = false;
-    MessagePlugin.success(
+    toastSuccess(
       action === "delete_pristine_draft"
         ? "历史合同接管草稿已删除"
         : "历史合同接管申请已放弃，原资料已移至「已结束」视图保留留痕"

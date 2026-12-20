@@ -298,7 +298,9 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     expect(setupResult.reviewError.value).toBe("");
     expect(setupResult.actionError.value).toBe("");
     expect(runtime.fetchDetail).toHaveBeenCalledWith("claim-inline-1");
-    expect(runtime.messageSuccess).toHaveBeenCalledWith("审批已通过");
+    expect(runtime.messageSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "审批已通过" })
+    );
     scope.stop();
   });
 
@@ -374,7 +376,9 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
       selfReviewReason: "兼任财务主管复核",
       confirmationPassword: "Password123!"
     });
-    expect(runtime.messageSuccess).toHaveBeenCalledWith("已退回给报销人修改");
+    expect(runtime.messageSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "已退回给报销人修改" })
+    );
     expect(setupResult.continuousApprovalSignal.value).toBe(1);
     expect(runtime.routerReplace).toHaveBeenCalledWith("/审批中心");
     scope.stop();
