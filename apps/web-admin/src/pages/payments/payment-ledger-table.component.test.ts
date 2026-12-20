@@ -351,10 +351,8 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     const { html, captured } = await renderComponent(PaymentListPage);
 
     expect(html).toContain("主体结构钢筋采购合同");
-    expect(html).toContain("支付第 2 期主体钢筋进度款，附验收单与发票清单");
     expect(html).toContain("云南钢材供应有限公司");
-    expect(html).toContain("王经办");
-    expect(html).toContain("2026-12-10 10:00");
+    expect(html).toContain("¥50,000.00");
 
     expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenCalledWith(
       "formal_ledger",
@@ -371,15 +369,10 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
       "paymentNo",
       "project",
       "contractName",
-      "paymentMatter",
       "counterparty",
-      "initiatorName",
       "requestedAmount",
-      "paidAmountCents",
       "approvalStatus",
       "paymentStatus",
-      "pendingOwner",
-      "createdAt",
       "operation"
     ]);
 

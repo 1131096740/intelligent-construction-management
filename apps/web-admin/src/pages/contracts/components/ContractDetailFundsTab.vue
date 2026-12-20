@@ -68,23 +68,48 @@
           <p>保留结算期次、累计金额、审批和归档状态。</p>
         </div>
       </header>
-      <t-table
-        v-if="settlementRows.length"
-        row-key="id"
-        size="small"
-        table-layout="fixed"
-        :columns="contractSettlementLedgerColumns"
-        :data="settlementRows"
-      >
-        <template #operation="{ row }">
-          <JgBusinessRecordLink
-            :new-tab="true"
-            :to="row.detailPath || `/结算管理/${encodeURIComponent(row.settlementNo)}`"
-            size="small"
-            label="查看详情"
+      <template v-if="settlementRows.length">
+        <div
+          v-if="isCompact"
+          class="funds-mobile-cards"
+        >
+          <JgMobileRecordCard
+            v-for="row in settlementRows"
+            :key="row.id"
+            :title="row.period || row.settlementNo"
+            :code="row.settlementNo"
+            :status-label="row.archiveStatus || row.approvalStatus"
+            :status-tone="settlementMobileTone(row)"
+            :amount="row.currentAmount"
+            amount-label="本期结算金额"
+            :facts="mobileSettlementFacts(row)"
+            primary-action-label="查看详情"
+            :primary-action-to="row.detailPath || `/结算管理/${encodeURIComponent(row.settlementNo)}`"
+            :primary-action-new-tab="true"
           />
-        </template>
-      </t-table>
+        </div>
+        <div
+          v-else
+          class="jg-table-region"
+        >
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="contractSettlementLedgerColumns"
+            :data="settlementRows"
+          >
+            <template #operation="{ row }">
+              <JgBusinessRecordLink
+                :new-tab="true"
+                :to="row.detailPath || `/结算管理/${encodeURIComponent(row.settlementNo)}`"
+                size="small"
+                label="查看详情"
+              />
+            </template>
+          </t-table>
+        </div>
+      </template>
       <JgResultState
         v-else
         empty-title="暂无结算记录"
@@ -99,23 +124,48 @@
           <p>审批金额、已实付金额和凭证状态均以系统核定事实为准。</p>
         </div>
       </header>
-      <t-table
-        v-if="paymentRows.length"
-        row-key="id"
-        size="small"
-        table-layout="fixed"
-        :columns="contractPaymentLedgerColumns"
-        :data="paymentRows"
-      >
-        <template #operation="{ row }">
-          <JgBusinessRecordLink
-            :new-tab="true"
-            :to="row.detailPath || `/付款管理/${encodeURIComponent(row.paymentNo)}`"
-            size="small"
-            label="查看详情"
+      <template v-if="paymentRows.length">
+        <div
+          v-if="isCompact"
+          class="funds-mobile-cards"
+        >
+          <JgMobileRecordCard
+            v-for="row in paymentRows"
+            :key="row.id"
+            :title="row.paymentNo"
+            :code="row.settlementNo && row.settlementNo !== '-' ? `结算 ${row.settlementNo}` : undefined"
+            :status-label="row.paymentStatus || row.approvalStatus"
+            :status-tone="paymentMobileTone(row)"
+            :amount="row.paidAmount"
+            amount-label="已实付金额"
+            :facts="mobilePaymentFacts(row)"
+            primary-action-label="查看详情"
+            :primary-action-to="row.detailPath || `/付款管理/${encodeURIComponent(row.paymentNo)}`"
+            :primary-action-new-tab="true"
           />
-        </template>
-      </t-table>
+        </div>
+        <div
+          v-else
+          class="jg-table-region"
+        >
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="contractPaymentLedgerColumns"
+            :data="paymentRows"
+          >
+            <template #operation="{ row }">
+              <JgBusinessRecordLink
+                :new-tab="true"
+                :to="row.detailPath || `/付款管理/${encodeURIComponent(row.paymentNo)}`"
+                size="small"
+                label="查看详情"
+              />
+            </template>
+          </t-table>
+        </div>
+      </template>
       <JgResultState
         v-else
         empty-title="暂无付款记录"
@@ -128,6 +178,8 @@
 <script setup lang="ts">
 import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import {
   contractPaymentLedgerColumns,
   contractSettlementLedgerColumns,
@@ -136,6 +188,45 @@ import {
   type ContractSettlementLedgerRow,
   type DetailMetaItem
 } from "../contract-detail.config";
+
+const isCompact = useCompactViewport();
+
+function settlementMobileTone(row: ContractSettlementLedgerRow): "default" | "primary" | "warning" | "danger" | "success" {
+  const text = `${row.archiveStatus} ${row.approvalStatus}`;
+  if (text.includes("生效") || text.includes("已确认") || text.includes("通过")) return "success";
+  if (text.includes("驳回") || text.includes("作废")) return "danger";
+  if (text.includes("待") || text.includes("审批中")) return "warning";
+  return "default";
+}
+
+function paymentMobileTone(row: ContractPaymentLedgerRow): "default" | "primary" | "warning" | "danger" | "success" {
+  const text = `${row.paymentStatus} ${row.approvalStatus}`;
+  if (text.includes("已实付") || text.includes("已付款") || text.includes("完成")) return "success";
+  if (text.includes("驳回") || text.includes("作废")) return "danger";
+  if (text.includes("待") || text.includes("部分") || text.includes("审批中")) return "warning";
+  return "default";
+}
+
+function mobileSettlementFacts(row: ContractSettlementLedgerRow): JgMobileRecordFact[] {
+  return [
+    { key: "settlementDate", label: "结算日期", value: row.settlementDate || "—", mono: true },
+    { key: "settlementMethod", label: "结算方式", value: row.settlementMethod || "—" },
+    { key: "cumulativeBeforeAmount", label: "期前累计", value: row.cumulativeBeforeAmount || "—", mono: true },
+    { key: "cumulativeAfterAmount", label: "期后累计", value: row.cumulativeAfterAmount || "—", mono: true },
+    { key: "approvalStatus", label: "审批状态", value: row.approvalStatus || "—" },
+    { key: "archiveStatus", label: "归档状态", value: row.archiveStatus || "—" }
+  ];
+}
+
+function mobilePaymentFacts(row: ContractPaymentLedgerRow): JgMobileRecordFact[] {
+  return [
+    { key: "requestedAmount", label: "申请金额", value: row.requestedAmount || "—", mono: true },
+    { key: "approvedAmount", label: "批复金额", value: row.approvedAmount || "—", mono: true },
+    { key: "paymentDate", label: "实付日期", value: row.paymentDate || "—", mono: true },
+    { key: "approvalStatus", label: "审批状态", value: row.approvalStatus || "—" },
+    { key: "voucherStatus", label: "凭证状态", value: row.voucherStatus || "—" }
+  ];
+}
 
 defineProps<{
   summary: DetailMetaItem[];
@@ -227,6 +318,12 @@ defineEmits<{
   margin-top: var(--jg-space-xs);
   border-radius: 50%;
   background: var(--jg-color-text-muted);
+}
+
+.funds-mobile-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
 }
 
 @container jg-page (max-width: 960px) {

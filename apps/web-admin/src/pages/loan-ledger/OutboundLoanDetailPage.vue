@@ -923,7 +923,7 @@ onMounted(load);
       v-model:visible="evidenceDialogVisible"
       header="补传借款协议 / 借条附件"
       :confirm-btn="{ content: '确认保存附件', loading: actionBusy, disabled: uploadingEvidence }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!(actionBusy || uploadingEvidence)"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitAttachEvidence"
@@ -958,7 +958,7 @@ onMounted(load);
       v-model:visible="voucherDialogVisible"
       header="补传放款回单凭证"
       :confirm-btn="{ content: '确认补传回单', loading: actionBusy, disabled: uploadingVoucher }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!(actionBusy || uploadingVoucher)"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitAttachVoucher"
@@ -993,7 +993,7 @@ onMounted(load);
       v-model:visible="reverseDialogVisible"
       header="冲销放款记录"
       :confirm-btn="{ content: '确认冲销放款', theme: 'danger', loading: actionBusy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!actionBusy"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitReverseDisbursement"

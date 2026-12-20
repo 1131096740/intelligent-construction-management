@@ -137,8 +137,8 @@ export const AUDIT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<
     key: "occurredAt",
     label: "操作时间（北京时间）",
     required: true,
-    defaultWidth: 176,
-    minWidth: 164,
+    defaultWidth: 148,
+    minWidth: 136,
     cellRole: "time",
     sortable: true
   },
@@ -146,53 +146,54 @@ export const AUDIT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<
     key: "summary",
     label: "操作摘要",
     required: true,
-    defaultWidth: 320,
-    minWidth: 220,
+    defaultWidth: 244,
+    minWidth: 180,
     cellRole: "summary"
   },
   {
     key: "action",
     label: "动作类型",
-    defaultWidth: 148,
-    minWidth: 116,
+    defaultWidth: 124,
+    minWidth: 104,
     cellRole: "short",
     sortable: true
   },
   {
     key: "actor",
     label: "操作人",
-    defaultWidth: 108,
-    minWidth: 92,
+    defaultWidth: 96,
+    minWidth: 84,
     cellRole: "short",
     sortable: true
   },
   {
     key: "businessTarget",
     label: "业务对象",
-    defaultWidth: 164,
-    minWidth: 136,
+    defaultWidth: 144,
+    minWidth: 120,
     cellRole: "full-name"
   },
   {
     key: "resultRisk",
     label: "结果/风险",
-    defaultWidth: 98,
-    minWidth: 88,
+    defaultWidth: 88,
+    minWidth: 80,
     cellRole: "short"
   },
   {
     key: "businessType",
     label: "业务类型",
-    defaultWidth: 128,
-    minWidth: 108,
+    defaultVisible: false,
+    defaultWidth: 116,
+    minWidth: 100,
     cellRole: "short",
     sortable: true
   },
   {
     key: "ipAddress",
     label: "IP地址",
-    defaultWidth: 212,
-    minWidth: 184,
+    defaultWidth: 200,
+    minWidth: 180,
     cellRole: "full-name"
   },
   {
@@ -200,8 +201,8 @@ export const AUDIT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinition<
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 96,
-    minWidth: 88,
+    defaultWidth: 92,
+    minWidth: 84,
     cellRole: "actions",
     resizable: false
   }

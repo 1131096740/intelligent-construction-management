@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, watch, computed, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { useAuthStore } from "../../../auth/auth.store";
 import type { GeneralProcurementRequestLine, GeneralProcurementCategory } from "@jiangkong/shared-domain";
@@ -33,6 +33,7 @@ const pendingPayload = ref<(ProcurementRequestDraft & { requestKey: string })>()
 const baseline = ref(""); const dirty = computed(() => Boolean(baseline.value) && baseline.value !== JSON.stringify([scope.value, projectId.value, companyEntityId.value, category.value, reason.value, estimate.value, lines.value]));
 const closeConfirm = ref(false); const history = ref<GeneralProcurementRequestLine[][]>([]); const editorPending = ref(false);
 const editorBuffered = ref(false);
+const requestGridRef = ref<{ commitActiveEdit?: () => Promise<void> }>();
 const hasUnsaved = computed(() => dirty.value || Boolean(pendingPayload.value) || editorBuffered.value);
 watch(() => props.visible && hasUnsaved.value, (value) => emit("dirty-change", value), { immediate: true });
 function editorInput(state: { pending: boolean; edited: boolean }) {
@@ -88,7 +89,10 @@ async function save() {
   if (busy.value || loading.value) return; busy.value = true; error.value = ""; createMayHaveSent = true;
   try {
     if (!ownerId.value || auth.user?.id !== ownerId.value) throw new Error("登录状态已变化，请保留当前填写，重新登录后再核对");
-    if (editorPending.value) throw new Error("请先确认当前单元格的填写，再保存草稿");
+    await requestGridRef.value?.commitActiveEdit?.();
+    await nextTick();
+    editorPending.value = false;
+    editorBuffered.value = false;
     estimateTouched.value = true;
     const estimateValidationError = validatePositiveEstimate(estimate.value);
     if (estimateValidationError) throw new Error(estimateValidationError);
@@ -244,6 +248,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         />
       </div>
       <GeneralProcurementRequestGrid
+        ref="requestGridRef"
         :definition="options?.requestEntryDefinition"
         :lines="lines"
         :readonly="busy || !!pendingPayload"
@@ -277,9 +282,6 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
           撤销上一步
         </t-button>
       </t-space>
-      <p v-if="editorPending">
-        请按回车确认当前单元格的填写，再保存草稿。
-      </p>
       </div>
     </section>
     <template #footer>
@@ -295,7 +297,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         <t-button
           theme="primary"
           :loading="busy"
-          :disabled="loading || editorPending"
+          :disabled="loading"
           @click="save"
         >
           {{ pendingPayload ? '核对并保存同一次草稿' : '保存草稿' }}
@@ -309,11 +311,11 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     :body="pendingPayload ? '保存结果待核对，请先到台账核对。结束填写不会撤销服务器记录，之后重新新建会是另一笔申请。' : '当前填写尚未保存，离开会丢失页面上的内容。'"
     :confirm-btn="{ content: pendingPayload ? '已核对，结束填写' : '放弃当前填写', theme: 'danger' }"
     cancel-btn="继续填写"
-    :close-on-esc-keydown="false"
     :close-on-overlay-click="false"
     destroy-on-close
     @confirm="closeConfirm = false; emit('update:visible', false)"
     @cancel="closeConfirm = false"
+    @close="closeConfirm = false"
   />
 </template>
 <style scoped>
@@ -326,4 +328,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
 .request-field__required { color: var(--jg-color-danger); }
 .request-field__error { font-size: var(--jg-font-size-meta); color: var(--jg-color-danger); }
 .request-form__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--jg-space-sm); padding-top: var(--jg-space-xs); }
+@media (max-width: 767px) {
+  .procurement-draft-panel { padding: var(--jg-space-md); }
+}
 </style>

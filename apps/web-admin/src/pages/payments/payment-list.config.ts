@@ -189,42 +189,44 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
       label: "付款编号",
       required: true,
       cellRole: "code",
-      defaultWidth: 192,
+      defaultWidth: 184,
       minWidth: 164
     },
     {
       key: "project",
       label: "项目",
       cellRole: "full-name",
-      defaultWidth: 220,
-      minWidth: 160
+      defaultWidth: 148,
+      minWidth: 132
     },
     {
       key: "contractName",
       label: "合同名称",
       cellRole: "full-name",
-      defaultWidth: 220,
-      minWidth: 160
+      defaultWidth: 152,
+      minWidth: 136
     },
     {
       key: "paymentMatter",
       label: "付款事由",
+      defaultVisible: false,
       cellRole: "summary",
-      defaultWidth: 240,
-      minWidth: 180
+      defaultWidth: 220,
+      minWidth: 168
     },
     {
       key: "counterparty",
       label: "相对方（乙方）",
       cellRole: "full-name",
-      defaultWidth: 196,
-      minWidth: 150
+      defaultWidth: 144,
+      minWidth: 128
     },
     {
       key: "initiatorName",
       label: "发起人 / 经办人",
+      defaultVisible: false,
       cellRole: "short",
-      defaultWidth: 124,
+      defaultWidth: 116,
       minWidth: 96
     },
     {
@@ -239,6 +241,7 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
     {
       key: "paidAmountCents",
       label: "已实付金额",
+      defaultVisible: false,
       cellRole: "money",
       defaultWidth: 164,
       minWidth: 140,
@@ -249,28 +252,30 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
       key: "approvalStatus",
       label: "审批状态",
       cellRole: "short",
-      defaultWidth: 108,
-      minWidth: 92
+      defaultWidth: 96,
+      minWidth: 88
     },
     {
       key: "paymentStatus",
       label: "实付状态",
       cellRole: "short",
-      defaultWidth: 108,
-      minWidth: 92
+      defaultWidth: 96,
+      minWidth: 88
     },
     {
       key: "pendingOwner",
       label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+      defaultVisible: false,
       cellRole: "full-name",
-      defaultWidth: 168,
+      defaultWidth: 156,
       minWidth: 124
     },
     {
       key: "createdAt",
       label: "提交时间",
+      defaultVisible: false,
       cellRole: "time",
-      defaultWidth: 156,
+      defaultWidth: 152,
       minWidth: 140,
       sortable: true
     },
@@ -353,8 +358,8 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
       required: true,
       fixed: "right",
       cellRole: "actions",
-      defaultWidth: 108,
-      minWidth: 96,
+      defaultWidth: 96,
+      minWidth: 88,
       resizable: false
     }
   ];
@@ -363,15 +368,10 @@ export const defaultPaymentLedgerColumnKeys = [
   "paymentNo",
   "project",
   "contractName",
-  "paymentMatter",
   "counterparty",
-  "initiatorName",
   "requestedAmount",
-  "paidAmountCents",
   "approvalStatus",
-  "paymentStatus",
-  "pendingOwner",
-  "createdAt"
+  "paymentStatus"
 ] as const;
 
 export const paymentLedgerColumns: PrimaryTableCol<PaymentLedgerRow>[] =

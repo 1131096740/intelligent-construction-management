@@ -6,8 +6,8 @@ import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../
 import { fetchProjectUpdateCapability, validateProjectCreation } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 
-const props = defineProps<{ projectId: string; code: string; name: string; saving: boolean }>();
-const emit = defineEmits<{ save: [name: string] }>();
+const props = defineProps<{ projectId: string; code: string; name: string; saving: boolean; showCancel?: boolean }>();
+const emit = defineEmits<{ save: [name: string]; cancel: [] }>();
 const definition = shallowRef<BusinessEntrySceneDefinition | null>(null);
 const draft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_rename", values: { name: props.name } });
 const warnings = ref<string[]>([]);
@@ -105,11 +105,41 @@ async function submit() {
     >
       {{ warning }}
     </p>
-    <t-button
-      :disabled="!definition || busy || saving"
-      @click="submit"
-    >
-      {{ busy || saving ? "保存中" : pendingConfirmation ? "确认同名并保存名称" : "保存名称" }}
-    </t-button>
+    <div class="project-name-form__actions">
+      <t-button
+        theme="primary"
+        :disabled="!definition || busy || saving"
+        @click="submit"
+      >
+        {{ busy || saving ? "保存中" : pendingConfirmation ? "确认同名并保存名称" : "保存名称" }}
+      </t-button>
+      <t-button
+        v-if="showCancel"
+        variant="outline"
+        class="project-name-form__cancel"
+        :disabled="busy || saving"
+        @click="emit('cancel')"
+      >
+        取消
+      </t-button>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.project-name-form {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.project-name-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
+
+.project-name-form__cancel {
+  order: -1;
+}
+</style>

@@ -12,15 +12,20 @@
           <summary>入职与安全说明</summary>
           <p>新增人员后，用手机号和公司初始密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
         </details>
-        <t-button
+        <t-tooltip
           v-if="capabilities?.canCreateUser"
-          theme="primary"
-          size="medium"
-          :disabled="refreshing"
-          @click="createUserVisible = true"
+          :disabled="!isZeroDepartmentState"
+          content="尚未创建任何启用部门，请先新建部门后再新增人员和账号"
         >
-          新增人员和账号
-        </t-button>
+          <t-button
+            theme="primary"
+            size="medium"
+            :disabled="refreshing || isZeroDepartmentState"
+            @click="createUserVisible = true"
+          >
+            新增人员和账号
+          </t-button>
+        </t-tooltip>
       </template>
     </JgPageHeader>
 
@@ -60,15 +65,20 @@
             <summary>入职与安全说明</summary>
             <p>新增人员后，用手机号和公司初始密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
           </details>
-          <t-button
+          <t-tooltip
             v-if="embedded && capabilities?.canCreateUser"
-            theme="primary"
-            size="small"
-            :disabled="refreshing"
-            @click="createUserVisible = true"
+            :disabled="!isZeroDepartmentState"
+            content="尚未创建任何启用部门，请先新建部门后再新增人员和账号"
           >
-            新增人员和账号
-          </t-button>
+            <t-button
+              theme="primary"
+              size="small"
+              :disabled="refreshing || isZeroDepartmentState"
+              @click="createUserVisible = true"
+            >
+              新增人员和账号
+            </t-button>
+          </t-tooltip>
         </div>
       </div>
 
@@ -177,14 +187,15 @@
         </div>
         <div
           v-else
-          class="jg-table-region jg-table-region--wide org-users-table"
+          class="jg-table-region org-users-table"
           :style="{ '--org-users-table-min-width': userTableMinWidth }"
         >
           <JgLedgerTable
             row-key="id"
             size="small"
-            table-width-mode="wide"
+            table-width-mode="auto"
             scroll-mode="viewport"
+            :table-content-width="userTableMinWidth"
             :preferences="userTablePrefs"
             :data="sortedUsers"
             :loading="directoryLoading"
@@ -274,10 +285,11 @@
                 </t-button>
               </article>
             </div>
-            <div v-else class="jg-table-region jg-table-region--standard">
+            <div v-else class="jg-table-region org-departments-table">
               <JgLedgerTable
                 row-key="id"
                 size="small"
+                table-width-mode="auto"
                 scroll-mode="viewport"
                 :preferences="departmentTablePrefs"
                 :data="sortedDepartments"
@@ -574,6 +586,7 @@ const manageablePositions = computed(() => directory.positions.filter((position)
 const initialRoleOptions = computed(() => manageablePositions.value.filter((position) => position.key !== "super_admin").map((position) => ({ label: position.name, value: position.key })));
 const activeProjectOptions = computed(() => activeOrganizationProjectOptions(directory.projects));
 const manageableDepartmentOptions = computed(() => flatDepartments.value.filter((department) => department.isActive && capabilities.value?.manageableDepartmentIds.includes(department.id)).map((department) => ({ label: department.path, value: department.id })));
+const isZeroDepartmentState = computed(() => !directoryLoading.value && directory.summary.departments === 0);
 function openDepartment(department?: FlatOrganizationDepartment) { selectedUser.value = undefined; selectedDepartment.value = department; detailsVisible.value = true; }
 function openDepartmentFromUserCreation() { createUserVisible.value = false; openDepartment(); }
 async function openUser(user: OrganizationDirectoryUser) {
@@ -621,7 +634,7 @@ const userTableColumns = computed(() =>
 );
 const userTablePrefs = useTablePreferences<OrganizationDirectoryUser>({
   pageId: "organization-users",
-  schemaVersion: 3,
+  schemaVersion: 4,
   userId: () => auth.user?.id,
   columns: userTableColumns
 });
@@ -634,7 +647,7 @@ const userTableMinWidth = computed(() => {
 });
 const departmentTablePrefs = useTablePreferences<FlatOrganizationDepartment>({
   pageId: "organization-departments",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: ORGANIZATION_DEPARTMENT_COLUMNS
 });
@@ -835,7 +848,11 @@ async function refreshPage() {
 }
 
 .org-users-table :deep(.t-table__content > table) {
-  min-width: var(--org-users-table-min-width, var(--jg-layout-ledger-table-wide-min-width));
+  min-width: var(--org-users-table-min-width, var(--jg-layout-ledger-table-min-width));
+}
+
+.org-departments-table :deep(.t-table__content > table) {
+  min-width: 100%;
 }
 
 .organization-page {

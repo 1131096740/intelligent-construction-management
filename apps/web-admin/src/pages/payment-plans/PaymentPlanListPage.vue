@@ -301,11 +301,26 @@ onMounted(() => {
                 aria-label="按周期筛选"
               />
             </div>
-            <t-checkbox v-model="mineOnly">
-              仅看我创建的
-            </t-checkbox>
+            <div class="plan-list__filter-check">
+              <t-checkbox v-model="mineOnly">
+                仅看我创建的
+              </t-checkbox>
+            </div>
           </template>
         </JgFilterBar>
+      </template>
+
+      <template
+        v-if="isCompact && createCapability && !canCreate"
+        #banners
+      >
+        <p
+          class="plan-list__mobile-create-note"
+          role="note"
+          data-testid="payment-plan-mobile-create-note"
+        >
+          {{ createBlockedReason }}
+        </p>
       </template>
 
       <JgResultState
@@ -422,6 +437,22 @@ onMounted(() => {
 <style scoped>
 .plan-list__filter-field {
   min-width: var(--jg-layout-form-field-min-width-wide);
+}
+
+.plan-list__filter-check {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.plan-list__mobile-create-note {
+  margin: 0;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
 }
 
 .plan-list__title-cell {

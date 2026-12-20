@@ -10,7 +10,9 @@ import {
 import { fetchContractCounterparties } from "../../../api/contract-economic-review.api";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { computed, onMounted, ref, watch } from "vue";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
 import {
@@ -156,6 +158,7 @@ const effectDirectionOptions = [
 ];
 
 const auth = getActivePinia() ? useAuthStore() : null;
+const isCompact = useCompactViewport();
 const DEFAULT_AFFILIATE_CONTRACT_SORT: PersonalTableSort = {
   key: "signedAt",
   direction: "desc"
@@ -1230,6 +1233,42 @@ function statusTheme(value: string): "success" | "warning" | "default" {
   return "warning";
 }
 
+function affiliateContractMobileFacts(row: ProjectAffiliateContractFactReadModel): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "signedAt", label: "签订日期", value: formatDate(row.signedAt), mono: true },
+    { key: "basisType", label: "依据", value: basisLabel(row.basisType) }
+  ];
+  if (row.amountCents === null) {
+    facts.push({ key: "amountNature", label: "合同金额", value: "无固定总价", fullWidth: true });
+  }
+  if (row.description?.trim()) {
+    facts.push({ key: "description", label: "说明", value: row.description.trim(), fullWidth: true });
+  }
+  return facts;
+}
+
+function affiliateSettlementMobileFacts(row: ProjectAffiliateSettlementFactReadModel): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "settledAt", label: "结算日期", value: formatDate(row.settledAt), mono: true },
+    { key: "basisType", label: "依据", value: basisLabel(row.basisType) }
+  ];
+  if (row.description?.trim()) {
+    facts.push({ key: "description", label: "说明", value: row.description.trim(), fullWidth: true });
+  }
+  return facts;
+}
+
+function affiliatePaymentMobileFacts(row: ProjectAffiliatePaymentFactReadModel): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "paidAt", label: "付款日期", value: formatDate(row.paidAt), mono: true },
+    { key: "basisType", label: "依据", value: basisLabel(row.basisType) }
+  ];
+  if (row.description?.trim()) {
+    facts.push({ key: "description", label: "说明", value: row.description.trim(), fullWidth: true });
+  }
+  return facts;
+}
+
 function showNotice(message: string) {
   noticeTheme.value = "success";
   notice.value = message;
@@ -1307,7 +1346,76 @@ function errorMessage(error: unknown, fallback: string) {
           value="contract"
           :label="`外部合同 (${data?.contracts.length ?? 0})`"
         >
+          <div
+            v-if="isCompact"
+            class="affiliate-mobile-cards"
+            aria-label="外部合同记录列表"
+          >
+            <t-empty
+              v-if="!sortedContracts.length"
+              title="暂无外部合同记录"
+            />
+            <JgMobileRecordCard
+              v-for="row in sortedContracts"
+              :key="row.id"
+              :title="row.counterpartyName || row.externalContractReference"
+              :code="row.externalContractReference"
+              :subtitle="contractTypeLabel(row.contractType)"
+              :status-label="statusLabel(row.status)"
+              :status-tone="statusTheme(row.status)"
+              :amount-label="row.amountCents !== null ? '合同金额' : undefined"
+              :amount="row.amountCents !== null ? formatMoney(row.amountCents) : undefined"
+              :facts="affiliateContractMobileFacts(row)"
+            >
+              <template #actions>
+                <t-button
+                  v-if="actionAvailable(row, 'confirm')"
+                  theme="primary"
+                  variant="outline"
+                  size="small"
+                  @click="openConfirmation(targetOf('contract', row))"
+                >
+                  确认
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'void')"
+                  theme="danger"
+                  variant="outline"
+                  size="small"
+                  @click="openVoidContract(row)"
+                >
+                  作废撤回
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'supplement_evidence')"
+                  variant="outline"
+                  size="small"
+                  @click="openSupplement(targetOf('contract', row))"
+                >
+                  补充文件
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'record_correction')"
+                  variant="outline"
+                  size="small"
+                  @click="openAdjustment(targetOf('contract', row), 'correction')"
+                >
+                  追加更正
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'record_reversal')"
+                  theme="danger"
+                  variant="outline"
+                  size="small"
+                  @click="openAdjustment(targetOf('contract', row), 'reversal')"
+                >
+                  追加反向
+                </t-button>
+              </template>
+            </JgMobileRecordCard>
+          </div>
           <JgLedgerTable
+            v-else
             row-key="id"
             size="small"
             :preferences="contractTablePrefs"
@@ -1389,7 +1497,67 @@ function errorMessage(error: unknown, fallback: string) {
           value="settlement"
           :label="`外部结算 (${data?.settlements.length ?? 0})`"
         >
+          <div
+            v-if="isCompact"
+            class="affiliate-mobile-cards"
+            aria-label="外部结算记录列表"
+          >
+            <t-empty
+              v-if="!sortedSettlements.length"
+              title="暂无外部结算记录"
+            />
+            <JgMobileRecordCard
+              v-for="row in sortedSettlements"
+              :key="row.id"
+              :title="row.counterpartyName"
+              :code="row.periodLabel"
+              :subtitle="row.affiliateCompanyContractId ? '对上（施工企业—我方）' : '表外（施工企业签约）'"
+              :status-label="statusLabel(row.status)"
+              :status-tone="row.status === 'confirmed' ? 'success' : 'warning'"
+              amount-label="结算金额"
+              :amount="formatMoney(row.amountCents)"
+              :facts="affiliateSettlementMobileFacts(row)"
+            >
+              <template #actions>
+                <t-button
+                  v-if="actionAvailable(row, 'confirm')"
+                  theme="primary"
+                  variant="outline"
+                  size="small"
+                  @click="openConfirmation(targetOf('settlement', row))"
+                >
+                  确认
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'supplement_evidence')"
+                  variant="outline"
+                  size="small"
+                  @click="openSupplement(targetOf('settlement', row))"
+                >
+                  补充文件
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'record_correction')"
+                  variant="outline"
+                  size="small"
+                  @click="openAdjustment(targetOf('settlement', row), 'correction')"
+                >
+                  追加更正
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'record_reversal')"
+                  theme="danger"
+                  variant="outline"
+                  size="small"
+                  @click="openAdjustment(targetOf('settlement', row), 'reversal')"
+                >
+                  追加反向
+                </t-button>
+              </template>
+            </JgMobileRecordCard>
+          </div>
           <JgLedgerTable
+            v-else
             row-key="id"
             size="small"
             :preferences="settlementTablePrefs"
@@ -1461,7 +1629,67 @@ function errorMessage(error: unknown, fallback: string) {
           value="payment"
           :label="`外部付款 (${data?.payments.length ?? 0})`"
         >
+          <div
+            v-if="isCompact"
+            class="affiliate-mobile-cards"
+            aria-label="外部付款记录列表"
+          >
+            <t-empty
+              v-if="!sortedPayments.length"
+              title="暂无外部付款记录"
+            />
+            <JgMobileRecordCard
+              v-for="row in sortedPayments"
+              :key="row.id"
+              :title="row.counterpartyName"
+              :code="row.externalPaymentReference || undefined"
+              :subtitle="paymentKindLabel(row.paymentKind)"
+              :status-label="statusLabel(row.status)"
+              :status-tone="row.status === 'confirmed' ? 'success' : 'warning'"
+              amount-label="付款金额"
+              :amount="formatMoney(row.amountCents)"
+              :facts="affiliatePaymentMobileFacts(row)"
+            >
+              <template #actions>
+                <t-button
+                  v-if="actionAvailable(row, 'confirm')"
+                  theme="primary"
+                  variant="outline"
+                  size="small"
+                  @click="openConfirmation(targetOf('payment', row))"
+                >
+                  确认
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'supplement_evidence')"
+                  variant="outline"
+                  size="small"
+                  @click="openSupplement(targetOf('payment', row))"
+                >
+                  补充文件
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'record_correction')"
+                  variant="outline"
+                  size="small"
+                  @click="openAdjustment(targetOf('payment', row), 'correction')"
+                >
+                  追加更正
+                </t-button>
+                <t-button
+                  v-if="actionAvailable(row, 'record_reversal')"
+                  theme="danger"
+                  variant="outline"
+                  size="small"
+                  @click="openAdjustment(targetOf('payment', row), 'reversal')"
+                >
+                  追加反向
+                </t-button>
+              </template>
+            </JgMobileRecordCard>
+          </div>
           <JgLedgerTable
+            v-else
             row-key="id"
             size="small"
             :preferences="paymentTablePrefs"
@@ -1920,6 +2148,14 @@ function errorMessage(error: unknown, fallback: string) {
   align-items: center;
   gap: var(--jg-space-sm);
   justify-self: start;
+}
+
+.affiliate-mobile-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-md);
+  min-width: 0;
 }
 
 @container jg-page (max-width: 1100px) {

@@ -29,14 +29,21 @@
           <t-button
             theme="default"
             variant="outline"
+            @click="$emit('close')"
+          >
+            关闭预览
+          </t-button>
+          <t-button
+            theme="default"
+            variant="outline"
             :disabled="!pdfBlob || loading"
             @click="openInNewTab"
           >
             新标签页阅读
           </t-button>
           <t-button
-            theme="primary"
-            variant="base"
+            theme="default"
+            variant="outline"
             :disabled="!pdfBlob || loading"
             @click="printDocument"
           >
@@ -44,18 +51,11 @@
           </t-button>
           <t-button
             theme="primary"
-            variant="outline"
+            variant="base"
             :loading="downloading"
             @click="$emit('download', item)"
           >
             下载 PDF
-          </t-button>
-          <t-button
-            theme="default"
-            variant="outline"
-            @click="$emit('close')"
-          >
-            关闭预览
           </t-button>
         </div>
       </header>

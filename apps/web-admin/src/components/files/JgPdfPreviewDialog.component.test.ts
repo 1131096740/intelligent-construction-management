@@ -114,10 +114,20 @@ describe("JgPdfPreviewDialog", () => {
       }
     }));
     app.component("TButton", defineComponent({
-      props: ["disabled", "loading"],
+      props: ["disabled", "loading", "theme", "variant"],
       emits: ["click"],
       setup(props, { slots, emit }) {
-        return () => h("t-button", { disabled: props.disabled, onClick: () => emit("click") }, slots.default?.());
+        return () =>
+          h(
+            "t-button",
+            {
+              disabled: props.disabled,
+              theme: props.theme,
+              variant: props.variant,
+              onClick: () => emit("click")
+            },
+            slots.default?.()
+          );
       }
     }));
     app.component("TAlert", defineComponent({
@@ -133,18 +143,31 @@ describe("JgPdfPreviewDialog", () => {
     expect(dialog.props.mode).toBe("full-screen");
 
     const buttons = walk(root).filter((n) => n.tag === "t-button");
-    expect(buttons.map(textOf)).toEqual(["新标签页阅读", "打印", "下载 PDF", "关闭预览"]);
+    expect(buttons.map(textOf)).toEqual(["关闭预览", "新标签页阅读", "打印", "下载 PDF"]);
+    expect(buttons.map((btn) => [btn.props.theme, btn.props.variant])).toEqual([
+      ["default", "outline"],
+      ["default", "outline"],
+      ["default", "outline"],
+      ["primary", "base"]
+    ]);
 
     (buttons[0].props.onClick as () => void)();
     (buttons[1].props.onClick as () => void)();
     (buttons[2].props.onClick as () => void)();
     (buttons[3].props.onClick as () => void)();
 
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(openBlobInNewTab).toHaveBeenCalledWith(blob);
     expect(printPdfBlob).toHaveBeenCalledWith(blob);
     expect(onDownload).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
     app.unmount();
+
+    const approvalPreviewSource = readFileSync(
+      new URL("../../pages/approval-center/ApprovalDocumentPreview.vue", import.meta.url),
+      "utf8"
+    );
+    expect(approvalPreviewSource.match(/theme="primary"/g)).toHaveLength(1);
+    expect(approvalPreviewSource).toMatch(/theme="primary"\s+variant="base"[\s\S]*?下载 PDF/);
   });
 
   it("shows loading and error + retry states and is reused by ApprovalDocumentDownload and PrivatePdfActions", async () => {

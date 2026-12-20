@@ -87,7 +87,7 @@ function handleTabChange(nextValue: string | number) {
       <div class="fr-hub-tabs-card">
         <t-tabs
           :value="activeTab"
-          size="large"
+          :size="isCompact ? 'medium' : 'large'"
           @change="handleTabChange"
         >
           <t-tab-panel
@@ -131,5 +131,35 @@ function handleTabChange(nextValue: string | number) {
   margin: 0;
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
+}
+
+@media (max-width: 767px) {
+  .fr-hub-tabs-card {
+    padding: var(--jg-space-xs) var(--jg-space-sm) var(--jg-space-sm);
+  }
+
+  .fr-hub-tabs-card :deep(.t-tabs__operations) {
+    display: none;
+  }
+
+  .fr-hub-tabs-card :deep(.t-tabs__nav-wrap) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .fr-hub-tabs-card :deep(.t-tabs__nav-item) {
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+    padding-inline: var(--jg-space-xs);
+    font-size: var(--jg-font-size-meta);
+  }
+
+  .fr-hub-tabs-card :deep(.t-tabs__nav-item-text-wrapper) {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: nowrap;
+  }
 }
 </style>

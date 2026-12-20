@@ -701,19 +701,38 @@ onMounted(() => {
 
 @media (max-width: 1280px) {
   .fr-kpi-grid--five {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--jg-space-sm);
+  }
+
+  .fr-kpi-grid--five :deep(.t-card__body) {
+    padding: var(--jg-space-sm) var(--jg-space-md);
+  }
+
+  .fr-kpi-grid--five .fr-kpi-card__value {
+    font-size: var(--jg-font-size-section-title);
   }
 }
 
 @media (max-width: 1023px) {
   .fr-kpi-grid--five {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-sm);
   }
 }
 
 @media (max-width: 767px) {
   .fr-kpi-grid--five {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-sm);
+  }
+
+  .fr-kpi-grid--five :deep(.t-card__body) {
+    padding: var(--jg-space-sm);
+  }
+
+  .fr-kpi-grid--five .fr-kpi-card__value {
+    font-size: var(--jg-font-size-body);
   }
 }
 

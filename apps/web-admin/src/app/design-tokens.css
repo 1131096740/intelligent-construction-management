@@ -33,10 +33,11 @@
   --jg-color-watermark: rgba(29, 33, 41, 0.055);
 
   /* Unified z-index scale */
-  --jg-z-table-sticky: 20;
-  --jg-z-summary-bar: 25;
-  --jg-z-batch-bar: 30;
-  --jg-z-sticky-bar: 35;
+  --jg-z-table-sticky: 34;
+  --jg-z-table-sticky-fixed: 36;
+  --jg-z-summary-bar: 37;
+  --jg-z-batch-bar: 38;
+  --jg-z-sticky-bar: 39;
   --jg-z-header: 40;
   --jg-z-drawer: 1500;
   --jg-z-dialog: 2500;
@@ -136,7 +137,7 @@
   --jg-layout-sidebar-width: 220px;
   --jg-layout-sidebar-collapsed-width: 56px;
   --jg-layout-header-height: 52px;
-  --jg-layout-mobile-bottom-nav-height: 56px;
+  --jg-layout-mobile-bottom-nav-height: 60px;
   --jg-layout-content-padding: clamp(var(--jg-space-lg), 1.2vw, var(--jg-space-lg-plus));
   --jg-layout-content-padding-compact: 12px;
   --jg-layout-readable-line: 52ic;

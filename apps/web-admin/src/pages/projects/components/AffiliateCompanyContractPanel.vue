@@ -15,7 +15,17 @@ import {
 } from "vue";
 import { getActivePinia } from "pinia";
 import { useAuthStore } from "../../../auth/auth.store";
-import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import type { PersonalTableSort } from "../../../app/personal-table-preferences";
+import {
+  useTablePreferences,
+  type JgLedgerColumnDefinition
+} from "../../../app/use-table-preferences";
+import type { TableSort, UploadFile } from "tdesign-vue-next";
+import {
+  parseSortableBigInt,
+  parseSortableTimestamp,
+  resolveNextProjectTableSort
+} from "../project-ledger-table.helpers";
 import {
   confirmProjectAffiliateCompanyContract,
   createProjectAffiliateCompanyContractRecordAttemptState,
@@ -30,7 +40,11 @@ import {
   type CompanyEntityModel
 } from "../../../api/company-entity.api";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
@@ -139,17 +153,102 @@ let recordAttemptState: ProjectAffiliateCompanyContractRecordAttemptState =
   createProjectAffiliateCompanyContractRecordAttemptState();
 let componentAlive = true;
 
-const columns: PrimaryTableCol[] = [
-  { colKey: "contractReference", title: "线下合同编号", width: 170 },
-  { colKey: "contractName", title: "合同名称", width: 200 },
-  { colKey: "affiliateNameSnapshot", title: "施工企业", width: 180 },
-  { colKey: "companyEntityNameSnapshot", title: "我方主体", width: 180 },
-  { colKey: "amountCents", title: "对上合同额（元）", width: 160, align: "right", className: "jg-money", cell: (_h, { row }) => row.amountCents != null ? `¥${centsTextToYuanText(row.amountCents)}` : row.amountNature === "uncapped" ? "无固定总价" : "待确认金额" },
-  { colKey: "signedAt", title: "签订日期", width: 120 },
-  { colKey: "rightsObligationsSummary", title: "权利义务摘要", width: 300 },
-  { colKey: "status", title: "状态", width: 100 },
-  { colKey: "operation", title: "操作", fixed: "right", width: 100 }
+const auth = getActivePinia() ? useAuthStore() : null;
+const isCompact = useCompactViewport();
+
+const DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT: PersonalTableSort = {
+  key: "signedAt",
+  direction: "desc"
+};
+
+const contractColumns: readonly JgLedgerColumnDefinition<ProjectAffiliateCompanyContractReadModel>[] = [
+  { key: "contractReference", label: "线下合同编号", required: true, fixed: "left", defaultWidth: 164, minWidth: 140, cellRole: "code" },
+  { key: "contractName", label: "合同名称", defaultWidth: 188, minWidth: 150, cellRole: "full-name" },
+  { key: "affiliateNameSnapshot", label: "施工企业", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
+  { key: "companyEntityNameSnapshot", label: "我方主体", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
+  { key: "amountCents", label: "对上合同额（元）", defaultWidth: 152, minWidth: 132, align: "right", cellRole: "money", className: "jg-money", sortable: true },
+  { key: "signedAt", label: "签订日期", defaultWidth: 118, minWidth: 108, cellRole: "time", sortable: true },
+  { key: "rightsObligationsSummary", label: "权利义务摘要", defaultVisible: false, defaultWidth: 260, minWidth: 180, cellRole: "summary" },
+  { key: "status", label: "状态", defaultWidth: 96, minWidth: 84, cellRole: "short" },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 84, cellRole: "actions", resizable: false }
 ];
+
+const contractTablePrefs = useTablePreferences<ProjectAffiliateCompanyContractReadModel>({
+  pageId: "affiliate-company-contract-ledger",
+  schemaVersion: 1,
+  userId: () => auth?.user?.id,
+  columns: contractColumns,
+  defaultSort: DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT
+});
+const lastContractSort = ref(
+  contractTablePrefs.sort.value ?? { ...DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT }
+);
+
+watch(
+  () => contractTablePrefs.storageKey.value,
+  () => {
+    lastContractSort.value =
+      contractTablePrefs.sort.value ?? { ...DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT };
+  }
+);
+
+function handleContractSortChange(nextSort: TableSort) {
+  const resolved = resolveNextProjectTableSort(
+    nextSort,
+    lastContractSort.value,
+    DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT
+  );
+  lastContractSort.value = resolved;
+  contractTablePrefs.setSort(resolved);
+}
+
+function handleResetContractPreferences() {
+  lastContractSort.value = { ...DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT };
+}
+
+const sortedContracts = computed(() => {
+  const effective = contractTablePrefs.sort.value ?? DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT;
+  const factor = effective.direction === "asc" ? 1 : -1;
+  return [...(data.value?.contracts ?? [])].sort((a, b) => {
+    let diff = 0;
+    if (effective.key === "amountCents") {
+      const left = parseSortableBigInt(a.amountCents);
+      const right = parseSortableBigInt(b.amountCents);
+      diff = left === right ? 0 : left > right ? 1 : -1;
+    } else {
+      diff = parseSortableTimestamp(a.signedAt) - parseSortableTimestamp(b.signedAt);
+    }
+    if (diff !== 0) return diff * factor;
+    return b.id.localeCompare(a.id);
+  });
+});
+
+function formatContractAmount(row: ProjectAffiliateCompanyContractReadModel): string {
+  if (row.amountCents != null) {
+    return `¥${centsTextToYuanText(row.amountCents)}`;
+  }
+  return row.amountNature === "uncapped" ? "无固定总价" : "待确认金额";
+}
+
+function mobileContractFacts(row: ProjectAffiliateCompanyContractReadModel): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "affiliateNameSnapshot", label: "施工企业", value: row.affiliateNameSnapshot || "—", fullWidth: true },
+    { key: "companyEntityNameSnapshot", label: "我方主体", value: row.companyEntityNameSnapshot || "—", fullWidth: true },
+    { key: "signedAt", label: "签订日期", value: formatBeijingDate(row.signedAt), mono: true }
+  ];
+  if (row.amountCents == null) {
+    facts.push({ key: "amountNature", label: "对上合同额", value: formatContractAmount(row) });
+  }
+  if (row.rightsObligationsSummary?.trim()) {
+    facts.push({
+      key: "rightsObligationsSummary",
+      label: "权利义务摘要",
+      value: row.rightsObligationsSummary.trim(),
+      fullWidth: true
+    });
+  }
+  return facts;
+}
 
 onMounted(async () => {
   await load();
@@ -674,14 +773,59 @@ function errorMessage(error: unknown, fallback: string) {
       :delay="200"
       show-overlay
     >
-      <t-table
-        row-key="id"
-        :columns="columns"
-        :data="data?.contracts ?? []"
-        :scroll="{ x: 1350 }"
+      <div
+        v-if="isCompact"
+        class="affiliate-company-contract__mobile-cards"
+        aria-label="施工企业与我方线下合同列表"
       >
+        <t-empty
+          v-if="!sortedContracts.length"
+          title="暂无线下合同记录"
+        />
+        <JgMobileRecordCard
+          v-for="row in sortedContracts"
+          :key="row.id"
+          :title="row.contractName || row.contractReference"
+          :code="row.contractReference"
+          :status-label="statusLabel(row.status)"
+          :status-tone="row.status === 'confirmed' ? 'success' : 'warning'"
+          :amount-label="row.amountCents != null ? '对上合同额' : undefined"
+          :amount="row.amountCents != null ? formatContractAmount(row) : undefined"
+          :facts="mobileContractFacts(row)"
+        >
+          <template
+            v-if="confirmActionEnabled(row.id, 'confirm')"
+            #actions
+          >
+            <t-button
+              theme="primary"
+              variant="outline"
+              size="small"
+              @click="openConfirm(row)"
+            >
+              确认
+            </t-button>
+          </template>
+        </JgMobileRecordCard>
+      </div>
+      <JgLedgerTable
+        v-else
+        row-key="id"
+        size="small"
+        :preferences="contractTablePrefs"
+        :data="sortedContracts"
+        empty="暂无线下合同记录"
+        @sort-change="handleContractSortChange"
+        @reset-preferences="handleResetContractPreferences"
+      >
+        <template #amountCents="{ row }">
+          <span class="jg-money">{{ formatContractAmount(row) }}</span>
+        </template>
         <template #signedAt="{ row }">
           {{ formatBeijingDate(row.signedAt) }}
+        </template>
+        <template #rightsObligationsSummary="{ row }">
+          <JgLedgerSummaryCell :text="row.rightsObligationsSummary" />
         </template>
         <template #status="{ row }">
           <t-tag
@@ -700,7 +844,7 @@ function errorMessage(error: unknown, fallback: string) {
             确认
           </t-link>
         </template>
-      </t-table>
+      </JgLedgerTable>
     </t-loading>
 
     <JgFullscreenActionPage
@@ -848,6 +992,13 @@ function errorMessage(error: unknown, fallback: string) {
 .affiliate-company-contract__field {
   display: grid;
   gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.affiliate-company-contract__mobile-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
   min-width: 0;
 }
 

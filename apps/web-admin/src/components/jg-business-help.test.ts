@@ -91,5 +91,14 @@ describe("business-glossary and JgBusinessHelp (#675 M3)", () => {
     expect(helpSource).toContain("@media (pointer: coarse)");
     expect(helpSource).toContain("min-width: 44px");
     expect(helpSource).toContain("height: 44px");
+    expect(helpSource).toContain("min-width: 36px");
+    expect(helpSource).toContain("overflow: visible");
+
+    const balancesSource = fs.readFileSync(path.join(srcRoot, "components/ContractFinancialBalances.vue"), "utf8");
+    expect(balancesSource).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
+    expect(balancesSource).toContain("white-space: nowrap");
+
+    const launcherSource = fs.readFileSync(path.join(srcRoot, "components/BusinessLauncher.vue"), "utf8");
+    expect(launcherSource).toContain("@container jg-content (width >= 800px)");
   });
 });

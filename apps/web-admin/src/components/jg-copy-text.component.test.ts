@@ -116,6 +116,9 @@ describe("clipboard and JgCopyText", () => {
     expect(source).toContain("toastSuccess");
     expect(source).toContain("min-height: 24px;");
     expect(source).toContain("min-width: 24px;");
+    expect(source).toContain("min-width: 36px;");
+    expect(source).toContain("min-height: 36px;");
+    expect(source).toContain("overflow: visible;");
     expect(source).toContain(':title="tooltipContent"');
   });
 });

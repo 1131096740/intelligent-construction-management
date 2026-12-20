@@ -27,6 +27,7 @@
 
       <JgFilterBar
         v-model:keyword="filters.keyword"
+        class="company-filter-bar"
         filter-mode="server"
         keyword-placeholder="搜索公司全称或统一社会信用代码（含历史版本）"
         keyword-aria-label="关键词"
@@ -96,6 +97,7 @@
           row-key="id"
           size="small"
           scroll-mode="viewport"
+          :table-content-width="tableContentWidth"
           :preferences="tablePrefs"
           :data="sortedRows"
           :loading="loading"
@@ -248,10 +250,17 @@ const filters = reactive<{ keyword: string; status: "all" | "active" | "inactive
 });
 const tablePrefs = useTablePreferences<CompanyEntityModel>({
   pageId: "company-entity-ledger",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: COMPANY_ENTITY_LEDGER_COLUMNS,
   defaultSort: DEFAULT_COMPANY_ENTITY_SORT
+});
+const tableContentWidth = computed(() => {
+  const total = tablePrefs.resolvedColumns.value.reduce((sum, col) => {
+    const raw = Number(col.width ?? col.minWidth ?? 120);
+    return sum + (Number.isFinite(raw) && raw > 0 ? raw : 120);
+  }, 0);
+  return `${total}px`;
 });
 let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
   ? { ...tablePrefs.sort.value }
@@ -458,6 +467,11 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   width: 100%;
 }
 
+.company-filter-bar :deep(.jg-filter-bar__keyword) {
+  flex: 1 1 380px;
+  max-width: 440px;
+}
+
 .company-search-input {
   flex: 1 1 300px;
   max-width: 440px;
@@ -532,6 +546,10 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
 }
 
 @media (max-width: 767px) {
+  .company-filter-bar :deep(.jg-filter-bar__keyword) {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
   .company-tabs-count { display: none; }
   .company-rules-toggle p { left: 0; right: auto; }
 }

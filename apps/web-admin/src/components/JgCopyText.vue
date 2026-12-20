@@ -113,6 +113,7 @@ onBeforeUnmount(() => {
 }
 
 .jg-copy-text__trigger {
+  position: relative;
   flex: 0 0 auto;
   height: auto;
   min-height: 24px;
@@ -120,6 +121,7 @@ onBeforeUnmount(() => {
   padding: 2px var(--jg-space-xs);
   color: var(--jg-color-text-tertiary);
   border-radius: var(--jg-radius-control);
+  overflow: visible;
   transition: color var(--jg-transition-fast), background-color var(--jg-transition-fast);
 }
 
@@ -138,5 +140,23 @@ onBeforeUnmount(() => {
 .jg-copy-text__trigger-inner {
   display: inline-flex;
   align-items: center;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .jg-copy-text__trigger {
+    min-width: 36px;
+    min-height: 36px;
+    padding: var(--jg-space-xs);
+    margin-block: calc(var(--jg-space-xs) * -1);
+  }
+
+  .jg-copy-text__trigger::before {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
 }
 </style>

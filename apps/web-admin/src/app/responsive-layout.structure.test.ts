@@ -74,6 +74,13 @@ describe("responsive layout foundation", () => {
     expect(layout).toContain(".jg-ledger-table--viewport .t-table thead th");
     expect(layout).toContain(".jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-left");
     expect(layout).toContain(".jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-right");
+    expect(tokens).toContain("--jg-z-table-sticky: 34;");
+    expect(tokens).toContain("--jg-z-table-sticky-fixed: 36;");
+    expect(tokens).toContain("--jg-z-header: 40;");
+    expect(tokens).toContain("--jg-z-popup: 5500;");
+    expect(tokens).toContain("--jg-layout-mobile-bottom-nav-height: 60px;");
+    expect(layout).toContain("z-index: var(--jg-z-table-sticky);");
+    expect(layout).toContain("z-index: var(--jg-z-table-sticky-fixed);");
   });
 
   it("uses container-responsive shared business components", () => {

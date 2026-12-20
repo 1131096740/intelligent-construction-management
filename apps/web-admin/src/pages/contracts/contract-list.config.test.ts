@@ -314,13 +314,13 @@ describe("contract ledger page configuration", () => {
     expect(contractLedgerColumns.map((column) => column.title)).toEqual([
       "合同编号",
       "合同名称",
+      "合同分类",
+      "乙方",
+      "金额/控制金额",
+      "当前待办人",
       "项目",
       "甲方",
-      "乙方",
-      "合同分类",
-      "金额/控制金额",
       "经办人",
-      "当前待办人",
       "提交时间",
       "类型/计价方式",
       "版本",
@@ -334,15 +334,15 @@ describe("contract ledger page configuration", () => {
     expect(defaultContractLedgerColumnKeys).toEqual([
       "contractNo",
       "name",
-      "project",
-      "partyA",
-      "partyB",
       "contractRelationshipLabel",
+      "partyB",
       "amount",
-      "initiatorName",
-      "currentNode",
-      "createdAt"
+      "currentNode"
     ]);
+    const defaultTotalWidth = contractLedgerColumnDefs
+      .filter((col) => col.required || col.defaultVisible !== false)
+      .reduce((sum, col) => sum + Number(col.defaultWidth ?? 0), 0);
+    expect(defaultTotalWidth).toBeLessThanOrEqual(1012);
     expect(contractLedgerColumnDefs.every((col) => col.ellipsis !== true)).toBe(true);
     expect(contractLedgerColumns.every((col) => col.ellipsis !== true)).toBe(true);
     const code = contractLedgerColumns.find((col) => col.colKey === "contractNo");
@@ -397,7 +397,7 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain("useTablePreferences");
     expect(source).toContain('pageId: "contract-ledger"');
-    expect(source).toContain("schemaVersion: 2");
+    expect(source).toContain("schemaVersion: 3");
     expect(source).toContain("<JgLedgerSummaryCell");
     expect(source).not.toContain("height: 52px");
     expect(source).not.toContain("contract-column-popup");

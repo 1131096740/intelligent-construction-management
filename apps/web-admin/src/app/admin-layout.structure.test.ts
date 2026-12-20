@@ -124,6 +124,10 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain("overflow-y: auto");
     expect(layout).toContain('html[data-keyboard="open"]');
     expect(layout).not.toContain("min-width: var(--jg-layout-page-min-width-fallback)");
+    expect(layout).toContain('class="navigation-dialog__body"');
+    expect(layout).toContain("height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom))");
+    expect(navigation).toContain(".business-navigation__more-toggle");
+    expect(navigation).toMatch(/@media\s*\(max-width:\s*1023px\)\s*\{[\s\S]*?\.business-navigation__more-toggle[\s\S]*?min-height:\s*44px/);
   });
 
   it("mounts the style-decoupled external launch action for 建材进销存 without router navigation", () => {

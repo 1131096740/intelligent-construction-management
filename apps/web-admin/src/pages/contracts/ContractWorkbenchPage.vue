@@ -55,40 +55,42 @@
           class="save-time"
           role="status"
         >保存于 {{ dateFormat.format(new Date(savedAt)) }}</span>
-        <t-button
-          variant="outline"
-          :disabled="!canSave || writeBusy"
-          :loading="operation === 'save'"
-          @click="saveDraft"
-        >
-          保存草稿
-        </t-button>
-        <t-button
-          v-if="step === 1"
-          theme="primary"
-          :disabled="!canSave || writeBusy"
-          :loading="operation === 'generate'"
-          @click="advanceToBody"
-        >
-          保存并生成正文
-        </t-button>
-        <t-button
-          v-else-if="step === 2"
-          theme="primary"
-          :disabled="writeBusy"
-          @click="showStep(3)"
-        >
-          上传乙方盖章件
-        </t-button>
-        <t-button
-          v-else
-          theme="primary"
-          :disabled="!submitReady || writeBusy"
-          :loading="operation === 'submit'"
-          @click="submitStep?.requestSubmit()"
-        >
-          发起合同审批
-        </t-button>
+        <div class="workbench-actions__desktop-btns">
+          <t-button
+            variant="outline"
+            :disabled="!canSave || writeBusy"
+            :loading="operation === 'save'"
+            @click="saveDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button
+            v-if="step === 1"
+            theme="primary"
+            :disabled="!canSave || writeBusy"
+            :loading="operation === 'generate'"
+            @click="advanceToBody"
+          >
+            保存并生成正文
+          </t-button>
+          <t-button
+            v-else-if="step === 2"
+            theme="primary"
+            :disabled="writeBusy"
+            @click="showStep(3)"
+          >
+            上传乙方盖章件
+          </t-button>
+          <t-button
+            v-else
+            theme="primary"
+            :disabled="!submitReady || writeBusy"
+            :loading="operation === 'submit'"
+            @click="submitStep?.requestSubmit()"
+          >
+            发起合同审批
+          </t-button>
+        </div>
       </div>
       <nav
         v-if="editable"
@@ -235,6 +237,20 @@
         @remove="removeFile"
         @submit="submit"
       />
+      <JgMobileStickyActionBar
+        :visible="editable"
+        :summary-label="mobileStickySummary"
+        secondary-label="保存草稿"
+        secondary-theme="default"
+        :secondary-disabled="!canSave || writeBusy"
+        :secondary-loading="operation === 'save'"
+        :primary-label="mobilePrimaryActionLabel"
+        :primary-disabled="mobilePrimaryActionDisabled"
+        :primary-loading="mobilePrimaryActionLoading"
+        aria-label="合同草稿移动端操作栏"
+        @secondary="saveDraft"
+        @primary="handleMobilePrimaryAction"
+      />
     </template>
     <t-alert
       v-else-if="fallbackContractDetail"
@@ -286,6 +302,7 @@
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import SimpleContractDraftActions from "./workbench/SimpleContractDraftActions.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
 import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-workbench";
@@ -335,6 +352,35 @@ const pendingImport = ref<File>();
 const pendingQualifications = computed(() => pendingFiles.value.filter(file => file.purpose === "qualification"));
 const pendingScans = computed(() => pendingFiles.value.filter(file => file.purpose === "counterparty_scan"));
 const submitReady = computed(() => hasCore.value && hasSavedBody.value && counterpartyScans.value.length > 0);
+const mobileStickySummary = computed(() =>
+  savedAt.value ? `保存于 ${dateFormat.format(new Date(savedAt.value))}` : `第 ${step.value} / 3 步 · ${statusLabel.value}`
+);
+const mobilePrimaryActionLabel = computed(() => {
+  if (step.value === 1) return "保存并生成正文";
+  if (step.value === 2) return "上传乙方盖章件";
+  return "发起合同审批";
+});
+const mobilePrimaryActionDisabled = computed(() => {
+  if (step.value === 1) return !canSave.value || writeBusy.value;
+  if (step.value === 2) return writeBusy.value;
+  return !submitReady.value || writeBusy.value;
+});
+const mobilePrimaryActionLoading = computed(() => {
+  if (step.value === 1) return operation.value === "generate";
+  if (step.value === 3) return operation.value === "submit";
+  return false;
+});
+function handleMobilePrimaryAction() {
+  if (step.value === 1) {
+    void advanceToBody();
+    return;
+  }
+  if (step.value === 2) {
+    showStep(3);
+    return;
+  }
+  submitStep.value?.requestSubmit();
+}
 useUnsavedChangesGuard({
   isDirty: hasUnsavedChanges,
   message: "当前合同草稿有未保存的内容，离开后未保存的修改将丢失，确定要离开吗？"
@@ -368,7 +414,7 @@ function confirmImport() {
 .workbench-header { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center;
   justify-content: space-between; gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.workbench-title, .workbench-actions, .bottom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.workbench-title, .workbench-actions, .workbench-actions__desktop-btns, .bottom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .workbench-title { flex: 1; min-width: 0; }
 .workbench-title h1 { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-title); overflow-wrap: anywhere; }
 .workbench-subtitle { flex-basis: 100%; margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); }
@@ -386,10 +432,41 @@ function confirmImport() {
 .bottom-actions { justify-content: flex-end; padding: var(--jg-space-md) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 @media (max-width: 767px) {
-  .workbench-header { padding: var(--jg-space-sm); }
+  .workbench-header {
+    position: static;
+    top: auto;
+    z-index: auto;
+    gap: var(--jg-space-xs);
+    padding: var(--jg-space-sm);
+  }
   .workbench-title { flex-basis: 100%; }
   .workbench-title h1 { font-size: var(--jg-font-size-section-title); }
-  .workbench-steps { flex-wrap: nowrap; }
-  .workbench-steps :deep(.t-button) { flex: none; }
+  .workbench-actions__desktop-btns,
+  .bottom-actions { display: none; }
+  .workbench-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--jg-space-xs);
+    padding: var(--jg-space-xs);
+  }
+  .workbench-steps :deep(.t-button) {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 44px;
+    padding: var(--jg-space-xs);
+    font-size: var(--jg-font-size-mini);
+    line-height: 1.3;
+    white-space: normal;
+  }
+  .workbench-steps :deep(.t-button__text) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--jg-space-xs);
+    text-align: center;
+    white-space: normal;
+  }
+  .workbench-steps .step-number { margin-inline-end: 0; }
 }
 </style>

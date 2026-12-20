@@ -324,7 +324,7 @@ const ledgerColumns: PrimaryTableCol<CounterpartyGlobalLedgerRow>[] = [
   { colKey: "outboundLoanReceivableYuan", title: "对外出借待收", width: 156, align: "right" },
   { colKey: "inboundAdvancePayableYuan", title: "外部借入待还", width: 156, align: "right" },
   { colKey: "uninvoicedYuan", title: "欠票金额", width: 152, align: "right" },
-  { colKey: "actions", title: "下钻明细", width: 100, align: "center" }
+  { colKey: "actions", title: "下钻明细", width: 100, align: "center", fixed: "right" }
 ];
 
 const detailContractColumns: PrimaryTableCol<CounterpartyDetailContractItem>[] = [
@@ -1252,7 +1252,19 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
-  .fr-kpi-grid--four,
+  .fr-kpi-grid--four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-sm);
+  }
+
+  .fr-kpi-grid--four :deep(.t-card__body) {
+    padding: var(--jg-space-sm);
+  }
+
+  .fr-kpi-grid--four .fr-kpi-card__value {
+    font-size: var(--jg-font-size-body);
+  }
+
   .fr-detail-loan-grid {
     grid-template-columns: minmax(0, 1fr);
   }

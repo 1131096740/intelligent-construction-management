@@ -66,32 +66,32 @@ export const ACTIVE_SESSION_COLUMNS: JgLedgerColumnDefinition<ActiveSessionItem>
     label: "登录设备",
     required: true,
     fixed: "left",
-    defaultWidth: 200,
-    minWidth: 168,
+    defaultWidth: 160,
+    minWidth: 140,
     cellRole: "full-name",
     sortable: true
   },
   {
     key: "ipAddress",
     label: "登录 IP",
-    defaultWidth: 150,
-    minWidth: 132,
+    defaultWidth: 124,
+    minWidth: 112,
     cellRole: "code",
     sortable: true
   },
   {
     key: "loginAt",
     label: "登录时间",
-    defaultWidth: 168,
-    minWidth: 156,
+    defaultWidth: 148,
+    minWidth: 144,
     cellRole: "time",
     sortable: true
   },
   {
     key: "lastActiveAt",
     label: "最近活跃",
-    defaultWidth: 168,
-    minWidth: 156,
+    defaultWidth: 148,
+    minWidth: 144,
     cellRole: "time",
     sortable: true
   },
@@ -100,13 +100,20 @@ export const ACTIVE_SESSION_COLUMNS: JgLedgerColumnDefinition<ActiveSessionItem>
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 112,
-    minWidth: 96,
+    defaultWidth: 88,
+    minWidth: 84,
     align: "right",
     cellRole: "actions",
     resizable: false
   }
 ];
+
+export function formatRetentionDays(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  return String(value);
+}
 
 export function parseSettingsTableSortContext(
   context?: TableSort | { sortBy?: string; descending?: boolean } | null
@@ -154,7 +161,9 @@ export function sortDraftRetentionCategories(
     if (effective.key === "label") {
       diff = a.label.localeCompare(b.label, "zh-CN");
     } else if (effective.key === "retentionDays") {
-      diff = a.retentionDays - b.retentionDays;
+      const left = typeof a.retentionDays === "number" && Number.isFinite(a.retentionDays) ? a.retentionDays : -1;
+      const right = typeof b.retentionDays === "number" && Number.isFinite(b.retentionDays) ? b.retentionDays : -1;
+      diff = left - right;
     } else if (effective.key === "oldestCandidateAt") {
       diff = toTimestamp(a.oldestCandidateAt) - toTimestamp(b.oldestCandidateAt);
     } else {

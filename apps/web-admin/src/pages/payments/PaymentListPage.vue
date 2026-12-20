@@ -612,7 +612,7 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
 const activeView = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
 const paymentTablePrefs = useTablePreferences<PaymentLedgerRow>({
   pageId: "payment-ledger",
-  schemaVersion: 4,
+  schemaVersion: 5,
   userId: () => auth.user?.id,
   columns: PAYMENT_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: DEFAULT_PAYMENT_LEDGER_SORT
@@ -898,6 +898,30 @@ function mobilePaymentSubtitle(row: PaymentLedgerRow & PaymentLifecycleLedgerRow
     .join(" · ");
 }
 
+function formatMobilePendingHandler(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
+  const names = (row.currentHandlerNames ?? [])
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (names.length > 0) {
+    const modeHint =
+      names.length > 1
+        ? row.currentHandlerMode === "any"
+          ? "（任一办理）"
+          : row.currentHandlerMode === "all"
+            ? "（会签）"
+            : ""
+        : "";
+    const joined = `${names.join("、")}${modeHint}`;
+    const subtitle = row.currentHandlerSubtitle?.trim();
+    return subtitle ? `${joined} · ${subtitle}` : joined;
+  }
+  const fallback = row.pendingOwner?.trim();
+  if (fallback && fallback !== "-" && fallback !== "—") {
+    return fallback;
+  }
+  return sanitizeLedgerDisplayText(row.currentNode, "—");
+}
+
 function mobilePaymentFacts(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): JgMobileRecordFact[] {
   const facts: JgMobileRecordFact[] = [];
   if (row.signingParty && row.signingParty !== "待确定") {
@@ -905,7 +929,7 @@ function mobilePaymentFacts(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): 
   }
   facts.push(
     { key: "initiatorName", label: "经办人", value: row.initiatorName || "—" },
-    { key: "pendingOwner", label: "当前待办人", value: row.pendingOwner || sanitizeLedgerDisplayText(row.currentNode, "—") },
+    { key: "pendingOwner", label: "当前待办人", value: formatMobilePendingHandler(row) },
     { key: "createdAt", label: "提交时间", value: row.createdAt ? formatPaymentDateTime(row.createdAt) : "—", mono: true }
   );
   if (row.paymentMatter && row.paymentMatter !== "—") {
@@ -1457,6 +1481,13 @@ onMounted(async () => {
 @media (max-width: 767px) {
   .payment-ledger-card__count {
     display: none;
+  }
+  .payment-ledger-card :deep(.t-tabs__nav-item) {
+    padding-inline: var(--jg-space-xs);
+    font-size: var(--jg-font-size-meta);
+  }
+  .payment-ledger-card :deep(.t-tabs__nav-wrap.t-is-scrollable .t-tabs__nav-scroll) {
+    margin-inline: var(--jg-space-xl);
   }
   .mobile-sort.jg-mobile-record-list {
     display: grid;

@@ -121,6 +121,12 @@ const editEditorPending = ref(false);
 const editEditorBuffered = ref(false);
 const editCloseConfirm = ref(false);
 const editGridSession = ref(0);
+const editLineEditorRef = ref<{ commitActiveEdit?: () => Promise<void> }>();
+function cleanDepartmentDisplay(value?: string | null): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed === "未分配部门" || trimmed === "未分配") return "—";
+  return trimmed;
+}
 interface EditSession {procurementId: string; versionId: string; routeGeneration: number}
 const editSession = ref<EditSession | null>(null);
 function editSessionCurrent(session: EditSession | null) {
@@ -628,12 +634,13 @@ async function openEdit(mode: "draft" | "version" = "draft") {
 async function saveDraft(automatic = false) {
   clearTimeout(editSaveTimer);
   const session = editSession.value;
-  await nextTick();
-  if (!session || !editVisible.value || !editSessionCurrent(session)) return;
-  if (editEditorPending.value && editEditorBuffered.value) {
-    editError.value = "请先按Tab或Enter确认当前单元格，填写仍保留，本次尚未保存";
-    return;
+  if (!automatic) {
+    await editLineEditorRef.value?.commitActiveEdit?.();
   }
+  await nextTick();
+  editEditorPending.value = false;
+  editEditorBuffered.value = false;
+  if (!session || !editVisible.value || !editSessionCurrent(session)) return;
   if (actionBusy.value || editSaveBlocked.value) return;
   const submittedForm = JSON.parse(JSON.stringify(editForm)) as typeof editForm;
   const submittedSignature = JSON.stringify(submittedForm);
@@ -1908,12 +1915,6 @@ onBeforeUnmount(() => {
     />
 
     <template v-if="detail">
-      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
-      <JgApprovalRiskSummaryCard
-        business-type="spot_procurement"
-        :business-id="detail.procurement.id"
-        :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}`"
-      />
       <JgDetailHeader
         :business-code="detail.procurement.code"
         :title="spotProcurementHeaderTitle"
@@ -1955,6 +1956,24 @@ onBeforeUnmount(() => {
           />
         </template>
       </JgDetailHeader>
+      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
+      <details
+        v-if="detail.procurement.status === 'draft'"
+        class="detail-risk-collapse"
+      >
+        <summary>查看审批风控摘要</summary>
+        <JgApprovalRiskSummaryCard
+          business-type="spot_procurement"
+          :business-id="detail.procurement.id"
+          :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}`"
+        />
+      </details>
+      <JgApprovalRiskSummaryCard
+        v-else
+        business-type="spot_procurement"
+        :business-id="detail.procurement.id"
+        :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}`"
+      />
       <MultiDutySmsStatusPanel
         v-if="auth.user?.id && detail.procurement.id === procurementId && detail.currentVersion.requestProtocolVersion === 2 && (actionEnabled('review_approval') || detail.purchaseTask?.canHandle || (detail.procurement.status === 'draft' && detail.currentVersion.versionNo > 1 && actionEnabled('edit_draft')))"
         :key="`${auth.user.id}:${detail.procurement.id}:${detail.currentVersion.id}:${detail.procurement.status}`"
@@ -2042,10 +2061,10 @@ onBeforeUnmount(() => {
         <dl class="detail-grid">
           <div><dt>项目名称</dt><dd>{{ detail.procurement.project.code }} · {{ detail.procurement.project.name }}</dd></div>
           <div><dt>系统申请单编号</dt><dd>{{ detail.procurement.code }}</dd></div>
-          <div><dt>申请部门</dt><dd>{{ detail.currentVersion.applicationDepartment ?? "—" }}</dd></div>
+          <div><dt>申请部门</dt><dd>{{ cleanDepartmentDisplay(detail.currentVersion.applicationDepartment) }}</dd></div>
           <div><dt>申请人</dt><dd>{{ detail.currentVersion.applicationName ?? detail.procurement.applicant.name }}</dd></div>
           <div><dt>{{ detail.currentVersion.requestProtocolVersion === 2 ? "制单经办人" : "采购人" }}</dt><dd>{{ detail.currentVersion.purchaserName ?? detail.procurement.handler.name }}</dd></div>
-          <div><dt>采购部门</dt><dd>{{ detail.currentVersion.purchaserDepartment ?? "—" }}</dd></div>
+          <div><dt>采购部门</dt><dd>{{ cleanDepartmentDisplay(detail.currentVersion.purchaserDepartment) }}</dd></div>
           <div><dt>申请预计总金额</dt><dd>{{ detail.currentVersion.estimatedTotalAmount ?? "待确定" }}</dd></div>
           <div><dt>要求采购到位日期</dt><dd>{{ dateOnly(detail.currentVersion.requestedArrivalAt) }}</dd></div>
           <div><dt>更新时间</dt><dd>{{ dateTime(detail.procurement.updatedAt) }}</dd></div>
@@ -2066,7 +2085,10 @@ onBeforeUnmount(() => {
         />
         <section class="version-list">
           <h3>版本记录</h3>
-          <div class="jg-table-region jg-table-region--standard">
+          <div
+            v-if="!isMobile && detail.versions.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
+          >
             <t-table
               row-key="id"
               size="small"
@@ -2087,6 +2109,39 @@ onBeforeUnmount(() => {
               }))"
             />
           </div>
+          <div
+            v-else-if="isMobile && detail.versions.length"
+            class="version-cards jg-mobile-record-list"
+            aria-label="移动端版本记录卡片"
+          >
+            <article
+              v-for="version in detail.versions"
+              :key="version.id"
+              class="material-card"
+            >
+              <div class="version-card__head">
+                <strong>V{{ version.versionNo }}</strong>
+                <t-tag
+                  size="small"
+                  variant="light"
+                >
+                  {{ version.statusLabel }}
+                </t-tag>
+              </div>
+              <dl>
+                <div><dt>申请人</dt><dd>{{ version.applicationName ?? detail.procurement.applicant.name }}</dd></div>
+                <div><dt>要求到位日期</dt><dd>{{ dateOnly(version.requestedArrivalAt) }}</dd></div>
+                <div><dt>更新时间</dt><dd>{{ dateTime(version.updatedAt) }}</dd></div>
+                <div class="version-card__wide">
+                  <dt>采购原因</dt><dd>{{ version.reason || "—" }}</dd>
+                </div>
+              </dl>
+            </article>
+          </div>
+          <t-empty
+            v-else
+            description="暂无版本记录"
+          />
         </section>
         <SpotProcurementSubmissionHistory
           :snapshots="detail.entrySnapshots ?? []"
@@ -2156,7 +2211,7 @@ onBeforeUnmount(() => {
         v-else-if="activeTab === 'process'"
         class="detail-panel"
       >
-        <header><h2>审批与动作</h2><p>所有可办理性均按冻结审批流程和真实参与关系确定。</p></header>
+        <header><h2>审批与动作</h2><p>可办理操作按当前审批进度与岗位分工自动展示。</p></header>
         <BusinessActionPanel :actions="operationalActions" />
         <BusinessDraftAction
           v-if="detail.procurement.status !== 'draft' || (!actionEnabled('delete_pristine_draft') && !actionEnabled('abandon_application'))"
@@ -2424,7 +2479,7 @@ onBeforeUnmount(() => {
       :visible="editVisible"
       :header="editMode === 'version' ? '创建采购变更草稿' : '编辑零星材料采购草稿'"
       width="min(1180px, 94vw)"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!actionBusy"
       :close-on-overlay-click="false"
       destroy-on-close
       :confirm-btn="{ content: editMode === 'version' ? '创建变更草稿' : '保存草稿', loading: actionBusy, disabled: editSaveBlocked }"
@@ -2437,7 +2492,7 @@ onBeforeUnmount(() => {
         <p v-if="serverDraftCheck">{{ serverDraftCheck }}</p>
         <t-alert
           theme="info"
-          title="只编辑采购申请事实"
+          title="修改采购需求内容"
           :message="detail?.currentVersion.requestProtocolVersion === 2 ? '填写材料需求和预计数值，未知可留空；保存不会提交审批。批准后由项目物资员采购。' : '旧版申请仍须完整日期、单位和数量，保留原有业务资料。'"
         />
         <label v-if="editMode === 'version'"><span>版本变更原因</span><t-textarea
@@ -2511,7 +2566,7 @@ onBeforeUnmount(() => {
           />
         </label>
         <label v-if="detail?.currentVersion.requestProtocolVersion === 2"><span>申请预计总金额（元，可空）</span><t-input v-model="editForm.estimatedTotalAmount" /></label>
-        <ProcurementLineEditor :key="editGridSession" v-model="editForm.lines" @editor-input="editEditorInput" />
+        <ProcurementLineEditor ref="editLineEditorRef" :key="editGridSession" v-model="editForm.lines" @editor-input="editEditorInput" />
         <t-alert
           v-if="editError"
           theme="error"
@@ -2524,15 +2579,14 @@ onBeforeUnmount(() => {
     <t-dialog
       :visible="editCloseConfirm"
       header="当前填写尚未保存"
-      :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
       destroy-on-close
-      confirm-btn="放弃未保存改动并关闭"
+      :confirm-btn="{ content: '放弃未保存改动并关闭', theme: 'danger' }"
       cancel-btn="保留当前填写"
       @confirm="discardEdit"
       @cancel="keepEdit"
       @close="keepEdit"
-    >当前单元格或草稿还有未保存的修改。保留填写后可先确认单元格，再保存到服务器。</t-dialog>
+    >当前单元格或草稿还有未保存的修改。点击「保留当前填写」可继续编辑并保存到服务器。</t-dialog>
 
     <SensitiveActionDialog
       v-if="withdrawalApprovalActionEnabled('withdraw_approval') && confirmation.kind === 'withdraw'"
@@ -2637,6 +2691,23 @@ onBeforeUnmount(() => {
 }
 .material-card dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .material-card dd { margin: 0; }
+.version-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
+.version-card__wide { grid-column: 1 / -1; }
+.detail-risk-collapse {
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
+}
+.detail-risk-collapse summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+.detail-risk-collapse[open] summary {
+  margin-bottom: var(--jg-space-sm);
+}
 
 .edit-form__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .edit-form__grid label:last-child { grid-column: 1 / -1; }
@@ -2645,7 +2716,8 @@ onBeforeUnmount(() => {
 .payment-merchant-payee-cell__sub { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
 
 @media (max-width: 767px) {
-  .material-cards { display: grid; gap: var(--jg-space-sm); }
+  .material-cards,
+  .version-cards { display: grid; gap: var(--jg-space-sm); }
   .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .edit-form__grid { grid-template-columns: 1fr; }
   .edit-form__grid label:last-child { grid-column: auto; }

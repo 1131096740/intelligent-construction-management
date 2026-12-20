@@ -1051,7 +1051,7 @@ async function sha256File(file: File) {
       v-model:visible="draftVisible"
       :header="editingEntry ? '修改收尾与质保预留金草稿' : '登记收尾与质保预留金'"
       :confirm-btn="{ loading: submitting }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!submitting"
       :close-on-overlay-click="false"
       destroy-on-close
       top="4vh"

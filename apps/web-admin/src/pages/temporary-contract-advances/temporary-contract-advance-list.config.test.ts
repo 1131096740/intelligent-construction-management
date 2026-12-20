@@ -62,7 +62,7 @@ describe("temporary-contract-advance-list.config", () => {
   it("integrates TEMPORARY_CONTRACT_ADVANCE_COLUMNS with useTablePreferences, exposes omitted fields, and disables ellipsis truncation", () => {
     const prefs = useTablePreferences({
       pageId: "temporary-contract-advance-ledger",
-      schemaVersion: 2,
+      schemaVersion: 3,
       userId: "user-42",
       columns: TEMPORARY_CONTRACT_ADVANCE_COLUMNS,
       defaultSort: DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT,
@@ -70,20 +70,39 @@ describe("temporary-contract-advance-list.config", () => {
     });
 
     expect(prefs.storageKey.value).toBe(
-      "jiangkong:web-admin:table:temporary-contract-advance-ledger:v2:user-42"
+      "jiangkong:web-admin:table:temporary-contract-advance-ledger:v3:user-42"
     );
     expect(prefs.sort.value).toEqual({ key: "createdAt", direction: "desc" });
 
-    // 关键补齐字段默认可见：我方付款主体、急付原因、提交时间，清晰区分收款方与经办人
-    expect(prefs.visibleColumnKeys.value).toContain("payerCompanyNameSnapshot");
-    expect(prefs.visibleColumnKeys.value).toContain("payeeNameSnapshot");
-    expect(prefs.visibleColumnKeys.value).toContain("applicantName");
-    expect(prefs.visibleColumnKeys.value).toContain("expectedContractSummary");
-    expect(prefs.visibleColumnKeys.value).toContain("urgencyReason");
-    expect(prefs.visibleColumnKeys.value).toContain("createdAt");
-    // 更新时间作为可选列在列设置中随时可勾选
-    expect(prefs.visibleColumnKeys.value).not.toContain("updatedAt");
-    expect(prefs.columnSettingsOptions.value.some((col) => col.key === "updatedAt")).toBe(true);
+    // 首屏精简展示核心决策列（1280px 屏内直读关键金额/预计补签日/状态），次要列默认收入列设置可按需勾选
+    expect(prefs.visibleColumnKeys.value).toEqual([
+      "code",
+      "projectName",
+      "payeeNameSnapshot",
+      "expectedSignDate",
+      "approvedOrRequested",
+      "openBalanceCents",
+      "statusLabel",
+      "actions"
+    ]);
+    const defaultTotalWidth = TEMPORARY_CONTRACT_ADVANCE_COLUMNS
+      .filter((col) => col.required || col.defaultVisible !== false)
+      .reduce((sum, col) => sum + Number(col.defaultWidth ?? 0), 0);
+    expect(defaultTotalWidth).toBeLessThanOrEqual(1120);
+    // 次要列在列设置中随时可勾选
+    for (const optionalKey of [
+      "payerCompanyNameSnapshot",
+      "expectedContractSummary",
+      "urgencyReason",
+      "paidAmountCents",
+      "currentHandler",
+      "applicantName",
+      "createdAt",
+      "updatedAt"
+    ]) {
+      expect(prefs.visibleColumnKeys.value).not.toContain(optionalKey);
+      expect(prefs.columnSettingsOptions.value.some((col) => col.key === optionalKey)).toBe(true);
+    }
 
     // 全部列禁止 ellipsis: true，且拟签合同事项与急付原因均采用 summary 角色
     for (const col of prefs.resolvedColumns.value) {

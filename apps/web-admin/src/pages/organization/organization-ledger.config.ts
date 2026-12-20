@@ -14,24 +14,24 @@ export const ORGANIZATION_USER_COLUMNS: JgLedgerColumnDefinition<OrganizationDir
     label: "姓名",
     required: true,
     fixed: "left",
-    defaultWidth: 124,
-    minWidth: 108,
+    defaultWidth: 120,
+    minWidth: 104,
     cellRole: "short",
     sortable: true
   },
   {
     key: "phone",
     label: "电话",
-    defaultWidth: 140,
-    minWidth: 128,
+    defaultWidth: 126,
+    minWidth: 116,
     cellRole: "code",
     sortable: true
   },
   {
     key: "departmentName",
     label: "部门",
-    defaultWidth: 150,
-    minWidth: 120,
+    defaultWidth: 120,
+    minWidth: 104,
     cellRole: "full-name",
     sortable: true
   },
@@ -39,37 +39,38 @@ export const ORGANIZATION_USER_COLUMNS: JgLedgerColumnDefinition<OrganizationDir
     key: "status",
     label: "状态",
     defaultWidth: 96,
-    minWidth: 88,
+    minWidth: 84,
     cellRole: "short",
     sortable: true
   },
   {
     key: "mustChangePassword",
     label: "首次改密",
-    defaultWidth: 116,
-    minWidth: 104,
+    defaultVisible: false,
+    defaultWidth: 108,
+    minWidth: 96,
     cellRole: "short",
     sortable: true
   },
   {
     key: "globalPositions",
     label: "全局岗位",
-    defaultWidth: 240,
-    minWidth: 180,
+    defaultWidth: 176,
+    minWidth: 148,
     cellRole: "full-name"
   },
   {
     key: "rosterProjects",
     label: "项目归属",
-    defaultWidth: 220,
-    minWidth: 160,
+    defaultWidth: 160,
+    minWidth: 136,
     cellRole: "full-name"
   },
   {
     key: "projectPositions",
     label: "项目岗位",
-    defaultWidth: 260,
-    minWidth: 200,
+    defaultWidth: 168,
+    minWidth: 144,
     cellRole: "full-name"
   },
   {
@@ -77,8 +78,8 @@ export const ORGANIZATION_USER_COLUMNS: JgLedgerColumnDefinition<OrganizationDir
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 160,
-    minWidth: 140,
+    defaultWidth: 136,
+    minWidth: 120,
     cellRole: "actions",
     resizable: false
   }
@@ -90,24 +91,24 @@ export const ORGANIZATION_DEPARTMENT_COLUMNS: JgLedgerColumnDefinition<FlatOrgan
     label: "部门",
     required: true,
     fixed: "left",
-    defaultWidth: 220,
-    minWidth: 180,
+    defaultWidth: 200,
+    minWidth: 160,
     cellRole: "full-name",
     sortable: true
   },
   {
     key: "parentName",
     label: "上级",
-    defaultWidth: 150,
-    minWidth: 120,
+    defaultWidth: 140,
+    minWidth: 112,
     cellRole: "full-name",
     sortable: true
   },
   {
     key: "isActive",
     label: "状态",
-    defaultWidth: 96,
-    minWidth: 88,
+    defaultWidth: 88,
+    minWidth: 80,
     cellRole: "short",
     sortable: true
   },
@@ -116,8 +117,8 @@ export const ORGANIZATION_DEPARTMENT_COLUMNS: JgLedgerColumnDefinition<FlatOrgan
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 112,
-    minWidth: 100,
+    defaultWidth: 104,
+    minWidth: 92,
     cellRole: "actions",
     resizable: false
   }

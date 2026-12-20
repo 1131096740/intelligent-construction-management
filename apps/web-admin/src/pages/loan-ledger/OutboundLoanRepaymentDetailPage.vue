@@ -614,7 +614,7 @@ onMounted(load);
       v-model:visible="confirmDialogVisible"
       header="财务主管复核确认"
       :confirm-btn="{ content: '确认生效', loading: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       width="min(640px, 94vw)"
@@ -654,7 +654,7 @@ onMounted(load);
       v-model:visible="returnDialogVisible"
       header="退回修改"
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitReturn"
@@ -678,7 +678,7 @@ onMounted(load);
       v-model:visible="cancelDialogVisible"
       header="作废放弃退回单"
       :confirm-btn="{ content: '确认作废放弃', theme: 'danger', loading: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitCancel"
@@ -703,7 +703,7 @@ onMounted(load);
       v-model:visible="reverseDialogVisible"
       header="冲销作废收回本金"
       :confirm-btn="{ content: '确认冲销作废', theme: 'danger', loading: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitReverse"

@@ -187,7 +187,7 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     required: true,
     defaultVisible: true,
     defaultWidth: 176,
-    minWidth: 176,
+    minWidth: 164,
     cellRole: "code",
     sortable: true
   },
@@ -196,74 +196,74 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     label: "合同名称",
     required: true,
     defaultVisible: true,
-    defaultWidth: 184,
-    minWidth: 180,
-    cellRole: "full-name"
-  },
-  {
-    key: "project",
-    label: "项目",
-    defaultVisible: true,
-    defaultWidth: 180,
-    minWidth: 180,
-    cellRole: "full-name"
-  },
-  {
-    key: "partyA",
-    label: "甲方",
-    defaultVisible: true,
-    defaultWidth: 148,
-    minWidth: 148,
-    cellRole: "full-name"
-  },
-  {
-    key: "partyB",
-    label: "乙方",
-    defaultVisible: true,
-    defaultWidth: 148,
-    minWidth: 148,
+    defaultWidth: 160,
+    minWidth: 144,
     cellRole: "full-name"
   },
   {
     key: "contractRelationshipLabel",
     label: "合同分类",
     defaultVisible: true,
-    defaultWidth: 112,
-    minWidth: 112,
+    defaultWidth: 96,
+    minWidth: 88,
     cellRole: "short"
+  },
+  {
+    key: "partyB",
+    label: "乙方",
+    defaultVisible: true,
+    defaultWidth: 136,
+    minWidth: 124,
+    cellRole: "full-name"
   },
   {
     key: "amount",
     label: "金额/控制金额",
     defaultVisible: true,
     defaultWidth: 164,
-    minWidth: 164,
+    minWidth: 156,
     align: "right",
     cellRole: "money",
     sortable: true
   },
   {
-    key: "initiatorName",
-    label: "经办人",
-    defaultVisible: true,
-    defaultWidth: 96,
-    minWidth: 96,
-    cellRole: "short"
-  },
-  {
     key: "currentNode",
     label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
     defaultVisible: true,
-    defaultWidth: 136,
+    defaultWidth: 128,
+    minWidth: 120,
+    cellRole: "full-name"
+  },
+  {
+    key: "project",
+    label: "项目",
+    defaultVisible: false,
+    defaultWidth: 168,
+    minWidth: 148,
+    cellRole: "full-name"
+  },
+  {
+    key: "partyA",
+    label: "甲方",
+    defaultVisible: false,
+    defaultWidth: 148,
     minWidth: 132,
     cellRole: "full-name"
   },
   {
+    key: "initiatorName",
+    label: "经办人",
+    defaultVisible: false,
+    defaultWidth: 96,
+    minWidth: 88,
+    cellRole: "short"
+  },
+  {
     key: "createdAt",
     label: "提交时间",
-    defaultVisible: true,
+    defaultVisible: false,
     defaultWidth: 148,
-    minWidth: 148,
+    minWidth: 140,
     cellRole: "time",
     sortable: true
   },
@@ -329,8 +329,8 @@ export const contractLedgerColumnDefs: JgLedgerColumnDefinition<ContractLedgerRo
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 168,
-    minWidth: 168,
+    defaultWidth: 132,
+    minWidth: 124,
     cellRole: "actions",
     resizable: false
   }

@@ -122,7 +122,7 @@ function taskIcon(path: string): JgNavIconName {
 @container jg-content (width >= 680px) {
   .business-launcher__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@container jg-content (width >= 1080px) {
+@container jg-content (width >= 800px) {
   .business-launcher__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @container jg-content (width >= 1600px) {

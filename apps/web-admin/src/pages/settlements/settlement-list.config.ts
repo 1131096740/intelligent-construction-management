@@ -131,44 +131,44 @@ export const SETTLEMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
       label: "结算编号",
       required: true,
       cellRole: "code",
-      defaultWidth: 156,
-      minWidth: 148,
+      defaultWidth: 148,
+      minWidth: 140,
       sortable: true
     },
     {
       key: "project",
       label: "所属项目",
       cellRole: "full-name",
-      defaultWidth: 168,
-      minWidth: 160
+      defaultWidth: 140,
+      minWidth: 132
     },
     {
       key: "contractName",
       label: "合同名称",
       cellRole: "full-name",
-      defaultWidth: 168,
-      minWidth: 160
+      defaultWidth: 140,
+      minWidth: 132
     },
     {
       key: "counterparty",
       label: "乙方单位",
       cellRole: "full-name",
-      defaultWidth: 152,
-      minWidth: 150
+      defaultWidth: 132,
+      minWidth: 120
     },
     {
       key: "period",
       label: "结算期间",
       cellRole: "short",
-      defaultWidth: 100,
-      minWidth: 96
+      defaultWidth: 88,
+      minWidth: 84
     },
     {
       key: "amount",
       label: "结算金额",
       cellRole: "money",
-      defaultWidth: 128,
-      minWidth: 120,
+      defaultWidth: 136,
+      minWidth: 128,
       align: "right",
       sortable: true
     },
@@ -176,14 +176,14 @@ export const SETTLEMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
       key: "currentNode",
       label: "当前状态",
       cellRole: "short",
-      defaultWidth: 100,
-      minWidth: 96
+      defaultWidth: 156,
+      minWidth: 144
     },
     {
       key: "pendingOwner",
       label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
       cellRole: "full-name",
-      defaultWidth: 132,
+      defaultWidth: 136,
       minWidth: 124
     },
     {

@@ -233,23 +233,23 @@ const payments = computed<OwnerPaymentLedgerItem[]>(
 );
 
 const settlementColumns: PrimaryTableCol<OwnerSettlementLedgerItem>[] = [
-  { colKey: "periodLabel", title: "期次/说明", width: 200, ellipsis: true },
-  { colKey: "settledAt", title: "结算日期", width: 170 },
-  { colKey: "ownerName", title: "业主名称", width: 200, ellipsis: true },
-  { colKey: "amountYuan", title: "结算金额", width: 170, align: "right" },
-  { colKey: "voucher", title: "凭证附件", width: 220 },
-  { colKey: "recordedByName", title: "登记人", width: 110, ellipsis: true },
-  { colKey: "recordedAt", title: "登记时间", width: 160 }
+  { colKey: "periodLabel", title: "期次/说明", width: 180, ellipsis: true },
+  { colKey: "settledAt", title: "结算日期", width: 148 },
+  { colKey: "ownerName", title: "业主名称", width: 180, ellipsis: true },
+  { colKey: "amountYuan", title: "结算金额", width: 156, align: "right" },
+  { colKey: "voucher", title: "凭证附件", width: 200 },
+  { colKey: "recordedByName", title: "登记人", width: 96, ellipsis: true },
+  { colKey: "recordedAt", title: "登记时间", width: 152 }
 ];
 
 const paymentColumns: PrimaryTableCol<OwnerPaymentLedgerItem>[] = [
-  { colKey: "periodLabel", title: "期次/说明", width: 200, ellipsis: true },
-  { colKey: "paidAt", title: "付款日期", width: 170 },
-  { colKey: "ownerName", title: "付款业主", width: 200, ellipsis: true },
-  { colKey: "amountYuan", title: "实付金额", width: 170, align: "right" },
-  { colKey: "voucher", title: "凭证附件", width: 220 },
-  { colKey: "recordedByName", title: "登记人", width: 110, ellipsis: true },
-  { colKey: "recordedAt", title: "登记时间", width: 160 }
+  { colKey: "periodLabel", title: "期次/说明", width: 180, ellipsis: true },
+  { colKey: "paidAt", title: "付款日期", width: 148 },
+  { colKey: "ownerName", title: "付款业主", width: 180, ellipsis: true },
+  { colKey: "amountYuan", title: "实付金额", width: 156, align: "right" },
+  { colKey: "voucher", title: "凭证附件", width: 200 },
+  { colKey: "recordedByName", title: "登记人", width: 96, ellipsis: true },
+  { colKey: "recordedAt", title: "登记时间", width: 152 }
 ];
 
 function mobileSettlementFacts(row: OwnerSettlementLedgerItem): JgMobileRecordFact[] {

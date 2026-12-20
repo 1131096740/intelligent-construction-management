@@ -73,10 +73,10 @@ const emit = defineEmits<{ select: [action: Action]; delete: []; "view-detail": 
       v-if="actions.return"
       :size="size"
       variant="text"
-      theme="danger"
+      theme="warning"
       @click="emit('select', 'return')"
     >
-      退回
+      退回修改
     </t-button>
     <t-button
       v-if="canAppend"

@@ -1,0 +1,108 @@
+import { createSSRApp, defineComponent, h, ref } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { describe, expect, it } from "vitest";
+import type { GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
+import GeneralProcurementRequestGrid from "./GeneralProcurementRequestGrid.vue";
+
+function makeLine(overrides: Partial<GeneralProcurementRequestLine> = {}): GeneralProcurementRequestLine {
+  return {
+    id: "line-1",
+    name: "",
+    specification: null,
+    unit: null,
+    quantity: null,
+    unitPrice: null,
+    estimatedAmount: null,
+    requiredOn: null,
+    note: null,
+    ...overrides
+  };
+}
+
+describe("GeneralProcurementRequestGrid mobile card form", () => {
+  it("renders editable mobile cards that update fields and auto-calculate subtotals, and renders readonly cards cleanly", async () => {
+    const lines = ref<GeneralProcurementRequestLine[]>([makeLine()]);
+    const capturedInputs: Array<{
+      placeholder: string;
+      onChange?: (val: unknown) => void;
+    }> = [];
+
+    function renderGrid(readonly = false) {
+      capturedInputs.length = 0;
+      const app = createSSRApp({
+        setup() {
+          return () =>
+            h(GeneralProcurementRequestGrid, {
+              lines: lines.value,
+              readonly,
+              "onUpdate:lines": (next: GeneralProcurementRequestLine[]) => {
+                lines.value = next;
+              }
+            });
+        }
+      });
+
+      app.component(
+        "TInput",
+        defineComponent({
+          props: {
+            value: { type: String, default: "" },
+            placeholder: { type: String, default: "" },
+            onChange: { type: Function, default: undefined }
+          },
+          setup(props) {
+            capturedInputs.push({
+              placeholder: props.placeholder,
+              onChange: props.onChange as ((val: unknown) => void) | undefined
+            });
+            return () => h("input", { value: props.value, placeholder: props.placeholder });
+          }
+        })
+      );
+      app.component(
+        "TDatePicker",
+        defineComponent({
+          props: { value: { type: String, default: "" } },
+          setup(props) {
+            return () => h("input", { value: props.value });
+          }
+        })
+      );
+      app.component(
+        "TButton",
+        defineComponent({
+          setup(_, { slots }) {
+            return () => h("button", slots.default?.());
+          }
+        })
+      );
+      app.component(
+        "JgBusinessGrid",
+        defineComponent({
+          setup() {
+            return () => h("div", { class: "grid-stub" });
+          }
+        })
+      );
+      return renderToString(app);
+    }
+
+    const editHtml = await renderGrid(false);
+    expect(editHtml).toContain('aria-label="移动端综合采购需求卡片"');
+
+    capturedInputs.find((item) => item.placeholder.includes("办公椅"))!.onChange!("复印纸");
+    await renderGrid(false);
+    const nullableInputs = capturedInputs.filter((item) => item.placeholder === "可留空");
+    nullableInputs[0]!.onChange!("3");
+    await renderGrid(false);
+    capturedInputs.filter((item) => item.placeholder === "可留空")[1]!.onChange!("120");
+
+    const updatedHtml = await renderGrid(false);
+    expect(lines.value[0]?.name).toBe("复印纸");
+    expect(updatedHtml).toContain("小计：¥360.00");
+
+    const readonlyHtml = await renderGrid(true);
+    expect(readonlyHtml).toContain("复印纸");
+    expect(readonlyHtml).toContain("¥360.00");
+  });
+});

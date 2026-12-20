@@ -59,6 +59,7 @@
           row-key="id"
           size="small"
           scroll-mode="viewport"
+          :table-content-width="tableContentWidth"
           :preferences="tablePrefs"
           :data="sortedParties"
           :loading="loading"
@@ -240,10 +241,17 @@ const categoryOptions = [...BUSINESS_PARTY_CATEGORY_OPTIONS];
 const categoryLabel = businessPartyCategoryLabel;
 const tablePrefs = useTablePreferences<BusinessPartyListRow>({
   pageId: "business-party-ledger",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: BUSINESS_PARTY_LEDGER_COLUMNS,
   defaultSort: DEFAULT_BUSINESS_PARTY_SORT
+});
+const tableContentWidth = computed(() => {
+  const total = tablePrefs.resolvedColumns.value.reduce((sum, col) => {
+    const raw = Number(col.width ?? col.minWidth ?? 120);
+    return sum + (Number.isFinite(raw) && raw > 0 ? raw : 120);
+  }, 0);
+  return `${total}px`;
 });
 let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
   ? { ...tablePrefs.sort.value }

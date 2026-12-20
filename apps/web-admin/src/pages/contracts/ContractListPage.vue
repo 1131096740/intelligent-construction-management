@@ -118,7 +118,7 @@
       :tabs="formalLedgerOnly ? undefined : workbenchTabs"
       :title="formalLedgerOnly ? '合同记录' : activeLifecycleTitle"
       :count-text="contractCountText"
-      table-width-mode="wide"
+      table-width-mode="standard"
       :aria-label="formalLedgerOnly ? '合同台账' : activeLifecycleTitle"
       :aria-description="activeLifecycleDescription || undefined"
       @update:active-tab="(value) => { activeTab = routeLifecycleView(value); }"
@@ -292,7 +292,7 @@
           :foot-data="contractPageFootData"
           :loading="ledgerLoading"
           :horizontal-scroll-affixed-bottom="true"
-          table-width-mode="wide"
+          table-width-mode="standard"
           column-settings-label="列设置"
           @sort-change="handleContractTableSortChange"
           @reset-preferences="handleContractPreferencesReset"
@@ -760,7 +760,7 @@ const activeContractColumns = computed(() =>
 );
 const contractTablePrefs = useTablePreferences<ContractLedgerRow & ContractLifecycleLedgerRow>({
   pageId: "contract-ledger",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: activeContractColumns,
   defaultSort: CONTRACT_LEDGER_DEFAULT_SORT
@@ -1029,8 +1029,12 @@ function formatContractTimestamp(value?: string | null): string {
 
 function mobileContractFacts(row: ContractLedgerRow & ContractLifecycleLedgerRow): JgMobileRecordFact[] {
   const facts: JgMobileRecordFact[] = [];
-  if (visibleContractColumnKeys.value.includes("project") && row.project) {
+  if (row.project) {
     facts.push({ key: "project", label: "项目", value: row.project, fullWidth: true });
+  }
+  const relationship = resolveContractRowRelationshipLabel(row);
+  if (relationship && relationship !== "—") {
+    facts.push({ key: "contractRelationshipLabel", label: "合同分类", value: relationship });
   }
   if (visibleContractColumnKeys.value.includes("partyA") && (row.partyA || row.signingParty)) {
     facts.push({ key: "partyA", label: "甲方", value: row.partyA || row.signingParty });

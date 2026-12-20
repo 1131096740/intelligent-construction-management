@@ -5,7 +5,14 @@
     <ul class="project-lifecycle-list">
       <li v-for="project in projects" :key="project.id">
         <div><strong>{{ project.name }}</strong><span>{{ project.code }} · {{ project.isActive ? '启用中' : '已停用' }}</span></div>
-        <t-button variant="outline" :disabled="saving || loading" @click="changeStatus(project)">{{ project.isActive ? '停用空项目' : '重新启用' }}</t-button>
+        <t-button
+          variant="outline"
+          :theme="project.isActive ? 'danger' : 'primary'"
+          :disabled="saving || loading"
+          @click="changeStatus(project)"
+        >
+          {{ project.isActive ? '停用空项目' : '重新启用' }}
+        </t-button>
       </li>
     </ul>
   </section>
@@ -38,7 +45,11 @@ async function changeStatus(project: ProjectManagementRow) {
   const dialog = DialogPlugin.confirm({
     header: project.isActive ? "停用空项目" : "重新启用项目",
     body: project.isActive ? `确认停用“${project.name}”？系统会检查是否已有业务，有业务的项目将保持启用。` : `确认重新启用“${project.name}”？`,
-    confirmBtn: "确认", cancelBtn: "取消",
+    theme: project.isActive ? "danger" : "info",
+    confirmBtn: project.isActive
+      ? { content: "确认停用", theme: "danger" }
+      : { content: "确认启用", theme: "primary" },
+    cancelBtn: "取消",
     onConfirm: async () => {
       if (saving.value) return;
       saving.value = true;

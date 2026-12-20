@@ -252,7 +252,7 @@ describe("streamlined contract detail", () => {
     await vi.waitFor(() => expect(runtime.save).toHaveBeenCalledWith(zip, "钢材采购.zip"));
     expect(runtime.bundleCapability).toHaveBeenCalledWith("contract", contractId);
     expect(runtime.bundle).toHaveBeenCalledWith(contractId);
-    buttons.get("起草变更或补充协议")!();
+    buttons.get("起草变更或补充协议（在线送审）")!();
     await vi.waitFor(() => expect(runtime.push).toHaveBeenCalledWith({
       path: "/合同工作台/新建", query: { originalContractId: contractId }
     }));

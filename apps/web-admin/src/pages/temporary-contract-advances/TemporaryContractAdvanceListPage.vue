@@ -93,7 +93,7 @@ const viewTabs: ReadonlyArray<{ label: string; value: TemporaryContractAdvanceWo
 
 const tablePrefs = useTablePreferences<TemporaryContractAdvanceListItemWithHandlers>({
   pageId: "temporary-contract-advance-ledger",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: TEMPORARY_CONTRACT_ADVANCE_COLUMNS,
   defaultSort: DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT
@@ -1261,8 +1261,8 @@ onMounted(async () => {
 
 .temp-advance-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--jg-layout-detail-action-field-min-width)), 1fr));
-  gap: var(--jg-space-md);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
   min-width: 0;
 }
 
@@ -1272,6 +1272,22 @@ onMounted(async () => {
 
 .temp-advance-kpi :deep(.t-card__body) {
   min-width: 0;
+}
+
+@media (max-width: 1280px) {
+  .temp-advance-kpi :deep(.t-card__body) {
+    padding: var(--jg-space-sm) var(--jg-space-md);
+  }
+}
+
+@media (max-width: 1023px) {
+  .temp-advance-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .temp-advance-kpi:first-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .temp-advance-ledger-card {

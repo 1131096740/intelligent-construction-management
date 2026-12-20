@@ -645,12 +645,6 @@ onMounted(load);
       @retry="load"
     >
       <template v-if="detail">
-        <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
-        <JgApprovalRiskSummaryCard
-          business-type="general_procurement"
-          :business-id="detail.id"
-          :refresh-key="`${detail.revision}:${detail.status}`"
-        />
         <JgDetailHeader
           :business-code="detail.code"
           title="综合采购申请"
@@ -671,8 +665,9 @@ onMounted(load);
             <t-space size="small" break-line>
               <t-popconfirm
                 v-if="detail.canDeleteDraft"
+                theme="danger"
                 content="彻底删除此未提交的采购草稿？删除后无法恢复。"
-                confirm-btn="确认删除"
+                :confirm-btn="{ content: '确认删除', theme: 'danger' }"
                 cancel-btn="保留草稿"
                 @confirm="deleteDraft"
               >
@@ -767,6 +762,24 @@ onMounted(load);
             </t-space>
           </template>
         </JgDetailHeader>
+        <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
+        <details
+          v-if="detail.status === 'draft'"
+          class="detail-risk-collapse"
+        >
+          <summary>查看审批风控摘要</summary>
+          <JgApprovalRiskSummaryCard
+            business-type="general_procurement"
+            :business-id="detail.id"
+            :refresh-key="`${detail.revision}:${detail.status}`"
+          />
+        </details>
+        <JgApprovalRiskSummaryCard
+          v-else
+          business-type="general_procurement"
+          :business-id="detail.id"
+          :refresh-key="`${detail.revision}:${detail.status}`"
+        />
         <MultiDutySmsStatusPanel
           v-if="auth.user?.id && detail.id === route.params.procurementId && detail.requestProtocolVersion === 2 && (detail.canReview || detail.canProcure || (detail.status === 'returned' && detail.canEdit))"
           :key="`${auth.user.id}:${detail.id}:${detail.revision}`"
@@ -977,8 +990,8 @@ onMounted(load);
       v-model:visible="cancelVisible"
       header="撤销付款草稿"
       width="min(92vw, 640px)"
-      :confirm-btn="{ content: '确认撤销', loading: busy }"
-      :close-on-esc-keydown="false"
+      :confirm-btn="{ content: '确认撤销', theme: 'danger', loading: busy }"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @cancel="clearDialogError"
@@ -999,7 +1012,7 @@ onMounted(load);
       header="提交采购申请"
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认提交', loading: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @cancel="clearDialogError"
@@ -1016,8 +1029,8 @@ onMounted(load);
       v-model:visible="withdrawVisible"
       header="撤回采购申请"
       width="min(92vw, 640px)"
-      :confirm-btn="{ content: '确认撤回', loading: busy }"
-      :close-on-esc-keydown="false"
+      :confirm-btn="{ content: '确认撤回', theme: 'danger', loading: busy }"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @cancel="clearDialogError"
@@ -1039,7 +1052,7 @@ onMounted(load);
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: busy }"
       :cancel-btn="{ content: '暂不放弃', disabled: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @cancel="clearDialogError"
@@ -1065,7 +1078,7 @@ onMounted(load);
       header="归档采购资料"
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认归档', loading: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @cancel="clearDialogError"
@@ -1102,7 +1115,7 @@ onMounted(load);
       header="标记综合采购办结"
       width="min(92vw, 560px)"
       :confirm-btn="{ content: '确认办结', loading: busy }"
-      :close-on-esc-keydown="false"
+      :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @cancel="clearDialogError"
@@ -1193,6 +1206,21 @@ onMounted(load);
 .procurement-inline-approval { min-width: 0; outline: none; }
 .procurement-inline-approval__duty { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); min-width: 0; }
 .procurement-inline-approval__duty-label { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-body); }
+.detail-risk-collapse {
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
+}
+.detail-risk-collapse summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+.detail-risk-collapse[open] summary {
+  margin-bottom: var(--jg-space-sm);
+}
 @container jg-page (max-width: 840px) {
   .procurement-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

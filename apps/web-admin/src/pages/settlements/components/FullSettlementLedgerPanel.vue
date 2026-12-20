@@ -28,8 +28,15 @@
       >
         <div class="subtotal-card__body">
           <div class="subtotal-card__head">
-            <span class="subtotal-card__title">{{ card.title }}</span>
+            <span class="subtotal-card__title">
+              <span>{{ card.titleMain }}</span>
+              <span
+                v-if="card.titleScope"
+                class="subtotal-card__scope"
+              >{{ card.titleScope }}</span>
+            </span>
             <t-tag
+              class="subtotal-card__tag"
               size="small"
               variant="light"
               :theme="card.theme"
@@ -112,7 +119,7 @@
             @enter="loadLedger"
           />
         </label>
-        <label class="filter-field">
+        <label class="filter-field filter-field--select">
           <span class="sr-only">签约关系</span>
           <t-select
             v-model="filters.relationship"
@@ -120,7 +127,7 @@
             placeholder="全部签约关系"
           />
         </label>
-        <label class="filter-field">
+        <label class="filter-field filter-field--select">
           <span class="sr-only">结算来源</span>
           <t-select
             v-model="filters.sourceMode"
@@ -129,7 +136,7 @@
             @change="loadLedger"
           />
         </label>
-        <label :class="['filter-field', { 'jg-desktop-record-list': !showMoreFilters }]">
+        <label :class="['filter-field', 'filter-field--select', { 'jg-desktop-record-list': !showMoreFilters }]">
           <span class="sr-only">所属项目</span>
           <t-select
             v-model="filters.projectId"
@@ -642,8 +649,13 @@ const subtotalCards = computed(() => {
     const amountText = stat?.knownAmountYuan
       ? `¥${stat.knownAmountYuan}`
       : `¥${centsTextToYuanText(stat?.knownAmountCents ?? "0")}`;
+    const scopeStart = spec.title.indexOf("（");
+    const titleMain = scopeStart > 0 ? spec.title.slice(0, scopeStart) : spec.title;
+    const titleScope = scopeStart > 0 ? spec.title.slice(scopeStart) : "";
     return {
       ...spec,
+      titleMain,
+      titleScope,
       count: stat?.count ?? 0,
       amountText,
       unknownCount: stat?.unknownAmountCount ?? 0
@@ -871,15 +883,27 @@ onMounted(() => {
 
 .subtotal-card__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-xs);
 }
 
 .subtotal-card__title {
+  min-width: 0;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-medium);
+  line-height: 1.4;
+}
+
+.subtotal-card__scope {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.subtotal-card__tag {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .subtotal-card__value {
@@ -925,16 +949,39 @@ onMounted(() => {
   white-space: nowrap;
 }
 
+.full-settlement-ledger :deep(.jg-filter-bar__row) {
+  align-items: flex-start;
+}
+
+.full-settlement-ledger :deep(.jg-filter-bar__actions) {
+  align-self: flex-start;
+  flex-shrink: 0;
+}
+
 .filter-field {
   display: grid;
   gap: var(--jg-space-xs);
-  min-width: 165px;
+  min-width: 148px;
+}
+
+.filter-field--select {
+  flex: 0 1 152px;
+  min-width: 140px;
+  width: 152px;
 }
 
 .filter-field--keyword {
-  min-width: min(100%, 240px);
-  max-width: 320px;
-  flex: 1;
+  min-width: min(100%, 190px);
+  max-width: 240px;
+  flex: 1 1 200px;
+}
+
+@media (max-width: 767px) {
+  .filter-field--select {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .filter-field > span {

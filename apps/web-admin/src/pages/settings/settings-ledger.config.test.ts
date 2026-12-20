@@ -6,6 +6,7 @@ import {
   DEFAULT_ACTIVE_SESSIONS_SORT,
   DEFAULT_RETENTION_PREVIEW_SORT,
   SETTINGS_RETENTION_COLUMNS,
+  formatRetentionDays,
   parseSettingsTableSortContext,
   resolveNextSettingsTableSort,
   sortActiveSessions,
@@ -31,6 +32,12 @@ describe("settings ledger tables & sorting", () => {
 
     expect(SETTINGS_RETENTION_COLUMNS.find((c) => c.key === "rule")?.cellRole).toBe("summary");
     expect(ACTIVE_SESSION_COLUMNS.find((c) => c.key === "loginAt")?.sortable).toBe(true);
+    expect(formatRetentionDays(null)).toBe("—");
+    expect(formatRetentionDays(undefined)).toBe("—");
+    expect(formatRetentionDays(7)).toBe("7");
+    expect(formatRetentionDays(0)).toBe("0");
+    expect(settingsSource).toContain("retention-mobile-cards");
+    expect(settingsSource).toContain("formatRetentionDays");
   });
 
   it("cycles default desc sort smoothly and sorts retention categories and active sessions", () => {

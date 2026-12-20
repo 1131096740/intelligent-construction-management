@@ -91,6 +91,8 @@
       <JgLedgerTable
         row-key="id"
         size="small"
+        table-width-mode="auto"
+        :table-content-width="sessionsTableContentWidth"
         :preferences="tablePrefs"
         :data="sortedSessions"
         :loading="loading"
@@ -245,10 +247,17 @@ const otherSessionCount = computed(
 
 const tablePrefs = useTablePreferences<ActiveSessionItem>({
   pageId: "settings-active-sessions",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: ACTIVE_SESSION_COLUMNS,
   defaultSort: DEFAULT_ACTIVE_SESSIONS_SORT
+});
+const sessionsTableContentWidth = computed(() => {
+  const total = tablePrefs.resolvedColumns.value.reduce((sum, col) => {
+    const raw = Number(col.width ?? col.minWidth ?? 100);
+    return sum + (Number.isFinite(raw) && raw > 0 ? raw : 100);
+  }, 0);
+  return `${total}px`;
 });
 let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
   ? { ...tablePrefs.sort.value }
@@ -410,6 +419,7 @@ onMounted(() => {
   font-variant-numeric: tabular-nums;
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
+  white-space: nowrap;
 }
 
 .jg-session-current-note {

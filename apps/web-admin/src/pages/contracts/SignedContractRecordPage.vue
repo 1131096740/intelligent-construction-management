@@ -95,16 +95,16 @@
         <t-tab-panel
           v-if="!isSelfOperatedProject"
           value="outside"
-          label="表外合同补录（施工企业 ↔ 下游）"
+          :label="isCompact ? '表外合同补录' : '表外合同补录（施工企业 ↔ 下游）'"
         />
         <t-tab-panel
           v-if="!isSelfOperatedProject"
           value="upward"
-          label="对上合同补录（施工企业 ↔ 我方）"
+          :label="isCompact ? '对上合同补录' : '对上合同补录（施工企业 ↔ 我方）'"
         />
         <t-tab-panel
           value="owner"
-          :label="isSelfOperatedProject ? '业主主合同登记与补充协议（业主 ↔ 我方总包公司）' : '业主主合同登记与补充协议（业主 ↔ 施工企业）'"
+          :label="isCompact ? '业主主合同' : (isSelfOperatedProject ? '业主主合同登记与补充协议（业主 ↔ 我方总包公司）' : '业主主合同登记与补充协议（业主 ↔ 施工企业）')"
         />
       </t-tabs>
 
@@ -150,6 +150,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, onMounted, ref, watch } from "vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -181,6 +182,7 @@ function queryText(raw: unknown): string {
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport();
 
 const activeType = ref<SignedRecordType>(normalizeType(route.query.type));
 const selectedProjectId = ref(queryText(route.query.projectId));
@@ -392,5 +394,33 @@ onMounted(() => {
 .signed-record-empty,
 .signed-record-content {
   min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .signed-record-header {
+    padding: var(--jg-space-md);
+    gap: var(--jg-space-sm);
+  }
+
+  .signed-record-title {
+    flex-basis: 100%;
+  }
+
+  .signed-record-title h1 {
+    font-size: var(--jg-font-size-section-title);
+  }
+
+  .signed-record-actions {
+    width: 100%;
+  }
+
+  .signed-record-tabs-panel {
+    padding: var(--jg-space-sm);
+  }
+
+  .signed-record-tabs-panel :deep(.t-tabs__nav-item) {
+    padding-inline: var(--jg-space-xs);
+    font-size: var(--jg-font-size-meta);
+  }
 }
 </style>

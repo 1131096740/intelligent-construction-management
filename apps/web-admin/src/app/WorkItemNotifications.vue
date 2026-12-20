@@ -29,6 +29,17 @@ const toggleEl = computed(() => toggle.value?.$el ?? null);
 function resolvePopupAttach(triggerNode?: HTMLElement) {
   return noticeRegion.value ?? triggerNode?.closest<HTMLElement>(".work-notices") ?? document.body;
 }
+const popupPopperOptions = {
+  modifiers: [
+    {
+      name: "preventOverflow",
+      options: {
+        boundary: "viewport",
+        padding: 12
+      }
+    }
+  ]
+};
 function close() {
   open.value = false;
 }
@@ -88,7 +99,9 @@ function handleNoticeLinkClick() {
       trigger="click"
       placement="bottom-right"
       :attach="resolvePopupAttach"
+      :overlay-class-name="header ? 'work-notices__popup work-notices__popup--header' : 'work-notices__popup'"
       :overlay-inner-style="{ padding: 0 }"
+      :popper-options="popupPopperOptions"
       destroy-on-close
     >
       <t-button
@@ -325,6 +338,19 @@ function handleNoticeLinkClick() {
     position: absolute;
     top: 4px;
     inset-inline-end: 2px;
+  }
+  :global(.work-notices__popup--header.t-popup) {
+    position: fixed !important;
+    left: var(--jg-space-md) !important;
+    right: var(--jg-space-md) !important;
+    top: calc(var(--jg-visible-top, 0px) + var(--jg-layout-header-height) + var(--jg-space-sm)) !important;
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    transform: none !important;
+  }
+  .work-notices--header .work-notices__list {
+    width: calc(100vw - 24px);
+    max-width: 100%;
   }
 }
 </style>

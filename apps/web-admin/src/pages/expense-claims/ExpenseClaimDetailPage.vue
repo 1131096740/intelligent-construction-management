@@ -68,6 +68,7 @@ import {
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
@@ -546,13 +547,24 @@ const canManageAttachments = computed(() => Boolean(
   detail.value &&
   (detail.value.status === "draft" || detail.value.attachmentPermissions?.canAppendEvidence)
 ));
-const tabs = computed(() => [
-  { value: "business", label: "业务信息" },
-  { value: "lines", label: "费用明细" },
-  { value: "attachments", label: activeAttachmentCount.value > 0 ? `附件与证据 (${activeAttachmentCount.value})` : "附件与证据" },
-  { value: "history", label: "提交记录" },
-  { value: "funds", label: "资金结果" }
-]);
+const isMobile = useCompactViewport();
+const tabs = computed(() =>
+  isMobile.value
+    ? [
+        { value: "business", label: "业务" },
+        { value: "lines", label: "明细" },
+        { value: "attachments", label: activeAttachmentCount.value > 0 ? `附件(${activeAttachmentCount.value})` : "附件" },
+        { value: "history", label: "记录" },
+        { value: "funds", label: "资金" }
+      ]
+    : [
+        { value: "business", label: "业务信息" },
+        { value: "lines", label: "费用明细" },
+        { value: "attachments", label: activeAttachmentCount.value > 0 ? `附件与证据 (${activeAttachmentCount.value})` : "附件与证据" },
+        { value: "history", label: "提交记录" },
+        { value: "funds", label: "资金结果" }
+      ]
+);
 const title = computed(() =>
   detail.value?.linkedProcurementKind === "general" || detail.value?.generalProcurement
     ? detail.value.claimType === "reimbursement"
@@ -2907,6 +2919,7 @@ watch(
         <JgDetailTabs
           v-if="!workbenchAction && !actionPage"
           v-model="tab"
+          class="expense-claim-detail__tabs"
           :tabs="tabs"
         />
         <div
@@ -3638,6 +3651,21 @@ watch(
   .expense-action-context,
   .expense-action-form {
     padding: var(--jg-space-lg);
+  }
+
+  .expense-claim-detail__tabs {
+    padding-inline: var(--jg-space-xs);
+  }
+
+  .expense-claim-detail__tabs :deep(.t-tabs__nav-wrap) {
+    width: 100%;
+  }
+
+  .expense-claim-detail__tabs :deep(.t-tabs__nav-item) {
+    flex: 1 1 0;
+    justify-content: center;
+    padding-inline: var(--jg-space-xs);
+    font-size: var(--jg-font-size-meta);
   }
 }
 </style>
