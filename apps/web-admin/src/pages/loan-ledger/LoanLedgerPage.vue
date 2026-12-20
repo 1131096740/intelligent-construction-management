@@ -756,7 +756,7 @@ onMounted(() => {
               </div>
             </div>
             <p class="loan-ledger__kpi-note">
-              公司内部左右口袋往来，不计入上方对外应收/应付总额。
+              公司内部跨账户往来，不计入上方对外应收/应付总额。
             </p>
           </article>
         </div>
@@ -1021,7 +1021,7 @@ onMounted(() => {
         <t-alert
           v-if="activeTab === 'company_transfers'"
           theme="info"
-          :message="companyTransferData?.isolationNotice || '公司内部左右口袋往来，不计入上方对外应收/应付总额。'"
+          :message="companyTransferData?.isolationNotice || '公司内部跨账户往来，不计入上方对外应收/应付总额。'"
         />
 
         <div
@@ -1107,7 +1107,8 @@ onMounted(() => {
           :has-results="outboundHasResults"
           :error="outboundError"
           empty-title="暂无符合条件的对外出借记录"
-          empty-description="可调整筛选条件，或通过顶部快捷按钮发起新的对外出借或补录历史出借。"
+          :empty-description="permissions.canCreateApprovalLoan ? '可调整筛选条件，或点击下方按钮发起新的对外出借。' : '当前岗位为只读查账视图，暂无可查阅的对外出借记录。'"
+          :empty-actions="permissions.canCreateApprovalLoan ? [{ label: '发起对外出借', to: '/借款总台账/对外出借/新建', primary: true }] : []"
           @retry="loadOutbound"
         >
           <JgLedgerTable
@@ -1425,7 +1426,8 @@ onMounted(() => {
           :has-results="(inboundData?.items.length ?? 0) > 0"
           :error="inboundError"
           empty-title="暂无符合条件的外部垫资借入记录"
-          empty-description="外部垫资与借款可在「资金账户」登记借入、发起归还申请或补录已还本金。"
+          :empty-description="permissions.canOpenFundAccounts ? '外部垫资与借款可在「资金账户」登记借入或补录已还本金。' : '当前岗位为只读查账视图，暂无可查阅的外部垫资借入记录。'"
+          :empty-actions="permissions.canOpenFundAccounts ? [{ label: '前往资金账户', to: '/资金账户?tab=advance-receipts', primary: true }] : []"
           @retry="loadInbound"
         >
           <JgLedgerTable
@@ -1743,6 +1745,8 @@ onMounted(() => {
           :has-results="outboundHasResults"
           :error="outboundError"
           empty-title="暂无符合条件的对外出借记录"
+          :empty-description="permissions.canCreateApprovalLoan ? '可调整筛选条件，或点击下方按钮发起新的对外出借。' : '当前岗位为只读查账视图，暂无可查阅的对外出借记录。'"
+          :empty-actions="permissions.canCreateApprovalLoan ? [{ label: '发起对外出借', to: '/借款总台账/对外出借/新建', primary: true }] : []"
           @retry="loadOutbound"
         >
           <div
@@ -1900,6 +1904,8 @@ onMounted(() => {
           :has-results="(inboundData?.items.length ?? 0) > 0"
           :error="inboundError"
           empty-title="暂无符合条件的外部垫资借入记录"
+          :empty-description="permissions.canOpenFundAccounts ? '外部垫资与借款可在「资金账户」登记借入或补录已还本金。' : '当前岗位为只读查账视图，暂无可查阅的外部垫资借入记录。'"
+          :empty-actions="permissions.canOpenFundAccounts ? [{ label: '前往资金账户', to: '/资金账户?tab=advance-receipts', primary: true }] : []"
           @retry="loadInbound"
         >
           <div class="loan-ledger__mobile-list">

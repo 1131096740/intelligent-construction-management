@@ -387,13 +387,13 @@ onMounted(initPage);
         </div>
 
         <div class="outbound-loan-form__field">
-          <label class="outbound-loan-form__label">预计放款渠道偏好（必填，用于审批通过后待办路由，实付时支持跨口袋放款）</label>
+          <label class="outbound-loan-form__label">预计放款渠道偏好（必填，用于审批通过后流转路径，实付时支持跨账户放款）</label>
           <t-radio-group
             v-model="form.preferredFundingChannel"
             :disabled="submitting || !canSubmitForm"
           >
             <t-radio value="company">
-              公司对公户（审批通过后推送出纳办理，财务主管可兜底代办）
+              公司对公户（审批通过后推送出纳办理，财务主管可待补充处理）
             </t-radio>
             <t-radio value="public_cash">
               公共现金（审批通过后推送在任公共现金保管人办理）

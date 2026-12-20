@@ -579,7 +579,7 @@ onMounted(initPage);
           v-if="!accountMissingOpening"
           class="bank-fee-form__field"
         >
-          <label>余额口径（按账户最近余额核对日自动三态锁定）</label>
+          <label>余额口径（按账户最近余额核对日系统自动核对锁定）</label>
           <t-radio-group
             v-model="form.openingTreatment"
             :disabled="submitting"

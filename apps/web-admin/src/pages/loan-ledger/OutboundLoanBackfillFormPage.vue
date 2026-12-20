@@ -650,7 +650,7 @@ onMounted(initPage);
 <template>
   <JgActionPageShell
     :title="isResubmit ? '修改并重新提交补录已出借' : '补录已出借'"
-    subtitle="用于补录系统启用前历史旧账或线下已放款的对外出借（按原借出全额补录，已收回部分请另走「登记收回本金」）；免管理层事前审批，执行核对日三态防错与双轨财务把关。"
+    subtitle="用于补录系统启用前历史旧账或线下已放款的对外出借（按原借出全额补录，已收回部分请另走「登记收回本金」）；免管理层事前审批，执行系统自动核对锁定与双轨财务把关。"
     :business-code="editCode"
     :back-to="isResubmit && editId ? `/借款总台账/补录已出借/${encodeURIComponent(editId)}` : '/借款总台账'"
     :back-label="isResubmit ? '返回补录详情' : '返回借款总台账'"
@@ -736,7 +736,7 @@ onMounted(initPage);
       </t-card>
 
       <t-card
-        title="二、出款渠道、实际出借日期与三态核对日防错"
+        title="二、出款渠道、实际出借日期与余额口径核对"
         :bordered="true"
       >
         <div class="outbound-loan-backfill-form__field">

@@ -243,7 +243,7 @@
           <JgResultState
             empty-title="当前条件下暂无结算记录"
             :empty-description="emptyStateDescription"
-            :empty-actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
+            :empty-actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记', primary: true }] : []"
           />
         </div>
       </div>
@@ -295,7 +295,7 @@
             v-else
             empty-title="当前条件下暂无结算记录"
             :empty-description="emptyStateDescription"
-            :empty-actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
+            :empty-actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记', primary: true }] : []"
           />
         </div>
       </template>

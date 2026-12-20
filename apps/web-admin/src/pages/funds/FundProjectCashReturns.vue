@@ -328,18 +328,21 @@ onMounted(() => {
           :options="projectOptions"
           filterable
           placeholder="所属项目"
+          aria-label="按所属项目筛选"
           class="fund-cash-return-list__filter"
         />
         <t-select
           v-model="filters.status"
           :options="statusOptions"
           placeholder="单据状态"
+          aria-label="按单据状态筛选"
           class="fund-cash-return-list__filter"
         />
         <t-select
           v-model="filters.openingTreatment"
           :options="treatmentOptions"
           placeholder="余额口径"
+          aria-label="按余额口径筛选"
           class="fund-cash-return-list__filter"
         />
         <t-checkbox v-model="filters.includeReversed">

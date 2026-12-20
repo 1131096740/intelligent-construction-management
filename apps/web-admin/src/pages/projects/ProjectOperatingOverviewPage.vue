@@ -12,6 +12,7 @@
               :disabled="loadingProjects || projectSwitching || projects.length === 0"
               :options="projectSelectOptions"
               :popup-props="projectSelectPopupProps"
+              aria-label="选择当前项目"
               placeholder="选择项目"
               @change="handleProjectChange"
             />
@@ -170,14 +171,37 @@
           </section>
 
           <div
+            v-if="overview && totalZeroDetailMetricCount > 0"
+            class="operating-zero-toggle-bar"
+          >
+            <span class="operating-zero-toggle-bar__text">
+              {{
+                showZeroMetrics
+                  ? `已展开全部细分经营明细（含 ${totalZeroDetailMetricCount} 项 0 元项）。`
+                  : visibleNonZeroDetailMetricCount === 0
+                    ? `当前全部细分经营明细均为 ¥0.00，已默认收起 ${totalZeroDetailMetricCount} 项以聚焦顶部核心指标。`
+                    : `已默认收起 ${totalZeroDetailMetricCount} 项 0 元明细，方便聚焦有发生额的项目数据。`
+              }}
+            </span>
+            <t-button
+              variant="outline"
+              size="small"
+              data-testid="toggle-zero-operating-metrics"
+              @click="showZeroMetrics = !showZeroMetrics"
+            >
+              {{ showZeroMetrics ? "收起 0 元明细" : `展开 0 元明细（${totalZeroDetailMetricCount} 项）` }}
+            </t-button>
+          </div>
+
+          <div
             v-if="overview"
             class="overview-grid overview-metrics"
           >
             <section class="panel">
               <h2>现金口径 <JgBusinessHelp term="经营净现金流" /></h2>
-              <dl>
+              <dl v-if="filteredCashItems.visibleItems.length">
                 <div
-                  v-for="item in cashItems"
+                  v-for="item in filteredCashItems.visibleItems"
                   :key="item.label"
                 >
                   <dt>
@@ -192,13 +216,19 @@
                   </dd>
                 </div>
               </dl>
+              <p
+                v-else-if="filteredCashItems.hiddenZeroCount > 0"
+                class="overview-metrics__zero-note"
+              >
+                本区块 {{ filteredCashItems.hiddenZeroCount }} 项明细当前均为 ¥0.00
+              </p>
             </section>
 
             <section class="panel">
               <h2>经营口径 <JgBusinessHelp term="含税合同额" /></h2>
-              <dl>
+              <dl v-if="filteredBusinessItems.visibleItems.length">
                 <div
-                  v-for="item in businessItems"
+                  v-for="item in filteredBusinessItems.visibleItems"
                   :key="item.label"
                 >
                   <dt>
@@ -213,6 +243,12 @@
                   </dd>
                 </div>
               </dl>
+              <p
+                v-else-if="filteredBusinessItems.hiddenZeroCount > 0"
+                class="overview-metrics__zero-note"
+              >
+                本区块 {{ filteredBusinessItems.hiddenZeroCount }} 项明细当前均为 ¥0.00
+              </p>
               <t-button
                 v-if="overview?.constructionEnterprisePaid && !isSelfOperatedProject"
                 variant="text"
@@ -334,21 +370,25 @@
               <OperatingMetricPanel
                 title="项目应收应付"
                 :items="receivablePayableItems"
+                :show-zero-items="showZeroMetrics"
               />
 
               <OperatingMetricPanel
                 title="各主体项目资金"
                 :items="subjectFundsItems"
+                :show-zero-items="showZeroMetrics"
               />
 
               <OperatingMetricPanel
                 title="四层盈亏与可分配上限"
                 :items="profitAndLossItems"
+                :show-zero-items="showZeroMetrics"
               />
 
               <OperatingMetricPanel
                 title="历史接管与证据完整性"
                 :items="evidenceItems"
+                :show-zero-items="showZeroMetrics"
               />
             </div>
 
@@ -839,7 +879,7 @@
     >
       <div class="operating-projection-export-panel">
         <p class="dialog-hint">
-          按当前项目和当前可见经营事实生成财务明细 CSV，导出前将核验当前登录密码。
+          按当前项目和当前可见经营记录生成财务明细 CSV，导出前将核验当前登录密码。
         </p>
         <div class="operating-projection-export-actions">
           <div class="field-item">
@@ -1047,7 +1087,7 @@
     <SensitiveActionDialog
       v-model="expenseLeaveDialogVisible"
       title="放弃未提交的项目支出填写？"
-      description="当前内容仅保存在本页。继续后会清空未提交的表单，不会创建、删除或修改任何后端业务记录。"
+      description="当前内容仅保存在本页。继续后会清空未提交的表单，不会创建、删除或修改任何系统业务记录。"
       confirm-text="确认放弃填写"
       confirm-theme="danger"
       @confirm="resolveExpenseLeave(true)"
@@ -1273,6 +1313,8 @@ import {
   createProjectExpenseActionForm,
   createProjectExpenseForm,
   createReceiptForm,
+  filterOperatingMetricItems,
+  isZeroOperatingMetricValue,
   formatOperatingCents as formatCents,
   glossaryTermForOperatingLabel,
   operatingProjectionExportOptions,
@@ -1583,12 +1625,29 @@ const cockpitHeroKpis = computed(() => {
   });
 });
 const cashWaterfall = computed(() => buildCashWaterfall(metricsOverview.value));
+const showZeroMetrics = ref(false);
 const cashItems = computed(() => buildCashItems(metricsOverview.value));
 const businessItems = computed(() => buildBusinessItems(metricsOverview.value));
 const receivablePayableItems = computed(() => buildReceivablePayableItems(metricsOverview.value));
 const subjectFundsItems = computed(() => buildSubjectFundsItems(metricsOverview.value));
 const profitAndLossItems = computed(() => buildProfitAndLossItems(metricsOverview.value));
 const evidenceItems = computed(() => buildEvidenceItems(metricsOverview.value));
+const filteredCashItems = computed(() => filterOperatingMetricItems(cashItems.value, showZeroMetrics.value));
+const filteredBusinessItems = computed(() => filterOperatingMetricItems(businessItems.value, showZeroMetrics.value));
+const allDetailMetricItems = computed(() => [
+  ...cashItems.value,
+  ...businessItems.value,
+  ...receivablePayableItems.value,
+  ...subjectFundsItems.value,
+  ...profitAndLossItems.value,
+  ...evidenceItems.value
+]);
+const totalZeroDetailMetricCount = computed(() =>
+  allDetailMetricItems.value.filter((item) => isZeroOperatingMetricValue(item.value)).length
+);
+const visibleNonZeroDetailMetricCount = computed(
+  () => allDetailMetricItems.value.length - totalZeroDetailMetricCount.value
+);
 const executiveSummaryItems = computed(() => buildExecutiveSummaryItems(executiveOverview.value));
 
 const projectSelectOptions = computed(() =>
@@ -2809,7 +2868,7 @@ async function reconcileProjectCloseImpactsWithCapability(
   return reconcileProjectCloseImpacts(projectId, {
     expectedProjectionFingerprint,
     idempotencyKey: crypto.randomUUID(),
-    basis: { summary: "页面刷新检测到新的经营事实", evidenceFileIds: [] }
+    basis: { summary: "页面刷新检测到新的经营记录", evidenceFileIds: [] }
   });
 }
 
@@ -4523,6 +4582,29 @@ dt,
   margin: 0;
   color: var(--jg-color-text-primary);
   font-weight: var(--jg-font-weight-semibold);
+}
+
+.overview-metrics__zero-note {
+  margin: var(--jg-space-md) 0 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.operating-zero-toggle-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
+}
+
+.operating-zero-toggle-bar__text {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
 }
 
 .project-operating-tabs {

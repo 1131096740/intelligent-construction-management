@@ -1638,6 +1638,11 @@ onMounted(load);
               来源金额是同一余额的归属明细，不是另一份账户余额或新到账。
             </p>
           </article>
+          <t-empty
+            v-if="!loading && shownAccounts.length === 0"
+            title="当前视图下暂无资金账户"
+            :description="canOperateFundTabs ? '请先在公司主体资料中启用对应公司，再回来登记账户期初余额。' : '当前岗位为只读查账视图，暂无可查阅的资金账户记录。'"
+          />
         </div>
         <FundAccountLedgerPanel
           v-else-if="activeView === 'history'"

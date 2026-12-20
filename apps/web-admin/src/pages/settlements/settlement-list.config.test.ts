@@ -222,7 +222,7 @@ describe("settlement ledger page configuration", () => {
       "结算未生效前不可创建付款申请",
       "历史结算沿用当时绑定的合同版本与付款约定"
     ]);
-    expect(settlementPaginationBlockReason).toContain("服务端分页");
+    expect(settlementPaginationBlockReason).toContain("系统分页");
     expect(settlementPaginationBlockReason).not.toContain("筛选作用于当前页");
   });
 

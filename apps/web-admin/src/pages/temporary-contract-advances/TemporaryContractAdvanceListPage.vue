@@ -831,11 +831,13 @@ onMounted(async () => {
             v-model="projectFilter"
             :options="projectFilterOptions"
             placeholder="按项目筛选"
+            aria-label="按项目筛选"
             class="temp-advance-filter-select"
           />
           <t-input
             v-model="keyword"
             placeholder="搜索单号、收款方或拟签合同事项"
+            aria-label="搜索单号、收款方或拟签合同事项"
             clearable
             class="temp-advance-filter-search"
             @enter="loadList"
@@ -857,8 +859,27 @@ onMounted(async () => {
         class="temp-advance-gap-bottom"
       />
 
+      <t-empty
+        v-if="!loading && sortedItems.length === 0"
+        title="当前筛选条件下暂无待补合同暂付款记录"
+        :description="canCreateAny ? '合同未及签订确需急付时，可点击下方按钮发起特批申请。' : '当前岗位为只读或审批查看，暂无可查阅的待补合同暂付款记录。'"
+      >
+        <template
+          v-if="canCreateAny"
+          #action
+        >
+          <t-button
+            theme="primary"
+            size="medium"
+            @click="openCreateDrawer"
+          >
+            发起未签合同急付
+          </t-button>
+        </template>
+      </t-empty>
+
       <JgLedgerTable
-        v-if="!isCompact"
+        v-else-if="!isCompact"
         scroll-mode="viewport"
         row-key="id"
         :data="sortedItems"

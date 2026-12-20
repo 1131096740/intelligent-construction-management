@@ -567,6 +567,9 @@ describe("upward remittance Phase A frontend components and composable", () => {
             uploadProjectUpstreamFundPrivateFile: uploadRemittanceMock
           };
         }
+        if (name === "../../../components/JgBusinessHelp.vue") {
+          return { default: defineComponent({ setup: () => () => h("span") }) };
+        }
         throw new Error(`Unexpected dependency in ConstructionEnterprisePaymentDialog: ${name}`);
       });
     }
@@ -824,6 +827,9 @@ describe("upward remittance Phase A frontend components and composable", () => {
           uploadProjectAffiliatePaymentPrivateFile: vi.fn(),
           uploadProjectUpstreamFundPrivateFile: vi.fn()
         };
+      }
+      if (name === "../../../components/JgBusinessHelp.vue") {
+        return { default: defineComponent({ setup: () => () => h("span") }) };
       }
       throw new Error(`Unexpected dependency in ConstructionEnterprisePaymentDialog: ${name}`);
     });
@@ -1276,6 +1282,9 @@ describe("upward remittance Phase A frontend components and composable", () => {
             requestConstructionPaymentCorrection: requestMock,
             confirmConstructionPaymentCorrection: confirmMock
           };
+        }
+        if (name === "../../../components/JgBusinessHelp.vue") {
+          return { default: defineComponent({ setup: () => () => h("span") }) };
         }
         throw new Error(`Unexpected dependency in ConstructionEnterprisePaidDrawer: ${name}`);
       });

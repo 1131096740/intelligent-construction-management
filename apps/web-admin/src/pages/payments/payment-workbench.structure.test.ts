@@ -113,7 +113,7 @@ describe("payment workbench structure", () => {
     expect(ledger).toContain('value: "my_drafts"');
     expect(ledger).toContain('value: "returned_for_revision"');
     expect(ledger).toContain('value: "ended"');
-    expect(ledger).toContain("付款申请草稿保存在服务端");
+    expect(ledger).toContain("付款申请草稿保存在系统草稿箱");
     expect(ledger).toContain("/付款工作台");
     expect(ledger).toContain("<t-pagination");
     expect(detail).toContain("<BusinessDraftAction");

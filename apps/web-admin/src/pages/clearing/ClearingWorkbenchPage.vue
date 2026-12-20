@@ -164,7 +164,7 @@ const authorityCaseOptions = computed(() => authorityOptions.value.filter((optio
 ));
 const isAuthorityCase = computed(() => Boolean(detail.value?.sourceDiscriminator));
 const sourceKindOptions = [
-  { value: "authority_cap", label: "权威毛额上限" },
+  { value: "authority_cap", label: "经营总额上限" },
   { value: "withheld", label: "已确认暂扣" },
   { value: "final_confirmed", label: "已确认最终扣项" },
   { value: "supplemental", label: "已确认补扣" }
@@ -309,9 +309,9 @@ function selectEventAction(key: typeof eventActionEntries[number]["key"], event:
 }
 
 const caseColumns: readonly JgLedgerColumnDefinition<ClearingCaseReadModel>[] = [
-  { key: "subject", label: "受控事项", required: true, fixed: "left", defaultWidth: 240, minWidth: 180, cellRole: "full-name" },
+  { key: "subject", label: "受限资金事项", required: true, fixed: "left", defaultWidth: 240, minWidth: 180, cellRole: "full-name" },
   { key: "category", label: "分类", defaultWidth: 136, minWidth: 112, cellRole: "short" },
-  { key: "authoritativeGrossCapCents", label: "权威毛额（元）", defaultWidth: 168, minWidth: 140, align: "right", cellRole: "money", sortable: true },
+  { key: "authoritativeGrossCapCents", label: "经营总额（元）", defaultWidth: 168, minWidth: 140, align: "right", cellRole: "money", sortable: true },
   { key: "handlerName", label: "经办人", defaultWidth: 112, minWidth: 92, cellRole: "short" },
   { key: "revision", label: "版本", defaultWidth: 96, minWidth: 80, align: "center", cellRole: "short", sortable: true },
   { key: "status", label: "状态", defaultWidth: 108, minWidth: 92, cellRole: "short" },
@@ -548,7 +548,7 @@ async function loadInitial(): Promise<void> {
       }
     } catch (error) {
       if (token !== activeLoadToken) return;
-      recordLoadError(error, "加载清分工作台失败", "initial");
+      recordLoadError(error, "加载施工企业扣款对账失败", "initial");
     } finally {
       if (token === activeLoadToken) {
         loading.value = false;
@@ -697,7 +697,7 @@ async function saveCase() {
       category: caseForm.category
     };
     if (caseForm.category === "deposit") {
-      if (!caseForm.authoritySelectionRef) throw new Error("请选择服务端权威业务选项");
+      if (!caseForm.authoritySelectionRef) throw new Error("请选择系统核验业务选项");
       await createClearingCaseWithCapability({
         ...base,
         authoritySelectionRef: caseForm.authoritySelectionRef,
@@ -1013,7 +1013,7 @@ function displaySubject(row: ClearingCaseReadModel) {
 function authorityOptionLabel(option: import("../../api/clearing.api").AffiliateClearingAuthorityOption) {
   const cap = option.grossCapCents ? ` · 上限 ${formatCentsDisplay(option.grossCapCents)}` : "";
   const period = option.period ? ` · ${option.period}` : "";
-  return `${option.label ?? "权威业务选项"}${period}${cap}`;
+  return `${option.label ?? "系统核验业务选项"}${period}${cap}`;
 }
 
 function caseStatusLabel(status: string) {
@@ -1091,7 +1091,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           v-model:keyword="keyword"
           filter-mode="client-all"
           embedded
-          keyword-placeholder="搜索受控事项 / 分类 / 状态"
+          keyword-placeholder="搜索受限资金事项 / 分类 / 状态"
           keyword-aria-label="搜索施工企业扣款对账事项"
           :active-chips="activeFilterChips"
           :has-active-filters="hasActiveFilters"
@@ -1130,8 +1130,27 @@ function formatCompactDateTime(value: string | null | undefined) {
           </template>
         </JgFilterBar>
       </template>
+      <t-empty
+        v-if="!loading && sortedFilteredCases.length === 0"
+        title="暂无扣款对账事项"
+        :description="capabilities.prepare && !isSelfOperatedProject ? '可按项目新建施工企业扣款对账事项，或调整筛选条件查看。' : '当前岗位为只读或项目无需办理扣款对账，暂无可查阅的事项。'"
+      >
+        <template
+          v-if="capabilities.prepare && !isSelfOperatedProject"
+          #action
+        >
+          <t-button
+            theme="primary"
+            size="medium"
+            :disabled="submitting"
+            @click="openCaseCreate"
+          >
+            新建扣款对账事项
+          </t-button>
+        </template>
+      </t-empty>
       <div
-        v-if="!isCompact"
+        v-else-if="!isCompact"
         class="desktop-tables"
       >
         <JgLedgerTable
@@ -1141,7 +1160,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           :preferences="caseTablePrefs"
           :data="sortedFilteredCases"
           :loading="loading"
-          empty="暂无清分事项"
+          empty="暂无扣款对账事项"
           @row-click="openCaseRow"
           @sort-change="handleCaseSortChange"
           @reset-preferences="handleResetCasePreferences"
@@ -1216,7 +1235,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           </div>
           <dl class="clearing-mobile-card__kv">
             <div><dt>分类</dt><dd>{{ clearingCategoryLabel(row.category) }}</dd></div>
-            <div><dt>权威毛额</dt><dd class="jg-money">{{ formatCentsDisplay(row.authoritativeGrossCapCents) }}</dd></div>
+            <div><dt>经营总额</dt><dd class="jg-money">{{ formatCentsDisplay(row.authoritativeGrossCapCents) }}</dd></div>
             <div><dt>版本</dt><dd>第 {{ row.revision }} 版</dd></div>
           </dl>
           <div class="clearing-mobile-card__foot">
@@ -1271,15 +1290,15 @@ function formatCompactDateTime(value: string | null | undefined) {
           <dd>已按当前项目档案确认</dd>
         </div>
         <div v-if="detail.sourceDiscriminator">
-          <dt>权威依据</dt>
-          <dd>已按系统权威资料冻结</dd>
+          <dt>业务依据</dt>
+          <dd>已按系统核验资料冻结</dd>
         </div>
         <div v-if="detail.sourceDiscriminator">
           <dt>来源</dt>
           <dd>保证金义务</dd>
         </div>
         <div>
-          <dt>权威毛额</dt>
+          <dt>经营总额</dt>
           <dd class="jg-money">{{ formatCentsDisplay(detail.authoritativeGrossCapCents) }}</dd>
         </div>
         <div>
@@ -1416,7 +1435,7 @@ function formatCompactDateTime(value: string | null | undefined) {
 
     <t-dialog
       v-model:visible="caseDialogVisible"
-      header="新建清分事项"
+      header="新建扣款对账事项"
       width="min(680px, 94vw)"
       :confirm-btn="{ loading: submitting }"
       :close-on-esc-keydown="!submitting"
@@ -1473,7 +1492,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           <t-alert
             theme="info"
             :close="false"
-            message="正式金额和业务依据均由系统权威事项确认；页面不接受自行填写的技术内容或内部关联编号。"
+            message="正式金额和业务依据均由系统核验确认；页面不接受自行填写的技术内容或内部关联编号。"
           />
         </template>
       </t-form>

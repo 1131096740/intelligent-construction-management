@@ -337,7 +337,6 @@ const expenseLedgerColumns: readonly JgLedgerColumnDefinition<ProjectExpenseRow>
   { key: "hasAttachment", label: "附件", defaultVisible: false, defaultWidth: 88, minWidth: 76, cellRole: "short" },
   { key: "hasApprovalPdf", label: "审批单", defaultVisible: false, defaultWidth: 88, minWidth: 76, cellRole: "short" },
   { key: "purchaseExecuted", label: "采购执行", defaultVisible: false, defaultWidth: 96, minWidth: 80, cellRole: "short" },
-  { key: "receiptConfirmed", label: "收货确认", defaultVisible: false, defaultWidth: 96, minWidth: 80, cellRole: "short" },
   { key: "createdAt", label: "提交时间", defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
   { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 84, cellRole: "actions", resizable: false }
 ];
@@ -879,7 +878,7 @@ defineExpose({ clearReceiptVoucherPicker });
             已结束（{{ endedViewCount }}）
           </t-radio-button>
         </t-radio-group>
-        <span>项目支出提交即进入审批，不会产生可删除的后端草稿。</span>
+        <span>项目支出提交即进入审批，不会产生可删除的系统草稿。</span>
       </div>
 
       <div
@@ -1027,9 +1026,6 @@ defineExpose({ clearReceiptVoucherPicker });
             </template>
             <template #purchaseExecuted="{ row }">
               {{ row.expenseType === "spot_purchase" ? (row.isPurchaseExecuted ? "已执行" : "待执行") : "—" }}
-            </template>
-            <template #receiptConfirmed="{ row }">
-              {{ row.expenseType === "spot_purchase" ? (row.isReceiptConfirmed ? "已确认" : "待确认") : "—" }}
             </template>
             <template #createdAt="{ row }">
               {{ formatOperatingDateTime(row.createdAt) }}

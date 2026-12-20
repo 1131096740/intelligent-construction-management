@@ -447,7 +447,7 @@ export const paymentRules = [
 ];
 
 export const paymentPaginationBlockReason =
-  "服务端按当前筛选和权限分页；统计覆盖符合条件的全部记录。";
+  "系统按当前筛选和权限分页；统计覆盖符合条件的全部记录。";
 
 /** 服务端筛选的项目选项来自台账返回行；状态合并审批与实付标签。 */
 export function paymentLedgerFilterOptions(rows: readonly PaymentLedgerRow[]) {

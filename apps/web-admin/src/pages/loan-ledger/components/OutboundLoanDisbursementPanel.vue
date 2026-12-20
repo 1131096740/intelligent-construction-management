@@ -491,7 +491,7 @@ async function submitDisbursement() {
 
 <template>
   <t-card
-    title="登记实际放款（支持分次与跨口袋放款）"
+    title="登记实际放款（支持分次与跨账户放款）"
     :bordered="true"
   >
     <div

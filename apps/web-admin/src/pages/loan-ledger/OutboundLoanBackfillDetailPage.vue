@@ -532,7 +532,7 @@ onMounted(load);
 <template>
   <JgActionPageShell
     title="补录已出借详情"
-    subtitle="核对历史/线下已出借补录单据、出款渠道三态口径、复核与冲销留痕，以及已确认补录单的坏账核销入口。"
+    subtitle="核对历史/线下已出借补录单据、出款渠道余额口径、复核与冲销留痕，以及已确认补录单的坏账核销入口。"
     :business-code="detail?.code"
     back-to="/借款总台账"
     back-label="返回借款总台账"

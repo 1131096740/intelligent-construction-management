@@ -4,10 +4,6 @@
     aria-label="全口径已确认结算台账"
   >
     <t-alert
-      theme="info"
-      message="全口径结算台账汇集当前授权范围内全部已确认/已生效结算（含历史接管期初、已签结算登记、表外/对上/业主补录结算及旧系统结算），不含草稿与待复核单据；4 类签约关系分别独立小计，绝不跨关系混加，导出 Excel 亦不跨关系求和。"
-    />
-    <t-alert
       v-if="isSelectedProjectSelfOperated"
       theme="info"
       :close="false"
@@ -62,6 +58,10 @@
       <div class="jg-ledger-card__tabs full-settlement-ledger__head">
         <h2 id="full-settlement-ledger-title">
           已确认结算台账
+          <JgBusinessHelp
+            title="全口径结算口径说明"
+            text="全口径结算台账汇集当前授权范围内全部已确认/已生效结算（含历史接管期初、已签结算登记、表外/对上/业主补录结算及旧系统结算），不含草稿与待复核单据；4 类签约关系分别独立小计，绝不跨关系混加，导出 Excel 亦不跨关系求和。"
+          />
         </h2>
         <span class="full-settlement-ledger__count">
           {{ loadError ? "当前记录暂不可用" : `当前显示 ${displayedRows.length} 条` }}
@@ -115,6 +115,7 @@
           <t-input
             v-model="filters.keyword"
             placeholder="搜索结算编号、合同、项目或甲乙方"
+            aria-label="搜索结算编号、合同、项目或甲乙方"
             clearable
             @enter="loadLedger"
           />
@@ -125,6 +126,7 @@
             v-model="filters.relationship"
             :options="categoryOptions"
             placeholder="全部签约关系"
+            aria-label="按签约关系筛选"
           />
         </label>
         <label class="filter-field filter-field--select">
@@ -133,6 +135,7 @@
             v-model="filters.sourceMode"
             :options="sourceModeOptions"
             placeholder="全部结算来源"
+            aria-label="按结算来源筛选"
             @change="loadLedger"
           />
         </label>
@@ -144,6 +147,7 @@
             filterable
             clearable
             placeholder="全部项目"
+            aria-label="按所属项目筛选"
             @change="loadLedger"
           />
         </label>
@@ -155,6 +159,7 @@
           <t-date-picker
             v-model="filters.dateFrom"
             value-type="YYYY-MM-DD"
+            aria-label="筛选开始日期"
             clearable
             @change="loadLedger"
           />
@@ -167,6 +172,7 @@
           <t-date-picker
             v-model="filters.dateTo"
             value-type="YYYY-MM-DD"
+            aria-label="筛选结束日期"
             clearable
             @change="loadLedger"
           />
@@ -179,6 +185,7 @@
           <t-select
             v-model="filters.sort"
             :options="sortOptions"
+            aria-label="选择排序方式"
             @change="handleSortFilterChange"
           />
         </label>
@@ -332,6 +339,7 @@ import { useAuthStore } from "../../../auth/auth.store";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../../components/BusinessMobileCards.vue";
 import JgResultState from "../../../components/JgResultState.vue";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";

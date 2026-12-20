@@ -55,6 +55,7 @@ function compileClientProfilePanel(): Vue.Component {
     vue: Vue,
     "@jiangkong/shared-domain": sharedDomain,
     "../../../components/BusinessEntryForm.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../../components/JgBusinessHelp.vue": { default: defineComponent({ setup: () => () => h("span") }) },
     "../../../api/business-entry.api": businessEntryApi,
     "../../../api/error-message": errorMessageModule,
     "../../../api/project-operating-profile.api": profileApi,

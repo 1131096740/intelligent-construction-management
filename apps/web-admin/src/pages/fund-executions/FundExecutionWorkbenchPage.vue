@@ -42,6 +42,7 @@ import {
   type JgLedgerColumnDefinition
 } from "../../app/use-table-preferences";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
@@ -198,7 +199,7 @@ const fundExecutionLeaveGuard = useUnsavedChangesGuard({
         (caseDrawerVisible.value && (draftReason.value.trim() || approvalComment.value.trim()))
       )
   ),
-  message: "当前资金执行案件表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
+  message: "当前银行流水认领单表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 
 const DEFAULT_EXECUTION_SORT: PersonalTableSort = {
@@ -424,7 +425,7 @@ const pendingActionConfig = computed(() => {
   switch (pendingAction.value) {
     case "submit_case":
       return {
-        title: "确认提交资金执行案件？",
+        title: "确认提交银行流水认领单？",
         description: "提交后当前草稿与逐轴分类将被冻结并进入审批。",
         confirmText: "确认提交",
         requireReason: false,
@@ -573,7 +574,7 @@ async function submitCreate() {
         idempotencyKey: idempotencyLease.acquire(command, payload)
       });
       idempotencyLease.complete(command, payload);
-      toastSuccess("反向资金执行案件已创建，原分类已由系统沿用");
+      toastSuccess("反向流水认领单已创建，原分类已由系统沿用");
     } else {
       const command = "create-case";
       const payload = {
@@ -585,7 +586,7 @@ async function submitCreate() {
         idempotencyKey: idempotencyLease.acquire(command, payload)
       });
       idempotencyLease.complete(command, payload);
-      toastSuccess("待分类资金执行案件已创建");
+      toastSuccess("待分类流水认领单已创建");
     }
     fundExecutionLeaveGuard.markSubmitted();
     clearCreateForm();
@@ -593,7 +594,7 @@ async function submitCreate() {
     fundExecutionLeaveGuard.resetSubmitted();
     await loadWorkbench();
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "创建资金执行案件失败");
+    errorMessage.value = formatUnknownApiError(error, "创建银行流水认领单失败");
   } finally {
     submitting.value = false;
   }
@@ -602,7 +603,7 @@ async function submitCreate() {
 async function deleteFundExecutionDraftWithCapability(row: FundExecutionCaseListItem) {
   const capability = await fetchFundExecutionCapabilities();
   const operationAllowed = capability.createCase;
-  if (!operationAllowed) throw new Error("服务端已撤销银行流水认领草稿删除权限");
+  if (!operationAllowed) throw new Error("系统已撤销银行流水认领草稿删除权限");
   return deleteFundExecutionDraft(row.caseRef, row.revision);
 }
 
@@ -762,7 +763,7 @@ async function createFundExecutionCaseWithCapability(
 ) {
   const capability = await fetchFundExecutionCapabilities();
   const operationAllowed = capability.createCase;
-  if (!operationAllowed) throw new Error("服务端已撤销资金执行案件创建权限");
+  if (!operationAllowed) throw new Error("系统已撤销银行流水认领单创建权限");
   return createFundExecutionCase(input);
 }
 
@@ -771,7 +772,7 @@ async function createFundExecutionReversalWithCapability(
 ) {
   const capability = await fetchFundExecutionCapabilities();
   const operationAllowed = capability.createReversal;
-  if (!operationAllowed) throw new Error("服务端已撤销反向执行案件创建权限");
+  if (!operationAllowed) throw new Error("系统已撤销反向流水认领单创建权限");
   return createFundExecutionReversal(input);
 }
 
@@ -783,7 +784,7 @@ async function updateFundExecutionCaseWithCapability(
   const operationAllowed = freshCase.actions.some(
     (action) => action.key === "update_case" && action.enabled
   );
-  if (!operationAllowed) throw new Error("服务端已撤销资金执行分类修改权限");
+  if (!operationAllowed) throw new Error("系统已撤销流水认领分类修改权限");
   return updateFundExecutionCase(caseRef, input);
 }
 
@@ -795,7 +796,7 @@ async function updateFundExecutionReversalReasonWithCapability(
   const operationAllowed = freshCase.actions.some(
     (action) => action.key === "update_case" && action.enabled
   );
-  if (!operationAllowed) throw new Error("服务端已撤销反向执行修改权限");
+  if (!operationAllowed) throw new Error("系统已撤销反向认领修改权限");
   return updateFundExecutionReversalReason(caseRef, input);
 }
 
@@ -807,7 +808,7 @@ async function submitFundExecutionCaseWithCapability(
   const operationAllowed = freshCase.actions.some(
     (action) => action.key === "submit_case" && action.enabled
   );
-  if (!operationAllowed) throw new Error("服务端已撤销资金执行提交权限");
+  if (!operationAllowed) throw new Error("系统已撤销流水认领提交权限");
   return submitFundExecutionCase(caseRef, input);
 }
 
@@ -819,7 +820,7 @@ async function returnFundExecutionCaseWithCapability(
   const operationAllowed = freshCase.actions.some(
     (action) => action.key === "return_case" && action.enabled
   );
-  if (!operationAllowed) throw new Error("服务端已撤销资金执行退回权限");
+  if (!operationAllowed) throw new Error("系统已撤销流水认领退回权限");
   return returnFundExecutionCase(caseRef, input);
 }
 
@@ -831,7 +832,7 @@ async function confirmFundExecutionCaseWithCapability(
   const operationAllowed = freshCase.actions.some(
     (action) => action.key === "confirm_case" && action.enabled
   );
-  if (!operationAllowed) throw new Error("服务端已撤销资金执行确认权限");
+  if (!operationAllowed) throw new Error("系统已撤销流水认领确认权限");
   return confirmFundExecutionCase(caseRef, input);
 }
 
@@ -843,7 +844,7 @@ async function approveFundExecutionCaseWithCapability(
   const operationAllowed = freshCase.actions.some(
     (action) => action.key === "approve" && action.enabled
   );
-  if (!operationAllowed) throw new Error("服务端已撤销资金执行审批权限");
+  if (!operationAllowed) throw new Error("系统已撤销流水认领审批权限");
   const selfReview = selfReviewPayload(freshCase.actions.some(action => action.key === "approve" && !!action.requiresSelfReviewConfirmation));
   return reviewFundExecutionCase(caseRef, { action: "approve", comment, selfReviewReason: selfReview.selfReviewReason, confirmationPassword: selfReview.confirmationPassword });
 }
@@ -856,7 +857,7 @@ async function returnFundExecutionApprovalWithCapability(
   const operationAllowed = freshCase.actions.some(
     (action) => action.key === "return_approval" && action.enabled
   );
-  if (!operationAllowed) throw new Error("服务端已撤销资金执行审批退回权限");
+  if (!operationAllowed) throw new Error("系统已撤销流水认领审批退回权限");
   const selfReview = selfReviewPayload(freshCase.actions.some(action => action.key === "return_approval" && !!action.requiresSelfReviewConfirmation));
   return reviewFundExecutionCase(caseRef, {
     action: "return_to_applicant",
@@ -925,11 +926,11 @@ async function executePendingAction(values: { reason: string; password: string }
     pendingAction.value = null;
     pendingActionCase.value = null;
     pendingApprovalComment.value = "";
-    toastSuccess("资金执行案件状态已更新");
+    toastSuccess("银行流水认领单状态已更新");
     closeCaseDrawer();
     await loadWorkbench();
   } catch (error) {
-    actionError.value = formatUnknownApiError(error, "办理资金执行案件失败");
+    actionError.value = formatUnknownApiError(error, "办理银行流水认领单失败");
   } finally {
     submitting.value = false;
   }
@@ -1079,12 +1080,32 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
         </JgFilterBar>
       </template>
 
+      <t-empty
+        v-if="!loading && filteredCases.length === 0"
+        title="暂无银行流水认领单"
+        :description="canCreateExecution ? '请从已核验且尚未认领的银行流水候选创建认领单，或调整筛选条件。' : '当前岗位为只读或审批查看，暂无可查阅的银行流水认领单。'"
+      >
+        <template
+          v-if="canCreateExecution"
+          #action
+        >
+          <t-button
+            theme="primary"
+            size="medium"
+            @click="openCreateDrawer"
+          >
+            新建流水认领单
+          </t-button>
+        </template>
+      </t-empty>
+
       <JgResultState
+        v-else
         :loading="loading"
         :has-results="filteredCases.length > 0"
         :error="''"
-        empty-title="暂无资金执行案件"
-        :empty-description="canCreateExecution ? '请从已核验且尚未认领的银行流水候选创建案件，或调整筛选条件。' : '当前岗位为只读/审批查看，暂无可查阅的资金执行案件，或可调整筛选条件。'"
+        empty-title="暂无银行流水认领单"
+        :empty-description="canCreateExecution ? '请从已核验且尚未认领的银行流水候选创建认领单，或调整筛选条件。' : '当前岗位为只读或审批查看，暂无可查阅的银行流水认领单。'"
         @retry="loadWorkbench"
       >
         <div
@@ -1208,8 +1229,8 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
     <JgFullscreenActionPage
       v-model:visible="createDrawerVisible"
       title="新建流水认领单"
-      subtitle="按银行流水候选创建待分类案件或沿用原分类的反向执行案件。"
-      back-label="返回资金执行工作台"
+      subtitle="按银行流水候选创建待分类认领单或沿用原分类的反向认领单。"
+      back-label="返回银行流水认领"
       :busy="submitting"
     >
       <t-alert
@@ -1250,7 +1271,8 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
                 :options="reversalSelectOptions"
                 :loading="loading"
                 filterable
-                placeholder="选择服务端返回的可反向业务摘要"
+                aria-label="选择原业务事项"
+                placeholder="选择系统返回的可反向业务摘要"
               />
             </t-form-item>
             <t-form-item label="银行流水候选" required-mark>
@@ -1259,6 +1281,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
                 :options="observationSelectOptions"
                 :loading="loading"
                 filterable
+                aria-label="选择银行流水候选"
                 placeholder="选择已核验且尚未认领的银行流水"
               />
             </t-form-item>
@@ -1309,7 +1332,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
       title="流水认领与归类办理"
       :business-code="selectedCase?.caseLabel ?? ''"
       :status-label="selectedCase?.statusLabel ?? ''"
-      back-label="返回资金执行工作台"
+      back-label="返回银行流水认领"
       :busy="submitting"
       wide
       @close="closeCaseDrawer"
@@ -1395,14 +1418,15 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
 
         <t-card
           v-if="caseAllowsClassification(selectedCase)"
-          title="选择完整逐轴分类方案"
           :bordered="true"
         >
-          <t-alert
-            theme="info"
-            title="只提交短效选择凭据"
-            message="每套方案都由服务端按每条资金的应付、项目资金、主体往来和经营四轴完整签发。"
-          />
+          <template #title>
+            <span>选择完整逐轴分类方案</span>
+            <JgBusinessHelp
+              title="分类方案说明"
+              text="每套方案均由系统按应付、项目资金、主体往来与经营四项口径自动核验签发，提交时仅回传短效选择凭据。"
+            />
+          </template>
           <t-loading :loading="optionLoading">
             <t-radio-group
               v-model="selectedPlanIndex"

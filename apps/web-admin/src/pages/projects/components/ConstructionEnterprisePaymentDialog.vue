@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
 import DurableFilePicker from "../../../components/DurableFilePicker.vue";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { CoreFlowApiError } from "../../../api/core-flow-http.helpers";
 import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
@@ -543,21 +544,22 @@ async function submit() {
 <template>
   <t-dialog
     v-model:visible="visible"
-    header="登记施工企业付款"
     width="760px"
     :confirm-btn="confirmButtonConfig"
     @confirm="submit"
   >
+    <template #header>
+      <span>登记施工企业付款</span>
+      <JgBusinessHelp
+        title="登记口径说明"
+        text="按真实凭据登记施工企业已付：付下游与转我方都归入同一「施工企业已付金额」；转我方选定我方合同后自动关联最新累计结算（无结算也可按预收直接入账），由出纳或财务主管核实到账后密码二次确认一步生效并联动收款公司资金账户。"
+      />
+    </template>
     <div class="construction-payment-dialog">
       <t-alert
         v-if="isAccountantReadonly"
         theme="info"
         message="当前为会计只读查账视图：仅可查阅台账与明细，不能登记施工企业付下游或向我方转款。"
-      />
-      <t-alert
-        v-else
-        theme="info"
-        message="按真实凭据登记施工企业已付：付下游与转我方都归入同一「施工企业已付金额」；转我方选定我方合同后自动关联最新累计结算（无结算也可按预收直接入账），由出纳或财务主管核实到账后密码二次确认一步生效并联动收款公司资金账户。"
       />
 
       <t-radio-group

@@ -420,7 +420,7 @@ export function resolveNextDefaultDescTableSort(
 export const contractLedgerRows: ContractLedgerRow[] = [];
 
 export const contractPaginationBlockReason =
-  "当前视图由服务端分页并统计全部可见记录；切换视图或页码会重新读取。";
+  "当前视图按系统分页并统计全部可见记录；切换视图或页码会重新读取。";
 
 export function contractLedgerFilterOptions(rows: readonly ContractLedgerRow[]) {
   return {

@@ -13,8 +13,10 @@ import {
   buildReceivablePayableItems,
   buildSubjectFundsItems,
   createProjectExpenseForm,
+  filterOperatingMetricItems,
   isProfitIncomplete,
   isSelfOperatedOverview,
+  isZeroOperatingMetricValue,
   parseYuanToCents,
   upstreamFundStatusLabel
 } from "./project-operating-metrics";
@@ -459,5 +461,31 @@ describe("project-operating-metrics pure calculations", () => {
 
     const pnlItems = buildProfitAndLossItems(v2Overview);
     expect(pnlItems).toContainEqual({ label: "当前预计盈亏", value: "¥9,500.50" });
+  });
+
+  it("identifies and filters zero-yuan operating metric rows while keeping non-zero and text metadata visible", () => {
+    expect(isZeroOperatingMetricValue("¥0.00")).toBe(true);
+    expect(isZeroOperatingMetricValue("-¥0.00")).toBe(true);
+    expect(isZeroOperatingMetricValue("¥0.00（已知数，不作为最终利润）")).toBe(true);
+    expect(isZeroOperatingMetricValue("¥1,200.00")).toBe(false);
+    expect(isZeroOperatingMetricValue("暂不可确认（资料待补充）")).toBe(false);
+    expect(isZeroOperatingMetricValue("2026-12-20")).toBe(false);
+
+    const items = [
+      { label: "已确认收入", value: "¥0.00" },
+      { label: "已确认成本", value: "¥1,500.00" },
+      { label: "预计待清算费用", value: "¥0.00" },
+      { label: "完整性", value: "完整" }
+    ];
+    const collapsed = filterOperatingMetricItems(items, false);
+    expect(collapsed.hiddenZeroCount).toBe(2);
+    expect(collapsed.visibleItems).toEqual([
+      { label: "已确认成本", value: "¥1,500.00" },
+      { label: "完整性", value: "完整" }
+    ]);
+
+    const expanded = filterOperatingMetricItems(items, true);
+    expect(expanded.hiddenZeroCount).toBe(0);
+    expect(expanded.visibleItems).toHaveLength(4);
   });
 });

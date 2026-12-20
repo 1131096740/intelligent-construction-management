@@ -230,6 +230,7 @@
                 size="medium"
                 clearable
                 placeholder="选择开始日期"
+                aria-label="筛选开始日期"
                 @change="applyServerFilters"
               />
             </div>
@@ -241,6 +242,7 @@
                 size="medium"
                 clearable
                 placeholder="选择结束日期"
+                aria-label="筛选结束日期"
                 @change="applyServerFilters"
               />
             </div>
@@ -250,6 +252,7 @@
                 v-model="serverFilters.sort"
                 :options="formalSortOptions"
                 size="medium"
+                aria-label="选择合同台账排序方式"
                 @change="applyServerFilters"
               />
             </div>
@@ -397,7 +400,8 @@
         <JgResultState
           v-else
           :empty-title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
-          empty-description="可调整筛选条件后再次查看。"
+          :empty-description="canManageContracts && !formalLedgerOnly ? '可调整筛选条件，或点击下方按钮新建合同送审。' : '当前岗位为只读或审批查看，暂无可查阅的合同记录，可调整筛选条件。'"
+          :empty-actions="canManageContracts && !formalLedgerOnly ? [{ label: '新建合同', to: '/合同工作台/新建', primary: true }] : []"
         />
       </div>
 
@@ -504,7 +508,8 @@
           <JgResultState
             v-else
             :empty-title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
-            empty-description="可调整筛选条件后再次查看。"
+            :empty-description="canManageContracts && !formalLedgerOnly ? '可调整筛选条件，或点击下方按钮新建合同送审。' : '当前岗位为只读或审批查看，暂无可查阅的合同记录，可调整筛选条件。'"
+            :empty-actions="canManageContracts && !formalLedgerOnly ? [{ label: '新建合同', to: '/合同工作台/新建', primary: true }] : []"
           />
         </div>
       </template>

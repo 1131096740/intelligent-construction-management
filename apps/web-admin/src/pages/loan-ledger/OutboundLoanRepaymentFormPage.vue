@@ -1108,7 +1108,7 @@ onMounted(initPage);
         </div>
 
         <div class="repayment-form__field">
-          <label>核对日余额口径（系统按账户最近核对日自动三态防错）</label>
+          <label>核对日余额口径（按账户最近核对日系统自动核对锁定）</label>
           <t-radio-group
             v-model="form.openingTreatment"
             :disabled="submitting"

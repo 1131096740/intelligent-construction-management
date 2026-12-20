@@ -505,7 +505,7 @@
             >
               <div class="action-title">
                 <strong>签署材料与归档文件</strong>
-                <span>只执行后端已授权的当前动作</span>
+                <span>只执行系统已授权的当前动作</span>
               </div>
               <div class="action-buttons action-buttons--end">
                 <t-button

@@ -390,7 +390,7 @@ describe("LoanLedgerPage", () => {
     expect(source).toContain("应付借入总额");
     expect(source).toContain("我方内部公司垫资与代付");
     expect(source).toContain("双向往来提醒");
-    expect(source).toContain("公司内部左右口袋往来，不计入上方对外应收/应付总额");
+    expect(source).toContain("公司内部跨账户往来，不计入上方对外应收/应付总额");
     expect(source).toContain("/借款总台账/对外出借/新建");
     expect(source).toContain("/借款总台账/补录已出借/新建");
     expect(source).toContain("/借款总台账/收回本金/新建");
