@@ -1,4 +1,9 @@
-import type { ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
+import {
+  ARCHIVE_READ_ROLE_KEYS,
+  hasNavigationEntryAccess,
+  type ContractRelationshipLedgerRow,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import type {
   ArchiveListReadModel,
@@ -6,6 +11,9 @@ import type {
   PaymentLedgerListReadModel,
   SettlementLedgerListReadModel
 } from "../../api/core-flow-read.api";
+import type { ExpenseClaimLedgerRow } from "../../api/expense-claim.api";
+import type { ProcurementListItem } from "../../api/general-procurement.api";
+import type { SpotProcurementListItemReadModel } from "../../api/spot-procurement.api";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import {
@@ -13,8 +21,20 @@ import {
   stringifyRouteLocation
 } from "../../lib/business-record-route";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { centsTextToYuanText } from "../../lib/money";
+import {
+  buildSearchablePinyinIndex,
+  matchesSearchTermsWithPinyin
+} from "./global-search-pinyin";
 
-export type GlobalSearchType = "合同" | "结算" | "付款" | "资料";
+export type GlobalSearchType =
+  | "合同"
+  | "结算"
+  | "付款"
+  | "费用报销"
+  | "零星采购"
+  | "综合采购"
+  | "资料";
 
 export type GlobalSearchArchiveRow = ArchiveListReadModel["rows"][number] & {
   contractId?: string;
@@ -27,7 +47,52 @@ export interface GlobalSearchSources {
   contracts: ContractLedgerListReadModel["rows"];
   settlements: SettlementLedgerListReadModel["rows"];
   payments: PaymentLedgerListReadModel["rows"];
+  expenseClaims?: ExpenseClaimLedgerRow[];
+  spotProcurements?: SpotProcurementListItemReadModel[];
+  generalProcurements?: ProcurementListItem[];
   archives: GlobalSearchArchiveRow[];
+}
+
+export function resolveAllowedGlobalSearchSections(
+  roleKeys: readonly RoleKey[] | undefined,
+  globalRoleKeys: readonly RoleKey[] = []
+): GlobalSearchType[] {
+  const allowed: GlobalSearchType[] = [];
+  if (hasNavigationEntryAccess("ledger_contract", roleKeys, globalRoleKeys)) {
+    allowed.push("合同");
+  }
+  if (hasNavigationEntryAccess("ledger_settlement", roleKeys, globalRoleKeys)) {
+    allowed.push("结算");
+  }
+  if (hasNavigationEntryAccess("ledger_payment", roleKeys, globalRoleKeys)) {
+    allowed.push("付款");
+  }
+  if (hasNavigationEntryAccess("expense_claim_workbench", roleKeys, globalRoleKeys)) {
+    allowed.push("费用报销");
+  }
+  if (hasNavigationEntryAccess("spot_procurement_workbench", roleKeys, globalRoleKeys)) {
+    allowed.push("零星采购");
+  }
+  if (hasNavigationEntryAccess("general_procurement_request", roleKeys, globalRoleKeys)) {
+    allowed.push("综合采购");
+  }
+  const combinedRoles = [...(roleKeys ?? []), ...globalRoleKeys];
+  if (combinedRoles.some((role) => (ARCHIVE_READ_ROLE_KEYS as readonly string[]).includes(role))) {
+    allowed.push("资料");
+  }
+  return allowed;
+}
+
+function formatSearchMoney(yuan: string | null | undefined, cents: string | null | undefined): string {
+  const cleanYuan = cleanSearchPart(yuan);
+  if (cleanYuan) return `¥${cleanYuan}`;
+  const cleanCents = cleanSearchPart(cents);
+  if (!cleanCents) return "";
+  try {
+    return `¥${centsTextToYuanText(cleanCents)}`;
+  } catch {
+    return "";
+  }
 }
 
 export interface GlobalSearchItem {
@@ -232,6 +297,108 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         ])
       };
     }),
+    ...(input.expenseClaims ?? []).map((row): GlobalSearchItem => {
+      const amount = formatSearchMoney(row.requestedAmountYuan, row.requestedAmountCents);
+      return {
+        id: `expense:${row.id}`,
+        type: "费用报销",
+        title: row.code,
+        subtitle: joinSearchParts([
+          row.claimTypeLabel || "费用报销",
+          row.categoryLabel,
+          row.reason,
+          row.payeeName,
+          amount
+        ]),
+        project: cleanSearchPart(row.projectName) || cleanSearchPart(row.companyName) || "公司日常",
+        status: cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—",
+        updatedAt: row.updatedAt,
+        targetPath: `/费用与报销/${encodeURIComponent(row.id)}`,
+        keywords: joinSearchKeywords([
+          row.code,
+          row.claimTypeLabel,
+          row.categoryLabel,
+          row.reason,
+          row.projectName,
+          row.companyName,
+          row.applicantName,
+          row.handledByName,
+          row.payeeName,
+          amount,
+          row.statusLabel,
+          row.currentNodeName,
+          row.pendingApproverNames,
+          ...(row.currentHandlerNames ?? [])
+        ])
+      };
+    }),
+    ...(input.spotProcurements ?? []).map((row): GlobalSearchItem => {
+      const est = cleanSearchPart(row.estimatedTotalAmount);
+      return {
+        id: `spot:${row.id}`,
+        type: "零星采购",
+        title: row.code,
+        subtitle: joinSearchParts([
+          row.receiptWorkbench?.materialSummary,
+          row.reason,
+          row.supplierName,
+          est ? `预计 ${est}` : ""
+        ]),
+        project: cleanSearchPart(row.project?.name) || "—",
+        status: cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—",
+        updatedAt: row.updatedAt,
+        targetPath: `/零星采购/${encodeURIComponent(row.id)}`,
+        keywords: joinSearchKeywords([
+          row.code,
+          row.project?.name,
+          row.project?.code,
+          row.receiptWorkbench?.materialSummary,
+          row.reason,
+          row.supplierName,
+          row.applicationName,
+          row.applicant?.name,
+          row.handler?.name,
+          est,
+          row.statusLabel,
+          row.approval?.currentNodeName,
+          ...(row.currentHandlerNames ?? [])
+        ])
+      };
+    }),
+    ...(input.generalProcurements ?? []).map((row): GlobalSearchItem => {
+      const est = cleanSearchPart(row.estimatedAmount);
+      const amount = formatSearchMoney(undefined, row.requestedAmountCents);
+      return {
+        id: `general:${row.id}`,
+        type: "综合采购",
+        title: row.code,
+        subtitle: joinSearchParts([
+          row.categoryLabel,
+          row.reason,
+          row.supplierName,
+          est ? `预计 ${est}` : amount
+        ]),
+        project: cleanSearchPart(row.projectName) || cleanSearchPart(row.companyName) || "公司日常",
+        status: cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—",
+        updatedAt: row.updatedAt,
+        targetPath: `/综合采购申请/${encodeURIComponent(row.id)}`,
+        keywords: joinSearchKeywords([
+          row.code,
+          row.projectName,
+          row.companyName,
+          row.categoryLabel,
+          row.reason,
+          row.applicantName,
+          row.supplierName,
+          est,
+          amount,
+          row.statusLabel,
+          row.currentNodeName,
+          row.pendingApproverNames,
+          ...(row.currentHandlerNames ?? [])
+        ])
+      };
+    }),
     ...input.archives.map((row): GlobalSearchItem => {
       const resolvedArchiveRoute = resolveArchiveBusinessRecordRoute({
         targetPath: row.targetPath,
@@ -367,9 +534,8 @@ export function filterGlobalSearchItems(items: GlobalSearchItem[], query: string
       item.status,
       item.updatedAt,
       item.keywords
-    ]
-      .join(" ")
-      .toLowerCase();
-    return terms.every((term) => haystack.includes(term));
+    ].join(" ");
+    const index = buildSearchablePinyinIndex(haystack);
+    return matchesSearchTermsWithPinyin(index, terms);
   });
 }

@@ -21,7 +21,7 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     const filterBarEnd = source.indexOf("</JgFilterBar>");
     const actionGroups = source.indexOf("<HomeActionGroups");
     const projectSection = source.indexOf("<HomeProjectSection");
-    const launcher = source.indexOf("<BusinessLauncher");
+    const launcher = source.indexOf("<HomeBusinessLauncher");
     expect(workItems).toBeGreaterThan(-1);
     expect(source).toContain(":tabs=\"workItemTabs\"");
     expect(source).toContain("<JgFilterBar");
@@ -117,5 +117,15 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain("if (!canOpenProjectOverview.value) return;");
     expect(projects).toContain('v-if="canOpen"');
     expect(projects).toContain("home-projects__card--readonly");
+  });
+
+  it("omits empty contract classification on mobile cards, deduplicates launcher paths, and renders role-aware empty CTA", () => {
+    expect(source).toContain('v-if="row.contractRelationshipLabel && row.contractRelationshipLabel.trim()"');
+    expect(source).not.toContain('{{ row.contractRelationshipLabel || "—" }}</div>');
+    expect(source).toContain(":exclude-paths=\"topQuickActionPaths\"");
+    expect(source).toContain(":empty-actions=\"emptyStateCopy.actions\"");
+    expect(source).toContain('aria-label="按分组筛选"');
+    expect(source).toContain('aria-label="按状态筛选"');
+    expect(source).toContain('aria-label="按排序方式筛选"');
   });
 });

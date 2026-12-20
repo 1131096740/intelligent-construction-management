@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { ROLE_KEYS } from "@jiangkong/shared-domain";
 import { visibleBusinessTasks } from "../../app/business-navigation";
 import { resolveRolePersona, visibleAdminNavigationGroups } from "../../routes/route-records";
-import { buildRoleHomeProfile } from "./home-role-profile";
+import {
+  buildHomeLauncherTasks,
+  buildHomePendingEmptyState,
+  buildRoleHomeProfile
+} from "./home-role-profile";
 
 describe("7-persona home profile and launcher ordering", () => {
   it("maps every real position key to one of the 7 personas", () => {
@@ -98,5 +102,65 @@ describe("7-persona home profile and launcher ordering", () => {
         expect(visible.has(action.path), `${role} quick action ${action.path} 必须在可见导航内`).toBe(true);
       }
     }
+  });
+
+  it("distinguishes deputy_general_manager from chairman/general_manager final approval copy and removes retired/jargon wording", () => {
+    const chairman = buildRoleHomeProfile(["chairman"], ["chairman"]);
+    expect(chairman.subtitle).toContain("终审拍板");
+    expect(chairman.isDeputyExecutive).toBe(false);
+
+    const dgm = buildRoleHomeProfile(["deputy_general_manager"], ["deputy_general_manager"]);
+    expect(dgm.isDeputyExecutive).toBe(true);
+    expect(dgm.subtitle).toContain("分管复核与审批推进");
+    expect(dgm.subtitle).not.toContain("终审拍板");
+    expect(dgm.quickActions.find((item) => item.path === "/审批中心")?.description).not.toContain("终审");
+
+    for (const role of ROLE_KEYS) {
+      const profile = buildRoleHomeProfile([role], [role]);
+      for (const action of profile.quickActions) {
+        expect(action.description).not.toContain("收货确认");
+        expect(action.label).not.toContain("老板财务报表中心");
+      }
+    }
+  });
+
+  it("deduplicates lower launcher cards against top quick actions, removes hardcoded three-company copy, and uses executive review wording", () => {
+    const empProfile = buildRoleHomeProfile(["employee"], ["employee"]);
+    const empGroups = visibleAdminNavigationGroups(["employee"], ["employee"]);
+    const empLauncher = buildHomeLauncherTasks(
+      empGroups,
+      ["employee"],
+      ["employee"],
+      empProfile.quickActions.map((a) => a.path)
+    );
+    expect(empLauncher).toEqual([]);
+
+    const chairProfile = buildRoleHomeProfile(["chairman"], ["chairman"]);
+    const chairGroups = visibleAdminNavigationGroups(["chairman"], ["chairman"]);
+    const chairExcluded = chairProfile.quickActions.map((a) => a.path);
+    const chairLauncher = buildHomeLauncherTasks(chairGroups, ["chairman"], ["chairman"], chairExcluded);
+    for (const task of chairLauncher) {
+      expect(chairExcluded).not.toContain(task.path);
+      expect(task.description).not.toContain("三家公司分账矩阵");
+      expect(task.description).not.toMatch(/起草|填报/);
+    }
+
+    const unexcludedChairLauncher = buildHomeLauncherTasks(chairGroups, ["chairman"], ["chairman"], []);
+    const financeHub = unexcludedChairLauncher.find((item) => item.path === "/财务报表中心");
+    expect(financeHub?.label).toBe("财务报表中心");
+    expect(financeHub?.description).toContain("各公司分账矩阵");
+    expect(financeHub?.description).not.toContain("三家公司分账矩阵");
+  });
+
+  it("builds role-aware empty-state CTAs when pending work items are zero", () => {
+    const empProfile = buildRoleHomeProfile(["employee"], ["employee"]);
+    const empEmpty = buildHomePendingEmptyState(empProfile, ["employee"], ["employee"]);
+    expect(empEmpty.actions.map((a) => a.label)).toEqual(["发起报销", "发起综合采购"]);
+    expect(empEmpty.actions[0]?.primary).toBe(true);
+
+    const chairProfile = buildRoleHomeProfile(["chairman"], ["chairman"]);
+    const chairEmpty = buildHomePendingEmptyState(chairProfile, ["chairman"], ["chairman"]);
+    expect(chairEmpty.actions.map((a) => a.label)).toEqual(["查看审批中心", "财务报表中心"]);
+    expect(chairEmpty.actions.every((a) => !a.primary)).toBe(true);
   });
 });

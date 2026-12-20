@@ -6,10 +6,37 @@
     <section ref="ledgerCardRef" class="jg-ledger-card search-ledger-card">
       <div class="jg-ledger-card__tabs search-tabs-bar">
         <t-tabs v-model="activeType">
-          <t-tab-panel value="all" :label="`全部 ${allItems.length}`" />
-          <t-tab-panel value="合同" :label="`合同 ${typeCount('合同')}`" />
-          <t-tab-panel value="结算" :label="`结算 ${typeCount('结算')}`" />
-          <t-tab-panel value="付款" :label="`付款 ${typeCount('付款')}`" />
+          <t-tab-panel value="all" :label="`全部 ${queryMatchedItems.length}`" />
+          <t-tab-panel
+            v-if="canReadContracts"
+            value="合同"
+            :label="`合同 ${typeCount('合同')}`"
+          />
+          <t-tab-panel
+            v-if="canReadSettlements"
+            value="结算"
+            :label="`结算 ${typeCount('结算')}`"
+          />
+          <t-tab-panel
+            v-if="canReadPayments"
+            value="付款"
+            :label="`付款 ${typeCount('付款')}`"
+          />
+          <t-tab-panel
+            v-if="canReadExpenseClaims"
+            value="费用报销"
+            :label="`费用报销 ${typeCount('费用报销')}`"
+          />
+          <t-tab-panel
+            v-if="canReadSpotProcurements"
+            value="零星采购"
+            :label="`零星采购 ${typeCount('零星采购')}`"
+          />
+          <t-tab-panel
+            v-if="canReadGeneralProcurements"
+            value="综合采购"
+            :label="`综合采购 ${typeCount('综合采购')}`"
+          />
           <t-tab-panel
             v-if="canReadArchives"
             value="资料"
@@ -27,7 +54,7 @@
             size="medium"
             clearable
             aria-label="搜索关键词"
-            placeholder="输入项目、编号、相对方、状态、文件名，可用空格组合"
+            placeholder="输入项目、编号、相对方、事由或拼音（如 ht/js/fk/bx/cg），空格组合"
             @enter="applySearch"
           />
           <div class="search-actions">
@@ -74,17 +101,10 @@
         :loading="loading"
         :has-results="filteredItems.length > 0"
         :error="loadError"
-        :empty-title="hasSearched ? '未找到匹配业务' : '输入关键词开始全局搜索'"
-        :empty-description="hasSearched ? '请调整关键词或切换上方业务分类后重试。' : '支持按项目、编号、相对方、状态或文件名检索，输入关键词后自动查询。'"
+        :empty-title="emptySearchTitle"
+        :empty-description="emptySearchDescription"
         @retry="() => loadSearchIndex(true)"
       >
-        <div
-          v-if="message"
-          class="list-message"
-          role="status"
-        >
-          {{ message }}
-        </div>
 
         <div v-if="isCompact" class="search-result-cards">
           <BusinessRecordCard
@@ -132,9 +152,6 @@
             @sort-change="handleSearchSortChange"
             @reset-preferences="handleSearchResetPreferences"
           >
-            <template #toolbar-left>
-              <span class="search-table-count">当前匹配 {{ sortedItems.length }} 条</span>
-            </template>
             <template #type="{ row }">
               <t-tag
                 size="small"
@@ -180,6 +197,9 @@
 import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchContractRelationshipLedger } from "../../api/contract-relationship-ledger.api";
+import { fetchExpenseClaimLedger } from "../../api/expense-claim.api";
+import { fetchProcurementList } from "../../api/general-procurement.api";
+import { fetchSpotProcurements } from "../../api/spot-procurement.api";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
@@ -206,6 +226,7 @@ import {
   formatGlobalSearchDateTime,
   GLOBAL_SEARCH_COLUMN_DEFINITIONS,
   GLOBAL_SEARCH_DEFAULT_SORT,
+  resolveAllowedGlobalSearchSections,
   resolveNextGlobalSearchSort,
   sortGlobalSearchItems,
   type GlobalSearchArchiveRow,
@@ -214,6 +235,15 @@ import {
 } from "./global-search.config";
 
 const auth = useAuthStore();
+const allowedSections = computed(() =>
+  resolveAllowedGlobalSearchSections(auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canReadContracts = computed(() => allowedSections.value.includes("合同"));
+const canReadSettlements = computed(() => allowedSections.value.includes("结算"));
+const canReadPayments = computed(() => allowedSections.value.includes("付款"));
+const canReadExpenseClaims = computed(() => allowedSections.value.includes("费用报销"));
+const canReadSpotProcurements = computed(() => allowedSections.value.includes("零星采购"));
+const canReadGeneralProcurements = computed(() => allowedSections.value.includes("综合采购"));
 const canReadArchives = computed(() =>
   [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])].some((role) =>
     (ARCHIVE_READ_ROLE_KEYS as readonly string[]).includes(role)
@@ -236,7 +266,6 @@ const visibleColumnKeys = searchTablePrefs.visibleColumnKeys;
 const query = ref(readSingleRouteQuery(route.query, "q") || searchTablePrefs.query.value);
 const activeType = ref<"all" | GlobalSearchType>("all");
 const loading = ref(false);
-const message = ref("");
 const loadError = ref("");
 const partialWarning = ref("");
 const allItems = ref<GlobalSearchItem[]>([]);
@@ -250,6 +279,9 @@ const sectionCache: {
   contracts: Awaited<ReturnType<typeof fetchContractLedger>>["rows"];
   settlements: Awaited<ReturnType<typeof fetchSettlementLedger>>["rows"];
   payments: Awaited<ReturnType<typeof fetchPaymentLedger>>["rows"];
+  expenseClaims: Awaited<ReturnType<typeof fetchExpenseClaimLedger>>["rows"];
+  spotProcurements: Awaited<ReturnType<typeof fetchSpotProcurements>>["items"];
+  generalProcurements: Awaited<ReturnType<typeof fetchProcurementList>>["items"];
   archives: GlobalSearchArchiveRow[];
   relationshipContracts: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
   relationshipSettlements: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
@@ -258,22 +290,41 @@ const sectionCache: {
   contracts: [],
   settlements: [],
   payments: [],
+  expenseClaims: [],
+  spotProcurements: [],
+  generalProcurements: [],
   archives: [],
   relationshipContracts: [],
   relationshipSettlements: [],
   relationshipPayments: []
 };
 
-const filteredItems = computed(() => {
-  const byQuery = filterGlobalSearchItems(allItems.value, query.value);
-  return activeType.value === "all" ? byQuery : byQuery.filter((item) => item.type === activeType.value);
-});
+const queryMatchedItems = computed(() =>
+  filterGlobalSearchItems(allItems.value, query.value)
+);
+const filteredItems = computed(() =>
+  activeType.value === "all"
+    ? queryMatchedItems.value
+    : queryMatchedItems.value.filter((item) => item.type === activeType.value)
+);
 const sortedItems = computed(() =>
   sortGlobalSearchItems(
     filteredItems.value,
     searchTablePrefs.sort.value ?? GLOBAL_SEARCH_DEFAULT_SORT
   )
 );
+const emptySearchTitle = computed(() => {
+  if (!allowedSections.value.length) return "当前账号无可检索业务台账";
+  return hasSearched.value ? "未找到匹配业务" : "输入关键词开始全局搜索";
+});
+const emptySearchDescription = computed(() => {
+  if (!allowedSections.value.length) {
+    return "当前账号仅具备系统运维权限，不展示业务单据台账。";
+  }
+  return hasSearched.value
+    ? "请调整关键词、拼音简写或切换上方业务分类后重试。"
+    : "支持按项目、编号、相对方、事由或拼音首字母/全拼（如 ht、js、fk、bx、cg）检索，输入后自动查询。";
+});
 
 onMounted(() => {
   const fromRoute = readSingleRouteQuery(route.query, "q");
@@ -320,7 +371,6 @@ watch(query, (nextQuery) => {
 
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   if (!nextQuery.trim()) {
-    message.value = "";
     return;
   }
   searchDebounceTimer = setTimeout(() => {
@@ -329,15 +379,43 @@ watch(query, (nextQuery) => {
   }, 320);
 });
 
-watch(canReadArchives, (allowed) => {
-  if (!allowed) {
+watch(allowedSections, (sections) => {
+  const allowedSet = new Set(sections);
+  if (!allowedSet.has("合同")) {
+    sectionCache.contracts = [];
+    sectionCache.relationshipContracts = [];
+    loadedSections.value.delete("合同");
+  }
+  if (!allowedSet.has("结算")) {
+    sectionCache.settlements = [];
+    sectionCache.relationshipSettlements = [];
+    loadedSections.value.delete("结算");
+  }
+  if (!allowedSet.has("付款")) {
+    sectionCache.payments = [];
+    sectionCache.relationshipPayments = [];
+    loadedSections.value.delete("付款");
+  }
+  if (!allowedSet.has("费用报销")) {
+    sectionCache.expenseClaims = [];
+    loadedSections.value.delete("费用报销");
+  }
+  if (!allowedSet.has("零星采购")) {
+    sectionCache.spotProcurements = [];
+    loadedSections.value.delete("零星采购");
+  }
+  if (!allowedSet.has("综合采购")) {
+    sectionCache.generalProcurements = [];
+    loadedSections.value.delete("综合采购");
+  }
+  if (!allowedSet.has("资料")) {
     sectionCache.archives = [];
     loadedSections.value.delete("资料");
-    if (activeType.value === "资料") {
-      activeType.value = "all";
-    }
-    rebuildAllItems();
   }
+  if (activeType.value !== "all" && !allowedSet.has(activeType.value)) {
+    activeType.value = "all";
+  }
+  rebuildAllItems();
 });
 
 watch(activeType, () => {
@@ -347,15 +425,10 @@ watch(activeType, () => {
 });
 
 function requiredSectionsForTab(tab: "all" | GlobalSearchType): GlobalSearchType[] {
-  if (tab === "资料") {
-    return canReadArchives.value ? ["资料"] : [];
-  }
   if (tab === "all") {
-    return canReadArchives.value
-      ? ["合同", "结算", "付款", "资料"]
-      : ["合同", "结算", "付款"];
+    return [...allowedSections.value];
   }
-  return [tab];
+  return allowedSections.value.includes(tab) ? [tab] : [];
 }
 
 function rebuildAllItems() {
@@ -368,6 +441,9 @@ function rebuildAllItems() {
     contracts: sectionCache.contracts,
     settlements: sectionCache.settlements,
     payments: sectionCache.payments,
+    expenseClaims: sectionCache.expenseClaims,
+    spotProcurements: sectionCache.spotProcurements,
+    generalProcurements: sectionCache.generalProcurements,
     archives: sectionCache.archives
   });
 }
@@ -392,7 +468,7 @@ async function loadSearchIndex(force = false) {
   partialWarning.value = "";
   try {
     const tasks: Array<{ section: GlobalSearchType; promise: Promise<{ partialFailed?: boolean }> }> = [];
-    if (needed.includes("合同")) {
+    if (needed.includes("合同") && canReadContracts.value) {
       tasks.push({
         section: "合同",
         promise: Promise.allSettled([
@@ -415,7 +491,7 @@ async function loadSearchIndex(force = false) {
         })
       });
     }
-    if (needed.includes("结算")) {
+    if (needed.includes("结算") && canReadSettlements.value) {
       tasks.push({
         section: "结算",
         promise: Promise.allSettled([
@@ -438,7 +514,7 @@ async function loadSearchIndex(force = false) {
         })
       });
     }
-    if (needed.includes("付款")) {
+    if (needed.includes("付款") && canReadPayments.value) {
       tasks.push({
         section: "付款",
         promise: Promise.allSettled([
@@ -458,6 +534,39 @@ async function loadSearchIndex(force = false) {
           const partialFailed = paymentsRes.status === "rejected" || relRes.status === "rejected";
           if (!partialFailed) loadedSections.value.add("付款");
           return { partialFailed };
+        })
+      });
+    }
+    if (needed.includes("费用报销") && canReadExpenseClaims.value) {
+      tasks.push({
+        section: "费用报销",
+        promise: fetchExpenseClaimLedger({ view: "all", page: 1, pageSize: 100 }).then((res) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return {};
+          sectionCache.expenseClaims = res.rows;
+          loadedSections.value.add("费用报销");
+          return { partialFailed: false };
+        })
+      });
+    }
+    if (needed.includes("零星采购") && canReadSpotProcurements.value) {
+      tasks.push({
+        section: "零星采购",
+        promise: fetchSpotProcurements({ page: 1, pageSize: 100 }).then((res) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return {};
+          sectionCache.spotProcurements = res.items;
+          loadedSections.value.add("零星采购");
+          return { partialFailed: false };
+        })
+      });
+    }
+    if (needed.includes("综合采购") && canReadGeneralProcurements.value) {
+      tasks.push({
+        section: "综合采购",
+        promise: fetchProcurementList({ page: 1, pageSize: 100 }).then((res) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return {};
+          sectionCache.generalProcurements = res.items;
+          loadedSections.value.add("综合采购");
+          return { partialFailed: false };
         })
       });
     }
@@ -495,7 +604,6 @@ async function loadSearchIndex(force = false) {
     } else if (failedSections.length > 0) {
       partialWarning.value = `部分分类加载失败或数据不完整（${failedSections.join("、")}），以下仅展示已成功加载的结果。`;
     }
-    message.value = "";
   } catch (error) {
     if (controller.signal.aborted || requestId !== searchRequestId) return;
     loadError.value = formatUnknownApiError(error, "读取全局搜索数据失败");
@@ -512,9 +620,6 @@ async function applySearch() {
     searchDebounceTimer = undefined;
   }
   await loadSearchIndex(false);
-  if (!loadError.value) {
-    message.value = `已筛选出 ${filteredItems.value.length} 条结果。`;
-  }
 }
 
 function resetSearch() {
@@ -525,7 +630,6 @@ function resetSearch() {
   query.value = "";
   searchTablePrefs.setQuery("");
   activeType.value = "all";
-  message.value = "";
 }
 
 function handleSearchSortChange() {
@@ -548,7 +652,7 @@ function handleSearchResetPreferences() {
 }
 
 function typeCount(type: GlobalSearchType) {
-  return allItems.value.filter((item) => item.type === type).length;
+  return queryMatchedItems.value.filter((item) => item.type === type).length;
 }
 
 function searchResultContext(row: GlobalSearchItem) {
@@ -561,6 +665,9 @@ function typeTheme(type: GlobalSearchType) {
     合同: "primary",
     结算: "success",
     付款: "warning",
+    费用报销: "primary",
+    零星采购: "warning",
+    综合采购: "success",
     资料: "default"
   } as const;
   return themes[type];
@@ -571,6 +678,7 @@ function typeTheme(type: GlobalSearchType) {
 .search-ledger-card { overflow: hidden; }
 .search-tabs-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -599,11 +707,6 @@ function typeTheme(type: GlobalSearchType) {
   align-items: center;
   gap: 8px;
 }
-.search-table-count {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
 .partial-warning {
   display: flex;
   flex-wrap: wrap;
@@ -626,7 +729,4 @@ function typeTheme(type: GlobalSearchType) {
 }
 .result-panel { min-width: 0; }
 .search-result-cards { display: grid; gap: 10px; padding: 12px; }
-@container jg-workbench-shell (max-width: 840px) {
-  .search-tabs-count { display: none; }
-}
 </style>

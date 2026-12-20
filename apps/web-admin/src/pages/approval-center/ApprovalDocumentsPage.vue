@@ -73,6 +73,7 @@
                 size="medium"
                 clearable
                 value-type="YYYY-MM-DD"
+                aria-label="按审批完成日期筛选"
                 :placeholder="['开始日期', '结束日期']"
                 @change="applyServerFilters"
               />
@@ -163,7 +164,28 @@
         >
           <t-empty
             :title="hasActiveFilters ? '没有匹配的审批单' : '暂无可留存的审批单'"
-          />
+            :description="hasActiveFilters
+              ? '当前筛选条件下未找到匹配记录，可调整筛选条件或清空筛选后重试。'
+              : '你发起、参与审批或按岗位权限可见的单据在审批完成后，会自动归集至此供预览、打印和下载 PDF。'"
+          >
+            <template #action>
+              <t-button
+                v-if="hasActiveFilters"
+                variant="outline"
+                size="small"
+                @click="resetFilters"
+              >
+                清空筛选
+              </t-button>
+              <JgBusinessRecordLink
+                v-else
+                to="/审批中心"
+                appearance="button-outline"
+                size="small"
+                label="前往审批中心"
+              />
+            </template>
+          </t-empty>
         </div>
         <div
           v-if="visibleItems.length"
@@ -450,19 +472,10 @@ import { printPdfBlob } from "../../lib/pdf-print";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { contractTypeLabel } from "../contracts/contract-labels";
 import { parseApprovalAmountSortValue } from "./approval-center-view";
+import { buildVisibleApprovalDocTypeOptions } from "./approval-documents.config";
 const ApprovalDocumentPreview = defineAsyncComponent(() => import("./ApprovalDocumentPreview.vue"));
 
 const auth = useAuthStore();
-
-const STANDARD_DOC_TYPES = [
-  { label: "合同审批单", value: "contract_version" },
-  { label: "结算单", value: "settlement" },
-  { label: "项目付款审批表", value: "payment_request" },
-  { label: "项目资金计划审批单", value: "project_fund_plan" },
-  { label: "费用申请审批单", value: "expense_claim" },
-  { label: "项目零星材料采购申请单", value: "spot_procurement_version" },
-  { label: "项目零星材料付款审批单", value: "spot_procurement_payment" }
-] as const;
 
 const items = ref<ApprovalDocumentItem[]>([]);
 const nextCursor = ref<string | null>(null);
@@ -480,18 +493,13 @@ const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const seenDocTypes = ref<Array<{ label: string; value: string }>>([]);
 const seenApplicants = ref<string[]>([]);
 
-const docTypeOptions = computed(() => {
-  const map = new Map<string, string>();
-  for (const item of STANDARD_DOC_TYPES) {
-    map.set(item.value, item.label);
-  }
-  for (const item of seenDocTypes.value) {
-    if (!map.has(item.value)) {
-      map.set(item.value, item.label);
-    }
-  }
-  return [...map.entries()].map(([value, label]) => ({ label, value }));
-});
+const docTypeOptions = computed(() =>
+  buildVisibleApprovalDocTypeOptions(
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys,
+    seenDocTypes.value
+  )
+);
 
 const applicantOptions = computed(() => {
   const unique = [...new Set(seenApplicants.value.filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));

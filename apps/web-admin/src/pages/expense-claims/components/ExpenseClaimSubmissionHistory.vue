@@ -3,6 +3,7 @@ import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
 import type { ExpenseClaimEntrySnapshotReadModel } from "../../../api/expense-claim.api";
 import { formatBusinessEntryReadonlyValue } from "../../../lib/business-entry-adapters";
 import { formatBeijingDateTime } from "../../../lib/date-display";
+import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 
 defineProps<{ snapshots: ExpenseClaimEntrySnapshotReadModel[] }>();
 
@@ -35,10 +36,13 @@ function lines(snapshot: ExpenseClaimEntrySnapshotReadModel): Record<string, unk
     class="expense-submission-history"
     aria-label="费用申请提交记录"
   >
-    <t-alert
-      theme="info"
-      message="以下内容来自提交时冻结的资料，不随当前填写规则变化。附件请在附件与证据中查看。"
-    />
+    <header class="expense-submission-history__head">
+      <h3>历史提交记录</h3>
+      <JgBusinessHelp
+        title="提交记录说明"
+        text="以下内容来自提交时冻结的资料，不随当前填写规则变化。附件请在附件与证据中查看。"
+      />
+    </header>
     <p v-if="!snapshots.length">
       暂无提交记录；草稿保存不等于提交审批。
     </p>
@@ -79,6 +83,8 @@ function lines(snapshot: ExpenseClaimEntrySnapshotReadModel): Record<string, unk
 
 <style scoped>
 .expense-submission-history { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.expense-submission-history__head { display: flex; align-items: center; gap: var(--jg-space-xs); }
+.expense-submission-history__head h3 { margin: 0; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
 .expense-submission-history__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .expense-submission-history__fields div { min-width: 0; overflow-wrap: anywhere; }
 .expense-submission-history__fields dt { color: var(--jg-color-text-tertiary); }

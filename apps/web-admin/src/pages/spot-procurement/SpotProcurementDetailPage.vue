@@ -11,6 +11,7 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -2057,7 +2058,16 @@ onBeforeUnmount(() => {
           title="采购已办结"
           message="本零星采购申请已办结；已生成的付款记录仍可查阅，发票资料可在付款详情页继续补传。"
         />
-        <header><h2>零星/小额材料采购申请表</h2><p>填写生产零星材料需求，未知数量、单位、到位日和预计金额可留空。</p></header>
+        <header class="spot-detail-section-head">
+          <h2>
+            零星/小额材料采购申请表
+            <JgBusinessHelp
+              title="申请预计与实际采购分开"
+              text="预计数量与价格供采购核对，不限制实际采购与实际付款金额；审批通过后可直接发起付款审批或员工垫付报销。"
+            />
+          </h2>
+          <p>填写生产零星材料需求，未知数量、单位、到位日和预计金额可留空。</p>
+        </header>
         <dl class="detail-grid">
           <div><dt>项目名称</dt><dd>{{ detail.procurement.project.code }} · {{ detail.procurement.project.name }}</dd></div>
           <div><dt>系统申请单编号</dt><dd>{{ detail.procurement.code }}</dd></div>
@@ -2078,11 +2088,6 @@ onBeforeUnmount(() => {
             <dt>备注</dt><dd>{{ detail.currentVersion.note }}</dd>
           </div>
         </dl>
-        <t-alert
-          theme="info"
-          title="申请预计与实际采购分开"
-          message="预计数量与价格供采购核对，不限制实际采购与实际付款金额；审批通过后可直接发起付款审批或员工垫付报销。"
-        />
         <section class="version-list">
           <h3>版本记录</h3>
           <div

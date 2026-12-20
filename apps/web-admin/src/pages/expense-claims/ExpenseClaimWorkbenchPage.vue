@@ -30,6 +30,7 @@ import {
 } from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import type { JgResultStateAction } from "../../components/jg-result-state.config";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText, formatYuanDisplay } from "../../lib/money";
@@ -94,6 +95,35 @@ const canOpenFundsBatchPayment = computed(() =>
   ) &&
   [...userRoleSet.value].some(role => role === "finance_staff" || role === "comprehensive_director")
 );
+const canCreateExpenseClaim = computed(() => {
+  const roles = userRoleSet.value;
+  if (!roles.size) return true;
+  const nonAdmin = [...roles].filter((role) => role !== "super_admin");
+  if (!nonAdmin.length) return false;
+  if (nonAdmin.length === 1 && nonAdmin[0] === "finance_accountant") return false;
+  return true;
+});
+const hasActiveFilters = computed(() =>
+  Boolean(keyword.value.trim() || projectId.value || status.value || claimType.value || dateFrom.value || dateTo.value)
+);
+const emptyClaimActions = computed<JgResultStateAction[]>(() => {
+  if (hasActiveFilters.value || !canCreateExpenseClaim.value) return [];
+  const loc = createClaimLocation.value;
+  const to =
+    typeof loc === "string"
+      ? loc
+      : `${loc.path}?type=${encodeURIComponent(loc.query.type)}`;
+  return [{ label: "新建报销单", to, primary: true }];
+});
+const emptyClaimDescription = computed(() => {
+  if (hasActiveFilters.value) {
+    return "当前筛选条件下未找到匹配记录，可调整或重置筛选条件。";
+  }
+  if (!canCreateExpenseClaim.value) {
+    return "当前账号仅可查阅可见范围内的费用与报销记录。";
+  }
+  return "可直接新建报销单、暂支备用金或无合同直接付款，提交后统一在此追踪进度。";
+});
 
 const historyPosition = window.history.state?.expenseLedgerPosition as ExpenseLedgerPosition | undefined;
 const returnPosition = historyPosition?.userId === auth.user?.id ? historyPosition : undefined;
@@ -842,6 +872,7 @@ onMounted(async () => {
               <span class="sr-only">项目或使用单位</span>
               <t-select
                 v-model="projectId"
+                aria-label="按项目或使用单位筛选"
                 :options="[{ label: '全部项目或使用单位', value: '' }, ...projects.map((project) => ({ label: project.name, value: project.id }))]"
               />
             </label>
@@ -897,6 +928,7 @@ onMounted(async () => {
             <t-date-picker
               v-model="dateFrom"
               value-type="YYYY-MM-DD"
+              aria-label="开始日期"
               clearable
             />
           </label>
@@ -905,6 +937,7 @@ onMounted(async () => {
             <t-date-picker
               v-model="dateTo"
               value-type="YYYY-MM-DD"
+              aria-label="结束日期"
               clearable
             />
           </label>
@@ -924,7 +957,8 @@ onMounted(async () => {
         :has-results="displayRows.length > 0"
         :error="loadError"
         empty-title="当前条件下暂无费用申请"
-        empty-description="可调整筛选条件；新建费用报销、借款及线下已付补录单据均汇总在本台账。"
+        :empty-description="emptyClaimDescription"
+        :empty-actions="emptyClaimActions"
         @retry="loadWorkbench(currentPage)"
       >
         <div

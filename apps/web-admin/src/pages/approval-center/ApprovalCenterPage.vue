@@ -28,11 +28,11 @@
       @update:active-tab="(value) => { activeView = value as ApprovalCenterTabKey; }"
     >
       <template
-        v-if="activeView === 'pendingApproval' || hasAnyFilter"
+        v-if="showContinuousApprovalControls || hasAnyFilter"
         #tabs-extra
       >
         <div
-          v-if="activeView === 'pendingApproval'"
+          v-if="showContinuousApprovalControls"
           class="continuous-approval-controls"
         >
           <label class="continuous-approval-toggle">
@@ -131,13 +131,14 @@
               />
             </div>
             <t-space
+              v-if="showAnyQuickChips"
               size="small"
               class="approval-quick-chips"
               role="group"
               aria-label="审批快捷筛选"
             >
               <t-button
-                v-if="isWorkItemView"
+                v-if="showOverdueQuickChip"
                 size="small"
                 :variant="filters.overdueOnly ? 'base' : 'outline'"
                 :theme="filters.overdueOnly ? 'danger' : 'default'"
@@ -146,7 +147,7 @@
                 只看逾期
               </t-button>
               <t-button
-                v-if="activeView === 'pendingApproval'"
+                v-if="showApprovalGroupQuickChip"
                 size="small"
                 :variant="filters.actionGroup === 'approval' ? 'base' : 'outline'"
                 :theme="filters.actionGroup === 'approval' ? 'primary' : 'default'"
@@ -155,7 +156,7 @@
                 待审批（{{ pendingActionGroupCounts.approval }}）
               </t-button>
               <t-button
-                v-if="activeView === 'pendingApproval'"
+                v-if="showReviewGroupQuickChip"
                 size="small"
                 :variant="filters.actionGroup === 'review' ? 'base' : 'outline'"
                 :theme="filters.actionGroup === 'review' ? 'primary' : 'default'"
@@ -198,6 +199,32 @@
         >
           <h2>{{ hasAnyFilter ? "没有匹配的审批事项" : "暂无审批事项" }}</h2>
           <p>{{ hasAnyFilter ? "可清空筛选条件查看全部记录。" : activeTab.emptyText }}</p>
+          <div class="empty-panel__actions">
+            <t-button
+              v-if="hasAnyFilter"
+              variant="outline"
+              size="small"
+              @click="resetFilters"
+            >
+              清空筛选
+            </t-button>
+            <template v-else-if="activeView === 'pendingApproval'">
+              <JgBusinessRecordLink
+                v-if="canStartExpenseClaimFromEmpty"
+                to="/费用与报销工作台/新建"
+                appearance="button-primary"
+                size="small"
+                label="发起报销"
+              />
+              <JgBusinessRecordLink
+                v-if="canViewApprovalDocuments"
+                to="/审批单留存"
+                appearance="button-outline"
+                size="small"
+                label="查看审批单留存"
+              />
+            </template>
+          </div>
         </div>
 
         <template v-else>
@@ -580,7 +607,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import type { TableSort } from "tdesign-vue-next";
+import { resolveRolePersona } from "../../routes/navigation-menu";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchRelatedApprovals,
@@ -927,6 +956,54 @@ const activeProgressCursor = computed(() => {
 const pendingActionGroupCounts = computed(() =>
   countApprovalActionGroups(workItems.value?.approvalCenter?.pendingApproval ?? [])
 );
+
+const pendingApprovalTotal = computed(
+  () => approvalCenterTabCount(workItems.value, "pendingApproval") ?? 0
+);
+const showContinuousApprovalControls = computed(
+  () => activeView.value === "pendingApproval" && pendingApprovalTotal.value > 0
+);
+const activeOverdueCount = computed(
+  () => activeRawRows.value.filter((row) => row.overdue).length
+);
+const showOverdueQuickChip = computed(
+  () => isWorkItemView.value && (activeOverdueCount.value > 0 || filters.value.overdueOnly)
+);
+const showApprovalGroupQuickChip = computed(
+  () =>
+    activeView.value === "pendingApproval" &&
+    pendingApprovalTotal.value > 0 &&
+    (pendingActionGroupCounts.value.approval > 0 || filters.value.actionGroup === "approval")
+);
+const showReviewGroupQuickChip = computed(
+  () =>
+    activeView.value === "pendingApproval" &&
+    pendingApprovalTotal.value > 0 &&
+    (pendingActionGroupCounts.value.review > 0 || filters.value.actionGroup === "review")
+);
+const showAnyQuickChips = computed(
+  () =>
+    showOverdueQuickChip.value ||
+    showApprovalGroupQuickChip.value ||
+    showReviewGroupQuickChip.value
+);
+const canViewApprovalDocuments = computed(() =>
+  hasNavigationEntryAccess("approval_archive", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canStartExpenseClaimFromEmpty = computed(() => {
+  const persona = resolveRolePersona(auth.user?.roleKeys, auth.user?.globalRoleKeys);
+  if (persona === "executive" || persona === "system_admin") return false;
+  const allRoles = new Set([...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])]);
+  if (
+    persona === "finance" &&
+    allRoles.has("finance_accountant") &&
+    !allRoles.has("finance_director") &&
+    !allRoles.has("finance_staff")
+  ) {
+    return false;
+  }
+  return hasNavigationEntryAccess("expense_claim_workbench", auth.user?.roleKeys, auth.user?.globalRoleKeys);
+});
 
 const effectiveFilters = computed<ApprovalCenterFilters>(() => ({
   ...filters.value,
@@ -1361,6 +1438,14 @@ p {
 .empty-panel p {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.empty-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-xs);
 }
 
 .approval-table-desktop {

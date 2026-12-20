@@ -174,7 +174,7 @@ export function spotPaymentCurrentTaskPresentation(input: {
           summary.payerCompanyName
             ? `当前付款主体：${summary.payerCompanyName}`
             : "当前付款主体尚未冻结。",
-          "这是服务端授权的共享任务，首位合法保存者完成。",
+          "这是系统授权的共享任务，首位获权办理人保存后即完成。",
           "审批完成后由项目财务人员登记实际付款。"
         ],
         actions: [action("complete_payer", "维护付款主体")]

@@ -1434,7 +1434,7 @@ async function completePaymentReview(
     const newDraftPaymentId = response.newDraftPaymentId?.trim();
     if (!newDraftPaymentId) {
       throw new Error(
-        "付款申请已退回，但服务端未返回新草稿编号，请刷新页面核对"
+        "付款申请已退回，但系统未返回新草稿编号，请刷新页面核对"
       );
     }
     showSuccess("付款申请已退回，并生成新的付款草稿。");
@@ -3093,7 +3093,7 @@ function canInvalidateInvoiceRow(row: {
                 inputmode="decimal"
                 placeholder="请输入非负金额，最多两位小数"
               />
-              <small>当前环节由服务端确认为财务主管环节；该金额将随退回动作留存。</small>
+              <small>当前已确认为财务主管环节；该金额将随退回动作留存。</small>
             </label>
           </template>
         </JgInlineApprovalPanel>

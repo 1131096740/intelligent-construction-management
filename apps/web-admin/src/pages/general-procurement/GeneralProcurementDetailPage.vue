@@ -794,7 +794,7 @@ onMounted(load);
         <t-alert
           v-else-if="detail.status === 'approved_pending_procurement' || detail.status === 'archived'"
           theme="info"
-          message="审批已通过：综合部或原发起人可直接点击右上角「发起付款审批」，员工本人垫付可点击「员工垫付报销」（均含副总经理审批节点）；全部买完后可点击「标记采购办结」。"
+          message="审批已通过，可发起付款审批、员工垫付报销或标记采购办结。"
         />
         <t-alert
           v-else-if="detail.status === 'closed'"

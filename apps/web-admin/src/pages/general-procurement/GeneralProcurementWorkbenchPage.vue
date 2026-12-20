@@ -518,7 +518,7 @@ async function confirmExport() {
   try {
     const lastPage = Math.max(1, Math.ceil(total.value / pageSize));
     if (currentPage.value !== lastPage) {
-      // 导出使用服务端全部筛选结果，不需要逐页加载；保持当前页即可。
+      // 导出使用全量筛选结果，不需要逐页加载；保持当前页即可。
     }
     await downloadProcurementLedger({
       ...queryParams(currentPage.value),
@@ -609,6 +609,7 @@ onMounted(() => {
               :options="[{ label: '全部项目', value: '' }, ...filterProjects.map((project) => ({ label: project.name, value: project.id }))]"
               filterable
               :filter="pinyinSelectFilter"
+              aria-label="按项目筛选"
               placeholder="全部项目（支持拼音）"
               @popup-visible-change="(visible: boolean) => visible && void ensureFilterProjects()"
             />
@@ -617,6 +618,7 @@ onMounted(() => {
             <span class="sr-only">关键词</span>
             <t-input
               v-model="keyword"
+              aria-label="搜索综合采购关键词"
               placeholder="编号、项目、用途、申请人或供应商"
               clearable
               @enter="searchByKeyword"
@@ -676,6 +678,7 @@ onMounted(() => {
               <t-date-picker
                 v-model="dateFrom"
                 value-type="YYYY-MM-DD"
+                aria-label="开始日期"
                 clearable
               />
             </label>
@@ -684,6 +687,7 @@ onMounted(() => {
               <t-date-picker
                 v-model="dateTo"
                 value-type="YYYY-MM-DD"
+                aria-label="结束日期"
                 clearable
               />
             </label>
@@ -704,7 +708,7 @@ onMounted(() => {
         :error="error"
         :has-results="rows.length > 0"
         empty-title="当前条件下暂无综合采购"
-        empty-description="可调整筛选条件，或新建申请；未定内容可留空后保存草稿。"
+        :empty-description="canCreate ? '可调整筛选条件，或直接发起综合采购；未定内容可留空后保存草稿。' : '当前账号仅可查阅可见范围内的综合采购记录，可调整筛选条件查看。'"
         @retry="load(currentPage)"
       >
         <div
@@ -817,6 +821,19 @@ onMounted(() => {
           </JgLedgerTable>
         </div>
       </JgResultState>
+
+      <div
+        v-if="!loading && !error && !rows.length && canCreate"
+        class="gp-empty-actions"
+      >
+        <t-button
+          theme="primary"
+          size="small"
+          @click="openCreateDialog"
+        >
+          发起综合采购
+        </t-button>
+      </div>
 
       <footer class="jg-ledger-card__footer gp-ledger-footer">
         <span>共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
@@ -1020,6 +1037,12 @@ onMounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+
+.gp-empty-actions {
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--jg-space-lg) var(--jg-space-lg);
 }
 
 .procurement-error {

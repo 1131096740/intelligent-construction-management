@@ -5,6 +5,7 @@ import {
   filterGlobalSearchItems,
   GLOBAL_SEARCH_DEFAULT_SORT,
   globalSearchColumns,
+  resolveAllowedGlobalSearchSections,
   resolveNextGlobalSearchSort,
   sortGlobalSearchItems,
   type GlobalSearchSources
@@ -125,6 +126,121 @@ describe("global search configuration", () => {
     expect(pageSource).toContain("ARCHIVE_READ_ROLE_KEYS");
     expect(pageSource).toContain('v-if="canReadArchives"');
     expect(pageSource).toContain('if (needed.includes("资料") && canReadArchives.value)');
+  });
+
+  it("includes expense claims, spot procurements, and general procurements, gates by role without 403 fanout, supports pinyin initials & full pinyin, syncs tab counts, and deduplicates match count", () => {
+    expect(resolveAllowedGlobalSearchSections(["employee"], ["employee"])).toEqual([
+      "费用报销",
+      "零星采购",
+      "综合采购"
+    ]);
+    expect(resolveAllowedGlobalSearchSections(["super_admin"], ["super_admin"])).toEqual([]);
+    expect(resolveAllowedGlobalSearchSections(["chairman"], ["chairman"])).toEqual([
+      "合同",
+      "结算",
+      "付款",
+      "费用报销",
+      "零星采购",
+      "综合采购",
+      "资料"
+    ]);
+
+    const sources: GlobalSearchSources = {
+      ...sampleSources(),
+      expenseClaims: [
+        {
+          id: "ec-1",
+          code: "BX-2026-001",
+          claimType: "reimbursement",
+          claimTypeLabel: "费用报销",
+          categoryLabel: "差旅费",
+          status: "approval_pending",
+          statusLabel: "审批中",
+          projectId: "p-1",
+          projectName: "昆明项目A",
+          companyName: "甲公司",
+          applicantName: "张三",
+          handledByName: "张三",
+          reason: "昆明出差交通住宿报销",
+          payeeName: "张三",
+          requestedAmountCents: "120000",
+          requestedAmountYuan: "1,200.00",
+          loanOffsetAmountCents: "0",
+          companyPayableAmountCents: "120000",
+          fundedAmountCents: "0",
+          updatedAt: "2026-07-08 14:00"
+        }
+      ],
+      spotProcurements: [
+        {
+          id: "sp-1",
+          code: "LXCG-2026-001",
+          project: { id: "p-1", code: "XM-A", name: "昆明项目A" },
+          supplierPartyId: null,
+          supplierName: "五金机电行",
+          reason: "现场水电零星配件采购",
+          applicant: { id: "u-1", name: "李四" },
+          handler: { id: "u-1", name: "李四" },
+          approvedAmountCents: "0",
+          currentTotalAmountCents: "0",
+          actualCostCents: null,
+          actualCost: { available: false, status: "not_available", label: "—" },
+          invoiceComposition: { mode: "none", summary: "" } as never,
+          payment: { available: false, status: "not_available", label: "—" } as never,
+          receipt: { available: false, status: "not_available", label: "—" },
+          invoiceCoverage: { available: false, status: "not_available", label: "—" },
+          status: "approved_in_progress",
+          statusLabel: "审批通过办理中",
+          approval: { status: "approved", statusLabel: "已通过", currentNodeName: "已通过", currentRoleKeys: [] },
+          receiptWorkbench: { materialSummary: "PVC管材与阀门" } as never,
+          createdAt: "2026-07-08 15:00",
+          updatedAt: "2026-07-08 15:00",
+          estimatedTotalAmount: "800.00"
+        }
+      ],
+      generalProcurements: [
+        {
+          id: "gp-1",
+          code: "ZHCG-2026-001",
+          projectName: "公司总部",
+          applicantName: "王五",
+          categoryLabel: "办公用品",
+          reason: "采购打印纸与墨盒",
+          requestedAmountCents: "50000",
+          estimatedAmount: "500.00",
+          status: "approval_pending",
+          statusLabel: "审批中",
+          updatedAt: "2026-07-08 16:00"
+        }
+      ]
+    };
+
+    const items = buildGlobalSearchItems(sources);
+    expect(items.find((item) => item.id === "expense:ec-1")?.targetPath).toBe("/费用与报销/ec-1");
+    expect(items.find((item) => item.id === "spot:sp-1")?.targetPath).toBe("/零星采购/sp-1");
+    expect(items.find((item) => item.id === "general:gp-1")?.targetPath).toBe("/综合采购申请/gp-1");
+
+    // 拼音首字母检索
+    expect(filterGlobalSearchItems(items, "ht").some((item) => item.type === "合同")).toBe(true);
+    expect(filterGlobalSearchItems(items, "js").some((item) => item.type === "结算")).toBe(true);
+    expect(filterGlobalSearchItems(items, "fk").some((item) => item.type === "付款")).toBe(true);
+    expect(filterGlobalSearchItems(items, "bx").some((item) => item.type === "费用报销")).toBe(true);
+    expect(filterGlobalSearchItems(items, "cg").some((item) => item.type === "零星采购")).toBe(true);
+    expect(filterGlobalSearchItems(items, "cg").some((item) => item.type === "综合采购")).toBe(true);
+
+    // 全拼检索
+    expect(filterGlobalSearchItems(items, "baoxiao chailv").map((item) => item.id)).toEqual(["expense:ec-1"]);
+    expect(filterGlobalSearchItems(items, "hetong gangjin").map((item) => item.id)).toEqual(["contract:contract-1"]);
+    expect(filterGlobalSearchItems(items, "lingxingcaigou").map((item) => item.id)).toEqual(["spot:sp-1"]);
+    expect(filterGlobalSearchItems(items, "zonghecaigou").map((item) => item.id)).toEqual(["general:gp-1"]);
+
+    const pageSource = readFileSync(new URL("./GlobalSearchPage.vue", import.meta.url), "utf8");
+    // 标签页数字徽标随关键词同步（使用 queryMatchedItems 而非 allItems）
+    expect(pageSource).toContain("`全部 ${queryMatchedItems.length}`");
+    expect(pageSource).toContain("return queryMatchedItems.value.filter((item) => item.type === type).length;");
+    // 仅保留 1 处当前匹配计数
+    expect(pageSource.match(/当前匹配/g)?.length).toBe(1);
+    expect(pageSource).not.toContain("search-table-count");
   });
 });
 

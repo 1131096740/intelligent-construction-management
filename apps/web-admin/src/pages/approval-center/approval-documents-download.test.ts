@@ -8,6 +8,7 @@ import {
   type ApprovalDocumentItem
 } from "../../api/approval-forms.api";
 import { downloadApprovalForm } from "../../api/core-flow-read.api";
+import { buildVisibleApprovalDocTypeOptions } from "./approval-documents.config";
 
 const runtime = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("../../api/api-fetch", () => ({ apiFetch: runtime.fetch }));
@@ -133,5 +134,29 @@ describe("retained approval PDF delivery", () => {
     expect(pageSource).not.toContain("ellipsis: true");
     expect(pageSource).not.toContain("document-code-ellipsis");
     expect(pageSource).toContain("sortable: true");
+  });
+
+  it("filters document type dropdown by role access and provides descriptive empty state with date range aria-label", () => {
+    const empTypes = buildVisibleApprovalDocTypeOptions(["employee"], ["employee"]);
+    expect(empTypes.map((o) => o.value)).toEqual([
+      "expense_claim",
+      "spot_procurement_version",
+      "spot_procurement_payment"
+    ]);
+    expect(empTypes.some((o) => o.value === "contract_version" || o.value === "settlement")).toBe(false);
+
+    const chairTypes = buildVisibleApprovalDocTypeOptions(["chairman"], ["chairman"]);
+    expect(chairTypes.map((o) => o.value)).toContain("contract_version");
+    expect(chairTypes.map((o) => o.value)).toContain("settlement");
+    expect(chairTypes.map((o) => o.value)).toContain("payment_request");
+    expect(chairTypes.map((o) => o.value)).toContain("expense_claim");
+
+    const pageSource = readFileSync(
+      fileURLToPath(new URL("./ApprovalDocumentsPage.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(pageSource).toContain("buildVisibleApprovalDocTypeOptions");
+    expect(pageSource).toContain('aria-label="按审批完成日期筛选"');
+    expect(pageSource).toContain("会自动归集至此供预览、打印和下载 PDF");
   });
 });
