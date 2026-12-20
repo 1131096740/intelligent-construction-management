@@ -117,12 +117,16 @@ const emit = defineEmits<{
 
 @media (max-width: 767px) {
   .jg-batch-selection-bar {
-    bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom) + var(--jg-space-xs));
+    bottom: calc(var(--jg-layout-mobile-bottom-nav-height, 60px) + env(safe-area-inset-bottom) + var(--jg-space-xs));
   }
 
   .jg-batch-selection-bar__actions {
     width: 100%;
     justify-content: flex-end;
+  }
+
+  :global(html[data-keyboard="open"]) .jg-batch-selection-bar {
+    bottom: var(--jg-space-xs);
   }
 }
 

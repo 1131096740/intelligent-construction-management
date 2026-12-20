@@ -280,7 +280,9 @@ describe("LedgerColumnSettings", () => {
     expect(sfcSource).toContain('role="dialog"');
     expect(sfcSource).toContain('aria-modal="true"');
     expect(sfcSource).toContain('placement="bottom-right"');
-    expect(sfcSource).toMatch(/name:\s*"flip",\s*enabled:\s*false/);
-    expect(sfcSource).toContain("max-height: 70vh;");
+    expect(sfcSource).toMatch(/name:\s*"flip",\s*enabled:\s*true/);
+    expect(sfcSource).toContain("top: 64");
+    expect(sfcSource).toContain("bottom: 16");
+    expect(sfcSource).toContain("max-height: min(62vh, 420px);");
   });
 });

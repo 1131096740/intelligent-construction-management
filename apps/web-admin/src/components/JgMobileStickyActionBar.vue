@@ -106,7 +106,7 @@ const emit = defineEmits<{
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
+    bottom: calc(var(--jg-layout-mobile-bottom-nav-height, 60px) + env(safe-area-inset-bottom));
     z-index: var(--jg-z-sticky-bar);
     display: grid;
     grid-template-columns: minmax(0, 1fr);

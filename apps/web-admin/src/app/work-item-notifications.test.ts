@@ -79,6 +79,9 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     expect(source).toContain("useFocusTrap");
     expect(source).toContain('role="dialog"');
     expect(source).toContain('aria-modal="true"');
+    expect(source).toContain("work-notices__popup--header");
+    expect(source).toContain("width: calc(100vw - 24px);");
+    expect(source).toContain("padding: 12");
   });
 
   it("renders a numeric TDesign t-badge showing total pending count instead of a 6px dot", async () => {

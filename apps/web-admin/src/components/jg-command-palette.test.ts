@@ -257,7 +257,9 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(paletteSource).toContain('role="dialog"');
     expect(paletteSource).toContain('aria-modal="true"');
     expect(paletteSource).toContain(':close-on-esc-keydown="false"');
-    expect(paletteSource).toContain("台账页 j/k 移动");
+    expect(paletteSource).not.toContain("台账页 j/k 移动");
+    expect(paletteSource).not.toContain("j/k");
+    expect(paletteSource).toContain(":input-props=\"searchInputProps\"");
     expect(paletteSource).toContain("/ 聚焦搜索");
     expect(paletteSource).toContain("? 快捷键提示");
   });
@@ -327,5 +329,96 @@ describe("command palette logic and component (#675 M3)", () => {
     });
     const { sections } = groupCommandPaletteItems(combined);
     expect(sections.map((section) => section.kind)).toEqual(["business_record", "global_search"]);
+  });
+
+  it("excludes static ledger sub-routes from recent records, dedupes by business key, removes redundant subtitles, and supports full pinyin + ARIA inputProps", async () => {
+    const storage = createMemoryStorage();
+    expect(classifyRecentRecordPath("/合同管理/老项目旧欠抵扣")).toBeNull();
+    expect(classifyRecentRecordPath("/结算管理/新建")).toBeNull();
+    expect(classifyRecentRecordPath("/付款管理/新建")).toBeNull();
+    expect(classifyRecentRecordPath("/费用与报销/合并登记实付")).toBeNull();
+    expect(classifyRecentRecordPath("/合同管理/HT-2026-001")).toBe("合同详情");
+
+    // Static ledger path is never persisted
+    recordRecentCommandRecord("u-dedupe", { path: "/合同管理/老项目旧欠抵扣", title: "老项目旧欠抵扣台账" }, storage);
+    expect(readRecentCommandRecords("u-dedupe", storage)).toEqual([]);
+
+    // Same contract visited via business code and seed id collapses into a single recent record
+    recordRecentCommandRecord("u-dedupe", { path: "/合同管理/HT-2026-001", title: "HT-2026-001 · 一期钢筋合同" }, storage);
+    recordRecentCommandRecord(
+      "u-dedupe",
+      { path: "/合同管理/seed-contract-ht-2026-001", title: "seed-contract-ht-2026-001" },
+      storage
+    );
+    const deduped = readRecentCommandRecords("u-dedupe", storage);
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]?.path).toBe("/合同管理/seed-contract-ht-2026-001");
+
+    // Subtitles omit redundant （新标签页） and use 合作单位档案
+    const allDirectorItems = buildAuthorizedCommandItems({
+      roleKeys: ["contract_director", "finance_director", "comprehensive_director"],
+      globalRoleKeys: ["contract_director", "finance_director", "comprehensive_director"],
+      recentRecords: deduped
+    });
+    for (const item of allDirectorItems) {
+      expect(item.subtitle).not.toContain("（新标签页）");
+      expect(item.subtitle).not.toContain("往来单位档案");
+    }
+    const newParty = allDirectorItems.find((item) => item.id === "quick:new-business-party");
+    expect(newParty?.subtitle).toBe("新建单据 · 合作单位档案");
+
+    // Full pinyin queries match core high-frequency routes
+    const fullPinyinCases: Array<[string, string]> = [
+      ["baobiao", "/财务报表中心"],
+      ["hetong", "/合同工作台"],
+      ["jiesuan", "/结算工作台"],
+      ["fukuan", "/付款管理"],
+      ["baoxiao", "/费用与报销工作台"],
+      ["shenpi", "/审批中心"],
+      ["xiangmu", "/项目经营"],
+      ["zijin", "/资金账户"],
+      ["caigou", "/零星采购工作台"]
+    ];
+    for (const [query, expectedPath] of fullPinyinCases) {
+      const hits = buildAuthorizedCommandItems({
+        roleKeys: ["chairman"],
+        globalRoleKeys: ["chairman"],
+        query
+      });
+      expect(hits.some((item) => item.path === expectedPath), `Query ${query} should match ${expectedPath}`).toBe(true);
+    }
+
+    // ARIA combobox attributes are forwarded via :input-props to the real input element
+    let capturedInputProps: Record<string, unknown> | undefined;
+    const app = createSSRApp(JgCommandPalette, {
+      visible: true,
+      userId: "user-1",
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"]
+    });
+    const PassThrough = defineComponent({
+      setup(_, { slots }) {
+        return () => h("div", slots.default?.());
+      }
+    });
+    app.component("t-dialog", PassThrough);
+    app.component(
+      "t-input",
+      defineComponent({
+        props: { inputProps: { type: Object, default: () => ({}) } },
+        setup(props) {
+          capturedInputProps = props.inputProps as Record<string, unknown>;
+          return () => h("input", props.inputProps);
+        }
+      })
+    );
+    app.component("t-button", PassThrough);
+    app.component("t-tag", PassThrough);
+    const html = await renderToString(app);
+    expect(capturedInputProps?.role).toBe("combobox");
+    expect(capturedInputProps?.["aria-controls"]).toBe("jg-cmd-listbox");
+    expect(capturedInputProps?.["aria-label"]).toContain("搜索");
+    expect(capturedInputProps?.["aria-activedescendant"]).toBe("jg-cmd-opt-0");
+    expect(html).toContain('<input role="combobox"');
   });
 });

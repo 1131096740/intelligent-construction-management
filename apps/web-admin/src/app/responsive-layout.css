@@ -13,7 +13,7 @@ html {
 
 @media (max-width: 767px) {
   html {
-    scroll-padding-bottom: 76px;
+    scroll-padding-bottom: 80px;
   }
 }
 
@@ -204,13 +204,13 @@ body {
 .jg-ledger-table--viewport .t-table thead th {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: var(--jg-z-table-sticky);
   background: var(--jg-color-bg-muted);
 }
 
 .jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-left,
 .jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-right {
-  z-index: 18;
+  z-index: var(--jg-z-table-sticky-fixed);
   background: var(--jg-color-bg-muted);
 }
 

@@ -52,12 +52,18 @@ const popoverPopperOptions = {
       name: "preventOverflow",
       options: {
         boundary: "viewport",
-        padding: 16
+        altAxis: true,
+        padding: { top: 64, right: 16, bottom: 16, left: 16 }
       }
     },
     {
       name: "flip",
-      enabled: false
+      enabled: true,
+      options: {
+        boundary: "viewport",
+        padding: { top: 64, right: 16, bottom: 16, left: 16 },
+        fallbackPlacements: ["top-end", "bottom-start", "top-start"]
+      }
     }
   ]
 };
@@ -363,8 +369,9 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
 
 .ledger-column-settings--popover {
   width: min(var(--jg-table-column-popup-width), calc(100dvw - var(--jg-space-xxl)));
-  max-height: 70vh;
+  max-height: min(62vh, 420px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--jg-space-sm) var(--jg-space-md);
   border-radius: var(--jg-radius-overlay);
   background: var(--jg-color-bg-surface);

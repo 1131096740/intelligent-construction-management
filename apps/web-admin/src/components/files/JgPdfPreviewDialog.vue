@@ -123,6 +123,13 @@ function handleDownload() {
         </div>
         <div class="jg-pdf-preview__actions">
           <t-button
+            theme="default"
+            variant="outline"
+            @click="closePreview"
+          >
+            {{ closeLabel }}
+          </t-button>
+          <t-button
             v-if="showOpenInNewTab"
             theme="default"
             variant="outline"
@@ -133,8 +140,8 @@ function handleDownload() {
           </t-button>
           <t-button
             v-if="showPrint"
-            theme="primary"
-            variant="base"
+            theme="default"
+            variant="outline"
             :disabled="!canUseBlob"
             @click="handlePrint"
           >
@@ -143,19 +150,12 @@ function handleDownload() {
           <t-button
             v-if="showDownload"
             theme="primary"
-            variant="outline"
+            variant="base"
             :loading="downloading"
             :disabled="downloadDisabled"
             @click="handleDownload"
           >
             {{ downloadLabel }}
-          </t-button>
-          <t-button
-            theme="default"
-            variant="outline"
-            @click="closePreview"
-          >
-            {{ closeLabel }}
           </t-button>
         </div>
       </header>

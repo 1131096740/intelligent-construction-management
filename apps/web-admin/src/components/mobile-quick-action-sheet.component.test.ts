@@ -16,10 +16,18 @@ function createPassthroughStub(name: string, tag = "div") {
 describe("MobileQuickActionSheet", () => {
   it("filters quick actions strictly by navigation access and action capability with zero fake entries", () => {
     const employeeKeys = resolveMobileQuickActions(["employee"]).map((item) => item.key);
-    expect(employeeKeys).toEqual(["expense-claim", "spot-procurement", "general-procurement"]);
+    expect(employeeKeys).toEqual(["expense-claim", "general-procurement"]);
+    expect(employeeKeys).not.toContain("spot-procurement");
+
+    const materialStaffKeys = resolveMobileQuickActions(["material_staff"]).map((item) => item.key);
+    expect(materialStaffKeys).toContain("spot-procurement");
+
+    const materialDirectorKeys = resolveMobileQuickActions(["material_director"]).map((item) => item.key);
+    expect(materialDirectorKeys).toContain("spot-procurement");
 
     const financeDirectorKeys = resolveMobileQuickActions(["finance_director"]).map((item) => item.key);
     expect(financeDirectorKeys).toContain("expense-claim");
+    expect(financeDirectorKeys).not.toContain("spot-procurement");
     expect(financeDirectorKeys).not.toContain("new-contract");
     expect(financeDirectorKeys).not.toContain("new-payment");
     expect(financeDirectorKeys).not.toContain("signed-settlement");
@@ -29,6 +37,7 @@ describe("MobileQuickActionSheet", () => {
     expect(contractDirectorKeys).toContain("signed-settlement");
     expect(contractDirectorKeys).toContain("signed-contract-record");
     expect(contractDirectorKeys).toContain("new-payment");
+    expect(contractDirectorKeys).not.toContain("spot-procurement");
 
     const superAdminKeys = resolveMobileQuickActions(["super_admin"], ["super_admin"]).map((item) => item.key);
     expect(superAdminKeys).toEqual([]);
@@ -59,7 +68,7 @@ describe("MobileQuickActionSheet", () => {
     const html = await renderToString(app);
     expect(html).toContain("快速发起业务");
     expect(html).toContain("费用报销");
-    expect(html).toContain("零星材料采购");
+    expect(html).not.toContain("零星材料采购");
     expect(html).toContain("综合采购申请");
     expect(html).not.toContain("新建合同");
     expect(html).not.toContain("发起付款");

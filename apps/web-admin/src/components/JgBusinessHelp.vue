@@ -104,6 +104,7 @@ function handleClick(event: MouseEvent) {
   padding: 0;
   margin-left: var(--jg-space-xs);
   color: var(--jg-color-text-secondary);
+  overflow: visible;
   vertical-align: middle;
 }
 
@@ -131,6 +132,14 @@ function handleClick(event: MouseEvent) {
 }
 
 @media (max-width: 767px), (pointer: coarse) {
+  .jg-business-help {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    margin-block: calc(var(--jg-space-xs) * -1.5);
+    margin-inline: 0 calc(var(--jg-space-xs) * -1);
+  }
+
   .jg-business-help::before {
     content: "";
     position: absolute;
@@ -144,9 +153,9 @@ function handleClick(event: MouseEvent) {
 
 @media (pointer: coarse) {
   .jg-business-help {
-    width: 24px;
-    min-width: 24px;
-    height: 24px;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
   }
 }
 </style>

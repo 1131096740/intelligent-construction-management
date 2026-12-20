@@ -24,7 +24,7 @@ export const MOBILE_QUICK_ACTION_DEFINITIONS: readonly MobileQuickAction[] = [
   {
     key: "expense-claim",
     label: "费用报销",
-    description: "日常费用与垫付报销",
+    description: "日常与垫付报销",
     path: "/费用与报销工作台/新建",
     icon: "expense",
     access: "expense_claim_workbench"
@@ -32,15 +32,16 @@ export const MOBILE_QUICK_ACTION_DEFINITIONS: readonly MobileQuickAction[] = [
   {
     key: "spot-procurement",
     label: "零星材料采购",
-    description: "现场零星物资采购申请",
+    description: "现场零星采购",
     path: "/零星采购工作台",
     icon: "procurement",
-    access: "spot_procurement_workbench"
+    access: "spot_procurement_workbench",
+    requiredAction: "spot_procurement.create"
   },
   {
     key: "general-procurement",
     label: "综合采购申请",
-    description: "办公与综合类采购",
+    description: "办公与综合采购",
     path: "/综合采购申请",
     icon: "ledger",
     access: "general_procurement_request"
@@ -48,7 +49,7 @@ export const MOBILE_QUICK_ACTION_DEFINITIONS: readonly MobileQuickAction[] = [
   {
     key: "new-contract",
     label: "新建合同",
-    description: "表内合同起草与送审",
+    description: "起草并送审合同",
     path: "/合同工作台/新建",
     icon: "contract",
     access: "contract_workbench",
@@ -57,7 +58,7 @@ export const MOBILE_QUICK_ACTION_DEFINITIONS: readonly MobileQuickAction[] = [
   {
     key: "signed-settlement",
     label: "已签结算登记",
-    description: "登记已签署结算单",
+    description: "登记已签结算单",
     path: "/结算工作台/已签登记",
     icon: "settlement",
     access: "settlement_workbench",
@@ -66,7 +67,7 @@ export const MOBILE_QUICK_ACTION_DEFINITIONS: readonly MobileQuickAction[] = [
   {
     key: "signed-contract-record",
     label: "已签合同补录",
-    description: "补录表外/对上/业主合同",
+    description: "补录已签合同",
     path: "/合同工作台/已签补录",
     icon: "archive",
     access: "signed_contract_record"
@@ -74,7 +75,7 @@ export const MOBILE_QUICK_ACTION_DEFINITIONS: readonly MobileQuickAction[] = [
   {
     key: "new-payment",
     label: "发起付款",
-    description: "发起合同付款申请",
+    description: "发起付款申请",
     path: "/付款工作台",
     icon: "payment",
     access: "payment_workbench",
@@ -192,6 +193,8 @@ function handleSelect(action: MobileQuickAction) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-sm);
   padding-bottom: env(safe-area-inset-bottom);
+  container-name: jg-quick-actions;
+  container-type: inline-size;
 }
 
 .quick-action-tile {
@@ -244,7 +247,24 @@ function handleSelect(action: MobileQuickAction) {
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-regular);
   line-height: var(--jg-line-height-tight);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+@container jg-quick-actions (max-width: 356px) {
+  .quick-action-tile {
+    min-height: 68px;
+    padding: var(--jg-space-sm-plus) var(--jg-space-sm);
+  }
+
+  .quick-action-tile__inner {
+    gap: var(--jg-space-xs);
+  }
+
+  .quick-action-tile__icon {
+    inline-size: 32px;
+    block-size: 32px;
+  }
 }
 
 @media (max-width: 767px) {

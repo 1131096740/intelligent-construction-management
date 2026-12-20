@@ -121,6 +121,15 @@ const activeOptionId = computed(() => {
   return current ? `jg-cmd-opt-${activeIndex.value}` : undefined;
 });
 
+const searchInputProps = computed(() => ({
+  role: "combobox",
+  "aria-label": "搜索功能、新建单据或跳转全局搜索",
+  "aria-expanded": isPaletteOpen.value ? "true" : "false",
+  "aria-controls": "jg-cmd-listbox",
+  "aria-autocomplete": "list" as const,
+  ...(activeOptionId.value ? { "aria-activedescendant": activeOptionId.value } : {})
+}));
+
 watch(visualItems, (nextItems) => {
   if (!nextItems.length) {
     activeIndex.value = 0;
@@ -291,12 +300,8 @@ onBeforeUnmount(() => {
           class="jg-cmd__input"
           borderless
           clearable
-          aria-label="搜索功能、新建单据或跳转全局搜索"
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="jg-cmd-listbox"
-          :aria-activedescendant="activeOptionId"
-          placeholder="搜索菜单（支持拼音如 ht / fk）、项目、合同/结算/付款编号…"
+          :input-props="searchInputProps"
+          placeholder="搜索菜单（支持拼音如 ht / hetong / fk）、项目、合同/结算/付款编号…"
         />
         <t-button
           variant="text"
@@ -379,7 +384,6 @@ onBeforeUnmount(() => {
         <span>↑↓ 选择</span>
         <span>Enter 打开</span>
         <span>Esc 关闭</span>
-        <span>台账页 j/k 移动</span>
         <span>/ 聚焦搜索</span>
         <span>? 快捷键提示</span>
       </footer>
