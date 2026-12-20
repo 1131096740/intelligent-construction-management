@@ -867,38 +867,54 @@ async function submit(submitImmediately: boolean) {
           :key="index"
           class="line-row"
         >
-          <t-input
-            v-model="line.materialName"
-            size="small"
-            placeholder="材料名称"
-          />
-          <t-input
-            v-model="line.specification"
-            size="small"
-            placeholder="规格"
-          />
-          <t-input
-            v-model="line.quantity"
-            v-input-mode="'decimal'"
-            size="small"
-            placeholder="数量"
-            @change="onLineMetricChange(line)"
-          />
-          <t-input
-            v-model="line.unitPrice"
-            v-input-mode="'decimal'"
-            size="small"
-            placeholder="单价(元)"
-            @change="onLineMetricChange(line)"
-          />
-          <t-input
-            v-model="line.amountYuan"
-            v-input-mode="'decimal'"
-            size="small"
-            placeholder="小计(元)"
-            @change="recomputeTotalFromLines"
-          />
+          <label class="line-field line-field--wide">
+            <span class="line-field__label">材料名称</span>
+            <t-input
+              v-model="line.materialName"
+              size="small"
+              placeholder="材料名称"
+            />
+          </label>
+          <label class="line-field">
+            <span class="line-field__label">规格</span>
+            <t-input
+              v-model="line.specification"
+              size="small"
+              placeholder="规格"
+            />
+          </label>
+          <label class="line-field">
+            <span class="line-field__label">数量</span>
+            <t-input
+              v-model="line.quantity"
+              v-input-mode="'decimal'"
+              size="small"
+              placeholder="数量"
+              @change="onLineMetricChange(line)"
+            />
+          </label>
+          <label class="line-field">
+            <span class="line-field__label">单价(元)</span>
+            <t-input
+              v-model="line.unitPrice"
+              v-input-mode="'decimal'"
+              size="small"
+              placeholder="单价(元)"
+              @change="onLineMetricChange(line)"
+            />
+          </label>
+          <label class="line-field">
+            <span class="line-field__label">小计(元)</span>
+            <t-input
+              v-model="line.amountYuan"
+              v-input-mode="'decimal'"
+              size="small"
+              placeholder="小计(元)"
+              @change="recomputeTotalFromLines"
+            />
+          </label>
           <t-button
+            class="line-row__remove"
             size="small"
             variant="text"
             theme="danger"
@@ -1011,6 +1027,7 @@ async function submit(submitImmediately: boolean) {
 }
 .lines-section__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -1028,6 +1045,12 @@ async function submit(submitImmediately: boolean) {
 .line-row--head {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+.line-field {
+  min-width: 0;
+}
+.line-field__label {
+  display: none;
 }
 .attachment-list {
   list-style: none;
@@ -1060,6 +1083,20 @@ async function submit(submitImmediately: boolean) {
   }
   .line-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-sm);
+  }
+  .line-field__label {
+    display: block;
+    margin-bottom: var(--jg-space-xs);
+    color: var(--jg-color-text-secondary);
+    font-size: var(--jg-font-size-meta);
+  }
+  .line-field--wide {
+    grid-column: 1 / -1;
+  }
+  .line-row__remove {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
   .dialog-actions {
     flex-wrap: wrap;

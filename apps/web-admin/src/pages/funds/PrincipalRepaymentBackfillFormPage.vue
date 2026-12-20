@@ -903,10 +903,10 @@ onMounted(initPage);
               class="principal-backfill-form__impact"
             >
               <div class="principal-backfill-form__impact-metrics">
-                <span>本次预计直接抵扣待还本金：<strong class="jg-amount">{{ formatLedgerMoney(previewData.preview.newlyAllocatedYuan) }}</strong></span>
-                <span>本次新增超还差额：<strong class="jg-amount">{{ formatLedgerMoney(previewData.preview.newlyExcessYuan) }}</strong></span>
-                <span>生效后净待还本金：<strong class="jg-amount">{{ formatLedgerMoney(previewData.preview.after.netRemainingPrincipalYuan) }}</strong></span>
-                <span>生效后累计超还差额：<strong class="jg-amount">{{ formatLedgerMoney(previewData.preview.after.excessRepaidYuan) }}</strong></span>
+                <span>本次预计直接抵扣待还本金：<strong class="jg-money">{{ formatLedgerMoney(previewData.preview.newlyAllocatedYuan) }}</strong></span>
+                <span>本次新增超还差额：<strong class="jg-money">{{ formatLedgerMoney(previewData.preview.newlyExcessYuan) }}</strong></span>
+                <span>生效后净待还本金：<strong class="jg-money">{{ formatLedgerMoney(previewData.preview.after.netRemainingPrincipalYuan) }}</strong></span>
+                <span>生效后累计超还差额：<strong class="jg-money">{{ formatLedgerMoney(previewData.preview.after.excessRepaidYuan) }}</strong></span>
               </div>
 
               <t-alert
@@ -933,7 +933,7 @@ onMounted(initPage);
                       v-if="item.code"
                       class="jg-mono-code"
                     >{{ item.code }}</span>
-                    <span>本次抵扣 <strong class="jg-amount">{{ formatLedgerMoney(item.deltaAllocatedYuan) }}</strong></span>
+                    <span>本次抵扣 <strong class="jg-money">{{ formatLedgerMoney(item.deltaAllocatedYuan) }}</strong></span>
                     <span class="principal-backfill-form__hint">（冲抵后该笔剩余 {{ formatLedgerMoney(item.afterRemainingYuan) }}）</span>
                   </li>
                 </ul>
@@ -1015,7 +1015,7 @@ onMounted(initPage);
           class="principal-backfill-form__anchor-bar"
         >
           <span>账户最近余额核对日：<strong class="jg-mono-code">{{ selectedAccountMeta.asOfDate }}</strong></span>
-          <span>当前可用登记余额：<strong class="jg-amount">{{ formatLedgerMoney(selectedAccountMeta.balanceYuan) }}</strong></span>
+          <span>当前可用登记余额：<strong class="jg-money">{{ formatLedgerMoney(selectedAccountMeta.balanceYuan) }}</strong></span>
         </div>
 
         <div class="principal-backfill-form__field">
@@ -1066,9 +1066,9 @@ onMounted(initPage);
             <div>
               <strong>资金来源批次扣减分摊（必填，合计须严格等于归还金额）</strong>
               <p class="principal-backfill-form__hint">
-                已分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(totalAllocatedUnits)) }}</span>
+                已分摊：<span class="jg-money">{{ formatLedgerMoney(formatTenThousandthsToDecimal(totalAllocatedUnits)) }}</span>
                 <template v-if="allocationRemainingUnits !== null">
-                  · 剩余待分摊：<span class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(allocationRemainingUnits < 0n ? 0n : allocationRemainingUnits)) }}</span>
+                  · 剩余待分摊：<span class="jg-money">{{ formatLedgerMoney(formatTenThousandthsToDecimal(allocationRemainingUnits < 0n ? 0n : allocationRemainingUnits)) }}</span>
                 </template>
               </p>
             </div>
@@ -1408,6 +1408,12 @@ onMounted(initPage);
   align-items: center;
 }
 
+@media (max-width: 767px) {
+  .principal-backfill-form__source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .principal-backfill-form__source-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1436,6 +1442,7 @@ onMounted(initPage);
 
 .principal-backfill-form__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-md);
   margin-top: var(--jg-space-md);

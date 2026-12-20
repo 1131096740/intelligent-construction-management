@@ -44,7 +44,7 @@ import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 
 const props = defineProps<{ modelValue: boolean; entity: CompanyEntityModel | null }>();
-const emit = defineEmits<{ "update:modelValue": [value: boolean]; saved: [warning: string | null] }>();
+const emit = defineEmits<{ "update:modelValue": [value: boolean]; saved: [warning: string | null]; "dirty-change": [dirty: boolean] }>();
 const visible = computed({ get: () => props.modelValue, set: (value: boolean) => emit("update:modelValue", value) });
 const draft = ref<BusinessEntryDraftPayload>({ sceneKey: "company_entity", values: {} });
 const initialDraftSnapshot = ref("");
@@ -57,6 +57,7 @@ const isDirty = computed(() =>
   Boolean(initialDraftSnapshot.value) &&
   JSON.stringify(draft.value.values) !== initialDraftSnapshot.value
 );
+watch(isDirty, (dirty) => emit("dirty-change", dirty), { immediate: true });
 let generation = 0;
 
 watch(() => [props.modelValue, props.entity] as const, async ([isVisible, entity]) => {

@@ -254,6 +254,17 @@ const emit = defineEmits<{
 .home-role-action:hover .home-role-action__arrow {
   color: var(--jg-color-brand);
 }
+@media (max-width: 767px) {
+  .home-role-overview__stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .home-role-stat {
+    width: 100%;
+    min-width: 0;
+  }
+}
 @media (max-width: 1023px), (pointer: coarse) {
   .home-role-stat,
   .home-role-action {

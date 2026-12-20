@@ -2039,26 +2039,27 @@ onBeforeUnmount(() => {
         />
         <section class="version-list">
           <h3>版本记录</h3>
-          <t-table
-            class="jg-table-region jg-table-region--standard"
-            row-key="id"
-            size="small"
-            :columns="[
-              { colKey: 'versionNo', title: '版本' },
-              { colKey: 'statusLabel', title: '状态' },
-              { colKey: 'applicationName', title: '申请人' },
-              { colKey: 'requestedArrivalAt', title: '要求到位日期' },
-              { colKey: 'reason', title: '采购原因' },
-              { colKey: 'updatedAt', title: '更新时间' }
-            ]"
-            :data="detail.versions.map((version) => ({
-              ...version,
-              versionNo: `V${version.versionNo}`,
-              applicationName: version.applicationName ?? detail!.procurement.applicant.name,
-              requestedArrivalAt: dateOnly(version.requestedArrivalAt),
-              updatedAt: dateTime(version.updatedAt)
-            }))"
-          />
+          <div class="jg-table-region jg-table-region--standard">
+            <t-table
+              row-key="id"
+              size="small"
+              :columns="[
+                { colKey: 'versionNo', title: '版本' },
+                { colKey: 'statusLabel', title: '状态' },
+                { colKey: 'applicationName', title: '申请人' },
+                { colKey: 'requestedArrivalAt', title: '要求到位日期' },
+                { colKey: 'reason', title: '采购原因' },
+                { colKey: 'updatedAt', title: '更新时间' }
+              ]"
+              :data="detail.versions.map((version) => ({
+                ...version,
+                versionNo: `V${version.versionNo}`,
+                applicationName: version.applicationName ?? detail!.procurement.applicant.name,
+                requestedArrivalAt: dateOnly(version.requestedArrivalAt),
+                updatedAt: dateTime(version.updatedAt)
+              }))"
+            />
+          </div>
         </section>
         <SpotProcurementSubmissionHistory
           :snapshots="detail.entrySnapshots ?? []"
@@ -2076,24 +2077,27 @@ onBeforeUnmount(() => {
             需求数量、预计单价和预计金额供实际采购核对。
           </p>
         </header>
-        <t-table
+        <div
           v-if="!isMobile && detail.lines.length"
           class="jg-table-region jg-table-region--standard jg-desktop-record-list"
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="materialColumns"
-          :data="detail.lines"
-          :scroll="{ x: detail.currentVersion.requestProtocolVersion === 2 ? 1080 : 800 }"
         >
-          <template
-            v-for="field in materialFields"
-            :key="field.colKey"
-            #[field.colKey]="{ row }"
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="materialColumns"
+            :data="detail.lines"
+            :scroll="{ x: detail.currentVersion.requestProtocolVersion === 2 ? 1080 : 800 }"
           >
-            {{ row[field.colKey] ?? "—" }}
-          </template>
-        </t-table>
+            <template
+              v-for="field in materialFields"
+              :key="field.colKey"
+              #[field.colKey]="{ row }"
+            >
+              {{ row[field.colKey] ?? "—" }}
+            </template>
+          </t-table>
+        </div>
         <div
           v-else-if="isMobile && detail.lines.length"
           class="material-cards jg-mobile-record-list"

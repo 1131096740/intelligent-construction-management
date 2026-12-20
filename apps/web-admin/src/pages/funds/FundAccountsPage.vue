@@ -1503,7 +1503,7 @@ onMounted(load);
             <div class="fund-account-row__metrics">
               <div class="fund-account-metric">
                 <span>系统登记余额</span>
-                <strong class="fund-account-metric__balance jg-amount">{{ amount(account.balanceYuan) }}</strong>
+                <strong class="fund-account-metric__balance jg-money">{{ amount(account.balanceYuan) }}</strong>
               </div>
               <div class="fund-account-metric">
                 <span>最近核对</span>
@@ -1558,7 +1558,7 @@ onMounted(load);
                     class="fund-accounts__source-row"
                   >
                     <span>{{ projectName(project) }}</span>
-                    <strong class="jg-amount">{{ availableAmount(project.amountYuan) }}</strong>
+                    <strong class="jg-money">{{ availableAmount(project.amountYuan) }}</strong>
                   </li>
                 </ul>
               </div>
@@ -1580,7 +1580,7 @@ onMounted(load);
                     class="fund-accounts__source-row"
                   >
                     <span>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ projectName(source) }}<span v-if="source.originalContributorName !== undefined"> · 原到账出资方：{{ source.originalContributorName || '待核对' }}</span><span v-if="source.pendingAllocation">（原核对 ¥{{ source.reconciledAmountYuan }}，实付分摊待核对）</span></span>
-                    <strong class="jg-amount">{{ availableAmount(source.amountYuan) }}</strong>
+                    <strong class="jg-money">{{ availableAmount(source.amountYuan) }}</strong>
                   </li>
                 </ul>
               </div>
@@ -1722,8 +1722,6 @@ onMounted(load);
       :header="mode === 'opening' ? '登记核对后的期初余额' : '申请余额核对更正'"
       width="var(--jg-layout-form-max-width)"
       :close-on-overlay-click="false"
-      :confirm-btn="{ content: saving ? '保存中' : '确认提交', loading: saving }"
-      :cancel-btn="{ content: '取消', disabled: saving }"
       @close="closeEditing"
     >
       <t-alert
@@ -1909,8 +1907,6 @@ onMounted(load);
       header="处理余额核对更正"
       width="var(--jg-layout-form-max-width)"
       :close-on-overlay-click="false"
-      :confirm-btn="{ content: '确认复核', loading: saving }"
-      :cancel-btn="{ content: '取消', disabled: saving }"
       @close="closeReview"
     >
       <DutySmsStatusPanel

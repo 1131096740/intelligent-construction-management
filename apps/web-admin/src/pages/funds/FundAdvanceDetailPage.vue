@@ -402,13 +402,13 @@ onMounted(load);
           <div><dt>出资方类型</dt><dd>{{ contributorKindLabel(detail.contributorKind) }}</dd></div>
           <div><dt>实际出资方</dt><dd>{{ detail.contributorNameSnapshot || '出资方待核对' }}</dd></div>
           <div><dt>关联项目</dt><dd>{{ detail.project ? `${detail.project.name}（${detail.project.code}）` : '公司日常 / 未指定项目' }}</dd></div>
-          <div><dt>原到账本金</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.amountYuan) }}</dd></div>
+          <div><dt>原到账本金</dt><dd class="jg-money">{{ formatLedgerMoney(detail.amountYuan) }}</dd></div>
           <div v-if="hasLegacyHistoricalRepayment"><dt>历史归还状态（旧存量兼容）</dt><dd>{{ detail.historicalRepaymentStatusLabel }}</dd></div>
           <div v-if="hasLegacyHistoricalRepayment">
             <dt>接管前已归还本金（旧存量兼容）</dt>
-            <dd class="jg-amount">{{ formatLedgerMoney(detail.historicalRepaidYuan) }}</dd>
+            <dd class="jg-money">{{ formatLedgerMoney(detail.historicalRepaidYuan) }}</dd>
           </div>
-          <div><dt>计入出资方滚动待还基数</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.remainingPrincipalYuan) }}</dd></div>
+          <div><dt>计入出资方滚动待还基数</dt><dd class="jg-money">{{ formatLedgerMoney(detail.remainingPrincipalYuan) }}</dd></div>
           <div><dt>到账核对依据</dt><dd>{{ detail.evidenceReference }}</dd></div>
           <div v-if="detail.note"><dt>备注说明</dt><dd>{{ detail.note }}</dd></div>
         </dl>
@@ -459,6 +459,11 @@ onMounted(load);
       @confirm="submitConfirm"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>确认后该笔历史垫资/借款将正式生效（不动当前账户余额），未还或部分已还的剩余本金将纳入「待归还本金」台账。</p>
         <t-textarea
           v-model="confirmForm.reviewNote"
@@ -475,6 +480,11 @@ onMounted(load);
       @confirm="submitReturn"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <t-textarea
           v-model="returnForm.returnReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
@@ -490,6 +500,11 @@ onMounted(load);
       @confirm="submitCancel"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
@@ -506,6 +521,11 @@ onMounted(load);
       @confirm="submitReverse"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>冲销作废为高危不可逆操作，必须输入本人当前登录密码二次确认。</p>
         <t-textarea
           v-model="reverseForm.reason"

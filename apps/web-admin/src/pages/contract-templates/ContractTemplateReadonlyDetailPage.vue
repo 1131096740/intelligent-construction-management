@@ -69,7 +69,7 @@
       </template>
       <template #cards>
         <t-card
-          v-for="version in publishedVersions"
+          v-for="version in sortedVersions"
           :key="version.id"
           :title="`V${version.versionNo}`"
           bordered

@@ -1061,18 +1061,22 @@ defineExpose({ openRecord, reload: load });
           placeholder="如已有概算或暂估金额可填写，留空则显示无固定总价"
         />
         <t-input v-model="contractForm.taxRatePercent" label="约定税率（%）" placeholder="例如 9" />
-        <t-textarea
-          v-model="contractForm.paymentTermsSummary"
-          label="付款条款摘要"
-          placeholder="例如：按月进度产值 80% 支付，竣工验收付至 85%，结算审定付至 97%"
-          :autosize="{ minRows: 2, maxRows: 5 }"
-        />
-        <t-textarea
-          v-model="contractForm.retentionSummary"
-          label="质保金条款摘要"
-          placeholder="例如：结算审定价 3%，缺陷责任期 2 年满无息退还"
-          :autosize="{ minRows: 2, maxRows: 4 }"
-        />
+        <label class="owner-contract-panel__field">
+          <span class="jg-field-label">付款条款摘要</span>
+          <t-textarea
+            v-model="contractForm.paymentTermsSummary"
+            placeholder="例如：按月进度产值 80% 支付，竣工验收付至 85%，结算审定付至 97%"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+          />
+        </label>
+        <label class="owner-contract-panel__field">
+          <span class="jg-field-label">质保金条款摘要</span>
+          <t-textarea
+            v-model="contractForm.retentionSummary"
+            placeholder="例如：结算审定价 3%，缺陷责任期 2 年满无息退还"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+          />
+        </label>
         <div>
           <p class="owner-contract-panel__upload-label">已签业主主合同扫描件（必填，存入私有桶）</p>
           <t-upload
@@ -1095,16 +1099,18 @@ defineExpose({ openRecord, reload: load });
               label="当前登录密码"
               placeholder="请输入当前账号登录密码"
             />
-            <t-textarea
-              v-model="contractForm.selfConfirmReason"
-              label="主管自确认说明（必填）"
-              :placeholder="
-                isSelfOperated
-                  ? '请说明原件核对情况（例如：已核对业主与我方总包公司双签盖章原件）'
-                  : '请说明原件核对情况（例如：已核对业主与施工企业双签盖章原件）'
-              "
-              :autosize="{ minRows: 2, maxRows: 4 }"
-            />
+            <label class="owner-contract-panel__field">
+              <span class="jg-field-label">主管自确认说明（必填）</span>
+              <t-textarea
+                v-model="contractForm.selfConfirmReason"
+                :placeholder="
+                  isSelfOperated
+                    ? '请说明原件核对情况（例如：已核对业主与我方总包公司双签盖章原件）'
+                    : '请说明原件核对情况（例如：已核对业主与施工企业双签盖章原件）'
+                "
+                :autosize="{ minRows: 2, maxRows: 4 }"
+              />
+            </label>
           </template>
         </template>
         <t-alert v-if="recordError" theme="error" :message="recordError" />
@@ -1142,12 +1148,14 @@ defineExpose({ openRecord, reload: load });
           label="调整金额（元）"
           placeholder="填写本次增项或减项金额（元）"
         />
-        <t-textarea
-          v-model="supplementForm.summary"
-          label="变更内容说明"
-          placeholder="说明调整原因与主要条款变更"
-          :autosize="{ minRows: 2, maxRows: 5 }"
-        />
+        <label class="owner-contract-panel__field">
+          <span class="jg-field-label">变更内容说明</span>
+          <t-textarea
+            v-model="supplementForm.summary"
+            placeholder="说明调整原因与主要条款变更"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+          />
+        </label>
         <div>
           <p class="owner-contract-panel__upload-label">已签补充协议扫描件（必填，存入私有桶）</p>
           <t-upload
@@ -1170,12 +1178,14 @@ defineExpose({ openRecord, reload: load });
               label="当前登录密码"
               placeholder="请输入当前账号登录密码"
             />
-            <t-textarea
-              v-model="supplementForm.selfConfirmReason"
-              label="主管自确认说明（必填）"
-              placeholder="请说明原件核对情况"
-              :autosize="{ minRows: 2, maxRows: 4 }"
-            />
+            <label class="owner-contract-panel__field">
+              <span class="jg-field-label">主管自确认说明（必填）</span>
+              <t-textarea
+                v-model="supplementForm.selfConfirmReason"
+                placeholder="请说明原件核对情况"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+              />
+            </label>
           </template>
         </template>
         <t-alert v-if="supplementError" theme="error" :message="supplementError" />
@@ -1336,6 +1346,13 @@ defineExpose({ openRecord, reload: load });
 .owner-contract-panel__form {
   display: grid;
   gap: var(--jg-space-md);
+  padding: var(--jg-space-lg);
+}
+
+.owner-contract-panel__field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
 }
 
 .owner-contract-panel__upload-label {

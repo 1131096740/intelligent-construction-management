@@ -929,6 +929,11 @@ onMounted(load);
       @confirm="submitAttachEvidence"
     >
       <div class="outbound-loan-detail__dialog">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <DurableFilePicker
           ref="evidencePickerRef"
           :model-value="stagedEvidenceFiles"
@@ -959,6 +964,11 @@ onMounted(load);
       @confirm="submitAttachVoucher"
     >
       <div class="outbound-loan-detail__dialog">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <DurableFilePicker
           ref="voucherPickerRef"
           :model-value="stagedVoucherFiles"
@@ -990,6 +1000,11 @@ onMounted(load);
       @closed="() => { if (!reverseDialogVisible) { reverseForm.reason = ''; reverseForm.confirmationPassword = ''; } }"
     >
       <div class="outbound-loan-detail__dialog">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>
           冲销放款为不可逆高危操作：将精确回补原资金账户余额与来源批次，并同步重算借款人滚动待还本金，必须输入本人当前登录密码二次确认。
         </p>

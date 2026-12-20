@@ -219,7 +219,39 @@
           <span>财务已于 {{ formatDateTime(latestDistributionSubmission.submittedAt) }} 提交；高管只能确认本次提交内容。</span>
         </div>
         <div
-          v-if="visibleDistribution"
+          v-if="visibleDistribution && isMobile"
+          class="distribution-mobile-cards"
+          aria-label="公司利润分配明细"
+        >
+          <article
+            v-for="row in visibleDistribution.lines"
+            :key="row.id"
+            class="distribution-mobile-card"
+          >
+            <header class="distribution-mobile-card__head">
+              <strong>{{ row.companyName }}</strong>
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="row.profitAuthorizationId ? 'success' : 'default'"
+              >
+                {{ row.profitAuthorizationId ? "已生成授权" : "无需生成" }}
+              </t-tag>
+            </header>
+            <dl class="distribution-mobile-card__facts">
+              <div><dt>最终分配</dt><dd class="jg-money">{{ formatCents(row.finalShareCents) }}</dd></div>
+              <div><dt>此前暂分</dt><dd class="jg-money">{{ formatCents(row.temporaryDistributedCents) }}</dd></div>
+              <div><dt>现有资金完成</dt><dd class="jg-money">{{ formatCents(row.existingFundsAppliedCents) }}</dd></div>
+              <div><dt>已确认转移</dt><dd class="jg-money">{{ formatCents(row.actualTransferCents) }}</dd></div>
+              <div><dt>最终公司差额</dt><dd class="jg-money">{{ companyDifferenceText(row) }}</dd></div>
+              <div><dt>应补分</dt><dd class="jg-money">{{ formatCents(row.toReceiveCents) }}</dd></div>
+              <div><dt>应退回</dt><dd class="jg-money">{{ formatCents(row.toReturnCents) }}</dd></div>
+              <div><dt>追加承担</dt><dd class="jg-money">{{ formatCents(row.additionalBearingCents) }}</dd></div>
+            </dl>
+          </article>
+        </div>
+        <div
+          v-else-if="visibleDistribution"
           class="distribution-table-wrap jg-workspace-scroll"
         >
           <t-table
@@ -268,6 +300,7 @@
 <script setup lang="ts">
 import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
 import { computed, ref, watch } from "vue";
+import { useMobileViewport } from "../../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
@@ -311,6 +344,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ updated: [] }>();
 const auth = useAuthStore();
+const isMobile = useMobileViewport();
 const basisSummary = ref("");
 const busyAction = ref("");
 const message = ref("");
@@ -1149,24 +1183,44 @@ function basisText(value: unknown) {
     grid-template-columns: 1fr;
   }
 
-  .distribution-table-wrap table,
-  .distribution-table-wrap thead,
-  .distribution-table-wrap tbody,
-  .distribution-table-wrap tr,
-  .distribution-table-wrap th,
-  .distribution-table-wrap td {
-    display: block;
+  .distribution-mobile-cards {
+    display: grid;
+    gap: var(--jg-space-sm);
   }
 
-  .distribution-table-wrap thead {
-    display: none;
-  }
-
-  .distribution-table-wrap tr {
-    margin-bottom: 10px;
-    padding: 10px;
-    border: 1px solid var(--jg-color-border);
+  .distribution-mobile-card {
+    display: grid;
+    gap: var(--jg-space-sm);
+    padding: var(--jg-space-md);
+    border: var(--jg-border-width-base) solid var(--jg-color-border);
     border-radius: var(--jg-radius-panel);
+    background: var(--jg-color-bg-surface);
+  }
+
+  .distribution-mobile-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--jg-space-sm);
+    flex-wrap: wrap;
+  }
+
+  .distribution-mobile-card__facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-xs) var(--jg-space-md);
+    margin: 0;
+  }
+
+  .distribution-mobile-card__facts dt {
+    font-size: var(--jg-font-size-meta);
+    color: var(--jg-color-text-secondary);
+  }
+
+  .distribution-mobile-card__facts dd {
+    margin: 2px 0 0;
+    color: var(--jg-color-text-primary);
+    font-variant-numeric: tabular-nums;
   }
 }
 </style>

@@ -13,6 +13,16 @@
       </template>
     </JgPageHeader>
 
+    <BusinessFeedback
+      v-if="!canCreatePayment"
+      state="info"
+      title="当前岗位无需新建付款申请"
+      description="当前岗位仅支持查阅与审批付款，无需在此新建付款申请。"
+      action-label="前往付款台账"
+      @action="router.push('/付款管理')"
+    />
+
+    <template v-else>
     <nav class="payment-workbench-nav" aria-label="付款申请分区">
       <a href="#create-payment-title">付款依据</a>
       <a href="#payment-request-fields">申请信息</a>
@@ -537,6 +547,7 @@
         创建付款申请
       </t-button>
     </footer>
+    </template>
 
     <SensitiveActionDialog
       v-model="advanceWarningDialogVisible"
@@ -551,11 +562,13 @@
 </template>
 
 <script setup lang="ts">
-import type { ContractBusinessOptionReadModel } from "@jiangkong/shared-domain";
+import { canPerform, type ContractBusinessOptionReadModel } from "@jiangkong/shared-domain";
+import { getActivePinia } from "pinia";
 import { MessagePlugin } from "tdesign-vue-next";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useAuthStore } from "../../auth/auth.store";
 import { formatBeijingDate, todayBeijingDate } from "../../lib/date-display";
 import type { UserFormDraftDetail, UserFormDraftSummary } from "../../api/user-form-draft.api";
 import {
@@ -615,6 +628,14 @@ import {
 
 const router = useRouter();
 const route = useRoute();
+const authStore = getActivePinia() ? useAuthStore() : null;
+const canCreatePayment = computed(() => {
+  if (!authStore?.user) return true;
+  return canPerform("payment.create", [
+    ...(authStore.user.roleKeys ?? []),
+    ...(authStore.user.globalRoleKeys ?? [])
+  ]);
+});
 const createBusy = ref(false);
 const previewBusy = ref(false);
 const message = ref("");
@@ -1831,6 +1852,7 @@ watch(
 );
 
 onMounted(async () => {
+  if (!canCreatePayment.value) return;
   await loadProjects();
   projectsInitialized.value = true;
   const initialDraftId = readSingleRouteQuery(route.query, "draftId");
@@ -2145,8 +2167,7 @@ onMounted(async () => {
 }
 
 @container jg-page (max-width: 920px) {
-  .create-grid,
-  .capacity-explanation {
+  .create-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

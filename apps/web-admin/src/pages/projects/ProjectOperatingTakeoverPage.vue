@@ -70,7 +70,7 @@
 
       <div
         v-if="selectedProjectId"
-        class="takeover-pane takeover-section-block jg-table-region"
+        class="takeover-pane takeover-section-block"
       >
         <div class="takeover-section-head">
           <h2>历史应付与资金资料</h2>
@@ -91,34 +91,35 @@
           </article>
         </div>
         <t-empty v-else-if="mobile" title="暂无历史应付与资金资料" />
-        <JgLedgerTable
-          v-if="!mobile"
-          row-key="id"
-          scroll-mode="viewport"
-          :preferences="financialBatchTablePrefs"
-          :data="sortedFinancialBatches"
-          :loading="loading"
-          size="small"
-          hover
-          empty="暂无历史应付与资金资料"
-          @sort-change="handleFinancialBatchSortChange"
-          @reset-preferences="handleResetFinancialBatchPreferences"
-        >
-          <template #status="{ row }">
-            <t-tag size="small" variant="light" :theme="row.status === 'activated' ? 'success' : 'default'">
-              {{ financialBatchStatusLabel(row.status) }}
-            </t-tag>
-          </template>
-          <template #createdAt="{ row }">
-            <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
-          </template>
-        </JgLedgerTable>
+        <div v-if="!mobile" class="jg-table-region">
+          <JgLedgerTable
+            row-key="id"
+            scroll-mode="viewport"
+            :preferences="financialBatchTablePrefs"
+            :data="sortedFinancialBatches"
+            :loading="loading"
+            size="small"
+            hover
+            empty="暂无历史应付与资金资料"
+            @sort-change="handleFinancialBatchSortChange"
+            @reset-preferences="handleResetFinancialBatchPreferences"
+          >
+            <template #status="{ row }">
+              <t-tag size="small" variant="light" :theme="row.status === 'activated' ? 'success' : 'default'">
+                {{ financialBatchStatusLabel(row.status) }}
+              </t-tag>
+            </template>
+            <template #createdAt="{ row }">
+              <span class="jg-mono-code">{{ formatBeijingDateTime(row.createdAt) }}</span>
+            </template>
+          </JgLedgerTable>
+        </div>
       </div>
 
       <div
         v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED"
         ref="importSectionRef"
-        class="panel takeover-pane takeover-form-pane takeover-section-block jg-table-region"
+        class="panel takeover-pane takeover-form-pane takeover-section-block"
       >
         <div class="takeover-section-head">
           <h2>页面录入 / 粘贴 / Excel 预检</h2>
@@ -134,16 +135,16 @@
             </t-button>
             <span class="helper-text">可直接录入多行；批量复制粘贴和 Excel 预检使用同一套场景字段与校验。</span>
           </div>
-          <JgLedgerTable
-            v-if="draftRows.length"
-            row-key="_draftKey"
-            :preferences="draftTablePrefs"
-            :data="draftTableRows"
-            size="small"
-            class="draft-table"
-            @sort-change="handleDraftSortChange"
-            @reset-preferences="handleResetDraftPreferences"
-          >
+          <div v-if="draftRows.length" class="jg-table-region">
+            <JgLedgerTable
+              row-key="_draftKey"
+              :preferences="draftTablePrefs"
+              :data="draftTableRows"
+              size="small"
+              class="draft-table"
+              @sort-change="handleDraftSortChange"
+              @reset-preferences="handleResetDraftPreferences"
+            >
             <template #sceneKey="{ row }">
               {{ sceneLabel(row.sceneKey) }}
             </template>
@@ -169,7 +170,8 @@
                 </t-link>
               </t-space>
             </template>
-          </JgLedgerTable>
+            </JgLedgerTable>
+          </div>
           <t-upload
             :model-value="excelFiles"
             theme="file-flow"
@@ -232,7 +234,7 @@
 
       <div
         v-if="selectedProjectId"
-        class="takeover-pane takeover-section-block jg-table-region"
+        class="takeover-pane takeover-section-block"
       >
         <div class="takeover-section-head">
           <h2>补录批次</h2>
@@ -245,20 +247,20 @@
             @open="openBatchById"
           />
         </div>
-        <JgLedgerTable
-          v-else
-          row-key="id"
-          scroll-mode="viewport"
-          :preferences="batchTablePrefs"
-          :data="sortedBatches"
-          :loading="loading"
-          size="small"
-          hover
-          empty="暂无老项目补录批次"
-          @row-click="openBatch"
-          @sort-change="handleBatchSortChange"
-          @reset-preferences="handleResetBatchPreferences"
-        >
+        <div v-else class="jg-table-region">
+          <JgLedgerTable
+            row-key="id"
+            scroll-mode="viewport"
+            :preferences="batchTablePrefs"
+            :data="sortedBatches"
+            :loading="loading"
+            size="small"
+            hover
+            empty="暂无老项目补录批次"
+            @row-click="openBatch"
+            @sort-change="handleBatchSortChange"
+            @reset-preferences="handleResetBatchPreferences"
+          >
           <template #status="{ row }">
             <t-tag
               size="small"
@@ -274,7 +276,8 @@
           <template #actions="{ row }">
             <t-button size="small" variant="text" theme="primary" @click.stop="openBatchById(row.id)">查看批次</t-button>
           </template>
-        </JgLedgerTable>
+          </JgLedgerTable>
+        </div>
 
         <div
           v-if="detail"
@@ -756,11 +759,13 @@ const message = ref("");
 const successMessage = ref("");
 const draftDialogVisible = ref(false);
 const draftDialogError = ref("");
+const draftInitialSnapshot = ref("");
 const draftRowIndex = ref<number | null>(null);
 const draftSceneKey = ref("");
 const draftValues = ref<Record<string, string>>({});
 const rowEditDialogVisible = ref(false);
 const rowEditError = ref("");
+const editingInitialSnapshot = ref("");
 const editingRow = ref<OperatingTakeoverRowReadModel | null>(null);
 const editingValues = ref<Record<string, string>>({});
 const editingReviewConclusion = ref("");
@@ -776,11 +781,28 @@ const activationDialogVisible = ref(false);
 const activateError = ref("");
 const actionSubmitting = ref(false);
 const deleteBatchError = ref("");
+const draftDialogDirty = computed(
+  () =>
+    draftDialogVisible.value &&
+    Boolean(draftInitialSnapshot.value) &&
+    JSON.stringify({ sceneKey: draftSceneKey.value, values: nonEmptyValues(draftValues.value) }) !==
+      draftInitialSnapshot.value
+);
+const rowEditDialogDirty = computed(
+  () =>
+    rowEditDialogVisible.value &&
+    Boolean(editingInitialSnapshot.value) &&
+    JSON.stringify({
+      values: nonEmptyValues(editingValues.value),
+      duplicateNote: editingDuplicateNote.value,
+      reviewConclusion: editingReviewConclusion.value
+    }) !== editingInitialSnapshot.value
+);
 const operatingTakeoverLeaveGuard = useUnsavedChangesGuard({
   isDirty: computed(
     () =>
-      draftDialogVisible.value ||
-      rowEditDialogVisible.value ||
+      draftDialogDirty.value ||
+      rowEditDialogDirty.value ||
       draftRows.value.length > 0 ||
       pendingRows.value.length > 0 ||
       Boolean(pendingSourceFile.value)
@@ -1532,6 +1554,7 @@ function openDraftCreate() {
   draftRowIndex.value = null;
   draftSceneKey.value = selectedSceneKey.value;
   draftValues.value = {};
+  draftInitialSnapshot.value = JSON.stringify({ sceneKey: draftSceneKey.value, values: {} });
   draftDialogError.value = "";
   draftDialogVisible.value = true;
   void refreshDialogReferenceOptions(selectedProjectId.value);
@@ -1543,6 +1566,10 @@ function openDraftEdit(rowIndex: number) {
   draftRowIndex.value = rowIndex;
   draftSceneKey.value = row.sceneKey;
   draftValues.value = stringValues(row.values);
+  draftInitialSnapshot.value = JSON.stringify({
+    sceneKey: draftSceneKey.value,
+    values: nonEmptyValues(draftValues.value)
+  });
   draftDialogError.value = "";
   draftDialogVisible.value = true;
   void refreshDialogReferenceOptions(selectedProjectId.value);
@@ -1578,6 +1605,11 @@ function openRowEdit(row: OperatingTakeoverRowReadModel) {
   editingValues.value = stringValues(row.values);
   editingDuplicateNote.value = row.duplicateNote ?? "";
   editingReviewConclusion.value = row.reviewConclusion ?? "";
+  editingInitialSnapshot.value = JSON.stringify({
+    values: nonEmptyValues(editingValues.value),
+    duplicateNote: editingDuplicateNote.value,
+    reviewConclusion: editingReviewConclusion.value
+  });
   rowEditError.value = "";
   rowEditDialogVisible.value = true;
   void refreshDialogReferenceOptions(selectedProjectId.value);

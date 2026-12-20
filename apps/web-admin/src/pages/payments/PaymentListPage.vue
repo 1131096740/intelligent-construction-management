@@ -145,9 +145,19 @@
         <t-alert
           v-if="activeView === 'my_drafts'"
           theme="info"
-          title="付款申请不保存服务端草稿"
-          message="付款工作台中的内容仅在当前页面填写；提交成功前不会形成付款台账记录。"
-        />
+          title="付款申请草稿保存在服务端"
+          message="您在付款工作台填写并暂存的草稿不会进入正式付款台账，请前往付款工作台继续编辑或提交。"
+        >
+          <template #operation>
+            <t-button
+              size="small"
+              variant="outline"
+              @click="router.push('/付款工作台')"
+            >
+              前往付款工作台
+            </t-button>
+          </template>
+        </t-alert>
         <BusinessFeedback
           v-if="errorMessage"
           state="error"

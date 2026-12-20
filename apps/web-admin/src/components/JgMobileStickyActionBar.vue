@@ -98,7 +98,7 @@ const emit = defineEmits<{
 @media (max-width: 767px) {
   .jg-mobile-sticky-bar__spacer {
     display: block;
-    height: calc(96px + var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
+    height: 96px;
     flex-shrink: 0;
   }
 
@@ -107,7 +107,7 @@ const emit = defineEmits<{
     left: 0;
     right: 0;
     bottom: calc(var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
-    z-index: 40;
+    z-index: var(--jg-z-sticky-bar);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--jg-space-xs);
@@ -146,7 +146,8 @@ const emit = defineEmits<{
     height: 44px;
   }
 
-  :global(html[data-keyboard="open"]) .jg-mobile-sticky-bar {
+  :global(html[data-keyboard="open"]) .jg-mobile-sticky-bar,
+  :global(html[data-keyboard="open"]) .jg-mobile-sticky-bar__spacer {
     display: none;
   }
 }

@@ -9113,8 +9113,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "t-popconfirm",
+        "event": "confirm",
         "handler": "removeDraft"
       },
       "semantic": "business_write",
@@ -9137,8 +9137,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "t-popconfirm",
+        "event": "confirm",
         "handler": "withdrawPending"
       },
       "semantic": "business_write",

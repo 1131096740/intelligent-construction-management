@@ -18392,7 +18392,8 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
-        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue"
+        "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
       ],
       "unreachableConsumers": []
     },

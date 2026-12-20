@@ -15,8 +15,6 @@
     <div
       ref="viewer"
       class="approval-preview"
-      role="dialog"
-      aria-modal="true"
       aria-labelledby="approval-preview-title"
       @keydown.tab.prevent="cycleFocus"
     >
@@ -209,6 +207,7 @@ onBeforeUnmount(() => {
 }
 .preview-bar__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
 }

@@ -258,7 +258,7 @@ describe("LedgerColumnSettings", () => {
     const popups = findNodes(container, (node) => node.tag === "TPopup");
     expect(popups).toHaveLength(1);
     expect(popups[0].props.attach).toBe("body");
-    expect(popups[0].props["z-index"]).toBe(2500);
+    expect(popups[0].props["z-index"]).toBeUndefined();
     expect(popups[0].props["popper-options"]).toBeTruthy();
 
     const buttons = findNodes(container, (node) => node.tag === "TButton");

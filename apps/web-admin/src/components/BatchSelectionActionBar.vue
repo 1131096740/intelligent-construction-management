@@ -77,7 +77,7 @@ const emit = defineEmits<{
 .jg-batch-selection-bar {
   position: sticky;
   bottom: var(--jg-space-sm);
-  z-index: 8;
+  z-index: var(--jg-z-batch-bar);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -117,7 +117,7 @@ const emit = defineEmits<{
 
 @media (max-width: 767px) {
   .jg-batch-selection-bar {
-    bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-xs));
+    bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom) + var(--jg-space-xs));
   }
 
   .jg-batch-selection-bar__actions {

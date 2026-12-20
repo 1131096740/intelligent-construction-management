@@ -382,6 +382,7 @@ async function search() {
   justify-content: space-between;
   flex-wrap: wrap;
   min-height: 44px;
+  padding-block: var(--jg-space-sm);
   gap: var(--jg-space-sm);
 }
 

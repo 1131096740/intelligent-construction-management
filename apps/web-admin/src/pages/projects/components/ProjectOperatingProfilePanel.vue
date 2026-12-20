@@ -39,7 +39,7 @@
         class="profile-readonly"
       >
         <t-descriptions
-          :column="2"
+          :column="isCompact ? 1 : 2"
           bordered
         >
           <t-descriptions-item label="经营账生效日">
@@ -78,7 +78,7 @@
           message="每个项目绑定一家施工企业，首次绑定后固定。由董事长或公司级综合部主管核对企业及真实生效日后维护；未绑定项目不能办理正式经营业务。"
         />
         <t-descriptions
-          :column="2"
+          :column="isCompact ? 1 : 2"
           bordered
         >
           <t-descriptions-item label="施工企业">
@@ -101,7 +101,7 @@
           message="本项目已锁定为我方公司自营总包，无需绑定外部施工企业；不可更换总包公司或切换为外部施工企业模式。"
         />
         <t-descriptions
-          :column="2"
+          :column="isCompact ? 1 : 2"
           bordered
         >
           <t-descriptions-item label="承包模式">
@@ -197,12 +197,13 @@
       />
     </t-card>
     <t-card title="我方参与公司">
-      <t-table
-        row-key="id"
-        :data="profile?.participatingCompanies ?? []"
-        :columns="columns"
-        size="small"
-      >
+      <div class="jg-table-region jg-table-region--standard">
+        <t-table
+          row-key="id"
+          :data="profile?.participatingCompanies ?? []"
+          :columns="columns"
+          size="small"
+        >
         <template #companyName="{ row }">
           <t-space
             size="small"
@@ -251,7 +252,8 @@
             </t-popconfirm>
           </t-space>
         </template>
-      </t-table>
+        </t-table>
+      </div>
       <t-form
         v-if="profile?.canManageMasterData"
         label-align="top"
@@ -294,12 +296,12 @@
         :errors="deactivationErrors"
         :readonly="deactivationSaving"
       />
-      <p
-        v-if="message"
+      <t-alert
+        v-if="deactivationError"
+        theme="error"
+        :message="deactivationError"
         role="alert"
-      >
-        {{ message }}
-      </p>
+      />
     </t-dialog>
   </t-space>
 </template>
@@ -314,6 +316,7 @@ import {
   type BusinessEntrySceneDefinition
 } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import { useMobileViewport } from "../../../composables/useCompactViewport";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { formatBeijingDate } from "../../../lib/date-display";
@@ -335,11 +338,12 @@ import {
 } from "../../../api/project-operating-profile.api";
 
 const props = defineProps<{ projectId: string }>();
+const isCompact = useMobileViewport();
 const profile = ref<ProjectOperatingProfileReadModel | null>(null);
 const loading = ref(false); const saving = ref(false); const adding = ref(false); const savingConstruction = ref(false); const savingSelfOperated = ref(false);
 const message = ref(""); const tone = ref<"success" | "error">("success");
 const selectedContractingMode = ref<"external_construction_enterprise" | "self_operated">("external_construction_enterprise");
-const deactivationVisible = ref(false); const deactivationSaving = ref(false); const deactivationParticipantId = ref("");
+const deactivationVisible = ref(false); const deactivationSaving = ref(false); const deactivationParticipantId = ref(""); const deactivationError = ref("");
 const deactivationDraft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_participating_company_deactivate", values: {} });
 const deactivationErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
 const profileDefinition = shallowRef<BusinessEntrySceneDefinition | null>(null);
@@ -516,7 +520,7 @@ async function addParticipant() {
 function deactivate(id: string) {
   deactivationParticipantId.value = id;
   deactivationDraft.value = { sceneKey: "project_participating_company_deactivate", target: { entityType: "project_participating_company", entityId: id }, values: {} };
-  deactivationErrors.value = []; message.value = ""; deactivationVisible.value = true;
+  deactivationErrors.value = []; deactivationError.value = ""; deactivationVisible.value = true;
 }
 async function confirmDeactivate() {
   if (deactivationSaving.value) return;
@@ -524,7 +528,7 @@ async function confirmDeactivate() {
   const expectedGeneration = projectGeneration;
   const participantId = deactivationParticipantId.value;
   const values = { ...deactivationDraft.value.values };
-  deactivationSaving.value = true; deactivationErrors.value = []; message.value = "";
+  deactivationSaving.value = true; deactivationErrors.value = []; deactivationError.value = "";
   try {
     const current = await fetchProjectOperatingProfile(projectId);
     if (!ownsProject(projectId, expectedGeneration)) return;
@@ -540,9 +544,10 @@ async function confirmDeactivate() {
     await deactivateProjectParticipatingCompany(projectId, participantId, payload);
     if (!ownsProject(projectId, expectedGeneration)) return;
     deactivationVisible.value = false;
+    deactivationError.value = "";
     await load();
     if (ownsProject(projectId, expectedGeneration)) ok("已停止该公司新增业务");
-  } catch (error) { if (ownsProject(projectId, expectedGeneration)) fail(error); }
+  } catch (error) { if (ownsProject(projectId, expectedGeneration)) deactivationError.value = formatUnknownApiError(error, "停止参与公司新增业务失败"); }
   finally { if (ownsProject(projectId, expectedGeneration)) deactivationSaving.value = false; }
 }
 async function remove(id: string) {

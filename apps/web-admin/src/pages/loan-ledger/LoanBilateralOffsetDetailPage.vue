@@ -534,6 +534,11 @@ onMounted(load);
       @closed="() => { if (!confirmDialogVisible) { confirmForm.reviewNote = ''; confirmForm.confirmationPassword = ''; } }"
     >
       <div class="bilateral-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>
           确认生效后将不动任何资金账户余额，同时在借出侧与借入侧按借出先后顺序扣减本金（若期间双边可抵扣余额不足将自动拦截）；必须输入本人当前登录密码二次确认。
         </p>
@@ -562,6 +567,11 @@ onMounted(load);
       @closed="() => { if (!returnDialogVisible) { returnForm.returnReason = ''; } }"
     >
       <div class="bilateral-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <t-textarea
           v-model="returnForm.returnReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
@@ -581,6 +591,11 @@ onMounted(load);
       @closed="() => { if (!cancelDialogVisible) { cancelForm.cancelReason = ''; } }"
     >
       <div class="bilateral-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
@@ -601,6 +616,11 @@ onMounted(load);
       @closed="() => { if (!reverseDialogVisible) { reverseForm.reason = ''; reverseForm.confirmationPassword = ''; } }"
     >
       <div class="bilateral-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>
           冲销作废为不可逆高危操作：将同步撤回借出侧与借入侧本笔互抵并自动按借出先后顺序重算（若冲销后将导致借入侧既有在途/已批正式归还申请或借出侧坏账核销超额则会被系统拦截），必须输入本人当前登录密码二次确认。
         </p>

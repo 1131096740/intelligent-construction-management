@@ -359,6 +359,8 @@ async function submitCorrectionRequest() {
       ...(evidenceFileId ? { evidenceFileId } : {})
     });
     correctionStage.value = "confirm";
+    confirmationError.value = "";
+    correctionError.value = "";
     message.value = "更正已提出（反转 + 重登），等待财务主管确认。";
   } catch (submitError) {
     correctionError.value = formatUnknownApiError(submitError, "提出施工企业扣费更正失败");
@@ -594,7 +596,7 @@ async function submitCorrectionConfirmation() {
     >
       <div class="construction-deduction-drawer__dialog">
         <t-alert
-          theme="normal"
+          theme="info"
           message="确认后扣费才进入施工企业持有资金口径；施工企业已付金额不变。"
         />
         <label>
@@ -629,6 +631,11 @@ async function submitCorrectionConfirmation() {
           v-if="correctionStage === 'confirm' && !canConfirmCorrection()"
           theme="warning"
           message="更正已提出，须由财务主管在本人账号下确认。"
+        />
+        <t-alert
+          v-else-if="correctionStage === 'confirm'"
+          theme="success"
+          message="更正已提出（反转 + 重登），等待财务主管确认。"
         />
         <label>
           更正后费用名称
@@ -676,7 +683,7 @@ async function submitCorrectionConfirmation() {
         </label>
         <template v-if="correctionStage === 'confirm'">
           <t-alert
-            theme="normal"
+            theme="info"
             message="更正采用「反转 + 重登」：原扣费保留，反向事实冲回后重登正确值。"
           />
           <label>

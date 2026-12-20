@@ -979,8 +979,21 @@ async function refreshPage() {
     grid-template-columns: 1fr;
   }
 
+  .org-rules-toggle p {
+    left: 0;
+    right: auto;
+  }
+
   .filter-bar {
-    grid-template-columns: 1fr;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .org-filter-keyword,
+  .org-filter-select {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: none;
   }
 }
 </style>

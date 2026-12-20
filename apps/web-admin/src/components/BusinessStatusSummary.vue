@@ -135,7 +135,8 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
     border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   }
 
-  .business-status-summary--metrics .business-status-summary__item:last-child {
+  .business-status-summary--metrics .business-status-summary__item:last-child,
+  .business-status-summary--metrics .business-status-summary__item:nth-child(odd):nth-last-child(2) {
     border-bottom: 0;
   }
 }
@@ -143,6 +144,10 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
 @container jg-status-summary (max-width: 280px) {
   .business-status-summary--metrics :deep(.t-card__body) {
     grid-template-columns: 1fr;
+  }
+
+  .business-status-summary--metrics .business-status-summary__item:nth-child(odd):nth-last-child(2) {
+    border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   }
 }
 </style>

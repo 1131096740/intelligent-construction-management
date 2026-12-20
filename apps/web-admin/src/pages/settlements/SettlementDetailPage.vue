@@ -1399,6 +1399,10 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.detail-cockpit__main {
+  container: settlement-main / inline-size;
+}
+
 @container jg-page (min-width: 960px) {
   .detail-cockpit {
     grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr);
@@ -1492,11 +1496,11 @@ onBeforeUnmount(() => {
 
 .payable-calculation {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: var(--jg-border-width-base);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-muted);
-  overflow: hidden;
+  background: var(--jg-color-border);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1505,7 +1509,7 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-xs);
   min-width: 0;
   padding: var(--jg-space-md) var(--jg-space-lg);
-  border-right: var(--jg-border-width-base) solid var(--jg-color-border);
+  background: var(--jg-color-bg-muted);
 }
 
 .payable-item span {
@@ -1514,7 +1518,6 @@ onBeforeUnmount(() => {
 }
 
 .payable-item:last-child {
-  border-right: 0;
   border-inline-start: var(--jg-border-width-accent) solid var(--jg-color-brand);
   background: var(--jg-color-bg-surface);
 }
@@ -1523,7 +1526,7 @@ onBeforeUnmount(() => {
   font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-bold);
   line-height: 1.25;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .calculation-note {
@@ -1580,7 +1583,7 @@ onBeforeUnmount(() => {
   font-size: var(--jg-font-size-meta);
 }
 
-@container (max-width: 850px) {
+@container settlement-main (max-width: 850px) {
   .meta-grid,
   .info-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1596,7 +1599,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@container (max-width: 580px) {
+@container settlement-main (max-width: 580px) {
   .meta-grid,
   .info-list {
     grid-template-columns: minmax(0, 1fr);
@@ -1604,18 +1607,14 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1023px) {
-  .payable-calculation,
   .rule-list {
     grid-template-columns: 1fr;
   }
+}
 
-  .payable-item {
-    border-right: 0;
-    border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  }
-
-  .payable-item:last-child {
-    border-bottom: 0;
+@media (max-width: 767px) {
+  .payable-calculation {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

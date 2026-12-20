@@ -173,8 +173,8 @@ const ACTIONS = {
   "signed-settlement.delete-draft": {
     page: SIGNED_SETTLEMENT_PAGE,
     route: SETTLEMENT_ROUTE,
-    element: "t-button",
-    event: "click",
+    element: "t-popconfirm",
+    event: "confirm",
     handler: "removeDraft",
     capability: "selected.canUpdate",
     readName: "fetchSignedSettlements",
@@ -184,8 +184,8 @@ const ACTIONS = {
   "signed-settlement.withdraw": {
     page: SIGNED_SETTLEMENT_PAGE,
     route: SETTLEMENT_ROUTE,
-    element: "t-button",
-    event: "click",
+    element: "t-popconfirm",
+    event: "confirm",
     handler: "withdrawPending",
     capability: "overview.canRegister",
     readName: "fetchSignedSettlementOverview",

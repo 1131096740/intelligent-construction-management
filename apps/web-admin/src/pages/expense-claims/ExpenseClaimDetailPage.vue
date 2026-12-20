@@ -1025,7 +1025,7 @@ async function confirmAbandonClaim(rawReason: string) {
       reason
     });
     if (abandonTarget.value === target) abandonVisible.value = false;
-    MessagePlugin.success("费用申请已放弃，原记录已移至台账「已结束」视图保留留痕");
+    MessagePlugin.success("费用申请已放弃，原记录已移至台账「已放弃」视图保留留痕");
     await router.replace(returnPath);
   } catch (cause) {
     if (abandonTarget.value === target) {
@@ -2848,7 +2848,7 @@ watch(
           v-if="!workbenchAction && !actionPage"
           v-model="abandonVisible"
           title="放弃费用申请（移出主台账）"
-          description="放弃后，本单据将移出主台账与首页待办，原审批留痕仍可在台账「已结束」视图按权限查看。"
+          description="放弃后，本单据将移出主台账与首页待办，原审批留痕仍可在台账「已放弃」视图按权限查看。"
           :facts="abandonConfirmFacts"
           confirm-text="确认放弃"
           confirm-theme="danger"

@@ -86,7 +86,7 @@ const dateTo = ref("");
 const type = ref<FundFlowType | "">("");
 const keyword = ref("");
 const page = ref(1);
-const pageSize = ref(100);
+const pageSize = ref(30);
 let syncingExternalFundFlowQuery = false;
 useUrlQuerySync({
   route,
@@ -727,11 +727,24 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.flow-ledger :deep(.jg-ledger-card-v3__header) {
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.flow-ledger :deep(.jg-ledger-card-v3__header-extra) {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .flow-summary-inline {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--jg-space-md);
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .flow-summary-chip {

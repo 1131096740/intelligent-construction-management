@@ -33,6 +33,7 @@ export interface PaymentExecutionLockedAttempt {
 
 const props = defineProps<{
   visible: boolean;
+  inline?: boolean;
   busy?: boolean;
   error?: string;
   remainingAmountCents: string | null | undefined;
@@ -103,7 +104,8 @@ watch(
     validationError.value = "";
     form.confirmationPassword = "";
     hydrateForm();
-  }
+  },
+  { immediate: true }
 );
 
 watch(
@@ -210,7 +212,131 @@ function setInnerInputLabel(
 </script>
 
 <template>
+  <section
+    v-if="inline && visible"
+    class="payment-execution-inline jg-surface-panel"
+    aria-label="实际付款与凭证"
+  >
+    <header class="payment-execution-inline__header">
+      <div class="payment-execution-drawer__title">
+        <span>实际付款与凭证</span>
+        <small>每笔实付独立冻结金额、时间、方式、渠道和凭证</small>
+      </div>
+    </header>
+    <div class="payment-execution-drawer__body">
+      <t-alert
+        v-if="lockedAttempt"
+        theme="warning"
+        title="本次重试参数已锁定"
+        :message="`将沿用本次已锁定的提交记录及已上传的 ${lockedAttempt.voucherCount} 份${voucherLabel}，不会重复记账。`"
+      />
+      <section
+        v-if="activeExecutions.length"
+        class="payment-execution-drawer__history"
+      >
+        <div><h3>已登记实付</h3><span>{{ activeExecutions.length }} 笔</span></div>
+        <p>本次仅新增一笔实际付款，不改写已有记录。</p>
+      </section>
+
+      <template v-if="!confirming">
+        <dl class="payment-execution-drawer__facts">
+          <div><dt>剩余待付</dt><dd>¥{{ remainingAmountCents ? centsTextToYuanText(remainingAmountCents) : "0.00" }}</dd></div>
+          <div><dt>凭证要求</dt><dd>{{ voucherLabel }}</dd></div>
+        </dl>
+        <label><span>本次实际付款金额</span><t-input
+          v-model="form.amountYuan"
+          placeholder="元，最多 2 位小数"
+          :disabled="locked"
+        /></label>
+        <label><span>实际付款时间</span><t-date-picker
+          v-model="form.paidAt"
+          enable-time-picker
+          need-confirm
+          value-type="YYYY-MM-DD HH:mm:ss"
+          :disabled="locked"
+        /></label>
+        <label><span>实际付款方式</span><t-select
+          v-model="form.paymentMethod"
+          :options="paymentMethods"
+          :disabled="locked"
+        /></label>
+        <label><span>已冻结收款渠道</span><t-select
+          v-model="form.paymentChannelId"
+          :options="channelOptions"
+          :disabled="locked"
+        /></label>
+        <slot
+          v-if="!locked"
+          name="funding"
+          :paid-at="form.paidAt"
+        />
+        <label v-if="!locked"><span>{{ voucherLabel }}</span><t-upload
+          v-model="voucherFiles"
+          theme="file-flow"
+          multiple
+          :auto-upload="false"
+          :upload-button="null"
+          :cancel-upload-button="null"
+          :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+          :size-limit="{ size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes, unit: 'B' }"
+          tips="凭证将在确认登记时上传并与本次实付一并登记。"
+        /></label>
+        <t-button
+          v-else-if="!registeredAttempt"
+          variant="text"
+          theme="primary"
+          @click="resetAttempt"
+        >
+          修改本次付款
+        </t-button>
+      </template>
+      <template v-else>
+        <t-alert
+          theme="warning"
+          title="提交后将写入真实实付"
+          message="请再次核对金额、付款时间和冻结渠道。登记成功后将自动更新累计实付与剩余待付。"
+        />
+        <dl class="payment-execution-drawer__facts payment-execution-drawer__facts--confirm">
+          <div><dt>本次实付</dt><dd>¥{{ form.amountYuan }}</dd></div>
+          <div><dt>实付时间</dt><dd>{{ form.paidAt }}</dd></div>
+          <div><dt>实付方式</dt><dd>{{ paymentMethods.find((item) => item.value === form.paymentMethod)?.label ?? "其他方式" }}</dd></div>
+          <div><dt>冻结渠道</dt><dd>{{ channelOptions.find((item) => item.value === form.paymentChannelId)?.label ?? "待核对" }}</dd></div>
+          <div><dt>附件</dt><dd>{{ lockedAttempt?.voucherCount ?? voucherFiles.length }} 份{{ voucherLabel }}</dd></div>
+        </dl>
+        <slot name="funding-confirmation" />
+        <label><span>当前登录密码</span><t-input
+          v-model="form.confirmationPassword"
+          v-inner-input-label="'当前登录密码'"
+          type="password"
+          autocomplete="current-password"
+        /></label>
+      </template>
+      <t-alert
+        v-if="validationError || error"
+        theme="error"
+        title="暂时无法登记"
+        :message="validationError || error"
+      />
+    </div>
+    <footer class="payment-execution-inline__footer">
+      <t-button
+        variant="outline"
+        :disabled="busy"
+        @click="confirming ? (confirming = false) : emit('close')"
+      >
+        {{ confirming ? "返回修改" : "取消" }}
+      </t-button>
+      <t-button
+        theme="primary"
+        :loading="busy"
+        @click="confirming ? submit() : beginConfirmation()"
+      >
+        {{ locked && !confirming ? "重试登记" : confirming ? (confirmLabel || "确认登记") : "继续核对" }}
+      </t-button>
+    </footer>
+  </section>
   <JgSlideDrawer
+    v-else
     v-model:visible="drawerVisible"
     title="实际付款与凭证"
     subtitle="每笔实付独立冻结金额、时间、方式、渠道和凭证"
@@ -335,5 +461,5 @@ function setInnerInputLabel(
 </template>
 
 <style scoped>
-.payment-execution-drawer__title,.payment-execution-drawer__body,.payment-execution-drawer__body label,.payment-execution-drawer__history{display:grid;gap:var(--jg-space-sm)}.payment-execution-drawer__title>span{font-size:var(--jg-font-size-section-title);font-weight:var(--jg-font-weight-semibold)}.payment-execution-drawer__title small,.payment-execution-drawer__body label>span,.payment-execution-drawer__facts dt,.payment-execution-drawer__history p{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}.payment-execution-drawer__body{padding:var(--jg-space-xl);gap:var(--jg-space-lg)}.payment-execution-drawer__facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--jg-space-md);margin:0}.payment-execution-drawer__facts>div,.payment-execution-drawer__history{padding:var(--jg-space-md);border:var(--jg-border-width-base) solid var(--jg-color-border);border-radius:var(--jg-radius-panel);background:var(--jg-color-bg-surface)}.payment-execution-drawer__facts dt,.payment-execution-drawer__facts dd,.payment-execution-drawer__history h3,.payment-execution-drawer__history p{margin:0}.payment-execution-drawer__facts dd{margin-top:var(--jg-space-xs);font-weight:var(--jg-font-weight-medium)}.payment-execution-drawer__history>div{display:flex;justify-content:space-between;gap:var(--jg-space-md)}@media (max-width: 767px){.payment-execution-drawer__facts{grid-template-columns:1fr}}
+.payment-execution-inline{display:grid;gap:0;border:var(--jg-border-width-base) solid var(--jg-color-border);border-radius:var(--jg-radius-panel);background:var(--jg-color-bg-panel)}.payment-execution-inline__header{padding:var(--jg-space-lg) var(--jg-space-xl);border-bottom:var(--jg-border-width-base) solid var(--jg-color-border)}.payment-execution-inline__footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--jg-space-sm);padding:var(--jg-space-md) var(--jg-space-xl);border-top:var(--jg-border-width-base) solid var(--jg-color-border);background:var(--jg-color-bg-muted)}.payment-execution-drawer__title,.payment-execution-drawer__body,.payment-execution-drawer__body label,.payment-execution-drawer__history{display:grid;gap:var(--jg-space-sm)}.payment-execution-drawer__title>span{font-size:var(--jg-font-size-section-title);font-weight:var(--jg-font-weight-semibold)}.payment-execution-drawer__title small,.payment-execution-drawer__body label>span,.payment-execution-drawer__facts dt,.payment-execution-drawer__history p{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}.payment-execution-drawer__body{padding:var(--jg-space-xl);gap:var(--jg-space-lg)}.payment-execution-drawer__facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--jg-space-md);margin:0}.payment-execution-drawer__facts>div,.payment-execution-drawer__history{padding:var(--jg-space-md);border:var(--jg-border-width-base) solid var(--jg-color-border);border-radius:var(--jg-radius-panel);background:var(--jg-color-bg-surface)}.payment-execution-drawer__facts dt,.payment-execution-drawer__facts dd,.payment-execution-drawer__history h3,.payment-execution-drawer__history p{margin:0}.payment-execution-drawer__facts dd{margin-top:var(--jg-space-xs);font-weight:var(--jg-font-weight-medium)}.payment-execution-drawer__history>div{display:flex;justify-content:space-between;gap:var(--jg-space-md)}@media (max-width: 767px){.payment-execution-drawer__facts{grid-template-columns:1fr}.payment-execution-inline__header,.payment-execution-drawer__body,.payment-execution-inline__footer{padding-inline:var(--jg-space-md)}}
 </style>

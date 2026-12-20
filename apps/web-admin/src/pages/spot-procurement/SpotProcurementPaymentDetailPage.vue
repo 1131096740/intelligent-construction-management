@@ -357,8 +357,8 @@ const nextStepLabel = computed(() => {
 const invoiceUploadFiles = ref<UploadFile[]>([]);
 const invoiceBusy = ref(false);
 const invoiceError = ref("");
-const invoiceInvalidatingId = ref<string | null>(null);
-const invoiceInvalidateReason = ref("");
+const invoiceInvalidateTarget = ref<{ id: string; fileName: string } | null>(null);
+const invoiceInvalidateError = ref("");
 
 async function uploadSpotPaymentInvoiceFileWithCapability(
   paymentIdCoordinate: string,
@@ -478,28 +478,40 @@ async function downloadInvoiceFile(fileId: string) {
   }
 }
 
-async function confirmInvalidateInvoice(invoiceId: string) {
+function openInvalidateInvoiceDialog(row: { id: string; fileName: string }) {
+  invoiceInvalidateTarget.value = { id: row.id, fileName: row.fileName };
+  invoiceInvalidateError.value = "";
+}
+
+function closeInvalidateInvoiceDialog() {
+  if (invoiceBusy.value) return;
+  invoiceInvalidateTarget.value = null;
+  invoiceInvalidateError.value = "";
+}
+
+async function confirmInvalidateInvoice(payload: { reason: string }) {
   const current = detail.value;
-  if (!current) return;
-  const reason = invoiceInvalidateReason.value.trim();
+  const target = invoiceInvalidateTarget.value;
+  if (!current || !target) return;
+  const reason = payload.reason.trim();
   if (!reason) {
-    invoiceError.value = "请填写作废发票原因";
+    invoiceInvalidateError.value = "请填写作废发票原因";
     return;
   }
   invoiceBusy.value = true;
-  invoiceError.value = "";
+  invoiceInvalidateError.value = "";
   try {
     await invalidateSpotProcurementPaymentInvoiceWithCapability(
       current.payment.id,
-      invoiceId,
+      target.id,
       { reason }
     );
-    invoiceInvalidatingId.value = null;
-    invoiceInvalidateReason.value = "";
+    invoiceInvalidateTarget.value = null;
+    invoiceInvalidateError.value = "";
     showSuccess("已作废该发票资料。");
     await loadDetail();
   } catch (error) {
-    invoiceError.value = formatUnknownApiError(error, "作废发票资料失败");
+    invoiceInvalidateError.value = formatUnknownApiError(error, "作废发票资料失败");
   } finally {
     invoiceBusy.value = false;
   }
@@ -2905,88 +2917,96 @@ function canInvalidateInvoiceRow(row: {
         <t-card
           v-if="detail.actualLines?.length || detail.materials?.length"
           :title="`材料明细（${detail.actualLines?.length || detail.materials?.length || 0} 项）`"
-          class="jg-table-region jg-table-region--wide"
           :bordered="true"
         >
-          <t-table
+          <div
             v-if="detail.actualLines?.length"
             class="jg-table-region jg-table-region--standard"
-            row-key="materialName"
-            size="small"
-            :columns="[
-              { colKey: 'materialName', title: '材料名称', width: 180 },
-              { colKey: 'specification', title: '规格型号', width: 140 },
-              { colKey: 'unit', title: '单位', width: 80 },
-              { colKey: 'quantity', title: '实际数量', width: 100 },
-              { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
-              { colKey: 'amountCents', title: '金额', width: 120 },
-              { colKey: 'note', title: '备注', width: 160 }
-            ]"
-            :data="detail.actualLines"
-            :scroll="{ x: 900 }"
           >
-            <template #specification="{ row }">
-              {{ row.specification ?? "—" }}
-            </template>
-            <template #unit="{ row }">
-              {{ row.unit ?? "—" }}
-            </template>
-            <template #quantity="{ row }">
-              {{ row.quantity ?? "—" }}
-            </template>
-            <template #unitPrice="{ row }">
-              {{ row.unitPrice ?? "—" }}
-            </template>
-            <template #amountCents="{ row }">
-              <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
-            </template>
-            <template #note="{ row }">
-              {{ row.note ?? "—" }}
-            </template>
-          </t-table>
-          <t-table
+            <t-table
+              row-key="materialName"
+              size="small"
+              :columns="[
+                { colKey: 'materialName', title: '材料名称', width: 180 },
+                { colKey: 'specification', title: '规格型号', width: 140 },
+                { colKey: 'unit', title: '单位', width: 80 },
+                { colKey: 'quantity', title: '实际数量', width: 100 },
+                { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
+                { colKey: 'amountCents', title: '金额', width: 120 },
+                { colKey: 'note', title: '备注', width: 160 }
+              ]"
+              :data="detail.actualLines"
+              :scroll="{ x: 900 }"
+            >
+              <template #specification="{ row }">
+                {{ row.specification ?? "—" }}
+              </template>
+              <template #unit="{ row }">
+                {{ row.unit ?? "—" }}
+              </template>
+              <template #quantity="{ row }">
+                {{ row.quantity ?? "—" }}
+              </template>
+              <template #unitPrice="{ row }">
+                {{ row.unitPrice ?? "—" }}
+              </template>
+              <template #amountCents="{ row }">
+                <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
+              </template>
+              <template #note="{ row }">
+                {{ row.note ?? "—" }}
+              </template>
+            </t-table>
+          </div>
+          <div
             v-else-if="detail.materials?.length"
             class="jg-table-region jg-table-region--standard"
-            row-key="id"
-            size="small"
-            :columns="materialColumns"
-            :data="detail.materials"
-            :scroll="{ x: 1030 }"
           >
-            <template #unitPrice="{ row }">
-              {{ row.unitPrice }}
-            </template>
-            <template #amountCents="{ row }">
-              <strong>{{ money(row.amountCents) }}</strong>
-            </template>
-            <template #expectedInvoiceCondition="{ row }">
-              {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
-            </template>
-          </t-table>
+            <t-table
+              row-key="id"
+              size="small"
+              :columns="materialColumns"
+              :data="detail.materials"
+              :scroll="{ x: 1030 }"
+            >
+              <template #unitPrice="{ row }">
+                {{ row.unitPrice }}
+              </template>
+              <template #amountCents="{ row }">
+                <strong>{{ money(row.amountCents) }}</strong>
+              </template>
+              <template #expectedInvoiceCondition="{ row }">
+                {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
+              </template>
+            </t-table>
+          </div>
         </t-card>
 
         <t-card
           title="收款渠道（已脱敏）"
           :bordered="true"
         >
-          <t-table
+          <div
             v-if="detail.paymentChannels?.length"
             class="jg-table-region jg-table-region--standard"
-            row-key="id"
-            size="small"
-            :data="detail.paymentChannels"
-            :columns="[{ colKey: 'channelTypeLabel', title: '方式' }, { colKey: 'accountName', title: '账户名称' }, { colKey: 'bankName', title: '开户银行' }, { colKey: 'accountNumberLast4', title: '账号末四位' }, { colKey: 'note', title: '备注' }, { colKey: 'primary', title: '主渠道' }]"
           >
-            <template #accountNumberLast4="{ row }">
-              {{ row.accountNumberLast4 ? `尾号 ${row.accountNumberLast4}` : "—" }}
-            </template>
-            <template #primary="{ row }">
-              <JgStatusTag
-                :label="row.primary ? '主渠道' : '备选渠道'"
-                :tone="row.primary ? 'success' : 'default'"
-              />
-            </template>
-          </t-table>
+            <t-table
+              row-key="id"
+              size="small"
+              :data="detail.paymentChannels"
+              :columns="[{ colKey: 'channelTypeLabel', title: '方式' }, { colKey: 'accountName', title: '账户名称' }, { colKey: 'bankName', title: '开户银行' }, { colKey: 'accountNumberLast4', title: '账号末四位' }, { colKey: 'note', title: '备注' }, { colKey: 'primary', title: '主渠道' }]"
+            >
+              <template #accountNumberLast4="{ row }">
+                {{ row.accountNumberLast4 ? `尾号 ${row.accountNumberLast4}` : "—" }}
+              </template>
+              <template #primary="{ row }">
+                <JgStatusTag
+                  :label="row.primary ? '主渠道' : '备选渠道'"
+                  :tone="row.primary ? 'success' : 'default'"
+                />
+              </template>
+            </t-table>
+          </div>
           <t-empty
             v-else
             description="待经办人填写收款渠道"
@@ -3129,61 +3149,67 @@ function canInvalidateInvoiceRow(row: {
         class="detail-panel"
       >
         <header><h2>材料明细</h2><p>展示本次付款申请的材料清单、实际数量、单价、金额与预计发票/凭据条件。</p></header>
-        <t-table
+        <div
           v-if="detail.actualLines?.length"
           class="jg-table-region jg-table-region--standard"
-          row-key="materialName"
-          size="small"
-          :columns="[
-            { colKey: 'materialName', title: '材料名称', width: 180 },
-            { colKey: 'specification', title: '规格型号', width: 140 },
-            { colKey: 'unit', title: '单位', width: 80 },
-            { colKey: 'quantity', title: '实际数量', width: 100 },
-            { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
-            { colKey: 'amountCents', title: '金额', width: 120 },
-            { colKey: 'note', title: '备注', width: 160 }
-          ]"
-          :data="detail.actualLines"
-          :scroll="{ x: 900 }"
         >
-          <template #specification="{ row }">
-            {{ row.specification ?? "—" }}
-          </template>
-          <template #unit="{ row }">
-            {{ row.unit ?? "—" }}
-          </template>
-          <template #quantity="{ row }">
-            {{ row.quantity ?? "—" }}
-          </template>
-          <template #unitPrice="{ row }">
-            {{ row.unitPrice ?? "—" }}
-          </template>
-          <template #amountCents="{ row }">
-            <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
-          </template>
-          <template #note="{ row }">
-            {{ row.note ?? "—" }}
-          </template>
-        </t-table>
-        <t-table
+          <t-table
+            row-key="materialName"
+            size="small"
+            :columns="[
+              { colKey: 'materialName', title: '材料名称', width: 180 },
+              { colKey: 'specification', title: '规格型号', width: 140 },
+              { colKey: 'unit', title: '单位', width: 80 },
+              { colKey: 'quantity', title: '实际数量', width: 100 },
+              { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
+              { colKey: 'amountCents', title: '金额', width: 120 },
+              { colKey: 'note', title: '备注', width: 160 }
+            ]"
+            :data="detail.actualLines"
+            :scroll="{ x: 900 }"
+          >
+            <template #specification="{ row }">
+              {{ row.specification ?? "—" }}
+            </template>
+            <template #unit="{ row }">
+              {{ row.unit ?? "—" }}
+            </template>
+            <template #quantity="{ row }">
+              {{ row.quantity ?? "—" }}
+            </template>
+            <template #unitPrice="{ row }">
+              {{ row.unitPrice ?? "—" }}
+            </template>
+            <template #amountCents="{ row }">
+              <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
+            </template>
+            <template #note="{ row }">
+              {{ row.note ?? "—" }}
+            </template>
+          </t-table>
+        </div>
+        <div
           v-else-if="detail.materials?.length"
           class="jg-table-region jg-table-region--standard"
-          row-key="id"
-          size="small"
-          :columns="materialColumns"
-          :data="detail.materials"
-          :scroll="{ x: 1030 }"
         >
-          <template #unitPrice="{ row }">
-            {{ row.unitPrice }}
-          </template>
-          <template #amountCents="{ row }">
-            <strong>{{ money(row.amountCents) }}</strong>
-          </template>
-          <template #expectedInvoiceCondition="{ row }">
-            {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
-          </template>
-        </t-table>
+          <t-table
+            row-key="id"
+            size="small"
+            :columns="materialColumns"
+            :data="detail.materials"
+            :scroll="{ x: 1030 }"
+          >
+            <template #unitPrice="{ row }">
+              {{ row.unitPrice }}
+            </template>
+            <template #amountCents="{ row }">
+              <strong>{{ money(row.amountCents) }}</strong>
+            </template>
+            <template #expectedInvoiceCondition="{ row }">
+              {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
+            </template>
+          </t-table>
+        </div>
         <t-empty
           v-else
           description="本次付款按整单金额申请，未单独拆分材料明细"
@@ -3206,39 +3232,42 @@ function canInvalidateInvoiceRow(row: {
         <section>
           <h3>逐笔实际付款</h3>
           <p>原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待核对" }}</p>
-          <t-table
-            class="jg-table-region jg-table-region--standard"
+          <div
             v-if="detail.executions.length"
-            row-key="id"
-            size="small"
-            :data="detail.executions"
-            :columns="[{colKey:'paidAt',title:'付款时间',width:180},{colKey:'amountCents',title:'实付金额',width:130},{colKey:'paymentMethodLabel',title:'方式',width:110},{colKey:'executedBy',title:'登记人',width:110},{colKey:'actualPayer',title:'实际付款账户',minWidth:160},{colKey:'vouchers',title:'凭证',width:150},{colKey:'active',title:'状态',width:100}]"
+            class="jg-table-region jg-table-region--standard"
           >
-            <template #paidAt="{row}">
-              {{ dateTime(row.paidAt) }}
-            </template><template #amountCents="{row}">
-              <strong>{{ money(row.amountCents) }}</strong>
-            </template><template #actualPayer="{row}">
-              {{ row.actualPayerCompanyName ?? "待核对" }}
-              <JgBusinessRecordLink
-                v-if="row.relationshipEntryId"
-                :to="{path: '/公司互转台账', query: {
-                  projectId: payment.project.id, originalOperationalPaymentId: row.relationshipEntryId, view: 'history'
-                }}"
-                label="查看原债"
-                :new-tab="true"
-              />
-            </template><template #executedBy="{row}">
-              {{ row.executedBy.name }}
-            </template><template #vouchers="{row}">
-              {{ row.vouchers?.length ? `已关联 ${row.vouchers.length} 份` : row.voucherFileId ? '已关联 1 份' : '凭证待核对' }}
-            </template><template #active="{row}">
-              <JgStatusTag
-                :label="row.active ? '有效' : '已作废'"
-                :tone="row.active ? 'success' : 'danger'"
-              />
-            </template>
-          </t-table>
+            <t-table
+              row-key="id"
+              size="small"
+              :data="detail.executions"
+              :columns="[{colKey:'paidAt',title:'付款时间',width:180},{colKey:'amountCents',title:'实付金额',width:130},{colKey:'paymentMethodLabel',title:'方式',width:110},{colKey:'executedBy',title:'登记人',width:110},{colKey:'actualPayer',title:'实际付款账户',minWidth:160},{colKey:'vouchers',title:'凭证',width:150},{colKey:'active',title:'状态',width:100}]"
+            >
+              <template #paidAt="{row}">
+                {{ dateTime(row.paidAt) }}
+              </template><template #amountCents="{row}">
+                <strong>{{ money(row.amountCents) }}</strong>
+              </template><template #actualPayer="{row}">
+                {{ row.actualPayerCompanyName ?? "待核对" }}
+                <JgBusinessRecordLink
+                  v-if="row.relationshipEntryId"
+                  :to="{path: '/公司互转台账', query: {
+                    projectId: payment.project.id, originalOperationalPaymentId: row.relationshipEntryId, view: 'history'
+                  }}"
+                  label="查看原债"
+                  :new-tab="true"
+                />
+              </template><template #executedBy="{row}">
+                {{ row.executedBy.name }}
+              </template><template #vouchers="{row}">
+                {{ row.vouchers?.length ? `已关联 ${row.vouchers.length} 份` : row.voucherFileId ? '已关联 1 份' : '凭证待核对' }}
+              </template><template #active="{row}">
+                <JgStatusTag
+                  :label="row.active ? '有效' : '已作废'"
+                  :tone="row.active ? 'success' : 'danger'"
+                />
+              </template>
+            </t-table>
+          </div>
           <div
             v-if="detail.executions.some((record) => executionVoucherEntries(record).length > 0)"
             class="execution-vouchers-section"
@@ -3338,70 +3367,50 @@ function canInvalidateInvoiceRow(row: {
             message="财务登记实际付款后，经办人、物资主管或财务会计/主管即可在此补传发票照片或 PDF。"
           />
 
-          <t-table
+          <div
             v-if="detail.invoice?.invoices?.length"
-            row-key="id"
-            size="small"
-            :columns="[
-              { colKey: 'fileName', title: '发票文件' },
-              { colKey: 'status', title: '状态', width: 100 },
-              { colKey: 'createdAt', title: '上传时间', width: 160 },
-              { colKey: 'operation', title: '操作', width: 180 }
-            ]"
-            :data="detail.invoice.invoices.map((inv) => ({
-              ...inv,
-              fileName: inv.file?.originalName ?? '发票附件',
-              createdAt: dateTime(inv.createdAt)
-            }))"
+            class="jg-table-region jg-table-region--standard"
           >
-            <template #status="{ row }">
-              <JgStatusTag
-                :label="row.status === 'active' ? '有效' : '已作废'"
-                :tone="row.status === 'active' ? 'success' : 'danger'"
-              />
-            </template>
-            <template #operation="{ row }">
-              <div class="action-buttons">
-                <t-link
-                  theme="primary"
-                  @click.prevent="downloadInvoiceFile(row.fileId)"
-                >
-                  下载查看
-                </t-link>
-                <template v-if="canInvalidateInvoiceRow(row)">
+            <t-table
+              row-key="id"
+              size="small"
+              :columns="[
+                { colKey: 'fileName', title: '发票文件' },
+                { colKey: 'status', title: '状态', width: 100 },
+                { colKey: 'createdAt', title: '上传时间', width: 160 },
+                { colKey: 'operation', title: '操作', width: 160 }
+              ]"
+              :data="detail.invoice.invoices.map((inv) => ({
+                ...inv,
+                fileName: inv.file?.originalName ?? '发票附件',
+                createdAt: dateTime(inv.createdAt)
+              }))"
+            >
+              <template #status="{ row }">
+                <JgStatusTag
+                  :label="row.status === 'active' ? '有效' : '已作废'"
+                  :tone="row.status === 'active' ? 'success' : 'danger'"
+                />
+              </template>
+              <template #operation="{ row }">
+                <div class="action-buttons">
                   <t-link
-                    v-if="invoiceInvalidatingId !== row.id"
+                    theme="primary"
+                    @click.prevent="downloadInvoiceFile(row.fileId)"
+                  >
+                    下载查看
+                  </t-link>
+                  <t-link
+                    v-if="canInvalidateInvoiceRow(row)"
                     theme="danger"
-                    @click.prevent="invoiceInvalidatingId = row.id; invoiceInvalidateReason = ''"
+                    @click.prevent="openInvalidateInvoiceDialog(row)"
                   >
                     作废
                   </t-link>
-                  <template v-else>
-                    <t-input
-                      v-model="invoiceInvalidateReason"
-                      size="small"
-                      placeholder="填写作废原因"
-                    />
-                    <t-button
-                      size="small"
-                      theme="danger"
-                      :loading="invoiceBusy"
-                      @click="confirmInvalidateInvoice(row.id)"
-                    >
-                      确认作废
-                    </t-button>
-                    <t-button
-                      size="small"
-                      variant="text"
-                      @click="invoiceInvalidatingId = null"
-                    >
-                      取消
-                    </t-button>
-                  </template>
-                </template>
-              </div>
-            </template>
-          </t-table>
+                </div>
+              </template>
+            </t-table>
+          </div>
           <t-empty
             v-else
             description="暂未上传发票资料"
@@ -3442,24 +3451,28 @@ function canInvalidateInvoiceRow(row: {
             </div>
             <div><dt>采购审批时间</dt><dd>{{ dateTime(detail.procurementVersion.approvedAt) }}</dd></div>
           </dl>
-          <t-table
-            class="jg-table-region jg-table-region--standard"
+          <div
             v-if="detail.procurementMaterials?.length"
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :data="detail.procurementMaterials"
-            :columns="[{colKey:'sortOrder',title:'序号',width:68},{colKey:'materialName',title:'材料名称',width:180},{colKey:'specification',title:'规格型号',width:150},{colKey:'unit',title:'单位',width:80},{colKey:'approvedQuantity',title:'审批数量',width:110},{colKey:'note',title:'备注',width:180}]"
-            :scroll="{ x: 800 }"
+            class="jg-table-region jg-table-region--standard"
           >
-            <template #specification="{row}">
-              {{ row.specification ?? "—" }}
-            </template><template #approvedQuantity="{row}">
-              {{ row.approvedQuantity }}
-            </template><template #note="{row}">
-              {{ row.note ?? "—" }}
-            </template>
-          </t-table><t-empty
+            <t-table
+              row-key="id"
+              size="small"
+              table-layout="fixed"
+              :data="detail.procurementMaterials"
+              :columns="[{colKey:'sortOrder',title:'序号',width:68},{colKey:'materialName',title:'材料名称',width:180},{colKey:'specification',title:'规格型号',width:150},{colKey:'unit',title:'单位',width:80},{colKey:'approvedQuantity',title:'审批数量',width:110},{colKey:'note',title:'备注',width:180}]"
+              :scroll="{ x: 800 }"
+            >
+              <template #specification="{row}">
+                {{ row.specification ?? "—" }}
+              </template><template #approvedQuantity="{row}">
+                {{ row.approvedQuantity }}
+              </template><template #note="{row}">
+                {{ row.note ?? "—" }}
+              </template>
+            </t-table>
+          </div>
+          <t-empty
             v-else
             description="暂无关联的采购材料明细"
           />
@@ -3499,29 +3512,33 @@ function canInvalidateInvoiceRow(row: {
         >
           下载付款审批单
         </t-button>
-        <t-table
-          class="jg-table-region jg-table-region--standard"
+        <div
           v-if="detail.archives?.length"
-          row-key="id"
-          size="small"
-          :data="detail.archives"
-          :columns="[{colKey:'versionNo',title:'归档版本'},{colKey:'trigger',title:'生成原因'},{colKey:'status',title:'状态'},{colKey:'files',title:'关联资料'},{colKey:'createdAt',title:'生成时间'}]"
+          class="jg-table-region jg-table-region--standard"
         >
-          <template #versionNo="{row}">
-            V{{ row.versionNo }}
-          </template><template #trigger="{row}">
-            {{ formatArchiveTriggerLabel(row.trigger) }}
-          </template><template #status="{row}">
-            <JgStatusTag
-              :label="formatArchiveStatusLabel(row.statusLabel, row.status)"
-              :tone="row.status === 'generated' ? 'success' : 'danger'"
-            />
-          </template><template #files="{row}">
-            {{ row.files.length }} 份
-          </template><template #createdAt="{row}">
-            {{ dateTime(row.createdAt) }}
-          </template>
-        </t-table><t-empty
+          <t-table
+            row-key="id"
+            size="small"
+            :data="detail.archives"
+            :columns="[{colKey:'versionNo',title:'归档版本'},{colKey:'trigger',title:'生成原因'},{colKey:'status',title:'状态'},{colKey:'files',title:'关联资料'},{colKey:'createdAt',title:'生成时间'}]"
+          >
+            <template #versionNo="{row}">
+              V{{ row.versionNo }}
+            </template><template #trigger="{row}">
+              {{ formatArchiveTriggerLabel(row.trigger) }}
+            </template><template #status="{row}">
+              <JgStatusTag
+                :label="formatArchiveStatusLabel(row.statusLabel, row.status)"
+                :tone="row.status === 'generated' ? 'success' : 'danger'"
+              />
+            </template><template #files="{row}">
+              {{ row.files.length }} 份
+            </template><template #createdAt="{row}">
+              {{ dateTime(row.createdAt) }}
+            </template>
+          </t-table>
+        </div>
+        <t-empty
           v-else
           description="暂无付款归档文件"
         />
@@ -3600,6 +3617,22 @@ function canInvalidateInvoiceRow(row: {
         :error="confirmationError"
         @confirm="confirmAction"
         @cancel="cancelConfirmation"
+      />
+
+      <SensitiveActionDialog
+        v-if="!workbenchAction"
+        :model-value="Boolean(invoiceInvalidateTarget)"
+        title="作废发票资料"
+        :description="invoiceInvalidateTarget ? `确认作废发票附件「${invoiceInvalidateTarget.fileName}」？作废后仅保留留痕，不再计为有效发票。` : ''"
+        confirm-text="确认作废"
+        confirm-theme="danger"
+        require-reason
+        reason-label="作废原因"
+        :loading="invoiceBusy"
+        :error="invoiceInvalidateError"
+        @update:model-value="(visible) => { if (!visible) closeInvalidateInvoiceDialog(); }"
+        @confirm="confirmInvalidateInvoice"
+        @cancel="closeInvalidateInvoiceDialog"
       />
     </template>
     <DutySmsStatusPanel

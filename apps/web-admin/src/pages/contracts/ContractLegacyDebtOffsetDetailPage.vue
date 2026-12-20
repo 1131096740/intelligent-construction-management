@@ -19,6 +19,7 @@ import type { FundReceiptEvidenceFile } from "../../api/fund-account-advance.api
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { toastSuccess } from "../../lib/feedback-toast";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatYuanDisplay } from "../../lib/money";
@@ -29,6 +30,7 @@ function formatLedgerMoney(value: string | null | undefined): string {
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport();
 
 const recordId = computed(() => String(route.params.id ?? ""));
 const loading = ref(true);
@@ -38,15 +40,19 @@ const busy = ref(false);
 const detail = ref<ContractLegacyDebtOffsetRecord | null>(null);
 
 const confirmVisible = ref(false);
+const confirmError = ref("");
 const confirmForm = reactive({ reviewNote: "" });
 
 const returnVisible = ref(false);
+const returnError = ref("");
 const returnForm = reactive({ returnReason: "" });
 
 const cancelVisible = ref(false);
+const cancelError = ref("");
 const cancelForm = reactive({ cancelReason: "" });
 
 const reverseVisible = ref(false);
+const reverseError = ref("");
 const reverseForm = reactive({
   reversalReason: "",
   confirmationPassword: "",
@@ -157,11 +163,11 @@ async function downloadFile(file: FundReceiptEvidenceFile) {
 
 async function submitConfirm() {
   if (!detail.value || !confirmForm.reviewNote.trim()) {
-    actionError.value = "请填写财务主管复核意见";
+    confirmError.value = "请填写财务主管复核意见";
     return;
   }
   busy.value = true;
-  actionError.value = "";
+  confirmError.value = "";
   try {
     detail.value = await confirmContractLegacyDebtOffsetWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
@@ -170,7 +176,7 @@ async function submitConfirm() {
     confirmVisible.value = false;
     toastSuccess("已复核确认生效，项目经营成本已扣减");
   } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, "复核确认失败");
+    confirmError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
     busy.value = false;
   }
@@ -178,11 +184,11 @@ async function submitConfirm() {
 
 async function submitReturn() {
   if (!detail.value || !returnForm.returnReason.trim()) {
-    actionError.value = "请填写退回原因";
+    returnError.value = "请填写退回原因";
     return;
   }
   busy.value = true;
-  actionError.value = "";
+  returnError.value = "";
   try {
     detail.value = await returnContractLegacyDebtOffsetWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
@@ -191,7 +197,7 @@ async function submitReturn() {
     returnVisible.value = false;
     toastSuccess("已退回给提交人修改");
   } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, "退回失败");
+    returnError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
     busy.value = false;
   }
@@ -199,11 +205,11 @@ async function submitReturn() {
 
 async function submitCancel() {
   if (!detail.value || !cancelForm.cancelReason.trim()) {
-    actionError.value = "请填写作废放弃原因";
+    cancelError.value = "请填写作废放弃原因";
     return;
   }
   busy.value = true;
-  actionError.value = "";
+  cancelError.value = "";
   try {
     detail.value = await cancelContractLegacyDebtOffsetWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
@@ -212,14 +218,14 @@ async function submitCancel() {
     cancelVisible.value = false;
     toastSuccess("已作废放弃该核销单");
   } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, "作废放弃失败");
+    cancelError.value = formatUnknownApiError(failure, "作废放弃失败");
   } finally {
     busy.value = false;
   }
 }
 
 function openReverse() {
-  actionError.value = "";
+  reverseError.value = "";
   reverseForm.reversalReason = "";
   reverseForm.confirmationPassword = "";
   reverseForm.idempotencyKey = crypto.randomUUID();
@@ -232,11 +238,11 @@ async function submitReverse() {
     !reverseForm.reversalReason.trim() ||
     !reverseForm.confirmationPassword.trim()
   ) {
-    actionError.value = "请填写冲销原因并输入财务主管登录密码";
+    reverseError.value = "请填写冲销原因并输入财务主管登录密码";
     return;
   }
   busy.value = true;
-  actionError.value = "";
+  reverseError.value = "";
   try {
     detail.value = await reverseContractLegacyDebtOffsetWithCapability(detail.value.id, {
       reversalReason: reverseForm.reversalReason.trim(),
@@ -246,7 +252,7 @@ async function submitReverse() {
     reverseVisible.value = false;
     toastSuccess("已完成冲销作废，原项目经营成本已恢复");
   } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, "冲销作废失败");
+    reverseError.value = formatUnknownApiError(failure, "冲销作废失败");
   } finally {
     busy.value = false;
   }
@@ -281,7 +287,7 @@ onMounted(() => {
                 v-if="detail.canConfirm"
                 theme="primary"
                 data-testid="legacy-offset-confirm-btn"
-                @click="confirmVisible = true"
+                @click="confirmError = ''; confirmVisible = true"
               >
                 复核确认生效
               </t-button>
@@ -289,7 +295,7 @@ onMounted(() => {
                 v-if="detail.canReturn"
                 theme="warning"
                 variant="outline"
-                @click="returnVisible = true"
+                @click="returnError = ''; returnVisible = true"
               >
                 退回修改
               </t-button>
@@ -304,7 +310,7 @@ onMounted(() => {
                 v-if="detail.canCancel"
                 theme="danger"
                 variant="outline"
-                @click="cancelVisible = true"
+                @click="cancelError = ''; cancelVisible = true"
               >
                 作废放弃
               </t-button>
@@ -320,7 +326,7 @@ onMounted(() => {
             </div>
           </div>
 
-          <t-descriptions :column="2" bordered class="detail-descriptions">
+          <t-descriptions :column="isCompact ? 1 : 2" bordered class="detail-descriptions">
             <t-descriptions-item label="核销单号">{{ detail.code }}</t-descriptions-item>
             <t-descriptions-item label="核销发生日期">{{ detail.occurredOn }}</t-descriptions-item>
             <t-descriptions-item label="承载新项目">{{ detail.project.name }}</t-descriptions-item>
@@ -335,10 +341,10 @@ onMounted(() => {
             <t-descriptions-item label="抵扣核销金额">
               ¥{{ formatLedgerMoney(detail.amountYuan) }}
             </t-descriptions-item>
-            <t-descriptions-item label="核对依据" :span="2">
+            <t-descriptions-item label="核对依据" :span="isCompact ? 1 : 2">
               {{ detail.evidenceReference }}
             </t-descriptions-item>
-            <t-descriptions-item label="备注说明" :span="2">
+            <t-descriptions-item label="备注说明" :span="isCompact ? 1 : 2">
               {{ detail.note || "—" }}
             </t-descriptions-item>
             <t-descriptions-item label="提交人 / 时间">
@@ -347,16 +353,16 @@ onMounted(() => {
             <t-descriptions-item label="复核生效人 / 时间">
               {{ detail.confirmedByName || "—" }} · {{ formatTime(detail.confirmedAt) }}
             </t-descriptions-item>
-            <t-descriptions-item v-if="detail.reviewNote" label="复核意见" :span="2">
+            <t-descriptions-item v-if="detail.reviewNote" label="复核意见" :span="isCompact ? 1 : 2">
               {{ detail.reviewNote }}
             </t-descriptions-item>
-            <t-descriptions-item v-if="detail.returnReason" label="退回原因" :span="2">
+            <t-descriptions-item v-if="detail.returnReason" label="退回原因" :span="isCompact ? 1 : 2">
               {{ detail.returnedByName }}（{{ formatTime(detail.returnedAt) }}）：{{ detail.returnReason }}
             </t-descriptions-item>
-            <t-descriptions-item v-if="detail.cancelReason" label="作废原因" :span="2">
+            <t-descriptions-item v-if="detail.cancelReason" label="作废原因" :span="isCompact ? 1 : 2">
               {{ detail.cancelledByName }}（{{ formatTime(detail.cancelledAt) }}）：{{ detail.cancelReason }}
             </t-descriptions-item>
-            <t-descriptions-item v-if="detail.reversalReason" label="冲销原因" :span="2">
+            <t-descriptions-item v-if="detail.reversalReason" label="冲销原因" :span="isCompact ? 1 : 2">
               {{ detail.reversedByName }}（{{ formatTime(detail.reversedAt) }}）：{{ detail.reversalReason }}
             </t-descriptions-item>
           </t-descriptions>
@@ -372,10 +378,10 @@ onMounted(() => {
     <JgMobileStickyActionBar
       v-if="detail && (detail.canConfirm || detail.canReturn || detail.canResubmit || detail.canReverse)"
     >
-      <t-button v-if="detail.canConfirm" theme="primary" @click="confirmVisible = true">
+      <t-button v-if="detail.canConfirm" theme="primary" @click="confirmError = ''; confirmVisible = true">
         复核确认
       </t-button>
-      <t-button v-if="detail.canReturn" theme="warning" variant="outline" @click="returnVisible = true">
+      <t-button v-if="detail.canReturn" theme="warning" variant="outline" @click="returnError = ''; returnVisible = true">
         退回
       </t-button>
       <t-button
@@ -396,11 +402,14 @@ onMounted(() => {
       :confirm-btn="{ content: '确认生效', loading: busy }"
       @confirm="submitConfirm"
     >
-      <t-textarea
-        v-model="confirmForm.reviewNote"
-        placeholder="请填写财务主管复核意见（确认后即时扣减新项目经营成本）"
-        :autosize="{ minRows: 3, maxRows: 5 }"
-      />
+      <div class="dialog-stack">
+        <t-alert v-if="confirmError" theme="error" :message="confirmError" />
+        <t-textarea
+          v-model="confirmForm.reviewNote"
+          placeholder="请填写财务主管复核意见（确认后即时扣减新项目经营成本）"
+          :autosize="{ minRows: 3, maxRows: 5 }"
+        />
+      </div>
     </t-dialog>
 
     <t-dialog
@@ -409,11 +418,14 @@ onMounted(() => {
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
       @confirm="submitReturn"
     >
-      <t-textarea
-        v-model="returnForm.returnReason"
-        placeholder="请填写退回修改原因"
-        :autosize="{ minRows: 3, maxRows: 5 }"
-      />
+      <div class="dialog-stack">
+        <t-alert v-if="returnError" theme="error" :message="returnError" />
+        <t-textarea
+          v-model="returnForm.returnReason"
+          placeholder="请填写退回修改原因"
+          :autosize="{ minRows: 3, maxRows: 5 }"
+        />
+      </div>
     </t-dialog>
 
     <t-dialog
@@ -422,11 +434,14 @@ onMounted(() => {
       :confirm-btn="{ content: '确认作废', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
     >
-      <t-textarea
-        v-model="cancelForm.cancelReason"
-        placeholder="请填写作废放弃原因"
-        :autosize="{ minRows: 3, maxRows: 5 }"
-      />
+      <div class="dialog-stack">
+        <t-alert v-if="cancelError" theme="error" :message="cancelError" />
+        <t-textarea
+          v-model="cancelForm.cancelReason"
+          placeholder="请填写作废放弃原因"
+          :autosize="{ minRows: 3, maxRows: 5 }"
+        />
+      </div>
     </t-dialog>
 
     <t-dialog
@@ -436,6 +451,7 @@ onMounted(() => {
       @confirm="submitReverse"
     >
       <div class="dialog-stack">
+        <t-alert v-if="reverseError" theme="error" :message="reverseError" />
         <t-textarea
           v-model="reverseForm.reversalReason"
           placeholder="请填写冲销作废原因"
@@ -470,6 +486,7 @@ onMounted(() => {
 }
 .detail-badges {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
 }

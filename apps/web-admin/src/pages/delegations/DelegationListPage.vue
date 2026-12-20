@@ -345,8 +345,6 @@
       :facts="revokeFacts"
       confirm-text="确认撤销委托"
       confirm-theme="danger"
-      require-reason
-      reason-label="撤销原因"
       :loading="saving"
       :error="revokeDialogError"
       @update:model-value="(visible) => { if (!visible) closeRevokeDialog(); }"

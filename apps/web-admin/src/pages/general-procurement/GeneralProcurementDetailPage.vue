@@ -229,8 +229,6 @@ const money = (value: string | null | undefined) =>
   value == null ? "预计金额待明确" : `${centsTextToYuanText(value)} 元`;
 const date = (value: string) =>
   new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
-const actionLabel = (value: string) =>
-  ({ approve: "批准", return_to_applicant: "退回补充", withdraw: "撤回" } as Record<string, string>)[value] ?? "处理记录";
 const paymentStatus = (value: string) =>
   ({
     draft: "付款草稿",
@@ -659,7 +657,7 @@ onMounted(load);
               :business-id="detail.id"
               :refresh-key="detail.status"
             />
-            <t-space break-line>
+            <t-space size="small" break-line>
               <t-popconfirm
                 v-if="detail.canDeleteDraft"
                 content="彻底删除此未提交的采购草稿？删除后无法恢复。"
@@ -668,6 +666,7 @@ onMounted(load);
                 @confirm="deleteDraft"
               >
                 <t-button
+                  size="small"
                   theme="danger"
                   variant="outline"
                   :disabled="busy"
@@ -677,6 +676,7 @@ onMounted(load);
               </t-popconfirm>
               <t-button
                 v-if="detail.canAbandon"
+                size="small"
                 theme="danger"
                 variant="outline"
                 :disabled="busy"
@@ -686,19 +686,25 @@ onMounted(load);
               </t-button>
               <t-button
                 v-if="detail.canEdit"
+                size="small"
                 theme="default"
+                variant="outline"
                 :disabled="busy"
                 @click="editing = true"
               >
                 修改申请
               </t-button><t-button
                 v-if="detail.canSubmit"
+                size="small"
+                :theme="detail.canReview ? 'default' : 'primary'"
+                :variant="detail.canReview ? 'outline' : 'base'"
                 :disabled="busy"
                 @click="openSubmit"
               >
                 提交审批
               </t-button><t-button
                 v-if="detail.canReview"
+                size="small"
                 theme="primary"
                 :disabled="busy"
                 @click="scrollToInlineApproval"
@@ -706,26 +712,33 @@ onMounted(load);
                 办理审批
               </t-button><t-button
                 v-if="detail.canWithdraw"
+                size="small"
                 theme="default"
+                variant="outline"
                 :disabled="busy"
                 @click="openWithdraw"
               >
                 撤回申请
               </t-button><t-button
                 v-if="detail.canArchive"
+                size="small"
+                variant="outline"
                 :disabled="busy"
                 @click="openArchive"
               >
                 综合部归档
               </t-button><t-button
                 v-if="canShowRequestPaymentButton"
-                theme="primary"
+                size="small"
+                :theme="detail.canReview || detail.canSubmit ? 'default' : 'primary'"
+                :variant="detail.canReview || detail.canSubmit ? 'outline' : 'base'"
                 :disabled="busy"
                 @click="openPayment"
               >
                 发起付款审批
               </t-button><t-button
                 v-if="detail.canAdvanceReimburse"
+                size="small"
                 variant="outline"
                 :disabled="busy"
                 @click="openEmployeeAdvanceReimbursement"
@@ -733,6 +746,7 @@ onMounted(load);
                 员工垫付报销
               </t-button><t-button
                 v-if="detail.canClose"
+                size="small"
                 variant="outline"
                 :disabled="busy"
                 @click="openClose"
@@ -933,27 +947,6 @@ onMounted(load);
           :business-id="detail.id"
           :refresh-key="approvalProgressRefreshKey"
         />
-        <t-card class="procurement-panel">
-          <template #title>
-            <h2>审批与提交记录</h2>
-          </template>
-          <p v-if="!detail.approvals.length">
-            尚未提交审批。
-          </p><section
-            v-for="(approval, index) in detail.approvals"
-            :key="approval.id"
-            class="procurement-round"
-          >
-            <h3>第 {{ index + 1 }} 次提交</h3><p v-if="detail.submissions[index]">
-              {{ detail.submissions[index]!.reason || "用途待明确" }} · {{ detail.submissions[index]!.requestProtocolVersion === 2 ? (detail.submissions[index]!.estimatedAmount == null ? "预计金额待明确" : `${detail.submissions[index]!.estimatedAmount} 元`) : money(detail.submissions[index]!.requestedAmountCents) }} · {{ detail.submissions[index]!.companyNameSnapshot ?? detail.submissions[index]!.companyName ?? "承担公司待明确" }}
-            </p><p>{{ approval.nodes.map(node => `${node.name}${node.approved ? '（已批准）' : ''}`).join(' → ') }}</p><p
-              v-for="(action, actionIndex) in approval.actions"
-              :key="actionIndex"
-            >
-              {{ date(action.createdAt) }} {{ action.actorName }}：{{ actionLabel(action.action) }}{{ action.comment ? `；${action.comment}` : '' }}
-            </p>
-          </section>
-        </t-card>
         <ProcurementDraftDrawer
           v-model:visible="editing"
           :detail="detail"

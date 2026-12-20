@@ -221,8 +221,7 @@
     <t-dialog
       v-model:visible="reverseVisible"
       header="反向更正回收登记"
-      confirm-btn="确认更正"
-      confirm-btn-theme="danger"
+      :confirm-btn="{ content: '确认更正', theme: 'danger' }"
       :confirm-loading="submitting"
       :close-on-overlay-click="false"
       @confirm="submitReverse"

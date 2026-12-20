@@ -411,7 +411,7 @@ onMounted(() => {
       </template>
       <template #amounts="{ row }">
         <div class="fund-cash-return-list__cell fund-cash-return-list__cell--right">
-          <strong class="jg-amount">{{ formatLedgerMoney(row.netCashReceivedYuan) }}</strong>
+          <strong class="jg-money">{{ formatLedgerMoney(row.netCashReceivedYuan) }}</strong>
           <span class="fund-cash-return-list__sub">
             回流 {{ formatLedgerMoney(row.grossReturnedAmountYuan) }} · 费 {{ formatLedgerMoney(row.handlingFeeAmountYuan) }}
           </span>
@@ -477,7 +477,7 @@ onMounted(() => {
       class="fund-cash-return-list__mobile"
     >
       <article
-        v-for="row in records"
+        v-for="row in sortedRecords"
         :key="row.id"
         class="fund-cash-return-list__card"
       >
@@ -498,7 +498,7 @@ onMounted(() => {
         </header>
         <div class="fund-cash-return-list__card-meta">
           <span>{{ row.project?.name || '多项目混池（公司统筹）' }} · {{ row.receivedOn }}</span>
-          <strong class="jg-amount">{{ formatLedgerMoney(row.netCashReceivedYuan) }}</strong>
+          <strong class="jg-money">{{ formatLedgerMoney(row.netCashReceivedYuan) }}</strong>
         </div>
         <p class="fund-cash-return-list__sub">
           {{ row.sourceKindLabel }}{{ row.counterpartyName ? ` · ${row.counterpartyName}` : '' }} · {{ row.openingTreatment === 'included_in_opening' ? '已含期初（不动余额）' : '核对后实收' }}

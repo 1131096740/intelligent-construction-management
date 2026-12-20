@@ -36,6 +36,7 @@
       <t-space
         size="small"
         align="center"
+        break-line
       >
         <t-tag
           variant="light"
@@ -130,14 +131,14 @@
         <t-button
           theme="primary"
           :disabled="busy || !dirty || !valid"
-          @click="confirmation = 'publish'"
+          @click="writeError = ''; confirmation = 'publish'"
         >
           保存并发布
         </t-button>
         <t-button
           variant="outline"
           :disabled="busy || !selected.customized"
-          @click="confirmation = 'reset'"
+          @click="writeError = ''; confirmation = 'reset'"
         >
           重置为默认模板
         </t-button>
@@ -164,8 +165,8 @@
     :confirm-text="confirmation === 'reset' ? '确认恢复' : '确认发布'"
     :confirm-theme="confirmation === 'reset' ? 'danger' : 'primary'"
     :loading="operation === 'write'"
-    :error="error"
-    @update:model-value="value => { if (!value) confirmation = null; }"
+    :error="writeError"
+    @update:model-value="value => { if (!value) { confirmation = null; writeError = ''; } }"
     @confirm="write"
   />
   <t-dialog
@@ -209,6 +210,7 @@ const drafts = ref<Partial<Record<ContractHtmlTemplateKey, ContractRichTemplateC
 const selectedKey = ref<ContractHtmlTemplateKey>("material_purchase");
 const loading = ref(false);
 const error = ref("");
+const writeError = ref("");
 const operation = ref<"preview" | "write" | null>(null);
 const confirmation = ref<"publish" | "reset" | null>(null);
 const previewUrl = ref("");
@@ -280,7 +282,7 @@ async function write() {
   const action = confirmation.value;
   if (!definition || !content || !action || busy.value) return;
   operation.value = "write";
-  error.value = "";
+  writeError.value = "";
   try {
     const updated = action === "publish"
       ? await publishWithCapability(definition, content)
@@ -290,7 +292,7 @@ async function write() {
     confirmation.value = null;
     toastSuccess(action === "publish" ? "合同正文模板已发布" : "已恢复内置模板");
   } catch (failure) {
-    error.value = formatUnknownApiError(failure, "合同正文模板未保存，请核对后重试");
+    writeError.value = formatUnknownApiError(failure, "合同正文模板未保存，请核对后重试");
   } finally {
     operation.value = null;
   }

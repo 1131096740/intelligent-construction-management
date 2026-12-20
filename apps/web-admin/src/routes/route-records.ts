@@ -157,7 +157,12 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "合同工作台/新建",
         component: () => import("../pages/contracts/ContractWorkbenchPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: contractMaintenanceRoleKeys, title: "合同工作台" }
+        meta: {
+          accessMode: "role_scoped",
+          requiredRoleKeys: contractMaintenanceRoleKeys,
+          title: "新建合同",
+          activeNavigationPath: "/合同工作台"
+        }
       },
       {
         path: "合同工作台/表外对上新建",
@@ -187,7 +192,12 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "合同工作台/:contractId",
         component: () => import("../pages/contracts/ContractWorkbenchPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: contractMaintenanceRoleKeys, title: "合同工作台" }
+        meta: {
+          accessMode: "role_scoped",
+          requiredRoleKeys: contractMaintenanceRoleKeys,
+          title: "编辑合同草稿",
+          activeNavigationPath: "/合同工作台"
+        }
       },
       {
         path: "合同管理/:contractId",
@@ -215,12 +225,12 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "合同模板库/主管维护",
         component: () => import("../pages/contract-templates/LayoutTemplateManagementPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: ["contract_director"], title: "维护合同模板" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: ["contract_director"], title: "维护合同模板", activeNavigationPath: "/合同模板库" }
       },
       {
         path: "合同模板库/版式/:layoutTemplateId/维护",
         component: () => import("../pages/contract-templates/LayoutTemplateEditorPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: ["contract_director"], title: "维护 Word 模板" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: ["contract_director"], title: "维护 Word 模板", activeNavigationPath: "/合同模板库" }
       },
       {
         path: "合同模板库/:templateId",
@@ -317,7 +327,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "项目支出/:projectId/:expenseRequestId",
         component: () => import("../pages/projects/ProjectExpenseApprovalDetailPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "项目支出审批详情" }
+        meta: { accessMode: "authenticated_any", title: "项目支出审批详情", activeNavigationPath: "/项目经营" }
       },
       {
         path: "项目花名册",
@@ -332,12 +342,12 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算模板工作台/新建",
         component: () => import("../pages/settlement-templates/SettlementTemplateEditorPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "新建结算模板" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "新建结算模板", activeNavigationPath: "/结算模板工作台" }
       },
       {
         path: "结算模板工作台/:templateId",
         component: () => import("../pages/settlement-templates/SettlementTemplateEditorPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "结算模板治理" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "结算模板治理", activeNavigationPath: "/结算模板工作台" }
       },
       {
         path: "结算模板库",
@@ -351,7 +361,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算模板库/:templateId",
         component: () => import("../pages/settlement-templates/SettlementTemplateReadonlyPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板治理" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板治理", activeNavigationPath: "/结算模板工作台" }
       },
       {
         path: "结算工作台",
@@ -366,7 +376,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算工作台/已签登记",
         component: () => import("../pages/settlements/SignedContractSettlementPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: ["contract_staff", "contract_director"], title: "已签结算登记" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: ["contract_staff", "contract_director"], title: "已签结算登记", activeNavigationPath: "/结算工作台" }
       },
       {
         path: "结算工作台/新建",
@@ -374,7 +384,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
           ? true
           : { path: "/结算工作台/已签登记", replace: true },
         component: () => import("../pages/settlements/HistoricalSettlementDraftPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: settlementMaintenanceRoleKeys, title: "历史结算草稿" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: settlementMaintenanceRoleKeys, title: "历史结算草稿", activeNavigationPath: "/结算工作台" }
       },
       {
         path: "结算管理",
@@ -392,12 +402,12 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "资金余额复核/:registrationId",
         component: () => import("../pages/funds/FundAccountsPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "本次余额核对复核" }
+        meta: { accessMode: "authenticated_any", title: "本次余额核对复核", activeNavigationPath: "/资金账户" }
       },
       {
         path: "垫资本金归还/:applicationId",
         component: () => import("../pages/funds/FundPrincipalReturnDetailPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "垫资本金归还" }
+        meta: { accessMode: "authenticated_any", title: "垫资本金归还", activeNavigationPath: "/资金账户" }
       },
       {
         path: "资金账户",

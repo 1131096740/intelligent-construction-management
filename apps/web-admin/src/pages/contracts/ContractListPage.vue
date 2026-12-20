@@ -1777,9 +1777,12 @@ onBeforeUnmount(() => {
     display: none;
   }
 
-  .filter-field {
+  .contract-filter-select--project,
+  .contract-filter-select--status,
+  .contract-advanced-field {
     flex: 1 1 100%;
     min-width: 0;
+    width: 100%;
   }
 
   .data-heading,

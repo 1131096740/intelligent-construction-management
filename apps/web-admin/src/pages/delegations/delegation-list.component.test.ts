@@ -122,7 +122,7 @@ it("从委托台账选择具体职责、受托人及期限后只提交该范围"
  expect(text(root)).toContain("委托已保存");
 });
 
-it("委托记录撤销须经二次确认并填写原因，未确认不提交DELETE，确认后只提交一次撤销",async()=>{
+it("委托记录撤销须经二次确认，未确认不提交DELETE，确认后只提交一次撤销",async()=>{
  let revoked=false;const deletes:string[]=[];
  vi.stubGlobal("fetch",async(url:string,init?:RequestInit)=>{
   if(init?.method==="DELETE"){deletes.push(url);revoked=true;return new Response("{}",{status:200});}
@@ -135,12 +135,8 @@ it("委托记录撤销须经二次确认并填写原因，未确认不提交DELE
  expect(deletes).toHaveLength(0);
  expect(text(root)).toContain("确认撤销临时委托");
  expect(text(root)).toContain("临时接收人");
+ expect(all(root).find(n=>n.tag==="textarea")).toBeUndefined();
  const confirmBtn=all(root).find(n=>n.tag==="button"&&text(n).includes("确认撤销委托"))!;
- (confirmBtn.props.onClick as()=>void)();await flush();
- expect(deletes).toHaveLength(0);
- expect(text(root)).toContain("请填写操作原因");
- const reasonInput=all(root).find(n=>n.tag==="textarea")!;
- (reasonInput.props["onUpdate:modelValue"] as (v:string)=>void)("已返回自行审批");await flush();
  (confirmBtn.props.onClick as()=>void)();await flush();
  expect(deletes).toHaveLength(1);
  expect(all(root).filter(n=>n.tag==="button"&&text(n).includes("撤销委托"))).toHaveLength(0);
@@ -154,8 +150,6 @@ it("服务端已撤回撤销能力时保留记录并禁止DELETE",async()=>{
  });
  const root=mount();await flush();const button=all(root).find(n=>n.tag==="button"&&text(n).includes("撤销委托"))!;
  (button.props.onClick as()=>void)();await flush();
- const reasonInput=all(root).find(n=>n.tag==="textarea")!;
- (reasonInput.props["onUpdate:modelValue"] as (v:string)=>void)("临时调整");await flush();
  const confirmBtn=all(root).find(n=>n.tag==="button"&&text(n).includes("确认撤销委托"))!;
  (confirmBtn.props.onClick as()=>void)();await flush();
  expect(deletes).toEqual([]);expect(text(root)).toContain("当前无权撤销该委托");

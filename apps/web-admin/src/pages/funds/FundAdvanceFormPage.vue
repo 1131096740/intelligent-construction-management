@@ -674,7 +674,7 @@ onMounted(initPage);
           class="fund-receipt-form__anchor-bar"
         >
           <span>账户最近余额核对日：<strong class="jg-mono-code">{{ selectedAccountMeta.asOfDate }}</strong></span>
-          <span>当前系统登记余额：<strong class="jg-amount">{{ formatLedgerMoney(selectedAccountMeta.balanceYuan) }}</strong></span>
+          <span>当前系统登记余额：<strong class="jg-money">{{ formatLedgerMoney(selectedAccountMeta.balanceYuan) }}</strong></span>
         </div>
 
         <div class="fund-receipt-form__field">
@@ -996,6 +996,7 @@ onMounted(initPage);
 
 .fund-receipt-form__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-md);
   margin-top: var(--jg-space-md);

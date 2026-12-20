@@ -1,12 +1,20 @@
 <script lang="ts">
 let openFullscreenPageCount = 0;
 let previousBodyOverflow = "";
+let lockedContentEl: HTMLElement | null = null;
+let previousContentOverflow = "";
 
 function acquireBodyScrollLock() {
   if (typeof document === "undefined") return;
   if (openFullscreenPageCount === 0) {
     previousBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const contentEl = document.querySelector<HTMLElement>(".content");
+    if (contentEl) {
+      lockedContentEl = contentEl;
+      previousContentOverflow = contentEl.style.overflow;
+      contentEl.style.overflow = "hidden";
+    }
   }
   openFullscreenPageCount += 1;
 }
@@ -18,6 +26,11 @@ function releaseBodyScrollLock() {
   if (openFullscreenPageCount === 0) {
     document.body.style.overflow = previousBodyOverflow;
     previousBodyOverflow = "";
+    if (lockedContentEl) {
+      lockedContentEl.style.overflow = previousContentOverflow;
+      lockedContentEl = null;
+      previousContentOverflow = "";
+    }
   }
 }
 </script>
@@ -116,7 +129,8 @@ onBeforeUnmount(() => {
       v-if="visible"
       ref="overlayRef"
       :class="['jg-fullscreen-page', 'jg-fullscreen-page--open', pageClass]"
-      role="region"
+      role="dialog"
+      aria-modal="true"
       :aria-label="ariaLabel || title"
       tabindex="-1"
       @keydown.esc="handleEscape"

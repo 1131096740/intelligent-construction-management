@@ -573,8 +573,8 @@ onMounted(() => void load());
       :visible="true"
       :header="kindLabel(selectedMovement.kind)"
       :footer="false"
-      :close-on-esc-keydown="false"
-      :close-on-overlay-click="false"
+      :close-on-esc-keydown="true"
+      :close-on-overlay-click="true"
       destroy-on-close
       @close="selectedMovement = null"
     >

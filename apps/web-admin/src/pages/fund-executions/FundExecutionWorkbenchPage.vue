@@ -996,12 +996,6 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
     skeleton="ledger"
   >
     <template #actions>
-      <ApprovalDocumentDownload
-        v-if="selectedCase"
-        business-type="fund_execution_case"
-        :business-id="selectedCase.caseRef"
-        :refresh-key="selectedCase.approvalStatusLabel"
-      />
       <t-button
         v-if="canCreateExecution"
         theme="primary"
@@ -1013,7 +1007,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
     </template>
 
     <t-alert
-      v-if="errorMessage"
+      v-if="errorMessage && !createDrawerVisible && !caseDrawerVisible"
       theme="error"
       title="暂时无法办理"
       :message="errorMessage"
@@ -1206,6 +1200,12 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
       back-label="返回资金执行工作台"
       :busy="submitting"
     >
+      <t-alert
+        v-if="errorMessage"
+        theme="error"
+        title="暂时无法办理"
+        :message="errorMessage"
+      />
       <section
         ref="createPurpose"
         tabindex="-1"
@@ -1300,6 +1300,20 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
       wide
       @close="closeCaseDrawer"
     >
+      <template #header-actions>
+        <ApprovalDocumentDownload
+          v-if="selectedCase"
+          business-type="fund_execution_case"
+          :business-id="selectedCase.caseRef"
+          :refresh-key="selectedCase.approvalStatusLabel"
+        />
+      </template>
+      <t-alert
+        v-if="errorMessage"
+        theme="error"
+        title="暂时无法办理"
+        :message="errorMessage"
+      />
       <div
         v-if="selectedCase"
         class="fund-execution-workbench__drawer"

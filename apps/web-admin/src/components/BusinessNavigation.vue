@@ -276,7 +276,7 @@ function iconForPath(path: string): JgNavIconName {
   justify-content: space-between;
   gap: var(--jg-space-sm);
 }
-@media (max-width: 1280px) {
+@media (max-width: 767px) {
   .business-navigation__group-toggle {
     min-height: 44px;
   }

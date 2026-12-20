@@ -1101,7 +1101,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         </t-button>
       </template>
     </JgPageHeader>
-    <t-alert v-if="error" theme="error" :message="error" />
+    <t-alert v-if="error && !mode" theme="error" :message="error" />
     <template v-if="isTransferDetail">
       <t-space size="small">
         <router-link :to="ledgerLink">返回公司互转台账</router-link>

@@ -1063,7 +1063,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: var(--jg-z-header);
 }
 .header-left {
   display: flex;
@@ -1240,10 +1240,11 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .route-recovery-card__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
 .mobile-bottom { display: none; }
 @media (max-width: 1280px) {
+  .header,
   .content { padding-inline: var(--jg-layout-content-padding-compact); }
 }
 @media (min-width: 768px) and (max-width: 1280px) {
-  .admin-shell--home .content { padding-inline: var(--jg-layout-content-padding); }
+  .admin-shell--home .content { padding-inline: var(--jg-layout-content-padding-compact); }
   .header-user__text { max-width: 200px; }
 }
 @media (max-width: 767px) {
@@ -1274,7 +1275,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .jg-screen-watermark-layer {
   position: fixed;
   inset: 0;
-  z-index: 2600;
+  z-index: var(--jg-z-watermark);
   pointer-events: none;
 }
 .jg-screen-watermark {

@@ -373,7 +373,7 @@ onMounted(load);
           <div><dt>收入归属</dt><dd>{{ detail.project ? `${detail.project.name}（${detail.project.code}）` : (detail.projectName || '公司日常') }}</dd></div>
           <div><dt>收入分类</dt><dd>{{ detail.incomeCategoryLabel }}</dd></div>
           <div><dt>付款方 / 来源</dt><dd>{{ detail.payerName }}</dd></div>
-          <div><dt>实收金额</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.amountYuan) }}</dd></div>
+          <div><dt>实收金额</dt><dd class="jg-money">{{ formatLedgerMoney(detail.amountYuan) }}</dd></div>
           <div><dt>到账核对依据</dt><dd>{{ detail.evidenceReference }}</dd></div>
           <div v-if="detail.note"><dt>备注说明</dt><dd>{{ detail.note }}</dd></div>
         </dl>
@@ -424,6 +424,11 @@ onMounted(load);
       @confirm="submitConfirm"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>确认后该笔历史营业外收入将正式生效（不动当前账户余额），归属项目的记录将同步计入项目营业外收入与综合经营盈亏。</p>
         <t-textarea
           v-model="confirmForm.reviewNote"
@@ -440,6 +445,11 @@ onMounted(load);
       @confirm="submitReturn"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <t-textarea
           v-model="returnForm.returnReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
@@ -455,6 +465,11 @@ onMounted(load);
       @confirm="submitCancel"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
@@ -471,6 +486,11 @@ onMounted(load);
       @confirm="submitReverse"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>冲销作废为高危不可逆操作，必须输入本人当前登录密码二次确认。</p>
         <t-textarea
           v-model="reverseForm.reason"

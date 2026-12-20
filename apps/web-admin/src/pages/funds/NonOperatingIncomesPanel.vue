@@ -422,7 +422,7 @@ onMounted(load);
         <JgLedgerSummaryCell :text="summaryText(row)" />
       </template>
       <template #amount="{ row }">
-        <strong class="jg-amount">{{ formatLedgerMoney(row.amountYuan) }}</strong>
+        <strong class="jg-money">{{ formatLedgerMoney(row.amountYuan) }}</strong>
       </template>
       <template #handlerName="{ row }">
         <span>{{ handlerText(row) }}</span>
@@ -484,7 +484,7 @@ onMounted(load);
       class="fund-receipt-panel__mobile"
     >
       <article
-        v-for="row in records"
+        v-for="row in sortedRecords"
         :key="row.id"
         class="fund-receipt-panel__card"
       >
@@ -505,7 +505,7 @@ onMounted(load);
         </header>
         <div class="fund-receipt-panel__card-meta">
           <span>{{ row.accountName }} · {{ row.receivedOn }}</span>
-          <strong class="jg-amount">{{ formatLedgerMoney(row.amountYuan) }}</strong>
+          <strong class="jg-money">{{ formatLedgerMoney(row.amountYuan) }}</strong>
         </div>
         <p class="fund-receipt-panel__sub">
           {{ row.incomeCategoryLabel }} · {{ row.payerName }} · {{ row.project?.name || row.projectName || '公司日常' }} · {{ row.openingTreatment === 'included_in_opening' ? '已含期初（不动余额）' : '核对后实收' }}

@@ -444,7 +444,7 @@ onMounted(load);
                 </t-button>
               </template>
               <span v-else-if="detail.plannedBankFeeCents">
-                预计 ¥{{ (Number(detail.plannedBankFeeCents) / 100).toFixed(2) }}（复核确认后同步生效）
+                预计 {{ formatLedgerMoney(centsTextToInputYuanText(detail.plannedBankFeeCents)) }}（复核确认后同步生效）
               </span>
             </dd>
           </div>
@@ -555,6 +555,12 @@ onMounted(load);
         label-align="top"
         :disabled="busy"
       >
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          class="backfill-dialog-alert"
+          :message="actionError"
+        />
         <div
           v-if="detail.openingTreatment === 'post_opening_deduct'"
           class="backfill-dialog-sources"
@@ -617,6 +623,12 @@ onMounted(load);
         label-align="top"
         :disabled="busy"
       >
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          class="backfill-dialog-alert"
+          :message="actionError"
+        />
         <t-form-item
           label="退回原因"
           required-mark
@@ -636,6 +648,12 @@ onMounted(load);
       :cancel-btn="{ content: '取消', disabled: busy }"
       @confirm="submitReverse"
     >
+      <t-alert
+        v-if="actionError"
+        theme="error"
+        class="backfill-dialog-alert"
+        :message="actionError"
+      />
       <t-alert
         theme="warning"
         message="冲销作废不会删除原记录，将生成红字回补流水把金额退回原账户与原来源池，并同步冲回项目成本与员工暂支挂账余额。"
@@ -779,6 +797,10 @@ onMounted(load);
 
 .backfill-detail__list li:last-child {
   border-bottom: 0;
+}
+
+.backfill-dialog-alert {
+  margin-bottom: var(--jg-space-sm);
 }
 
 .backfill-dialog-sources {

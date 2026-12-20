@@ -63,7 +63,7 @@
       </template>
       <template #cards>
         <t-card
-          v-for="scenario in scenarios"
+          v-for="scenario in sortedScenarios"
           :key="scenario.id"
           :title="scenario.name"
           bordered

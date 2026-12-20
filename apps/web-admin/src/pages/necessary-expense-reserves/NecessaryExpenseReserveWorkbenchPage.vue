@@ -993,6 +993,11 @@ async function sha256File(file: File) {
       @closed="() => { if (!draftVisible) resetDraft(); }"
     >
       <t-form label-align="top" class="draft-form">
+        <t-alert
+          v-if="errorMessage"
+          theme="error"
+          :message="errorMessage"
+        />
         <t-form-item label="业务编号"><t-input v-model="draft.businessCode" placeholder="例如 ZY-202612-001" /></t-form-item>
         <t-form-item label="准备原因类型">
           <t-select v-model="draft.reasonKind" :options="[

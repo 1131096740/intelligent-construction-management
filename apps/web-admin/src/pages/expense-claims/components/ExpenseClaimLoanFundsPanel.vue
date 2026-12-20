@@ -33,6 +33,7 @@ import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
 import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
 import { planOperationalAutoAllocations } from "../../../lib/registered-operational-funding";
+import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import { parseOptionalBankFeeYuanToCentsString } from "../../../lib/bank-fee-input";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
@@ -58,6 +59,10 @@ const emit = defineEmits<{
 const auth = useAuthStore();
 const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const error = ref("");
+const channelError = ref("");
+const disburseError = ref("");
+const repayError = ref("");
+const reverseError = ref("");
 const accounts = ref<FundAccount[]>([]);
 const accountsLoading = ref(false);
 const accountsError = ref("");
@@ -367,7 +372,7 @@ async function loadAccounts() {
 }
 
 function openChannelDialog() {
-  error.value = "";
+  channelError.value = "";
   channelForm.value = {
     fundingChannel: effectiveChannel.value === "public_cash" ? "company" : "public_cash",
     reason: ""
@@ -464,11 +469,11 @@ async function generateLoanFinalDisbursementPdfWithCapability(claimId: string) {
 async function submitChannelAdjustment() {
   if (channelSubmitting.value) return;
   if (!channelForm.value.reason.trim()) {
-    error.value = "请填写改换放款渠道的原因";
+    channelError.value = "请填写改换放款渠道的原因";
     return;
   }
   channelSubmitting.value = true;
-  error.value = "";
+  channelError.value = "";
   try {
     await adjustLoanFundingChannelWithCapability(props.detail.id, {
       fundingChannel: channelForm.value.fundingChannel,
@@ -477,14 +482,14 @@ async function submitChannelAdjustment() {
     channelDialogVisible.value = false;
     emit("updated");
   } catch (cause) {
-    error.value = formatUnknownApiError(cause, "改换放款渠道失败");
+    channelError.value = formatUnknownApiError(cause, "改换放款渠道失败");
   } finally {
     channelSubmitting.value = false;
   }
 }
 
 async function openDisburseDialog() {
-  error.value = "";
+  disburseError.value = "";
   const remainingYuan = centsTextToYuanText(remainingDisburseCents.value).replaceAll(",", "");
   disburseForm.value = {
     scopeKey: "",
@@ -526,7 +531,7 @@ watch(
 
 async function submitDisbursement() {
   if (disburseSubmitting.value) return;
-  error.value = "";
+  disburseError.value = "";
   try {
     if (!disburseForm.value.amountYuan.trim()) throw new Error("请填写本次放款金额（元）");
     const amountCents = yuanTextToCentsText(disburseForm.value.amountYuan.trim());
@@ -625,14 +630,14 @@ async function submitDisbursement() {
     disburseDialogVisible.value = false;
     emit("updated");
   } catch (cause) {
-    error.value = formatUnknownApiError(cause, "登记暂支放款失败");
+    disburseError.value = formatUnknownApiError(cause, "登记暂支放款失败");
   } finally {
     disburseSubmitting.value = false;
   }
 }
 
 async function openRepayDialog() {
-  error.value = "";
+  repayError.value = "";
   const availableYuan = centsTextToYuanText(availableRepayCents.value).replaceAll(",", "");
   repayForm.value = {
     accountScopeKey: "",
@@ -652,7 +657,7 @@ async function openRepayDialog() {
 
 async function submitRepayment() {
   if (repaySubmitting.value) return;
-  error.value = "";
+  repayError.value = "";
   try {
     if (!repayForm.value.amountYuan.trim()) throw new Error("请填写退还金额（元）");
     const amountCents = yuanTextToCentsText(repayForm.value.amountYuan.trim());
@@ -687,14 +692,14 @@ async function submitRepayment() {
     repayDialogVisible.value = false;
     emit("updated");
   } catch (cause) {
-    error.value = formatUnknownApiError(cause, "登记余款退回失败");
+    repayError.value = formatUnknownApiError(cause, "登记余款退回失败");
   } finally {
     repaySubmitting.value = false;
   }
 }
 
 function openReverseDialog(repayment: ExpenseClaimDetailReadModel["loanRepayments"][number]) {
-  error.value = "";
+  reverseError.value = "";
   reverseTarget.value = repayment;
   reverseForm.value = { reason: "", confirmationPassword: "" };
   reverseDialogVisible.value = true;
@@ -703,7 +708,7 @@ function openReverseDialog(repayment: ExpenseClaimDetailReadModel["loanRepayment
 async function submitReverseRepayment() {
   const target = reverseTarget.value;
   if (!target || reverseSubmitting.value) return;
-  error.value = "";
+  reverseError.value = "";
   try {
     if (!reverseForm.value.reason.trim()) throw new Error("请填写冲销原因");
     if (!reverseForm.value.confirmationPassword) throw new Error("请输入当前登录密码完成二次确认");
@@ -715,7 +720,7 @@ async function submitReverseRepayment() {
     reverseDialogVisible.value = false;
     emit("updated");
   } catch (cause) {
-    error.value = formatUnknownApiError(cause, "冲销退还记录失败");
+    reverseError.value = formatUnknownApiError(cause, "冲销退还记录失败");
   } finally {
     reverseSubmitting.value = false;
   }
@@ -929,9 +934,9 @@ async function generateFinalDisbursementPdf() {
     @confirm="submitChannelAdjustment"
   >
     <t-alert
-      v-if="error"
+      v-if="channelError"
       theme="error"
-      :message="error"
+      :message="channelError"
     />
     <t-form label-align="top">
       <t-form-item label="当前渠道">
@@ -975,9 +980,9 @@ async function generateFinalDisbursementPdf() {
     @confirm="submitDisbursement"
   >
     <t-alert
-      v-if="error || accountsError"
+      v-if="disburseError || accountsError"
       theme="error"
-      :message="error || accountsError"
+      :message="disburseError || accountsError"
     />
     <t-loading :loading="accountsLoading" :delay="200">
       <div
@@ -1113,6 +1118,8 @@ async function generateFinalDisbursementPdf() {
             v-model="disburseVoucherFiles"
             :auto-upload="false"
             :max="1"
+            :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+            :size-limit="{ size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes, unit: 'B' }"
             theme="file"
             tips="上传放款收条或银行付款回单"
           />
@@ -1154,9 +1161,9 @@ async function generateFinalDisbursementPdf() {
     @confirm="submitRepayment"
   >
     <t-alert
-      v-if="error || accountsError"
+      v-if="repayError || accountsError"
       theme="error"
-      :message="error || accountsError"
+      :message="repayError || accountsError"
     />
     <t-alert
       theme="info"
@@ -1236,22 +1243,12 @@ async function generateFinalDisbursementPdf() {
             v-model="repayVoucherFiles"
             :auto-upload="false"
             :max="1"
+            :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+            :size-limit="{ size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes, unit: 'B' }"
             theme="file"
             tips="上传退还收款凭据"
           />
         </t-form-item>
-
-        <DirectorProxyPaymentField
-          v-model="disburseForm.directorProxyReason"
-          :visible="isDirectorProxyDisburse"
-          :disabled="disburseSubmitting"
-        />
-
-        <BankFeeOptionalField
-          v-model="disburseForm.bankFeeYuan"
-          :visible="selectedDisburseAccount?.kind === 'company'"
-          :disabled="disburseSubmitting"
-        />
 
         <t-form-item
           label="当前登录密码（二次确认）"
@@ -1276,9 +1273,9 @@ async function generateFinalDisbursementPdf() {
     @confirm="submitReverseRepayment"
   >
     <t-alert
-      v-if="error"
+      v-if="reverseError"
       theme="error"
-      :message="error"
+      :message="reverseError"
     />
     <p v-if="reverseTarget">
       将冲销 {{ formatDate(reverseTarget.repaidAt) }} · {{ reverseTarget.fundAccountName || "资金账户" }} · {{ formatMoney(reverseTarget.amountCents) }} 的退还记录，同步恢复员工借款余额并从原收款资金账户扣回。

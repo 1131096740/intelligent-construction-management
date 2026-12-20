@@ -132,10 +132,6 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         :message="error"
       />
       <t-alert
-        theme="info"
-        message="先明确需要什么；规格、数量、单价、预计总价、到位日期及说明未定可留空。保存只是草稿，提交后才进入审批。"
-      />
-      <t-alert
         v-if="pendingPayload"
         theme="warning"
         message="上次保存结果待核对，再次保存将使用同一份内容和提交标识，避免重复生成。"
@@ -257,15 +253,20 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
       <p v-if="editorPending">
         请按回车确认当前单元格的填写，再保存草稿。
       </p>
+      </div>
+    </section>
+    <template #footer>
       <div class="request-form__actions">
         <t-button
           theme="default"
+          variant="outline"
           :disabled="busy"
           @click="close"
         >
           取消
         </t-button>
         <t-button
+          theme="primary"
           :loading="busy"
           :disabled="loading || editorPending"
           @click="save"
@@ -273,20 +274,19 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
           {{ pendingPayload ? '核对并保存同一次草稿' : '保存草稿' }}
         </t-button>
       </div>
-      </div>
-    </section>
+    </template>
   </JgSlideDrawer>
   <t-dialog
     v-model:visible="closeConfirm"
-    header="保留当前填写"
+    header="放弃当前填写？"
     :body="pendingPayload ? '保存结果待核对，请先到台账核对。结束填写不会撤销服务器记录，之后重新新建会是另一笔申请。' : '当前填写尚未保存，离开会丢失页面上的内容。'"
-    confirm-btn="继续填写"
-    :cancel-btn="pendingPayload ? '已核对，结束填写' : '放弃当前填写'"
+    :confirm-btn="{ content: pendingPayload ? '已核对，结束填写' : '放弃当前填写', theme: 'danger' }"
+    cancel-btn="继续填写"
     :close-on-esc-keydown="false"
     :close-on-overlay-click="false"
     destroy-on-close
-    @confirm="closeConfirm = false"
-    @cancel="emit('update:visible', false)"
+    @confirm="closeConfirm = false; emit('update:visible', false)"
+    @cancel="closeConfirm = false"
   />
 </template>
 <style scoped>

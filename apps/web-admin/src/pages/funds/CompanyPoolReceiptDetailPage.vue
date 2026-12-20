@@ -19,12 +19,14 @@ import type { FundReceiptEvidenceFile } from "../../api/fund-account-advance.api
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { toastSuccess } from "../../lib/feedback-toast";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport();
 
 const recordId = computed(() => String(route.params.id ?? ""));
 const loading = ref(true);
@@ -328,7 +330,7 @@ onMounted(() => {
             :message="`当前不可冲销：${detail.reverseBlockedReason}`"
           />
 
-          <t-descriptions :column="2" bordered>
+          <t-descriptions :column="isCompact ? 1 : 2" bordered>
             <t-descriptions-item label="单据编号">{{ detail.code }}</t-descriptions-item>
             <t-descriptions-item label="入账账户">{{ detail.accountName }}</t-descriptions-item>
             <t-descriptions-item label="收款类别">{{ detail.receiptCategoryLabel }}</t-descriptions-item>
@@ -379,10 +381,10 @@ onMounted(() => {
     <JgMobileStickyActionBar
       v-if="detail && (detail.canConfirm || detail.canReturn || detail.canResubmit || detail.canReverse)"
     >
-      <t-button v-if="detail.canConfirm" theme="primary" @click="confirmVisible = true">
+      <t-button v-if="detail.canConfirm" theme="primary" @click="actionError = ''; confirmVisible = true">
         复核确认
       </t-button>
-      <t-button v-if="detail.canReturn" theme="warning" variant="outline" @click="returnVisible = true">
+      <t-button v-if="detail.canReturn" theme="warning" variant="outline" @click="actionError = ''; returnVisible = true">
         退回
       </t-button>
       <t-button
@@ -409,11 +411,18 @@ onMounted(() => {
       :confirm-btn="{ content: '确认生效', loading: busy }"
       @confirm="submitConfirm"
     >
-      <t-textarea
-        v-model="confirmForm.reviewNote"
-        placeholder="请填写财务主管复核意见"
-        :autosize="{ minRows: 3, maxRows: 5 }"
-      />
+      <div class="dialog-stack">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
+        <t-textarea
+          v-model="confirmForm.reviewNote"
+          placeholder="请填写财务主管复核意见"
+          :autosize="{ minRows: 3, maxRows: 5 }"
+        />
+      </div>
     </t-dialog>
 
     <t-dialog
@@ -422,11 +431,18 @@ onMounted(() => {
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
       @confirm="submitReturn"
     >
-      <t-textarea
-        v-model="returnForm.returnReason"
-        placeholder="请填写退回原因"
-        :autosize="{ minRows: 3, maxRows: 5 }"
-      />
+      <div class="dialog-stack">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
+        <t-textarea
+          v-model="returnForm.returnReason"
+          placeholder="请填写退回原因"
+          :autosize="{ minRows: 3, maxRows: 5 }"
+        />
+      </div>
     </t-dialog>
 
     <t-dialog
@@ -435,11 +451,18 @@ onMounted(() => {
       :confirm-btn="{ content: '确认作废', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
     >
-      <t-textarea
-        v-model="cancelForm.cancelReason"
-        placeholder="请填写作废放弃原因"
-        :autosize="{ minRows: 3, maxRows: 5 }"
-      />
+      <div class="dialog-stack">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
+        <t-textarea
+          v-model="cancelForm.cancelReason"
+          placeholder="请填写作废放弃原因"
+          :autosize="{ minRows: 3, maxRows: 5 }"
+        />
+      </div>
     </t-dialog>
 
     <t-dialog
@@ -449,6 +472,11 @@ onMounted(() => {
       @confirm="submitReverse"
     >
       <div class="dialog-stack">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <t-textarea
           v-model="reverseForm.reason"
           placeholder="请填写冲销原因"

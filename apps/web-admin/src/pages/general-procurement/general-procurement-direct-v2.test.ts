@@ -28,7 +28,9 @@ describe("Batch 1 & #680 综合采购直连付款、新旧对齐、办结与报�
     expect(paymentDialog).toContain("直接提交付款审批");
     expect(paymentDialog).toContain("保存为草稿");
     expect(paymentDialog).toContain("<template #footer>");
-    expect(paymentDialog).toContain("max-height: min(65vh, 520px)");
+    expect(paymentDialog).not.toContain("max-height: min(65vh, 520px)");
+    expect(paymentDialog).not.toContain("overflow-y: auto");
+    expect(paymentDialog).toContain("flex-direction: column-reverse");
     expect(paymentDialog).toContain("dialogError");
     expect(paymentDialog).toContain("SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY");
     expect(paymentDialog).toContain("createExpenseClaimWithCapability");

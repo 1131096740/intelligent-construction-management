@@ -20,7 +20,7 @@
           <t-input
             v-model="query"
             class="search-input"
-            size="small"
+            size="medium"
             clearable
             aria-label="搜索关键词"
             placeholder="输入项目、编号、相对方、状态、文件名，可用空格组合"
@@ -47,6 +47,25 @@
         </div>
       </div>
 
+      <div
+        v-if="partialWarning"
+        class="partial-warning"
+        role="alert"
+      >
+        <t-alert
+          theme="warning"
+          :message="partialWarning"
+        />
+        <t-button
+          size="small"
+          variant="outline"
+          :loading="loading"
+          @click="() => loadSearchIndex(true)"
+        >
+          重试失败分类
+        </t-button>
+      </div>
+
       <JgResultState
         :loading="loading"
         :has-results="filteredItems.length > 0"
@@ -55,24 +74,6 @@
         :empty-description="hasSearched ? '请调整关键词或切换上方业务分类后重试。' : '支持按项目、编号、相对方、状态或文件名检索，输入关键词后自动查询。'"
         @retry="() => loadSearchIndex(true)"
       >
-        <div
-          v-if="partialWarning"
-          class="partial-warning"
-          role="alert"
-        >
-          <t-alert
-            theme="warning"
-            :message="partialWarning"
-          />
-          <t-button
-            size="small"
-            variant="outline"
-            :loading="loading"
-            @click="() => loadSearchIndex(true)"
-          >
-            重试失败分类
-          </t-button>
-        </div>
         <div
           v-if="message"
           class="list-message"

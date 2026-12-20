@@ -62,7 +62,7 @@ function handleTabChange(nextValue: string | number) {
 <template>
   <JgWorkbenchShell
     title="老板财务报表中心"
-    subtitle="五大核心财务决策总表闭环：点击任意汇总指标卡片即可穿透核查对应台账与明细。"
+    subtitle="四大核心财务决策总表闭环：点击任意汇总指标卡片即可穿透核查对应台账与明细。"
     skeleton="ledger"
   >
     <template #actions>
@@ -71,31 +71,6 @@ function handleTabChange(nextValue: string | number) {
         appearance="button-primary"
         label="进入内部银行总表 →"
       />
-    </template>
-
-    <template #summary>
-      <t-card
-        class="fr-internal-bank-banner"
-        :bordered="true"
-      >
-        <div class="fr-internal-bank-banner__content">
-          <div class="fr-internal-bank-banner__copy">
-            <span class="fr-internal-bank-banner__eyebrow">资金实盘底座</span>
-            <span class="fr-internal-bank-banner__title">
-              集团资金池与项目内部银行总表
-            </span>
-            <span class="fr-internal-bank-banner__desc">
-              实时核对三家公司对公户余额、项目存池结余与占用净头寸。
-            </span>
-          </div>
-          <JgBusinessRecordLink
-            :to="internalBankLocation"
-            appearance="button-outline"
-            size="small"
-            label="查看对账总表 →"
-          />
-        </div>
-      </t-card>
     </template>
 
     <section class="fr-hub-body">
@@ -126,43 +101,6 @@ function handleTabChange(nextValue: string | number) {
 </template>
 
 <style scoped>
-.fr-internal-bank-banner {
-  background: var(--jg-color-bg-panel);
-}
-
-.fr-internal-bank-banner__content {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-}
-
-.fr-internal-bank-banner__copy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-
-.fr-internal-bank-banner__eyebrow {
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-medium);
-  color: var(--jg-color-brand);
-}
-
-.fr-internal-bank-banner__title {
-  font-size: var(--jg-font-size-section-title);
-  font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
-}
-
-.fr-internal-bank-banner__desc {
-  margin: 0;
-  font-size: var(--jg-font-size-body);
-  color: var(--jg-color-text-secondary);
-}
-
 .fr-hub-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

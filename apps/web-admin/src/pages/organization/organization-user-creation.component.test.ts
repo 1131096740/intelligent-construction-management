@@ -99,7 +99,7 @@ const passthrough = (tag = "div") =>
   defineComponent({
     inheritAttrs: false,
     setup(_props, { attrs, slots }) {
-      return () => h(tag, attrs, [slots.default?.(), slots.operation?.()]);
+      return () => h(tag, attrs, [slots.default?.(), slots.operation?.(), slots.footer?.()]);
     }
   });
 

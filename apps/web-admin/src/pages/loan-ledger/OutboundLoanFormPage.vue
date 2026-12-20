@@ -479,7 +479,7 @@ onMounted(initPage);
           <t-button
             variant="outline"
             :disabled="submitting"
-            @click="router.push('/借款总台账')"
+            @click="router.push(isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账')"
           >
             取消返回
           </t-button>

@@ -2103,7 +2103,7 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .expense-claim-create {
     padding: var(--jg-space-md);
     gap: var(--jg-space-md);

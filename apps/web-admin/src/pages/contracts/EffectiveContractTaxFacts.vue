@@ -73,7 +73,7 @@
           />
         </t-form-item>
       </template>
-      <t-space>
+      <t-space break-line>
         <t-button
           theme="primary"
           :loading="busy"

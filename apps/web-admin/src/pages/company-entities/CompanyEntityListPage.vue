@@ -151,7 +151,12 @@
       </div>
     </section>
 
-    <CompanyEntityFormDrawer v-model="formVisible" :entity="editingEntity" @saved="afterSave" />
+    <CompanyEntityFormDrawer
+      v-model="formVisible"
+      :entity="editingEntity"
+      @dirty-change="formDirty = $event"
+      @saved="afterSave"
+    />
     <t-dialog
       :visible="Boolean(statusEntity)"
       :header="statusEntity?.isActive ? '停用我方公司' : '重新启用我方公司'"
@@ -225,8 +230,9 @@ const mobile = usePersonnelMobile();
 const maintenanceActions = ref<string[]>([]);
 const canMaintain = computed(() => maintenanceActions.value.includes("update_company_entity"));
 const formVisible = ref(false);
+const formDirty = ref(false);
 const companyEntityLeaveGuard = useUnsavedChangesGuard({
-  isDirty: computed(() => formVisible.value),
+  isDirty: computed(() => formVisible.value && formDirty.value),
   message: "我方公司主体资料表单正在编辑中，离开后未保存的内容将丢失，确定要离开吗？"
 });
 const editingEntity = ref<CompanyEntityModel | null>(null);

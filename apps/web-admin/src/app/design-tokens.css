@@ -28,9 +28,23 @@
   --jg-color-text-secondary: #4e5969;
   --jg-color-text-tertiary: #646e7b;
   --jg-color-text-muted: #646e7b;
-  --jg-color-text-zero: #64748b;
+  --jg-color-text-zero: #646e7b;
   --jg-color-text-inverse: #ffffff;
   --jg-color-watermark: rgba(29, 33, 41, 0.055);
+
+  /* Unified z-index scale */
+  --jg-z-table-sticky: 20;
+  --jg-z-summary-bar: 25;
+  --jg-z-batch-bar: 30;
+  --jg-z-sticky-bar: 35;
+  --jg-z-header: 40;
+  --jg-z-drawer: 1500;
+  --jg-z-dialog: 2500;
+  --jg-z-watermark: 2600;
+  --jg-z-lock: 2700;
+  --jg-z-progress: 3000;
+  --jg-z-popup: 5500;
+  --jg-z-message: 6000;
 
   /* Screen lock frosted glass tokens (pure minimal clear frost: 10px + 22% + 400ms) */
   --jg-lock-veil-bg: rgba(15, 23, 42, 0.22);
@@ -446,7 +460,8 @@
   white-space: nowrap;
 }
 
-.jg-money {
+.jg-money,
+.jg-amount {
   font-family: var(--jg-font-family-sans);
   font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
@@ -492,7 +507,7 @@
 .jg-ledger-summary-bar {
   position: sticky;
   bottom: 0;
-  z-index: 4;
+  z-index: var(--jg-z-summary-bar);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
