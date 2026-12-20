@@ -1083,7 +1083,11 @@ describe("任务12 表外已签合同待登记基础（真实HTTP，合成持久
         checks.push({ status: listed.status, contractIds: body.rows?.map(row => row.contractId) });
       }
       expect({ employee: malformedEmployee.status, lists: checks }).toEqual({
-        employee: 404, lists: Array.from({ length: 4 }, () => ({ status: 200, contractIds: [other.contractId] }))
+        employee: 404,
+        lists: [
+          ...Array.from({ length: 3 }, () => ({ status: 200, contractIds: [other.contractId] })),
+          { status: 200, contractIds: [] }
+        ]
       });
       await server.store.prisma.contractVersion.update({ where: { id: draft.created.version.id }, data: { endedAt: terminal?.endedAt } });
       const copied = await fetch(draft.base+"/contracts/"+draft.created.version.id+"/copies", { method: "POST", headers: draft.headers, body: JSON.stringify({ expectedUpdatedAt: new Date().toISOString() }) }); expect(copied.status).toBe(404);
@@ -1267,10 +1271,7 @@ describe("任务12 表外已签合同待登记基础（真实HTTP，合成持久
         contractVersionId: draft.created.version.id, originalSignedNumber: sameAsEmptyLabel, originalSignedNumberState: "available"
       });
       const summary = await list({ ...draft.headers, authorization: `Bearer ${await loginTemplateActor(server, "employee")}` });
-      expect(summary.map(row => row.contractId)).toEqual([generated.contractId]);
-      const summaryRow = rowFor(summary, generated.contractId);
-      expect(summaryRow).toMatchObject({ visibility: "summary", contractNo: sameAsEmptyLabel });
-      for (const key of ["contractVersionId", "originalSignedNumber", "originalSignedNumberState"]) expect(summaryRow).not.toHaveProperty(key);
+      expect(summary).toEqual([]);
 
       // Synthetic persistence returns an invalid stored value at the existing raw-read boundary.
       await server.store.prisma.contractVersion.update({ where: { id: empty.version.id }, data: { originalSignedNumber: "" } });

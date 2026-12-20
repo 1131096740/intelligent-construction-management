@@ -101,9 +101,10 @@ describe("统一更正入口：实际采购批次", () => {
     ).rejects.toThrow("当前账号无权查看该实际采购批次的更正入口");
 
     const paymentUnauthorized = serviceWith({
-      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-director-position", key: "material_director" }]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
       project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ projectId: "proj-1", positionKey: "employee" }]) },
       projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({ id: "pay-1", code: "FK-1", projectId: "proj-1", status: "paid" })
@@ -111,8 +112,25 @@ describe("统一更正入口：实际采购批次", () => {
       $queryRaw: jest.fn().mockResolvedValue([])
     });
     await expect(
-      paymentUnauthorized.service.capability("payment_request", "pay-1", "mat-1")
+      paymentUnauthorized.service.capability("payment_request", "pay-1", "emp-1")
     ).rejects.toThrow("当前账号无权查看该付款单据的财务更正入口");
+
+    const materialReadonly = serviceWith({
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-director-position", key: "material_director" }]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({ id: "pay-1", code: "FK-1", projectId: "proj-1", status: "paid" })
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([{ id: "exec-1", amountCents: 10000n, paidAt: new Date("2026-11-01") }])
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    });
+    await expect(
+      materialReadonly.service.capability("payment_request", "pay-1", "mat-1")
+    ).resolves.toMatchObject({ actions: [] });
   });
 
   it("keeps finance_accountant strictly read-only on payment correction/refund entry actions and routes finance_staff to execution tab", async () => {

@@ -153,13 +153,52 @@ describe("issue #514 private file ACL hardening & exact takeover decimal convers
         })
       },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "contract_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "employee" }])
       }
     });
     const service1 = makeService(txSettlement);
-    // Unrelated contract_staff must not bypass sensitiveBusinessReadAllowed via ArchiveRecord
+    // Unrelated ordinary employee must not bypass sensitiveBusinessReadAllowed via ArchiveRecord
     await expect(
-      service1.assertCanDownloadFile(txSettlement as never, "file-1", "unrelated-contract-staff")
+      service1.assertCanDownloadFile(txSettlement as never, "file-1", "unrelated-employee")
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    const txSettlementSuperAdmin = makeBaseTx({
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue({
+          id: "file-1",
+          bucket: "private-local",
+          objectKey: "uploads/file-1.pdf",
+          originalName: "结算归档.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 128,
+          uploadedByUserId: "system-1",
+          storageStatus: "active"
+        })
+      },
+      archiveRecord: {
+        findFirst: jest.fn().mockResolvedValue({
+          businessType: "settlement",
+          businessId: "set-1"
+        })
+      },
+      settlement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "set-1",
+          projectId: "proj-1",
+          preparedByUserId: "other-staff"
+        })
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ positionId: "pos-sa" }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-sa", key: "super_admin" }])
+      }
+    });
+    const service1Sa = makeService(txSettlementSuperAdmin);
+    await expect(
+      service1Sa.assertCanDownloadFile(txSettlementSuperAdmin as never, "file-1", "super-admin-1")
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     const txPayment = makeBaseTx({
@@ -189,13 +228,51 @@ describe("issue #514 private file ACL hardening & exact takeover decimal convers
         })
       },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "contract_director" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "employee" }])
       }
     });
     const service2 = makeService(txPayment);
-    // Unrelated contract_director must not bypass sensitiveBusinessReadAllowed on payment ArchiveRecord
+    // Unrelated ordinary employee must not bypass sensitiveBusinessReadAllowed on payment ArchiveRecord
     await expect(
-      service2.assertCanDownloadFile(txPayment as never, "file-1", "unrelated-contract-director")
+      service2.assertCanDownloadFile(txPayment as never, "file-1", "unrelated-employee")
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    const txPaymentSuperAdmin = makeBaseTx({
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue({
+          id: "file-1",
+          bucket: "private-local",
+          objectKey: "uploads/file-1.pdf",
+          originalName: "付款归档.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 128,
+          uploadedByUserId: "system-1",
+          storageStatus: "active"
+        })
+      },
+      archiveRecord: {
+        findFirst: jest.fn().mockResolvedValue({
+          businessType: "payment_request",
+          businessId: "pay-1"
+        })
+      },
+      paymentRequest: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pay-1",
+          projectId: "proj-1"
+        })
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ positionId: "pos-sa" }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-sa", key: "super_admin" }])
+      }
+    });
+    const service2Sa = makeService(txPaymentSuperAdmin);
+    await expect(
+      service2Sa.assertCanDownloadFile(txPaymentSuperAdmin as never, "file-1", "super-admin-1")
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 

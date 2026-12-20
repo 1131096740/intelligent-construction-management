@@ -142,7 +142,7 @@ it("资金转款短信沿台账的公司级岗位授权，只转发已登录的�
   const { RetryDutyNotificationDto }=await import("../approval/retry-duty-notification.dto");
   const { createApiValidationPipe }=await import("../validation/api-validation");
   expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController.prototype.list))
-    .toEqual(["finance_staff","finance_director","comprehensive_director","chairman"]);
+    .toEqual(["finance_staff","finance_accountant","finance_director","comprehensive_director","chairman","general_manager","deputy_general_manager"]);
   expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController.prototype.register))
     .toEqual(["finance_staff","finance_director","comprehensive_director"]);
   expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY,FundAccountTransferController.prototype.dutySmsStatus))

@@ -508,18 +508,26 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     ).rejects.toThrow("更正后超过有效合同可付总额，当前最多可更正为 50,000.00 元");
   });
 
-  it("blocks super_admin and non-finance company roles from reading payment corrections via listForPayment (P1-2)", async () => {
-    const buildReadService = (globalRole: string) => {
+  it("blocks super_admin and ordinary non-participant employee from reading payment corrections via listForPayment while allowing read-only ledger roles (P1-2)", async () => {
+    const buildReadService = (role: string, scope: "global" | "project" = "global") => {
       const tx = {
         user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
         userPosition: {
           findMany: jest.fn(({ where }: { where: { projectId: string | null } }) =>
-            Promise.resolve(where.projectId === null ? [{ positionId: "pos-1", projectId: null }] : [])
+            Promise.resolve(
+              scope === "global"
+                ? (where.projectId === null ? [{ positionId: "pos-1", projectId: null }] : [])
+                : (where.projectId === "proj-1" ? [{ positionId: "pos-1", projectId: "proj-1" }] : [])
+            )
           )
         },
-        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue(
+            scope === "project" ? [{ projectId: "proj-1", positionKey: role }] : []
+          )
+        },
         projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
-        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-1", key: globalRole }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-1", key: role }]) },
         project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1" }]) },
         paymentRequest: {
           findFirst: jest.fn().mockResolvedValue({ id: "pay-1", code: "FK-1", projectId: "proj-1" })
@@ -536,9 +544,13 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     await expect(buildReadService("super_admin").listForPayment("pay-1", "sa-1")).rejects.toThrow(
       "系统管理员账号不可查看业务付款实付更正记录"
     );
-    await expect(buildReadService("material_director").listForPayment("pay-1", "mat-1")).rejects.toThrow(
+    await expect(buildReadService("employee", "project").listForPayment("pay-1", "emp-1")).rejects.toThrow(
       "当前账号无权查看该付款申请的实付更正记录"
     );
+    await expect(buildReadService("material_director").listForPayment("pay-1", "mat-1")).resolves.toEqual({
+      paymentId: "pay-1",
+      items: []
+    });
     await expect(buildReadService("finance_director").listForPayment("pay-1", "fin-1")).resolves.toEqual({
       paymentId: "pay-1",
       items: []
