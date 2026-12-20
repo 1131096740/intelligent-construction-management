@@ -616,7 +616,8 @@ const openingFormErrorTick = ref(0);
 watch(openingFormErrorTick, () => {
   if (!formError.value) return;
   void nextTick(() => {
-    openingFormErrorRef.value?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    const dialogBody = openingFormErrorRef.value?.closest?.(".t-dialog__body");
+    if (dialogBody) dialogBody.scrollTop = 0;
   });
 });
 const balanceFormValidationError = computed(() => {

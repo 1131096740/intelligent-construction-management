@@ -12,8 +12,8 @@ import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { formatYuanDisplay } from "../../lib/money";
 
-const props = defineProps<{ canOperate?: boolean }>();
-const canOperate = computed(() => props.canOperate !== false);
+const props = withDefaults(defineProps<{ canOperate?: boolean }>(), { canOperate: true });
+const canOperate = computed(() => props.canOperate);
 
 const auth = useAuthStore();
 const actor = computed(() => auth.user?.id ?? "");

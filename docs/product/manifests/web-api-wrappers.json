@@ -8058,6 +8058,7 @@
         "apps/web-admin/src/pages/contracts/workbench/SimpleContractAttachments.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
@@ -21021,6 +21022,7 @@
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
         "apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue",
+        "apps/web-admin/src/pages/contracts/components/ContractWorkbenchClassificationHub.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",

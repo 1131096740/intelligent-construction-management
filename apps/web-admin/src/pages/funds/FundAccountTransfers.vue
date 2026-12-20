@@ -11,12 +11,15 @@ import { formatYuanDisplay } from "../../lib/money";
 import { useAuthStore } from "../../auth/auth.store";
 import { readFundTransferCommand, submitFundTransferCommand, type FundTransferCommand } from "./fund-transfer-command";
 
-const props = defineProps<{
-  accounts: FundAccount[];
-  projects: Array<{ id: string; name: string }>;
-  accountLoading: boolean;
-  canOperate?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    accounts: FundAccount[];
+    projects: Array<{ id: string; name: string }>;
+    accountLoading: boolean;
+    canOperate?: boolean;
+  }>(),
+  { canOperate: true }
+);
 const canOperate = computed(() => props.canOperate !== false);
 const emit = defineEmits<{ refreshAccounts: [] }>();
 const auth = useAuthStore();
