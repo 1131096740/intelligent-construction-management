@@ -378,11 +378,11 @@ onMounted(load);
           </div>
           <div><dt>回流来源类型</dt><dd>{{ detail.sourceKindLabel }}</dd></div>
           <div><dt>实际到账日期</dt><dd class="jg-mono-code">{{ detail.receivedOn }}</dd></div>
-          <div><dt>回流对应金额</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.grossReturnedAmountYuan) }}</dd></div>
-          <div><dt>实收现金金额</dt><dd class="jg-amount">{{ formatLedgerMoney(detail.netCashReceivedYuan) }}</dd></div>
+          <div><dt>回流对应金额</dt><dd class="jg-money">{{ formatLedgerMoney(detail.grossReturnedAmountYuan) }}</dd></div>
+          <div><dt>实收现金金额</dt><dd class="jg-money">{{ formatLedgerMoney(detail.netCashReceivedYuan) }}</dd></div>
           <div>
             <dt>手续费</dt>
-            <dd class="jg-amount">
+            <dd class="jg-money">
               {{ formatLedgerMoney(detail.handlingFeeAmountYuan) }}
               <span v-if="!detail.project">（归公司日常资金费用，不挂单一项目成本）</span>
             </dd>
@@ -453,6 +453,11 @@ onMounted(load);
       @confirm="submitConfirm"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>确认后该笔历史项目现金回流将正式生效（不动当前公共现金余额），并同步更新项目经营台账。</p>
         <t-textarea
           v-model="confirmForm.reviewNote"
@@ -469,6 +474,11 @@ onMounted(load);
       @confirm="submitReturn"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <t-textarea
           v-model="returnForm.returnReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
@@ -484,6 +494,11 @@ onMounted(load);
       @confirm="submitCancel"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。若该笔实为核对日后到账，作废后可重新新建实时入账单。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
@@ -500,6 +515,11 @@ onMounted(load);
       @confirm="submitReverse"
     >
       <div class="fund-receipt-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>冲销作废为高危不可逆操作，必须输入本人当前登录密码二次确认。</p>
         <t-textarea
           v-model="reverseForm.reason"

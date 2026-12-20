@@ -288,12 +288,14 @@ function syncFormDefaults(data: TemporaryContractAdvanceDetailReadModel) {
   if (data.bindableContracts.length && !data.bindableContracts.some((c) => c.contractId === bindContractId.value)) {
     bindContractId.value = data.bindableContracts[0].contractId;
   }
+  defaultBindContractId.value = bindContractId.value;
   const available = BigInt(data.item.availableForClosureCents);
   bindAmountYuan.value = available > 0n ? centsToPlainYuan(available.toString()) : "";
 
   // Refund defaults
   const refundableExec = data.executions.find((e) => BigInt(e.refundableAmountCents) > 0n);
   refundExecutionId.value = refundableExec?.id ?? "";
+  defaultRefundExecutionId.value = refundExecutionId.value;
   refundAmountYuan.value = refundableExec
     ? centsToPlainYuan(refundableExec.refundableAmountCents)
     : "";
@@ -720,6 +722,7 @@ const activeClosureTab = ref<"bind" | "refund" | "expense">("bind");
 
 // Exit 1: Bind to Effective Contract
 const bindContractId = ref("");
+const defaultBindContractId = ref("");
 const bindAmountYuan = ref("");
 const bindNote = ref("");
 const bindSubmitting = ref(false);
@@ -843,6 +846,7 @@ async function submitBindContract(values: { password: string }) {
 
 // Exit 2: Counterparty Refund
 const refundExecutionId = ref("");
+const defaultRefundExecutionId = ref("");
 const refundReceivedAt = ref("");
 const refundAmountYuan = ref("");
 const refundVoucher = ref<{ id: string; originalName: string } | null>(null);
@@ -992,9 +996,9 @@ useUnsavedChangesGuard({
       approveComment.value.trim() ||
       approveSelfReason.value.trim() ||
       execNote.value.trim() ||
-      bindContractId.value ||
+      bindContractId.value !== defaultBindContractId.value ||
       bindNote.value.trim() ||
-      refundExecutionId.value ||
+      refundExecutionId.value !== defaultRefundExecutionId.value ||
       refundReason.value.trim() ||
       expenseReason.value.trim()
     )

@@ -559,7 +559,7 @@ onMounted(load);
           </div>
           <div>
             <dt>实际归还本金金额</dt>
-            <dd class="jg-amount">{{ formatLedgerMoney(detail.amountYuan) }}</dd>
+            <dd class="jg-money">{{ formatLedgerMoney(detail.amountYuan) }}</dd>
           </div>
           <div>
             <dt>实际付款日期</dt>
@@ -618,7 +618,7 @@ onMounted(load);
             :key="line.id"
           >
             <span>{{ line.sourceBatch?.sourceName || '原资金来源批次' }}</span>
-            <strong class="jg-amount">{{ formatLedgerMoney(line.amountYuan) }}</strong>
+            <strong class="jg-money">{{ formatLedgerMoney(line.amountYuan) }}</strong>
           </li>
         </ul>
       </t-card>
@@ -680,6 +680,11 @@ onMounted(load);
       @confirm="submitConfirm"
     >
       <div class="principal-backfill-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p v-if="confirmNeedsDeduction">
           本单为「核对后实付（扣减当前余额）」，确认后将按最新登记实时扣减付款账户余额并冲抵原出资方待还本金，必须核对资金来源批次并输入本人当前登录密码。
         </p>
@@ -700,8 +705,8 @@ onMounted(load);
           >
             <div class="principal-backfill-detail__confirm-sources-head">
               <span>
-                账户可用余额：<strong class="jg-amount">{{ formatLedgerMoney(confirmAccountOption.balanceYuan) }}</strong>
-                · 已分摊：<strong class="jg-amount">{{ formatLedgerMoney(formatTenThousandthsToDecimal(confirmAllocatedUnits)) }}</strong>
+                账户可用余额：<strong class="jg-money">{{ formatLedgerMoney(confirmAccountOption.balanceYuan) }}</strong>
+                · 已分摊：<strong class="jg-money">{{ formatLedgerMoney(formatTenThousandthsToDecimal(confirmAllocatedUnits)) }}</strong>
                 / {{ formatLedgerMoney(detail?.amountYuan ?? null) }}
               </span>
               <t-button
@@ -752,6 +757,11 @@ onMounted(load);
       @confirm="submitReturn"
     >
       <div class="principal-backfill-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <t-textarea
           v-model="returnForm.returnReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
@@ -767,6 +777,11 @@ onMounted(load);
       @confirm="submitCancel"
     >
       <div class="principal-backfill-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
@@ -783,6 +798,11 @@ onMounted(load);
       @confirm="submitReverse"
     >
       <div class="principal-backfill-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>
           冲销作废为不可逆高危操作：将自动重算原出资方的滚动待还本金（若本单曾扣减系统账户余额，将同步精确回补原来源批次与账户余额），必须输入本人当前登录密码二次确认。
         </p>
@@ -912,5 +932,11 @@ onMounted(load);
   gap: var(--jg-space-sm);
   align-items: center;
   font-size: var(--jg-font-size-body);
+}
+
+@media (max-width: 767px) {
+  .principal-backfill-detail__source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

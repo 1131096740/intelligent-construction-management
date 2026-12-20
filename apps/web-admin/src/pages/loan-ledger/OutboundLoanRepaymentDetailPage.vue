@@ -622,6 +622,11 @@ onMounted(load);
       @closed="() => { if (!confirmDialogVisible) { confirmForm.reviewNote = ''; confirmForm.confirmationPassword = ''; } }"
     >
       <div class="repayment-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p v-if="confirmNeedsBalanceAdd">
           本单为「核对后实收（增加当前余额）」，确认后将按账户最新登记版本实时增加余额并新建资金来源批次，同时冲抵借款人待还本金；必须输入本人当前登录密码二次确认。
         </p>
@@ -656,6 +661,11 @@ onMounted(load);
       @closed="() => { if (!returnDialogVisible) { returnForm.returnReason = ''; } }"
     >
       <div class="repayment-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <t-textarea
           v-model="returnForm.returnReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
@@ -675,6 +685,11 @@ onMounted(load);
       @closed="() => { if (!cancelDialogVisible) { cancelForm.cancelReason = ''; } }"
     >
       <div class="repayment-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
@@ -695,6 +710,11 @@ onMounted(load);
       @closed="() => { if (!reverseDialogVisible) { reverseForm.reason = ''; reverseForm.confirmationPassword = ''; } }"
     >
       <div class="repayment-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>
           冲销作废为不可逆高危操作：将自动重算借款人的滚动待还本金（若本单曾增加系统账户余额，将同步校验来源批次未被占用并精确回扣余额），必须输入本人当前登录密码二次确认。
         </p>

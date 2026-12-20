@@ -791,12 +791,12 @@ async function submitReversePayment() {
             </div>
 
             <div class="principal-returns__origin-nums">
-              <span>有效本金：<strong class="jg-amount">{{ formatLedgerMoney(origin.effectivePrincipalYuan) }}</strong></span>
-              <span>补录滚动抵扣：<strong class="jg-amount">{{ formatLedgerMoney(origin.backfillAllocatedYuan) }}</strong></span>
-              <span>正式已还：<strong class="jg-amount">{{ formatLedgerMoney(origin.formalPaidYuan) }}</strong></span>
-              <span>在途占额：<strong class="jg-amount">{{ formatLedgerMoney(origin.formalReservedYuan) }}</strong></span>
-              <span>剩余待还：<strong class="jg-amount">{{ formatLedgerMoney(origin.remainingPrincipalYuan) }}</strong></span>
-              <span>可发起申请：<strong class="jg-amount">{{ formatLedgerMoney(origin.availableForFormalApplyYuan) }}</strong></span>
+              <span>有效本金：<strong class="jg-money">{{ formatLedgerMoney(origin.effectivePrincipalYuan) }}</strong></span>
+              <span>补录滚动抵扣：<strong class="jg-money">{{ formatLedgerMoney(origin.backfillAllocatedYuan) }}</strong></span>
+              <span>正式已还：<strong class="jg-money">{{ formatLedgerMoney(origin.formalPaidYuan) }}</strong></span>
+              <span>在途占额：<strong class="jg-money">{{ formatLedgerMoney(origin.formalReservedYuan) }}</strong></span>
+              <span>剩余待还：<strong class="jg-money">{{ formatLedgerMoney(origin.remainingPrincipalYuan) }}</strong></span>
+              <span>可发起申请：<strong class="jg-money">{{ formatLedgerMoney(origin.availableForFormalApplyYuan) }}</strong></span>
             </div>
 
             <template v-if="sourceByKey.get(`${origin.sourceKind}:${origin.sourceId}`)?.applications.length">
@@ -947,7 +947,7 @@ async function submitReversePayment() {
                 :label="bf.code"
                 :new-tab="true"
               />
-              <strong class="jg-amount">{{ formatLedgerMoney(bf.amountYuan) }}</strong>
+              <strong class="jg-money">{{ formatLedgerMoney(bf.amountYuan) }}</strong>
               <t-tag
                 size="small"
                 :theme="backfillStatusTheme(bf.status)"

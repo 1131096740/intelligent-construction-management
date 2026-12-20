@@ -588,6 +588,14 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             >
               第三方代还
             </t-tag>
+            <t-tag
+              v-if="hasThirdPartyPayerNote(row)"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              第三方代还
+            </t-tag>
             <span
               v-if="row.businessCode"
               class="fund-ledger__code jg-mono-code"
@@ -780,7 +788,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
       class="fund-ledger__mobile-list"
     >
       <article
-        v-for="row in filteredEntries"
+        v-for="row in sortedEntries"
         :key="row.id"
         class="fund-ledger__mobile-card"
       >
@@ -808,6 +816,14 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               size="small"
             >
               第三方代收
+            </t-tag>
+            <t-tag
+              v-if="hasThirdPartyPayerNote(row)"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              第三方代还
             </t-tag>
             <span class="fund-ledger__date jg-mono-code">{{ row.occurredDate }}</span>
           </div>

@@ -982,6 +982,11 @@ async function sha256File(file: File) {
         label-align="top"
         class="draft-form"
       >
+        <t-alert
+          v-if="errorMessage"
+          theme="error"
+          :message="errorMessage"
+        />
         <t-form-item label="业务编号">
           <t-input v-model="draft.businessCode" placeholder="例如 DJ-202612-001" />
         </t-form-item>

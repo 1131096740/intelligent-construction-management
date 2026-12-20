@@ -561,11 +561,11 @@ onMounted(initPage);
           </span>
           <span>
             当前登记余额：
-            <strong class="jg-amount">{{ formatLedgerMoney(selectedAccountMeta.currentBalanceYuan) }}</strong>
+            <strong class="jg-money">{{ formatLedgerMoney(selectedAccountMeta.currentBalanceYuan) }}</strong>
           </span>
           <span>
             当前可用余额：
-            <strong class="jg-amount">{{ formatLedgerMoney(selectedAccountMeta.availableBalanceYuan) }}</strong>
+            <strong class="jg-money">{{ formatLedgerMoney(selectedAccountMeta.availableBalanceYuan) }}</strong>
           </span>
         </div>
 
@@ -737,7 +737,7 @@ onMounted(initPage);
               </t-tag>
             </div>
             <div class="bank-fee-form__plan-amounts">
-              <span>本次扣减：<strong class="jg-amount">{{ formatLedgerMoney(item.amountYuan) }}</strong></span>
+              <span>本次扣减：<strong class="jg-money">{{ formatLedgerMoney(item.amountYuan) }}</strong></span>
               <span class="bank-fee-form__hint">
                 扣后该批次剩余 {{ formatLedgerMoney(item.remainingAfterYuan) }}
               </span>
@@ -745,7 +745,7 @@ onMounted(initPage);
           </div>
           <div class="bank-fee-form__plan-summary">
             <span>扣费后预计账户可用余额：</span>
-            <strong class="jg-amount">
+            <strong class="jg-money">
               {{ formatLedgerMoney(activeAllocationPreview.plan.remainingAccountBalanceYuan) }}
             </strong>
           </div>
@@ -787,7 +787,7 @@ onMounted(initPage);
             class="bank-fee-form__plan-summary"
           >
             <span>手工分摊校验通过，扣费后预计账户可用余额：</span>
-            <strong class="jg-amount">
+            <strong class="jg-money">
               {{ formatLedgerMoney(activeAllocationPreview.plan.remainingAccountBalanceYuan) }}
             </strong>
           </div>

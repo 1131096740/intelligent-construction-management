@@ -314,11 +314,23 @@ function submitWithdraw() {
       @closed="() => { if (!rejectDialogVisible) { form.reason = ''; } }"
     >
       <div class="outbound-loan-approval-panel__dialog">
+        <t-alert
+          v-if="localError"
+          theme="error"
+          :message="localError"
+        />
         <p>驳回后本轮审批将立即终止，请确认驳回原因准确清晰。</p>
         <t-textarea
           v-model="form.reason"
           :autosize="{ minRows: 2, maxRows: 4 }"
           placeholder="请输入驳回原因（必填）"
+        />
+        <t-input
+          v-if="requiresSelfPassword"
+          v-model="form.confirmationPassword"
+          type="password"
+          autocomplete="off"
+          placeholder="本人单据自审操作请输入当前登录密码二次确认"
         />
       </div>
     </t-dialog>
@@ -334,6 +346,11 @@ function submitWithdraw() {
       @closed="() => { if (!withdrawDialogVisible) { form.withdrawReason = ''; } }"
     >
       <div class="outbound-loan-approval-panel__dialog">
+        <t-alert
+          v-if="localError"
+          theme="error"
+          :message="localError"
+        />
         <p>撤回后审批流程将终止，请填写撤回原因。</p>
         <t-textarea
           v-model="form.withdrawReason"

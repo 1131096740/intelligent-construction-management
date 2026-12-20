@@ -61,7 +61,9 @@ const reverseForm = reactive({
 });
 
 const isFinanceDirector = computed(() =>
-  (auth.user?.roleKeys ?? []).includes("finance_director")
+  [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])].includes(
+    "finance_director"
+  )
 );
 
 const statusTone = computed(() => {
@@ -444,7 +446,7 @@ onMounted(load);
           </div>
           <div>
             <dt>扣费金额</dt>
-            <dd class="jg-amount">{{ formatLedgerMoney(detail.amountYuan) }}</dd>
+            <dd class="jg-money">{{ formatLedgerMoney(detail.amountYuan) }}</dd>
           </div>
           <div v-if="detail.entryMode === 'attached_to_payment'">
             <dt>关联原出款单</dt>
@@ -515,7 +517,7 @@ onMounted(load);
             class="bank-fee-detail__alloc-row"
           >
             <span>{{ formatBankFeeSourceBatchLabel(alloc) }}</span>
-            <strong class="jg-amount">{{ formatLedgerMoney(alloc.amountYuan) }}</strong>
+            <strong class="jg-money">{{ formatLedgerMoney(alloc.amountYuan) }}</strong>
           </div>
         </div>
       </t-card>
@@ -532,15 +534,15 @@ onMounted(load);
           </div>
           <div>
             <dt>年度已生效累计金额</dt>
-            <dd class="jg-amount">{{ formatLedgerMoney(yearSummary.totalConfirmedAmountYuan) }}</dd>
+            <dd class="jg-money">{{ formatLedgerMoney(yearSummary.totalConfirmedAmountYuan) }}</dd>
           </div>
           <div>
             <dt>其中核对日后实扣（{{ yearSummary.confirmedPostOpeningCount }} 笔）</dt>
-            <dd class="jg-amount">{{ formatLedgerMoney(yearSummary.confirmedPostOpeningAmountYuan) }}</dd>
+            <dd class="jg-money">{{ formatLedgerMoney(yearSummary.confirmedPostOpeningAmountYuan) }}</dd>
           </div>
           <div>
             <dt>其中核对日前已含期初（{{ yearSummary.confirmedIncludedInOpeningCount }} 笔）</dt>
-            <dd class="jg-amount">{{ formatLedgerMoney(yearSummary.confirmedIncludedInOpeningAmountYuan) }}</dd>
+            <dd class="jg-money">{{ formatLedgerMoney(yearSummary.confirmedIncludedInOpeningAmountYuan) }}</dd>
           </div>
         </dl>
       </t-card>
@@ -590,6 +592,11 @@ onMounted(load);
       @confirm="submitConfirm"
     >
       <div class="bank-fee-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>确认后该笔核对日前历史银行扣费将正式生效（不动当前账户余额），纳入公司财务费用台账统计。</p>
         <t-textarea
           v-model="confirmForm.reviewNote"
@@ -606,6 +613,11 @@ onMounted(load);
       @confirm="submitReturn"
     >
       <div class="bank-fee-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <t-textarea
           v-model="returnForm.returnReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
@@ -621,6 +633,11 @@ onMounted(load);
       @confirm="submitCancel"
     >
       <div class="bank-fee-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>作废放弃后本单据仅留痕归档，不可再修改或生效。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
@@ -637,6 +654,11 @@ onMounted(load);
       @confirm="submitReverse"
     >
       <div class="bank-fee-detail__dialog-body">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
         <p>冲销作废为高危不可逆操作，必须输入本人当前登录密码二次确认（若为核对日后实扣将精准回补原来源后代批次余额）。</p>
         <t-textarea
           v-model="reverseForm.reason"

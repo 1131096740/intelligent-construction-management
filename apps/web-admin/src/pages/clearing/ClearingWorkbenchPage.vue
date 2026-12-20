@@ -1430,6 +1430,11 @@ function formatCompactDateTime(value: string | null | undefined) {
       @closed="handleCaseDialogClosed"
     >
       <t-form label-align="top">
+        <t-alert
+          v-if="errorMessage"
+          theme="error"
+          :message="errorMessage"
+        />
         <BusinessEntryForm
           v-model="caseEntryPayload"
           :definition="CLEARING_CASE_ENTRY_DEFINITION"
@@ -1456,6 +1461,11 @@ function formatCompactDateTime(value: string | null | undefined) {
       @closed="handleEventDialogClosed"
     >
       <t-form label-align="top">
+        <t-alert
+          v-if="errorMessage"
+          theme="error"
+          :message="errorMessage"
+        />
         <BusinessEntryForm
           v-model="eventEntryPayload"
           :definition="activeEventDefinition"
@@ -1634,6 +1644,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .card-fields > div { display: flex; justify-content: space-between; gap: var(--jg-space-sm); }
 
 @media (max-width: 767px) {
+  .case-facts { grid-template-columns: 1fr; }
   .desktop-tables { display: none; }
   .clearing-filter-project,
   .clearing-mobile-case-picker { width: 100%; }

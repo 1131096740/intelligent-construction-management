@@ -23,9 +23,8 @@
     >
       <template #actions>
         <t-button
-          v-if="openedFromPaymentLedger"
           variant="outline"
-          @click="router.back()"
+          @click="goBackToPaymentLedger"
         >
           返回付款台账
         </t-button>
@@ -100,7 +99,7 @@
               size="small"
               theme="primary"
               variant="outline"
-              :loading="actionBusy === 'approvalForm'"
+              :loading="actionBusy === 'parentPlanApprovalForm'"
               data-testid="payment-detail-parent-plan-pdf-btn"
               @click="downloadParentPlanApprovalPdf"
             >
@@ -141,7 +140,7 @@
       <template v-if="paymentReviewEnabled">
         <dl class="payment-review-facts" aria-label="付款审批摘要">
           <div>
-            <dt>申请金额 <JgBusinessHelp term="已批待付" /></dt>
+            <dt>申请金额</dt>
             <dd class="payment-review-facts__amount">{{ paymentRequestedAmountView }}</dd>
           </div>
           <div>
@@ -187,12 +186,6 @@
           :base-info="paymentBaseInfoUniqueView"
           :trace-rules="paymentTraceRulesView"
           :execution-block-message="paymentExecutionBlockMessageView"
-        />
-        <JgInvoiceSlotCard
-          :reference-amount-yuan="paymentRequestedAmountInput"
-          :payment-agreement-text="paymentAgreementTextView"
-          :structured-requires-invoice="paymentStructuredRequiresInvoiceView"
-          title="本单发票信息与税额辅助核对（选填）"
         />
       </template>
 
@@ -680,35 +673,37 @@
               <p>按实付记录核对付款凭证、已入账与未入账金额。</p>
             </div>
           </header>
-          <t-table
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :columns="paymentExecutionCoverageColumns"
-            :data="paymentExecutionCoverageRowsView"
-            empty="暂无实付或入账记录"
-          >
-            <template #executionCode="{ row }">
-              <span class="payment-nowrap">{{ row.executionCode }}</span>
-            </template>
-            <template #paidAt="{ row }">
-              <span
-                class="payment-nowrap"
-                :title="row.paidAtRaw ? formatBeijingDateTime(row.paidAtRaw, { seconds: true }) : undefined"
-              >
-                {{ row.paidAt }}
-              </span>
-            </template>
-            <template #paidAmount="{ row }">
-              <span class="payment-nowrap">{{ row.paidAmount }}</span>
-            </template>
-            <template #financeRecordedAmount="{ row }">
-              <span class="payment-nowrap">{{ row.financeRecordedAmount }}</span>
-            </template>
-            <template #unrecordedAmount="{ row }">
-              <span class="payment-nowrap">{{ row.unrecordedAmount }}</span>
-            </template>
-          </t-table>
+          <div class="jg-table-region">
+            <t-table
+              row-key="id"
+              size="small"
+              table-layout="fixed"
+              :columns="paymentExecutionCoverageColumns"
+              :data="paymentExecutionCoverageRowsView"
+              empty="暂无实付或入账记录"
+            >
+              <template #executionCode="{ row }">
+                <span class="payment-nowrap">{{ row.executionCode }}</span>
+              </template>
+              <template #paidAt="{ row }">
+                <span
+                  class="payment-nowrap"
+                  :title="row.paidAtRaw ? formatBeijingDateTime(row.paidAtRaw, { seconds: true }) : undefined"
+                >
+                  {{ row.paidAt }}
+                </span>
+              </template>
+              <template #paidAmount="{ row }">
+                <span class="payment-nowrap">{{ row.paidAmount }}</span>
+              </template>
+              <template #financeRecordedAmount="{ row }">
+                <span class="payment-nowrap">{{ row.financeRecordedAmount }}</span>
+              </template>
+              <template #unrecordedAmount="{ row }">
+                <span class="payment-nowrap">{{ row.unrecordedAmount }}</span>
+              </template>
+            </t-table>
+          </div>
         </section>
 
         <section class="content-panel table-panel">
@@ -718,14 +713,16 @@
               <p>按系统台账核对各笔实付的来源分摊与抵扣。</p>
             </div>
           </header>
-          <t-table
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :columns="paymentExecutionAllocationColumns"
-            :data="paymentExecutionAllocationRowsView"
-            empty="暂无实付分摊数据"
-          />
+          <div class="jg-table-region">
+            <t-table
+              row-key="id"
+              size="small"
+              table-layout="fixed"
+              :columns="paymentExecutionAllocationColumns"
+              :data="paymentExecutionAllocationRowsView"
+              empty="暂无实付分摊数据"
+            />
+          </div>
         </section>
       </section>
 
@@ -824,7 +821,11 @@
 </template>
 
 <script setup lang="ts">
-import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-domain";
+import {
+  chinaDateTimeInput,
+  PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
+  requiredPastChinaDate
+} from "@jiangkong/shared-domain";
 import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
@@ -836,8 +837,6 @@ import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vu
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
-import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
-import JgInvoiceSlotCard from "../../components/JgInvoiceSlotCard.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -851,6 +850,7 @@ import {
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { fetchPaymentPlanDetail } from "../../api/payment-plan.api";
 import {
   createPrivateFileDownloadTicket,
   createPaymentExecutionRecordAttemptState,
@@ -996,6 +996,13 @@ const openedFromPaymentLedger = computed(() => {
   return state?.paymentLedgerOrigin === routePaymentId() &&
     typeof state.back === "string" && state.back.split("?")[0] === "/付款管理";
 });
+function goBackToPaymentLedger() {
+  if (openedFromPaymentLedger.value) {
+    router.back();
+    return;
+  }
+  void router.push("/付款管理");
+}
 const currentPaymentRouteId = computed(routePaymentId);
 const paymentDetail = ref<PaymentLifecycleDetailReadModel | null>(null);
 const paymentApprovalCapability =
@@ -1171,19 +1178,6 @@ const paymentRequestedAmountView = computed(() =>
 const paymentRequestedAmountInput = computed(() => {
   const value = paymentRequestedAmountView.value.replace(/[¥￥,]/gu, "").trim();
   return /^\d+(?:\.\d{1,2})?$/u.test(value) ? value : "";
-});
-const paymentAgreementTextView = computed(() =>
-  paymentBaseInfoView.value
-    .filter((item) => item.label.includes("付款约定"))
-    .map((item) => item.value)
-    .join("；")
-);
-const paymentStructuredRequiresInvoiceView = computed<boolean | null>(() => {
-  const invoiceItem = paymentBaseInfoView.value.find((item) => item.label === "发票要求");
-  if (!invoiceItem) return null;
-  if (invoiceItem.value.includes("需提供发票")) return true;
-  if (invoiceItem.value.includes("不要求发票")) return false;
-  return null;
 });
 const paymentReviewPayeeView = computed(() =>
   paymentBaseInfoView.value.find((item) => ["收款方", "收款方名称", "收款单位"].includes(item.label))?.value || "未登记"
@@ -2606,8 +2600,15 @@ const paymentPlanSourceNoticeMessage = computed(() => {
 });
 
 function downloadParentPlanApprovalPdf() {
-  if (!paymentDetail.value?.paymentPlanId) return;
-  return requestApprovalFormDownload();
+  const planId = paymentDetail.value?.paymentPlanId;
+  if (!planId) return;
+  return runPaymentAction("parentPlanApprovalForm", async () => {
+    const capability = await fetchPaymentPlanDetail(planId);
+    if (!capability.availableActions.canDownloadPdf) {
+      throw new Error("当前状态或岗位无权下载父资金计划审批单 PDF");
+    }
+    return downloadApprovalFormRequest(PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE, planId, {});
+  });
 }
 
 async function generatePaymentPdfArchiveWithCapability(paymentId: string) {
@@ -2849,6 +2850,12 @@ onBeforeUnmount(() => {
 .action-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-md);
+}
+
+@media (max-width: 767px) {
+  .action-fields {
+    grid-template-columns: 1fr;
+  }
 }
 
 .payment-inline-approval-wrap {

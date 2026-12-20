@@ -79,11 +79,10 @@ function rowPaymentActionLabel(row: FundsWorkbenchItem): string {
   const isPublicCashRow = row.payerName === "公共现金" || row.payerName === "公共现金（现金账户）";
   return resolvePaymentSubmitLabel("登记实付", isDirectorProxyRole.value && !isPublicCashRow);
 }
-const canRegisterConstructionPayment = computed(
-  () =>
-    auth.user?.roleKeys.some((role) =>
-      ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
-    ) ?? false
+const canRegisterConstructionPayment = computed(() =>
+  effectiveRoles.value.some((role) =>
+    ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
+  )
 );
 const VALID_FUNDS_VIEWS: readonly FundsWorkbenchView[] = [
   "all",

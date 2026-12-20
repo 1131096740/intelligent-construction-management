@@ -688,7 +688,7 @@ async function submitDisbursement() {
             variant="text"
             size="small"
             :disabled="submitting"
-            @click="voucherFile = null"
+            @click="voucherFile = null; stagedVoucherFiles = []"
           >
             移除
           </t-button>

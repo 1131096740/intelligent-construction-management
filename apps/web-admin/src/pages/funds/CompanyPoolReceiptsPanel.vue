@@ -138,47 +138,49 @@ onMounted(() => {
     <t-alert v-if="error" theme="error" :message="error" class="panel-alert" />
 
     <t-loading :loading="loading">
-      <t-table
-        :data="records"
-        row-key="id"
-        :bordered="true"
-        :hover="true"
-        :columns="[
-          { colKey: 'code', title: '单号 / 到账日', width: 170 },
-          { colKey: 'accountName', title: '入账账户 / 口径', minWidth: 180 },
-          { colKey: 'receiptCategoryLabel', title: '类别 / 来源说明', minWidth: 210 },
-          { colKey: 'payerName', title: '付款方', minWidth: 150 },
-          { colKey: 'amountYuan', title: '金额（元）', width: 145, align: 'right' },
-          { colKey: 'status', title: '状态', width: 130 },
-          { colKey: 'actions', title: '操作', width: 100 }
-        ]"
-      >
-        <template #code="{ row }">
-          <div class="cell-primary">{{ row.code }}</div>
-          <div class="cell-secondary">{{ row.receivedOn }}</div>
-        </template>
-        <template #accountName="{ row }">
-          <div class="cell-primary">{{ row.accountName }}</div>
-          <div class="cell-secondary">{{ row.openingTreatmentLabel }}</div>
-        </template>
-        <template #receiptCategoryLabel="{ row }">
-          <div class="cell-primary">{{ row.receiptCategoryLabel }}</div>
-          <div class="cell-secondary">{{ row.sourceLabel }}</div>
-        </template>
-        <template #amountYuan="{ row }">
-          <span class="amount-cell">{{ formatLedgerMoney(row.amountYuan) }}</span>
-        </template>
-        <template #status="{ row }">
-          <t-tag :theme="statusTheme(row.status)" variant="light">
-            {{ row.statusLabel }}
-          </t-tag>
-        </template>
-        <template #actions="{ row }">
-          <t-button size="small" variant="text" theme="primary" @click="openDetail(row.id)">
-            查看详情
-          </t-button>
-        </template>
-      </t-table>
+      <div class="jg-table-region">
+        <t-table
+          :data="records"
+          row-key="id"
+          :bordered="true"
+          :hover="true"
+          :columns="[
+            { colKey: 'code', title: '单号 / 到账日', width: 170 },
+            { colKey: 'accountName', title: '入账账户 / 口径', minWidth: 180 },
+            { colKey: 'receiptCategoryLabel', title: '类别 / 来源说明', minWidth: 210 },
+            { colKey: 'payerName', title: '付款方', minWidth: 150 },
+            { colKey: 'amountYuan', title: '金额（元）', width: 145, align: 'right' },
+            { colKey: 'status', title: '状态', width: 130 },
+            { colKey: 'actions', title: '操作', width: 100 }
+          ]"
+        >
+          <template #code="{ row }">
+            <div class="cell-primary">{{ row.code }}</div>
+            <div class="cell-secondary">{{ row.receivedOn }}</div>
+          </template>
+          <template #accountName="{ row }">
+            <div class="cell-primary">{{ row.accountName }}</div>
+            <div class="cell-secondary">{{ row.openingTreatmentLabel }}</div>
+          </template>
+          <template #receiptCategoryLabel="{ row }">
+            <div class="cell-primary">{{ row.receiptCategoryLabel }}</div>
+            <div class="cell-secondary">{{ row.sourceLabel }}</div>
+          </template>
+          <template #amountYuan="{ row }">
+            <span class="amount-cell">{{ formatLedgerMoney(row.amountYuan) }}</span>
+          </template>
+          <template #status="{ row }">
+            <t-tag :theme="statusTheme(row.status)" variant="light">
+              {{ row.statusLabel }}
+            </t-tag>
+          </template>
+          <template #actions="{ row }">
+            <t-button size="small" variant="text" theme="primary" @click="openDetail(row.id)">
+              查看详情
+            </t-button>
+          </template>
+        </t-table>
+      </div>
     </t-loading>
   </section>
 </template>
