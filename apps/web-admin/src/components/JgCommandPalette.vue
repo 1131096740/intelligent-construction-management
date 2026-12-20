@@ -122,8 +122,10 @@ const activeOptionId = computed(() => {
 });
 
 function syncSearchInputAria() {
-  const inputEl = inputWrapRef.value?.querySelector<HTMLInputElement>("input");
-  if (!inputEl) return;
+  const wrapEl = inputWrapRef.value;
+  if (!wrapEl || typeof wrapEl.querySelector !== "function") return;
+  const inputEl = wrapEl.querySelector<HTMLInputElement>("input");
+  if (!inputEl || typeof inputEl.setAttribute !== "function") return;
   inputEl.setAttribute("role", "combobox");
   inputEl.setAttribute("aria-label", "搜索功能、新建单据或跳转全局搜索");
   inputEl.setAttribute("aria-expanded", isPaletteOpen.value ? "true" : "false");

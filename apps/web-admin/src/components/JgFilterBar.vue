@@ -76,8 +76,10 @@ const resolvedKeywordAriaLabel = computed(
 );
 
 function syncKeywordInputAria() {
-  const inputEl = keywordWrapRef.value?.querySelector<HTMLInputElement>("input");
-  if (!inputEl) return;
+  const wrapEl = keywordWrapRef.value;
+  if (!wrapEl || typeof wrapEl.querySelector !== "function") return;
+  const inputEl = wrapEl.querySelector<HTMLInputElement>("input");
+  if (!inputEl || typeof inputEl.setAttribute !== "function") return;
   inputEl.setAttribute("aria-label", resolvedKeywordAriaLabel.value);
 }
 
