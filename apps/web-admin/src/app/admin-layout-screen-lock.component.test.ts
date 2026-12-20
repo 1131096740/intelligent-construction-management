@@ -15,6 +15,7 @@ import * as commandPaletteLib from "../lib/command-palette";
 import * as feedbackToastModule from "../lib/feedback-toast";
 import * as chunkReloadGuard from "./chunk-reload-guard";
 import * as adminLayoutBreakpoints from "./admin-layout-breakpoints";
+import * as businessNavigationLib from "./business-navigation";
 import * as legacyLayoutStorage from "./legacy-layout-storage";
 import * as navBadges from "./navigation-work-item-badges";
 import * as screenWatermark from "./screen-watermark";
@@ -211,11 +212,15 @@ const AdminLayout = compileClientSfc("./AdminLayout.vue", {
     roleLabels: { finance_director: "财务总监", employee: "员工" }
   },
   "../routes/route-records": {
+    adminNavigationGroups: [
+      { label: "工作台", items: [{ path: "/首页", label: "首页" }] }
+    ],
     resolveRolePersona: () => "employee",
     visibleAdminNavigationGroups: () => [
       { key: "home", label: "工作台", items: [{ path: "/首页", label: "首页" }] }
     ]
   },
+  "./business-navigation": businessNavigationLib,
   "./admin-layout-breakpoints": adminLayoutBreakpoints,
   "./legacy-layout-storage": legacyLayoutStorage,
   "./navigation-work-item-badges": navBadges,

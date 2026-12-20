@@ -52,31 +52,31 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     items: [
       { label: "合同工作台", path: "/合同工作台", access: "contract_workbench" },
       { label: "结算工作台", path: "/结算工作台", access: "settlement_workbench" },
-      { label: "已签合同补录", path: "/合同工作台/已签补录", access: "signed_contract_record" },
-      { label: "历史合同接管", path: "/历史合同接管", access: "historical_contract_takeover" },
-      { label: "合同台账", path: "/合同台账", access: "ledger_contract" },
-      { label: "结算台账", path: "/结算台账", access: "ledger_settlement" }
+      { label: "已签合同补录", path: "/合同工作台/已签补录", access: "signed_contract_record", lowFrequency: true },
+      { label: "历史合同接管", path: "/历史合同接管", access: "historical_contract_takeover", lowFrequency: true },
+      { label: "合同台账", path: "/合同台账", access: "ledger_contract", lowFrequency: true },
+      { label: "结算台账", path: "/结算台账", access: "ledger_settlement", lowFrequency: true }
     ]
   },
   {
     label: "资金与财务",
     items: [
-      { label: "老板财务报表中心", path: "/财务报表中心", access: "loan_ledger" },
+      { label: "财务报表中心", path: "/财务报表中心", access: "loan_ledger" },
       { label: "内部银行总表", path: "/资金账户/内部银行总表", access: "loan_ledger" },
       { label: "资金办理工作台", path: "/统一资金办理工作台", access: "fund_handling_workbench" },
       { label: "资金账户", path: "/资金账户", access: "fund_account" },
       { label: "付款台账", path: "/付款管理", access: "ledger_payment" },
       { label: "付款工作台", path: "/付款工作台", access: "payment_workbench" },
       { label: "项目资金计划", path: "/项目资金计划", access: "project_fund_plan" },
-      { label: "资金流水明细账", path: "/资金流水", access: "fund_flow" },
-      { label: "公司互转台账", path: "/公司互转台账", access: "company_transfer_ledger" },
       { label: "统一借款总台账", path: "/借款总台账", access: "loan_ledger" },
-      { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance" },
-      { label: "清分工作台", path: "/清分工作台", access: "clearing_workbench", lowFrequency: true },
-      { label: "必要费用准备", path: "/必要费用准备", access: "necessary_expense_reserve", lowFrequency: true },
-      { label: "一般争议资金", path: "/一般争议资金", access: "project_fund_dispute", lowFrequency: true },
+      { label: "资金流水明细账", path: "/资金流水", access: "fund_flow", lowFrequency: true },
+      { label: "公司互转台账", path: "/公司互转台账", access: "company_transfer_ledger", lowFrequency: true },
+      { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance", lowFrequency: true },
+      { label: "施工企业扣款对账", path: "/清分工作台", access: "clearing_workbench", lowFrequency: true },
+      { label: "收尾与质保预留金", path: "/必要费用准备", access: "necessary_expense_reserve", lowFrequency: true },
+      { label: "争议冻结资金", path: "/一般争议资金", access: "project_fund_dispute", lowFrequency: true },
       { label: "统一财务更正", path: "/更正中心", access: "correction_center", lowFrequency: true },
-      { label: "资金执行案件", path: "/资金执行案件", access: "fund_execution_cases", lowFrequency: true },
+      { label: "银行流水认领", path: "/资金执行案件", access: "fund_execution_cases", lowFrequency: true },
       { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣", access: "loan_ledger", lowFrequency: true },
       { label: "历史费用核实入账", path: "/历史费用核实入账", access: "historical_expense", lowFrequency: true },
       { label: "历史全局发票记录", path: "/全局发票与清分分配", access: "global_invoice_allocation", lowFrequency: true },
@@ -88,7 +88,6 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     items: [
       { label: "项目经营", path: "/项目经营", access: "project_workbench" },
       { label: "业主结算与收款", path: "/业主结算与收款", access: "owner_settlement_payments" },
-      { label: "历史经营接管", path: "/历史经营接管", access: "historical_operating_takeover" },
       { label: "费用与报销工作台", path: "/费用与报销工作台", access: "expense_claim_workbench" },
       { label: "综合采购申请", path: "/综合采购申请", access: "general_procurement_request" },
       { label: "零星材料采购", path: "/零星采购工作台", access: "spot_procurement_workbench" },
@@ -97,7 +96,8 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
         path: "#external/jxc-sso",
         access: "jxc_integration",
         externalAction: "jxc_sso"
-      }
+      },
+      { label: "历史经营接管", path: "/历史经营接管", access: "historical_operating_takeover", lowFrequency: true }
     ]
   },
   {

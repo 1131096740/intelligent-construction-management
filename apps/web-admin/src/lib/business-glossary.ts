@@ -53,7 +53,7 @@ export const BUSINESS_GLOSSARY = {
     label: "清分授权",
     description:
       "在外部施工企业项目中，按项目收款、税费与必要费用留存规则对施工企业扣款对账与资金放行的核算机制；我方自营总包项目无外部施工企业，无需办理清分。",
-    aliases: ["清分", "清分分配"]
+    aliases: ["清分", "清分分配", "施工企业扣款对账"]
   },
   经营净现金流: {
     key: "经营净现金流",
@@ -109,7 +109,7 @@ export const BUSINESS_GLOSSARY = {
     label: "必要费用准备",
     description:
       "在项目清分或对外拨款前，按规则优先预留的税费、质保、管理费等刚性必要支出准备金。",
-    aliases: ["刚性费用预留"]
+    aliases: ["刚性费用预留", "收尾与质保预留金"]
   },
   垫资本金: {
     key: "垫资本金",
@@ -152,6 +152,20 @@ export const BUSINESS_GLOSSARY = {
     description:
       "审批人在出差或请假期间按授权委托他人代为办理指定审批任务，系统会同时留痕原审批人与受托办理人。",
     aliases: ["审批委托"]
+  },
+  银行流水认领: {
+    key: "银行流水认领",
+    label: "银行流水认领",
+    description:
+      "对公司银行账户实际收付款流水进行业务归属认领与分类核对，确保资金流水与项目、合同及台账一致。",
+    aliases: ["资金执行案件"]
+  },
+  争议冻结资金: {
+    key: "争议冻结资金",
+    label: "争议冻结资金",
+    description:
+      "因项目结算争议、司法保全或暂缓支付原因冻结留存的专项资金，争议解除前不得随意挪用或放行。",
+    aliases: ["一般争议资金"]
   }
 } as const satisfies Record<string, BusinessGlossaryEntry>;
 

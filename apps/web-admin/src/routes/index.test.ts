@@ -801,8 +801,45 @@ describe("web admin routes", () => {
     expect(redirectOf("结算模板库/新建")).toBe("/结算模板工作台/新建");
     expect(redirectOf("settlement-templates/new")).toBe("/结算模板工作台/新建");
     expect(redirectOf("delegations")).toBe("/委托台账");
+    expect(redirectOf("审批委托")).toBe("/委托台账");
+    expect(redirectOf("项目历史经营接管")).toBe("/历史经营接管");
     expect(redirectOf("settings")).toBe("/系统配置");
     expect(redirectOf("organization")).toBe("/组织权限");
+  });
+
+  it("supports encoded Chinese URL aliases for /审批委托 and /项目历史经营接管", async () => {
+    const encodedDelegation = buildEncodedRouteRedirect({
+      path: encodeURI("/审批委托"),
+      query: { tab: "mine" },
+      hash: ""
+    });
+    expect(encodedDelegation).toEqual({
+      path: "/审批委托",
+      query: { tab: "mine" },
+      hash: "",
+      replace: true
+    });
+
+    const encodedTakeover = buildEncodedRouteRedirect({
+      path: encodeURI("/项目历史经营接管"),
+      query: { projectId: "p-1" },
+      hash: ""
+    });
+    expect(encodedTakeover).toEqual({
+      path: "/项目历史经营接管",
+      query: { projectId: "p-1" },
+      hash: "",
+      replace: true
+    });
+
+    const testRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: webAdminRoutes
+    });
+    await testRouter.push("/审批委托");
+    expect(testRouter.currentRoute.value.path).toBe("/委托台账");
+    await testRouter.push("/项目历史经营接管");
+    expect(testRouter.currentRoute.value.path).toBe("/历史经营接管");
   });
 
   it("guards project operations as a business module shell", () => {
@@ -893,33 +930,33 @@ describe("web admin routes", () => {
       { label: "历史合同接管", path: "/历史合同接管" },
       { label: "合同台账", path: "/合同台账" },
       { label: "结算台账", path: "/结算台账" },
-      { label: "老板财务报表中心", path: "/财务报表中心" },
+      { label: "财务报表中心", path: "/财务报表中心" },
       { label: "内部银行总表", path: "/资金账户/内部银行总表" },
       { label: "资金办理工作台", path: "/统一资金办理工作台" },
       { label: "资金账户", path: "/资金账户" },
       { label: "付款台账", path: "/付款管理" },
       { label: "付款工作台", path: "/付款工作台" },
       { label: "项目资金计划", path: "/项目资金计划" },
+      { label: "统一借款总台账", path: "/借款总台账" },
       { label: "资金流水明细账", path: "/资金流水" },
       { label: "公司互转台账", path: "/公司互转台账" },
-      { label: "统一借款总台账", path: "/借款总台账" },
       { label: "待补合同暂付款", path: "/待补合同暂付款" },
-      { label: "清分工作台", path: "/清分工作台" },
-      { label: "必要费用准备", path: "/必要费用准备" },
-      { label: "一般争议资金", path: "/一般争议资金" },
+      { label: "施工企业扣款对账", path: "/清分工作台" },
+      { label: "收尾与质保预留金", path: "/必要费用准备" },
+      { label: "争议冻结资金", path: "/一般争议资金" },
       { label: "统一财务更正", path: "/更正中心" },
-      { label: "资金执行案件", path: "/资金执行案件" },
+      { label: "银行流水认领", path: "/资金执行案件" },
       { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
       { label: "历史费用核实入账", path: "/历史费用核实入账" },
       { label: "历史全局发票记录", path: "/全局发票与清分分配" },
       { label: "资金移动（历史只读归档）", path: "/资金移动工作台" },
       { label: "项目经营", path: "/项目经营" },
       { label: "业主结算与收款", path: "/业主结算与收款" },
-      { label: "历史经营接管", path: "/历史经营接管" },
       { label: "费用与报销工作台", path: "/费用与报销工作台" },
       { label: "综合采购申请", path: "/综合采购申请" },
       { label: "零星材料采购", path: "/零星采购工作台" },
       { label: "建材进销存", path: "#external/jxc-sso" },
+      { label: "历史经营接管", path: "/历史经营接管" },
       { label: "合同模板库", path: "/合同模板库" },
       { label: "结算模板工作台", path: "/结算模板工作台" },
       { label: "资料库", path: "/资料库" },
@@ -932,6 +969,57 @@ describe("web admin routes", () => {
     ]);
     const uniquePaths = new Set(adminNavigationItems.map((item) => item.path));
     expect(uniquePaths.size).toBe(adminNavigationItems.length);
+  });
+
+  it("folds designated low-frequency entries and unifies the 5 plain-Chinese route titles", () => {
+    const groupByLabel = (label: string) =>
+      adminNavigationGroups.find((group) => group.label === label)!;
+
+    expect(
+      groupByLabel("合同与结算").items.filter((item) => !item.lowFrequency).map((item) => item.label)
+    ).toEqual(["合同工作台", "结算工作台"]);
+    expect(
+      groupByLabel("合同与结算").items.filter((item) => item.lowFrequency).map((item) => item.label)
+    ).toEqual(["已签合同补录", "历史合同接管", "合同台账", "结算台账"]);
+
+    expect(
+      groupByLabel("资金与财务").items.filter((item) => !item.lowFrequency).map((item) => item.label)
+    ).toEqual([
+      "财务报表中心",
+      "内部银行总表",
+      "资金办理工作台",
+      "资金账户",
+      "付款台账",
+      "付款工作台",
+      "项目资金计划",
+      "统一借款总台账"
+    ]);
+    expect(
+      groupByLabel("资金与财务").items.filter((item) => item.lowFrequency).map((item) => item.label)
+    ).toEqual([
+      "资金流水明细账",
+      "公司互转台账",
+      "待补合同暂付款",
+      "施工企业扣款对账",
+      "收尾与质保预留金",
+      "争议冻结资金",
+      "统一财务更正",
+      "银行流水认领",
+      "老项目旧欠抵扣台账",
+      "历史费用核实入账",
+      "历史全局发票记录",
+      "资金移动（历史只读归档）"
+    ]);
+
+    expect(
+      groupByLabel("项目与采购").items.filter((item) => item.lowFrequency).map((item) => item.label)
+    ).toEqual(["历史经营接管"]);
+
+    expect(childRoute("资金执行案件")?.meta?.title).toBe("银行流水认领");
+    expect(childRoute("清分工作台")?.meta?.title).toBe("施工企业扣款对账");
+    expect(childRoute("必要费用准备")?.meta?.title).toBe("收尾与质保预留金");
+    expect(childRoute("一般争议资金")?.meta?.title).toBe("争议冻结资金");
+    expect(childRoute("财务报表中心")?.meta?.title).toBe("财务报表中心");
   });
 
   it("ensures every non-redirect route defines a non-empty meta.title", () => {
@@ -1040,7 +1128,7 @@ describe("web admin routes", () => {
       "项目资金计划",
       "公司互转台账",
       "待补合同暂付款",
-      "一般争议资金",
+      "争议冻结资金",
       "统一财务更正"
     ]);
     expect(
@@ -1048,19 +1136,19 @@ describe("web admin routes", () => {
         .find((group) => group.label === "资金与财务")
         ?.items.map((item) => item.label)
     ).toEqual([
-      "老板财务报表中心",
+      "财务报表中心",
       "内部银行总表",
       "资金办理工作台",
       "资金账户",
       "付款台账",
       "付款工作台",
       "项目资金计划",
+      "统一借款总台账",
       "资金流水明细账",
       "公司互转台账",
-      "统一借款总台账",
       "待补合同暂付款",
       "统一财务更正",
-      "资金执行案件",
+      "银行流水认领",
       "老项目旧欠抵扣台账"
     ]);
     expect(
@@ -1068,21 +1156,21 @@ describe("web admin routes", () => {
         .find((group) => group.label === "资金与财务")
         ?.items.map((item) => item.label)
     ).toEqual([
-      "老板财务报表中心",
+      "财务报表中心",
       "内部银行总表",
       "资金账户",
       "付款台账",
       "付款工作台",
       "项目资金计划",
+      "统一借款总台账",
       "资金流水明细账",
       "公司互转台账",
-      "统一借款总台账",
       "待补合同暂付款",
-      "清分工作台",
-      "必要费用准备",
-      "一般争议资金",
+      "施工企业扣款对账",
+      "收尾与质保预留金",
+      "争议冻结资金",
       "统一财务更正",
-      "资金执行案件",
+      "银行流水认领",
       "老项目旧欠抵扣台账",
       "历史费用核实入账",
       "历史全局发票记录",
@@ -1100,7 +1188,7 @@ describe("web admin routes", () => {
   it("mounts /财务报表中心 with exact backend role guards and keeps /合同台账/老项目旧欠抵扣 redirectable", () => {
     const reportsRoute = childRoute("财务报表中心");
     expect(String(reportsRoute?.component)).toContain("FinanceReportsHubPage.vue");
-    expect(reportsRoute?.meta?.title).toBe("老板财务报表中心");
+    expect(reportsRoute?.meta?.title).toBe("财务报表中心");
     const allowedRoles = [
       "chairman",
       "general_manager",
@@ -1628,7 +1716,8 @@ describe("web admin routes", () => {
     };
 
     expect(governanceRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: settlementTemplateReadRoleKeys
+      requiredGlobalRoleKeys: settlementTemplateReadRoleKeys,
+      activeNavigationPath: "/结算模板工作台"
     });
     expect(governanceDetailRoute?.meta).toMatchObject({
       requiredGlobalRoleKeys: settlementTemplateReadRoleKeys

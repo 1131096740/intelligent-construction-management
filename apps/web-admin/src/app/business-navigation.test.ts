@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { visibleAdminNavigationGroups } from "../routes/route-records";
-import { visibleBusinessTasks } from "./business-navigation";
+import { adminNavigationGroups, visibleAdminNavigationGroups } from "../routes/route-records";
+import { resolveBreadcrumbGroupLabel, visibleBusinessTasks } from "./business-navigation";
 
 describe("core business entry visibility", () => {
   it("merges spot purchasing and payment under one workbench and removes receipt for ordinary employees", () => {
@@ -20,5 +20,48 @@ describe("core business entry visibility", () => {
       expect(new Set(visibleBusinessTasks(groups).map((task) => task.path)).size).toBe(visibleBusinessTasks(groups).length);
     }
     expect(visibleBusinessTasks([])).toEqual([]);
+  });
+
+  it("resolves 模板与资料 breadcrumb parent consistently for 合同模板库, 结算模板库, and 结算模板工作台 across roles", () => {
+    const directorGroups = visibleAdminNavigationGroups(["contract_director"], ["contract_director"]);
+    const superAdminGroups = visibleAdminNavigationGroups(["super_admin"], ["super_admin"]);
+
+    expect(
+      resolveBreadcrumbGroupLabel({
+        visibleGroups: directorGroups,
+        allGroups: adminNavigationGroups,
+        activePath: "/合同模板库",
+        routePath: "/合同模板库"
+      })
+    ).toBe("模板与资料");
+
+    expect(
+      resolveBreadcrumbGroupLabel({
+        visibleGroups: directorGroups,
+        allGroups: adminNavigationGroups,
+        activePath: "/结算模板工作台",
+        explicitNavigationPath: "/结算模板工作台",
+        routePath: "/结算模板库"
+      })
+    ).toBe("模板与资料");
+
+    expect(
+      resolveBreadcrumbGroupLabel({
+        visibleGroups: superAdminGroups,
+        allGroups: adminNavigationGroups,
+        activePath: "/结算模板库",
+        explicitNavigationPath: "/结算模板工作台",
+        routePath: "/结算模板库"
+      })
+    ).toBe("模板与资料");
+
+    expect(
+      resolveBreadcrumbGroupLabel({
+        visibleGroups: superAdminGroups,
+        allGroups: adminNavigationGroups,
+        activePath: "/结算模板工作台",
+        routePath: "/结算模板工作台"
+      })
+    ).toBe("模板与资料");
   });
 });

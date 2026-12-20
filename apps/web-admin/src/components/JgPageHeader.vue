@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject } from "vue";
 import { routerKey, type RouteLocationRaw } from "vue-router";
+import JgBusinessHelp from "./JgBusinessHelp.vue";
 
 export interface JgPageHeaderProps {
   title: string;
@@ -9,13 +10,19 @@ export interface JgPageHeaderProps {
   description?: string;
   backTo?: RouteLocationRaw | null;
   backLabel?: string;
+  helpTitle?: string;
+  helpText?: string;
+  helpTerm?: string;
 }
 
 const props = withDefaults(defineProps<JgPageHeaderProps>(), {
   subtitle: "",
   description: "",
   backTo: null,
-  backLabel: ""
+  backLabel: "",
+  helpTitle: "",
+  helpText: "",
+  helpTerm: ""
 });
 
 const emit = defineEmits<{
@@ -27,6 +34,10 @@ const router = inject(routerKey, null);
 const resolvedSubtitle = computed(() => props.subtitle.trim() || props.description.trim());
 const showBackButton = computed(() => Boolean(props.backTo || props.backLabel.trim()));
 const resolvedBackLabel = computed(() => props.backLabel.trim() || "返回");
+const resolvedHelpTitle = computed(() => props.helpTitle.trim() || undefined);
+const resolvedHelpText = computed(() => props.helpText.trim() || undefined);
+const resolvedHelpTerm = computed(() => props.helpTerm.trim() || undefined);
+const hasInlineHelp = computed(() => Boolean(resolvedHelpText.value || resolvedHelpTerm.value));
 
 function handleBack() {
   emit("back");
@@ -50,7 +61,20 @@ function handleBack() {
           {{ resolvedBackLabel }}
         </t-button>
         <div class="jg-page-header__copy">
-          <h1>{{ title }}</h1>
+          <div class="jg-page-header__title-row">
+            <h1>{{ title }}</h1>
+            <slot name="help">
+              <JgBusinessHelp
+                v-if="hasInlineHelp"
+                class="jg-page-header__help"
+                :title="resolvedHelpTitle"
+                :text="resolvedHelpText"
+                :term="resolvedHelpTerm"
+                :label="title"
+                placement="bottom-left"
+              />
+            </slot>
+          </div>
           <p v-if="resolvedSubtitle">
             {{ resolvedSubtitle }}
           </p>
@@ -90,6 +114,22 @@ function handleBack() {
 
 .jg-page-header__copy {
   min-width: 0;
+}
+
+.jg-page-header__title-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.jg-page-header__title-row :deep(.jg-business-help) {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  margin-left: 0;
 }
 
 .jg-page-header h1,

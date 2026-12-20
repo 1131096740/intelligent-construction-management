@@ -298,7 +298,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         component: () => import("../pages/clearing/ClearingWorkbenchPage.vue"),
         meta: { accessMode: "role_scoped",
           requiredGlobalRoleKeys: clearingRoleKeys,
-          title: "清分工作台"
+          title: "施工企业扣款对账"
         }
       },
       {
@@ -306,7 +306,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         component: () => import("../pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"),
         meta: { accessMode: "role_scoped",
           requiredRoleKeys: necessaryExpenseReserveRoleKeys,
-          title: "必要费用准备"
+          title: "收尾与质保预留金"
         }
       },
       {
@@ -314,7 +314,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         component: () => import("../pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"),
         meta: { accessMode: "role_scoped",
           requiredRoleKeys: projectFundDisputeRoleKeys,
-          title: "一般争议资金"
+          title: "争议冻结资金"
         }
       },
       {
@@ -353,7 +353,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算模板库",
         component: () => import("../pages/settlement-templates/SettlementTemplateListPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板库" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板库", activeNavigationPath: "/结算模板工作台" }
       },
       {
         path: "结算模板库/新建",
@@ -420,7 +420,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         component: () => import("../pages/finance-reports/FinanceReportsHubPage.vue"),
         meta: { accessMode: "role_scoped",
           requiredGlobalRoleKeys: financeReportsRoleKeys,
-          title: "老板财务报表中心"
+          title: "财务报表中心"
         }
       },
       {
@@ -873,7 +873,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "资金执行案件",
         component: () => import("../pages/fund-executions/FundExecutionWorkbenchPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: fundExecutionRoleKeys, title: "资金执行案件" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: fundExecutionRoleKeys, title: "银行流水认领" }
       },
       {
         path: "项目资金计划",
@@ -1104,6 +1104,14 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "审批单留存",
         component: () => import("../pages/approval-center/ApprovalDocumentsPage.vue"),
         meta: { accessMode: "authenticated_any", title: "审批单留存" }
+      },
+      {
+        path: "审批委托",
+        redirect: "/委托台账"
+      },
+      {
+        path: "项目历史经营接管",
+        redirect: "/历史经营接管"
       },
       {
         path: "委托台账",

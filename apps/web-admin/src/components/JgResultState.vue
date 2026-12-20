@@ -129,13 +129,26 @@ const cardSkeletonRowCol = [
     >
       <template #actions>
         <t-space v-if="visibleEmptyActions.length">
-          <JgBusinessRecordLink
+          <template
             v-for="action in visibleEmptyActions"
             :key="action.label"
-            :to="action.to"
-            :appearance="action.primary ? 'button-primary' : 'button-outline'"
-            :label="action.label"
-          />
+          >
+            <t-button
+              v-if="action.onClick"
+              :theme="action.primary ? 'primary' : 'default'"
+              :variant="action.primary ? 'base' : 'outline'"
+              size="medium"
+              @click="action.onClick()"
+            >
+              {{ action.label }}
+            </t-button>
+            <JgBusinessRecordLink
+              v-else-if="action.to"
+              :to="action.to"
+              :appearance="action.primary ? 'button-primary' : 'button-outline'"
+              :label="action.label"
+            />
+          </template>
         </t-space>
       </template>
     </t-empty>

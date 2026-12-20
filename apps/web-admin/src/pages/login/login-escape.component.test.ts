@@ -450,4 +450,40 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     await flush();
     expect(routerReplaceSpy).toHaveBeenCalledWith("/首页");
   });
+
+  it("blocks empty or whitespace-only LoginPage submissions before calling auth.login or fetch", async () => {
+    const auth = useAuthStore();
+    const loginSpy = vi.spyOn(auth, "login");
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy as never);
+
+    const root = mountPage(LoginPage);
+    const submitForm = async () => {
+      const form = walk(root).find((node) => node.tag === "form")!;
+      (form.props.onSubmit as (e: { preventDefault(): void }) => void)({ preventDefault() {} });
+      await flush();
+    };
+
+    // 1. Both empty
+    await submitForm();
+    expect(allText(root)).toContain("请输入手机号和密码");
+    expect(loginSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 2. Whitespace-only phone with non-empty password
+    setInput(findInput(root, "请输入手机号"), "   ");
+    setInput(findInput(root, "请输入密码"), "Pass@2026");
+    await submitForm();
+    expect(allText(root)).toContain("请输入手机号");
+    expect(loginSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 3. Valid phone with whitespace-only password
+    setInput(findInput(root, "请输入手机号"), "13800138001");
+    setInput(findInput(root, "请输入密码"), "   ");
+    await submitForm();
+    expect(allText(root)).toContain("请输入密码");
+    expect(loginSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });
