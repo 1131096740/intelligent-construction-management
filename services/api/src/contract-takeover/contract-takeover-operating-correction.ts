@@ -408,7 +408,7 @@ export function buildOperatingCorrectionInput(
     projection.id
   );
   if (!impacts.length) {
-    throw new BadRequestException("历史更正没有可投影的经营影响");
+    throw new BadRequestException("历史更正没有可计入经营账的金额变动");
   }
   return {
     projectId: original.projectId,

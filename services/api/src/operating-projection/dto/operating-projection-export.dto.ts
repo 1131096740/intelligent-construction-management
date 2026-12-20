@@ -23,9 +23,9 @@ export class OperatingProjectionExportDto {
   @IsIn(["1", "2"], { message: "经营读取金额协议必须为1或2" })
   numericProtocolVersion?: "1" | "2";
 
-  @IsString({ message: "经营投影范围必须是字符串" })
-  @MaxLength(VALUE_MAX_LENGTH, { message: "经营投影范围不能超过 256 个字符" })
-  @IsIn(SCOPE_KINDS, { message: "经营投影范围必须是单项目、公司或多项目" })
+  @IsString({ message: "经营汇总范围必须是字符串" })
+  @MaxLength(VALUE_MAX_LENGTH, { message: "经营汇总范围不能超过 256 个字符" })
+  @IsIn(SCOPE_KINDS, { message: "经营汇总范围必须是单项目、公司或多项目" })
   scopeKind!: "project" | "company" | "projects";
 
   @ValidateIf((_object, value) => value !== undefined)
@@ -44,11 +44,11 @@ export class OperatingProjectionExportDto {
   companyEntityId?: string;
 
   @ValidateIf((_object, value) => value !== undefined)
-  @IsString({ message: "经营投影日期必须是字符串" })
-  @MaxLength(VALUE_MAX_LENGTH, { message: "经营投影日期不能超过 256 个字符" })
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "经营投影日期必须是 YYYY-MM-DD" })
+  @IsString({ message: "经营汇总日期必须是字符串" })
+  @MaxLength(VALUE_MAX_LENGTH, { message: "经营汇总日期不能超过 256 个字符" })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "经营汇总日期必须是 YYYY-MM-DD" })
   @IsDateString({ strict: true, strictSeparator: true }, {
-    message: "经营投影日期必须是真实日历日期"
+    message: "经营汇总日期必须是真实日历日期"
   })
   asOf?: string;
 

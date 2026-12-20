@@ -148,4 +148,93 @@ describe("MeService UserFormDraft aggregation into queues.drafts", () => {
       agingStatus: "current"
     });
   });
+
+  it("aggregates ExpenseClaim and GeneralProcurement drafts alongside UserFormDrafts", async () => {
+    const now = Date.now();
+    const prisma = {
+      ...createPrisma([
+        {
+          id: "d-payment",
+          formKey: "payment_request",
+          title: "混凝土付款申请",
+          amountText: "¥45,000.00",
+          projectId: "p-1",
+          updatedAt: new Date(now - 2 * DAY_MS)
+        }
+      ]),
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ec-draft-1",
+            code: "BX-20260721-001",
+            claimType: "reimbursement",
+            generalProcurementId: null,
+            projectId: "p-1",
+            reason: "项目部差旅费",
+            requestedAmountCents: 68_000n,
+            applicantNameSnapshot: "张三",
+            handledByNameSnapshot: "张三",
+            payeeNameSnapshot: "张三",
+            createdAt: new Date(now - 1 * DAY_MS),
+            updatedAt: new Date(now - 1 * DAY_MS)
+          }
+        ])
+      },
+      generalProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "gp-draft-1",
+            code: "CG-20260721-001",
+            projectId: null,
+            reason: "打印纸与墨盒",
+            requestedAmountCents: null,
+            estimatedAmount: "320.0000",
+            applicantNameSnapshot: "张三",
+            createdAt: new Date(now - 3 * DAY_MS),
+            updatedAt: new Date(now - 3 * DAY_MS)
+          }
+        ])
+      }
+    };
+
+    const service = new MeService(prisma as never, {} as never);
+    const result = await (
+      service as unknown as {
+        myDraftWorkItems(
+          userId: string,
+          contractProjectIds: string[],
+          visibleProjectIds: string[],
+          projectNameById: ReadonlyMap<string, string>
+        ): Promise<{ items: Array<Record<string, unknown>>; total: number }>;
+      }
+    ).myDraftWorkItems(
+      "user-1",
+      [],
+      [],
+      new Map([["p-1", "一号工程"]])
+    );
+
+    expect(result.total).toBe(3);
+    expect(result.items.map((item) => item.id)).toEqual([
+      "expense-claim-draft:ec-draft-1",
+      "user-form-draft:d-payment",
+      "general-procurement-draft:gp-draft-1"
+    ]);
+    expect(result.items[0]).toMatchObject({
+      type: "draft",
+      businessType: "expense_claim",
+      businessId: "ec-draft-1",
+      projectName: "一号工程",
+      amountText: "¥680.00",
+      targetPath: "/费用与报销/ec-draft-1"
+    });
+    expect(result.items[2]).toMatchObject({
+      type: "draft",
+      businessType: "general_procurement",
+      businessId: "gp-draft-1",
+      projectName: "公司日常",
+      amountText: "¥320.00",
+      targetPath: "/综合采购申请/gp-draft-1"
+    });
+  });
 });

@@ -120,7 +120,7 @@ export class SpotProcurementReceiptOperatingSourceAdapter
           orderBy: [{ sequenceNo: "desc" }, { id: "desc" }]
         });
         if (!review) {
-          throw new BadRequestException("已复核收货确认缺少有效物资主管复核");
+          throw new BadRequestException("已复核历史收货记录缺少有效物资主管复核");
         }
         return this.snapshot(tx, receipt, review);
       })

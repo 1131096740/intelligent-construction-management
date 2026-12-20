@@ -1033,6 +1033,173 @@ describe("MeService", () => {
     expect(prisma.contractBusinessTemplateVersion.count).not.toHaveBeenCalled();
   });
 
+  it("includes user-owned ExpenseClaim and GeneralProcurement drafts in myDraftWorkItems even with no visible projects", async () => {
+    const updatedAt = new Date("2026-07-20T09:00:00.000Z");
+    const emptyFindMany = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      contract: { findMany: emptyFindMany },
+      contractVersion: { findMany: emptyFindMany },
+      settlementDraft: { findMany: emptyFindMany },
+      contractTakeover: { findMany: emptyFindMany },
+      spotProcurement: { findMany: emptyFindMany },
+      spotProcurementPayment: { findMany: emptyFindMany },
+      contractBusinessTemplate: { findMany: emptyFindMany },
+      contractBusinessTemplateVersion: { findMany: emptyFindMany },
+      contractLayoutTemplate: { findMany: emptyFindMany },
+      contractLayoutTemplateVersion: { findMany: emptyFindMany },
+      standardClause: { findMany: emptyFindMany },
+      standardClauseVersion: { findMany: emptyFindMany },
+      settlementTemplate: { findMany: emptyFindMany },
+      settlementTemplateVersion: { findMany: emptyFindMany },
+      project: {
+        findMany: jest.fn().mockResolvedValue([{ id: "project-ext", name: "二号工地" }])
+      },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "claim-reimb-1",
+            code: "BX-20260720-001",
+            claimType: "reimbursement",
+            generalProcurementId: null,
+            projectId: null,
+            reason: "出差高铁票报销",
+            requestedAmountCents: 125_000n,
+            applicantNameSnapshot: "普通员工甲",
+            handledByNameSnapshot: "普通员工甲",
+            payeeNameSnapshot: "普通员工甲",
+            createdAt: updatedAt,
+            updatedAt
+          },
+          {
+            id: "claim-loan-1",
+            code: "JK-20260720-002",
+            claimType: "loan",
+            generalProcurementId: null,
+            projectId: "project-ext",
+            reason: "工地临时备用金",
+            requestedAmountCents: 300_000n,
+            applicantNameSnapshot: "现场员乙",
+            handledByNameSnapshot: "普通员工甲",
+            payeeNameSnapshot: "现场员乙",
+            createdAt: new Date(updatedAt.getTime() - 1000),
+            updatedAt: new Date(updatedAt.getTime() - 1000)
+          }
+        ])
+      },
+      generalProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "gp-1",
+            code: "CG-20260720-001",
+            projectId: null,
+            reason: "办公耗材采购",
+            requestedAmountCents: null,
+            estimatedAmount: "860.5000",
+            applicantNameSnapshot: "普通员工甲",
+            createdAt: new Date(updatedAt.getTime() - 2000),
+            updatedAt: new Date(updatedAt.getTime() - 2000)
+          },
+          {
+            id: "gp-2",
+            code: "CG-20260720-002",
+            projectId: "project-ext",
+            reason: "",
+            requestedAmountCents: 0n,
+            estimatedAmount: null,
+            applicantNameSnapshot: "普通员工甲",
+            createdAt: new Date(updatedAt.getTime() - 3000),
+            updatedAt: new Date(updatedAt.getTime() - 3000)
+          }
+        ])
+      }
+    };
+    const service = new MeService(prisma as never, {} as never) as unknown as {
+      myDraftWorkItems(
+        userId: string,
+        contractProjectIds: string[],
+        visibleProjectIds: string[],
+        projectNames: ReadonlyMap<string, string>
+      ): Promise<{ items: Array<Record<string, unknown>>; total: number }>;
+    };
+
+    const now = jest.spyOn(Date, "now").mockReturnValue(
+      new Date("2026-07-21T09:00:00.000Z").getTime()
+    );
+    const result = await service.myDraftWorkItems(
+      "employee-1",
+      [],
+      [],
+      new Map()
+    ).finally(() => now.mockRestore());
+
+    expect(result.total).toBe(4);
+    expect(result.items).toHaveLength(4);
+    expect(prisma.expenseClaim.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        status: "draft",
+        voidedAt: null,
+        OR: [{ applicantUserId: "employee-1" }, { handledByUserId: "employee-1" }]
+      }
+    }));
+    expect(prisma.generalProcurement.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        applicantUserId: "employee-1",
+        status: "draft",
+        closedAt: null
+      }
+    }));
+
+    const byId = new Map(result.items.map((item) => [item.id, item]));
+    expect(byId.get("expense-claim-draft:claim-reimb-1")).toMatchObject({
+      type: "draft",
+      businessType: "expense_claim",
+      businessId: "claim-reimb-1",
+      businessCode: "BX-20260720-001",
+      title: "费用报销：出差高铁票报销",
+      projectName: "公司日常",
+      amountText: "¥1,250.00",
+      currentNode: "费用报销草稿",
+      nextAction: "继续填写费用",
+      targetPath: "/费用与报销/claim-reimb-1",
+      agingStatus: "current"
+    });
+    expect(byId.get("expense-claim-draft:claim-loan-1")).toMatchObject({
+      type: "draft",
+      businessType: "expense_claim",
+      businessId: "claim-loan-1",
+      title: "暂支备用金：工地临时备用金",
+      projectName: "二号工地",
+      projectId: "project-ext",
+      amountText: "¥3,000.00",
+      currentNode: "暂支备用金草稿",
+      targetPath: "/费用与报销/claim-loan-1"
+    });
+    expect(byId.get("general-procurement-draft:gp-1")).toMatchObject({
+      type: "draft",
+      businessType: "general_procurement",
+      businessId: "gp-1",
+      businessCode: "CG-20260720-001",
+      title: "综合采购申请：办公耗材采购",
+      projectName: "公司日常",
+      amountText: "¥860.50",
+      currentNode: "综合采购草稿",
+      nextAction: "继续填写采购",
+      targetPath: "/综合采购申请/gp-1"
+    });
+    expect(byId.get("general-procurement-draft:gp-2")).toMatchObject({
+      type: "draft",
+      businessType: "general_procurement",
+      businessId: "gp-2",
+      title: "综合采购申请草稿",
+      projectName: "二号工地",
+      projectId: "project-ext",
+      amountText: "—",
+      currentNode: "综合采购草稿",
+      targetPath: "/综合采购申请/gp-2"
+    });
+  });
+
   it("caches active delegator lookups across multiple approval instances in a single work-items read", async () => {
     const prisma = {
       approvalInstance: {

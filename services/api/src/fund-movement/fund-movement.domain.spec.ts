@@ -258,7 +258,7 @@ describe("fund movement domain", () => {
         { role: "source", amountCents: 100n },
         { role: "beneficiary", amountCents: 99n }
       ]
-    })).toThrow("资金移动每条分腿必须等于移动金额");
+    })).toThrow("资金调拨每条明细金额必须等于调拨总额");
 
     expect(() => assertFundMovementLegSet({
       kind: "same_project_company_transfer",

@@ -75,7 +75,7 @@ export class FundMovementController {
         projectId: leg.projectId,
         companyEntityId: leg.companyEntityId,
         direction: leg.direction,
-        amountCents: parseAmount(leg.amountCents, "资金移动分腿金额"),
+        amountCents: parseAmount(leg.amountCents, "资金调拨明细金额"),
         counterpartyProjectId: leg.counterpartyProjectId,
         counterpartyCompanyEntityId: leg.counterpartyCompanyEntityId,
         sourceType: leg.sourceType,

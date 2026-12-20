@@ -2743,7 +2743,7 @@ export class ProjectExpenseService {
       )
     ) {
       throw new BadRequestException(
-        "收货确认幂等键必须是 UUID"
+        "到货验收请求标识必须是 UUID"
       );
     }
     const expectedExpenseUpdatedAt = new Date(
@@ -2757,7 +2757,7 @@ export class ProjectExpenseService {
     const note = trimmedOrNull(input.note);
     const confirmationPassword = requiredTrimmed(
       input.confirmationPassword,
-      "收货确认需要当前登录密码确认"
+      "到货验收需要输入当前登录密码确认"
     );
     if (!this.auth) {
       throw new Error("Auth service is required to confirm project expense purchase receipt");
@@ -2826,7 +2826,7 @@ export class ProjectExpenseService {
             request.projectId !== scope.projectId
           ) {
             throw new ConflictException(
-              "项目支出收货确认范围已变化，请刷新后重试"
+              "项目支出到货验收范围已变化，请刷新后重试"
             );
           }
           await this.assertCurrentProjectExpenseReceiptConfirmer(
@@ -2951,8 +2951,8 @@ export class ProjectExpenseService {
         }
         throw new ConflictException(
           serializationConflict
-            ? "项目支出收货确认并发冲突，请刷新后重试"
-            : "收货确认幂等键已绑定其他持久事实"
+            ? "项目支出到货验收并发冲突，请刷新后重试"
+            : "该到货验收请求标识已绑定其他记录"
         );
       }
       throw error;
@@ -2988,7 +2988,7 @@ export class ProjectExpenseService {
   ): void {
     if (!this.projectExpenseReceiptFactsMatch(existing, expected)) {
       throw new ConflictException(
-        "该收货确认幂等键已绑定不同的持久事实"
+        "该到货验收请求标识已绑定不同记录"
       );
     }
   }
@@ -3039,7 +3039,7 @@ export class ProjectExpenseService {
       !(receipt.receiptConfirmedAt instanceof Date)
     ) {
       throw new ConflictException(
-        "收货确认持久事实不完整，请联系管理员核对"
+        "到货验收记录不完整，请联系管理员核对"
       );
     }
     return {
@@ -3446,7 +3446,7 @@ export class ProjectExpenseService {
     );
     if (!access.actorActive) {
       throw new ForbiddenException(
-        "当前收货确认账号不存在或已停用"
+        "当前操作账号不存在或已停用"
       );
     }
     if (!access.canConfirmReceipt) {

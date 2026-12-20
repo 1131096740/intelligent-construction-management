@@ -1629,7 +1629,7 @@ export class SettlementReadService {
         { label: "发票类型", value: "增值税专用发票" },
         { label: "税率模式", value: "单一税率" },
         { label: "默认税率", value: "13%" },
-        { label: "税务事实修订号", value: "1" }
+        { label: "税务信息版本", value: "1" }
       ],
       effectivenessSteps: [
         { label: "结算审批", status: "已通过", tone: "success" },
@@ -1786,7 +1786,7 @@ export class SettlementReadService {
       { label: "税率模式", value: taxModeLabel(taxMode) },
       { label: "默认税率", value: defaultTaxRate === null ? "—" : `${defaultTaxRate}%` },
       {
-        label: "税务事实修订号",
+        label: "税务信息版本",
         value: snapshotRevision === null ? "历史结算未保存" : String(snapshotRevision)
       }
     ];

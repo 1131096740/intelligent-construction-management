@@ -15,7 +15,7 @@ export class ConfirmProjectExpenseReceiptDto {
   @IsISO8601({}, { message: "预期项目支出版本格式不正确" })
   expectedExpenseUpdatedAt!: string;
 
-  @IsUUID("4", { message: "收货确认幂等键必须是 UUID" })
+  @IsUUID("4", { message: "到货验收请求标识必须是 UUID" })
   idempotencyKey!: string;
 
   @IsRequiredText({

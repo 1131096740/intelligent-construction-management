@@ -138,7 +138,7 @@ export function asOfQuery(query: {
   companyEntityId?: string;
 } & OperatingProjectionScopedQueryDto) {
   if (!query.scopeKind || !["project", "company", "projects"].includes(query.scopeKind)) {
-    throw new BadRequestException("经营投影范围必须是单项目、公司或多项目");
+    throw new BadRequestException("经营汇总范围必须是单项目、公司或多项目");
   }
   const scopeKind = query.scopeKind as "project" | "company" | "projects";
   return {

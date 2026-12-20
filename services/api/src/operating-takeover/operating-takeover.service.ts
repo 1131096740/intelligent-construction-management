@@ -898,7 +898,7 @@ export class OperatingTakeoverService {
         if (entryType === "disbursement") return { debtor: employeeSubject, creditor: company, actualPayer: company, payee: employeeSubject };
         if (entryType === "offset") return { debtor: employeeSubject, creditor: company, costBearingCompany: company };
         if (entryType === "repayment" || entryType === "reversal") return { debtor: employeeSubject, creditor: company, actualPayer: employeeSubject, payee: company };
-        throw new BadRequestException("员工往来类型不支持历史经营账投影");
+        throw new BadRequestException("该员工往来类型不支持计入历史经营账");
       }
       case "project_wage": return { costBearingCompany: await participant(values.costBearingCompanyName), payee: employee(values.payeeName ?? values.counterpartyName) };
       case "construction_enterprise_wage": return { costBearingCompany: constructionEnterprise, payee: employee(values.payeeName ?? values.counterpartyName) };
@@ -932,7 +932,7 @@ export class OperatingTakeoverService {
           const direction = textValue(values.adjustmentDirection) === "decrease" ? "decrease" : "increase";
           return [impact("deduction", returnImpactKind ?? "confirmed_cost", direction, "cost_bearing_company", subjects.costBearingCompany), impact("funds", returnFundsImpactKind, ["construction_enterprise_funds_freeze", "construction_enterprise_funds_decrease"].includes(returnFundsImpactKind) ? "decrease" : "increase", "cost_bearing_company", subjects.costBearingCompany)];
         }
-        throw new BadRequestException("施工企业扣费类型不支持历史经营账投影");
+        throw new BadRequestException("该施工企业扣费类型不支持计入历史经营账");
       }
       case "employee_advance": {
         const entryType = textValue(values.entryType);
@@ -941,7 +941,7 @@ export class OperatingTakeoverService {
         if (entryType === "offset") return [impact("receivable", "receivable_decrease", "decrease", "creditor", subjects.creditor)];
         if (entryType === "repayment") return [impact("receivable", "receivable_decrease", "decrease", "creditor", subjects.creditor), impact("funds", "company_project_funds_increase", "increase", "payee", subjects.payee)];
         if (entryType === "reversal") return [impact("receivable", "receivable_decrease", "increase", "creditor", subjects.creditor), impact("funds", "company_project_funds_increase", "decrease", "payee", subjects.payee)];
-        throw new BadRequestException("员工往来类型不支持历史经营账投影");
+        throw new BadRequestException("该员工往来类型不支持计入历史经营账");
       }
       case "project_wage":
       case "construction_enterprise_wage": return [impact("cost", "confirmed_cost", "increase", "cost_bearing_company", subjects.costBearingCompany), impact("payable", "payable_increase", "increase", "payee", subjects.payee)];

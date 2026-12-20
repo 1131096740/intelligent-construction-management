@@ -270,7 +270,7 @@ describe("ProjectExpenseService legacy spot-purchase receipt confirmation", () =
         "material-1",
         receiptInput()
       )
-    ).rejects.toThrow("该收货确认幂等键已绑定不同的持久事实");
+    ).rejects.toThrow("该到货验收请求标识已绑定不同记录");
     expect(tx.projectExpenseRequest.update).not.toHaveBeenCalled();
   });
 
@@ -343,7 +343,7 @@ describe("ProjectExpenseService legacy spot-purchase receipt confirmation", () =
         "material-1",
         receiptInput()
       )
-    ).rejects.toThrow("收货确认幂等键已绑定其他持久事实");
+    ).rejects.toThrow("该到货验收请求标识已绑定其他记录");
   });
 
   it("maps a serialization conflict without a receipt winner", async () => {
@@ -360,7 +360,7 @@ describe("ProjectExpenseService legacy spot-purchase receipt confirmation", () =
         receiptInput()
       )
     ).rejects.toThrow(
-      "项目支出收货确认并发冲突，请刷新后重试"
+      "项目支出到货验收并发冲突，请刷新后重试"
     );
   });
 

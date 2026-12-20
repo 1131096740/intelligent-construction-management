@@ -509,7 +509,7 @@ export class ProjectCloseProfitService {
     const idempotencyKey = requiredUuid(input.idempotencyKey);
     const expectedProjectionFingerprint = requiredText(
       input.expectedProjectionFingerprint,
-      "经营投影版本不能为空"
+      "经营汇总版本不能为空"
     );
     const basis = {
       summary: requiredText(input.basis?.summary, "确认依据不能为空"),
@@ -666,7 +666,7 @@ export class ProjectCloseProfitService {
     const idempotencyKey = requiredUuid(input.idempotencyKey);
     const expectedProjectionFingerprint = requiredText(
       input.expectedProjectionFingerprint,
-      "经营投影版本不能为空"
+      "经营汇总版本不能为空"
     );
     const basis = normalizedBasis(input.basis);
     const payloadFingerprint = fingerprint({
@@ -849,7 +849,7 @@ export class ProjectCloseProfitService {
     const idempotencyKey = requiredUuid(input.idempotencyKey);
     const expectedProjectionFingerprint = requiredText(
       input.expectedProjectionFingerprint,
-      "经营投影版本不能为空"
+      "经营汇总版本不能为空"
     );
     const basis = normalizedBasis(input.basis);
     const payloadFingerprint = fingerprint({
@@ -955,7 +955,7 @@ export class ProjectCloseProfitService {
     const idempotencyKey = requiredUuid(input.idempotencyKey);
     const expectedProjectionFingerprint = requiredText(
       input.expectedProjectionFingerprint,
-      "经营投影版本不能为空"
+      "经营汇总版本不能为空"
     );
     const submissionId = requiredUuid(input.submissionId);
     const payloadFingerprint = fingerprint({
@@ -1080,7 +1080,7 @@ export class ProjectCloseProfitService {
     const idempotencyKey = requiredUuid(input.idempotencyKey);
     const expectedProjectionFingerprint = requiredText(
       input.expectedProjectionFingerprint,
-      "经营投影版本不能为空"
+      "经营汇总版本不能为空"
     );
     const projectParticipatingCompanyId = requiredText(
       input.projectParticipatingCompanyId,
@@ -1171,7 +1171,7 @@ export class ProjectCloseProfitService {
       }
       if (!participant || participant.projectId !== projectId ||
           !participantEffectiveAt(participant, projection.cutoffAt)) {
-        throw new BadRequestException("暂分对象必须是投影截止日有效的项目参与公司");
+        throw new BadRequestException("暂分对象必须是截止日有效的项目参与公司");
       }
       if (!project?.isActive || !project.operatingLedgerEffectiveDate || !affiliate) {
         throw new ConflictException(
@@ -1305,7 +1305,7 @@ export class ProjectCloseProfitService {
     const idempotencyKey = requiredUuid(input.idempotencyKey);
     const expectedProjectionFingerprint = requiredText(
       input.expectedProjectionFingerprint,
-      "经营投影版本不能为空"
+      "经营汇总版本不能为空"
     );
     const basis = normalizedBasis(input.basis);
     const payloadFingerprint = fingerprint({
@@ -1832,7 +1832,7 @@ export class ProjectCloseProfitService {
     const idempotencyKey = requiredUuid(input.idempotencyKey);
     const expectedProjectionFingerprint = requiredText(
       input.expectedProjectionFingerprint,
-      "经营投影版本不能为空"
+      "经营汇总版本不能为空"
     );
     const basis = normalizedBasis(input.basis);
     const requestedLines = normalizeDistributionLines(input.lines);
@@ -1952,7 +1952,7 @@ export class ProjectCloseProfitService {
     const idempotencyKey = requiredUuid(input.idempotencyKey);
     const expectedProjectionFingerprint = requiredText(
       input.expectedProjectionFingerprint,
-      "经营投影版本不能为空"
+      "经营汇总版本不能为空"
     );
     const submissionId = requiredUuid(input.submissionId);
     const payloadFingerprint = fingerprint({
@@ -2694,7 +2694,7 @@ function currentCompanyProjectFundsByCompany(
   if (byCompanyCents && Object.keys(byCompanyCents).length > 0) {
     for (const [subjectId, amount] of Object.entries(byCompanyCents)) {
       if (!subjectId || amount === null || amount === undefined) continue;
-      const signed = requiredMoney(amount, "公司项目资金投影金额无效");
+      const signed = requiredMoney(amount, "公司项目资金汇总金额无效");
       const canonicalCompanyId = companyIdByVersionId.get(subjectId) ?? subjectId;
       result.set(canonicalCompanyId, (result.get(canonicalCompanyId) ?? 0n) + signed);
     }
@@ -2713,7 +2713,7 @@ function currentCompanyProjectFundsByCompany(
     }
     const signed = requiredMoney(
       detail.signedImpactCents,
-      "公司项目资金投影金额无效"
+      "公司项目资金汇总金额无效"
     );
     const canonicalCompanyId = companyIdByVersionId.get(detail.subjectId) ?? detail.subjectId;
     result.set(canonicalCompanyId, (result.get(canonicalCompanyId) ?? 0n) + signed);
@@ -2884,7 +2884,7 @@ function assertDistributionProposal<T>(
         !lines.some((line) => line.projectParticipatingCompanyId === participantId)
     )
   ) {
-    throw new BadRequestException("公司分配必须覆盖投影截止日全部有效参与公司");
+    throw new BadRequestException("公司分配必须覆盖截止日全部有效参与公司");
   }
 }
 

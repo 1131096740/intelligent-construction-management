@@ -2590,7 +2590,7 @@ function publicAxisSummary(axis: string, status: string) {
     payable: "应付核销",
     project_fund: "项目资金",
     relationship: "往来关系",
-    operating: "经营投影"
+    operating: "经营台账"
   };
   const label = labels[axis] ?? "业务分类";
   return status === "applied" ? `${label}已生效` : `${label}不适用`;

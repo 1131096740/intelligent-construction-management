@@ -1097,7 +1097,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
       : { ...projection, integrity: reconciledIntegrity };
 
   const compatibilityGap =
-    "旧经营总览仅保留导航兼容；正式金额统一取自经营投影，待审批金额按付款申请单汇总。";
+    "旧经营总览仅保留导航兼容；正式金额统一取自经营汇总，待审批金额按付款申请单汇总。";
   return {
     projectionAsOf: reconciledProjection.asOf,
     projectionIntegrity: reconciledIntegrity,

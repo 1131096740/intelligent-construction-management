@@ -885,7 +885,7 @@ export class FundMovementService {
       ) {
         const sourceLeg = legRows.find((leg) => leg.role === "source");
         const beneficiaryLeg = legRows.find((leg) => leg.role === "beneficiary");
-        if (!sourceLeg || !beneficiaryLeg) throw new ConflictException("资金移动分腿不完整");
+        if (!sourceLeg || !beneficiaryLeg) throw new ConflictException("资金调拨明细不完整");
         const relationshipKind = input.kind === "cross_project_payment"
           ? "project_internal_receivable"
           : input.kind;
@@ -2551,7 +2551,7 @@ export class FundMovementService {
       return;
     }
 
-    throw new ConflictException("资金移动用途未配置项目资金投影");
+    throw new ConflictException("资金调拨用途未配置项目资金归属规则");
   }
 
   private async assertProjectFundingAvailable(

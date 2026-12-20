@@ -188,9 +188,9 @@ export function assertFundMovementLegSet(input: Readonly<{
   if (input.paymentAmountCents <= 0n) {
     throw new ConflictException("资金移动金额必须大于零");
   }
-  if (!input.legs.length) throw new ConflictException("资金移动至少需要一条分腿");
+  if (!input.legs.length) throw new ConflictException("资金调拨至少需要一条明细");
   if (input.legs.some((leg) => leg.amountCents <= 0n)) {
-    throw new ConflictException("资金移动分腿金额必须大于零");
+    throw new ConflictException("资金调拨明细金额必须大于零");
   }
   const source = input.legs.filter((leg) => leg.role === "source");
   const beneficiary = input.legs.filter((leg) => leg.role === "beneficiary");
@@ -198,7 +198,7 @@ export function assertFundMovementLegSet(input: Readonly<{
     throw new ConflictException("资金移动必须恰好包含一条来源腿和一条受益腿");
   }
   if (input.legs.some((leg) => leg.amountCents !== input.paymentAmountCents)) {
-    throw new ConflictException("资金移动每条分腿必须等于移动金额");
+    throw new ConflictException("资金调拨每条明细金额必须等于调拨总额");
   }
 
   const sourceLeg = source[0];
@@ -229,7 +229,7 @@ export function assertFundMovementLegSet(input: Readonly<{
     (sourceLeg.direction !== undefined && sourceLeg.direction !== expectedDirections.source) ||
     (beneficiaryLeg.direction !== undefined && beneficiaryLeg.direction !== expectedDirections.beneficiary)
   ) {
-    throw new ConflictException("资金移动分腿方向与用途不一致");
+    throw new ConflictException("资金调拨明细方向与用途不一致");
   }
 }
 
@@ -295,7 +295,7 @@ export function deriveFundMovementLegProjection(input: Readonly<{
   amountCents: bigint;
 }>): FundMovementProjection {
   if (input.amountCents <= 0n) {
-    throw new ConflictException("资金移动分腿金额必须大于零");
+    throw new ConflictException("资金调拨明细金额必须大于零");
   }
   if (input.kind === "same_project_company_transfer") {
     return {

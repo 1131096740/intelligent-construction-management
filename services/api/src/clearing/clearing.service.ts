@@ -393,7 +393,7 @@ export class ClearingService {
           projectId: transactionInput.projectId,
           constructionEnterpriseAssignmentId: transactionInput.constructionEnterpriseAssignmentId,
           category: transactionInput.category,
-          governedSubjectKey: requiredText(transactionInput.governedSubjectKey, "受控事项键不能为空"),
+          governedSubjectKey: requiredText(transactionInput.governedSubjectKey, "清算事项标识不能为空"),
           authoritativeGrossCapCents: positiveCents(transactionInput.authoritativeGrossCapCents),
           authorityVersionId: transactionInput.authorityVersionId,
           authoritySnapshotRef: transactionInput.authoritySnapshotRef,
@@ -614,7 +614,7 @@ export class ClearingService {
         ...input,
         projectId: requiredText(input.projectId, "项目不能为空"),
         constructionEnterpriseAssignmentId: requiredText(input.constructionEnterpriseAssignmentId, "施工企业档案不能为空"),
-        governedSubjectKey: requiredText(input.governedSubjectKey, "受控事项键不能为空"),
+        governedSubjectKey: requiredText(input.governedSubjectKey, "清算事项标识不能为空"),
         authoritativeGrossCapCents: requiredText(input.authoritativeGrossCapCents, "权威上限不能为空")
       };
     }
@@ -1387,11 +1387,11 @@ export class ClearingService {
                 sourceLinks.some((link) => link.sourceImpactKey === key)
               )))
         ) {
-          throw new ConflictException("退回来源缺少冻结的 exact 经营账投影");
+          throw new ConflictException("退回来源缺少已核定的经营账记录");
         }
         const sourceFactIds = new Set(sourceLinks.map((link) => link.operatingFactId));
         if (sourceFactIds.size !== 1) {
-          throw new ConflictException("退回来源经营账投影损坏，请停止操作并复核数据");
+          throw new ConflictException("退回来源经营账数据异常，请停止操作并复核数据");
         }
         const partialPlan = buildClearingConfirmationPlan({
           kind: "returned",
@@ -1693,11 +1693,11 @@ export class ClearingService {
         )
       : linkedFact
         ? { id: linkedFact.id, projectId: linkedFact.projectId, sourceType: linkedFact.sourceType, sourceBusinessId: linkedFact.sourceBusinessId, created: false, impactIds: [] }
-        : (() => { throw new ConflictException("正式经营账投影缺少可写影响分录"); })();
+        : (() => { throw new ConflictException("正式经营账缺少对应的明细记录"); })();
     const linkRows = impacts.map((impact) => {
       const linkedImpactId = linkedImpactIds.get(impact.sourceImpactKey);
       const impactId = linkedImpactId ?? result.impactIds[ledgerImpacts.findIndex((entry) => entry.sourceImpactKey === impact.sourceImpactKey)];
-      if (!impactId) throw new Error("经营账投影未返回完整影响分录");
+      if (!impactId) throw new Error("经营账记录未返回完整影响分录");
       return {
         eventVersionId: version.id,
         operatingFactId: linkedImpactId && linkedFact ? linkedFact.id : result.id,
@@ -2776,14 +2776,14 @@ function validateCaseInput(input: CreateClearingCaseDto) {
       input.governedSubjectKey !== undefined ||
       input.authoritativeGrossCapCents !== undefined
     ) {
-      throw new BadRequestException("#214 客户端不得提交项目、assignment、受控事项键或权威金额");
+      throw new BadRequestException("不允许直接提交项目、归属关系、清算事项标识或核定金额");
     }
     if (input.guaranteeTrancheAmountCents !== undefined) positiveCents(input.guaranteeTrancheAmountCents);
     return;
   }
   requiredText(input.projectId, "项目不能为空");
   requiredText(input.constructionEnterpriseAssignmentId, "施工企业档案不能为空");
-  requiredText(input.governedSubjectKey, "受控事项键不能为空");
+  requiredText(input.governedSubjectKey, "清算事项标识不能为空");
   positiveCents(input.authoritativeGrossCapCents);
 }
 

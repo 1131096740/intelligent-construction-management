@@ -884,7 +884,7 @@ export class SpotProcurementReceiptPdfService {
           sourceRevisionNo: projection.sourceRevisionNo ?? null,
           reviewId: projection.reviewId ?? null,
           errorType: safeErrorType(error),
-          errorSummary: "收货确认单生成失败，可稍后重试"
+          errorSummary: "历史收货单生成失败，可稍后重试"
         }
       })
     );
@@ -917,7 +917,7 @@ export async function renderSpotProcurementReceiptPdf(
   doc.font("cn");
 
   const contentWidth = doc.page.width - margin * 2;
-  doc.fontSize(18).text("项目零星材料收货确认单", margin, margin, {
+  doc.fontSize(18).text("项目零星材料历史收货单", margin, margin, {
     width: contentWidth,
     align: "center"
   });
@@ -1440,7 +1440,7 @@ function statusColor(status: string): string {
 }
 
 function receiptPdfFileName(input: ReceiptPdfRenderInput): string {
-  return `${safeFilePart(input.procurementCode)}-收货确认单-R${input.receiptRevisionNo}.pdf`;
+  return `${safeFilePart(input.procurementCode)}-历史收货单-R${input.receiptRevisionNo}.pdf`;
 }
 
 function safeFilePart(value: string): string {

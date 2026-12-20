@@ -1322,7 +1322,7 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
         asOf: CUTOFF_DATE,
         pageSize: "1"
       })).rejects.toMatchObject({
-        message: expect.stringContaining("经营投影明细响应超出 8 MiB")
+        message: expect.stringContaining("经营汇总明细响应超出 8 MiB")
       });
     } finally {
       await prisma.project.update({

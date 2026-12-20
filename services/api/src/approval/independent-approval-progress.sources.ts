@@ -970,7 +970,7 @@ const clearingEvent = source("clearing_event", "清算事件确认", "clearingEv
     ]
   });
 }, { workflowStatus: "submitted" });
-const affiliateClearingAuthority = source("affiliate_clearing_authority", "施工企业清算权威版本确认", "affiliateClearingAuthorityVersion", {
+const affiliateClearingAuthority = source("affiliate_clearing_authority", "施工企业清算核定版本确认", "affiliateClearingAuthorityVersion", {
   status: { in: ["submitted", "confirmed", "returned"] }
 }, async (_db, row, identity) => {
   const state = str(row, "status");
@@ -978,7 +978,7 @@ const affiliateClearingAuthority = source("affiliate_clearing_authority", "施�
   return one(row, identity, {
     projectId: str(row, "projectId") || null,
     applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"),
-    code: str(row, "protocolReferenceSnapshot") || str(row, "protocolNameSnapshot") || "清算权威版本",
+    code: str(row, "protocolReferenceSnapshot") || str(row, "protocolNameSnapshot") || "清算核定版本",
     roles: ["finance_director"],
     scope: "global",
     exclude: people(str(row, "createdByUserId"), str(row, "submittedByUserId")),
@@ -986,7 +986,7 @@ const affiliateClearingAuthority = source("affiliate_clearing_authority", "施�
     approved: state === "confirmed",
     participants: people(str(row, "createdByUserId"), str(row, "submittedByUserId"), str(row, "confirmedByUserId"), str(row, "returnedByUserId")),
     history: [
-      ...event(row, "confirmedByUserId", "confirmedAt", "确认权威版本"),
+      ...event(row, "confirmedByUserId", "confirmedAt", "确认核定版本"),
       ...event(row, "returnedByUserId", "returnedAt", "退回", "returnReason")
     ]
   });
