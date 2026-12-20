@@ -42,7 +42,8 @@ describe("signed contract record dedicated page and three-entry unification (#62
     expect(hubPage).toContain('"新签送审"');
     expect(hubPage).toContain('"已签补录"');
     expect(hubPage).toContain('"历史接管"');
-    expect(hubPage).not.toContain("/项目经营");
+    expect(hubPage).toContain("canAccessSignedContractRecord");
+    expect(hubPage).toContain("ownerContractRouteLocation");
   });
 
   it("constrains .signed-record-tabs-panel grid track with minmax(0, 1fr) and overflow hidden (P0-18)", () => {

@@ -422,7 +422,7 @@
         <template #contractCode="{ row }">
           <JgBusinessRecordLink
             :new-tab="true"
-            :to="{ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } }"
+            :to="ownerContractRouteLocation(row)"
             :label="row.contractCode || '—'"
             mono
           />
@@ -454,9 +454,9 @@
         <template #operation="{ row }">
           <JgBusinessRecordLink
             :new-tab="true"
-            :to="{ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } }"
+            :to="ownerContractRouteLocation(row)"
             size="small"
-            label="查看 / 补充协议"
+            :label="canAccessSignedContractRecord ? '查看 / 补充协议' : '查看详情'"
           />
         </template>
       </JgLedgerTable>
@@ -465,7 +465,11 @@
 </template>
 
 <script setup lang="ts">
-import type { ContractRelationshipLedger, ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
+import {
+  hasNavigationEntryAccess,
+  type ContractRelationshipLedger,
+  type ContractRelationshipLedgerRow
+} from "@jiangkong/shared-domain";
 import type { TableRowData } from "tdesign-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useAuthStore } from "../../../auth/auth.store";
@@ -491,6 +495,7 @@ import {
   fetchVisibleOwnerContractsLedger,
   type ProjectOwnerContractItemReadModel
 } from "../../../api/project-owner-contract.api";
+import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { formatLedgerStatusToken } from "../../../lib/ledger-plain-text";
 import { centsTextToYuanText } from "../../../lib/money";
@@ -538,12 +543,22 @@ const emit = defineEmits<{
 }>();
 
 const auth = useAuthStore();
+const canAccessSignedContractRecord = computed(() =>
+  hasNavigationEntryAccess("signed_contract_record", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canAccessProjectWorkbench = computed(() =>
+  hasNavigationEntryAccess("project_workbench", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canAccessOwnerSettlementPayments = computed(() =>
+  hasNavigationEntryAccess("owner_settlement_payments", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
 const loading = ref(false);
 const loadError = ref("");
 const externalApps = ref<ExternalContractApplicationListItem[]>([]);
 const relationshipLedger = ref<ContractRelationshipLedger | null>(null);
 const ownerContracts = ref<ProjectOwnerContractItemReadModel[]>([]);
 const ownerEffectiveTotalCents = ref("0");
+const projectContractorNameByProjectId = ref<Record<string, string>>({});
 
 const HUB_DEFAULT_SORT: PersonalTableSort = {
   key: "createdAt",
@@ -790,17 +805,57 @@ const categoryTabs = computed<JgLedgerCardTab[]>(() => {
   return tabs;
 });
 
+function ownerContractRouteLocation(row: ProjectOwnerContractItemReadModel) {
+  if (canAccessSignedContractRecord.value) {
+    return { path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } };
+  }
+  if (canAccessProjectWorkbench.value) {
+    return { path: "/项目经营", query: { projectId: row.projectId } };
+  }
+  if (canAccessOwnerSettlementPayments.value) {
+    return { path: "/业主结算与收款", query: { projectId: row.projectId } };
+  }
+  return { path: "/合同工作台" };
+}
+
 function ownerContractorPartyName(row: ProjectOwnerContractItemReadModel): string {
   const extended = row as ProjectOwnerContractItemReadModel & {
     contractorPartyName?: string | null;
     generalContractorNameSnapshot?: string | null;
   };
-  return (
+  const direct =
     extended.contractorPartyName?.trim() ||
     extended.generalContractorNameSnapshot?.trim() ||
-    row.affiliateNameSnapshot?.trim() ||
-    "—"
+    row.affiliateNameSnapshot?.trim();
+  if (direct) return direct;
+
+  const ledgerRows = relationshipLedger.value?.rows ?? [];
+  const matchedOwnerLedgerRow = ledgerRows.find(
+    (item) =>
+      item.relationship === "owner" &&
+      (item.id === row.id || (row.contractCode && item.reference === row.contractCode)) &&
+      item.counterparty?.trim()
   );
+  if (matchedOwnerLedgerRow?.counterparty?.trim()) {
+    return matchedOwnerLedgerRow.counterparty.trim();
+  }
+  const matchedProjectEnterpriseRow = ledgerRows.find(
+    (item) =>
+      item.projectId === row.projectId &&
+      (item.relationship === "outside" || item.relationship === "upward") &&
+      item.signingParty?.trim()
+  );
+  if (matchedProjectEnterpriseRow?.signingParty?.trim()) {
+    return matchedProjectEnterpriseRow.signingParty.trim();
+  }
+  const matchedExternalApp = externalApps.value.find(
+    (app) => app.projectId === row.projectId && app.affiliateNameSnapshot?.trim()
+  );
+  if (matchedExternalApp?.affiliateNameSnapshot?.trim()) {
+    return matchedExternalApp.affiliateNameSnapshot.trim();
+  }
+  const profileFallback = projectContractorNameByProjectId.value[row.projectId]?.trim();
+  return profileFallback || "—";
 }
 
 watch(
@@ -1086,6 +1141,32 @@ async function loadAll() {
   if (ownersRes.status === "fulfilled") {
     ownerContracts.value = ownersRes.value.contracts;
     ownerEffectiveTotalCents.value = ownersRes.value.summary.effectiveFixedTotalCents;
+    const missingProjectIds = Array.from(
+      new Set(
+        ownerContracts.value
+          .filter((row) => ownerContractorPartyName(row) === "—" && Boolean(row.projectId))
+          .map((row) => row.projectId)
+      )
+    );
+    if (missingProjectIds.length) {
+      const profiles = await Promise.allSettled(
+        missingProjectIds.map(async (projectId) => {
+          const profile = await fetchProjectOperatingProfile(projectId);
+          const name =
+            profile.generalContractorCompany?.name?.trim() ||
+            profile.constructionEnterprise?.name?.trim() ||
+            "";
+          return [projectId, name] as const;
+        })
+      );
+      const nextMap = { ...projectContractorNameByProjectId.value };
+      for (const entry of profiles) {
+        if (entry.status === "fulfilled" && entry.value[1]) {
+          nextMap[entry.value[0]] = entry.value[1];
+        }
+      }
+      projectContractorNameByProjectId.value = nextMap;
+    }
   } else {
     errors.push("业主主合同台账读取受限");
   }

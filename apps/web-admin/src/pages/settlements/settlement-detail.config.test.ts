@@ -6,6 +6,9 @@ import {
   buildSettlementSignatureEvidenceSlots,
   formatSettlementPaymentRequestStatus,
   formatSettlementTriggerCondition,
+  isSettlementDraftExcelAvailable,
+  isSettlementRemainingRequestableExhausted,
+  SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE,
   settlementBaseInfo,
   settlementArchiveResponsibilities,
   settlementAttachmentTemplates,
@@ -261,5 +264,34 @@ describe("settlement detail page configuration", () => {
     expect(source).toMatch(/watch\(activeTab,\s*\(\)\s*=>\s*\{\s*archiveActionMessage\.value\s*=\s*"";\s*\}\)/u);
     expect(source).toContain(':business-id="settlementDetail.settlementId || settlementDetail.id"');
     expect(source).toContain(':fallback-to-viewable="true"');
+  });
+
+  it("hides draft Excel download outside draft/returned states and suppresses create_payment guidance when remaining <= 0", () => {
+    expect(isSettlementDraftExcelAvailable("草稿")).toBe(true);
+    expect(isSettlementDraftExcelAvailable("审批退回")).toBe(true);
+    expect(isSettlementDraftExcelAvailable("已退回")).toBe(true);
+    expect(isSettlementDraftExcelAvailable("已生效")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("部分已付款")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("已付款")).toBe(false);
+
+    expect(
+      isSettlementRemainingRequestableExhausted([
+        { label: "本期可付金额", value: "¥256,000.00" },
+        { label: "剩余可申请", value: "¥0.00" }
+      ])
+    ).toBe(true);
+    expect(
+      isSettlementRemainingRequestableExhausted([
+        { label: "剩余可申请", value: "¥100.00" }
+      ])
+    ).toBe(false);
+    expect(SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE).toBe(
+      "当前应付款已全额申请（未到期质保金待到期后申请）"
+    );
+
+    const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
+    expect(source).toContain('v-if="canDownloadSettlementDraftExcel"');
+    expect(source).toContain("settlementRemainingRequestableExhausted");
+    expect(source).toContain("SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE");
   });
 });

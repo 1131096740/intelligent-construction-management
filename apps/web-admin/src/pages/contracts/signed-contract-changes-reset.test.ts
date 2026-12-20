@@ -11,6 +11,7 @@ import {
   uploadPrivateFile
 } from "../../api/core-flow-read.api";
 import * as errorMessageModule from "../../api/error-message";
+import * as moneyModule from "../../lib/money";
 import * as balanceWarningModule from "./signed-change-balance";
 
 const coreFlowReadApi = {
@@ -33,6 +34,7 @@ function compileClientSignedChanges(): Vue.Component {
     "../../api/error-message": errorMessageModule,
     "../../components/JgInlineFileGallery.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../lib/feedback-toast": { toastSuccess: vi.fn() },
+    "../../lib/money": moneyModule,
     "../../lib/use-unsaved-changes-guard": {
       useUnsavedChangesGuard: () => ({ requestClose: async () => true })
     },

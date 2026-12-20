@@ -118,16 +118,22 @@
             >
               下移
             </t-button>
-            <t-button
-              size="small"
-              theme="danger"
-              variant="text"
-              :disabled="!canSubmitArchive || busy || externalBusy"
-              :aria-label="`移除：${file.name}`"
-              @click="removeFile(index)"
+            <t-popconfirm
+              content="确认移除该附件？"
+              :confirm-btn="{ content: '确认移除', theme: 'danger' }"
+              cancel-btn="取消"
+              @confirm="removeFile(index)"
             >
-              移除
-            </t-button>
+              <t-button
+                size="small"
+                theme="danger"
+                variant="text"
+                :disabled="!canSubmitArchive || busy || externalBusy"
+                :aria-label="`移除：${file.name}`"
+              >
+                移除
+              </t-button>
+            </t-popconfirm>
           </div>
         </li>
       </ol>

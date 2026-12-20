@@ -13,8 +13,9 @@
         >
           ← 返回合同工作台
         </t-button>
-        <h1>{{ form.contractName || "新建表内合同（送审）" }}</h1>
+        <h1>{{ workbenchHeadingTitle }}</h1>
         <t-tag
+          v-if="!isUnavailableEditTarget"
           class="jg-mono-code"
           variant="light"
           theme="primary"
@@ -22,12 +23,16 @@
           {{ form.contractNo || "保存后自动编号" }}
         </t-tag>
         <t-tag
+          v-if="!isUnavailableEditTarget"
           variant="light"
           :theme="previousStatus || !editable ? 'warning' : 'default'"
         >
           {{ statusLabel }}
         </t-tag>
-        <p class="workbench-subtitle">
+        <p
+          v-if="!isUnavailableEditTarget"
+          class="workbench-subtitle"
+        >
           新建合同（送审）· 适用于尚未签章的表内合同，在线成文并经审批、用章与归档后生效。
         </p>
       </div>
@@ -308,6 +313,19 @@ const labels: Record<string, string> = {
 };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Shanghai" });
 const statusLabel = computed(() => labels[status.value] ?? "只读");
+const isUnavailableEditTarget = computed(
+  () =>
+    Boolean(route.params.contractId) &&
+    !loading.value &&
+    !editable.value &&
+    !snapshot.value &&
+    !fallbackContractDetail.value &&
+    Boolean(error.value)
+);
+const workbenchHeadingTitle = computed(() => {
+  if (isUnavailableEditTarget.value) return "合同草稿暂不可用";
+  return form.value.contractName || "新建表内合同（送审）";
+});
 const submitStep = ref<{ requestSubmit(): void }>();
 const bodyMounted = ref(false);
 const workbenchRoot = ref<HTMLElement>();

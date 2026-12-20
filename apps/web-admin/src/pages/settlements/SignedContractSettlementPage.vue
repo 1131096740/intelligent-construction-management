@@ -43,7 +43,7 @@
               v-model="contractKey"
               :options="contractOptions"
               :disabled="!projectId || busy || !!selected"
-              @change="loadOverview"
+              @change="handleContractChange"
             />
           </t-form-item>
           <t-form-item label="手填结算编号">
@@ -496,17 +496,33 @@ const contractOptions = computed(() => contracts.value.map(option => ({
 })));
 const readOnly = computed(() => !!selected.value && !selected.value.canUpdate);
 
+function safeNormalizeBusinessAmount(value: string): { normalized: string | null; error: string } {
+  try {
+    return {
+      normalized: normalizeBusinessAmount(value, { allowNegative: true }),
+      error: ""
+    };
+  } catch (failure) {
+    return {
+      normalized: null,
+      error: failure instanceof Error && failure.message
+        ? failure.message
+        : "请输入有效的结算金额（最多支持 4 位小数）"
+    };
+  }
+}
+
 function scaledAmount(value: string) {
-  const normalized = normalizeBusinessAmount(value, { allowNegative: true });
+  const { normalized } = safeNormalizeBusinessAmount(value);
   return normalized === null ? 0n : BigInt(normalized.replace(".", ""));
 }
 
 const amountValidationError = computed(() => {
   const raw = amount.value.trim();
   if (!raw) return "";
-  const normalized = normalizeBusinessAmount(raw, { allowNegative: true });
+  const { normalized, error: normalizeError } = safeNormalizeBusinessAmount(raw);
   if (normalized === null) {
-    return "请输入有效的结算金额（最多支持 4 位小数）";
+    return normalizeError || "请输入有效的结算金额（最多支持 4 位小数）";
   }
   const units = BigInt(normalized.replace(".", ""));
   if (units === 0n) {
@@ -574,9 +590,11 @@ async function copyAuxSummary() {
 }
 
 const expectedYuan = computed(() => {
-  if (!overview.value || !amount.value.trim() || selected.value?.state === "confirmed") return "";
+  const raw = amount.value.trim();
+  if (!overview.value || !raw || selected.value?.state === "confirmed") return "";
+  if (safeNormalizeBusinessAmount(raw).normalized === null) return "";
   try {
-    const projected = scaledAmount(overview.value.confirmedYuan) + scaledAmount(amount.value);
+    const projected = scaledAmount(overview.value.confirmedYuan) + scaledAmount(raw);
     const absolute = projected < 0n ? -projected : projected;
     return `${projected < 0n ? "-" : ""}${absolute / 10000n}.${String(absolute % 10000n).padStart(4, "0")}`;
   } catch { return ""; }
@@ -615,17 +633,9 @@ async function run(operation: () => Promise<void>) {
   finally { busy.value = false; }
 }
 
-function clearForm() {
-  selected.value = undefined;
-  overview.value = undefined;
-  contractKey.value = "";
-  number.value = "";
-  amount.value = "";
-  reason.value = "";
-  reviewDialogDecision.value = null;
-  reviewDialogError.value = "";
-  rejectDialogReason.value = "";
-  rejectDialogReasonError.value = "";
+let lastSelectedContractKey = "";
+
+function resetAuxiliaryAndInvoiceDraft() {
   auxExpanded.value = false;
   settlementCategory.value = "progress";
   deductionAmountYuan.value = "";
@@ -635,6 +645,21 @@ function clearForm() {
     ...createEmptyInvoiceSlotDraft(),
     taxRatePercent: ""
   };
+}
+
+function clearForm() {
+  selected.value = undefined;
+  overview.value = undefined;
+  contractKey.value = "";
+  lastSelectedContractKey = "";
+  number.value = "";
+  amount.value = "";
+  reason.value = "";
+  reviewDialogDecision.value = null;
+  reviewDialogError.value = "";
+  rejectDialogReason.value = "";
+  rejectDialogReasonError.value = "";
+  resetAuxiliaryAndInvoiceDraft();
   notice.value = "";
   attachments.value = [];
   localFilesByFileId.value = {};
@@ -663,9 +688,27 @@ async function readOverview() {
 
 const loadOverview = () => run(readOverview);
 
+function handleContractChange() {
+  const switchedBetweenContracts = Boolean(lastSelectedContractKey && lastSelectedContractKey !== contractKey.value);
+  lastSelectedContractKey = contractKey.value;
+  resetAuxiliaryAndInvoiceDraft();
+  if (switchedBetweenContracts && !selected.value) {
+    number.value = "";
+    amount.value = "";
+    attachments.value = [];
+    localFilesByFileId.value = {};
+    uploadingLocalItems.value = [];
+    compressionFeedback.value = "";
+    notice.value = "";
+    error.value = "";
+  }
+  return loadOverview();
+}
+
 function show(row: SignedSettlementRow) {
   selected.value = row;
   contractKey.value = `${row.contractKind}:${row.contractId}`;
+  lastSelectedContractKey = contractKey.value;
   number.value = row.number ?? "";
   amount.value = row.amountYuan ?? "";
   attachments.value = [...row.attachments];
@@ -677,6 +720,7 @@ function show(row: SignedSettlementRow) {
   reviewDialogError.value = "";
   rejectDialogReason.value = "";
   rejectDialogReasonError.value = "";
+  resetAuxiliaryAndInvoiceDraft();
   notice.value = row.reviewReason ?? "";
 }
 
@@ -854,6 +898,7 @@ function removeDraft() {
     amount.value = "";
     attachments.value = [];
     localFilesByFileId.value = {};
+    resetAuxiliaryAndInvoiceDraft();
     settlementLeaveGuard.markSubmitted();
     notice.value = "草稿已删除";
     rows.value = await fetchSignedSettlements(projectId.value);

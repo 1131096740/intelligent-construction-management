@@ -261,7 +261,7 @@
               <JgBusinessRecordLink
                 :new-tab="false"
                 :to="rowDetailTarget(row)"
-                :label="row.relationship === 'owner' ? '查看 / 补充协议' : '查看详情'"
+                :label="rowOperationLabel(row)"
               />
             </template>
           </JgLedgerTable>
@@ -295,7 +295,12 @@
 </template>
 
 <script setup lang="ts">
-import type { ContractRelationship, ContractRelationshipLedger, ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
+import {
+  hasNavigationEntryAccess,
+  type ContractRelationship,
+  type ContractRelationshipLedger,
+  type ContractRelationshipLedgerRow
+} from "@jiangkong/shared-domain";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import {
@@ -331,12 +336,22 @@ defineProps<{
 }>();
 
 const auth = useAuthStore();
+const canAccessSignedContractRecord = computed(() =>
+  hasNavigationEntryAccess("signed_contract_record", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canAccessProjectWorkbench = computed(() =>
+  hasNavigationEntryAccess("project_workbench", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canAccessOwnerSettlementPayments = computed(() =>
+  hasNavigationEntryAccess("owner_settlement_payments", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
 const isCompact = useCompactViewport();
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
 const showMoreFilters = ref(false);
 const ledger = ref<ContractRelationshipLedger | null>(null);
+const projectContractorNameByProjectId = ref<Record<string, string>>({});
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const isSelectedProjectSelfOperated = ref(false);
 let projectProfileSeq = 0;
@@ -507,7 +522,7 @@ const mobileLedgerCards = computed<BusinessMobileCard[]>(() =>
       { label: "创建时间", value: formatBeijingDateTime(row.createdAt) },
       { label: "生效日期", value: formatBeijingDate(row.occurredAt) }
     ],
-    nextAction: row.relationship === "owner" ? "查看 / 补充协议" : "查看详情",
+    nextAction: rowOperationLabel(row),
     to: rowDetailTarget(row)
   }))
 );
@@ -607,13 +622,28 @@ function resolveCounterpartyName(row: ContractRelationshipLedgerRow): string {
   const extended = row as ContractRelationshipLedgerRow & {
     contractorPartyName?: string | null;
     generalContractorNameSnapshot?: string | null;
+    affiliateNameSnapshot?: string | null;
   };
-  return (
+  const direct =
     row.counterparty?.trim() ||
     extended.contractorPartyName?.trim() ||
     extended.generalContractorNameSnapshot?.trim() ||
-    "—"
-  );
+    extended.affiliateNameSnapshot?.trim();
+  if (direct) return direct;
+  if (row.relationship === "owner") {
+    const matchedEnterpriseRow = (ledger.value?.rows ?? []).find(
+      (item) =>
+        item.projectId === row.projectId &&
+        (item.relationship === "outside" || item.relationship === "upward") &&
+        item.signingParty?.trim()
+    );
+    if (matchedEnterpriseRow?.signingParty?.trim()) {
+      return matchedEnterpriseRow.signingParty.trim();
+    }
+    const profileFallback = projectContractorNameByProjectId.value[row.projectId]?.trim();
+    if (profileFallback) return profileFallback;
+  }
+  return "—";
 }
 
 watch(
@@ -641,16 +671,37 @@ function toggleCategoryCard(key: MainCategory) {
   filters.relationship = filters.relationship === key ? "" : key;
 }
 
+function rowOperationLabel(row: ContractRelationshipLedgerRow): string {
+  if (row.relationship === "owner") {
+    return canAccessSignedContractRecord.value ? "查看 / 补充协议" : "查看业主主合同";
+  }
+  return "查看详情";
+}
+
 function rowDetailTarget(row: ContractRelationshipLedgerRow): string {
-  const fallback =
-    row.relationship === "owner"
-      ? `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(row.projectId)}`
-      : row.relationship === "outside"
-        ? `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(row.projectId)}`
-        : row.relationship === "upward"
-          ? `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(row.projectId)}`
-          : "/合同工作台";
-  return row.detailPath && !row.detailPath.startsWith("/项目经营") ? row.detailPath : fallback;
+  if (canAccessSignedContractRecord.value) {
+    const fallback =
+      row.relationship === "owner"
+        ? `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(row.projectId)}`
+        : row.relationship === "outside"
+          ? `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(row.projectId)}`
+          : row.relationship === "upward"
+            ? `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(row.projectId)}`
+            : "/合同工作台";
+    return row.detailPath && !row.detailPath.startsWith("/项目经营") ? row.detailPath : fallback;
+  }
+  if (row.detailPath && !row.detailPath.startsWith("/合同工作台/已签补录")) {
+    if (!row.detailPath.startsWith("/项目经营") || canAccessProjectWorkbench.value) {
+      return row.detailPath;
+    }
+  }
+  if (canAccessProjectWorkbench.value && row.projectId) {
+    return `/项目经营?projectId=${encodeURIComponent(row.projectId)}`;
+  }
+  if (row.relationship === "owner" && canAccessOwnerSettlementPayments.value && row.projectId) {
+    return `/业主结算与收款?projectId=${encodeURIComponent(row.projectId)}`;
+  }
+  return "/合同台账";
 }
 
 async function loadLedger() {
@@ -667,6 +718,32 @@ async function loadLedger() {
       ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
       sort: activeSort
     });
+    const missingOwnerProjectIds = Array.from(
+      new Set(
+        (ledger.value?.rows ?? [])
+          .filter((row) => row.relationship === "owner" && resolveCounterpartyName(row) === "—" && Boolean(row.projectId))
+          .map((row) => row.projectId)
+      )
+    );
+    if (missingOwnerProjectIds.length) {
+      const profiles = await Promise.allSettled(
+        missingOwnerProjectIds.map(async (projectId) => {
+          const profile = await fetchProjectOperatingProfile(projectId);
+          const name =
+            profile.generalContractorCompany?.name?.trim() ||
+            profile.constructionEnterprise?.name?.trim() ||
+            "";
+          return [projectId, name] as const;
+        })
+      );
+      const nextMap = { ...projectContractorNameByProjectId.value };
+      for (const entry of profiles) {
+        if (entry.status === "fulfilled" && entry.value[1]) {
+          nextMap[entry.value[0]] = entry.value[1];
+        }
+      }
+      projectContractorNameByProjectId.value = nextMap;
+    }
   } catch (failure) {
     loadError.value = formatUnknownApiError(failure, "读取全口径合同总台账失败，请稍后重试");
   } finally {

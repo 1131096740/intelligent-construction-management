@@ -692,9 +692,43 @@ const projectSelectOptions = computed(() =>
     value: project.id
   }))
 );
-const contractSelectOptions = computed(() => toContractSelectOptions(contracts.value, "payment"));
+function isEffectiveContractOption(contract: ContractBusinessOptionReadModel): boolean {
+  return contract.contractStatus === "effective" || contract.contractStatusLabel === "已生效";
+}
+
+const contractSelectOptions = computed(() =>
+  toContractSelectOptions(contracts.value, "payment").map((option) => {
+    if (!option.disabled) return option;
+    const reason =
+      option.record.paymentUnavailableReason?.trim() ||
+      (isEffectiveContractOption(option.record) ? "当前无剩余可申请结算额" : "合同尚未生效");
+    const statusPrefix =
+      isEffectiveContractOption(option.record) && !reason.includes("已生效")
+        ? `已生效 · ${reason}`
+        : reason;
+    return {
+      ...option,
+      label: `${option.label}（${statusPrefix}）`
+    };
+  })
+);
 const payableContractCount = computed(
   () => contracts.value.filter((contract) => contract.canCreatePayment).length
+);
+const effectiveUnpayableContracts = computed(
+  () => contracts.value.filter((contract) => !contract.canCreatePayment && isEffectiveContractOption(contract))
+);
+const nonEffectiveUnpayableContracts = computed(
+  () => contracts.value.filter((contract) => !contract.canCreatePayment && !isEffectiveContractOption(contract))
+);
+const effectiveUnavailableReasons = computed(() =>
+  Array.from(
+    new Set(
+      effectiveUnpayableContracts.value.map(
+        (contract) => contract.paymentUnavailableReason?.trim() || "当前无剩余可申请结算额"
+      )
+    )
+  )
 );
 const showNoPayableContractsNotice = computed(
   () =>
@@ -708,19 +742,38 @@ const contractSelectPlaceholder = computed(() => {
   if (loadingContracts.value) return "正在加载项目合同…";
   if (!createForm.projectId) return "请先选择项目";
   if (contracts.value.length === 0) return "当前项目暂无可付款合同";
-  if (payableContractCount.value === 0) return "当前项目暂无已生效可付款合同";
+  if (payableContractCount.value === 0) {
+    if (effectiveUnpayableContracts.value.length > 0 && nonEffectiveUnpayableContracts.value.length === 0) {
+      return "当前项目已生效合同暂无可发起付款项";
+    }
+    if (effectiveUnpayableContracts.value.length > 0) {
+      return "当前项目暂无可发起付款的合同";
+    }
+    return "当前项目暂无已生效可付款合同";
+  }
   return "请选择合同（可输入编号、名称或收款方搜索）";
 });
-const noPayableContractsTitle = computed(() =>
-  contracts.value.length === 0
-    ? "当前项目暂无已录入的可付款下游合同"
-    : `当前项目 ${contracts.value.length} 份合同均暂不可发起付款`
-);
-const noPayableContractsMessage = computed(() =>
-  contracts.value.length === 0
-    ? "当前项目尚未录入可付款下游合同，因此无法在此选择合同。若合同尚未签订但急需付款，请前往「待补合同暂付款」办理。"
-    : `当前项目已录入 ${contracts.value.length} 份合同，但目前均未生效或尚未确认可付款，因此下拉选项均为不可选状态。若合同尚未签订但急需付款，请前往「待补合同暂付款」办理。`
-);
+const noPayableContractsTitle = computed(() => {
+  if (contracts.value.length === 0) {
+    return "当前项目暂无已录入的可付款下游合同";
+  }
+  if (effectiveUnpayableContracts.value.length > 0 && nonEffectiveUnpayableContracts.value.length === 0) {
+    return `当前项目 ${effectiveUnpayableContracts.value.length} 份已生效合同暂不可发起付款`;
+  }
+  return `当前项目 ${contracts.value.length} 份合同均暂不可发起付款`;
+});
+const noPayableContractsMessage = computed(() => {
+  if (contracts.value.length === 0) {
+    return "当前项目尚未录入可付款下游合同，因此无法在此选择合同。若合同尚未签订但急需付款，请前往「待补合同暂付款」办理。";
+  }
+  if (effectiveUnpayableContracts.value.length > 0 && nonEffectiveUnpayableContracts.value.length === 0) {
+    return `当前项目已有 ${effectiveUnpayableContracts.value.length} 份合同已生效，当前暂不可发起付款（${effectiveUnavailableReasons.value.join("；")}），并非合同尚未生效。若为结算额度已全额申请，请待后续结算生效或质保金到期后再申请；若另有未签合同急需付款，请前往「待补合同暂付款」办理。`;
+  }
+  if (effectiveUnpayableContracts.value.length > 0) {
+    return `当前项目共有 ${contracts.value.length} 份合同：其中 ${effectiveUnpayableContracts.value.length} 份合同已生效但暂不可发起付款（${effectiveUnavailableReasons.value.join("；")}），另有 ${nonEffectiveUnpayableContracts.value.length} 份合同尚未生效。若合同尚未签订但急需付款，请前往「待补合同暂付款」办理。`;
+  }
+  return `当前项目已录入 ${contracts.value.length} 份合同，但目前均未生效或尚未确认可付款，因此下拉选项均为不可选状态。若合同尚未签订但急需付款，请前往「待补合同暂付款」办理。`;
+});
 const selectedProject = computed(() =>
   projects.value.find((project) => project.id === createForm.projectId) ?? null
 );
@@ -826,6 +879,12 @@ const selectedContractHint = computed(() => {
     return "当前项目尚未录入可付款下游合同；若合同尚未签订但急需付款，可前往「待补合同暂付款」办理。";
   }
   if (payableContractCount.value === 0) {
+    if (effectiveUnpayableContracts.value.length > 0 && nonEffectiveUnpayableContracts.value.length === 0) {
+      return `当前项目已有 ${effectiveUnpayableContracts.value.length} 份合同已生效，当前暂不可发起付款（${effectiveUnavailableReasons.value.join("；")}）。`;
+    }
+    if (effectiveUnpayableContracts.value.length > 0) {
+      return `当前项目有 ${effectiveUnpayableContracts.value.length} 份合同已生效但暂不可发起付款（${effectiveUnavailableReasons.value.join("；")}），另有 ${nonEffectiveUnpayableContracts.value.length} 份合同尚未生效。`;
+    }
     return `当前项目共有 ${contracts.value.length} 份合同，目前均未生效或未确认可付款；若合同尚未签订但急需付款，可前往「待补合同暂付款」办理。`;
   }
   if (contracts.value.length > payableContractCount.value) {
@@ -835,7 +894,16 @@ const selectedContractHint = computed(() => {
 });
 const selectedSettlementHint = computed(() => {
   const settlement = selectedSettlement.value;
-  if (!settlement) return "单张结算付款需选择结算单";
+  if (!settlement) {
+    if (
+      selectedContract.value &&
+      settlementSelectOptions.value.length > 0 &&
+      settlementSelectOptions.value.every((option) => option.disabled)
+    ) {
+      return "合同已生效，但当前无剩余可申请结算额（名下结算已付清或未生效）。";
+    }
+    return "单张结算付款需选择结算单";
+  }
   return settlement.unavailableReason ?? `${settlement.statusLabel} · 可发起单结算付款`;
 });
 const showContractPaymentPreview = computed(() =>

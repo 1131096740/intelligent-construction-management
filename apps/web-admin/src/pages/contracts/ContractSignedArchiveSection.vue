@@ -25,7 +25,14 @@
           <div class="signed-file-actions">
             <t-button size="small" variant="text" :disabled="!canSelectFiles || index === 0" :aria-label="`上移：${file.name}`" @click="moveFile(index, -1)">上移</t-button>
             <t-button size="small" variant="text" :disabled="!canSelectFiles || index === files.length - 1" :aria-label="`下移：${file.name}`" @click="moveFile(index, 1)">下移</t-button>
-            <t-button size="small" theme="danger" variant="text" :disabled="!canSelectFiles" :aria-label="`移除：${file.name}`" @click="removeFile(index)">移除</t-button>
+            <t-popconfirm
+              content="确认移除该附件？"
+              :confirm-btn="{ content: '确认移除', theme: 'danger' }"
+              cancel-btn="取消"
+              @confirm="removeFile(index)"
+            >
+              <t-button size="small" theme="danger" variant="text" :disabled="!canSelectFiles" :aria-label="`移除：${file.name}`">移除</t-button>
+            </t-popconfirm>
           </div>
         </li>
       </ol>
