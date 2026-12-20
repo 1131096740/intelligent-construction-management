@@ -26,6 +26,14 @@ import type {
 } from "./approval-insights.types";
 import { DuplicateRadarService, normalizeCounterpartyName } from "./duplicate-radar.service";
 
+const EFFECTIVE_SETTLEMENT_STATUSES = [
+  "effective",
+  "partially_paid",
+  "paid"
+] as const;
+
+const EFFECTIVE_SETTLEMENT_STATUS_SET = new Set<string>(EFFECTIVE_SETTLEMENT_STATUSES);
+
 const SUPPORTED_BUSINESS_TYPES = new Set([
   "contract",
   "contract_version",
@@ -271,7 +279,10 @@ export class ApprovalRiskSummaryService {
         : Promise.resolve(null),
       hasContractWideOverviewAccess && payment.contractId
         ? this.prisma.settlement.findMany({
-            where: { contractId: payment.contractId, status: "effective" },
+            where: {
+              contractId: payment.contractId,
+              status: { in: [...EFFECTIVE_SETTLEMENT_STATUSES] }
+            },
             select: { amountCents: true, payableAmountCents: true }
           })
         : Promise.resolve([]),
@@ -377,7 +388,13 @@ export class ApprovalRiskSummaryService {
       }
     }
 
-    const projectedPaidCents = cumulativePaidCents + inFlightCents + (payment.status === "paid" ? 0n : effectiveRequestCents);
+    const currentUnpaidCents =
+      payment.status === "paid"
+        ? 0n
+        : effectiveRequestCents > payment.paidAmountCents
+          ? effectiveRequestCents - payment.paidAmountCents
+          : 0n;
+    const projectedPaidCents = cumulativePaidCents + inFlightCents + currentUnpaidCents;
     const basisCapCents = cumulativeSettledCents > 0n
       ? cumulativeSettledCents
       : (!isUnlimited && contractTotalCents && contractTotalCents > 0n ? contractTotalCents : null);
@@ -602,7 +619,10 @@ export class ApprovalRiskSummaryService {
     const [project, settlements, payments] = await Promise.all([
       this.prisma.project.findUnique({ where: { id: contract.projectId }, select: { name: true } }),
       this.prisma.settlement.findMany({
-        where: { contractId: contract.id, status: "effective" },
+        where: {
+          contractId: contract.id,
+          status: { in: [...EFFECTIVE_SETTLEMENT_STATUSES] }
+        },
         select: { amountCents: true }
       }),
       this.prisma.paymentRequest.findMany({
@@ -773,7 +793,11 @@ export class ApprovalRiskSummaryService {
         select: { amountCents: true, amountLimitType: true }
       }),
       this.prisma.settlement.findMany({
-        where: { contractId: settlement.contractId, status: "effective", id: { not: settlement.id } },
+        where: {
+          contractId: settlement.contractId,
+          status: { in: [...EFFECTIVE_SETTLEMENT_STATUSES] },
+          id: { not: settlement.id }
+        },
         select: { amountCents: true }
       }),
       this.prisma.settlementSignedDocument.findMany({
@@ -786,7 +810,9 @@ export class ApprovalRiskSummaryService {
     const projectedTotalCents = priorTotalCents + settlement.amountCents;
     const isUnlimited = version?.amountLimitType === "unlimited";
     const contractTotalCents = version?.amountCents ?? 0n;
-    const archived = settlement.status === "effective" || signedDocs.some((d) => Boolean(d.confirmedAt));
+    const archived =
+      EFFECTIVE_SETTLEMENT_STATUS_SET.has(settlement.status) ||
+      signedDocs.some((d) => Boolean(d.confirmedAt));
 
     const flags: RiskSummaryFlag[] = [];
     if (!isUnlimited && contractTotalCents > 0n && projectedTotalCents > contractTotalCents) {

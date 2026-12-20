@@ -28,7 +28,8 @@ import {
   buildReportDrilldownQuery,
   formatReportYuan,
   isNonZeroYuan,
-  reportAmountToneClass
+  reportAmountToneClass,
+  sumReportYuanStrings
 } from "../finance-reports.helpers";
 
 const compactRecords = useCompactViewport();
@@ -118,9 +119,59 @@ interface ReportKpiCard {
   to: RouteLocationRaw;
 }
 
+function mobileDetailContractFacts(row: CounterpartyDetailContractItem): JgMobileRecordFact[] {
+  return [
+    { key: "project", label: "所属项目", value: row.projectName || "—", fullWidth: true },
+    { key: "company", label: "签约公司", value: row.companyName || "—" },
+    { key: "category", label: "合同类型", value: row.categoryLabel || "—" },
+    { key: "contractAmount", label: "签约额", amount: row.contractAmountYuan },
+    { key: "settled", label: "累计结算", amount: row.settledYuan },
+    { key: "paidCash", label: "实付现金", amount: row.paidCashYuan },
+    { key: "paidLoanOffset", label: "借款抵扣", amount: row.paidLoanOffsetYuan },
+    { key: "legacyDebtOffset", label: "旧欠抵扣", amount: row.legacyDebtOffsetYuan }
+  ];
+}
+
+function mobileDetailLegacyOffsetFacts(row: CounterpartyDetailLegacyDebtOffsetItem): JgMobileRecordFact[] {
+  return [
+    { key: "project", label: "抵扣项目", value: row.projectName || "—", fullWidth: true },
+    { key: "legacyProject", label: "老项目", value: row.legacyProjectName || "—", fullWidth: true },
+    { key: "occurredOn", label: "核销日期", value: row.occurredOn || "—" }
+  ];
+}
+
+function mobileDetailSpotFacts(row: CounterpartyDetailSpotBalanceItem): JgMobileRecordFact[] {
+  return [
+    { key: "occurredOn", label: "记录日期", value: row.occurredOn || "—" },
+    { key: "note", label: "说明", value: row.note || "—", fullWidth: true }
+  ];
+}
+
+function mobileDetailLoanFacts(row: CounterpartyDetailLoanItem): JgMobileRecordFact[] {
+  return [
+    { key: "project", label: "关联项目", value: row.projectName || "—", fullWidth: true }
+  ];
+}
+
 const summaryCards = computed<ReportKpiCard[]>(() => {
-  const s = report.value?.summary;
+  const s = report.value?.summary as
+    | (CounterpartyGlobalLedgerResponse["summary"] & {
+        totalPayableYuan?: string;
+        totalRetentionWithheldYuan?: string;
+      })
+    | undefined;
   if (!s) return [];
+  const rows = (report.value?.rows ?? []) as Array<
+    CounterpartyGlobalLedgerRow & {
+      payableYuan?: string;
+      retentionWithheldYuan?: string;
+    }
+  >;
+  const totalPayableYuan =
+    s.totalPayableYuan ?? sumReportYuanStrings(rows.map((item) => item.payableYuan));
+  const totalRetentionWithheldYuan =
+    s.totalRetentionWithheldYuan ??
+    sumReportYuanStrings(rows.map((item) => item.retentionWithheldYuan));
   const baseQuery = buildReportDrilldownQuery({
     projectId: projectIdFilter.value,
     q: filters.keyword
@@ -143,6 +194,20 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
     {
       label: "累计结算",
       value: formatReportYuan(s.totalSettledYuan),
+      tone: "fr-amount--neutral",
+      hint: "钻取结算台账",
+      to: { path: "/结算台账", query: baseQuery }
+    },
+    {
+      label: "应付款总额",
+      value: formatReportYuan(totalPayableYuan),
+      tone: "fr-amount--neutral",
+      hint: "钻取结算台账",
+      to: { path: "/结算台账", query: baseQuery }
+    },
+    {
+      label: "质保金扣留",
+      value: formatReportYuan(totalRetentionWithheldYuan),
       tone: "fr-amount--neutral",
       hint: "钻取结算台账",
       to: { path: "/结算台账", query: baseQuery }
@@ -200,19 +265,19 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
 });
 
 const ledgerColumns: PrimaryTableCol<CounterpartyGlobalLedgerRow>[] = [
-  { colKey: "counterpartyName", title: "供应商 / 往来单位", minWidth: 210, fixed: "left" },
-  { colKey: "scopeCounts", title: "项目 / 合同", width: 136, align: "center" },
+  { colKey: "counterpartyName", title: "供应商 / 往来单位", minWidth: 196, fixed: "left" },
+  { colKey: "scopeCounts", title: "项目 / 合同", width: 124, align: "center" },
   { colKey: "contractAmountYuan", title: "总签约额", width: 164, align: "right" },
-  { colKey: "settledYuan", title: "累计结算", width: 164, align: "right" },
-  { colKey: "paidCashYuan", title: "实付现金", width: 164, align: "right" },
-  { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 164, align: "right" },
-  { colKey: "unpaidPayableYuan", title: "应付未付", width: 168, align: "right" },
-  { colKey: "legacyDebtOffsetYuan", title: "老项目旧欠抵扣", width: 168, align: "right" },
-  { colKey: "spotSupplierBalanceYuan", title: "零星余额", width: 164, align: "right" },
-  { colKey: "outboundLoanReceivableYuan", title: "对外出借待收", width: 168, align: "right" },
-  { colKey: "inboundAdvancePayableYuan", title: "外部借入待还", width: 168, align: "right" },
-  { colKey: "uninvoicedYuan", title: "欠票金额", width: 164, align: "right" },
-  { colKey: "actions", title: "下钻明细", width: 108, align: "center", fixed: "right" }
+  { colKey: "settledYuan", title: "累计结算", width: 156, align: "right" },
+  { colKey: "paidCashYuan", title: "实付现金", width: 156, align: "right" },
+  { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 152, align: "right" },
+  { colKey: "unpaidPayableYuan", title: "应付未付", width: 160, align: "right" },
+  { colKey: "legacyDebtOffsetYuan", title: "老项目旧欠抵扣", width: 156, align: "right" },
+  { colKey: "spotSupplierBalanceYuan", title: "零星余额", width: 148, align: "right" },
+  { colKey: "outboundLoanReceivableYuan", title: "对外出借待收", width: 156, align: "right" },
+  { colKey: "inboundAdvancePayableYuan", title: "外部借入待还", width: 156, align: "right" },
+  { colKey: "uninvoicedYuan", title: "欠票金额", width: 152, align: "right" },
+  { colKey: "actions", title: "下钻明细", width: 100, align: "center" }
 ];
 
 const detailContractColumns: PrimaryTableCol<CounterpartyDetailContractItem>[] = [
@@ -382,7 +447,7 @@ onMounted(() => {
 
     <section
       v-if="report && !loadError"
-      class="fr-kpi-grid fr-kpi-grid--five"
+      class="fr-kpi-grid fr-kpi-grid--four"
       aria-label="供应商全局对账汇总指标"
     >
       <RouterLink
@@ -474,16 +539,19 @@ onMounted(() => {
           empty-title="当前筛选条件下暂无往来单位对账记录"
         />
       </div>
-      <JgLedgerTable
+      <div
         v-else
-        row-key="counterpartyKey"
-        :data="report?.rows ?? []"
-        :columns="ledgerColumns"
-        :loading="loading"
-        scroll-mode="natural"
-        empty="当前筛选条件下暂无往来单位对账记录"
-        @row-click="handleRowClick"
+        class="jg-table-region jg-table-region--wide"
       >
+        <JgLedgerTable
+          row-key="counterpartyKey"
+          :data="report?.rows ?? []"
+          :columns="ledgerColumns"
+          :loading="loading"
+          scroll-mode="natural"
+          empty="当前筛选条件下暂无往来单位对账记录"
+          @row-click="handleRowClick"
+        >
         <template #counterpartyName="{ row }">
           <div class="fr-name-cell">
             <span class="fr-name-cell__main">{{ row.counterpartyName }}</span>
@@ -550,7 +618,8 @@ onMounted(() => {
             查看明细
           </t-button>
         </template>
-      </JgLedgerTable>
+        </JgLedgerTable>
+      </div>
     </JgLedgerCard>
 
     <t-dialog
@@ -611,7 +680,35 @@ onMounted(() => {
             <h3 class="fr-detail-section__title">
               一、分项目合同对账明细（{{ detail?.contracts.length ?? 0 }} 份）
             </h3>
+            <div
+              v-if="compactRecords"
+              class="fr-mobile-card-list"
+            >
+              <t-loading
+                v-if="detailLoading"
+                text="正在加载合同明细"
+              />
+              <template v-else-if="detail?.contracts.length">
+                <JgMobileRecordCard
+                  v-for="row in detail.contracts"
+                  :key="row.contractId"
+                  :title="`${row.contractCode} · ${row.contractName}`"
+                  :amount="row.unpaidPayableYuan"
+                  amount-label="应付未付"
+                  :amount-tone="isNonZeroYuan(row.unpaidPayableYuan) ? 'risk' : 'neutral'"
+                  :facts="mobileDetailContractFacts(row)"
+                  primary-action-label="查看合同"
+                  :primary-action-to="`/合同管理/${encodeURIComponent(row.contractId)}`"
+                  :primary-action-new-tab="true"
+                />
+              </template>
+              <JgResultState
+                v-else
+                empty-title="该单位暂无已归档或有效合同明细"
+              />
+            </div>
             <JgLedgerTable
+              v-else
               row-key="contractId"
               :data="detail?.contracts ?? []"
               :columns="detailContractColumns"
@@ -667,7 +764,24 @@ onMounted(() => {
             <h3 class="fr-detail-section__title">
               二、老项目旧欠抵扣核销记录（{{ detail?.legacyDebtOffsets.length ?? 0 }} 笔）
             </h3>
+            <div
+              v-if="compactRecords"
+              class="fr-mobile-card-list"
+            >
+              <JgMobileRecordCard
+                v-for="row in detail?.legacyDebtOffsets ?? []"
+                :key="row.id"
+                :title="row.code"
+                :amount="row.amountYuan"
+                amount-label="抵扣金额"
+                :facts="mobileDetailLegacyOffsetFacts(row)"
+                primary-action-label="查看核销单"
+                :primary-action-to="`/合同管理/老项目旧欠抵扣/${encodeURIComponent(row.id)}`"
+                :primary-action-new-tab="true"
+              />
+            </div>
             <JgLedgerTable
+              v-else
               row-key="id"
               :data="detail?.legacyDebtOffsets ?? []"
               :columns="detailLegacyOffsetColumns"
@@ -697,7 +811,21 @@ onMounted(() => {
             <h3 class="fr-detail-section__title">
               三、零星采购往来余额记录（{{ detail?.spotBalances.length ?? 0 }} 笔）
             </h3>
+            <div
+              v-if="compactRecords"
+              class="fr-mobile-card-list"
+            >
+              <JgMobileRecordCard
+                v-for="row in detail?.spotBalances ?? []"
+                :key="row.id"
+                :title="row.projectName"
+                :amount="row.amountYuan"
+                amount-label="余额"
+                :facts="mobileDetailSpotFacts(row)"
+              />
+            </div>
             <JgLedgerTable
+              v-else
               row-key="id"
               :data="detail?.spotBalances ?? []"
               :columns="detailSpotColumns"
@@ -720,7 +848,30 @@ onMounted(() => {
               <h3 class="fr-detail-section__title">
                 对外出借待收本金（{{ detail?.outboundLoans.length ?? 0 }} 笔）
               </h3>
+              <div
+                v-if="compactRecords"
+                class="fr-mobile-card-list"
+              >
+                <template v-if="detail?.outboundLoans.length">
+                  <JgMobileRecordCard
+                    v-for="row in detail.outboundLoans"
+                    :key="row.id"
+                    :title="row.code"
+                    :amount="row.remainingPrincipalYuan"
+                    amount-label="剩余本金"
+                    :facts="mobileDetailLoanFacts(row)"
+                    primary-action-label="查看出借"
+                    :primary-action-to="`/借款总台账/对外出借/${encodeURIComponent(row.id)}`"
+                    :primary-action-new-tab="true"
+                  />
+                </template>
+                <JgResultState
+                  v-else
+                  empty-title="无未结清对外出借"
+                />
+              </div>
               <JgLedgerTable
+                v-else
                 row-key="id"
                 :data="detail?.outboundLoans ?? []"
                 :columns="detailLoanColumns"
@@ -747,7 +898,30 @@ onMounted(() => {
               <h3 class="fr-detail-section__title">
                 外部垫资借入待还本金（{{ detail?.inboundAdvances.length ?? 0 }} 笔）
               </h3>
+              <div
+                v-if="compactRecords"
+                class="fr-mobile-card-list"
+              >
+                <template v-if="detail?.inboundAdvances.length">
+                  <JgMobileRecordCard
+                    v-for="row in detail.inboundAdvances"
+                    :key="row.id"
+                    :title="row.code"
+                    :amount="row.remainingPrincipalYuan"
+                    amount-label="剩余本金"
+                    :facts="mobileDetailLoanFacts(row)"
+                    primary-action-label="查看借入"
+                    :primary-action-to="`/资金账户/垫资借款/${encodeURIComponent(row.id)}`"
+                    :primary-action-new-tab="true"
+                  />
+                </template>
+                <JgResultState
+                  v-else
+                  empty-title="无未结清外部借入"
+                />
+              </div>
               <JgLedgerTable
+                v-else
                 row-key="id"
                 :data="detail?.inboundAdvances ?? []"
                 :columns="detailLoanColumns"
@@ -802,8 +976,8 @@ onMounted(() => {
   gap: var(--jg-space-md);
 }
 
-.fr-kpi-grid--five {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+.fr-kpi-grid--four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .fr-quick-chips {
@@ -971,20 +1145,20 @@ onMounted(() => {
 }
 
 @media (max-width: 1280px) {
-  .fr-kpi-grid--five {
+  .fr-kpi-grid--four {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 1023px) {
-  .fr-kpi-grid--five,
+  .fr-kpi-grid--four,
   .fr-detail-loan-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 767px) {
-  .fr-kpi-grid--five,
+  .fr-kpi-grid--four,
   .fr-detail-loan-grid {
     grid-template-columns: minmax(0, 1fr);
   }

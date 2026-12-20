@@ -96,6 +96,8 @@ describe("SignedContractSettlementPage UX polish", () => {
     expect(page).toContain("完工结算");
     expect(page).toContain("扣款金额（元，选填）");
     expect(page).toContain("质保金扣留（元，选填）");
+    expect(page).toContain("不影响已签结算原本的必填要求。");
+    expect(page).toContain("taxRatePercent: \"\"");
     expect(page).toContain("<JgInvoiceSlotCard");
   });
 

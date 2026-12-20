@@ -8,6 +8,15 @@
     :skeleton-tab-count="6"
   >
     <template #header>
+      <div class="detail-back-bar">
+        <t-button
+          variant="text"
+          size="small"
+          @click="goBackToPaymentLedger"
+        >
+          ← 返回付款台账
+        </t-button>
+      </div>
       <JgDetailHeader
       :business-code="paymentDetailHeaderView.businessCode"
       :title="paymentDetailHeaderView.title"
@@ -22,12 +31,6 @@
       @primary-action="openPrimaryAction"
     >
       <template #actions>
-        <t-button
-          variant="outline"
-          @click="goBackToPaymentLedger"
-        >
-          返回付款台账
-        </t-button>
         <t-button
           v-if="isPaymentActionEnabled('download_approval_form')"
           variant="outline"
@@ -2753,6 +2756,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.detail-back-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--jg-space-xs);
+}
+
 .payment-detail-page--review {
   gap: var(--jg-space-md);
 }

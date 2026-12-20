@@ -274,7 +274,7 @@ const PERSONA_COPY: Record<
     subtitle: "优先关注财务总表、资金实盘与待你终审拍板的事项。"
   },
   finance: {
-    badge: "财务出纳层",
+    badge: "财务与资金",
     title: "财务与资金工作台",
     subtitle: "优先直达待付办理、账户核对、内部银行总表与流水对账。"
   },
@@ -318,6 +318,7 @@ export function buildRoleHomeProfile(
   const allRoles = new Set<RoleKey>([...(roleKeys ?? []), ...globalRoleKeys]);
 
   let candidates = ACTION_CANDIDATES[persona];
+  let badge = copy.badge;
   let subtitle = copy.subtitle;
 
   if (
@@ -326,13 +327,17 @@ export function buildRoleHomeProfile(
     !allRoles.has("finance_director") &&
     !allRoles.has("finance_staff")
   ) {
+    badge = "财务核算层";
     candidates = ACCOUNTANT_ACTIONS;
     subtitle = "当前为会计只读查账视图，优先直达资金账户核对、内部银行总表与流水明细。";
+  } else if (persona === "finance" && allRoles.has("finance_director")) {
+    badge = "财务管理层";
   } else if (
     persona === "finance" &&
     allRoles.has("finance_staff") &&
     !allRoles.has("finance_director")
   ) {
+    badge = "财务出纳层";
     subtitle = "出纳优先办理已批待付、登记实付回单与核对资金账户余额。";
   } else if (
     persona === "material_admin" &&
@@ -340,6 +345,7 @@ export function buildRoleHomeProfile(
     !allRoles.has("material_director") &&
     !allRoles.has("material_staff")
   ) {
+    badge = "综合管理层";
     candidates = [
       ACTION_CANDIDATES.material_admin[2],
       ACTION_CANDIDATES.material_admin[1],
@@ -351,13 +357,22 @@ export function buildRoleHomeProfile(
         icon: "users"
       }
     ];
+  } else if (
+    persona === "project_site" &&
+    (allRoles.has("engineering_department_director") || allRoles.has("engineering_department_member")) &&
+    !allRoles.has("project_manager") &&
+    !allRoles.has("engineering_director") &&
+    !allRoles.has("engineering_foreman") &&
+    !allRoles.has("engineering_tech")
+  ) {
+    badge = "工程技术层";
   } else if (persona === "project_site" && !visiblePaths.has("/项目经营")) {
     subtitle = "快捷发起现场费用报销、零星或综合采购申请，并跟踪我的审批进度。";
   }
 
   return {
     persona,
-    badge: copy.badge,
+    badge,
     title: copy.title,
     subtitle,
     isOpsOnly: Boolean(copy.isOpsOnly),

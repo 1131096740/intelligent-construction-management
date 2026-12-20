@@ -14,7 +14,7 @@ import { useTablePreferences, type JgLedgerColumnDefinition } from "../app/use-t
 import { fetchContractClassificationPreflight, fetchContractRelationshipLedger, exportContractRelationshipLedger } from "../api/contract-relationship-ledger.api";
 import { fetchProjects, type ProjectOptionReadModel } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
-import { centsTextToYuanText } from "../lib/money";
+import { centsTextToYuanText, formatYuanDisplay } from "../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../lib/date-display";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
@@ -69,6 +69,23 @@ const effectiveSelfOperated = computed(() => {
   );
 });
 const canReadReceipts = computed(() => (auth.user?.roleKeys ?? []).some((role) => ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "super_admin"].includes(role)));
+const canReadEconomicAndUpwardPanels = computed(() =>
+  (auth.user?.roleKeys ?? []).some((role) =>
+    [
+      "contract_staff",
+      "contract_director",
+      "budget_staff",
+      "budget_director",
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "project_manager",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager"
+    ].includes(role)
+  )
+);
 const sections = computed(() => [
   { label: "合同承诺", value: "contracts" }, { label: "确认结算", value: "settlements" },
   { label: "实际付款", value: "payments" },
@@ -178,6 +195,12 @@ function handleRelationshipPreferencesReset() {
 }
 
 function amount(value: string | null) { return value === null ? "未定/待确认金额" : centsTextToYuanText(value); }
+function formatDisplayYuan(yuan: string | null | undefined, cents: string | null) {
+  if (yuan !== null && yuan !== undefined && yuan.trim() !== "") {
+    return formatYuanDisplay(yuan, { currencyPrefix: "" });
+  }
+  return amount(cents);
+}
 async function load() {
   const request = ++generation;
   data.value = null; error.value = ""; busy.value = true; page.value = 1;
@@ -355,12 +378,12 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       </template>
     </section>
     <UpwardContractAmountPanel
-      v-if="selectedProject && !effectiveSelfOperated && section==='contracts'"
+      v-if="selectedProject && !effectiveSelfOperated && section==='contracts' && canReadEconomicAndUpwardPanels"
       :project-id="selectedProject"
       @changed="load"
     />
     <ContractEconomicReviewPanel
-      v-if="selectedProject && section === 'contracts'"
+      v-if="selectedProject && section === 'contracts' && canReadEconomicAndUpwardPanels"
       :project-id="selectedProject"
       @changed="load"
     />
@@ -409,7 +432,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           :key="total.relationship"
         >
           <strong>{{ total.label }}</strong>
-          <span>{{ total.knownAmountYuan ?? amount(total.knownAmountCents) }} 元 · {{ total.count }} 条</span>
+          <span class="jg-money">{{ formatDisplayYuan(total.knownAmountYuan, total.knownAmountCents) }} 元 · {{ total.count }} 条</span>
           <span v-if="total.unknownAmountCount">另有 {{ total.unknownAmountCount }} 条未定/待确认金额</span>
         </div>
       </div>
@@ -442,7 +465,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           {{ row.initiatorName || "—" }}
         </template>
         <template #amountCents="{ row }">
-          <span class="jg-money">{{ row.amountYuan ?? amount(row.amountCents) }}</span>
+          <span class="jg-money">{{ formatDisplayYuan(row.amountYuan, row.amountCents) }}</span>
           <small v-if="row.documentAmountCents">（原文书 {{ amount(row.documentAmountCents) }} 元）</small>
         </template>
         <template #actualPayer="{ row }">
@@ -483,7 +506,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           <p v-if="row.createdAt">
             创建时间：{{ formatBeijingDateTime(row.createdAt) }}
           </p>
-          <p>{{ row.amountLabel }}：{{ row.amountYuan ?? amount(row.amountCents) }} 元</p>
+          <p>{{ row.amountLabel }}：<span class="jg-money">{{ formatDisplayYuan(row.amountYuan, row.amountCents) }} 元</span></p>
           <p v-if="row.documentAmountCents">
             原文书金额：{{ amount(row.documentAmountCents) }} 元
           </p>

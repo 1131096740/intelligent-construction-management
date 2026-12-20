@@ -460,6 +460,25 @@ describe("self-operated general contractor project UX components", () => {
         if (name === "../../../components/SensitiveActionDialog.vue") {
           return { default: defineComponent({ render: () => h("SensitiveActionDialog") }) };
         }
+        if (name === "../../../components/JgMobileRecordCard.vue") {
+          return {
+            default: defineComponent({
+              props: ["title", "subtitle", "statusLabel", "facts"],
+              setup(_, { slots }) {
+                return () => h("JgMobileRecordCard", {}, slots.actions?.());
+              }
+            })
+          };
+        }
+        if (name === "../../../composables/useCompactViewport") {
+          return { useCompactViewport: () => ref(false) };
+        }
+        if (name === "pinia") {
+          return { getActivePinia: () => null };
+        }
+        if (name === "../../../auth/auth.store") {
+          return { useAuthStore: () => ({ user: null }) };
+        }
         throw new Error(`Unexpected dependency in OwnerContractPanel: ${name}`);
       }
     );
@@ -623,6 +642,9 @@ describe("self-operated general contractor project UX components", () => {
       (name) => {
         if (name === "vue") return Vue;
         if (name === "vue-router") return { useRouter: () => ({ resolve: () => ({ href: "/" }) }) };
+        if (name === "@jiangkong/shared-domain") {
+          return { HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS: ["contract_director", "chairman"] };
+        }
         if (name === "pinia") return { getActivePinia: () => null };
         if (name === "../../../auth/auth.store") return { useAuthStore: () => ({ user: null }) };
         if (name === "../../../app/use-table-preferences") {
@@ -789,7 +811,12 @@ describe("self-operated general contractor project UX components", () => {
       if (name === "../api/error-message") {
         return { formatUnknownApiError: (e: unknown, f: string) => (e instanceof Error ? e.message : f) };
       }
-      if (name === "../lib/money") return { centsTextToYuanText: (v: string) => v };
+      if (name === "../lib/money") {
+        return {
+          centsTextToYuanText: (v: string) => v,
+          formatYuanDisplay: (v: string) => v
+        };
+      }
       if (name === "../lib/date-display") {
         return { formatBeijingDate: (v: string) => v, formatBeijingDateTime: (v: string) => v };
       }

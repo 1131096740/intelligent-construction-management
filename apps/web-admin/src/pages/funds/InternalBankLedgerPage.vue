@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
+import { getActivePinia } from "pinia";
+import { FUND_ACCOUNT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { type PrimaryTableCol } from "tdesign-vue-next";
+import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -17,6 +21,7 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import {
@@ -26,6 +31,63 @@ import {
   internalBankStatusTagTheme,
   type PoolComponentBreakdownRow
 } from "./internal-bank-ledger.helpers";
+
+const isCompact = useCompactViewport();
+const auth = getActivePinia() ? useAuthStore() : null;
+const canAccessFundAccounts = computed(() => {
+  const user = auth?.user;
+  if (!user) return false;
+  const roles = new Set([...(user.globalRoleKeys ?? []), ...(user.roleKeys ?? [])]);
+  return FUND_ACCOUNT_READ_ROLE_KEYS.some((role) => roles.has(role));
+});
+const shellBackTo = computed(() =>
+  canAccessFundAccounts.value ? "/资金账户" : "/财务报表中心"
+);
+const shellBackLabel = computed(() =>
+  canAccessFundAccounts.value ? "返回资金账户" : "返回财务报表中心"
+);
+const datePickerPlaceholder = computed(() =>
+  isCompact.value ? "截止日期（可选）" : "截止日期（默认实时最新）"
+);
+
+function physicalBalanceText(row: InternalBankPhysicalAccountItem): string {
+  if (row.confirmedBalanceYuan !== null) {
+    return formatInternalBankAmount(row.confirmedBalanceYuan);
+  }
+  return row.hasOpening ? "余额未知（待核对）" : "尚未登记期初";
+}
+
+function mobilePhysicalAccountFacts(row: InternalBankPhysicalAccountItem): JgMobileRecordFact[] {
+  return [
+    { key: "asOfDate", label: "最近核对日期", value: row.asOfDate || "—", mono: true },
+    { key: "heldTransfer", label: "在途转款冻结", value: formatInternalBankAmount(row.heldTransferAmountYuan), mono: true },
+    { key: "custodian", label: "保管口径", value: row.custodianLabel || "—", fullWidth: true }
+  ];
+}
+
+function mobileProjectPositionFacts(row: InternalBankProjectPositionItem): JgMobileRecordFact[] {
+  return [
+    { key: "opening", label: "期初基准归属", value: formatInternalBankAmount(row.openingAttributedYuan), mono: true },
+    { key: "inflow", label: "期间实收进池", value: formatInternalBankAmount(row.inflowYuan), mono: true },
+    { key: "outflow", label: "期间从池实付", value: formatInternalBankAmount(row.outflowYuan), mono: true },
+    {
+      key: "netPosition",
+      label: "期间净头寸",
+      value: formatInternalBankAmount(row.netPositionYuan, { signed: true }),
+      mono: true
+    },
+    { key: "flowCount", label: "动余额笔数", value: `${row.flowCount} 笔`, mono: true }
+  ];
+}
+
+function mobileFlowFacts(row: InternalBankProjectFlowItem): JgMobileRecordFact[] {
+  return [
+    { key: "occurredDate", label: "业务日期", value: row.occurredDate || "—", mono: true },
+    { key: "accountName", label: "出入账户", value: row.accountName || "—" },
+    { key: "parties", label: "收付双方", value: `${row.payerName} → ${row.payeeName}`, fullWidth: true },
+    { key: "originalAmount", label: "原单总额", value: formatInternalBankAmount(row.originalAmountYuan), mono: true }
+  ];
+}
 
 const filters = reactive({
   asOfDate: "",
@@ -175,8 +237,8 @@ onMounted(() => {
   <JgWorkbenchShell
     title="集团资金池与项目内部银行总表"
     subtitle="实时核对各公司对公户及公共现金实盘余额，自动核算各项目存池结余与占用资金池净头寸，总分严丝合缝。"
-    back-to="/资金账户"
-    back-label="返回资金账户"
+    :back-to="shellBackTo"
+    :back-label="shellBackLabel"
     skeleton="ledger"
   >
     <template #actions>
@@ -208,7 +270,7 @@ onMounted(() => {
           class="ib-date-picker"
           clearable
           value-type="YYYY-MM-DD"
-          placeholder="截止日期（默认实时最新）"
+          :placeholder="datePickerPlaceholder"
           @change="loadLedger"
         />
         <label class="ib-switch-field">
@@ -319,7 +381,31 @@ onMounted(() => {
         title="上半区 · 物理资金实盘（公司对公户 + 公共现金）"
         description="全部启用中我方公司对公户及公共现金最新已确认可用余额，构成集团资金池真实实盘。"
       >
+        <div
+          v-if="isCompact"
+          class="ib-mobile-card-list"
+        >
+          <template v-if="ledger?.physicalAccounts.length">
+            <JgMobileRecordCard
+              v-for="row in ledger.physicalAccounts"
+              :key="row.scopeKey"
+              :title="row.accountName"
+              :status-label="row.accountKind === 'public_cash' ? '公共现金' : '公司对公户'"
+              :status-tone="row.accountKind === 'public_cash' ? 'warning' : 'primary'"
+              :amount="row.confirmedBalanceYuan"
+              amount-label="已确认可用余额"
+              :amount-empty-text="physicalBalanceText(row)"
+              amount-tone="auto"
+              :facts="mobilePhysicalAccountFacts(row)"
+            />
+          </template>
+          <JgResultState
+            v-else
+            empty-title="暂无已登记的资金账户"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="scopeKey"
           :data="ledger?.physicalAccounts ?? []"
           :columns="physicalAccountColumns"
@@ -364,7 +450,58 @@ onMounted(() => {
         title="下半区 · 各项目内部银行净头寸"
         description="点击任意项目行或「查看流水」，即可下钻该项目的全部进池/出池动余额逐笔明细并跳转原单。"
       >
+        <div
+          v-if="isCompact"
+          class="ib-mobile-card-list"
+        >
+          <t-loading
+            v-if="loading && !(ledger?.projects.length)"
+            text="正在加载内部银行总表"
+          />
+          <template v-else-if="ledger?.projects.length">
+            <JgMobileRecordCard
+              v-for="row in ledger.projects"
+              :key="row.projectId"
+              :title="row.projectName"
+              :code="row.projectCode || undefined"
+              :status-label="row.netPositionStatusLabel"
+              :status-tone="internalBankStatusTagTheme(row.netPositionStatus)"
+              :amount="row.comprehensivePositionYuan"
+              amount-label="综合净头寸（含期初）"
+              amount-tone="auto"
+              :facts="mobileProjectPositionFacts(row)"
+            >
+              <template
+                v-if="!row.isActive"
+                #tags
+              >
+                <t-tag
+                  size="small"
+                  variant="light"
+                  theme="default"
+                >
+                  已停用
+                </t-tag>
+              </template>
+              <template #actions>
+                <t-button
+                  theme="primary"
+                  variant="outline"
+                  size="small"
+                  @click="openProjectFlows(row)"
+                >
+                  查看流水
+                </t-button>
+              </template>
+            </JgMobileRecordCard>
+          </template>
+          <JgResultState
+            v-else
+            empty-title="当前筛选条件下暂无匹配项目"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="projectId"
           :data="ledger?.projects ?? []"
           :columns="projectPositionColumns"
@@ -519,7 +656,45 @@ onMounted(() => {
             </div>
           </section>
 
+          <div
+            v-if="isCompact"
+            class="ib-mobile-card-list"
+          >
+            <t-loading
+              v-if="flowsLoading"
+              text="正在加载资金流水"
+            />
+            <template v-else-if="projectFlows?.flows.length">
+              <JgMobileRecordCard
+                v-for="row in projectFlows.flows"
+                :key="row.id"
+                :title="row.summary"
+                :code="row.businessCode || undefined"
+                :status-label="row.businessKindLabel"
+                :amount="row.signedChangeYuan"
+                amount-label="进出池现金变动"
+                amount-tone="auto"
+                :facts="mobileFlowFacts(row)"
+              >
+                <template
+                  v-if="row.detailPath"
+                  #actions
+                >
+                  <JgBusinessRecordLink
+                    :to="row.detailPath"
+                    :label="row.detailActionLabel || '查看原单'"
+                    :new-tab="true"
+                  />
+                </template>
+              </JgMobileRecordCard>
+            </template>
+            <JgResultState
+              v-else
+              empty-title="该项目在核对日后暂无动余额资金流入或流出记录"
+            />
+          </div>
           <JgLedgerTable
+            v-else
             row-key="id"
             :data="projectFlows?.flows ?? []"
             :columns="flowColumns"
@@ -577,7 +752,29 @@ onMounted(() => {
           value="pool-components"
           header="查看集团资金池完整构成（①项目 + ②公司日常 + ③外部借贷 + ④公司统筹池）"
         >
+          <div
+            v-if="isCompact"
+            class="ib-mobile-card-list"
+          >
+            <template v-if="poolBreakdownRows.length">
+              <JgMobileRecordCard
+                v-for="row in poolBreakdownRows"
+                :key="row.id"
+                :title="row.itemName"
+                :subtitle="row.groupLabel"
+                :amount="row.amountYuan"
+                amount-label="对资金池净额"
+                amount-tone="auto"
+                :facts="[{ key: 'detail', label: '组成说明', value: row.detailText, fullWidth: true }]"
+              />
+            </template>
+            <JgResultState
+              v-else
+              empty-title="暂无数据"
+            />
+          </div>
           <JgLedgerTable
+            v-else
             row-key="id"
             :data="poolBreakdownRows"
             :columns="poolBreakdownColumns"
@@ -764,9 +961,22 @@ onMounted(() => {
   color: var(--jg-color-text-tertiary);
 }
 
+.ib-mobile-card-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+}
+
 @media (max-width: 1023px) {
   .ib-overview-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .ib-date-picker {
+    width: 100%;
+    max-width: 100%;
   }
 }
 </style>

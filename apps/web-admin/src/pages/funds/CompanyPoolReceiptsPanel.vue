@@ -17,6 +17,7 @@ import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const props = defineProps<{
   accounts: FundAccount[];
+  canOperate?: boolean;
 }>();
 
 const router = useRouter();
@@ -131,8 +132,29 @@ onMounted(() => {
         >
           老项目回款 / 统筹资金入账
         </t-button>
+        <t-tooltip
+          v-else-if="props.canOperate"
+          content="请先在「账户总览与期初」完成账户期初余额登记并核验后，再新建统筹资金入账"
+        >
+          <span tabindex="0">
+            <t-button
+              theme="primary"
+              disabled
+              data-testid="company-pool-panel-create-btn"
+            >
+              老项目回款 / 统筹资金入账
+            </t-button>
+          </span>
+        </t-tooltip>
       </div>
     </div>
+
+    <t-alert
+      v-if="props.canOperate && !canCreate"
+      theme="info"
+      message="当前账户尚未完成期初余额登记与核验，请先在「账户总览与期初」完成核验后，再新建统筹资金入账。"
+      class="panel-alert"
+    />
 
     <t-alert v-if="error" theme="error" :message="error" class="panel-alert" />
 

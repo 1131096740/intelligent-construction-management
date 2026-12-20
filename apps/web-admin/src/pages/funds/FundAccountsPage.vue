@@ -1391,21 +1391,25 @@ onMounted(load);
           :accounts="data.accounts"
           :projects="data.projects"
           :show-list="true"
+          :can-operate="canOperateFundTabs"
           @saved="load"
         />
         <FundAdvanceReceiptsPanel
           v-if="activeView === 'advance-receipts'"
           :accounts="data.accounts"
           :projects="data.projects"
+          :can-operate="canOperateFundTabs"
         />
         <NonOperatingIncomesPanel
           v-if="activeView === 'non-operating-income'"
           :accounts="data.accounts"
           :projects="data.projects"
+          :can-operate="canOperateFundTabs"
         />
         <CompanyPoolReceiptsPanel
           v-if="activeView === 'company-pool-receipts'"
           :accounts="data.accounts"
+          :can-operate="canOperateFundTabs"
         />
         <FundAccountTransfers
           v-if="canOperateFundTabs && activeView === 'transfers'"
@@ -1589,7 +1593,7 @@ onMounted(load);
               v-if="account.unallocatedPaymentAmountYuan && account.unallocatedPaymentAmountYuan !== '0.0000'"
               class="fund-account-row__warn"
             >
-              已扣实付 ¥{{ account.unallocatedPaymentAmountYuan }} 的来源分摊待核对；账户余额已扣减，不会再向各来源重复扣款。
+              已扣实付 ¥{{ formatYuanWithCommas(account.unallocatedPaymentAmountYuan) }} 的来源分摊待核对；账户余额已扣减，不会再向各来源重复扣款。
             </p>
             <p class="fund-account-row__note">
               来源金额是同一余额的归属明细，不是另一份账户余额或新到账。
@@ -1720,7 +1724,7 @@ onMounted(load);
       v-if="editing?.canRegisterBalance"
       :visible="true"
       :header="mode === 'opening' ? '登记核对后的期初余额' : '申请余额核对更正'"
-      width="var(--jg-layout-form-max-width)"
+      width="min(640px, 94vw)"
       :close-on-overlay-click="false"
       @close="closeEditing"
     >
@@ -1905,7 +1909,7 @@ onMounted(load);
       v-if="review?.canConfirm"
       :visible="true"
       header="处理余额核对更正"
-      width="var(--jg-layout-form-max-width)"
+      width="min(640px, 94vw)"
       :close-on-overlay-click="false"
       @close="closeReview"
     >
@@ -2005,7 +2009,7 @@ onMounted(load);
       v-if="withdrawal?.canWithdraw"
       :visible="true"
       header="撤回本人尚未复核的更正"
-      width="var(--jg-layout-form-max-width)"
+      width="min(640px, 94vw)"
       :close-on-overlay-click="false"
       :confirm-btn="{ content: '确认撤回', loading: saving }"
       :cancel-btn="{ content: '取消', disabled: saving }"
@@ -2034,7 +2038,7 @@ onMounted(load);
       v-if="evidence"
       :visible="true"
       header="本次核对与签批凭据"
-      width="var(--jg-layout-form-max-width)"
+      width="min(640px, 94vw)"
       :footer="false"
       @close="closeEvidence"
     >
@@ -2090,7 +2094,7 @@ onMounted(load);
 }
 
 .fund-accounts__receipt-hint {
-  margin: 0;
+  margin: var(--jg-space-sm) 0 0;
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
 }

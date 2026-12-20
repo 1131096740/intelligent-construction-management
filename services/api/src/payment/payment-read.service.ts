@@ -1414,7 +1414,7 @@ export class PaymentReadService {
         orSign: payments.filter((payment) => payment.status === "approval_pending").length,
         pendingPayment: payments.filter(
           (payment) =>
-            payment.status === "approved_pending_payment" &&
+            ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
             payment.remainingWithdrawnCents == null
         ).length,
         paid: visibleRows.filter((row) => row.paymentStatus === "已付款").length

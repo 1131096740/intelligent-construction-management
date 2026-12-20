@@ -71,13 +71,21 @@ describe("7-persona home profile and launcher ordering", () => {
   });
 
   it("prioritizes fund workbench and accounts for finance roles and highlights readonly accountant mode", () => {
+    const director = buildRoleHomeProfile(["finance_director"], ["finance_director"]);
+    expect(director.badge).toBe("财务管理层");
+
     const cashier = buildRoleHomeProfile(["finance_staff"], ["finance_staff"]);
+    expect(cashier.badge).toBe("财务出纳层");
     expect(cashier.quickActions[0]?.path).toBe("/统一资金办理工作台");
     expect(cashier.subtitle).toContain("出纳");
 
     const accountant = buildRoleHomeProfile(["finance_accountant"], ["finance_accountant"]);
+    expect(accountant.badge).toBe("财务核算层");
     expect(accountant.quickActions[0]?.path).toBe("/资金账户");
     expect(accountant.subtitle).toContain("只读查账");
+
+    expect(buildRoleHomeProfile(["comprehensive_director"], ["comprehensive_director"]).badge).toBe("综合管理层");
+    expect(buildRoleHomeProfile(["engineering_department_director"], ["engineering_department_director"]).badge).toBe("工程技术层");
   });
 
   it("never exposes a quick action outside the role's formal visible navigation", () => {

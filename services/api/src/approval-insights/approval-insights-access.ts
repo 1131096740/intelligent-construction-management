@@ -28,6 +28,7 @@ const CONTRACT_FULL_NON_ADMIN_ROLES = new Set<RoleKey>([
   "deputy_general_manager",
   "contract_director",
   "contract_staff",
+  "budget_director",
   "finance_director",
   "finance_staff",
   "finance_accountant",

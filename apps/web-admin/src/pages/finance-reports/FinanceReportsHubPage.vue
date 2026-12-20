@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveCanonicalProjectIdQuery } from "../../lib/use-url-table-query";
 import CompaniesMatrixTab from "./components/CompaniesMatrixTab.vue";
 import CompanyOverheadTab from "./components/CompanyOverheadTab.vue";
@@ -16,6 +17,7 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport();
 
 const activeTab = ref<FinanceReportTabKey>(normalizeFinanceReportTab(route.query.tab));
 
@@ -84,7 +86,7 @@ function handleTabChange(nextValue: string | number) {
             v-for="tab in FINANCE_REPORT_TAB_OPTIONS"
             :key="tab.value"
             :value="tab.value"
-            :label="tab.label"
+            :label="isCompact ? tab.shortLabel : tab.label"
           />
         </t-tabs>
         <p class="fr-hub-tabs-card__desc">

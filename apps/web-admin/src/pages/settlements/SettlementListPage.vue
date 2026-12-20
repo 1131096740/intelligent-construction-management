@@ -160,6 +160,7 @@
           :foot-data="settlementPageFootData"
           :loading="ledgerLoading"
           :loading-props="{ delay: 200 }"
+          :horizontal-scroll-affixed-bottom="true"
           empty-cell-text="—"
           @sort-change="handleSettlementSortChange"
           @reset-preferences="handleSettlementPreferencesReset"
@@ -888,6 +889,27 @@ onMounted(() => {
 
 .settlement-empty-wrap {
   padding: var(--jg-space-xl) var(--jg-space-lg);
+}
+
+:deep(.t-table th.t-table__cell--fixed-right) {
+  background: var(--jg-color-bg-muted);
+}
+
+:deep(.t-table tbody > tr > td.t-table__cell--fixed-right) {
+  background: var(--jg-color-bg-surface);
+}
+
+:deep(.t-table tbody > tr:nth-child(even) > td.t-table__cell--fixed-right) {
+  background: var(--jg-color-bg-zebra);
+}
+
+:deep(.t-table tbody > tr:hover > td.t-table__cell--fixed-right),
+:deep(.t-table tbody > tr.t-table__row--hover > td.t-table__cell--fixed-right) {
+  background: var(--jg-color-bg-table-hover);
+}
+
+:deep(.t-table__content--scrollable-to-right .t-table__cell--fixed-right-first) {
+  border-left: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .settlement-footer__meta {

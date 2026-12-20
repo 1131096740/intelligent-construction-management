@@ -104,7 +104,7 @@ describe("unsaved-changes-guard enhancements and 13+ form coverage (#675 M3)", (
     expect(workbenchPage).toContain("isDirty: hasUnsavedChanges");
     expect(workbenchComposable).toContain("const hasUnsavedChanges = computed(");
     const applyIdx = workbenchComposable.indexOf("applySnapshot(next);");
-    const replaceIdx = workbenchComposable.indexOf("await router.replace(`/合同工作台/");
+    const replaceIdx = workbenchComposable.indexOf("await router.replace(");
     expect(applyIdx).toBeGreaterThan(-1);
     expect(replaceIdx).toBeGreaterThan(applyIdx);
 

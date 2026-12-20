@@ -662,4 +662,142 @@ describe("ApprovalRiskSummaryService", () => {
     await expect(service.getRiskSummary("u-admin", "outbound_loan", "loan-1")).rejects.toThrow(ForbiddenException);
     await expect(service.getRiskSummary("u-admin", "company_transfer", "tr-1")).rejects.toThrow(ForbiddenException);
   });
+
+  it("treats partially_paid and paid settlements as archived/effective and prevents double-counting partially_paid payment progress", async () => {
+    const settlementFindMany = jest.fn().mockResolvedValue([{ amountCents: 32000000n, payableAmountCents: 25600000n }]);
+    const prisma = {
+      paymentRequest: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pr-fk6",
+          projectId: "proj-1",
+          contractId: "c-1",
+          contractVersionId: "v-1",
+          settlementId: "s-18",
+          signedSettlementId: null,
+          code: "FK-2026-006",
+          status: "partially_paid",
+          sourceType: "settlement",
+          requestedAmountCents: 25600000n,
+          approvedAmountCents: 25600000n,
+          paidAmountCents: 12800000n,
+          paymentMatter: "钢材进度款"
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-fk6",
+            status: "partially_paid",
+            requestedAmountCents: 25600000n,
+            approvedAmountCents: 25600000n,
+            paidAmountCents: 12800000n
+          }
+        ])
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "示范项目" }) },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-1",
+          projectId: "proj-1",
+          ownerUserId: "u-owner",
+          contractTypeKey: "material_purchase",
+          code: "HT-2026-001",
+          temporaryCode: null,
+          name: "钢材采购合同",
+          counterparty: "钢材供应商"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "v-1",
+          amountCents: 128000000n,
+          amountLimitType: "capped",
+          status: "effective",
+          draftData: {}
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "v-1",
+            versionNo: 1,
+            status: "effective",
+            firstSubmittedAt: new Date("2026-05-01T00:00:00Z"),
+            amountCents: 128000000n,
+            amountLimitType: "capped",
+            changeType: "original",
+            taxFactStatus: "confirmed",
+            draftData: {}
+          }
+        ])
+      },
+      settlement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "s-18",
+          projectId: "proj-1",
+          contractId: "c-1",
+          contractVersionId: "v-1",
+          preparedByUserId: "u-owner",
+          code: "JS-2026-018",
+          periodLabel: "2026-05",
+          status: "partially_paid",
+          amountCents: 32000000n,
+          payableAmountCents: 25600000n,
+          paidAmountCents: 12800000n
+        }),
+        findMany: settlementFindMany
+      },
+      settlementSignedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      invoiceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["budget_director"], projectRoleKeys: [] })
+    };
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+
+    // 1. Settlement risk summary treats partially_paid as archived/effective
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["chairman"], projectRoleKeys: [] });
+    settlementFindMany.mockResolvedValueOnce([]);
+    const settlementSummary = await service.getRiskSummary("u-chair", "settlement", "s-18");
+    expect(settlementSummary.completeness.archiveStatus).toBe("complete");
+    expect(settlementSummary.completeness.archiveLabel).toBe("已归档生效");
+    expect(settlementSummary.riskFlags.some((f) => f.code === "settlement_archive_pending")).toBe(false);
+    expect(settlementFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: ["effective", "partially_paid", "paid"] }
+        })
+      })
+    );
+
+    // 2. Contract risk summary allows budget_director and includes partially_paid/paid settlements
+    visibility.effectiveRoleScopes.mockResolvedValueOnce({ globalRoleKeys: ["budget_director"], projectRoleKeys: [] });
+    settlementFindMany.mockResolvedValueOnce([{ amountCents: 32000000n }]);
+    const contractSummary = await service.getRiskSummary("u-budget", "contract", "c-1");
+    expect(contractSummary.metrics.find((m) => m.key === "cumulative_settled")?.valueCents).toBe("32000000");
+
+    // 3. Payment risk summary does NOT double-count already-paid 128,000 + approved 256,000 as 384,000
+    settlementFindMany.mockResolvedValueOnce([]);
+    const paymentNoSettlement = await service.getRiskSummary("u-chair", "payment_request", "pr-fk6");
+    expect(paymentNoSettlement.progress).toMatchObject({
+      label: "累计付款占合同总额进度",
+      currentCents: "25600000",
+      totalCents: "128000000",
+      percent: 20
+    });
+
+    // 4. With partially_paid settlement 320,000 counted as effective settlement
+    settlementFindMany.mockResolvedValueOnce([{ amountCents: 32000000n, payableAmountCents: 25600000n }]);
+    const paymentWithSettlement = await service.getRiskSummary("u-chair", "payment_request", "pr-fk6");
+    expect(paymentWithSettlement.metrics.find((m) => m.key === "cumulative_settled")?.valueCents).toBe("32000000");
+    expect(paymentWithSettlement.progress).toMatchObject({
+      label: "累计付款占生效结算进度",
+      currentCents: "25600000",
+      totalCents: "32000000",
+      percent: 80
+    });
+  });
 });

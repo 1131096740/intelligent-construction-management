@@ -57,9 +57,7 @@ const popoverPopperOptions = {
     },
     {
       name: "flip",
-      options: {
-        fallbackPlacements: ["top-end", "bottom-start", "top-start"]
-      }
+      enabled: false
     }
   ]
 };
@@ -365,7 +363,7 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
 
 .ledger-column-settings--popover {
   width: min(var(--jg-table-column-popup-width), calc(100dvw - var(--jg-space-xxl)));
-  max-height: min(65dvh, 480px);
+  max-height: 70vh;
   overflow-y: auto;
   padding: var(--jg-space-sm) var(--jg-space-md);
   border-radius: var(--jg-radius-overlay);

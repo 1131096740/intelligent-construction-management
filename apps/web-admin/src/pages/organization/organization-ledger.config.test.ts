@@ -42,6 +42,9 @@ describe("organization ledger tables & sorting", () => {
       label: "提交时间",
       sortable: true
     });
+    expect(orgPageSource).toContain("hasAnyManageableUser");
+    expect(orgPageSource).toContain("userTableMinWidth");
+    expect(orgPageSource).toContain('class="integrity-cards"');
   });
 
   it("cycles employee application default createdAt DESC sort smoothly and sorts rows", () => {

@@ -54,6 +54,13 @@ const canFetchCompanyContext = computed(
     roleSet.value.has("finance_director") ||
     roleSet.value.has("finance_accountant")
 );
+const canFetchCorrectionCapability = computed(
+  () =>
+    !isAccountantReadonly.value &&
+    (roleSet.value.has("comprehensive_director") ||
+      roleSet.value.has("finance_staff") ||
+      roleSet.value.has("finance_director"))
+);
 
 const visible = computed({
   get: () => props.modelValue,
@@ -226,9 +233,11 @@ async function load(reset = true) {
         cursor: reset ? undefined : nextCursor.value ?? undefined,
         pageSize: 100
       }),
-      reset
+      reset && canFetchCorrectionCapability.value
         ? fetchConstructionPaymentCorrectionCapability(props.projectId)
-        : Promise.resolve({ availableActions: correctionCapability.value })
+        : Promise.resolve({
+            availableActions: reset ? [] : correctionCapability.value
+          })
     ]);
     correctionCapability.value = capability.availableActions;
     items.value = reset ? result.items : [...items.value, ...result.items];

@@ -84,7 +84,8 @@ export const ARCHIVE_LEDGER_DEFAULT_SORT: PersonalTableSort = {
 export const ARCHIVE_ROW_SELECT_COLUMN: PrimaryTableCol<ArchiveLedgerRow> = {
   colKey: "row-select",
   type: "multiple",
-  width: 48,
+  width: 52,
+  align: "center",
   fixed: "left",
   resizable: false
 };

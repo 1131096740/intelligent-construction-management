@@ -1526,6 +1526,7 @@ function formatCompactDateTime(value: string | null | undefined) {
 .clearing-amount {
   font-weight: var(--jg-font-weight-semibold);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: var(--jg-color-text-primary);
 }
 .clearing-revision {

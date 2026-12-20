@@ -54,7 +54,7 @@ describe("archive ledger page configuration", () => {
   });
 
   it("supports multi-select, removes all ellipsis truncation, widens uploadDepartment, and adds standalone createdAt column", () => {
-    expect(archiveLedgerColumns[0]).toMatchObject({ colKey: "row-select", type: "multiple" });
+    expect(archiveLedgerColumns[0]).toMatchObject({ colKey: "row-select", type: "multiple", width: 52, align: "center" });
     expect(archiveLedgerColumns.map((column) => column.title).filter(Boolean)).toEqual([
       "资料编号",
       "合同分类",

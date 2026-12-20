@@ -10,7 +10,11 @@
           <t-tab-panel value="合同" :label="`合同 ${typeCount('合同')}`" />
           <t-tab-panel value="结算" :label="`结算 ${typeCount('结算')}`" />
           <t-tab-panel value="付款" :label="`付款 ${typeCount('付款')}`" />
-          <t-tab-panel value="资料" :label="`资料 ${typeCount('资料')}`" />
+          <t-tab-panel
+            v-if="canReadArchives"
+            value="资料"
+            :label="`资料 ${typeCount('资料')}`"
+          />
         </t-tabs>
         <span class="search-tabs-count">当前匹配 {{ filteredItems.length }} 条</span>
       </div>
@@ -173,6 +177,7 @@
 </template>
 
 <script setup lang="ts">
+import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchContractRelationshipLedger } from "../../api/contract-relationship-ledger.api";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -209,6 +214,11 @@ import {
 } from "./global-search.config";
 
 const auth = useAuthStore();
+const canReadArchives = computed(() =>
+  [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])].some((role) =>
+    (ARCHIVE_READ_ROLE_KEYS as readonly string[]).includes(role)
+  )
+);
 const route = useRoute();
 const ledgerCardRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(ledgerCardRef, 840);
@@ -319,6 +329,17 @@ watch(query, (nextQuery) => {
   }, 320);
 });
 
+watch(canReadArchives, (allowed) => {
+  if (!allowed) {
+    sectionCache.archives = [];
+    loadedSections.value.delete("资料");
+    if (activeType.value === "资料") {
+      activeType.value = "all";
+    }
+    rebuildAllItems();
+  }
+});
+
 watch(activeType, () => {
   if (query.value.trim() || hasSearched.value) {
     void loadSearchIndex(false);
@@ -326,7 +347,15 @@ watch(activeType, () => {
 });
 
 function requiredSectionsForTab(tab: "all" | GlobalSearchType): GlobalSearchType[] {
-  return tab === "all" ? ["合同", "结算", "付款", "资料"] : [tab];
+  if (tab === "资料") {
+    return canReadArchives.value ? ["资料"] : [];
+  }
+  if (tab === "all") {
+    return canReadArchives.value
+      ? ["合同", "结算", "付款", "资料"]
+      : ["合同", "结算", "付款"];
+  }
+  return [tab];
 }
 
 function rebuildAllItems() {
@@ -432,7 +461,7 @@ async function loadSearchIndex(force = false) {
         })
       });
     }
-    if (needed.includes("资料")) {
+    if (needed.includes("资料") && canReadArchives.value) {
       tasks.push({
         section: "资料",
         promise: fetchArchives().then((archives) => {

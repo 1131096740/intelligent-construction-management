@@ -25,6 +25,8 @@ describe("settings ledger tables & sorting", () => {
 
     expect(sessionsSource).toContain("<JgLedgerTable");
     expect(sessionsSource).toContain('pageId: "settings-active-sessions"');
+    expect(sessionsSource).toContain("BusinessRecordCard");
+    expect(sessionsSource).toContain("useCompactViewport");
     expect(sessionsSource).not.toContain("<t-table");
 
     expect(SETTINGS_RETENTION_COLUMNS.find((c) => c.key === "rule")?.cellRole).toBe("summary");

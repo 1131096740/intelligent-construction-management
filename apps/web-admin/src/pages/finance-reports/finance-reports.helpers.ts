@@ -10,6 +10,7 @@ export type FinanceReportTabKey = "counterparties" | "projects" | "companies" | 
 export interface FinanceReportTabOption {
   value: FinanceReportTabKey;
   label: string;
+  shortLabel: string;
   description: string;
 }
 
@@ -17,21 +18,25 @@ export const FINANCE_REPORT_TAB_OPTIONS: readonly FinanceReportTabOption[] = [
   {
     value: "counterparties",
     label: "供应商全局对账总账",
+    shortLabel: "供应商对账",
     description: "按往来单位跨项目汇总签约、结算、实付、老项目旧欠抵扣、零星与借贷往来"
   },
   {
     value: "projects",
     label: "多项目经营与现金流对比",
+    shortLabel: "多项目对比",
     description: "一屏横排对比全部项目的收入、成本、毛利率、施工企业留存与内部银行净头寸"
   },
   {
     value: "companies",
-    label: "三家公司分账与法人往来",
+    label: "各公司分账与法人往来",
+    shortLabel: "各公司分账",
     description: "核对各我方公司独立分账经营与法人间互转、跨公司代付及抵扣净欠款"
   },
   {
     value: "overhead",
     label: "公司日常费用与财务费用",
+    shortLabel: "日常费用",
     description: "汇总非项目公司级日常报销、综合采购、银行手续费、回流费用与营业外收支"
   }
 ];

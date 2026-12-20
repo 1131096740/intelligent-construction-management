@@ -169,7 +169,7 @@ export class ArchiveBundleService {
     }
     const { globalRoleKeys, projectRoleKeys } = await this.visibility.effectiveRoleScopes(actorUserId, projectId);
     if (!ARCHIVE_READ_ROLE_KEYS.some((role) =>
-      globalRoleKeys.includes(role) || (role !== "super_admin" && projectRoleKeys.includes(role))
+      globalRoleKeys.includes(role) || projectRoleKeys.includes(role)
     )) throw new ForbiddenException("当前账号缺少该项目的档案下载岗位权限");
     return { id: actorUserId, name: actor.name, phone: actor.phone ?? null };
   }

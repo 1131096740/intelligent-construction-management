@@ -48,6 +48,7 @@ const props = defineProps<{
   accounts: FundAccount[];
   projects: Array<{ id: string; name: string }>;
   showList?: boolean;
+  canOperate?: boolean;
 }>();
 
 const router = useRouter();
@@ -307,6 +308,12 @@ onMounted(() => {
       项目现金回流（含历史收款补录）：支持核对日后实时入账与历史已含期初收款补录；未填完的单据可保存至下方草稿箱稍后继续。
     </p>
 
+    <t-alert
+      v-if="props.canOperate && !canRegister"
+      theme="info"
+      message="当前账户尚未完成期初余额登记与核验，请先在「账户总览与期初」完成核验后，再新建项目现金回流。"
+    />
+
     <JgFormDraftListPanel
       v-if="canRegister"
       form-key="fund_cash_return"
@@ -356,6 +363,20 @@ onMounted(() => {
         >
           登记项目现金回流（含历史收款补录）
         </t-button>
+        <t-tooltip
+          v-else-if="props.canOperate"
+          content="请先在「账户总览与期初」完成账户期初余额登记并核验后，再新建项目现金回流"
+        >
+          <span tabindex="0">
+            <t-button
+              theme="primary"
+              size="small"
+              disabled
+            >
+              登记项目现金回流（含历史收款补录）
+            </t-button>
+          </span>
+        </t-tooltip>
       </div>
     </div>
 

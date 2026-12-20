@@ -268,6 +268,13 @@ export function useSimpleContractWorkbench() {
     projectError.value = "";
     try {
       projects.value = (await listSimpleContractProjects()).map(project => ({ label: project.name, value: project.id }));
+      if (atNewRoute.value && !projectId.value && projects.value.length === 1) {
+        const wasClean = Boolean(savedSignature.value) && signature.value === savedSignature.value;
+        projectId.value = projects.value[0].value;
+        if (wasClean) {
+          savedSignature.value = signature.value;
+        }
+      }
     } catch (failure) {
       projectError.value = formatUnknownApiError(failure, "读取项目失败，请重试");
     }
@@ -484,7 +491,11 @@ export function useSimpleContractWorkbench() {
     const dismissed = staleDismissed.value === signature.value;
     applySnapshot(next);
     if (dismissed) staleDismissed.value = signature.value;
-    if (!version) await router.replace(`/合同工作台/${encodeURIComponent(next.version.id)}`);
+    if (!version) {
+      await router.replace(
+        `/合同工作台/${encodeURIComponent(next.contract.id)}?versionId=${encodeURIComponent(next.version.id)}`
+      );
+    }
   }
 
   async function uploadPending() {
@@ -505,6 +516,7 @@ export function useSimpleContractWorkbench() {
     return run("save", async () => {
       await persist();
       await uploadPending();
+      toastSuccess("合同草稿已保存");
     });
   }
 

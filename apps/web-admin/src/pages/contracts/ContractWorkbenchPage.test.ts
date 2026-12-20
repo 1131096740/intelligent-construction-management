@@ -64,7 +64,11 @@ beforeEach(() => {
   vi.resetAllMocks();
   route.params = {};
   route.query = { projectId: "p1", contractTypeKey: "material_purchase" };
-  mocks.replace.mockImplementation(async (path: string) => { route.params = { contractId: path.split("/").at(-1)! }; route.query = {}; });
+  mocks.replace.mockImplementation(async (target: string) => {
+    const [rawPath, rawQuery = ""] = target.split("?");
+    route.params = { contractId: rawPath.split("/").at(-1)! };
+    route.query = Object.fromEntries(new URLSearchParams(rawQuery));
+  });
   mocks.generate.mockResolvedValue({ document: body, formChangedSinceGenerate: false });
   mocks.createCapability.mockImplementation(async (projectId: string) => ({ projectId, availableActions: ["create_contract_draft"] }));
   mocks.readBody.mockResolvedValue({ canEdit: true, document: null });
@@ -94,7 +98,8 @@ describe("ContractWorkbenchPage state", () => {
       form: expect.objectContaining({ contractName: form.contractName, partyA: expect.objectContaining({ name: "我方公司" }),
         partyB: { name: "" }, amountYuan: null })
     }));
-    expect(mocks.replace).toHaveBeenCalledWith("/合同工作台/v1");
+    expect(mocks.replace).toHaveBeenCalledWith("/合同工作台/c1?versionId=v1");
+    expect(mocks.success).toHaveBeenCalledWith(expect.objectContaining({ content: "合同草稿已保存" }));
     expect(page.savedAt.value).toBe("2026-12-06T01:00:00Z");
     await page.advanceToBody();
     expect(mocks.generate).toHaveBeenCalledWith("v1", { templateKey: "material_purchase", expectedRevision: 0 });
@@ -102,6 +107,13 @@ describe("ContractWorkbenchPage state", () => {
     expect(page.hasCore.value).toBe(false);
     expect(page.hasSavedBody.value).toBe(true);
     expect(page.counterpartyScans.value).toEqual([]);
+  });
+
+  it("auto-preselects the sole authorized project when creating a new draft without projectId", async () => {
+    route.query = { contractTypeKey: "material_purchase" };
+    const page = await mount();
+    expect(page.projectId.value).toBe("p1");
+    expect(page.hasUnsavedChanges.value).toBe(false);
   });
 
   it("uses the original contract's project and parties to create a supplement", async () => {
@@ -412,10 +424,11 @@ describe("ContractWorkbenchPage state", () => {
     expect(page.hasUnsavedChanges.value).toBe(true);
 
     let dirtyDuringReplace: boolean | null = null;
-    mocks.replace.mockImplementation(async (path: string) => {
+    mocks.replace.mockImplementation(async (target: string) => {
       dirtyDuringReplace = page.hasUnsavedChanges.value;
-      route.params = { contractId: path.split("/").at(-1)! };
-      route.query = {};
+      const [rawPath, rawQuery = ""] = target.split("?");
+      route.params = { contractId: rawPath.split("/").at(-1)! };
+      route.query = Object.fromEntries(new URLSearchParams(rawQuery));
     });
 
     await page.saveDraft();

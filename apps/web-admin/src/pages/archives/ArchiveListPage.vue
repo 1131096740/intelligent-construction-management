@@ -288,7 +288,11 @@
         </BusinessRecordCard>
       </div>
 
-      <div v-else class="ledger-panel jg-table-region jg-table-region--wide">
+      <div
+        v-else
+        class="ledger-panel archive-ledger-region jg-table-region jg-table-region--wide"
+        :style="{ '--archive-table-min-width': archiveTableMinWidth }"
+      >
         <JgLedgerTable
           row-key="id"
           size="small"
@@ -649,6 +653,13 @@ const archiveTableBinding: JgLedgerTablePreferencesBinding<ArchiveLedgerRow> = {
     ...archiveTablePrefs.resolvedColumns.value
   ])
 };
+const archiveTableMinWidth = computed(() => {
+  const total = archiveTableBinding.resolvedColumns.value.reduce((sum, col) => {
+    const raw = Number(col.width ?? col.minWidth ?? 120);
+    return sum + (Number.isFinite(raw) && raw > 0 ? raw : 120);
+  }, 0);
+  return `${total}px`;
+});
 
 const sortedArchiveRows = computed(() =>
   sortArchiveLedgerRows(archiveRows.value, archiveTablePrefs.sort.value ?? ARCHIVE_LEDGER_DEFAULT_SORT)
@@ -1132,6 +1143,19 @@ function statusTagTheme(tone: ArchiveTone) {
   font-variant-numeric: tabular-nums;
 }
 .ledger-panel { min-width: 0; }
+.archive-ledger-region :deep(.t-table__content > table) {
+  min-width: var(--archive-table-min-width, var(--jg-layout-ledger-table-wide-min-width));
+}
+.ledger-panel :deep(.t-table th.t-table__cell--selectable),
+.ledger-panel :deep(.t-table td.t-table__cell--selectable) {
+  text-align: center;
+  vertical-align: middle;
+  padding-inline: var(--jg-space-sm);
+}
+.ledger-panel :deep(.t-table:not(.t-table--bordered) .t-table__cell--selectable + th),
+.ledger-panel :deep(.t-table:not(.t-table--bordered) .t-table__cell--selectable + td) {
+  padding-left: var(--jg-space-md);
+}
 .ledger-panel :deep(.jg-mono-code) { white-space: nowrap; }
 .record-cards { display: grid; gap: 10px; min-width: 0; padding: 12px; }
 .record-cards__bar {

@@ -7,6 +7,8 @@ export interface CounterpartyGlobalLedgerSummary {
   totalContractAmountYuan: string;
   totalSettledYuan: string;
   totalPaidYuan: string;
+  totalPayableYuan?: string;
+  totalRetentionWithheldYuan?: string;
   totalUnpaidPayableYuan: string;
   totalLegacyDebtOffsetYuan: string;
   totalSpotBalanceYuan: string;
@@ -25,6 +27,8 @@ export interface CounterpartyGlobalLedgerRow {
   paidCashYuan: string;
   paidLoanOffsetYuan: string;
   paidTotalYuan: string;
+  payableYuan?: string;
+  retentionWithheldYuan?: string;
   unpaidPayableYuan: string;
   legacyDebtOffsetYuan: string;
   spotSupplierBalanceYuan: string;
@@ -54,6 +58,8 @@ export interface CounterpartyDetailContractItem {
   paidCashYuan: string;
   paidLoanOffsetYuan: string;
   paidTotalYuan: string;
+  payableYuan?: string;
+  retentionWithheldYuan?: string;
   unpaidPayableYuan: string;
   legacyDebtOffsetYuan: string;
 }

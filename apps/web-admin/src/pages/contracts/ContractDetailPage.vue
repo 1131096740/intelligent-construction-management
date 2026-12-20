@@ -529,13 +529,14 @@
             <h2>审批进度</h2>
           </header>
           <section
+            v-if="contractApprovalTimelineView.length"
             class="jg-approval-timeline"
             aria-label="审批历程"
           >
             <ApprovalTimeline :items="contractApprovalTimelineView" />
           </section>
           <JgResultState
-            v-if="!contractApprovalTimelineView.length"
+            v-else
             empty-title="暂无审批记录"
             empty-description="审批流程开始后，将在此显示节点处理记录。"
           />
@@ -822,13 +823,14 @@
             </div>
           </header>
           <section
+            v-if="contractApprovalTimelineView.length"
             class="jg-approval-timeline"
             aria-label="审批历程"
           >
             <ApprovalTimeline :items="contractApprovalTimelineView" />
           </section>
           <JgResultState
-            v-if="!contractApprovalTimelineView.length"
+            v-else
             empty-title="暂无审批记录"
             empty-description="审批流程开始后，将在此显示节点处理记录。"
           />
@@ -1648,8 +1650,16 @@ const contractArchiveForm = reactive({
 const contractDetailMetaView = computed(() => contractDetail.value?.meta ?? contractDetailMeta);
 const contractBaseInfoView = computed(() => contractDetail.value?.baseInfo ?? contractBaseInfo);
 const contractOverviewBaseInfoView = computed(() => contractOverviewBaseInfo(contractBaseInfoView.value));
+function sanitizeDisplayBusinessCode(raw: string | null | undefined, fallback = "—"): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return fallback;
+  if (/^seed[-_]/iu.test(trimmed)) return fallback;
+  if (/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(trimmed)) return fallback;
+  return trimmed;
+}
+
 const contractDetailHeaderView = computed(() => {
-  const routeCode = routeContractId() || "-";
+  const routeCode = sanitizeDisplayBusinessCode(routeContractId(), "—");
   if (!contractDetail.value) {
     return {
       businessCode: routeCode,
@@ -1674,7 +1684,7 @@ const contractDetailHeaderView = computed(() => {
     : header.status;
   return {
     ...header,
-    businessCode: form?.contractNo || header.businessCode,
+    businessCode: form?.contractNo || sanitizeDisplayBusinessCode(header.businessCode, "—"),
     title: form?.contractName || header.title,
     status,
     amount: form ? "" : header.amount
@@ -1759,11 +1769,25 @@ const showLegacyDebtDeductStrip = computed(() => {
   if (!s) return false;
   return s.confirmedCount > 0 || s.pendingCount > 0 || (isEffectiveContract.value && s.canCreate);
 });
+const LEGACY_DEBT_SUMMARY_ROLES = new Set([
+  "comprehensive_director",
+  "comprehensive_staff",
+  "contract_director",
+  "contract_staff",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+]);
 watch(
   () => contractDetail.value?.contractId || contractDetail.value?.id,
   async (nextContractId) => {
     legacyDebtSummary.value = null;
     if (!nextContractId) return;
+    const roleKeys = [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])];
+    if (!roleKeys.some((role) => LEGACY_DEBT_SUMMARY_ROLES.has(role))) return;
     try {
       legacyDebtSummary.value = await fetchContractLegacyDebtOffsetSummary({
         contractId: nextContractId
@@ -3792,6 +3816,30 @@ useUnsavedChangesGuard({
 @media (max-width: 767px) {
   .contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--theme-primary) {
     display: none;
+  }
+
+  .detail-back-bar {
+    flex-wrap: wrap;
+  }
+
+  .contract-detail-page :deep(.jg-detail-header__layout) {
+    padding: var(--jg-space-md);
+    gap: var(--jg-space-sm);
+  }
+
+  .contract-detail-page :deep(.jg-detail-header__actions) {
+    width: 100%;
+    gap: var(--jg-space-xs);
+  }
+
+  .contract-detail-page :deep(.jg-detail-header__actions > .t-button) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .legacy-debt-deduct-strip {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 

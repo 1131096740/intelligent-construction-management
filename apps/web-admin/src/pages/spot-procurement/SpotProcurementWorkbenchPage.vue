@@ -1526,7 +1526,7 @@ onMounted(() => {
             <span>申请人（空白沿用本人姓名）</span>
             <t-input
               v-model="createForm.applicationName"
-              placeholder="如：杨帅"
+              placeholder="留空则默认本人"
             />
           </label>
           <section

@@ -119,9 +119,35 @@ export const globalSearchColumns: PrimaryTableCol<GlobalSearchItem>[] =
     ...(column.sortable ? { sorter: column.sortable } : {})
   }));
 
+function cleanSearchPart(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  const text = String(value).trim();
+  return text && text !== "undefined" && text !== "null" ? text : "";
+}
+
+function joinSearchParts(parts: Array<string | number | null | undefined>): string {
+  return parts.map(cleanSearchPart).filter(Boolean).join(" · ");
+}
+
+function joinSearchKeywords(parts: Array<string | number | null | undefined>): string {
+  return parts.map(cleanSearchPart).filter(Boolean).join(" ");
+}
+
 export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearchItem[] {
   return [
-    ...(input.relationships??[]).filter(row=>!row.detailPath.startsWith("/合同管理/")&&!row.detailPath.startsWith("/结算管理/")&&!row.detailPath.startsWith("/付款管理/")).map((row):GlobalSearchItem=>({id:`relationship:${row.section}:${row.id}`,type:row.section==="contracts"?"合同":row.section==="settlements"?"结算":"付款",title:row.reference,subtitle:`${row.relationshipLabel} · ${row.signingParty} · ${row.counterparty}`,project:row.projectName,status:row.statusLabel,updatedAt:row.occurredAt,targetPath:row.detailPath,keywords:`${row.relationshipLabel} ${row.name} ${row.accountingEffect}`})),
+    ...(input.relationships ?? [])
+      .filter((row) => !row.detailPath.startsWith("/合同管理/") && !row.detailPath.startsWith("/结算管理/") && !row.detailPath.startsWith("/付款管理/"))
+      .map((row): GlobalSearchItem => ({
+        id: `relationship:${row.section}:${row.id}`,
+        type: row.section === "contracts" ? "合同" : row.section === "settlements" ? "结算" : "付款",
+        title: row.reference,
+        subtitle: joinSearchParts([row.relationshipLabel, row.signingParty, row.counterparty]),
+        project: row.projectName,
+        status: row.statusLabel,
+        updatedAt: row.occurredAt,
+        targetPath: row.detailPath,
+        keywords: joinSearchKeywords([row.relationshipLabel, row.name, row.accountingEffect])
+      })),
     ...input.contracts.map((row): GlobalSearchItem => {
       const directVersion = (row.originalSignedNumberState === "available" || row.originalSignedNumberState === "unavailable") &&
         row.contractId && row.contractVersionId
@@ -131,25 +157,43 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         id: `contract:${directVersion ?? row.id}`,
         type: "合同",
         title: row.contractNo,
-        subtitle: `${row.contractRelationshipLabel ?? "待确认分类"} · ${row.name} · ${row.counterparty} · ${row.amount}`,
+        subtitle: joinSearchParts([
+          row.contractRelationshipLabel ?? "待确认分类",
+          row.name,
+          row.counterparty,
+          cleanSearchPart(row.amount) || "—"
+        ]),
         project: row.project,
         status: row.currentNode,
         updatedAt: row.updatedAt,
         targetPath: `/合同管理/${directVersion ?? encodeURIComponent(row.id)}`,
-        keywords: [row.contractNo, row.name, row.counterparty, row.project, row.amount,
-          row.currentNode, row.pendingOwner, row.nextAction].join(" ")
+        keywords: joinSearchKeywords([
+          row.contractNo,
+          row.name,
+          row.counterparty,
+          row.project,
+          row.amount,
+          row.currentNode,
+          row.pendingOwner,
+          row.nextAction
+        ])
       };
     }),
     ...input.settlements.map((row): GlobalSearchItem => ({
       id: `settlement:${row.id}`,
       type: "结算",
       title: row.settlementNo,
-      subtitle: `${row.contractRelationshipLabel ?? "待确认分类"} · ${row.contractNo} · ${row.period} · ${row.amount}`,
+      subtitle: joinSearchParts([
+        row.contractRelationshipLabel ?? "待确认分类",
+        row.contractNo,
+        row.period,
+        cleanSearchPart(row.amount) || "—"
+      ]),
       project: row.project,
       status: row.currentNode,
       updatedAt: row.updatedAt,
       targetPath: `/结算管理/${encodeURIComponent(row.id)}`,
-      keywords: [
+      keywords: joinSearchKeywords([
         row.settlementNo,
         row.contractNo,
         row.project,
@@ -158,28 +202,36 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         row.currentNode,
         row.pendingOwner,
         row.nextAction
-      ].join(" ")
+      ])
     })),
-    ...input.payments.map((row): GlobalSearchItem => ({
-      id: `payment:${row.id}`,
-      type: "付款",
-      title: row.paymentNo,
-      subtitle: `${row.contractRelationshipLabel ?? "待确认分类"} · ${row.settlementNo} · 申请 ${row.requestedAmount} · ${row.paymentStatus}`,
-      project: row.project,
-      status: row.approvalStatus,
-      updatedAt: row.updatedAt,
-      targetPath: `/付款管理/${encodeURIComponent(row.id)}`,
-      keywords: [
-        row.paymentNo,
-        row.settlementNo,
-        row.project,
-        row.requestedAmount,
-        row.approvalStatus,
-        row.paymentStatus,
-        row.pendingOwner,
-        row.nextAction
-      ].join(" ")
-    })),
+    ...input.payments.map((row): GlobalSearchItem => {
+      const requestedAmount = cleanSearchPart(row.requestedAmount);
+      return {
+        id: `payment:${row.id}`,
+        type: "付款",
+        title: row.paymentNo,
+        subtitle: joinSearchParts([
+          row.contractRelationshipLabel ?? "待确认分类",
+          row.settlementNo,
+          requestedAmount ? `申请 ${requestedAmount}` : "",
+          row.paymentStatus
+        ]),
+        project: row.project,
+        status: row.approvalStatus,
+        updatedAt: row.updatedAt,
+        targetPath: `/付款管理/${encodeURIComponent(row.id)}`,
+        keywords: joinSearchKeywords([
+          row.paymentNo,
+          row.settlementNo,
+          row.project,
+          row.requestedAmount,
+          row.approvalStatus,
+          row.paymentStatus,
+          row.pendingOwner,
+          row.nextAction
+        ])
+      };
+    }),
     ...input.archives.map((row): GlobalSearchItem => {
       const resolvedArchiveRoute = resolveArchiveBusinessRecordRoute({
         targetPath: row.targetPath,
@@ -194,12 +246,17 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         id: `archive:${row.id}`,
         type: "资料",
         title: row.documentNo,
-        subtitle: `${row.contractRelationshipLabel ?? "待确认分类"} · ${row.documentType} · ${row.businessRef} · ${row.fileSource}`,
+        subtitle: joinSearchParts([
+          row.contractRelationshipLabel ?? "待确认分类",
+          row.documentType,
+          row.businessRef,
+          row.fileSource
+        ]),
         project: row.project,
         status: row.archiveStatus,
         updatedAt: row.createdAt || row.lastAction,
         targetPath,
-        keywords: [
+        keywords: joinSearchKeywords([
           row.documentNo,
           row.documentType,
           row.businessRef,
@@ -208,7 +265,7 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
           row.archiveStatus,
           row.uploadDepartment,
           row.confirmedBy
-        ].join(" ")
+        ])
       };
     })
   ];

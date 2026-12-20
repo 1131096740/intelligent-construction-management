@@ -399,18 +399,38 @@ watch(
   }
 );
 
+const ECONOMIC_COUNTERPARTY_READER_ROLES = new Set([
+  "contract_staff",
+  "contract_director",
+  "budget_staff",
+  "budget_director",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "project_manager",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+]);
+
 async function load() {
   if (!props.projectId) return;
   loading.value = true;
   loadError.value = "";
+  const activeUser = getActivePinia() ? useAuthStore().user : null;
+  const userRoles = [...(activeUser?.roleKeys ?? []), ...(activeUser?.globalRoleKeys ?? [])];
+  const shouldLoadCounterparties =
+    !activeUser || userRoles.some((role) => ECONOMIC_COUNTERPARTY_READER_ROLES.has(role));
   try {
-    const [facts, options,parties] = await Promise.all([
+    const [facts, options, parties] = await Promise.all([
       fetchProjectAffiliateBusinessFacts(props.projectId),
       fetchProjectAffiliateCompanyContracts(props.projectId),
-      fetchContractCounterparties(props.projectId)
+      shouldLoadCounterparties
+        ? fetchContractCounterparties(props.projectId)
+        : Promise.resolve([])
     ]);
     data.value = facts;
-    counterparties.value=parties;
+    counterparties.value = parties;
     referenceOptions.value = options;
   } catch (error) {
     loadError.value = errorMessage(error, "施工企业业务持续接管台账读取失败");

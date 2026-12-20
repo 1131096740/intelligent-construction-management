@@ -235,8 +235,38 @@ export class PaymentPlanService {
       }
       effectiveRoleKeys = matchedRoles;
     }
-    if (!canPerform("payment_plan.create", effectiveRoleKeys)) {
-      throw new ForbiddenException("当前账号无权在本项目编制项目资金计划表");
+    const canCreate = canPerform("payment_plan.create", effectiveRoleKeys);
+    if (!canCreate) {
+      let readableRoleKeys = effectiveRoleKeys;
+      if (!canPerform("payment_plan.read", readableRoleKeys) && !normalizedProjectId) {
+        const visibleIds = await this.projectVisibility.visibleProjectIds(actorUserId);
+        for (const pid of visibleIds) {
+          const roles = await this.projectVisibility.effectiveRoleKeys(actorUserId, pid);
+          if (canPerform("payment_plan.read", roles)) {
+            readableRoleKeys = roles;
+            break;
+          }
+        }
+      }
+      if (!canPerform("payment_plan.read", readableRoleKeys)) {
+        throw new ForbiddenException("当前账号无权在本项目查阅或编制项目资金计划表");
+      }
+      const definitions = BUSINESS_ENTRY_SCENE_DEFINITIONS.filter(
+        (def) =>
+          def.key === PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY ||
+          def.key === PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY
+      );
+      return {
+        canCreate: false,
+        blockedReason: "当前账号无权在本项目编制项目资金计划表",
+        businessEntry: {
+          headerScene: PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
+          lineScene: PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
+          definitions
+        },
+        defaultPeriod: computeDefaultWeeklyPeriod(),
+        balanceVisibility: resolvePaymentPlanBalanceVisibility(readableRoleKeys)
+      };
     }
 
     const definitions = BUSINESS_ENTRY_SCENE_DEFINITIONS.filter(

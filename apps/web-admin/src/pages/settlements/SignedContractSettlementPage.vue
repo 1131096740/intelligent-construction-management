@@ -156,7 +156,7 @@
               </t-button>
             </div>
             <p class="signed-settlements__aux-hint">
-              说明：此处为制单辅助分类与核算留存，不改变既有已签结算提交必填契约。
+              说明：此处为制单辅助分类与核算留存，不影响已签结算原本的必填要求。
             </p>
           </div>
         </div>
@@ -478,7 +478,10 @@ const settlementCategory = ref<"progress" | "final">("progress");
 const deductionAmountYuan = ref("");
 const retentionAmountYuan = ref("");
 const auxDetailNote = ref("");
-const invoiceSlotDraft = ref<InvoiceSlotDraft>(createEmptyInvoiceSlotDraft());
+const invoiceSlotDraft = ref<InvoiceSlotDraft>({
+  ...createEmptyInvoiceSlotDraft(),
+  taxRatePercent: ""
+});
 const error = ref("");
 const notice = ref("");
 const busy = ref(false);
@@ -628,7 +631,10 @@ function clearForm() {
   deductionAmountYuan.value = "";
   retentionAmountYuan.value = "";
   auxDetailNote.value = "";
-  invoiceSlotDraft.value = createEmptyInvoiceSlotDraft();
+  invoiceSlotDraft.value = {
+    ...createEmptyInvoiceSlotDraft(),
+    taxRatePercent: ""
+  };
   notice.value = "";
   attachments.value = [];
   localFilesByFileId.value = {};

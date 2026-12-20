@@ -21,7 +21,7 @@ export const LEDGER_ROLE_LABELS: Readonly<Record<RoleKey, string>> = Object.free
   engineering_department_member: "工程部成员",
   engineering_director: "工程主管",
   engineering_foreman: "施工员",
-  engineering_tech: "技术员",
+  engineering_tech: "技术负责人",
   comprehensive_director: "综合部主管",
   comprehensive_staff: "综合部职员",
   employee: "普通员工",

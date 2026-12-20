@@ -561,8 +561,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7058,8 +7057,10 @@
       "isPublic": false,
       "requiredPositions": [
         "budget_director",
+        "budget_staff",
         "chairman",
         "comprehensive_director",
+        "comprehensive_staff",
         "contract_director",
         "contract_staff",
         "deputy_general_manager",
@@ -9989,8 +9990,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -10017,8 +10017,7 @@
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager",
-        "super_admin"
+        "general_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,

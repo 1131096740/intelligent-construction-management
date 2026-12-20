@@ -2829,21 +2829,25 @@ async function loadOperationsTabData(projectId: string) {
       canCreateProjectExpense.value
         ? fetchSpotProcurementCapabilities(projectId).catch(() => ({ enabled: false }))
         : Promise.resolve({ enabled: false }),
-      fetchProjectFinancingQuotaWorkbench(projectId)
-        .then((workbench) => ({ workbench, error: "" }))
-        .catch((error: unknown) => ({
-          workbench: null,
-          error:
-            error instanceof ProjectFinancingQuotaApiError && error.status === 403
-              ? ""
-              : formatUnknownApiError(error, "读取项目垫资额度失败")
-        })),
-      fetchProjectParticipatingCompanyOptions(projectId)
-        .then((options) => ({ options, error: "" }))
-        .catch((error: unknown) => ({
-          options: [],
-          error: formatUnknownApiError(error, "读取我方参与公司失败")
-        })),
+      canReadProjectOverview.value
+        ? fetchProjectFinancingQuotaWorkbench(projectId)
+            .then((workbench) => ({ workbench, error: "" }))
+            .catch((error: unknown) => ({
+              workbench: null,
+              error:
+                error instanceof ProjectFinancingQuotaApiError && error.status === 403
+                  ? ""
+                  : formatUnknownApiError(error, "读取项目垫资额度失败")
+            }))
+        : Promise.resolve({ workbench: null, error: "" }),
+      canManageProjectEntities.value
+        ? fetchProjectParticipatingCompanyOptions(projectId)
+            .then((options) => ({ options, error: "" }))
+            .catch((error: unknown) => ({
+              options: [],
+              error: formatUnknownApiError(error, "读取我方参与公司失败")
+            }))
+        : Promise.resolve({ options: [], error: "" }),
       canRecordUpstreamFunds.value
         ? fetchProjectUpstreamFundReferenceOptions(projectId)
             .then((options) => ({ options, error: "" }))
@@ -2852,7 +2856,7 @@ async function loadOperationsTabData(projectId: string) {
               error: formatUnknownApiError(error, "读取上游资金业务关联选项失败")
             }))
         : Promise.resolve({ options: null, error: "" }),
-      canRecordUpstreamFunds.value
+      canWriteUpstreamFunds.value
         ? fetchBusinessEntryDefinition(
             "project_upstream_fund_fact",
             { scope: "project", projectId },
@@ -3130,7 +3134,10 @@ async function loadOverview() {
 
   loadingOverview.value = true;
   message.value = "";
-  const costAttributionTask = loadCostAttributions(projectId);
+  const costAttributionTask =
+    canRequestCostAttribution.value || canReviewCostAttribution.value
+      ? loadCostAttributions(projectId)
+      : Promise.resolve();
   try {
     const companionRequests = shouldLoadOperations
       ? Promise.all([
@@ -3149,21 +3156,25 @@ async function loadOverview() {
           canCreateProjectExpense.value
             ? fetchSpotProcurementCapabilities(projectId).catch(() => ({ enabled: false }))
             : Promise.resolve({ enabled: false }),
-          fetchProjectFinancingQuotaWorkbench(projectId)
-            .then((workbench) => ({ workbench, error: "" }))
-            .catch((error: unknown) => ({
-              workbench: null,
-              error:
-                error instanceof ProjectFinancingQuotaApiError && error.status === 403
-                  ? ""
-                  : formatUnknownApiError(error, "读取项目垫资额度失败")
-            })),
-          fetchProjectParticipatingCompanyOptions(projectId)
-            .then((options) => ({ options, error: "" }))
-            .catch((error: unknown) => ({
-              options: [],
-              error: formatUnknownApiError(error, "读取我方参与公司失败")
-            })),
+          canReadProjectOverview.value
+            ? fetchProjectFinancingQuotaWorkbench(projectId)
+                .then((workbench) => ({ workbench, error: "" }))
+                .catch((error: unknown) => ({
+                  workbench: null,
+                  error:
+                    error instanceof ProjectFinancingQuotaApiError && error.status === 403
+                      ? ""
+                      : formatUnknownApiError(error, "读取项目垫资额度失败")
+                }))
+            : Promise.resolve({ workbench: null, error: "" }),
+          canManageProjectEntities.value
+            ? fetchProjectParticipatingCompanyOptions(projectId)
+                .then((options) => ({ options, error: "" }))
+                .catch((error: unknown) => ({
+                  options: [],
+                  error: formatUnknownApiError(error, "读取我方参与公司失败")
+                }))
+            : Promise.resolve({ options: [], error: "" }),
           canRecordUpstreamFunds.value
             ? fetchProjectUpstreamFundReferenceOptions(projectId)
                 .then((options) => ({ options, error: "" }))
@@ -3172,7 +3183,7 @@ async function loadOverview() {
                   error: formatUnknownApiError(error, "读取上游资金业务关联选项失败")
                 }))
             : Promise.resolve({ options: null, error: "" }),
-          canRecordUpstreamFunds.value
+          canWriteUpstreamFunds.value
             ? fetchBusinessEntryDefinition(
                 "project_upstream_fund_fact",
                 { scope: "project", projectId },

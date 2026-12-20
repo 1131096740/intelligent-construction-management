@@ -4268,6 +4268,7 @@ export class ContractReadService {
     pricingNature?: string | null;
     numericProtocolVersion?: number;
     amountYuan?: { toFixed(scale: number): string } | null;
+    draftData?: unknown;
   }, numericProtocol?: string, effectiveChangeAmount?: { effectiveAmountYuan: { toFixed(scale: number): string } | null }): string {
     assertContractDraftNumericProtocol(version, numericProtocol);
     if (
@@ -4276,12 +4277,22 @@ export class ContractReadService {
     ) {
       return "无固定总价";
     }
+    const fallbackAmountYuan =
+      version.numericProtocolVersion === 2 && version.amountYuan == null
+        ? this.readSimpleFormAmountYuan(version.draftData)
+        : null;
     const amount = effectiveChangeAmount !== undefined
       ? effectiveChangeAmount.effectiveAmountYuan == null
         ? "待确定"
         : `¥${effectiveChangeAmount.effectiveAmountYuan.toFixed(4)}`
       : version.numericProtocolVersion === 2
-        ? version.amountYuan == null ? "待确定" : `¥${version.amountYuan.toFixed(4)}`
+        ? version.amountYuan != null
+          ? `¥${version.amountYuan.toFixed(4)}`
+          : fallbackAmountYuan !== null
+            ? `¥${fallbackAmountYuan}`
+            : version.amountCents > 0n
+              ? this.formatMoney(version.amountCents)
+              : "待确定"
         : this.formatMoney(version.amountCents);
     return ["provisional_total", "unit_price"].includes(version.pricingNature ?? "")
       ? `控制金额 ${amount}`
@@ -4608,7 +4619,7 @@ export class ContractReadService {
   private getContractVisibilityLevel(
     roleKeys: readonly RoleKey[]
   ): ContractVisibilityLevel {
-    const fullRoles = ["chairman", "general_manager", "deputy_general_manager", "contract_director", "contract_staff", "finance_director", "finance_staff", "finance_accountant", "comprehensive_director", "comprehensive_staff", "project_manager", "super_admin"];
+    const fullRoles = ["chairman", "general_manager", "deputy_general_manager", "contract_director", "contract_staff", "budget_director", "finance_director", "finance_staff", "finance_accountant", "comprehensive_director", "comprehensive_staff", "project_manager", "super_admin"];
     if (roleKeys.some(role => fullRoles.includes(role))) return "full";
     if (roleKeys.some(role => [...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS, ...CONTRACT_SUMMARY_VIEW_ROLE_KEYS].some(candidate => candidate === role))) return "summary";
     return "none";
@@ -4810,10 +4821,31 @@ export class ContractReadService {
       : null;
   }
 
+  private readSimpleFormPartyAName(draftData: unknown): string | null {
+    const simpleForm = recordValue(recordValue(draftData)[SIMPLE_FORM_KEY]);
+    const partyA = recordValue(simpleForm.partyA);
+    return typeof partyA.name === "string" && partyA.name.trim()
+      ? partyA.name.trim()
+      : null;
+  }
+
+  private readSimpleFormAmountYuan(draftData: unknown): string | null {
+    const simpleForm = recordValue(recordValue(draftData)[SIMPLE_FORM_KEY]);
+    const raw = simpleForm.amountYuan;
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      return new Prisma.Decimal(raw).toFixed(4);
+    }
+    if (typeof raw === "string" && raw.trim() && Number.isFinite(Number(raw.trim()))) {
+      return new Prisma.Decimal(raw.trim()).toFixed(4);
+    }
+    return null;
+  }
+
   private contractLedgerRow(
     contract: {
       id: string; code: string | null; temporaryCode: string | null; name: string;
       projectId: string; counterparty: string; contractTypeKey?: string | null;
+      companyEntityName?: string | null;
       createdAt?: Date; updatedAt: Date;
     },
     version: {
@@ -4836,8 +4868,12 @@ export class ContractReadService {
       version.signingSubjectType === "upward" ||
       isHistoricalUpwardDraft((version.draftData ?? null) as Prisma.JsonValue);
     const signingParty = version.signingSubjectType === "affiliate" || isUpward
-      ? (version.affiliateNameSnapshot ?? this.readHistoricalUpwardAffiliateName(version.draftData))
-      : version.companyEntityNameSnapshot;
+      ? (version.affiliateNameSnapshot?.trim() ||
+          this.readHistoricalUpwardAffiliateName(version.draftData) ||
+          this.readSimpleFormPartyAName(version.draftData))
+      : (version.companyEntityNameSnapshot?.trim() ||
+          contract.companyEntityName?.trim() ||
+          this.readSimpleFormPartyAName(version.draftData));
     const createdAt = (contract.createdAt ?? contract.updatedAt).toISOString();
     return {
       id: contract.code ?? contract.id,
@@ -4881,6 +4917,7 @@ export class ContractReadService {
     pricingNature?: string | null;
     numericProtocolVersion?: number;
     amountYuan?: { toFixed(scale: number): string } | null;
+    draftData?: unknown;
   }, numericProtocol?: string, effectiveChangeAmount?: { effectiveAmountYuan: { toFixed(scale: number): string } | null }): string | null {
     assertContractDraftNumericProtocol(version, numericProtocol);
     if (version.amountLimitType === "unlimited" && version.pricingNature === "framework") {
@@ -4892,7 +4929,16 @@ export class ContractReadService {
         : effectiveChangeAmount.effectiveAmountYuan.toFixed(4);
     }
     if (version.numericProtocolVersion === 2) {
-      return version.amountYuan == null ? null : version.amountYuan.toFixed(4);
+      if (version.amountYuan != null) {
+        return version.amountYuan.toFixed(4);
+      }
+      const fallbackAmountYuan = this.readSimpleFormAmountYuan(version.draftData);
+      if (fallbackAmountYuan !== null) {
+        return fallbackAmountYuan;
+      }
+      return version.amountCents > 0n
+        ? formatMoneyCentsAsPlainYuan(dbMoneyToBigInt(version.amountCents, "合同金额"))
+        : null;
     }
     return formatMoneyCentsAsPlainYuan(dbMoneyToBigInt(version.amountCents, "合同金额"));
   }
