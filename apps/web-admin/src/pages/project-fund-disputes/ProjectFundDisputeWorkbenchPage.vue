@@ -262,15 +262,21 @@ async function selectEntry(id: string) {
 }
 
 const evidenceDownloading = ref(false);
+async function downloadDisputeEvidenceWithCapability(
+  fileId: string,
+  body: Parameters<typeof downloadPrivateFileByTicket>[1]
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+  if (!operationAllowed) throw new Error("当前账号无权下载该证据附件");
+  return downloadPrivateFileByTicket(fileId, body);
+}
+
 async function downloadDisputeEvidence(entry: ProjectFundDisputeEntryReadModel & { businessCode?: string }) {
   if (!entry.evidenceFileId || evidenceDownloading.value) return;
   evidenceDownloading.value = true;
   try {
-    const capability = await getPrivateFileDownloadTicketCapability(entry.evidenceFileId);
-    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-      throw new Error("当前账号无权下载该证据附件");
-    }
-    await downloadPrivateFileByTicket(entry.evidenceFileId, {
+    await downloadDisputeEvidenceWithCapability(entry.evidenceFileId, {
       downloadReason: `争议冻结资金 ${entry.businessCode ?? entry.id} 证据附件下载`
     });
   } catch (failure) {

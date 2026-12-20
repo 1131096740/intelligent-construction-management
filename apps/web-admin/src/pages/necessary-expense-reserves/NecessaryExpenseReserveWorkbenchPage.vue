@@ -253,15 +253,21 @@ async function selectEntry(id: string) {
 }
 
 const evidenceDownloading = ref(false);
+async function downloadReserveEvidenceWithCapability(
+  fileId: string,
+  body: Parameters<typeof downloadPrivateFileByTicket>[1]
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+  if (!operationAllowed) throw new Error("当前账号无权下载该证据附件");
+  return downloadPrivateFileByTicket(fileId, body);
+}
+
 async function downloadReserveEvidence(entry: NecessaryExpenseReserveEntryReadModel & { businessCode?: string }) {
   if (!entry.evidenceFileId || evidenceDownloading.value) return;
   evidenceDownloading.value = true;
   try {
-    const capability = await getPrivateFileDownloadTicketCapability(entry.evidenceFileId);
-    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-      throw new Error("当前账号无权下载该证据附件");
-    }
-    await downloadPrivateFileByTicket(entry.evidenceFileId, {
+    await downloadReserveEvidenceWithCapability(entry.evidenceFileId, {
       downloadReason: `收尾与质保预留金 ${entry.businessCode ?? entry.id} 证据附件下载`
     });
   } catch (failure) {

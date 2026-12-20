@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 605,
-    "reachableProductionModuleCount": 592
+    "productionModuleCount": 607,
+    "reachableProductionModuleCount": 594
   },
   "wrappers": [
     {
@@ -8055,6 +8055,7 @@
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue",
+        "apps/web-admin/src/pages/contracts/workbench/SimpleContractAttachments.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
@@ -19131,8 +19132,10 @@
         "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
+        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
+        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
@@ -19279,8 +19282,10 @@
         "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
+        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
+        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
