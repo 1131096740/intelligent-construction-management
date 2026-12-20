@@ -895,7 +895,6 @@ async function submitCorrectionConfirmation() {
 .construction-paid-drawer {
   display: grid;
   gap: var(--jg-space-lg);
-  padding: var(--jg-space-xl);
 }
 .construction-paid-drawer__summary {
   display: grid;

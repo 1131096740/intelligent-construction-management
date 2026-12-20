@@ -8,7 +8,7 @@ import {
 } from "../../api/contract-legacy-debt-offset.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import type { FundReceiptStatus } from "../../api/fund-account-advance.api";
-import { openRouteInNewTab, readSingleRouteQuery } from "../../lib/new-tab-navigation";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatYuanDisplay } from "../../lib/money";
 
 function formatLedgerMoney(value: string | null | undefined): string {
@@ -80,11 +80,11 @@ function openCreate() {
   if (filters.projectId) params.set("projectId", filters.projectId);
   if (filters.contractId) params.set("contractId", filters.contractId);
   const qs = params.toString() ? `?${params.toString()}` : "";
-  openRouteInNewTab(router, `/合同管理/老项目旧欠抵扣/新建${qs}`);
+  void router.push(`/合同管理/老项目旧欠抵扣/新建${qs}`);
 }
 
 function openDetail(id: string) {
-  openRouteInNewTab(router, `/合同管理/老项目旧欠抵扣/${encodeURIComponent(id)}`);
+  void router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(id)}`);
 }
 
 function resetFilters() {

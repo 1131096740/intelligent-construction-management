@@ -36,7 +36,6 @@ import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import {
   compareIsoTimestamp,
@@ -264,19 +263,19 @@ async function load() {
 }
 
 function openCreate() {
-  openRouteInNewTab(router, "/资金账户/营业外收入/新建");
+  void router.push("/资金账户/营业外收入/新建");
 }
 
 function openDetail(id: string) {
-  openRouteInNewTab(router, `/资金账户/营业外收入/${encodeURIComponent(id)}`);
+  void router.push(`/资金账户/营业外收入/${encodeURIComponent(id)}`);
 }
 
 function openResubmit(id: string) {
-  openRouteInNewTab(router, `/资金账户/营业外收入/${encodeURIComponent(id)}/修改`);
+  void router.push(`/资金账户/营业外收入/${encodeURIComponent(id)}/修改`);
 }
 
 function resumeDraft(draft: UserFormDraftSummary) {
-  openRouteInNewTab(router, buildUserFormDraftRoutePath("non_operating_income", draft.id));
+  void router.push(buildUserFormDraftRoutePath("non_operating_income", draft.id));
 }
 
 watch(
@@ -401,7 +400,7 @@ onMounted(load);
             :to="detailPath(row.id)"
             :label="row.code"
             mono
-            :new-tab="true"
+            :new-tab="false"
           />
           <span class="fund-receipt-panel__sub jg-mono-code">{{ row.receivedOn }}</span>
         </div>
@@ -493,7 +492,7 @@ onMounted(load);
             :to="detailPath(row.id)"
             :label="row.code"
             mono
-            :new-tab="true"
+            :new-tab="false"
           />
           <t-tag
             :theme="statusTheme(row.status)"
@@ -555,7 +554,7 @@ onMounted(load);
     <t-dialog
       v-model:visible="previewDialogVisible"
       :header="previewRecord ? `凭证附件预览 · ${previewRecord.code}` : '凭证附件预览'"
-      width="800px"
+      width="min(800px, 94vw)"
       :footer="false"
       destroy-on-close
     >

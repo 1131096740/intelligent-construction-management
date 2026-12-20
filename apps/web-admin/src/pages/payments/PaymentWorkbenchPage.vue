@@ -564,7 +564,7 @@
 <script setup lang="ts">
 import { canPerform, type ContractBusinessOptionReadModel } from "@jiangkong/shared-domain";
 import { getActivePinia } from "pinia";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -1822,8 +1822,8 @@ async function executeCreatePayment() {
     allowNavigation.value = true;
     await formDraft.consumeDraft();
     refreshDraftListPanel();
-    await MessagePlugin.success(`付款申请已创建，正在打开详情；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
-    await router.push(`/payments/${payment.code}`);
+    await toastSuccess(`付款申请已创建，正在打开详情；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
+    await router.push(`/付款管理/${payment.code}`);
   } catch (error) {
     const reason = formatUnknownApiError(error, "未知错误");
     messageErrorSource.value = "submit";

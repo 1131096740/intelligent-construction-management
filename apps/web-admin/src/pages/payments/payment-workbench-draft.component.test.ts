@@ -318,7 +318,7 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     await bindings.submitCreatePayment();
     expect(runtime.createPaymentRequest).toHaveBeenCalledTimes(1);
     expect(runtime.deleteUserFormDraft).toHaveBeenCalledWith("draft-pay-new");
-    expect(runtime.routerPush).toHaveBeenCalledWith("/payments/FK-2026-777");
+    expect(runtime.routerPush).toHaveBeenCalledWith("/付款管理/FK-2026-777");
 
     scope.stop();
   });

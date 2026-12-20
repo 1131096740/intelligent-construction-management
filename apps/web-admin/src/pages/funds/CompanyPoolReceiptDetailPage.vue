@@ -319,7 +319,7 @@ onMounted(() => {
                 :disabled="!detail.reversible"
                 @click="openReverse"
               >
-                密码确认冲销
+                冲销作废
               </t-button>
             </div>
           </div>

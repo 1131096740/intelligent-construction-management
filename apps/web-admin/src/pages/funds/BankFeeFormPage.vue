@@ -1035,4 +1035,8 @@ onMounted(initPage);
   gap: var(--jg-space-sm);
   margin-top: var(--jg-space-md);
 }
+
+:deep(.t-date-picker) {
+  width: 100%;
+}
 </style>

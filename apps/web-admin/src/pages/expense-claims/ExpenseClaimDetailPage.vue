@@ -29,8 +29,8 @@ import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vu
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
-import { toastError } from "../../lib/feedback-toast";
+import type { UploadFile } from "tdesign-vue-next";
+import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { normalizeDateOnlyInput } from "../../lib/business-entry-adapters";
@@ -633,7 +633,7 @@ async function copyBankAccount(accountNumber: string | null | undefined) {
       document.execCommand("copy");
       textarea.remove();
     }
-    void MessagePlugin.success("收款银行账号已复制");
+    toastSuccess("收款银行账号已复制");
   } catch {
     toastError("复制失败，请长按或手动选中账号复制");
   }
@@ -983,7 +983,7 @@ async function submitReversePaymentExecution() {
     );
     reversePaymentTarget.value = null;
     reversePaymentForm.value.confirmationPassword = "";
-    MessagePlugin.success("已冲销该笔报销实付记录，报销单可重新办理实付");
+    toastSuccess("已冲销该笔报销实付记录，报销单可重新办理实付");
     await loadDetail();
   } catch (failure) {
     reversePaymentError.value = formatUnknownApiError(failure, "冲销报销实付失败，请刷新核对");
@@ -1025,7 +1025,7 @@ async function confirmAbandonClaim(rawReason: string) {
       reason
     });
     if (abandonTarget.value === target) abandonVisible.value = false;
-    MessagePlugin.success("费用申请已放弃，原记录已移至台账「已放弃」视图保留留痕");
+    toastSuccess("费用申请已放弃，原记录已移至台账「已放弃」视图保留留痕");
     await router.replace(returnPath);
   } catch (cause) {
     if (abandonTarget.value === target) {
@@ -1082,7 +1082,7 @@ async function withdrawApproval() {
   try {
     await withdrawExpenseClaimWithCapability(target.claimId, target.approvalInstanceId, target);
     if (matchesExpenseActor(target.claimId, target.actorId)) {
-      void MessagePlugin.success("审批已撤回，单据已退回草稿状态");
+      toastSuccess("审批已撤回，单据已退回草稿状态");
       await loadDetail();
     }
   } catch (error) {
@@ -1335,9 +1335,9 @@ async function saveReturnedDraft(resubmitAfterSave = false) {
     if (shouldResubmit) {
       try {
         await submitExpenseClaimWithCapability(target.claimId, target.actorId);
-        void MessagePlugin.success("修改已保存并已重新提交审批");
+        toastSuccess("修改已保存并已重新提交审批");
       } catch (submitError) {
-        void MessagePlugin.warning(
+        toastWarning(
           `修改已保存，但重新提交审批未完成：${formatUnknownApiError(submitError, "请在详情页核对后点击提交审批")}`
         );
       }
@@ -1890,7 +1890,7 @@ async function review() {
       initialActionDigest = "";
     }
     if (form.decision === "reject" && (target.parallel || reviewResult?.status === "draft")) {
-      void MessagePlugin.success("已退回给报销人修改");
+      toastSuccess("已退回给报销人修改");
       continuousApprovalSignal.value += 1;
       if (inContinuousQueue) {
         await loadDetail();
@@ -1903,7 +1903,7 @@ async function review() {
       await router.replace(postReturnPath);
       return;
     }
-    void MessagePlugin.success(form.decision === "approve" ? "审批已通过" : "已驳回该费用申请");
+    toastSuccess(form.decision === "approve" ? "审批已通过" : "已驳回该费用申请");
     continuousApprovalSignal.value += 1;
     if (inContinuousQueue) {
       await loadDetail();

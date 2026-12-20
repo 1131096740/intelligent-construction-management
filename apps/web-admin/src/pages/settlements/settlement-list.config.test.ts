@@ -65,7 +65,7 @@ describe("settlement ledger page configuration", () => {
   it("keeps the recorded end reason, opens historical drafts read-only, and enforces explicit newTab on row links", () => {
     const source = readFileSync(new URL("./SettlementListPage.vue", import.meta.url), "utf8");
     expect(source).toContain("row.abandonReason || row.returnReason || '—'");
-    expect(source).toContain(':new-tab="true"');
+    expect(source).toContain(':new-tab="false"');
     expect(source).toContain('label="已签结算登记"');
     expect(source).not.toContain("row.copyAvailable");
     expect(source).not.toContain("复制为新草稿");

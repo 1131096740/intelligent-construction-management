@@ -1,0 +1,203 @@
+import { readFileSync } from "node:fs";
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
+import ts from "typescript";
+import { describe, expect, it, vi } from "vitest";
+
+type StubNode = {
+  tag: string;
+  text: string;
+  props: Record<string, unknown>;
+  children: StubNode[];
+  parent: StubNode | null;
+};
+
+const mk = (tag: string, text = ""): StubNode => ({
+  tag,
+  text,
+  props: {},
+  children: [],
+  parent: null
+});
+
+const renderer = createRenderer<StubNode, StubNode>({
+  createElement: mk,
+  createText: (text) => mk("text", text),
+  createComment: (text) => mk("comment", text),
+  insert(el, parent, anchor) {
+    if (!el || !parent) return;
+    el.parent = parent;
+    const idx = anchor ? parent.children.indexOf(anchor) : -1;
+    if (idx >= 0) parent.children.splice(idx, 0, el);
+    else parent.children.push(el);
+  },
+  remove(el) {
+    if (el?.parent) el.parent.children = el.parent.children.filter((item) => item !== el);
+  },
+  setText(el, text) {
+    el.text = text;
+  },
+  setElementText(el, text) {
+    el.text = text;
+  },
+  parentNode: (el) => el?.parent ?? null,
+  nextSibling: (el) => {
+    if (!el?.parent) return null;
+    const idx = el.parent.children.indexOf(el);
+    return idx >= 0 ? el.parent.children[idx + 1] ?? null : null;
+  },
+  patchProp(el, key, _prev, next) {
+    el.props[key] = next;
+  }
+});
+
+function walk(node: StubNode): StubNode[] {
+  return [node, ...node.children.flatMap(walk)];
+}
+
+function textOf(node: StubNode): string {
+  return node.tag === "text" ? node.text : node.text + node.children.map(textOf).join("");
+}
+
+function compilePreviewDialog(deps: {
+  openBlobInNewTab: ReturnType<typeof vi.fn>;
+  printPdfBlob: ReturnType<typeof vi.fn>;
+}): Vue.Component {
+  const source = readFileSync(new URL("./JgPdfPreviewDialog.vue", import.meta.url), "utf8");
+  const { descriptor } = parse(source, { filename: "JgPdfPreviewDialog.vue" });
+  const script = compileScript(descriptor, { id: "JgPdfPreviewDialog.vue", inlineTemplate: true });
+  const compiled = ts.transpileModule(script.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports = {} as { default: Vue.Component };
+  const moduleMap: Record<string, unknown> = {
+    vue: Vue,
+    "../../lib/new-tab-navigation": { openBlobInNewTab: deps.openBlobInNewTab },
+    "../../lib/pdf-print": { printPdfBlob: deps.printPdfBlob }
+  };
+  new Function("require", "exports", compiled)((name: string) => {
+    if (Object.hasOwn(moduleMap, name)) return moduleMap[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  }, exports);
+  return exports.default;
+}
+
+describe("JgPdfPreviewDialog", () => {
+  it("renders full-screen t-dialog with canonical toolbar buttons and default blob actions", async () => {
+    const openBlobInNewTab = vi.fn();
+    const printPdfBlob = vi.fn();
+    const onDownload = vi.fn();
+    const onClose = vi.fn();
+    const blob = new Blob(["pdf"], { type: "application/pdf" });
+    const Comp = compilePreviewDialog({ openBlobInNewTab, printPdfBlob });
+
+    const root = mk("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Comp, {
+            visible: true,
+            title: "审批单在线预览",
+            url: "blob:test-pdf",
+            blob,
+            onDownload,
+            onClose
+          })
+      })
+    );
+    app.component("TDialog", defineComponent({
+      props: ["visible", "mode"],
+      emits: ["close"],
+      setup(props, { slots }) {
+        return () => h("t-dialog", { visible: props.visible, mode: props.mode }, slots.default?.());
+      }
+    }));
+    app.component("TButton", defineComponent({
+      props: ["disabled", "loading"],
+      emits: ["click"],
+      setup(props, { slots, emit }) {
+        return () => h("t-button", { disabled: props.disabled, onClick: () => emit("click") }, slots.default?.());
+      }
+    }));
+    app.component("TAlert", defineComponent({
+      props: ["message"],
+      setup(props) {
+        return () => h("t-alert", { message: props.message });
+      }
+    }));
+    app.mount(root);
+    await nextTick();
+
+    const dialog = walk(root).find((n) => n.tag === "t-dialog")!;
+    expect(dialog.props.mode).toBe("full-screen");
+
+    const buttons = walk(root).filter((n) => n.tag === "t-button");
+    expect(buttons.map(textOf)).toEqual(["新标签页阅读", "打印", "下载 PDF", "关闭预览"]);
+
+    (buttons[0].props.onClick as () => void)();
+    (buttons[1].props.onClick as () => void)();
+    (buttons[2].props.onClick as () => void)();
+    (buttons[3].props.onClick as () => void)();
+
+    expect(openBlobInNewTab).toHaveBeenCalledWith(blob);
+    expect(printPdfBlob).toHaveBeenCalledWith(blob);
+    expect(onDownload).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    app.unmount();
+  });
+
+  it("shows loading and error + retry states and is reused by ApprovalDocumentDownload and PrivatePdfActions", async () => {
+    const onRetry = vi.fn();
+    const Comp = compilePreviewDialog({ openBlobInNewTab: vi.fn(), printPdfBlob: vi.fn() });
+    const root = mk("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Comp, {
+            visible: true,
+            error: "预览读取失败",
+            showRetry: true,
+            onRetry
+          })
+      })
+    );
+    app.component("TDialog", defineComponent({
+      setup(_, { slots }) {
+        return () => h("t-dialog", {}, slots.default?.());
+      }
+    }));
+    app.component("TButton", defineComponent({
+      emits: ["click"],
+      setup(_, { slots, emit }) {
+        return () => h("t-button", { onClick: () => emit("click") }, slots.default?.());
+      }
+    }));
+    app.component("TAlert", defineComponent({
+      props: ["message"],
+      setup(props) {
+        return () => h("t-alert", { message: props.message });
+      }
+    }));
+    app.mount(root);
+    await nextTick();
+
+    const alert = walk(root).find((n) => n.tag === "t-alert")!;
+    expect(alert.props.message).toBe("预览读取失败");
+    const retryBtn = walk(root).find((n) => n.tag === "t-button" && textOf(n).trim() === "重试");
+    expect(retryBtn, `buttons: ${JSON.stringify(walk(root).filter((n) => n.tag === "t-button").map(textOf))}`).toBeDefined();
+    (retryBtn!.props.onClick as () => void)();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    app.unmount();
+
+    const approvalSource = readFileSync(
+      new URL("../approval/ApprovalDocumentDownload.vue", import.meta.url),
+      "utf8"
+    );
+    const privateSource = readFileSync(new URL("./PrivatePdfActions.vue", import.meta.url), "utf8");
+    expect(approvalSource).toContain("<JgPdfPreviewDialog");
+    expect(approvalSource).not.toContain("<t-dialog");
+    expect(privateSource).toContain("<JgPdfPreviewDialog");
+    expect(privateSource).not.toContain("<t-dialog");
+  });
+});

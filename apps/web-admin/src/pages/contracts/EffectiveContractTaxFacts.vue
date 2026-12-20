@@ -8,6 +8,7 @@
   <t-dialog
     v-model:visible="visible"
     header="合同税务资料"
+    width="min(640px, 94vw)"
     :footer="false"
   >
     <t-alert
@@ -116,6 +117,7 @@ import { computed, ref } from "vue";
 import {
   fetchContractTaxRevisions, reviewContractTaxRevision, submitContractTaxRevision, type EffectiveTaxFacts
 } from "../../api/core-flow-read.api";
+import { toastSuccess } from "../../lib/feedback-toast";
 
 const props = defineProps<{ versionId: string }>();
 const visible = ref(false);
@@ -175,6 +177,7 @@ function submit() {
     invoiceType.value = "";
     taxRate.value = "";
     explanation.value = "";
+    toastSuccess("合同税务资料已提交");
     detail.value = await fetchContractTaxRevisions(props.versionId);
   }, "保存合同税务资料失败");
 }
@@ -192,6 +195,7 @@ function review(decision: "approve" | "reject") {
     reason.value = "";
     selfReviewReason.value = "";
     confirmationPassword.value = "";
+    toastSuccess(decision === "approve" ? "已确认税务资料更正" : "已驳回税务资料更正");
     detail.value = await fetchContractTaxRevisions(props.versionId);
   }, "复核合同税务更正失败");
 }

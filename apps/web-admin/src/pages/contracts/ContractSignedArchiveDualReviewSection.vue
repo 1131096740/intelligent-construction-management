@@ -158,11 +158,11 @@
         <p>提交后将由合同部主管二次核对并确认归档生效；请先核对文件顺序及本轮签章内容。</p>
         <t-checkbox v-model="submitMatching">我已人工核对原件与本轮合同内容一致</t-checkbox>
         <div class="dual-review-main-actions">
+          <t-button type="button" variant="outline" :disabled="busy" @click="submitDialog = false">
+            取消
+          </t-button>
           <t-button theme="primary" type="submit" :loading="busy" :disabled="!submitMatching">
             提交待主管确认
-          </t-button>
-          <t-button variant="outline" :disabled="busy" @click="submitDialog = false">
-            取消
           </t-button>
         </div>
       </form>
@@ -188,11 +188,11 @@
         <p>确认归档后双方签章原件不可替换，合同版本将正式生效。</p>
         <t-checkbox v-model="directorMatching">我已核对双方签章原件清晰完整且与本轮审批合同一致</t-checkbox>
         <div class="dual-review-main-actions">
+          <t-button type="button" variant="outline" :disabled="busy" @click="directorConfirmDialog = false">
+            取消
+          </t-button>
           <t-button theme="primary" type="submit" :loading="busy" :disabled="!directorMatching">
             确认归档并生效
-          </t-button>
-          <t-button variant="outline" :disabled="busy" @click="directorConfirmDialog = false">
-            取消
           </t-button>
         </div>
       </form>
@@ -223,11 +223,11 @@
           :autosize="{ minRows: 3, maxRows: 5 }"
         />
         <div class="dual-review-main-actions">
+          <t-button type="button" variant="outline" :disabled="busy" @click="directorReturnDialog = false">
+            取消
+          </t-button>
           <t-button type="submit" theme="danger" :loading="busy" :disabled="!returnReason.trim()">
             确认退回
-          </t-button>
-          <t-button variant="outline" :disabled="busy" @click="directorReturnDialog = false">
-            取消
           </t-button>
         </div>
       </form>

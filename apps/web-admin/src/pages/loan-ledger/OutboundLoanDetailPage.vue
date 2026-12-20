@@ -3,7 +3,7 @@ import { chinaDateTimeInput, type RoleKey } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   actOutboundLoanApproval,
@@ -323,7 +323,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
       const opts = await fetchOutboundLoanOptions().catch(() => null);
       accounts.value = opts?.accounts ?? [];
     }
-    MessagePlugin.success(
+    toastSuccess(
       payload.action === "approve"
         ? "已同意通过并留存本人手写签名"
         : payload.action === "reject"
@@ -339,7 +339,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
 
 async function handleDisbursed(updatedLoan: OutboundLoanRecord) {
   detail.value = updatedLoan;
-  MessagePlugin.success("放款登记已生效，借款人滚动往来余额已同步更新");
+  toastSuccess("放款登记已生效，借款人滚动往来余额已同步更新");
   if (updatedLoan.canDisburse && isPositiveYuan(updatedLoan.remainingToDisburseYuan)) {
     const opts = await fetchOutboundLoanOptions().catch(() => null);
     accounts.value = opts?.accounts ?? [];
@@ -394,7 +394,7 @@ async function submitAttachEvidence() {
           uploadedEvidenceFile.value.id
         );
     evidenceDialogVisible.value = false;
-    MessagePlugin.success("已补传对外出借协议附件");
+    toastSuccess("已补传对外出借协议附件");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "补传协议附件失败");
   } finally {
@@ -446,7 +446,7 @@ async function submitAttachVoucher() {
       uploadedVoucherFile.value.id
     );
     voucherDialogVisible.value = false;
-    MessagePlugin.success("放款回单补传成功");
+    toastSuccess("放款回单补传成功");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "补传放款回单失败");
   } finally {
@@ -488,7 +488,7 @@ async function submitReverseDisbursement() {
       }
     );
     reverseDialogVisible.value = false;
-    MessagePlugin.success("放款记录已冲销，账户余额与借款人滚动本金已自动重算");
+    toastSuccess("放款记录已冲销，账户余额与借款人滚动本金已自动重算");
     if (detail.value.canDisburse && isPositiveYuan(detail.value.remainingToDisburseYuan)) {
       const opts = await fetchOutboundLoanOptions().catch(() => null);
       accounts.value = opts?.accounts ?? [];
@@ -521,7 +521,7 @@ function openWriteOffModalForDisbursement(disb: OutboundLoanDisbursementRecord) 
 }
 
 async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
-  MessagePlugin.success(`坏账核销申请 ${record.code} 已提交多人审批`);
+  toastSuccess(`坏账核销申请 ${record.code} 已提交多人审批`);
   await load();
 }
 

@@ -10278,6 +10278,31 @@
       ]
     },
     {
+      "id": "necessary-expense-reserve.evidence.download",
+      "usage": "background",
+      "routePaths": [
+        "/必要费用准备"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadReserveEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
       "id": "project-fund-dispute.draft.delete",
       "usage": "background",
       "routePaths": [
@@ -10298,6 +10323,31 @@
         {
           "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
           "name": "deleteProjectFundDisputeDraft"
+        }
+      ]
+    },
+    {
+      "id": "project-fund-dispute.evidence.download",
+      "usage": "background",
+      "routePaths": [
+        "/一般争议资金"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadDisputeEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
         }
       ]
     },

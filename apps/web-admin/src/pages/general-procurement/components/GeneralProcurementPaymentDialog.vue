@@ -443,7 +443,7 @@ defineExpose({
   <t-dialog
     :visible="visible"
     header="发起综合采购付款审批"
-    width="min(94vw, 720px)"
+    width="min(800px, 94vw)"
     placement="center"
     :close-on-esc-keydown="false"
     :close-on-overlay-click="false"

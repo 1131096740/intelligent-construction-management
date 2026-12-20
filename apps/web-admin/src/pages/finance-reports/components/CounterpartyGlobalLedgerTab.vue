@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, toRef } from "vue";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
-import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
+import { type PrimaryTableCol } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   exportCounterpartyGlobalLedgerExcel,
@@ -296,9 +297,9 @@ async function handleExportExcel() {
       keyword: filters.keyword.trim() || undefined,
       onlyWithBalance: filters.onlyWithBalance
     });
-    MessagePlugin.success(`已导出对账表：${result.fileName}`);
+    toastSuccess(`已导出对账表：${result.fileName}`);
   } catch (error) {
-    MessagePlugin.error(formatUnknownApiError(error, "导出供应商全局对账总账失败"));
+    toastError(formatUnknownApiError(error, "导出供应商全局对账总账失败"));
   } finally {
     exporting.value = false;
   }
@@ -345,13 +346,6 @@ onMounted(() => {
       @search="handleSearchReport"
       @reset="handleResetFilters"
     >
-      <label class="fr-switch-field">
-        <t-switch
-          v-model="filters.onlyWithBalance"
-          @change="handleSearchReport"
-        />
-        <span class="fr-switch-field__label">仅看有欠款或往来余额</span>
-      </label>
       <t-space
         size="small"
         class="fr-quick-chips"

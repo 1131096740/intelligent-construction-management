@@ -3,7 +3,8 @@ import { useRoute, useRouter } from "vue-router";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { getActivePinia } from "pinia";
-import { MessagePlugin, type TableSort } from "tdesign-vue-next";
+import { type TableSort } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
 
 import { useAuthStore } from "../../auth/auth.store";
 import {
@@ -285,10 +286,6 @@ const workflowLabels: Record<string, string> = {
   returned: "已退回"
 };
 
-const caseOptions = computed(() => cases.value.map((item) => ({
-  value: item.id,
-  label: displaySubject(item)
-})));
 const eventActionEntries = [
   { key: "edit", label: "修订", theme: undefined },
   { key: "submit", label: "提交", theme: undefined },
@@ -477,7 +474,7 @@ function recordLoadError(error: unknown, fallback: string, target: "initial" | "
   const dedupeKey = `${target}:${selectedProjectId.value || "all"}:${serviceUnavailable ? "503" : message}`;
   if (lastErrorKey.value !== dedupeKey) {
     lastErrorKey.value = dedupeKey;
-    void MessagePlugin.error(message);
+    toastError(message);
   }
 }
 
@@ -722,7 +719,7 @@ async function saveCase() {
     caseDialogVisible.value = false;
     selectedProjectId.value = caseForm.projectId;
     await loadCases();
-    await MessagePlugin.success("清分事项已创建");
+    await toastSuccess("清分事项已创建");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "创建清分事项失败");
   } finally {
@@ -795,7 +792,7 @@ async function saveEvent() {
     eventDialogVisible.value = false;
     editingEvent.value = null;
     await refreshDetail();
-    await MessagePlugin.success(isRevision ? "清分草稿已修订" : "清分草稿已创建");
+    await toastSuccess(isRevision ? "清分草稿已修订" : "清分草稿已创建");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "创建清分草稿失败");
   } finally {
@@ -869,7 +866,7 @@ async function executeAction(values: { reason: string }) {
     }
     actionDialogVisible.value = false;
     await refreshDetail();
-    await MessagePlugin.success("清分状态已更新");
+    await toastSuccess("清分状态已更新");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "清分操作失败");
   } finally {
@@ -975,7 +972,7 @@ async function handleDeleteEventDraft(event: ClearingEventReadModel) {
   try {
     await deleteClearingEventDraftWithCapability(event);
     await loadCases();
-    await MessagePlugin.success("未提交草稿已删除");
+    await toastSuccess("未提交草稿已删除");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "删除施工企业扣款对账草稿失败");
   } finally {
@@ -1117,18 +1114,6 @@ function formatCompactDateTime(value: string | null | undefined) {
                 :disabled="loading"
               />
             </div>
-            <label class="clearing-mobile-case-picker">
-              <span>清分事项</span>
-              <t-select
-                :value="detail?.id || ''"
-                :options="caseOptions"
-                size="medium"
-                :loading="loading"
-                :disabled="loading"
-                placeholder="选择现有清分事项"
-                @change="openCase"
-              />
-            </label>
           </template>
           <template #actions>
             <span class="clearing-toolbar-hint">点击下方对账事项即可展开版本明细与核验操作</span>
@@ -1153,7 +1138,7 @@ function formatCompactDateTime(value: string | null | undefined) {
         >
           <template #subject="{ row }">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="false"
               business-type="clearing"
               :record-id="row.id"
               :route-context="{ projectId: row.projectId || selectedProjectId }"
@@ -1190,7 +1175,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           </template>
           <template #actions="{ row }">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="false"
               business-type="clearing"
               :record-id="row.id"
               :route-context="{ projectId: row.projectId || selectedProjectId }"
@@ -1226,7 +1211,7 @@ function formatCompactDateTime(value: string | null | undefined) {
           </dl>
           <div class="clearing-mobile-card__foot">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="false"
               business-type="clearing"
               :record-id="row.id"
               :route-context="{ projectId: row.projectId || selectedProjectId }"
@@ -1284,8 +1269,8 @@ function formatCompactDateTime(value: string | null | undefined) {
           <dd>保证金义务</dd>
         </div>
         <div>
-          <dt>权威毛额（元）</dt>
-          <dd>{{ centsTextToYuanText(detail.authoritativeGrossCapCents) }}</dd>
+          <dt>权威毛额</dt>
+          <dd class="jg-money">¥{{ centsTextToYuanText(detail.authoritativeGrossCapCents) }}</dd>
         </div>
         <div>
           <dt>事项修订</dt>
@@ -1310,7 +1295,7 @@ function formatCompactDateTime(value: string | null | undefined) {
             {{ row.handlerName?.trim() || "—" }}
           </template>
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? formatLedgerStatusToken(row.workflowStatus, "状态待核对") }}</template>
-          <template #amount="{ row }"><span class="jg-money">{{ currentAmount(row) }}</span></template>
+          <template #amount="{ row }"><span class="jg-money">{{ currentAmount(row) === "—" ? "—" : `¥${currentAmount(row)}` }}</span></template>
           <template #createdAt="{ row }">
             <span class="jg-mono-code">{{ formatCompactDateTime(row.createdAt) }}</span>
           </template>
@@ -1346,7 +1331,7 @@ function formatCompactDateTime(value: string | null | undefined) {
             <t-tag variant="light">{{ workflowLabels[event.workflowStatus] ?? formatLedgerStatusToken(event.workflowStatus, "状态待核对") }}</t-tag>
           </div>
           <dl class="card-fields">
-            <div><dt>当前金额（元）</dt><dd>{{ currentAmount(event) }}</dd></div>
+            <div><dt>当前金额</dt><dd class="jg-money">{{ currentAmount(event) === "—" ? "—" : `¥${currentAmount(event)}` }}</dd></div>
             <div><dt>事由</dt><dd>{{ eventBusinessReason(event) || "—" }}</dd></div>
             <div><dt>经办人</dt><dd>{{ event.handlerName?.trim() || "—" }}</dd></div>
             <div><dt>提交时间</dt><dd>{{ formatCompactDateTime(event.createdAt) }}</dd></div>
@@ -1409,7 +1394,7 @@ function formatCompactDateTime(value: string | null | undefined) {
             <t-tag variant="light">{{ workflowLabels[version.workflowStatus] ?? formatLedgerStatusToken(version.workflowStatus, "状态待核对") }}</t-tag>
           </div>
           <dl class="card-fields">
-            <div><dt>金额（元）</dt><dd>{{ centsTextToYuanText(version.amountCents) }}</dd></div>
+            <div><dt>金额</dt><dd class="jg-money">¥{{ centsTextToYuanText(version.amountCents) }}</dd></div>
             <div><dt>创建时间</dt><dd>{{ formatDate(version.createdAt) }}</dd></div>
             <div><dt>确认时间</dt><dd>{{ formatDate(version.confirmedAt) }}</dd></div>
           </dl>
@@ -1615,12 +1600,6 @@ function formatCompactDateTime(value: string | null | undefined) {
   width: 280px;
   max-width: 100%;
 }
-.clearing-mobile-case-picker {
-  display: none;
-  gap: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
 .clearing-toolbar-hint {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
@@ -1646,9 +1625,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (max-width: 767px) {
   .case-facts { grid-template-columns: 1fr; }
   .desktop-tables { display: none; }
-  .clearing-filter-project,
-  .clearing-mobile-case-picker { width: 100%; }
-  .clearing-mobile-case-picker { display: grid; }
+  .clearing-filter-project { width: 100%; }
   .clearing-toolbar-hint { display: none; }
   .clearing-mobile-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
   .compact-items { display: grid; gap: var(--jg-space-sm); }

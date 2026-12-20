@@ -602,7 +602,7 @@ function openRowById(id: string) {
     openRouteInNewTab(router, `/线下已付补录/${encodeURIComponent(id.slice("offline:".length))}`);
     return;
   }
-  openRouteInNewTab(router, `/费用与报销/${encodeURIComponent(id)}`);
+  void router.push(`/费用与报销/${encodeURIComponent(id)}`);
 }
 
 const createClaimLocation = computed(() =>
@@ -955,7 +955,7 @@ onMounted(async () => {
             <template #code="{ row }">
               <div class="expense-code-cell">
                 <JgBusinessRecordLink
-                  :new-tab="true"
+                  :new-tab="Boolean(row.isOfflineBackfill)"
                   :to="rowDetailLocation(row)"
                   :label="row.code"
                   :data-expense-claim-id="row.id"
@@ -1056,7 +1056,7 @@ onMounted(async () => {
             <template #operation="{ row }">
               <t-space size="small">
                 <JgBusinessRecordLink
-                  :new-tab="true"
+                  :new-tab="Boolean(row.isOfflineBackfill)"
                   :to="rowDetailLocation(row)"
                   label="查看详情"
                 />

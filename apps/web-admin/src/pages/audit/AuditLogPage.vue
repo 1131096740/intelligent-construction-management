@@ -543,7 +543,8 @@
     <t-dialog
       v-model:visible="traceDialogVisible"
       header="审计追溯详情"
-      width="560px"
+      width="min(640px, 94vw)"
+      placement="center"
       :footer="false"
     >
       <div
@@ -591,6 +592,7 @@
             <dt>业务对象</dt>
             <dd>
               <JgBusinessRecordLink
+                :new-tab="true"
                 :to="resolveAuditBusinessRoute(activeTraceRow)"
                 :label="activeTraceRow.businessTarget || '—'"
               />
@@ -1248,6 +1250,10 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
   background: var(--jg-color-bg-panel);
 }
 
+.audit-rules-toggle summary::-webkit-details-marker {
+  display: none;
+}
+
 .rule-list {
   position: absolute;
   right: 0;
@@ -1416,7 +1422,7 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
   .filter-actions { grid-column: 1 / -1; }
 }
 
-@container jg-page (max-width: 620px) {
+@container jg-page (max-width: 820px) {
   .download-filter-bar { grid-template-columns: minmax(0, 1fr); }
   .rule-list { left: 0; right: auto; }
 }

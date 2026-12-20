@@ -41,104 +41,36 @@
           </dl>
         </div>
         <div class="cockpit-header__actions">
-          <JgBusinessRecordLink
-            v-if="canOpenFinanceReports"
-            :to="{ path: '/财务报表中心', query: { tab: 'projects' } }"
-            appearance="button-outline"
-            label="多项目经营对比总表"
-          />
-          <JgBusinessRecordLink
-            v-if="canOpenFinanceReports"
-            to="/资金账户/内部银行总表"
-            appearance="button-outline"
-            label="项目内部银行总表"
-          />
+          <t-button
+            v-if="canManageProjects"
+            theme="primary"
+            size="medium"
+            @click="openProjectCreateDialog"
+          >
+            新建项目
+          </t-button>
           <JgBusinessRecordLink
             v-if="selectedProjectId"
             :to="{ path: '/业主结算与收款', query: { projectId: selectedProjectId } }"
             appearance="button-outline"
-            label="前往业主结算与收款"
-          />
-          <t-button
-            v-if="canExportOperatingProjection && selectedProjectId"
-            variant="outline"
             size="medium"
-            :disabled="operatingProjectionExportBusy"
-            @click="operatingExportDialogVisible = true"
-          >
-            导出经营明细
-          </t-button>
-          <JgBusinessRecordLink
-            v-if="canRegisterProjectAdvance && selectedProjectId"
-            :to="{ path: '/资金账户', query: { advanceForProject: selectedProjectId } }"
-            appearance="button-outline"
-            label="登记项目垫资"
+            label="业主结算与收款"
           />
-          <t-button
-            v-if="canManageProjectEntities && selectedProjectId"
-            variant="outline"
-            size="medium"
-            @click="activeTab = 'settings'"
+          <t-dropdown
+            v-if="headerMoreActionOptions.length"
+            :options="headerMoreActionOptions"
+            trigger="click"
+            @click="handleHeaderMoreAction"
           >
-            {{ isSelfOperatedProject ? "总包与参与公司" : "施工企业与参与公司" }}
-          </t-button>
+            <t-button
+              variant="outline"
+              size="medium"
+            >
+              更多操作
+            </t-button>
+          </t-dropdown>
         </div>
       </div>
-
-      <t-collapse
-        v-if="canManageProjects"
-        borderless
-        class="project-maintenance"
-      >
-        <t-collapse-panel
-          value="project-maintenance"
-          header="项目维护"
-        >
-          <t-radio-group
-            v-model="projectMaintenanceMode"
-            variant="default-filled"
-            :disabled="projectSubmitting || projectUpdating"
-          >
-            <t-radio-button
-              value="rename"
-              :disabled="!selectedProjectId"
-            >
-              项目名称
-            </t-radio-button>
-            <t-radio-button value="create">
-              新增项目
-            </t-radio-button>
-            <t-radio-button value="status">
-              停用与恢复
-            </t-radio-button>
-          </t-radio-group>
-          <ProjectLifecyclePanel
-            v-if="projectMaintenanceMode === 'status'"
-            :before-change="prepareProjectStatusChange"
-            @saved="refreshProjectStatus"
-          />
-          <div class="project-maintenance-forms">
-            <div v-show="projectMaintenanceMode === 'create'">
-              <ProjectCreateForm
-                :key="projectCreateRevision"
-                :saving="projectSubmitting"
-                @save="submitProject"
-              />
-            </div>
-            <div v-show="projectMaintenanceMode === 'rename'">
-              <ProjectRenameForm
-                v-if="selectedProjectId"
-                :key="selectedProjectId"
-                :project-id="selectedProjectId"
-                :name="selectedProjectName"
-                :code="projects.find((project) => project.id === selectedProjectId)?.code ?? ''"
-                :saving="projectUpdating"
-                @save="submitProjectName"
-              />
-            </div>
-          </div>
-        </t-collapse-panel>
-      </t-collapse>
     </header>
 
     <section
@@ -830,10 +762,67 @@
     </t-tabs>
 
     <t-dialog
+      v-if="canManageProjects"
+      v-model:visible="projectCreateDialogVisible"
+      header="新建项目"
+      width="min(640px, 94vw)"
+      placement="center"
+      :footer="false"
+      :close-btn="!projectSubmitting"
+      :close-on-esc-keydown="!projectSubmitting"
+      :close-on-overlay-click="false"
+      destroy-on-close
+    >
+      <ProjectCreateForm
+        :key="projectCreateRevision"
+        :saving="projectSubmitting"
+        @save="submitProject"
+      />
+    </t-dialog>
+
+    <t-dialog
+      v-if="canManageProjects && selectedProjectId"
+      v-model:visible="projectRenameDialogVisible"
+      header="项目改名"
+      width="min(640px, 94vw)"
+      placement="center"
+      :footer="false"
+      :close-btn="!projectUpdating"
+      :close-on-esc-keydown="!projectUpdating"
+      :close-on-overlay-click="false"
+      destroy-on-close
+    >
+      <ProjectRenameForm
+        :key="selectedProjectId"
+        :project-id="selectedProjectId"
+        :name="selectedProjectName"
+        :code="projects.find((project) => project.id === selectedProjectId)?.code ?? ''"
+        :saving="projectUpdating"
+        @save="submitProjectName"
+      />
+    </t-dialog>
+
+    <t-dialog
+      v-if="canManageProjects"
+      v-model:visible="projectLifecycleDialogVisible"
+      header="项目停用与恢复"
+      width="min(640px, 94vw)"
+      placement="center"
+      :footer="false"
+      destroy-on-close
+    >
+      <ProjectLifecyclePanel
+        :before-change="prepareProjectStatusChange"
+        @saved="refreshProjectStatus"
+      />
+    </t-dialog>
+
+    <t-dialog
       v-if="canExportOperatingProjection && selectedProjectId"
       v-model:visible="operatingExportDialogVisible"
       header="经营汇总明细导出"
-      width="560px"
+      width="min(640px, 94vw)"
+      placement="center"
       :confirm-btn="{ content: '导出明细', disabled: operatingProjectionExportBusy }"
       @confirm="openOperatingProjectionExport"
     >
@@ -1137,7 +1126,7 @@
 
 <script setup lang="ts">
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import type { UploadFile } from "tdesign-vue-next";
+import type { DropdownOption, UploadFile } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import {
@@ -1378,7 +1367,9 @@ const projectUpdating = ref(false);
 const projectMessage = ref("");
 const projectMessageTone = ref<"success" | "danger">("success");
 const projectCreateRevision = ref(0);
-const projectMaintenanceMode = ref<"create" | "rename" | "status">("rename");
+const projectCreateDialogVisible = ref(false);
+const projectRenameDialogVisible = ref(false);
+const projectLifecycleDialogVisible = ref(false);
 const selectedProjectName = ref("");
 
 usePageTitle(
@@ -1989,6 +1980,74 @@ const canOpenFinanceReports = computed(
   () => auth.user?.globalRoleKeys.some((role) => FINANCE_REPORTS_ROLE_KEYS.has(role)) ?? false
 );
 
+const headerMoreActionOptions = computed<DropdownOption[]>(() => {
+  const options: DropdownOption[] = [];
+  if (canManageProjects.value && selectedProjectId.value) {
+    options.push({ content: "项目改名", value: "project-rename" });
+  }
+  if (canManageProjects.value) {
+    options.push({ content: "项目停用与恢复", value: "project-lifecycle" });
+  }
+  if (canExportOperatingProjection.value && selectedProjectId.value) {
+    options.push({
+      content: "导出经营明细",
+      value: "export-projection",
+      disabled: operatingProjectionExportBusy.value
+    });
+  }
+  if (canManageProjectEntities.value && selectedProjectId.value) {
+    options.push({
+      content: isSelfOperatedProject.value ? "总包与参与公司" : "施工企业与参与公司",
+      value: "project-entities"
+    });
+  }
+  if (canRegisterProjectAdvance.value && selectedProjectId.value) {
+    options.push({ content: "登记项目垫资", value: "project-advance" });
+  }
+  if (canOpenFinanceReports.value) {
+    options.push({ content: "多项目经营对比总表", value: "finance-projects" });
+    options.push({ content: "项目内部银行总表", value: "finance-internal-bank" });
+  }
+  return options;
+});
+
+function openProjectCreateDialog() {
+  projectCreateDialogVisible.value = true;
+}
+
+function handleHeaderMoreAction(option: DropdownOption) {
+  switch (option.value) {
+    case "project-rename":
+      projectRenameDialogVisible.value = true;
+      break;
+    case "project-lifecycle":
+      projectLifecycleDialogVisible.value = true;
+      break;
+    case "export-projection":
+      if (!operatingProjectionExportBusy.value) {
+        operatingExportDialogVisible.value = true;
+      }
+      break;
+    case "project-entities":
+      activeTab.value = "settings";
+      break;
+    case "project-advance":
+      if (selectedProjectId.value) {
+        openRouteInNewTab(router, {
+          path: "/资金账户",
+          query: { advanceForProject: selectedProjectId.value }
+        });
+      }
+      break;
+    case "finance-projects":
+      openRouteInNewTab(router, { path: "/财务报表中心", query: { tab: "projects" } });
+      break;
+    case "finance-internal-bank":
+      openRouteInNewTab(router, "/资金账户/内部银行总表");
+      break;
+  }
+}
+
 const ownerSettlementVisible = ref(false);
 const ownerSettlementConfirmVisible = ref(false);
 const ownerSettlementConfirmError = ref("");
@@ -2532,7 +2591,6 @@ async function loadProjects() {
     ) {
       activeTab.value = "operations";
     }
-    if (!selectedProjectId.value && !requestedProject) projectMaintenanceMode.value = "create";
     syncSelectedProjectName();
     if (selectedProjectId.value) {
       await Promise.all([loadExecutiveOverview(), loadOverview()]);
@@ -2563,7 +2621,6 @@ async function refreshProjectStatus() {
   closeProfitWorkbench.value = null;
   projectExpenses.value = null;
   await loadProjects();
-  projectMaintenanceMode.value = "status";
 }
 
 async function submitProject(values: Parameters<typeof createProject>[0]) {
@@ -2587,6 +2644,7 @@ async function submitProject(values: Parameters<typeof createProject>[0]) {
       projects.value.find((project) => project.id === created.id)?.id ?? created.id;
     loadedProjectId.value = selectedProjectId.value;
     projectCreateRevision.value += 1;
+    projectCreateDialogVisible.value = false;
     syncSelectedProjectName();
     projectMessageTone.value = "success";
     projectMessage.value = "项目已新增";
@@ -2610,6 +2668,7 @@ async function submitProjectName(name: string) {
     });
     projects.value = projects.value.map((project) => (project.id === updated.id ? updated : project));
     selectedProjectName.value = updated.name;
+    projectRenameDialogVisible.value = false;
     projectMessageTone.value = "success";
     projectMessage.value = "项目名称已保存";
     await loadExecutiveOverview();
@@ -4409,17 +4468,6 @@ dt,
   margin: 0;
   color: var(--jg-color-text-primary);
   font-weight: var(--jg-font-weight-semibold);
-}
-
-.project-maintenance {
-  width: 100%;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  background: var(--jg-color-bg-subtle);
-}
-
-.project-maintenance-forms {
-  display: grid;
-  gap: var(--jg-space-sm-plus);
 }
 
 .project-operating-tabs {

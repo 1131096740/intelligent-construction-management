@@ -786,14 +786,21 @@ onMounted(() => {
             <div v-if="signedUploadedFiles.length" class="ext-file-list ext-mt">
               <div v-for="file in signedUploadedFiles" :key="file.id" class="ext-file-row">
                 <span>{{ file.originalName }}</span>
-                <t-button
-                  size="small"
-                  variant="text"
+                <t-popconfirm
+                  content="确定移除该签章原件扫描件吗？"
+                  confirm-btn="确认移除"
+                  cancel-btn="取消"
                   theme="danger"
-                  @click="signedUploadedFiles = signedUploadedFiles.filter((f) => f.id !== file.id)"
+                  @confirm="signedUploadedFiles = signedUploadedFiles.filter((f) => f.id !== file.id)"
                 >
-                  移除
-                </t-button>
+                  <t-button
+                    size="small"
+                    variant="text"
+                    theme="danger"
+                  >
+                    移除
+                  </t-button>
+                </t-popconfirm>
               </div>
             </div>
           </t-form-item>

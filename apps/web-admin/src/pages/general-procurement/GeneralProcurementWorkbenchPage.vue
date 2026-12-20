@@ -38,7 +38,6 @@ import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import JgResultState from "../../components/JgResultState.vue";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 
@@ -52,12 +51,14 @@ const rows = ref<ProcurementListItem[]>([]);
 const canCreate = ref(false);
 
 const createVisible = ref(false);
+const createDrawerDirty = ref(false);
 const generalProcurementLeaveGuard = useUnsavedChangesGuard({
-  isDirty: computed(() => createVisible.value),
+  isDirty: computed(() => createVisible.value && createDrawerDirty.value),
   message: "当前综合采购新建窗口仍在编辑中，离开后未保存的内容将丢失，确定要离开吗？"
 });
 watch(createVisible, (open) => {
   if (open) generalProcurementLeaveGuard.resetSubmitted();
+  else createDrawerDirty.value = false;
 });
 const filterProjects = ref<Array<{ id: string; name: string }>>([]);
 const pinyinSelectFilter = createPinyinSelectFilter();
@@ -503,7 +504,7 @@ function onResetPreferences() {
 }
 
 function open(id: string) {
-  openRouteInNewTab(router, `/综合采购申请/${encodeURIComponent(id)}`);
+  void router.push(`/综合采购申请/${encodeURIComponent(id)}`);
 }
 
 function openExport() {
@@ -755,7 +756,7 @@ onMounted(() => {
             </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
-                :new-tab="true"
+                :new-tab="false"
                 business-type="general_procurement"
                 :record-id="row.id"
                 :label="row.code"
@@ -806,7 +807,7 @@ onMounted(() => {
             <template #operation="{ row }">
               <t-space size="small">
                 <JgBusinessRecordLink
-                  :new-tab="true"
+                  :new-tab="false"
                   business-type="general_procurement"
                   :record-id="row.id"
                   label="查看详情"
@@ -864,6 +865,7 @@ onMounted(() => {
 
     <ProcurementDraftDrawer
       v-model:visible="createVisible"
+      @dirty-change="createDrawerDirty = $event"
       @saved="open"
     />
   </JgWorkbenchShell>

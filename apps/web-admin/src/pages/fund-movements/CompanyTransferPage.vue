@@ -1195,7 +1195,6 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <h3>{{ hasOriginalLink ? '原往来归还记录' : '互转申请与执行' }}</h3>
         <t-button v-if="hasOriginalLink && data?.canCreate" @click="openOriginalApplication">申请归还该往来</t-button>
         <p v-else-if="hasOriginalLink && data?.originalSourceFound">当前不可发起归还，已有记录仍可查看。</p>
-        <t-pagination v-if="data && !hasTransferLink && !hasOriginalLink" v-model="page" :total="data.total" :page-size="50" :show-page-size="false" @current-change="load" />
         <p v-if="data && !visibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
       </div>
     </div>
@@ -1465,6 +1464,14 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         </div>
       </template>
     </article>
+    <t-pagination
+      v-if="data && !hasTransferLink && !hasOriginalLink"
+      v-model="page"
+      :total="data.total"
+      :page-size="50"
+      :show-page-size="false"
+      @current-change="load"
+    />
     <section
       v-if="(hasLegacyV1ActiveRows || data?.canUseOwnFunds) && data?.canCreate && !hasOriginalLink && !hasTransferLink"
       class="jg-ledger-card transfer-bank-card"

@@ -10,6 +10,7 @@ import { listApprovalDelegations, fetchApprovalDelegationDutyOptions, fetchAppro
 const api = { listApprovalDelegations, fetchApprovalDelegationDutyOptions, fetchApprovalDelegationDutyCapability, fetchApprovalDelegationRevokeCapability, fetchApprovalDelegationUserOptions, createApprovalDelegation, revokeApprovalDelegation };
 import {useAuthStore} from "../../auth/auth.store";
 import * as config from "./delegation-list.config";
+import * as dateDisplay from "../../lib/date-display";
 import * as errors from "../../api/error-message";
 import * as sensitiveDialogConfig from "../../components/sensitive-action-dialog.config";
 import * as tablePrefsModule from "../../app/use-table-preferences";
@@ -41,6 +42,7 @@ function compile(file: string, dependencies: Record<string, unknown>): Vue.Compo
 const page = compile("./DelegationListPage.vue", {
   "../../api/core-flow-read.api": api,
   "../../api/error-message": errors,
+  "../../lib/date-display": dateDisplay,
   "../../lib/unsaved-changes-guard": {
     useUnsavedChangesGuard: () => ({
       requestClose: async () => true,
@@ -93,7 +95,7 @@ const page = compile("./DelegationListPage.vue", {
 const cleanup: Array<() => void> = [];
 function mount() {
  const root=node("root");const app=renderer.createApp(page);
- for(const [name,tag] of [["TDialog","dialog"],["TInput","input"],["TTextarea","textarea"],["TDatePicker","date"],["TSelect","select"],["TButton","button"],["TAlert","alert"],["TEmpty","empty"],["TTag","tag"],["TTooltip","tooltip"]]) app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>attrs.visible===false&&name!=="TTooltip"?null:h(tag,attrs,[...(slots.default?.() ?? []),...(slots.footer?.() ?? [])])}));
+ for(const [name,tag] of [["TDialog","dialog"],["TInput","input"],["TTextarea","textarea"],["TDatePicker","date"],["TSelect","select"],["TButton","button"],["TAlert","alert"],["TEmpty","empty"],["TTag","tag"],["TTooltip","tooltip"],["TTabs","tabs"],["TTabPanel","tab-panel"]]) app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>attrs.visible===false&&name!=="TTooltip"?null:h(tag,attrs,[...(slots.default?.() ?? []),...(slots.footer?.() ?? [])])}));
  app.mount(root);cleanup.push(()=>app.unmount());return root;
 }
 function all(root:Node):Node[]{return [root,...root.children.flatMap(all)];}

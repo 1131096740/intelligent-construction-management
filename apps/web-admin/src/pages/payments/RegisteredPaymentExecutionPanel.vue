@@ -1393,9 +1393,11 @@ onMounted(async () => {
             :disabled="locked"
           />
         </label>
-        <label aria-label="实际付款日期"><span>实际付款日期</span><t-input
+        <label aria-label="实际付款日期"><span>实际付款日期</span><t-date-picker
           v-model="form.paidAt"
-          placeholder="例如：2026-11-04"
+          value-type="YYYY-MM-DD"
+          format="YYYY-MM-DD"
+          placeholder="请选择实际付款日期"
           :disabled="locked"
         /></label>
         <label
@@ -1466,7 +1468,7 @@ onMounted(async () => {
         <strong>{{ account.name }}：{{ account.balanceYuan === null ? '余额待核对（未知）' : `${uncertain ? '提交前读取的登记余额' : '登记余额'} ${formatYuanDisplay(account.balanceYuan)}` }}</strong>
         <p>核对日期：{{ account.asOfDate || '待核对' }}；未分摊实付：{{ account.unallocatedPaymentAmountYuan ?? '尚未读取' }}元</p>
         <t-alert
-          v-if="selectedAccountBalanceCheck.blocked && form.treatment !== 'not_included'"
+          v-if="selectedAccountBalanceCheck.blocked"
           theme="error"
           :message="selectedAccountBalanceCheck.reason"
         />
@@ -1566,11 +1568,6 @@ onMounted(async () => {
         class="registered-payment__auto-pool"
         :class="{ 'registered-payment__auto-pool--danger': selectedAccountBalanceCheck.blocked }"
       >
-        <t-alert
-          v-if="selectedAccountBalanceCheck.blocked"
-          theme="error"
-          :message="selectedAccountBalanceCheck.reason"
-        />
         <div class="registered-payment__auto-pool-head">
           <div>
             <t-tag
@@ -1696,7 +1693,7 @@ onMounted(async () => {
           class="registered-payment__submit-hint"
           role="alert"
         >
-          {{ submitBlockedHint }}
+          {{ selectedAccountBalanceCheck.blocked ? '请先更换余额充足的账户或补足余额后再登记实付。' : submitBlockedHint }}
         </span>
       </div>
     </section>
@@ -1718,7 +1715,7 @@ onMounted(async () => {
               :label="item.code"
               mono
             />
-            <strong>¥{{ centsTextToYuanText(item.amountCents) }}</strong>
+            <strong class="jg-money">¥{{ centsTextToYuanText(item.amountCents) }}</strong>
             <span>{{ formatBeijingDate(item.paidAt) }} · {{ item.registeredByName }}</span>
             <span v-if="item.actualPayerName">实际付款资金：{{ item.actualPayerName }}</span>
             <t-tag

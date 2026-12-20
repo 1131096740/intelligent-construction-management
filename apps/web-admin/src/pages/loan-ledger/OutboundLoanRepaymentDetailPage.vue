@@ -2,7 +2,7 @@
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   cancelOutboundLoanRepayment,
@@ -234,7 +234,7 @@ async function submitConfirm() {
         : undefined
     });
     confirmDialogVisible.value = false;
-    MessagePlugin.success("财务主管复核确认已生效，借款人滚动待还本金已同步更新");
+    toastSuccess("财务主管复核确认已生效，借款人滚动待还本金已同步更新");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
@@ -262,7 +262,7 @@ async function submitReturn() {
       returnReason: returnForm.returnReason.trim()
     });
     returnDialogVisible.value = false;
-    MessagePlugin.success("已退回原制单人修改或作废放弃");
+    toastSuccess("已退回原制单人修改或作废放弃");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
@@ -290,7 +290,7 @@ async function submitCancel() {
       cancelReason: cancelForm.cancelReason.trim()
     });
     cancelDialogVisible.value = false;
-    MessagePlugin.success("已作废放弃该退回单");
+    toastSuccess("已作废放弃该退回单");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "作废放弃失败");
   } finally {
@@ -329,7 +329,7 @@ async function submitReverse() {
           : undefined
     });
     reverseDialogVisible.value = false;
-    MessagePlugin.success("已完成冲销作废，对应借款人滚动待还本金已自动重算");
+    toastSuccess("已完成冲销作废，对应借款人滚动待还本金已自动重算");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "冲销作废失败");
   } finally {
@@ -617,7 +617,7 @@ onMounted(load);
       :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
       destroy-on-close
-      width="560px"
+      width="min(640px, 94vw)"
       @confirm="submitConfirm"
       @closed="() => { if (!confirmDialogVisible) { confirmForm.reviewNote = ''; confirmForm.confirmationPassword = ''; } }"
     >

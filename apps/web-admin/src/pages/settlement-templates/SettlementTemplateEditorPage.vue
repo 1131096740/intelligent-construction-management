@@ -9,7 +9,7 @@
           variant="outline"
           @click="router.push('/结算模板工作台')"
         >
-          返回模板库
+          返回结算模板工作台
         </t-button>
       </template>
     </JgPageHeader>

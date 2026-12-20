@@ -8,7 +8,8 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin, type TableSort } from "tdesign-vue-next";
+import { type TableSort } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 
 import {
   confirmFundExecutionCase,
@@ -561,7 +562,7 @@ async function submitCreate() {
         idempotencyKey: idempotencyLease.acquire(command, payload)
       });
       idempotencyLease.complete(command, payload);
-      MessagePlugin.success("反向资金执行案件已创建，原分类已由系统沿用");
+      toastSuccess("反向资金执行案件已创建，原分类已由系统沿用");
     } else {
       const command = "create-case";
       const payload = {
@@ -573,7 +574,7 @@ async function submitCreate() {
         idempotencyKey: idempotencyLease.acquire(command, payload)
       });
       idempotencyLease.complete(command, payload);
-      MessagePlugin.success("待分类资金执行案件已创建");
+      toastSuccess("待分类资金执行案件已创建");
     }
     fundExecutionLeaveGuard.markSubmitted();
     clearCreateForm();
@@ -604,7 +605,7 @@ async function handleDeleteDraft(row: FundExecutionCaseListItem) {
       closeCaseDrawer();
     }
     await loadWorkbench();
-    MessagePlugin.success("未提交草稿已删除");
+    toastSuccess("未提交草稿已删除");
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "删除银行流水认领草稿失败");
   } finally {
@@ -697,7 +698,7 @@ async function saveClassification() {
       idempotencyKey: idempotencyLease.acquire(command, payload)
     });
     idempotencyLease.complete(command, payload);
-    MessagePlugin.success("逐轴分类修改稿已保存");
+    toastSuccess("逐轴分类修改稿已保存");
     closeCaseDrawer();
     await loadWorkbench();
   } catch (error) {
@@ -731,7 +732,7 @@ async function saveReversalReason() {
       idempotencyKey: idempotencyLease.acquire(command, payload)
     });
     idempotencyLease.complete(command, payload);
-    MessagePlugin.success("反向资金执行原因已保存");
+    toastSuccess("反向资金执行原因已保存");
     closeCaseDrawer();
     await loadWorkbench();
   } catch (error) {
@@ -913,7 +914,7 @@ async function executePendingAction(values: { reason: string; password: string }
     pendingAction.value = null;
     pendingActionCase.value = null;
     pendingApprovalComment.value = "";
-    MessagePlugin.success("资金执行案件状态已更新");
+    toastSuccess("资金执行案件状态已更新");
     closeCaseDrawer();
     await loadWorkbench();
   } catch (error) {

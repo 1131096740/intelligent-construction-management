@@ -11,6 +11,15 @@
     :skeleton-tab-count="contractDetailTabs.length"
   >
     <template #header>
+      <div class="detail-back-bar">
+        <t-button
+          variant="text"
+          size="small"
+          @click="router.push('/合同工作台')"
+        >
+          ← 返回合同工作台
+        </t-button>
+      </div>
       <JgDetailHeader
       :business-code="contractDetailHeaderView.businessCode"
       :title="contractDetailHeaderView.title"
@@ -987,6 +996,7 @@ import JgInlineApprovalPanel, {
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
@@ -1458,8 +1468,10 @@ async function openContractDocument(file: ContractDocument, download: boolean) {
       blob = await fetchSimpleContractFile(versionId, file.id, download);
     }
     if (!current()) return;
-    if (download) saveBlob(blob, name);
-    else {
+    if (download) {
+      saveBlob(blob, name);
+      toastSuccess("文件已开始下载");
+    } else {
       closeDocumentPreview();
       documentPreview.value = {
         name, url: URL.createObjectURL(blob), type: blob.type.startsWith("image/") ? "image" : "pdf", objectUrl: true
@@ -1510,6 +1522,7 @@ async function onDownloadV2PendingArchiveFile(fileId: string) {
       downloadReason: "合同归档复核下载双方签章原件",
       accessMode: "download"
     });
+    toastSuccess("文件已开始下载");
   } catch (error) {
     archiveActionMessageTone.value = "danger";
     archiveActionMessage.value = formatUnknownApiError(error, "下载待审核双方签章原件失败");
@@ -2237,6 +2250,7 @@ async function downloadArchiveBundle() {
     const file = await downloadArchiveBundleWithCapability(contractId, current);
     if (!current()) return;
     saveBlob(file.blob, file.fileName);
+    toastSuccess("文件已开始下载");
     archiveBundleDialog.value = false;
     counterpartyStatementDialog.value = false;
   } catch (error) {
@@ -2428,7 +2442,7 @@ function requestContractArchiveConfirmation() {
 function goToContractWorkbenchSubmission() {
   const versionId = currentContractVersionId();
   void router.push({
-    path: `/contracts/${routeContractId()}/workbench`,
+    path: `/合同工作台/${routeContractId()}`,
     query: { versionId }
   });
 }
@@ -2866,7 +2880,8 @@ async function confirmContractApprovalFormDownload(values: { reason?: string; pa
         ? { confirmationPassword: values.password, downloadReason: values.reason }
         : {}
     );
-    return finishSensitiveContractAction(await completeContractLifecycleAction());
+    toastSuccess("文件已开始下载");
+    return finishSensitiveContractAction(true);
   } catch (error) {
     return finishSensitiveContractAction(failContractLifecycleAction(error));
   } finally {
@@ -3081,8 +3096,9 @@ async function confirmContractFileAccess() {
       await downloadContractPrivateFileByTicket(fileId, {
         downloadReason: actionKind === "formalFileDownload" ? "合同正式文件下载" : "合同归档文件下载"
       });
+      toastSuccess("文件已开始下载");
     }
-    return finishSensitiveContractAction(await completeContractLifecycleAction());
+    return finishSensitiveContractAction(true);
   } catch (error) {
     return finishSensitiveContractAction(failContractLifecycleAction(error));
   } finally {
@@ -3742,6 +3758,12 @@ useUnsavedChangesGuard({
   gap: var(--jg-space-lg);
   align-items: start;
   min-width: 0;
+}
+
+.detail-back-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--jg-space-xs);
 }
 
 .detail-cockpit__main,

@@ -2,7 +2,7 @@
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import {
   cancelBankFee,
   confirmBankFee,
@@ -210,7 +210,7 @@ async function submitConfirm() {
       idempotencyKey: confirmForm.idempotencyKey
     });
     confirmDialogVisible.value = false;
-    MessagePlugin.success("历史银行扣费复核确认已生效");
+    toastSuccess("历史银行扣费复核确认已生效");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
@@ -238,7 +238,7 @@ async function submitReturn() {
       returnReason: returnForm.returnReason.trim()
     });
     returnDialogVisible.value = false;
-    MessagePlugin.success("已退回经办人修改或作废放弃");
+    toastSuccess("已退回经办人修改或作废放弃");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
@@ -266,7 +266,7 @@ async function submitCancel() {
       cancelReason: cancelForm.cancelReason.trim()
     });
     cancelDialogVisible.value = false;
-    MessagePlugin.success("已作废放弃该退回单");
+    toastSuccess("已作废放弃该退回单");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "作废放弃失败");
   } finally {
@@ -304,7 +304,7 @@ async function submitReverse() {
     });
     reverseForm.confirmationPassword = "";
     reverseDialogVisible.value = false;
-    MessagePlugin.success("已完成银行扣费冲销作废");
+    toastSuccess("已完成银行扣费冲销作废");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "冲销作废失败");
   } finally {
@@ -334,10 +334,11 @@ onMounted(load);
       :message="actionError"
     />
 
-    <div
-      v-if="!loading && detail"
-      class="bank-fee-detail"
-    >
+    <t-loading :loading="loading" text="正在加载银行扣费详情…">
+      <div
+        v-if="!loading && detail"
+        class="bank-fee-detail"
+      >
       <t-card :bordered="true">
         <div class="bank-fee-detail__head">
           <div class="bank-fee-detail__tags">
@@ -583,7 +584,8 @@ onMounted(load);
           </div>
         </dl>
       </t-card>
-    </div>
+      </div>
+    </t-loading>
 
     <t-dialog
       v-model:visible="confirmDialogVisible"

@@ -39,6 +39,13 @@ vi.mock("../../api/general-procurement.api", async (importOriginal) => {
   };
 });
 
+vi.mock("../../lib/feedback-toast", () => ({
+  toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
+  toastWarning: vi.fn(),
+  toastError: vi.fn()
+}));
+
 import GeneralProcurementDetailPage from "./GeneralProcurementDetailPage.vue";
 
 function makeV2ReviewableDetail(overrides: Partial<ProcurementDetail> = {}): ProcurementDetail {

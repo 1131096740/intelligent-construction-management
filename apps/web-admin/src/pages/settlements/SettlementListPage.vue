@@ -171,7 +171,7 @@
           </template>
           <template #settlementNo="{ row }">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="false"
               :to="lifecycleRowRoute(row)"
               :label="row.settlementNo"
               mono
@@ -225,7 +225,7 @@
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
-              :new-tab="true"
+              :new-tab="false"
               :to="lifecycleRowRoute(row)"
               size="small"
               :label="settlementRowOperationLabel(row, activeView)"
@@ -270,7 +270,7 @@
               :facts="mobileSettlementFacts(row)"
               :primary-action-label="settlementRowOperationLabel(row, activeView)"
               :primary-action-to="lifecycleRowRoute(row)"
-              :primary-action-new-tab="true"
+              :primary-action-new-tab="false"
             >
               <template
                 v-if="hasSettlementPendingHandler(row)"

@@ -2,7 +2,8 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import { type UploadFile } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
@@ -533,7 +534,7 @@ const formDraft = useServerFormDraft({
 async function handleManualSaveDraft() {
   const saved = await formDraft.saveDraft();
   if (saved) {
-    MessagePlugin.success("草稿已保存");
+    toastSuccess("草稿已保存");
   }
 }
 
@@ -646,7 +647,7 @@ async function handleSlotFilesChange(
     else if (slot === "payment") paymentVoucherFile.value = uploaded;
     else if (slot === "invoice") invoiceFile.value = uploaded;
     else repaymentVoucherFile.value = uploaded;
-    MessagePlugin.success(`已上传：${uploaded.originalName}`);
+    toastSuccess(`已上传：${uploaded.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "凭据上传失败");
   } finally {
@@ -774,7 +775,7 @@ async function submit() {
     if (!isResubmit.value) {
       await formDraft.consumeDraft();
     }
-    MessagePlugin.success(
+    toastSuccess(
       result.status === "confirmed"
         ? `补录单据 ${result.code} 已直接生效入账`
         : `补录单据 ${result.code} 已提交，等待财务主管复核`
@@ -1598,5 +1599,9 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-sm);
+}
+
+:deep(.t-date-picker) {
+  width: 100%;
 }
 </style>

@@ -7,7 +7,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   cancelOutboundLoanBackfill,
@@ -399,7 +399,7 @@ async function submitConfirm() {
       ...(bankFeeCents ? { bankFeeCents } : {})
     });
     confirmDialogVisible.value = false;
-    MessagePlugin.success("补录已出借复核确认已生效，借款人滚动往来本金已同步更新");
+    toastSuccess("补录已出借复核确认已生效，借款人滚动往来本金已同步更新");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
@@ -427,7 +427,7 @@ async function submitReturn() {
       returnReason: returnForm.returnReason.trim()
     });
     returnDialogVisible.value = false;
-    MessagePlugin.success("已退回原提单出纳修改或作废放弃");
+    toastSuccess("已退回原提单出纳修改或作废放弃");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
@@ -455,7 +455,7 @@ async function submitCancel() {
       cancelReason: cancelForm.cancelReason.trim()
     });
     cancelDialogVisible.value = false;
-    MessagePlugin.success("已作废放弃该退回单");
+    toastSuccess("已作废放弃该退回单");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "作废放弃失败");
   } finally {
@@ -492,7 +492,7 @@ async function submitReverse() {
       confirmationPassword: password
     });
     reverseDialogVisible.value = false;
-    MessagePlugin.success("已完成冲销作废，借款人滚动往来本金已自动重算");
+    toastSuccess("已完成冲销作废，借款人滚动往来本金已自动重算");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "冲销作废失败");
   } finally {
@@ -518,7 +518,7 @@ function openWriteOffModal() {
 }
 
 async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
-  MessagePlugin.success(`坏账核销申请 ${record.code} 已提交多人审批`);
+  toastSuccess(`坏账核销申请 ${record.code} 已提交多人审批`);
   await load();
 }
 
@@ -854,7 +854,7 @@ onMounted(load);
       :close-on-esc-keydown="false"
       :close-on-overlay-click="false"
       destroy-on-close
-      width="600px"
+      width="min(640px, 94vw)"
       @confirm="submitConfirm"
       @closed="() => { if (!confirmDialogVisible) { confirmForm.reviewNote = ''; confirmForm.confirmationPassword = ''; confirmForm.bankFeeYuan = ''; } }"
     >

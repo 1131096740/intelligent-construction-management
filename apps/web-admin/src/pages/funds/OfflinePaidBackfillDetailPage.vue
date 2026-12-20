@@ -2,7 +2,7 @@
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
@@ -250,7 +250,7 @@ async function submitConfirm() {
       idempotencyKey: confirmForm.idempotencyKey
     });
     confirmDialogVisible.value = false;
-    MessagePlugin.success("财务主管复核确认完成，单据已正式生效");
+    toastSuccess("财务主管复核确认完成，单据已正式生效");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
@@ -276,7 +276,7 @@ async function submitReturn() {
       idempotencyKey: returnForm.idempotencyKey
     });
     returnDialogVisible.value = false;
-    MessagePlugin.success("已退回制单人修改");
+    toastSuccess("已退回制单人修改");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
@@ -304,7 +304,7 @@ async function submitReverse() {
       idempotencyKey: reverseForm.idempotencyKey
     });
     reverseDialogVisible.value = false;
-    MessagePlugin.success("单据已冲销作废，对应资金余额与台账已同步冲回");
+    toastSuccess("单据已冲销作废，对应资金余额与台账已同步冲回");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "冲销作废失败");
   } finally {
@@ -359,7 +359,7 @@ onMounted(load);
         <t-button
           v-if="detail.canReturn"
           variant="outline"
-          theme="danger"
+          theme="warning"
           size="small"
           @click="openReturnDialog"
         >
@@ -396,10 +396,11 @@ onMounted(load);
       :message="actionError"
     />
 
-    <div
-      v-if="detail"
-      class="backfill-detail"
-    >
+    <t-loading :loading="loading" text="正在加载线下已付补录详情…">
+      <div
+        v-if="!loading && detail"
+        class="backfill-detail"
+      >
       <t-alert
         v-if="detail.status === 'returned' && detail.returnReason"
         theme="warning"
@@ -541,7 +542,8 @@ onMounted(load);
           </div>
         </dl>
       </section>
-    </div>
+      </div>
+    </t-loading>
 
     <t-dialog
       v-model:visible="confirmDialogVisible"

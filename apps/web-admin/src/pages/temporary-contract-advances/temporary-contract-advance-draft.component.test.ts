@@ -65,7 +65,7 @@ vi.mock("../../api/user-form-draft.api", async (original) => ({
 import TemporaryContractAdvanceListPage from "./TemporaryContractAdvanceListPage.vue";
 
 interface AdvanceListBindings {
-  drawerVisible: { value: boolean };
+  createDialogVisible: { value: boolean };
   formProjectId: { value: string };
   formPayerCompanyId: { value: string };
   formPartyId: { value: string };
@@ -214,7 +214,7 @@ describe("TemporaryContractAdvanceListPage unified draft integration", () => {
       await hook();
     }
 
-    expect(bindings.drawerVisible.value).toBe(true);
+    expect(bindings.createDialogVisible.value).toBe(true);
     expect(bindings.formProjectId.value).toBe("proj-1");
     expect(bindings.formPayerCompanyId.value).toBe("comp-2");
     expect(bindings.formPartyId.value).toBe("");
@@ -240,17 +240,17 @@ describe("TemporaryContractAdvanceListPage unified draft integration", () => {
 
     const closeAttempt = bindings.requestCloseCreateDrawer();
     expect(bindings.formDraft.leaveDialogVisible.value).toBe(true);
-    expect(bindings.drawerVisible.value).toBe(true);
+    expect(bindings.createDialogVisible.value).toBe(true);
 
     bindings.formDraft.cancelLeave();
     await closeAttempt;
-    expect(bindings.drawerVisible.value).toBe(true);
+    expect(bindings.createDialogVisible.value).toBe(true);
 
     const discardAttempt = bindings.requestCloseCreateDrawer();
     expect(bindings.formDraft.leaveDialogVisible.value).toBe(true);
     bindings.formDraft.confirmDiscardAndLeave();
     await discardAttempt;
-    expect(bindings.drawerVisible.value).toBe(false);
+    expect(bindings.createDialogVisible.value).toBe(false);
 
     scope.stop();
   });
@@ -301,7 +301,7 @@ describe("TemporaryContractAdvanceListPage unified draft integration", () => {
     await bindings.submitCreate();
     expect(runtime.createTemporaryContractAdvance).toHaveBeenCalledTimes(1);
     expect(runtime.deleteUserFormDraft).toHaveBeenCalledWith("draft-adv-new");
-    expect(bindings.drawerVisible.value).toBe(false);
+    expect(bindings.createDialogVisible.value).toBe(false);
     expect(runtime.routerPush).toHaveBeenCalledWith("/待补合同暂付款/adv-created-1");
 
     scope.stop();

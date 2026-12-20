@@ -4,7 +4,7 @@
       <template #actions>
         <JgActionButton
           theme="primary"
-          size="small"
+          size="medium"
           :disabled="!duties.length"
           :disabled-reason="!duties.length ? '当前没有可委托的待审批职责' : ''"
           @click="openCreate"
@@ -34,32 +34,11 @@
       :aria-busy="loading"
     >
       <div class="jg-ledger-card__tabs delegation-head">
-        <div class="delegation-filter-pills" role="tablist" aria-label="委托状态筛选">
-          <t-button
-            variant="text"
-            size="small"
-            :class="['delegation-tab', { active: statusFilter === 'all' }]"
-            @click="statusFilter = 'all'"
-          >
-            全部委托 {{ rows.length }}
-          </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            :class="['delegation-tab', { active: statusFilter === 'active' }]"
-            @click="statusFilter = 'active'"
-          >
-            生效中 {{ activeCount }}
-          </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            :class="['delegation-tab', { active: statusFilter === 'revoked' }]"
-            @click="statusFilter = 'revoked'"
-          >
-            已撤销 {{ rows.length - activeCount }}
-          </t-button>
-        </div>
+        <t-tabs v-model="statusFilter" aria-label="委托状态筛选">
+          <t-tab-panel value="all" :label="`全部委托 ${rows.length}`" />
+          <t-tab-panel value="active" :label="`生效中 ${activeCount}`" />
+          <t-tab-panel value="revoked" :label="`已撤销 ${rows.length - activeCount}`" />
+        </t-tabs>
         <h2 id="delegation-records-title" class="sr-only">
           我的委托
         </h2>
@@ -268,7 +247,8 @@
       :close-on-overlay-click="false"
       destroy-on-close
       :close-btn="!saving"
-      width="560px"
+      width="min(640px, 94vw)"
+      placement="center"
     >
       <div class="delegation-form">
         <label>
@@ -356,6 +336,7 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { computed, onMounted, reactive, ref } from "vue";
 import {
@@ -587,15 +568,7 @@ function formatDelegationTime(value: string) {
   if (!value || !value.includes("T")) return value;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  }).replaceAll("/", "-");
+  return formatBeijingDateTime(date, { seconds: false, emptyText: value });
 }
 
 onMounted(() => void loadDelegations());
@@ -626,30 +599,6 @@ onMounted(() => void loadDelegations());
   gap: 8px 16px;
   padding: 0 16px;
   min-height: 44px;
-}
-
-.delegation-filter-pills {
-  display: flex;
-  align-items: stretch;
-  gap: 20px;
-}
-
-.delegation-tab {
-  appearance: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  padding: 11px 0;
-  font-size: 14px;
-  color: var(--jg-color-text-secondary);
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-}
-
-.delegation-tab.active {
-  color: var(--jg-color-brand);
-  font-weight: 600;
-  border-bottom-color: var(--jg-color-brand);
 }
 
 .delegation-head__hint {

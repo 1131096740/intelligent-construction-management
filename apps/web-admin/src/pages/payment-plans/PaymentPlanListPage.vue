@@ -332,7 +332,7 @@ onMounted(() => {
           >
             <template #code="{ row }">
               <JgBusinessRecordLink
-                :new-tab="true"
+                :new-tab="false"
                 business-type="project_fund_plan"
                 :record-id="row.id"
                 :label="row.code"

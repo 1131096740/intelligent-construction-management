@@ -1109,7 +1109,7 @@ onMounted(() => {
             :columns="outboundBorrowerColumns"
             :expanded-row-keys="expandedBorrowerKeys"
             :expand-icon="false"
-            size="medium"
+            size="small"
             bordered
             hover
           >
@@ -1243,7 +1243,7 @@ onMounted(() => {
             row-key="id"
             :data="outboundLoanData?.items ?? []"
             :columns="outboundLoanColumns"
-            size="medium"
+            size="small"
             bordered
             hover
           >
@@ -1345,7 +1345,7 @@ onMounted(() => {
             row-key="loanAccountId"
             :data="employeeData?.items ?? []"
             :columns="employeeLoanColumns"
-            size="medium"
+            size="small"
             bordered
             hover
           >
@@ -1426,7 +1426,7 @@ onMounted(() => {
             :columns="inboundColumns"
             :expanded-row-keys="expandedInboundKeys"
             :expand-icon="false"
-            size="medium"
+            size="small"
             bordered
             hover
           >
@@ -1537,7 +1537,7 @@ onMounted(() => {
               row-key="id"
               :data="companyTransferData?.items ?? []"
               :columns="companyTransferColumns"
-              size="medium"
+              size="small"
               bordered
               hover
             >
@@ -1633,7 +1633,7 @@ onMounted(() => {
                 :columns="internalCompanyAdvanceColumns"
                 :expanded-row-keys="expandedInternalAdvanceKeys"
                 :expand-icon="false"
-                size="medium"
+                size="small"
                 bordered
                 hover
               >
@@ -1993,7 +1993,7 @@ onMounted(() => {
 
 .loan-ledger__kpi-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--jg-space-md);
 }
 
@@ -2210,12 +2210,6 @@ onMounted(() => {
   align-items: center;
   gap: var(--jg-space-sm);
   padding-top: var(--jg-space-xs);
-}
-
-@media (max-width: 1024px) {
-  .loan-ledger__kpi-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 767px) {

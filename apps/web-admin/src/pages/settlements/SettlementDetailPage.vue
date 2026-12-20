@@ -11,6 +11,15 @@
     :skeleton-tab-count="settlementDetailTabs.length"
   >
     <template #header>
+      <div class="detail-back-bar">
+        <t-button
+          variant="text"
+          size="small"
+          @click="router.push('/结算工作台')"
+        >
+          ← 返回结算工作台
+        </t-button>
+      </div>
       <JgDetailHeader
       :business-code="settlementDetailHeaderView.businessCode"
       :title="settlementDetailHeaderView.title"
@@ -708,6 +717,7 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
@@ -1108,6 +1118,23 @@ async function runArchiveAction(key: string, action: () => Promise<unknown>) {
   }
 }
 
+async function runReadOnlyDownloadAction(key: string, action: () => Promise<unknown>) {
+  archiveActionBusy.value = key;
+  archiveActionMessage.value = "";
+  try {
+    await action();
+    toastSuccess("文件已开始下载");
+    return true;
+  } catch (error) {
+    archiveActionMessageTone.value = "danger";
+    const reason = formatUnknownApiError(error, "下载失败");
+    archiveActionMessage.value = `下载未完成：${reason}。请核对后重试。`;
+    return false;
+  } finally {
+    archiveActionBusy.value = "";
+  }
+}
+
 async function downloadSettlementApprovalPdfWithCapability(
   settlementId: string,
   body: {
@@ -1263,7 +1290,7 @@ async function requestApprovalFormDownload() {
     setActionError(error, "无法下载结算单，请刷新后重试。");
     return;
   }
-  await runArchiveAction("approvalForm", () =>
+  await runReadOnlyDownloadAction("approvalForm", () =>
     downloadSettlementApprovalPdfWithCapability(currentSettlementId(), {
       downloadReason: "结算审批单下载"
     })
@@ -1325,7 +1352,7 @@ async function executeSensitiveAction(values: { reason: string; password: string
 
 async function performSettlementFileDownload() {
   const fileId = requiredText(settlementArchiveForm.downloadFileId, "结算归档文件");
-  return runArchiveAction("download", async () => {
+  return runReadOnlyDownloadAction("download", async () => {
     const ticket = await downloadSettlementPrivateFileWithCapability(fileId, {
       downloadReason: "结算归档资料下载"
     });
@@ -1340,11 +1367,11 @@ async function submitSettlementPdfGeneration() {
 }
 
 async function downloadSettlementDraft() {
-  await runArchiveAction("draftExcel", () => downloadSettlementDraftExcel(currentSettlementId()));
+  await runReadOnlyDownloadAction("draftExcel", () => downloadSettlementDraftExcel(currentSettlementId()));
 }
 
 async function downloadSettlementAttachment(templateKey: string) {
-  await runArchiveAction(`attachmentTemplate:${templateKey}`, () =>
+  await runReadOnlyDownloadAction(`attachmentTemplate:${templateKey}`, () =>
     downloadSettlementAttachmentTemplate(currentSettlementId(), templateKey)
   );
 }
@@ -1581,6 +1608,12 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-sm);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+}
+
+.detail-back-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--jg-space-xs);
 }
 
 @container settlement-main (max-width: 850px) {

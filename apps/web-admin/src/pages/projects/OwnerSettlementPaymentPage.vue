@@ -156,7 +156,7 @@ const settlementControlCard = computed(() => {
     isOver,
     badgeTheme: isOver ? ("danger" as const) : ("success" as const),
     badgeVariant: isOver ? ("dark" as const) : ("light" as const),
-    badgeText: isOver ? `⚠️ 已超结 ${varianceAbs}` : `未超结 · 结余 ${varianceAbs}`
+    badgeText: isOver ? `已超结 ${varianceAbs}` : `未超结 · 结余 ${varianceAbs}`
   };
 });
 
@@ -174,7 +174,7 @@ const paymentControlCard = computed(() => {
     isOver,
     badgeTheme: isOver ? ("danger" as const) : ("success" as const),
     badgeVariant: isOver ? ("dark" as const) : ("light" as const),
-    badgeText: isOver ? `⚠️ 已超付 ${varianceAbs}` : `未超付 · 结余 ${varianceAbs}`
+    badgeText: isOver ? `已超付 ${varianceAbs}` : `未超付 · 结余 ${varianceAbs}`
   };
 });
 
@@ -1336,7 +1336,8 @@ defineExpose({
       v-if="overview?.actions.canRecordSettlement"
       v-model:visible="settlementDialogVisible"
       header="登记业主结算"
-      width="560px"
+      width="min(640px, 94vw)"
+      placement="center"
       :close-on-overlay-click="false"
       :close-btn="!settlementSubmitting"
       :close-on-esc-keydown="!settlementSubmitting"
@@ -1467,7 +1468,8 @@ defineExpose({
       v-if="overview?.actions.canRecordPayment"
       v-model:visible="paymentDialogVisible"
       :header="isSelfOperated ? '登记业主直接收款（入我方总包对公户）' : '登记业主付款'"
-      :width="isSelfOperated ? '640px' : '560px'"
+      width="min(640px, 94vw)"
+      placement="center"
       :close-on-overlay-click="false"
       :close-btn="!paymentSubmitting"
       :close-on-esc-keydown="!paymentSubmitting"

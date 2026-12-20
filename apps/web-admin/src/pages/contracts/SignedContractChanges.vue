@@ -9,7 +9,7 @@
   <t-dialog
     :visible="visible"
     header="合同补充/变更"
-    width="min(860px, 92vw)"
+    width="min(800px, 94vw)"
     :footer="false"
     :close-on-overlay-click="false"
     @close="handleDialogClose"
@@ -161,6 +161,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import { toastSuccess } from "../../lib/feedback-toast";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
@@ -349,6 +350,7 @@ async function submit() {
     delta.value = "0";
     files.value = [];
     uploadedFile.value = undefined;
+    toastSuccess("补充/变更协议已提交合同部主管复核");
     await reload(token, versionId);
   } catch (cause) {
     if (token === generation) error.value = formatUnknownApiError(cause, "提交补充协议失败");
@@ -377,6 +379,7 @@ async function review() {
     if (token !== generation) return;
     reviewTarget.value = undefined;
     password.value = "";
+    toastSuccess(decision.value === "approve" ? "已复核通过，补充/变更已生效" : "已驳回该补充/变更申请");
     await reload(token, versionId);
   } catch (cause) {
     if (token === generation) error.value = formatUnknownApiError(cause, "复核补充协议失败");

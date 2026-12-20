@@ -97,7 +97,7 @@ describe("check-ui-rules.mjs 硬门禁与存量棘轮验证", () => {
     expect(messages.some((m) => m.includes("刷新台账"))).toBe(true);
   });
 
-  it("零容忍规则仅允许 AdminLayout.vue 与 JgSlideDrawer.vue 使用 <t-drawer>，并拦截语义 t-tag 省略 variant", () => {
+  it("零容忍规则仅允许 AdminLayout.vue 使用 <t-drawer>（禁止业务与 JgSlideDrawer 使用），并拦截语义 t-tag 省略 variant", () => {
     const { dir, srcDir } = createTempFixture();
     const baselinePath = path.join(dir, "baseline.json");
     fs.writeFileSync(
@@ -146,9 +146,9 @@ describe("check-ui-rules.mjs 硬门禁与存量棘轮验证", () => {
     expect(res.status).toBe(1);
     const payload = JSON.parse(res.stdout) as { violations: Array<{ file: string; message: string }> };
     expect(payload.violations.some((v) => v.message.includes("<t-drawer>") && v.file.includes("BadTagAndDrawerPage.vue"))).toBe(true);
+    expect(payload.violations.some((v) => v.message.includes("<t-drawer>") && v.file.includes("JgSlideDrawer.vue"))).toBe(true);
     expect(payload.violations.some((v) => v.message.includes("<t-tag") && v.file.includes("BadTagAndDrawerPage.vue"))).toBe(true);
     expect(payload.violations.some((v) => v.file.includes("AdminLayout.vue"))).toBe(false);
-    expect(payload.violations.some((v) => v.file.includes("JgSlideDrawer.vue"))).toBe(false);
   });
 
   it("棘轮门禁禁止超出基线计数、禁止新增废弃组件 import、禁止新页脱离响应式骨架，且 --update-baseline 拒绝放宽", () => {

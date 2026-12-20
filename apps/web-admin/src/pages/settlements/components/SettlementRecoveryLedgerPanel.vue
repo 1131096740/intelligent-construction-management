@@ -125,6 +125,7 @@
     <t-dialog
       v-model:visible="recordVisible"
       header="登记结算退款或抵扣"
+      width="min(640px, 94vw)"
       confirm-btn="确认登记"
       :confirm-loading="submitting"
       :close-on-overlay-click="false"
@@ -221,6 +222,7 @@
     <t-dialog
       v-model:visible="reverseVisible"
       header="反向更正回收登记"
+      width="min(480px, 94vw)"
       :confirm-btn="{ content: '确认更正', theme: 'danger' }"
       :confirm-loading="submitting"
       :close-on-overlay-click="false"
@@ -292,6 +294,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
+import { toastSuccess } from "../../../lib/feedback-toast";
 import { centsTextToYuanText } from "../../../lib/money";
 
 const props = withDefaults(defineProps<{ settlementId: string; canRecord?: boolean; downloadBusy?: boolean }>(), {
@@ -431,7 +434,7 @@ async function submitRecord() {
       idempotencyKey: nextKey("settlement-recovery"),
       confirmationPassword: required(recordForm.confirmationPassword, "当前登录密码")
     });
-    recordVisible.value = false; resetRecord(); await load();
+    recordVisible.value = false; resetRecord(); toastSuccess("结算回收登记已保存"); await load();
   } catch (cause) { dialogError.value = formatUnknownApiError(cause, "登记结算回收失败"); }
   finally { submitting.value = false; }
 }
@@ -450,7 +453,7 @@ async function submitReverse() {
       confirmationPassword: required(reverseForm.confirmationPassword, "当前登录密码")
       }
     );
-    reverseVisible.value = false; resetReverse(); await load();
+    reverseVisible.value = false; resetReverse(); toastSuccess("已完成反向更正登记"); await load();
   } catch (cause) { dialogError.value = formatUnknownApiError(cause, "登记反向更正失败"); }
   finally { submitting.value = false; }
 }

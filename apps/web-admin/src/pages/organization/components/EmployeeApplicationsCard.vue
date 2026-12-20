@@ -33,6 +33,7 @@
               <t-button
                 v-if="canProcess(row) && ['pending', 'chairman_review'].includes(row.status)"
                 variant="text"
+                size="small"
                 @click="open(row)"
               >
                 审核申请
@@ -40,6 +41,7 @@
               <t-button
                 v-if="canProcess(row) && row.status !== 'approved'"
                 variant="text"
+                size="small"
                 @click="resetTarget = row"
               >
                 重置申请密码
@@ -87,6 +89,7 @@
                 <t-button
                   v-if="canProcess(row) && ['pending', 'chairman_review'].includes(row.status)"
                   variant="text"
+                  size="small"
                   @click="open(row)"
                 >
                   审核申请
@@ -94,6 +97,7 @@
                 <t-button
                   v-if="canProcess(row) && row.status !== 'approved'"
                   variant="text"
+                  size="small"
                   @click="resetTarget = row"
                 >
                   重置申请密码
@@ -142,6 +146,7 @@
           <t-button
             v-if="roles.length > 1"
             variant="text"
+            size="small"
             :disabled="busy"
             @click="roles.splice(index, 1)"
           >
@@ -150,6 +155,7 @@
         </div>
         <t-button
           variant="outline"
+          size="small"
           :disabled="busy || roles.length >= 20"
           @click="roles.push({ roleKey: '', scope: '', projectId: '' })"
         >

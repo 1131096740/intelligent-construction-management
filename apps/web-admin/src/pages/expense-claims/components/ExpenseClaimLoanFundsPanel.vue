@@ -17,6 +17,7 @@ import {
   type ExpenseClaimDetailReadModel
 } from "../../../api/expense-claim.api";
 import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
+import { toastSuccess } from "../../../lib/feedback-toast";
 import {
   formatExpenseOwnerDisplay,
   formatExpensePaymentMethodLabel,
@@ -480,6 +481,7 @@ async function submitChannelAdjustment() {
       reason: channelForm.value.reason.trim()
     });
     channelDialogVisible.value = false;
+    toastSuccess("放款渠道已变更并留痕");
     emit("updated");
   } catch (cause) {
     channelError.value = formatUnknownApiError(cause, "改换放款渠道失败");
@@ -628,6 +630,7 @@ async function submitDisbursement() {
       }
     });
     disburseDialogVisible.value = false;
+    toastSuccess("暂支放款已登记");
     emit("updated");
   } catch (cause) {
     disburseError.value = formatUnknownApiError(cause, "登记暂支放款失败");
@@ -690,6 +693,7 @@ async function submitRepayment() {
       ...(repayForm.value.note.trim() ? { note: repayForm.value.note.trim() } : {})
     });
     repayDialogVisible.value = false;
+    toastSuccess("余款退回已登记并加回资金账户");
     emit("updated");
   } catch (cause) {
     repayError.value = formatUnknownApiError(cause, "登记余款退回失败");
@@ -718,6 +722,7 @@ async function submitReverseRepayment() {
       confirmationPassword: reverseForm.value.confirmationPassword
     });
     reverseDialogVisible.value = false;
+    toastSuccess("已冲销该笔余款退回记录");
     emit("updated");
   } catch (cause) {
     reverseError.value = formatUnknownApiError(cause, "冲销退还记录失败");
@@ -732,6 +737,7 @@ async function generateFinalDisbursementPdf() {
   error.value = "";
   try {
     await generateLoanFinalDisbursementPdfWithCapability(props.detail.id);
+    toastSuccess("放款归档 PDF 已生成");
     emit("updated");
   } catch (cause) {
     error.value = formatUnknownApiError(cause, "生成放款归档 PDF 失败");
@@ -929,6 +935,7 @@ async function generateFinalDisbursementPdf() {
   <t-dialog
     v-model:visible="channelDialogVisible"
     header="改换放款渠道（留痕）"
+    width="min(480px, 94vw)"
     :confirm-btn="{ content: '确认变更', loading: channelSubmitting }"
     :close-on-overlay-click="false"
     @confirm="submitChannelAdjustment"
@@ -971,7 +978,7 @@ async function generateFinalDisbursementPdf() {
   <t-dialog
     v-model:visible="disburseDialogVisible"
     :header="effectiveChannel === 'public_cash' ? '登记公共现金放款' : '登记公司账户放款'"
-    width="620px"
+    width="min(640px, 94vw)"
     :confirm-btn="{
       content: disburseConfirmButtonLabel,
       loading: disburseSubmitting
@@ -1155,7 +1162,7 @@ async function generateFinalDisbursementPdf() {
   <t-dialog
     v-model:visible="repayDialogVisible"
     header="登记暂支余款退回（收款方一步生效）"
-    width="560px"
+    width="min(640px, 94vw)"
     :confirm-btn="{ content: '确认收款并加回资金账户', loading: repaySubmitting }"
     :close-on-overlay-click="false"
     @confirm="submitRepayment"
@@ -1268,6 +1275,7 @@ async function generateFinalDisbursementPdf() {
   <t-dialog
     v-model:visible="reverseDialogVisible"
     header="冲销误登的余款退回记录"
+    width="min(480px, 94vw)"
     :confirm-btn="{ content: '确认冲销并扣回资金账户', theme: 'danger', loading: reverseSubmitting }"
     :close-on-overlay-click="false"
     @confirm="submitReverseRepayment"

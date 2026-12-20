@@ -132,7 +132,7 @@
                   />
                   <t-button
                     theme="primary"
-                    size="small"
+                    size="medium"
                     type="submit"
                     :loading="profileBusy"
                     :disabled="loadedDefinition?.key !== 'user_self_profile' || (phoneVerificationRequired && !smsAvailable)"
@@ -181,7 +181,7 @@
                 />
                 <t-button
                   theme="primary"
-                  size="small"
+                  size="medium"
                   type="submit"
                   :loading="passwordBusy"
                 >
@@ -196,7 +196,7 @@
                   <strong>董事长一次性恢复码</strong>
                   <span class="muted">忘记密码时可凭离线保存的恢复码自助找回账号。</span>
                 </div>
-                <t-button variant="outline" size="small" @click="recoveryDialogOpen = true">生成恢复码</t-button>
+                <t-button variant="outline" size="medium" @click="recoveryDialogOpen = true">生成恢复码</t-button>
               </div>
               <div class="account-session-actions">
                 <div>
@@ -211,7 +211,7 @@
                   <t-button
                     theme="danger"
                     variant="outline"
-                    size="small"
+                    size="medium"
                     :loading="logoutBusy"
                   >
                     退出登录
@@ -248,14 +248,12 @@
               </h3>
               <JgSignatureHandoff @completed="loadSignature" />
             </section>
-            <div
+            <t-alert
               v-if="signatureMessage"
-              role="status"
-              aria-live="polite"
-              :class="['msg', signatureTone]"
-            >
-              {{ signatureMessage }}
-            </div>
+              :theme="signatureTone === 'danger' ? 'error' : 'success'"
+              :message="signatureMessage"
+              class="signature-alert"
+            />
           </t-card>
         </div>
 
@@ -402,6 +400,7 @@ import { useAuthStore } from "../../auth/auth.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { toastSuccess } from "../../lib/feedback-toast";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
@@ -836,6 +835,7 @@ function submitCanvasSignature(signature: File) {
     .then(async () => {
       signatureTone.value = "success";
       signatureMessage.value = "手写签名已保存，将用于之后的审批。";
+      toastSuccess("手写签名已保存，将用于之后的审批。");
       signatureSaved = true;
       await loadSignature();
     })
@@ -1071,22 +1071,10 @@ function submitCanvasSignature(signature: File) {
   font-size: 12px;
 }
 
-.approval-settings-card {
-  max-width: 1120px;
-}
-
-.governance-settings-card {
-  max-width: 1120px;
-}
-
 .hint {
   margin: 0 0 14px;
   font-size: 13px;
   color: var(--jg-color-text-secondary);
-}
-
-.signature-row {
-  margin-bottom: 12px;
 }
 
 .signature-handoff-option {
@@ -1103,33 +1091,12 @@ function submitCanvasSignature(signature: File) {
   color: var(--jg-color-text-primary);
 }
 
-.signature-preview {
-  max-height: 80px;
-  border: 1px solid var(--jg-color-border);
-  padding: 4px;
-}
-
-.actions {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
+.signature-alert {
+  margin-top: var(--jg-space-md);
 }
 
 .muted {
   color: var(--jg-color-text-secondary);
-}
-
-.msg {
-  margin-top: 10px;
-}
-
-.msg.success {
-  color: var(--jg-color-success);
-}
-
-.msg.danger {
-  color: var(--jg-color-danger);
 }
 
 .dictionary-grid,
@@ -1222,7 +1189,6 @@ function submitCanvasSignature(signature: File) {
 
 @container jg-page (max-width: 1080px) {
   .account-grid,
-  .approval-flow-grid,
   .dictionary-grid,
   .config-grid {
     grid-template-columns: 1fr;

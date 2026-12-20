@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import type { UploadFile } from "tdesign-vue-next";
+import { toastSuccess } from "../../lib/feedback-toast";
 import {
   createExternalContractApplication,
   getExternalContractApplicationDetail,
@@ -305,7 +306,7 @@ async function handleUploadFilesChange(files: UploadFile[]) {
         sizeBytes: uploaded.sizeBytes
       });
     }
-    MessagePlugin.success(`已上传 ${rawFiles.length} 份待审合同文档`);
+    toastSuccess(`已上传 ${rawFiles.length} 份待审合同文档`);
   } catch (err) {
     errorText.value = formatUnknownApiError(err, "上传待审合同文档失败");
   } finally {
@@ -415,9 +416,9 @@ async function handleSave(andSubmit: boolean) {
 
     if (andSubmit) {
       await submitExternalContractApplication(appId);
-      MessagePlugin.success(`已提交我方审批，审批人将在审批中心收到待办；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
+      toastSuccess(`已提交我方审批，审批人将在审批中心收到待办；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
     } else {
-      MessagePlugin.success("合同申请草稿已保存");
+      toastSuccess("合同申请草稿已保存");
     }
     leaveGuard.markSubmitted();
     await router.push(`/合同工作台/表外对上/${encodeURIComponent(appId)}`);
@@ -719,15 +720,22 @@ onMounted(() => {
           <div v-if="draftFiles.length" class="ext-file-list">
             <div v-for="file in draftFiles" :key="file.id" class="ext-file-item">
               <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
-              <t-button
-                size="small"
-                variant="text"
+              <t-popconfirm
+                content="确定移除该待审合同文档吗？"
+                confirm-btn="确认移除"
+                cancel-btn="取消"
                 theme="danger"
-                :disabled="saving || uploadingFile"
-                @click="removeDraftFile(file.id)"
+                @confirm="removeDraftFile(file.id)"
               >
-                移除
-              </t-button>
+                <t-button
+                  size="small"
+                  variant="text"
+                  theme="danger"
+                  :disabled="saving || uploadingFile"
+                >
+                  移除
+                </t-button>
+              </t-popconfirm>
             </div>
           </div>
         </div>
