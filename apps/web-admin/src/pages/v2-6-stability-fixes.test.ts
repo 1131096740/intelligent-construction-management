@@ -83,4 +83,27 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
     expect(hasNavigationEntryAccess("contract_legacy_debt_offset", ["comprehensive_staff"])).toBe(true);
     expect(hasNavigationEntryAccess("contract_legacy_debt_offset", ["employee"])).toBe(false);
   });
+
+  it("displays uploaded photos and attachments inline on default approval screens for spot procurement, payment, settlement, and contract", () => {
+    const spotDetail = readSrc("pages/spot-procurement/SpotProcurementDetailPage.vue");
+    expect(spotDetail).toContain('aria-label="申请附件与现场照片"');
+    expect(spotDetail).toContain('<EvidenceFileCards :files="detail.attachments" />');
+
+    const paymentDetail = readSrc("pages/payments/PaymentDetailPage.vue");
+    expect(paymentDetail).toContain('aria-label="付款依据与凭证附件"');
+    expect(paymentDetail).toContain('aria-label="审批核对凭证与附件"');
+
+    const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
+    expect(settlementDetail).toContain('aria-label="结算附件与凭证资料"');
+    expect(settlementDetail).toContain('aria-label="审批核对结算附件与凭证"');
+
+    const contractDetail = readSrc("pages/contracts/ContractDetailPage.vue");
+    expect(contractDetail).toContain("fileId: file.fileId");
+    expect(contractDetail).toContain(':inline-gallery-items="contractInlineGalleryItems"');
+    expect(contractDetail).toContain('aria-label="审批核对合同文件与附件"');
+
+    const contractOverview = readSrc("pages/contracts/components/ContractDetailOverviewSection.vue");
+    expect(contractOverview).toContain("<JgInlineFileGallery");
+    expect(contractOverview).toContain(':items="inlineGalleryItems"');
+  });
 });

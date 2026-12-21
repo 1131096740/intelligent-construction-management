@@ -197,6 +197,12 @@ describe("streamlined contract detail", () => {
     expect(runtime.push).toHaveBeenCalledWith(`/合同工作台/${versionId}`);
 
     const image = new Blob(["fixture"], { type: "image/png" });
+    // Inline gallery automatically loads counterparty scans & qualification images on overview render.
+    expect(runtime.apiFetch.mock.calls).toEqual([
+      [`/contract-drafts/${versionId}/simple/files/scan-1`],
+      [`/contract-drafts/${versionId}/simple/files/qual-1`]
+    ]);
+    runtime.apiFetch.mockClear();
     runtime.apiFetch.mockResolvedValueOnce(new Response(image)).mockResolvedValueOnce(new Response(image));
     buttons.get("预览 供应商资质.png")!();
     await vi.waitFor(() => expect(bindings.documentPreview.value).toMatchObject({ name: "供应商资质.png", type: "image" }));

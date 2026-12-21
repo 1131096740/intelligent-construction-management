@@ -191,6 +191,22 @@
           :execution-block-message="paymentExecutionBlockMessageView"
           :gentle-execution-notice="isUnifiedExecutionReadOnlyActor"
         />
+        <section
+          v-if="paymentEvidenceFilesView.length"
+          class="content-panel"
+          aria-label="付款依据与凭证附件"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>付款依据与凭证附件（{{ paymentEvidenceFilesView.length }} 份）</h2>
+              <p>上传的发票、结算与付款依据图片及文件直接展示在此，方便核对。</p>
+            </div>
+          </header>
+          <EvidenceFileCards
+            class="payment-evidence-cards"
+            :files="paymentEvidenceFilesView"
+          />
+        </section>
       </template>
 
       <section
@@ -307,6 +323,23 @@
             :key="snapshot.target?.entityId"
             :submitted-record="snapshot"
           />
+
+          <section
+            v-if="paymentEvidenceFilesView.length"
+            class="payment-review-evidence"
+            aria-label="审批核对凭证与附件"
+          >
+            <header class="section-heading">
+              <div>
+                <h3>审批核对凭证与附件（{{ paymentEvidenceFilesView.length }} 份）</h3>
+                <p>无需切换页签，核对上传照片与单据凭证后可直接下方办理审批。</p>
+              </div>
+            </header>
+            <EvidenceFileCards
+              class="payment-evidence-cards"
+              :files="paymentEvidenceFilesView"
+            />
+          </section>
 
           <div class="action-grid">
             <div

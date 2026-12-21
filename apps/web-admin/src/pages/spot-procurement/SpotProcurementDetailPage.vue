@@ -2089,6 +2089,14 @@ onBeforeUnmount(() => {
             <dt>备注</dt><dd>{{ detail.currentVersion.note }}</dd>
           </div>
         </dl>
+        <section
+          v-if="detail.attachments.length"
+          class="spot-detail-attachments"
+          aria-label="申请附件与现场照片"
+        >
+          <h3>申请附件与现场照片（{{ detail.attachments.length }} 份）</h3>
+          <EvidenceFileCards :files="detail.attachments" />
+        </section>
         <section class="version-list">
           <h3>版本记录</h3>
           <div

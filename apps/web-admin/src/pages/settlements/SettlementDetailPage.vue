@@ -271,6 +271,20 @@
           </p>
         </section>
 
+        <section
+          v-if="settlementArchiveFilesView.length"
+          class="content-panel"
+          aria-label="结算附件与凭证资料"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>结算附件与凭证资料（{{ settlementArchiveFilesView.length }} 份）</h2>
+              <p>上传的结算单据照片、PDF 与盖章件直接展示在此，方便核对审批。</p>
+            </div>
+          </header>
+          <JgAttachmentPanel :files="settlementArchiveFilesView" />
+        </section>
+
         <section class="rule-section">
           <header class="section-heading">
             <div>
@@ -294,6 +308,20 @@
         class="tab-content"
         aria-label="结算流程办理"
       >
+        <section
+          v-if="settlementArchiveFilesView.length"
+          class="content-panel"
+          aria-label="审批核对结算附件与凭证"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>审批核对结算附件与凭证（{{ settlementArchiveFilesView.length }} 份）</h2>
+              <p>上传的结算单据照片、PDF 与盖章件直接展示在此，方便核对后审批。</p>
+            </div>
+          </header>
+          <JgAttachmentPanel :files="settlementArchiveFilesView" />
+        </section>
+
         <section class="content-panel">
           <header class="section-heading">
             <div>
