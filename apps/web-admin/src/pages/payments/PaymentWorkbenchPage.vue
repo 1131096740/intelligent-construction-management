@@ -4,6 +4,13 @@
       title="付款工作台"
     >
       <template #actions>
+        <JgBusinessRecordLink
+          v-if="canOpenPaymentPlans"
+          :to="paymentPlanEntryLocation"
+          appearance="button-primary"
+          size="medium"
+          label="打包报批：项目资金计划"
+        />
         <t-button
           variant="outline"
           @click="requestBackToLedger"
@@ -562,7 +569,11 @@
 </template>
 
 <script setup lang="ts">
-import { canPerform, type ContractBusinessOptionReadModel } from "@jiangkong/shared-domain";
+import {
+  canPerform,
+  hasNavigationEntryAccess,
+  type ContractBusinessOptionReadModel
+} from "@jiangkong/shared-domain";
 import { getActivePinia } from "pinia";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
@@ -582,6 +593,7 @@ import {
   type ProjectOptionReadModel
 } from "../../api/core-flow-read.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgDuplicateRadarAlert from "../../components/JgDuplicateRadarAlert.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
@@ -636,6 +648,25 @@ const canCreatePayment = computed(() => {
     ...(authStore.user.roleKeys ?? []),
     ...(authStore.user.globalRoleKeys ?? [])
   ]);
+});
+const canOpenPaymentPlans = computed(() => {
+  if (!authStore?.user) return false;
+  return hasNavigationEntryAccess(
+    "project_fund_plan",
+    authStore.user.roleKeys,
+    authStore.user.globalRoleKeys
+  );
+});
+const canCreatePaymentPlan = computed(() => {
+  if (!authStore?.user) return false;
+  return canPerform("payment_plan.create", [
+    ...(authStore.user.roleKeys ?? []),
+    ...(authStore.user.globalRoleKeys ?? [])
+  ]);
+});
+const paymentPlanEntryLocation = computed(() => {
+  const path = canCreatePaymentPlan.value ? "/项目资金计划/新建" : "/项目资金计划";
+  return createForm.projectId ? { path, query: { projectId: createForm.projectId } } : path;
 });
 const createBusy = ref(false);
 const previewBusy = ref(false);

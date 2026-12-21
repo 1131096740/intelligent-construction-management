@@ -602,6 +602,89 @@ describe("PaymentPlanCandidateDialog batch picker", () => {
     expect(textOf(container)).not.toContain("施工企业合同（表外");
     unmount();
   });
+
+  it("auto-selects affiliate tab when our_company has 0 payable contracts and selects system affiliate contracts keyed by contractId", async () => {
+    const sysAffCandidates: PaymentPlanAffiliateCandidate[] = [
+      {
+        contractSourceKind: "system_contract",
+        candidateKey: "contract:c-aff-1",
+        contractId: "c-aff-1",
+        contractVersionId: "cv-aff-1",
+        settlementId: "s-open-1",
+        affiliateContractLedgerId: null,
+        affiliateContractFactId: null,
+        code: "HT-2026-008",
+        name: "草海二标商混合同",
+        contractTypeKey: "material_purchase",
+        payeeName: "滇中商混公司",
+        lockedSourceType: "settlement",
+        signedSettlementId: null,
+        affiliateSettlementFactId: null,
+        contractAmountCents: "20000000",
+        settledAmountCents: "16320000",
+        paidAmountCents: "0",
+        inTransitAmountCents: "0",
+        maxPayableCents: "16320000",
+        isUncapped: false,
+        requiresMatterAndExplanation: false,
+        ineligibleReason: null
+      },
+      {
+        contractSourceKind: "system_contract",
+        candidateKey: "contract:c-aff-2",
+        contractId: "c-aff-2",
+        contractVersionId: "cv-aff-2",
+        settlementId: null,
+        affiliateContractLedgerId: null,
+        affiliateContractFactId: null,
+        code: "HT-2026-012",
+        name: "草海二标不限额框架合同",
+        contractTypeKey: "labor_subcontract",
+        payeeName: "昆明劳务班组",
+        lockedSourceType: "contract_due",
+        signedSettlementId: null,
+        affiliateSettlementFactId: null,
+        contractAmountCents: "0",
+        settledAmountCents: "0",
+        paidAmountCents: "0",
+        inTransitAmountCents: "0",
+        maxPayableCents: "0",
+        isUncapped: true,
+        requiresMatterAndExplanation: true,
+        ineligibleReason: null
+      }
+    ];
+    const onConfirm = vi.fn();
+    const { container, unmount } = mountComponent(PaymentPlanCandidateDialogClient, {
+      visible: true,
+      ourCompanyCandidates: [],
+      affiliateCandidates: sysAffCandidates,
+      hideAffiliateSection: false,
+      onConfirm
+    });
+
+    const fullText = textOf(container);
+    expect(fullText).toContain("滇中商混公司");
+    expect(fullText).toContain("昆明劳务班组");
+    expect(fullText).toContain("不限总额");
+
+    const selectAllBtn = findByTestId(container, "candidate-select-all-positive");
+    expect(selectAllBtn).toBeDefined();
+    (selectAllBtn!.props.onClick as () => void)();
+    await nextTick();
+
+    const confirmBtn = findByTestId(container, "candidate-confirm-btn");
+    expect(confirmBtn).toBeDefined();
+    (confirmBtn!.props.onClick as () => void)();
+    await nextTick();
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith({
+      ourCompany: [],
+      affiliate: sysAffCandidates
+    });
+    unmount();
+  });
 });
 
 describe("PaymentPlanMobileItemCards compact 3-layer mobile experience", () => {
@@ -734,5 +817,12 @@ describe("Project fund plan routes, navigation, approval center, and cashier sou
     expect(paymentDetailSrc).toContain("来自资金计划：");
     expect(paymentDetailSrc).toContain("downloadParentPlanApprovalPdf");
     expect(paymentDetailSrc).toContain("查看父计划审批单 PDF");
+
+    // 3 prominent business entry points
+    const paymentWorkbenchSrc = readLocalSource("../payments/PaymentWorkbenchPage.vue");
+    const projectOperatingSrc = readLocalSource("../projects/ProjectOperatingOverviewPage.vue");
+    expect(paymentWorkbenchSrc).toContain("打包报批：项目资金计划");
+    expect(paymentListSrc).toContain("项目资金计划");
+    expect(projectOperatingSrc).toContain("发起资金计划");
   });
 });

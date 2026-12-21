@@ -52,6 +52,7 @@ import {
   paymentPlanStatusLabel,
   paymentPlanStatusTone,
   requiresMatterAndExplanationForSource,
+  resolveAffiliateCandidateKey,
   safeBigInt,
   sumSubjectAmountCents,
   toPaymentPlanItemInput,
@@ -371,10 +372,11 @@ function handleAddCandidates(payload: {
       .filter((line) => line.paymentSubjectType === "our_company" && line.contractId)
       .map((line) => line.contractId as string)
   );
-  const existingAffIds = new Set(
+  const existingAffKeys = new Set(
     lines.value
-      .filter((line) => line.paymentSubjectType === "affiliate" && line.affiliateContractLedgerId)
-      .map((line) => line.affiliateContractLedgerId as string)
+      .filter((line) => line.paymentSubjectType === "affiliate")
+      .map((line) => resolveAffiliateCandidateKey(line))
+      .filter((key): key is string => Boolean(key))
   );
 
   const nextLines = [...lines.value];
@@ -384,7 +386,8 @@ function handleAddCandidates(payload: {
   }
   if (!hideAffiliateSection.value) {
     for (const item of payload.affiliate) {
-      if (existingAffIds.has(item.affiliateContractLedgerId)) continue;
+      const affKey = resolveAffiliateCandidateKey(item);
+      if (!affKey || existingAffKeys.has(affKey)) continue;
       nextLines.push(createEditableLineFromAffiliateCandidate(item));
     }
   }
@@ -440,6 +443,34 @@ function toggleLineDetails(localKey: string) {
 
 function handleSourceTypeChange(line: PaymentPlanEditableLine, nextSource: PaymentPlanSourceType) {
   line.sourceType = nextSource;
+  if (line.paymentSubjectType === "our_company" && line.contractId) {
+    const matched = candidates.value?.ourCompanyCandidates.find(
+      (c) => c.contractId === line.contractId
+    );
+    line.settlementId =
+      nextSource === "settlement" ? (matched?.latestSettlementSummary?.id ?? line.settlementId) : null;
+    line.signedSettlementId =
+      nextSource === "signed_settlement"
+        ? (matched?.latestSettlementSummary?.id ?? line.signedSettlementId)
+        : null;
+  } else if (line.paymentSubjectType === "affiliate") {
+    const affKey = resolveAffiliateCandidateKey(line);
+    const matched = candidates.value?.affiliateCandidates.find(
+      (c) => resolveAffiliateCandidateKey(c) === affKey
+    );
+    line.settlementId =
+      nextSource === "settlement"
+        ? (matched?.settlementId ?? matched?.latestSettlementSummary?.id ?? line.settlementId)
+        : null;
+    line.signedSettlementId =
+      nextSource === "signed_settlement"
+        ? (matched?.signedSettlementId ?? line.signedSettlementId)
+        : null;
+    line.affiliateSettlementFactId =
+      nextSource === "affiliate_settlement_fact"
+        ? (matched?.affiliateSettlementFactId ?? line.affiliateSettlementFactId)
+        : null;
+  }
 }
 
 function validateBeforeSave(): string | null {
@@ -602,8 +633,8 @@ async function initializePage() {
       const cand = await fetchPaymentPlanProjectCandidates(detail.plan.projectId, detail.plan.id);
       candidates.value = cand;
       const ourByContractId = new Map(cand.ourCompanyCandidates.map((c) => [c.contractId, c]));
-      const affByLedgerId = new Map(
-        cand.affiliateCandidates.map((c) => [c.affiliateContractLedgerId, c])
+      const affByKey = new Map(
+        cand.affiliateCandidates.map((c) => [resolveAffiliateCandidateKey(c), c])
       );
 
       hydrating = true;
@@ -625,15 +656,14 @@ async function initializePage() {
           ),
           ...(detail.plan.hideAffiliateSection
             ? []
-            : detail.affiliateItems.map((item) =>
-                createEditableLineFromDetailItem(
+            : detail.affiliateItems.map((item) => {
+                const affKey = resolveAffiliateCandidateKey(item);
+                return createEditableLineFromDetailItem(
                   item,
                   undefined,
-                  item.affiliateContractLedgerId
-                    ? affByLedgerId.get(item.affiliateContractLedgerId)
-                    : undefined
-                )
-              ))
+                  affKey ? affByKey.get(affKey) : undefined
+                );
+              }))
         ];
         lines.value = merged;
       } finally {
@@ -1181,21 +1211,32 @@ onMounted(() => {
                   施工企业对外支付
                 </t-tag>
               </div>
-              <t-popconfirm
-                theme="danger"
-                content="确定从本资金计划中移出该表外明细行吗？"
-                confirm-btn="确认移出"
-                cancel-btn="取消"
-                @confirm="removeLine(line.localKey)"
-              >
+              <div class="plan-line-card__head-actions">
                 <t-button
+                  v-if="line.contractId"
                   size="small"
                   variant="text"
-                  theme="danger"
+                  theme="primary"
+                  @click="toggleLineDetails(line.localKey)"
                 >
-                  移出
+                  {{ expandedLineKeys.has(line.localKey) ? "收起合同约定/结算" : "查看合同约定/结算" }}
                 </t-button>
-              </t-popconfirm>
+                <t-popconfirm
+                  theme="danger"
+                  content="确定从本资金计划中移出该表外明细行吗？"
+                  confirm-btn="确认移出"
+                  cancel-btn="取消"
+                  @confirm="removeLine(line.localKey)"
+                >
+                  <t-button
+                    size="small"
+                    variant="text"
+                    theme="danger"
+                  >
+                    移出
+                  </t-button>
+                </t-popconfirm>
+              </div>
             </header>
 
             <t-alert
@@ -1276,6 +1317,36 @@ onMounted(() => {
                 />
               </div>
             </div>
+            <div
+              v-if="expandedLineKeys.has(line.localKey)"
+              class="plan-line-card__expand"
+            >
+              <div class="plan-line-card__facts">
+                <span>合同额：<strong class="jg-money">{{ formatPlanMoney(line.contractAmountCents) }}</strong></span>
+                <span>累计结算：<strong class="jg-money">{{ formatPlanMoney(line.settledAmountCents) }}</strong></span>
+                <span>累计已付：<strong class="jg-money">{{ formatPlanMoney(line.paidAmountCents) }}</strong></span>
+                <span>在途占额：<strong class="jg-money">{{ formatPlanMoney(line.inTransitAmountCents) }}</strong></span>
+                <span v-if="line.latestSettlementCode">
+                  最新结算：<strong class="jg-mono-code">{{ line.latestSettlementCode }}</strong>
+                </span>
+              </div>
+              <p
+                v-if="line.paymentAgreementText"
+                class="plan-line-card__agreement"
+              >
+                <strong>合同付款约定原文：</strong>{{ line.paymentAgreementText }}
+              </p>
+              <div class="plan-line-card__links">
+                <JgBusinessRecordLink
+                  v-if="line.contractId"
+                  :new-tab="true"
+                  business-type="contract"
+                  :record-id="line.contractId"
+                  :version-id="line.contractVersionId"
+                  label="新标签查看原合同"
+                />
+              </div>
+            </div>
           </article>
         </div>
       </section>
@@ -1312,7 +1383,7 @@ onMounted(() => {
         "
         :existing-affiliate-ledger-ids="
           affiliateLines
-            .map((l) => l.affiliateContractLedgerId)
+            .map((l) => resolveAffiliateCandidateKey(l))
             .filter((id): id is string => Boolean(id))
         "
         @confirm="handleAddCandidates"

@@ -1087,5 +1087,331 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
         })
       );
     });
+
+    it("supports formal system Contract(signingSubjectType='affiliate') with confirmed opening settlement on create & submit", async () => {
+      const updatedAt = new Date("2026-12-21T02:00:00.000Z");
+      const createdPlanItems: unknown[] = [];
+      const createdPaymentRequests: unknown[] = [];
+
+      const createTx = {
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: projectId,
+            name: "草海二标",
+            contractingMode: "affiliate"
+          })
+        },
+        companyEntity: {
+          findMany: jest.fn().mockResolvedValue([{ id: companyAId, name: "建工一公司", isActive: true }])
+        },
+        contract: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-aff-1",
+              projectId,
+              name: "商混采购合同",
+              counterparty: "滇中商混公司",
+              contractTypeKey: "material_purchase",
+              voidedAt: null
+            }
+          ])
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "cv-aff-1",
+              contractId: "c-aff-1",
+              versionNo: 1,
+              signingSubjectType: "affiliate",
+              status: "effective"
+            }
+          ])
+        },
+        projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentPlan: {
+          create: jest.fn().mockImplementation(({ data }) => {
+            createdPlanItems.push(...(data.items?.create ?? []));
+            return Promise.resolve({ id: "plan-aff-1", code: "ZJJH-20261221-001", ...data });
+          })
+        }
+      };
+
+      const createPrisma = {
+        $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(createTx))
+      };
+      const createService = new PaymentPlanService(
+        createPrisma as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn().mockResolvedValue("ZJJH-20261221-001") } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        new PaymentPlanBalanceService(createPrisma as never)
+      );
+      jest.spyOn(createService, "detail").mockResolvedValue({ plan: { id: "plan-aff-1" } } as never);
+
+      // Rejects plannedPayerAccountScopeKey for system affiliate contract
+      await expect(
+        createService.create(
+          {
+            projectId,
+            periodType: "weekly",
+            periodStartDate: "2026-12-21",
+            periodEndDate: "2026-12-27",
+            items: [
+              {
+                paymentSubjectType: "affiliate",
+                sourceType: "settlement",
+                contractId: "c-aff-1",
+                contractVersionId: "cv-aff-1",
+                settlementId: "s-open-1",
+                plannedPayerAccountScopeKey: scopeCompanyA,
+                requestedAmountCents: "500000"
+              }
+            ]
+          },
+          "u-submitter"
+        )
+      ).rejects.toThrow(BadRequestException);
+
+      // Rejects contract_advance for system affiliate contract
+      await expect(
+        createService.create(
+          {
+            projectId,
+            periodType: "weekly",
+            periodStartDate: "2026-12-21",
+            periodEndDate: "2026-12-27",
+            items: [
+              {
+                paymentSubjectType: "affiliate",
+                sourceType: "contract_advance",
+                contractId: "c-aff-1",
+                contractVersionId: "cv-aff-1",
+                requestedAmountCents: "500000"
+              }
+            ]
+          },
+          "u-submitter"
+        )
+      ).rejects.toThrow(BadRequestException);
+
+      // Succeeds for system affiliate contract with confirmed opening settlement
+      await createService.create(
+        {
+          projectId,
+          periodType: "weekly",
+          periodStartDate: "2026-12-21",
+          periodEndDate: "2026-12-27",
+          items: [
+            {
+              paymentSubjectType: "affiliate",
+              sourceType: "settlement",
+              contractId: "c-aff-1",
+              contractVersionId: "cv-aff-1",
+              settlementId: "s-open-1",
+              requestedAmountCents: "500000"
+            }
+          ]
+        },
+        "u-submitter"
+      );
+
+      expect(createdPlanItems).toEqual([
+        expect.objectContaining({
+          paymentSubjectType: "affiliate",
+          sourceType: "settlement",
+          contractId: "c-aff-1",
+          contractVersionId: "cv-aff-1",
+          settlementId: "s-open-1",
+          affiliateContractLedgerId: null,
+          plannedPayerAccountScopeKey: null,
+          requestedAmountCents: 500000n
+        })
+      ]);
+
+      // Now verify submit creates child PaymentRequest with paymentSubjectType='affiliate', contractId, settlementId
+      const submitTx = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-aff-1",
+            code: "ZJJH-20261221-001",
+            projectId,
+            title: "草海二标资金计划",
+            periodType: "weekly",
+            periodStartDate: "2026-12-21",
+            periodEndDate: "2026-12-27",
+            remark: null,
+            status: "draft",
+            submissionCount: 0,
+            updatedAt,
+            project: { id: projectId, name: "草海二标", contractingMode: "affiliate" },
+            items: [
+              {
+                id: "item-aff-1",
+                lineNo: 1,
+                paymentSubjectType: "affiliate",
+                sourceType: "settlement",
+                contractId: "c-aff-1",
+                contractVersionId: "cv-aff-1",
+                affiliateContractLedgerId: null,
+                affiliateContractFactId: null,
+                settlementId: "s-open-1",
+                signedSettlementId: null,
+                affiliateSettlementFactId: null,
+                contractTypeKeySnapshot: "material_purchase",
+                contractNameSnapshot: "商混采购合同",
+                payeeNameSnapshot: "滇中商混公司",
+                plannedPayerAccountScopeKey: null,
+                plannedPayerAccountNameSnapshot: null,
+                requestedAmountCents: 500000n,
+                paymentMatter: null,
+                amountCalculationExplanation: null,
+                remark: null,
+                paymentRequestId: null,
+                lastPaymentRequestId: null
+              }
+            ]
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        companyEntity: { findMany: jest.fn().mockResolvedValue([]) },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "c-aff-1",
+            projectId,
+            name: "商混采购合同",
+            contractTypeKey: "material_purchase",
+            voidedAt: null
+          })
+        },
+        contractVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "cv-aff-1",
+            contractId: "c-aff-1",
+            status: "effective",
+            signingSubjectType: "affiliate",
+            companyEntityIdSnapshot: null
+          })
+        },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "ct-1",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: new Date("2026-12-01T00:00:00.000Z")
+          }),
+          findUnique: jest.fn().mockResolvedValue({
+            id: "ct-1",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: new Date("2026-12-01T00:00:00.000Z")
+          })
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "ptv-aff-1", status: "effective" })
+        },
+        settlement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "s-open-1",
+            contractId: "c-aff-1",
+            code: "HT-OPEN-001",
+            sourceType: "historical_takeover",
+            status: "effective",
+            payableAmountCents: 16320000n,
+            paidAmountCents: 0n
+          })
+        },
+        projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+        $queryRaw: jest.fn().mockImplementation((sqlObj: { strings?: string[] }) => {
+          const text = (sqlObj?.strings ?? []).join("");
+          if (text.includes('FROM "UserPosition"') || text.includes('FROM "ProjectMember"')) {
+            return Promise.resolve([
+              { userId: "u-pm", roleKey: "project_manager" },
+              { userId: "u-cd", roleKey: "contract_director" },
+              { userId: "u-fd", roleKey: "finance_director" },
+              { userId: "u-dgm", roleKey: "deputy_general_manager" },
+              { userId: "u-mat", roleKey: "material_director" },
+              { userId: "u-ch", roleKey: "chairman" }
+            ]);
+          }
+          return Promise.resolve([]);
+        }),
+        position: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "p-pm", key: "project_manager" },
+            { id: "p-cd", key: "contract_director" },
+            { id: "p-fd", key: "finance_director" },
+            { id: "p-dgm", key: "deputy_general_manager" },
+            { id: "p-mat", key: "material_director" },
+            { id: "p-ch", key: "chairman" }
+          ])
+        },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([
+            { userId: "u-cd", positionId: "p-cd", projectId: null },
+            { userId: "u-fd", positionId: "p-fd", projectId: null },
+            { userId: "u-dgm", positionId: "p-dgm", projectId: null },
+            { userId: "u-mat", positionId: "p-mat", projectId: null },
+            { userId: "u-ch", positionId: "p-ch", projectId: null }
+          ])
+        },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue([{ userId: "u-pm", positionKey: "project_manager" }])
+        },
+        user: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "u-pm" },
+            { id: "u-cd" },
+            { id: "u-fd" },
+            { id: "u-dgm" },
+            { id: "u-mat" },
+            { id: "u-ch" }
+          ])
+        },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([]),
+          create: jest.fn().mockImplementation(({ data }) => {
+            createdPaymentRequests.push(data);
+            return Promise.resolve({ id: "pr-aff-1", ...data });
+          })
+        },
+        paymentPlanItem: { update: jest.fn().mockResolvedValue({}) },
+        approvalInstance: { create: jest.fn().mockResolvedValue({ id: "inst-aff-1" }) }
+      };
+
+      const submitPrisma = {
+        $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(submitTx))
+      };
+      const submitService = new PaymentPlanService(
+        submitPrisma as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn().mockResolvedValue("FK-20261221-001") } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        new PaymentPlanBalanceService(submitPrisma as never)
+      );
+      jest.spyOn(submitService, "detail").mockResolvedValue({ plan: { id: "plan-aff-1" } } as never);
+
+      await submitService.submit(
+        "plan-aff-1",
+        { expectedUpdatedAt: updatedAt.toISOString() },
+        "u-submitter"
+      );
+
+      expect(createdPaymentRequests).toEqual([
+        expect.objectContaining({
+          projectId,
+          paymentSubjectType: "affiliate",
+          sourceType: "settlement",
+          contractId: "c-aff-1",
+          contractVersionId: "cv-aff-1",
+          paymentTermsVersionId: "ptv-aff-1",
+          settlementId: "s-open-1",
+          requestedAmountCents: 500000n,
+          status: "approval_pending",
+          paymentPlanId: "plan-aff-1"
+        })
+      ]);
+    });
   });
 });

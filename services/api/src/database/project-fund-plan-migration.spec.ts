@@ -9,7 +9,9 @@ const SCHEMA_PATH = join(ROOT, "prisma", "schema.prisma");
 const MIGRATION_DIR = join(ROOT, "prisma", "migrations");
 const MIGRATION_411 = "20261218050000_allow_direct_and_affiliate_payment_remainder_withdrawal";
 const MIGRATION_412 = "20261218060000_project_fund_plan_core";
+const MIGRATION_413 = "20261221010000_project_fund_plan_system_affiliate_contracts";
 const MIGRATION_412_PATH = join(MIGRATION_DIR, MIGRATION_412, "migration.sql");
+const MIGRATION_413_PATH = join(MIGRATION_DIR, MIGRATION_413, "migration.sql");
 const MANIFEST_PATH = join(ROOT, "prisma", "database-dynamic-gate-manifest.json");
 const STAGED_TAIL_PATH = join(ROOT, "prisma", "local-staged-tail-qualification.cjs");
 const GATE_353_PATH = join(ROOT, "prisma", "dynamic-gate-353.cjs");
@@ -223,5 +225,88 @@ describe("Migration #412 (project_fund_plan_core) schema, constraints, 3-functio
       };
     };
     expect(runtimeContract.auditRuntimeRoleFunctionCoverage(REPO_ROOT).ungranted).toEqual([]);
+  });
+});
+
+describe("Migration #413 (project_fund_plan_system_affiliate_contracts) constraints & baseline", () => {
+  const rawSql = readFileSync(MIGRATION_413_PATH, "utf8");
+  const sql = stripSqlComments(rawSql);
+
+  it("places migration #413 strictly after #412 at index 412 (413th migration)", () => {
+    const dirs = readdirSync(MIGRATION_DIR)
+      .filter((entry) => /^\d{14}_/u.test(entry))
+      .sort((a, b) => a.localeCompare(b, "en"));
+    expect(dirs.indexOf(MIGRATION_412)).toBe(411);
+    expect(dirs.indexOf(MIGRATION_413)).toBe(412);
+    expect(dirs.length).toBeGreaterThanOrEqual(413);
+  });
+
+  it("runs inside a single transaction, extends PaymentPlanItem_subject_source_chk for formal Contract(affiliate) and extends remainder withdrawal for settlement", () => {
+    expect(sql).toMatch(/^\s*BEGIN;/u);
+    expect(sql.trimEnd()).toMatch(/COMMIT;$/u);
+    expect(sql).not.toMatch(/\bCONCURRENTLY\b/iu);
+
+    expect(sql).toContain("PaymentPlanItem_subject_source_chk");
+    expect(sql).toContain(`"paymentSubjectType" = 'affiliate'`);
+    expect(sql).toContain(`"contractId" IS NOT NULL`);
+    expect(sql).toContain(`"sourceType" IN ('signed_settlement', 'settlement', 'contract_due')`);
+    expect(sql).toContain(`"sourceType" <> 'contract_advance'`);
+    expect(sql).toContain(`"affiliateContractLedgerId" IS NULL`);
+    expect(sql).toContain(`"plannedPayerAccountScopeKey" IS NULL`);
+
+    expect(sql).toContain("PaymentRequest_remaining_withdrawn_cents_check");
+    expect(sql).toContain("jg_guard_payment_remaining_withdrawal_v1()");
+    expect(sql).toContain("REVOKE ALL ON FUNCTION public.jg_guard_payment_remaining_withdrawal_v1() FROM PUBLIC");
+
+    const allQuoted = [...sql.matchAll(/"([A-Za-z0-9_]+)"/gu)].map((m) => m[1]!);
+    const over63 = allQuoted.filter((id) => Buffer.byteLength(id, "utf8") > 63);
+    expect(over63).toEqual([]);
+  });
+
+  it("syncs manifest, dynamic-gate-353.cjs, and local-staged-tail-qualification.cjs at #413", () => {
+    const migrationNames = readdirSync(MIGRATION_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b, "en"));
+    expect(migrationNames.indexOf(MIGRATION_413)).toBe(412);
+
+    const ledger413 = migrationNames.slice(0, 413).map((name) => ({
+      name,
+      sha256: createHash("sha256")
+        .update(readFileSync(join(MIGRATION_DIR, name, "migration.sql")))
+        .digest("hex"),
+      finished: true,
+      rolledBack: false
+    }));
+    const candidate413 = createHash("sha256")
+      .update(JSON.stringify(ledger413))
+      .digest("hex");
+    const m413Checksum = ledger413[412]!.sha256;
+
+    const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as {
+      migrationBaseline: {
+        expectedDirectoryCount: number;
+        terminalMigration: string;
+        terminalMigrationChecksum: string;
+      };
+    };
+    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(413);
+    if (manifest.migrationBaseline.expectedDirectoryCount === 413) {
+      expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_413);
+      expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(m413Checksum);
+    }
+
+    const stagedTail = readFileSync(STAGED_TAIL_PATH, "utf8");
+    expect(stagedTail).toContain(`CANDIDATE413='${candidate413}'`);
+    expect(stagedTail).toContain("fullLedger.length===413&&fullHash===CANDIDATE413");
+
+    const requireFromHere = createRequire(__filename);
+    const gate353 = requireFromHere(GATE_353_PATH) as {
+      matchesBaseline413?: (baseline: unknown) => boolean;
+    };
+    expect(typeof gate353.matchesBaseline413).toBe("function");
+    if (manifest.migrationBaseline.expectedDirectoryCount === 413) {
+      expect(gate353.matchesBaseline413?.(manifest.migrationBaseline)).toBe(true);
+    }
   });
 });

@@ -10,6 +10,13 @@
           placement="bottom-right"
           text="本页展示合同付款申请及历史合同接管确认的期初已付（标明「历史接管期初」，仅用于台账展示与应付核销、不重复扣减当前可用资金）；费用报销、综合采购付款、零星材料付款与暂支放款请在「资金办理工作台」统一办理。"
         />
+        <JgBusinessRecordLink
+          v-if="canOpenPaymentPlans"
+          :to="paymentPlanEntryLocation"
+          appearance="button-outline"
+          size="medium"
+          label="项目资金计划"
+        />
         <t-button
           v-if="canOpenFundsWorkbench"
           variant="outline"
@@ -550,6 +557,18 @@ const canOpenFundsWorkbench = computed(() =>
     auth.user?.roleKeys,
     auth.user?.globalRoleKeys
   )
+);
+const canOpenPaymentPlans = computed(() =>
+  hasNavigationEntryAccess(
+    "project_fund_plan",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
+const paymentPlanEntryLocation = computed(() =>
+  paymentFilters.projectId
+    ? { path: "/项目资金计划", query: { projectId: paymentFilters.projectId } }
+    : "/项目资金计划"
 );
 const canCreatePayment = computed(() =>
   canPerform("payment.create", [

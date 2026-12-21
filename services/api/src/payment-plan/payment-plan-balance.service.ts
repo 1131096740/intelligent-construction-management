@@ -310,8 +310,11 @@ export class PaymentPlanBalanceService {
     actorUserId: string,
     excludePlanId?: string
   ): Promise<PaymentPlanAffiliateFundsPreview> {
-    const [pendingAffiliatePayments, otherInApprovalAffiliateItems, affiliateContractSample] =
-      await Promise.all([
+    const [
+      pendingAffiliatePayments,
+      otherInApprovalAffiliateItems,
+      affiliateContractSample
+    ] = await Promise.all([
         tx.paymentRequest.findMany({
           where: {
             projectId,
@@ -342,6 +345,32 @@ export class PaymentPlanBalanceService {
           select: { affiliateNameSnapshot: true }
         })
       ]);
+
+    let constructionEnterpriseName: string | null =
+      affiliateContractSample?.affiliateNameSnapshot ?? null;
+    if (
+      !constructionEnterpriseName &&
+      typeof tx.contract?.findMany === "function" &&
+      typeof tx.contractVersion?.findFirst === "function"
+    ) {
+      const projectContracts = await tx.contract.findMany({
+        where: { projectId, voidedAt: null },
+        select: { id: true }
+      });
+      if (projectContracts.length > 0) {
+        const versionSample = await tx.contractVersion.findFirst({
+          where: {
+            contractId: { in: projectContracts.map((c) => c.id) },
+            status: "effective",
+            signingSubjectType: "affiliate",
+            affiliateNameSnapshot: { not: null }
+          },
+          orderBy: { createdAt: "desc" },
+          select: { affiliateNameSnapshot: true }
+        });
+        constructionEnterpriseName = versionSample?.affiliateNameSnapshot ?? null;
+      }
+    }
 
     const existingApprovedPendingCents = pendingAffiliatePayments.reduce((sum, p) => {
       const rem = (p.approvedAmountCents ?? p.requestedAmountCents) - p.paidAmountCents;
@@ -379,7 +408,7 @@ export class PaymentPlanBalanceService {
     }
 
     return {
-      constructionEnterpriseName: affiliateContractSample?.affiliateNameSnapshot ?? null,
+      constructionEnterpriseName,
       retainedFundsCents,
       frozenFundsCents,
       necessaryExpenseReserveCents,
