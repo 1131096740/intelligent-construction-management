@@ -2972,6 +2972,12 @@ function canInvalidateInvoiceRow(row: {
               <template #note="{ row }">
                 {{ row.note ?? "—" }}
               </template>
+              <template #footerSummary>
+                <div class="spot-payment-table-summary">
+                  <span>共 {{ detail.actualLines.length }} 项材料</span>
+                  <strong>金额合计：{{ money(payment.approvalAmountCents) }}</strong>
+                </div>
+              </template>
             </t-table>
           </div>
           <div
@@ -2993,6 +2999,12 @@ function canInvalidateInvoiceRow(row: {
               </template>
               <template #expectedInvoiceCondition="{ row }">
                 {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
+              </template>
+              <template #footerSummary>
+                <div class="spot-payment-table-summary">
+                  <span>共 {{ detail.materials.length }} 项材料</span>
+                  <strong>金额合计：{{ money(payment.approvalAmountCents) }}</strong>
+                </div>
               </template>
             </t-table>
           </div>
@@ -3837,6 +3849,20 @@ small {
     min-width: 0;
     overflow-wrap: anywhere;
   }
+}
+
+.spot-payment-table-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  font-size: var(--jg-font-size-body);
+}
+
+.spot-payment-table-summary strong {
+  color: var(--jg-color-brand);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 767px) {

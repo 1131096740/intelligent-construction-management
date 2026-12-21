@@ -192,3 +192,42 @@ export function formatYuanDisplay(
 
   return `${sign}${currencyPrefix}${groupIntegerDigits(normalizedInteger)}.${fraction}`;
 }
+
+/**
+ * 纯 BigInt 十进制字符串求和（支持任意小数位，严禁经过 JS number）。
+ * 没有任何有效数字时返回 null。
+ */
+export function sumDecimalYuanTexts(
+  values: ReadonlyArray<string | null | undefined>
+): string | null {
+  const parsed: Array<{ negative: boolean; intPart: string; fracPart: string }> = [];
+  let maxScale = 0;
+  for (const raw of values) {
+    if (raw === null || raw === undefined) continue;
+    const trimmed = raw.trim().replaceAll(",", "");
+    if (!trimmed) continue;
+    const match = DISPLAY_DECIMAL_PATTERN.exec(trimmed);
+    if (!match) continue;
+    const [, rawSign, rawInt, rawFrac = ""] = match;
+    if (rawFrac.length > maxScale) maxScale = rawFrac.length;
+    parsed.push({ negative: rawSign === "-", intPart: rawInt, fracPart: rawFrac });
+  }
+  if (!parsed.length) return null;
+
+  let sum = 0n;
+  for (const item of parsed) {
+    const padded = `${item.intPart}${item.fracPart.padEnd(maxScale, "0")}`;
+    const scaled = BigInt(padded);
+    sum += item.negative ? -scaled : scaled;
+  }
+
+  const negative = sum < 0n;
+  const absDigits = (negative ? -sum : sum).toString();
+  if (maxScale === 0) {
+    return `${negative ? "-" : ""}${absDigits}`;
+  }
+  const paddedAbs = absDigits.padStart(maxScale + 1, "0");
+  const intOut = normalizeUnsignedDigits(paddedAbs.slice(0, -maxScale));
+  const fracOut = paddedAbs.slice(-maxScale).replace(/0+$/u, "");
+  return `${negative ? "-" : ""}${intOut}${fracOut ? `.${fracOut}` : ""}`;
+}

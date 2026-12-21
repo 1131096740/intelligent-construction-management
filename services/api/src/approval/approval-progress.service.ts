@@ -200,6 +200,60 @@ function decimalYuanToCents(value: unknown): bigint | null {
   }
 }
 
+function sumLineEstimatedCents(
+  lines: ReadonlyArray<{
+    estimatedAmount?: unknown;
+    quantity?: unknown;
+    unitPrice?: unknown;
+    estimatedUnitPrice?: unknown;
+  }>
+): bigint | null {
+  let total = new Prisma.Decimal(0);
+  let hasAny = false;
+  for (const line of lines) {
+    const rawExplicit =
+      line.estimatedAmount !== null && line.estimatedAmount !== undefined
+        ? String(line.estimatedAmount).trim()
+        : "";
+    if (rawExplicit) {
+      try {
+        const val = new Prisma.Decimal(rawExplicit);
+        if (val.isFinite()) {
+          total = total.add(val);
+          hasAny = true;
+          continue;
+        }
+      } catch {
+        // ignore invalid line estimate
+      }
+    }
+    const qtyRaw =
+      line.quantity !== null && line.quantity !== undefined ? String(line.quantity).trim() : "";
+    const priceSource = line.estimatedUnitPrice ?? line.unitPrice;
+    const priceRaw =
+      priceSource !== null && priceSource !== undefined ? String(priceSource).trim() : "";
+    if (qtyRaw && priceRaw) {
+      try {
+        const q = new Prisma.Decimal(qtyRaw);
+        const p = new Prisma.Decimal(priceRaw);
+        if (q.isFinite() && p.isFinite()) {
+          total = total.add(q.mul(p));
+          hasAny = true;
+        }
+      } catch {
+        // ignore invalid qty/price
+      }
+    }
+  }
+  if (!hasAny) return null;
+  return BigInt(
+    total
+      .mul(100)
+      .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+      .toFixed(0)
+  );
+}
+
 function toOptionalBigInt(value: unknown): bigint | null {
   if (typeof value === "bigint") return value;
   if (typeof value === "number" && Number.isInteger(value)) return BigInt(value);
@@ -763,14 +817,19 @@ export class ApprovalProgressService {
       case "general_procurement": {
         const row = await db.generalProcurement.findUnique({ where: { id }, select: {
           projectId: true, code: true, status: true, approvalInstanceId: true, requestProtocolVersion: true, scope: true,
-          applicantUserId: true, applicantNameSnapshot: true, reason: true, requestedAmountCents: true, estimatedAmount: true, createdAt: true
+          applicantUserId: true, applicantNameSnapshot: true, reason: true, requestedAmountCents: true, estimatedAmount: true, lines: true, createdAt: true
         } });
         if (!row) return null;
         const requestedCents = toOptionalBigInt(row.requestedAmountCents);
+        const rawLines = Array.isArray(row.lines)
+          ? (row.lines as Array<{ estimatedAmount?: unknown; quantity?: unknown; unitPrice?: unknown }>)
+          : [];
         const estimatedCents =
-          (requestedCents === null || requestedCents === 0n) && row.estimatedAmount !== null && row.estimatedAmount !== undefined
-            ? decimalYuanToCents(row.estimatedAmount)
-            : requestedCents;
+          requestedCents !== null && requestedCents !== 0n
+            ? requestedCents
+            : row.estimatedAmount !== null && row.estimatedAmount !== undefined
+              ? decimalYuanToCents(row.estimatedAmount)
+              : sumLineEstimatedCents(rawLines) ?? requestedCents;
         return {
           ...row,
           _meta: {
@@ -1060,7 +1119,12 @@ export class ApprovalProgressService {
             ? await db.spotProcurementLine.findMany({
                 where: { versionId: id },
                 orderBy: { sortOrder: "asc" },
-                select: { materialName: true }
+                select: {
+                  materialName: true,
+                  quantity: true,
+                  estimatedUnitPrice: true,
+                  estimatedAmount: true
+                }
               })
             : [];
         const materialSummary = formatSpotMaterials(lines.map((line) => line.materialName));
@@ -1070,9 +1134,11 @@ export class ApprovalProgressService {
           .filter((part): part is string => Boolean(part));
         const totalCents = toOptionalBigInt(version.totalAmountCents);
         const amountCents =
-          (totalCents === null || totalCents === 0n) && version.estimatedTotalAmount !== null && version.estimatedTotalAmount !== undefined
-            ? decimalYuanToCents(version.estimatedTotalAmount)
-            : totalCents;
+          totalCents !== null && totalCents !== 0n
+            ? totalCents
+            : version.estimatedTotalAmount !== null && version.estimatedTotalAmount !== undefined
+              ? decimalYuanToCents(version.estimatedTotalAmount)
+              : sumLineEstimatedCents(lines) ?? totalCents;
         const applicantName = cleanProgressText(version.applicationNameSnapshot);
         const handlerName = cleanProgressText(version.purchaserNameSnapshot) ?? applicantName;
         return {

@@ -1243,6 +1243,7 @@ import {
   type ProjectFinancingQuotaWorkbenchReadModel
 } from "../../api/project-financing-quota.api";
 import {
+  fetchProjectOperatingProfile,
   fetchProjectParticipatingCompanyOptions,
   type ProjectParticipatingCompanyOption
 } from "../../api/project-operating-profile.api";
@@ -1594,8 +1595,10 @@ const cockpitHeroKpis = computed(() => {
   const projectQuery = pid ? { projectId: pid } : {};
   const targets: Array<{ to: RouteLocationRaw; hint: string }> = [
     {
-      to: { path: "/资金账户/内部银行总表", query: projectQuery },
-      hint: "查看资金池明细"
+      to: canOpenFinanceReports.value
+        ? { path: "/资金账户/内部银行总表", query: projectQuery }
+        : { path: route.path, query: { ...projectQuery, tab: "operations" } },
+      hint: canOpenFinanceReports.value ? "查看资金池明细" : "查看资金与费用明细"
     },
     {
       to: canOpenFinanceReports.value
@@ -1663,6 +1666,49 @@ const participatingCompanySelectOptions = computed(() =>
     value: company.id
   }))
 );
+
+function loadParticipatingCompanyOptionsForProject(projectId: string): Promise<{
+  options: ProjectParticipatingCompanyOption[];
+  error: string;
+}> {
+  if (canManageProjectEntities.value) {
+    return fetchProjectParticipatingCompanyOptions(projectId)
+      .then((options) => ({ options, error: "" }))
+      .catch((error: unknown) => ({
+        options: [],
+        error: formatUnknownApiError(error, "读取我方参与公司失败")
+      }));
+  }
+  if (
+    (canRecordUpstreamFunds.value ||
+      canRecordUpwardRemittance.value ||
+      canRequestCostAttribution.value) &&
+    typeof fetchProjectOperatingProfile === "function"
+  ) {
+    return fetchProjectOperatingProfile(projectId)
+      .then((profile) => {
+        const seen = new Set<string>();
+        const options: ProjectParticipatingCompanyOption[] = [];
+        for (const item of profile?.participatingCompanies ?? []) {
+          if (item.status === "inactive" || !item.companyEntityId || seen.has(item.companyEntityId)) {
+            continue;
+          }
+          seen.add(item.companyEntityId);
+          options.push({
+            id: item.companyEntityId,
+            name: item.companyName,
+            unifiedSocialCreditCode: item.companyCreditCode ?? null
+          });
+        }
+        return { options, error: "" };
+      })
+      .catch((error: unknown) => ({
+        options: [],
+        error: formatUnknownApiError(error, "读取项目参与公司失败")
+      }));
+  }
+  return Promise.resolve({ options: [], error: "" });
+}
 
 function formatAffiliateCompanyContractLabel(contract: {
   companyEntityNameSnapshot: string;
@@ -2930,14 +2976,7 @@ async function loadOperationsTabData(projectId: string) {
                   : formatUnknownApiError(error, "读取项目垫资额度失败")
             }))
         : Promise.resolve({ workbench: null, error: "" }),
-      canManageProjectEntities.value
-        ? fetchProjectParticipatingCompanyOptions(projectId)
-            .then((options) => ({ options, error: "" }))
-            .catch((error: unknown) => ({
-              options: [],
-              error: formatUnknownApiError(error, "读取我方参与公司失败")
-            }))
-        : Promise.resolve({ options: [], error: "" }),
+      loadParticipatingCompanyOptionsForProject(projectId),
       canRecordUpstreamFunds.value
         ? fetchProjectUpstreamFundReferenceOptions(projectId)
             .then((options) => ({ options, error: "" }))
@@ -3264,14 +3303,7 @@ async function loadOverview() {
                       : formatUnknownApiError(error, "读取项目垫资额度失败")
                 }))
             : Promise.resolve({ workbench: null, error: "" }),
-          canManageProjectEntities.value
-            ? fetchProjectParticipatingCompanyOptions(projectId)
-                .then((options) => ({ options, error: "" }))
-                .catch((error: unknown) => ({
-                  options: [],
-                  error: formatUnknownApiError(error, "读取我方参与公司失败")
-                }))
-            : Promise.resolve({ options: [], error: "" }),
+          loadParticipatingCompanyOptionsForProject(projectId),
           canRecordUpstreamFunds.value
             ? fetchProjectUpstreamFundReferenceOptions(projectId)
                 .then((options) => ({ options, error: "" }))

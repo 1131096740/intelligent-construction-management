@@ -588,14 +588,6 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             >
               第三方代还
             </t-tag>
-            <t-tag
-              v-if="hasThirdPartyPayerNote(row)"
-              theme="warning"
-              variant="light"
-              size="small"
-            >
-              第三方代还
-            </t-tag>
             <span
               v-if="row.businessCode"
               class="fund-ledger__code jg-mono-code"

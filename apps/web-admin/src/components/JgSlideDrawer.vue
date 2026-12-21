@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import JgModalDialog from "./JgModalDialog.vue";
 
 export type JgSlideDrawerSize = "medium" | "large";
@@ -41,13 +41,18 @@ const emit = defineEmits<{
   open: [];
 }>();
 
+const modalRef = ref<{ requestClose?: () => void }>();
 const mergedDialogClass = computed(() =>
   ["jg-slide-drawer", props.drawerClass].filter(Boolean).join(" ")
 );
+defineExpose({
+  requestClose: () => modalRef.value?.requestClose?.()
+});
 </script>
 
 <template>
   <JgModalDialog
+    ref="modalRef"
     :visible="visible"
     :title="title"
     :subtitle="subtitle"

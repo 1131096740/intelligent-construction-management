@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useAuthStore } from "../../auth/auth.store";
+import { calculateBusinessLineAmount } from "@jiangkong/shared-domain";
+import { formatCentsDisplay, formatYuanDisplay, sumDecimalYuanTexts } from "../../lib/money";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import JgInlineApprovalPanel, {
@@ -411,6 +413,74 @@ const materialColumns = computed(() => [
   ...materialFields.value.map((field) => ({ ...field }))
 ]);
 
+function resolveLineEstimatedAmountText(line: SpotProcurementDetailReadModel["lines"][number]): string | null {
+  if (line.estimatedAmount && line.estimatedAmount.trim()) {
+    return line.estimatedAmount.trim();
+  }
+  try {
+    return calculateBusinessLineAmount(line.quantity ?? null, line.estimatedUnitPrice ?? null);
+  } catch {
+    return null;
+  }
+}
+
+function formatSpotLineFieldCell(
+  line: SpotProcurementDetailReadModel["lines"][number],
+  colKey: "specification" | "unit" | "quantity" | "estimatedUnitPrice" | "estimatedAmount" | "note"
+): string {
+  if (colKey === "estimatedAmount") {
+    const resolved = resolveLineEstimatedAmountText(line);
+    return resolved ? formatYuanDisplay(resolved) : "—";
+  }
+  if (colKey === "estimatedUnitPrice") {
+    const raw = line.estimatedUnitPrice?.trim();
+    return raw ? formatYuanDisplay(raw) : "—";
+  }
+  const value = line[colKey];
+  if (value === null || value === undefined || String(value).trim() === "") return "—";
+  return String(value);
+}
+
+const spotLinesEstimatedSummary = computed(() => {
+  const lines = detail.value?.lines ?? [];
+  const lineAmounts = lines.map((line) => resolveLineEstimatedAmountText(line));
+  const pricedCount = lineAmounts.filter((item): item is string => Boolean(item)).length;
+  const totalYuan = sumDecimalYuanTexts(lineAmounts);
+  return {
+    itemCount: lines.length,
+    pricedCount,
+    totalYuan,
+    totalDisplay: totalYuan ? formatYuanDisplay(totalYuan) : "待采购核价"
+  };
+});
+
+const spotEffectiveEstimatedTotalDisplay = computed(() => {
+  const current = detail.value;
+  if (!current) return "待确定";
+  const explicit = current.currentVersion.estimatedTotalAmount?.trim();
+  if (explicit) return formatYuanDisplay(explicit);
+  if (spotLinesEstimatedSummary.value.totalYuan) {
+    return formatYuanDisplay(spotLinesEstimatedSummary.value.totalYuan);
+  }
+  return "待采购核价";
+});
+
+const spotHeaderAmountDisplay = computed(() => {
+  const current = detail.value;
+  if (!current) return "";
+  if (current.currentVersion.requestProtocolVersion === 2) {
+    return spotEffectiveEstimatedTotalDisplay.value;
+  }
+  const payment = current.procurement.payment;
+  if (payment?.approvalAmountCents) {
+    return formatCentsDisplay(payment.approvalAmountCents);
+  }
+  if (spotLinesEstimatedSummary.value.totalYuan) {
+    return formatYuanDisplay(spotLinesEstimatedSummary.value.totalYuan);
+  }
+  return paymentSummaryLabel(current);
+});
+
 const spotProcurementHeaderTitle = computed(() => {
   const current = detail.value;
   if (!current) return "";
@@ -613,6 +683,7 @@ async function openEdit(mode: "draft" | "version" = "draft") {
   editForm.note = current.currentVersion.note ?? "";
   editForm.changeReason = "";
   editForm.lines = current.lines.map((line) => ({
+    clientRowKey: line.id || crypto.randomUUID(),
     materialName: line.materialName,
     specification: line.specification ?? "",
     unit: line.unit ?? "",
@@ -1924,8 +1995,8 @@ onBeforeUnmount(() => {
         :owner="detail.currentVersion.purchaserName ?? detail.procurement.handler.name"
         :current-node="detail.approval.currentNodeName"
         :next-step="detail.purchaseTask?.pending ? (detail.purchaseTask.canHandle ? '按需求采购' : '等待本项目物资员采购') : primaryAction?.label ?? '等待既定条件满足'"
-        :requested-amount="detail.currentVersion.requestProtocolVersion === 2 ? detail.currentVersion.estimatedTotalAmount ?? '待确定' : paymentSummaryLabel(detail)"
-        :amount-label="detail.currentVersion.requestProtocolVersion === 2 ? '申请预计金额' : '关联付款'"
+        :requested-amount="spotHeaderAmountDisplay"
+        :amount-label="detail.currentVersion.requestProtocolVersion === 2 ? '申请预计金额' : '申请/关联金额'"
         :primary-action-label="primaryAction?.label ?? ''"
         :primary-action-disabled="actionBusy"
         @primary-action="runPrimaryAction"
@@ -2075,7 +2146,7 @@ onBeforeUnmount(() => {
           <div><dt>申请人</dt><dd>{{ detail.currentVersion.applicationName ?? detail.procurement.applicant.name }}</dd></div>
           <div><dt>{{ detail.currentVersion.requestProtocolVersion === 2 ? "制单经办人" : "采购人" }}</dt><dd>{{ detail.currentVersion.purchaserName ?? detail.procurement.handler.name }}</dd></div>
           <div><dt>采购部门</dt><dd>{{ cleanDepartmentDisplay(detail.currentVersion.purchaserDepartment) }}</dd></div>
-          <div><dt>申请预计总金额</dt><dd>{{ detail.currentVersion.estimatedTotalAmount ?? "待确定" }}</dd></div>
+          <div><dt>申请预计总金额</dt><dd>{{ spotEffectiveEstimatedTotalDisplay }}</dd></div>
           <div><dt>要求采购到位日期</dt><dd>{{ dateOnly(detail.currentVersion.requestedArrivalAt) }}</dd></div>
           <div><dt>更新时间</dt><dd>{{ dateTime(detail.procurement.updatedAt) }}</dd></div>
           <div class="detail-grid__wide">
@@ -2088,6 +2159,83 @@ onBeforeUnmount(() => {
             <dt>备注</dt><dd>{{ detail.currentVersion.note }}</dd>
           </div>
         </dl>
+        <section
+          class="spot-detail-materials"
+          aria-label="采购材料明细表"
+        >
+          <header class="spot-detail-materials__head">
+            <h3>采购材料明细（共 {{ detail.lines.length }} 项）</h3>
+            <span class="spot-detail-materials__total">
+              预计金额合计：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+            </span>
+          </header>
+          <div
+            v-if="!isMobile && detail.lines.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
+          >
+            <t-table
+              row-key="id"
+              size="small"
+              table-layout="fixed"
+              :columns="materialColumns"
+              :data="detail.lines"
+              :scroll="{ x: detail.currentVersion.requestProtocolVersion === 2 ? 1080 : 800 }"
+            >
+              <template
+                v-for="field in materialFields"
+                :key="field.colKey"
+                #[field.colKey]="{ row }"
+              >
+                {{ formatSpotLineFieldCell(row, field.colKey) }}
+              </template>
+              <template #footerSummary>
+                <div class="spot-table-summary">
+                  <span>共 {{ detail.lines.length }} 项材料</span>
+                  <strong>预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+                </div>
+              </template>
+            </t-table>
+          </div>
+          <div
+            v-else-if="isMobile && detail.lines.length"
+            class="material-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="line in detail.lines"
+              :key="line.id"
+              class="material-card"
+            >
+              <div class="version-card__head">
+                <h4>{{ line.sortOrder }}. {{ line.materialName }}</h4>
+                <strong>{{ formatSpotLineFieldCell(line, 'estimatedAmount') }}</strong>
+              </div>
+              <dl>
+                <div
+                  v-for="field in materialFields"
+                  :key="field.colKey"
+                >
+                  <dt>{{ field.title }}</dt><dd>{{ formatSpotLineFieldCell(line, field.colKey) }}</dd>
+                </div>
+              </dl>
+            </article>
+            <div class="spot-table-summary spot-table-summary--mobile">
+              <span>共 {{ detail.lines.length }} 项材料</span>
+              <strong>预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+            </div>
+          </div>
+          <t-empty
+            v-else
+            description="暂无采购材料明细"
+          />
+        </section>
+        <section
+          v-if="detail.attachments.length"
+          class="spot-detail-attachments"
+          aria-label="申请附件与现场照片"
+        >
+          <h3>申请附件与现场照片（{{ detail.attachments.length }} 份）</h3>
+          <EvidenceFileCards :files="detail.attachments" />
+        </section>
         <section class="version-list">
           <h3>版本记录</h3>
           <div
@@ -2148,10 +2296,16 @@ onBeforeUnmount(() => {
             description="暂无版本记录"
           />
         </section>
-        <SpotProcurementSubmissionHistory
-          :snapshots="detail.entrySnapshots ?? []"
-          :is-draft="detail.procurement.status === 'draft'"
-        />
+        <details
+          v-if="(detail.entrySnapshots?.length ?? 0) > 0 || detail.procurement.status === 'draft'"
+          class="detail-risk-collapse"
+        >
+          <summary>查看原始提交留痕（共 {{ detail.entrySnapshots?.length ?? 0 }} 条）</summary>
+          <SpotProcurementSubmissionHistory
+            :snapshots="detail.entrySnapshots ?? []"
+            :is-draft="detail.procurement.status === 'draft'"
+          />
+        </details>
       </section>
 
       <section
@@ -2159,9 +2313,9 @@ onBeforeUnmount(() => {
         class="detail-panel"
       >
         <header>
-          <h2>材料明细</h2>
+          <h2>材料明细（共 {{ detail.lines.length }} 项）</h2>
           <p v-if="detail.currentVersion.requestProtocolVersion === 2">
-            需求数量、预计单价和预计金额供实际采购核对。
+            需求数量、预计单价和预计金额供实际采购核对；预计金额合计：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>。
           </p>
         </header>
         <div
@@ -2181,7 +2335,13 @@ onBeforeUnmount(() => {
               :key="field.colKey"
               #[field.colKey]="{ row }"
             >
-              {{ row[field.colKey] ?? "—" }}
+              {{ formatSpotLineFieldCell(row, field.colKey) }}
+            </template>
+            <template #footerSummary>
+              <div class="spot-table-summary">
+                <span>共 {{ detail.lines.length }} 项材料</span>
+                <strong>预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+              </div>
             </template>
           </t-table>
         </div>
@@ -2194,16 +2354,23 @@ onBeforeUnmount(() => {
             :key="line.id"
             class="material-card"
           >
-            <h3>{{ line.materialName }}</h3>
+            <div class="version-card__head">
+              <h3>{{ line.sortOrder }}. {{ line.materialName }}</h3>
+              <strong>{{ formatSpotLineFieldCell(line, 'estimatedAmount') }}</strong>
+            </div>
             <dl>
               <div
                 v-for="field in materialFields"
                 :key="field.colKey"
               >
-                <dt>{{ field.title }}</dt><dd>{{ line[field.colKey] ?? "—" }}</dd>
+                <dt>{{ field.title }}</dt><dd>{{ formatSpotLineFieldCell(line, field.colKey) }}</dd>
               </div>
             </dl>
           </article>
+          <div class="spot-table-summary spot-table-summary--mobile">
+            <span>共 {{ detail.lines.length }} 项材料</span>
+            <strong>预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+          </div>
         </div>
         <t-empty
           v-else
@@ -2680,6 +2847,44 @@ onBeforeUnmount(() => {
 .detail-grid { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
 .detail-grid__wide { grid-column: 1 / -1; }
 .detail-grid dd { margin: 0; white-space: pre-wrap; }
+
+.spot-detail-materials {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+.spot-detail-materials__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+.spot-detail-materials__head h3 {
+  margin: 0;
+}
+.spot-detail-materials__total {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+}
+.spot-detail-materials__total strong,
+.spot-table-summary strong {
+  color: var(--jg-color-brand);
+  font-variant-numeric: tabular-nums;
+}
+.spot-table-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  font-size: var(--jg-font-size-body);
+}
+.spot-table-summary--mobile {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
 
 .material-card {
   padding: var(--jg-space-md);

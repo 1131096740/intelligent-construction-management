@@ -1129,7 +1129,8 @@ describe("web admin routes", () => {
       "公司互转台账",
       "待补合同暂付款",
       "争议冻结资金",
-      "统一财务更正"
+      "统一财务更正",
+      "老项目旧欠抵扣台账"
     ]);
     expect(
       visibleAdminNavigationGroups(["finance_staff"])

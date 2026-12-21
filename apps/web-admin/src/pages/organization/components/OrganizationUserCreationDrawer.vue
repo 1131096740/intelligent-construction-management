@@ -6,6 +6,7 @@
     :dirty="isDirty"
     :busy="submitting"
     :close-on-esc="false"
+    :close-on-overlay-click="false"
     @close="requestClose"
   >
     <div class="user-creation-drawer jg-surface-panel">

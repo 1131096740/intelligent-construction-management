@@ -5,6 +5,7 @@ import { VGridVueTemplate } from "@revolist/vue3-datagrid";
 import { vInputMode } from "../../../lib/input-mode";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
 import type { JgBusinessGridColumn, JgBusinessGridRow } from "../../../components/jg-business-grid.config";
+import { formatYuanDisplay, sumDecimalYuanTexts } from "../../../lib/money";
 const JgBusinessGrid = defineAsyncComponent(() => import("../../../components/JgBusinessGrid.vue").then((m) => m.default));
 const props = defineProps<{ lines: GeneralProcurementRequestLine[]; definition?: BusinessEntrySceneDefinition; readonly?: boolean }>();
 const emit = defineEmits<{ "update:lines": [lines: GeneralProcurementRequestLine[]]; "editor-input": [state: { pending: boolean; edited: boolean }] }>();
@@ -19,6 +20,14 @@ function formatYuan(raw: string | null): string {
   const displayFraction = normalizedFraction.length >= 2 ? normalizedFraction : normalizedFraction.padEnd(2, "0");
   return `¥${integerPart}.${displayFraction}`;
 }
+function resolveLineEstimatedRaw(line: GeneralProcurementRequestLine): string | null {
+  if (line.estimatedAmount?.trim()) return line.estimatedAmount.trim();
+  try {
+    return calculateBusinessLineAmount(line.quantity || null, line.unitPrice || null);
+  } catch {
+    return null;
+  }
+}
 function computedLineSubtotal(line: GeneralProcurementRequestLine): string {
   if (line.estimatedAmount?.trim()) return formatYuan(line.estimatedAmount);
   try {
@@ -28,6 +37,38 @@ function computedLineSubtotal(line: GeneralProcurementRequestLine): string {
     return "需核对输入";
   }
 }
+const readonlyTableColumns = [
+  { colKey: "sortOrder", title: "序号", width: 64 },
+  { colKey: "name", title: "采购名称", width: 180 },
+  { colKey: "specification", title: "规格型号", width: 150 },
+  { colKey: "unit", title: "单位", width: 80 },
+  { colKey: "quantity", title: "数量", width: 100, align: "right" as const },
+  { colKey: "unitPrice", title: "预计单价（元）", width: 130, align: "right" as const },
+  { colKey: "estimatedAmount", title: "预计金额（元）", width: 140, align: "right" as const },
+  { colKey: "requiredOn", title: "要求到位日期", width: 120 },
+  { colKey: "note", title: "说明", minWidth: 160 }
+];
+const readonlyTableRows = computed(() =>
+  props.lines.map((line, index) => ({
+    id: line.id || `line-${index}`,
+    sortOrder: index + 1,
+    name: line.name || "—",
+    specification: line.specification || "—",
+    unit: line.unit || "—",
+    quantity: line.quantity || "—",
+    unitPrice: line.unitPrice ? formatYuanDisplay(line.unitPrice) : "—",
+    estimatedAmount: (() => {
+      const raw = resolveLineEstimatedRaw(line);
+      return raw ? formatYuanDisplay(raw) : "—";
+    })(),
+    requiredOn: line.requiredOn || "—",
+    note: line.note || "—"
+  }))
+);
+const linesEstimatedTotalDisplay = computed(() => {
+  const total = sumDecimalYuanTexts(props.lines.map((line) => resolveLineEstimatedRaw(line)));
+  return total ? formatYuanDisplay(total) : "待采购核价";
+});
 function copyLine(index: number) {
   if (props.readonly) return;
   const target = props.lines[index];
@@ -100,7 +141,24 @@ function update(rows: JgBusinessGridRow[]) {
     aria-label="综合采购需求清单"
   >
     <div class="request-grid__desktop">
+      <t-table
+        v-if="readonly"
+        row-key="id"
+        size="small"
+        table-layout="fixed"
+        :columns="readonlyTableColumns"
+        :data="readonlyTableRows"
+        :scroll="{ x: 1060 }"
+      >
+        <template #footerSummary>
+          <div class="request-grid__summary">
+            <span>共 {{ lines.length }} 项采购需求</span>
+            <strong>预计金额合计：{{ linesEstimatedTotalDisplay }}</strong>
+          </div>
+        </template>
+      </t-table>
       <JgBusinessGrid
+        v-else
         :source="source"
         :columns="columns"
         :readonly="readonly"
@@ -252,6 +310,13 @@ function update(rows: JgBusinessGridRow[]) {
             </div>
           </dl>
         </article>
+        <div
+          v-if="lines.length"
+          class="request-grid__summary request-grid__summary--mobile"
+        >
+          <span>共 {{ lines.length }} 项采购需求</span>
+          <strong>预计金额合计：{{ linesEstimatedTotalDisplay }}</strong>
+        </div>
       </template>
     </div>
   </div>
@@ -333,6 +398,24 @@ function update(rows: JgBusinessGridRow[]) {
 }
 .request-grid__readonly-wide {
   grid-column: 1 / -1;
+}
+.request-grid__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  font-size: var(--jg-font-size-body);
+}
+.request-grid__summary strong {
+  color: var(--jg-color-brand);
+  font-variant-numeric: tabular-nums;
+}
+.request-grid__summary--mobile {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
 }
 @media (max-width: 767px) {
   .request-grid__desktop { display: none; }

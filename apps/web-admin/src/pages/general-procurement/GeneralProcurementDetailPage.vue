@@ -11,7 +11,8 @@ import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelPro
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { centsTextToYuanText } from "../../lib/money";
+import { calculateBusinessLineAmount } from "@jiangkong/shared-domain";
+import { centsTextToYuanText, formatYuanDisplay, sumDecimalYuanTexts } from "../../lib/money";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
@@ -174,6 +175,34 @@ watch(
   },
   { immediate: true }
 );
+
+const generalHeaderAmountDisplay = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  if (row.requestProtocolVersion !== 2) {
+    return money(row.requestedAmountCents);
+  }
+  const explicit = row.estimatedAmount !== null && row.estimatedAmount !== undefined
+    ? String(row.estimatedAmount).trim()
+    : "";
+  if (explicit) return formatYuanDisplay(explicit);
+  const subtotal = row.lineSummary?.knownLineEstimatedSubtotal !== null && row.lineSummary?.knownLineEstimatedSubtotal !== undefined
+    ? String(row.lineSummary.knownLineEstimatedSubtotal).trim()
+    : "";
+  if (subtotal) return formatYuanDisplay(subtotal);
+  const summed = sumDecimalYuanTexts(
+    (row.lines ?? []).map((line) => {
+      if (line.estimatedAmount?.trim()) return line.estimatedAmount.trim();
+      try {
+        return calculateBusinessLineAmount(line.quantity || null, line.unitPrice || null);
+      } catch {
+        return null;
+      }
+    })
+  );
+  if (summed) return formatYuanDisplay(summed);
+  return "预计金额待采购核价";
+});
 
 const paymentSubjectOptions = computed(() => [
   ...(detail.value?.projectId ? [{ label: "待付款时确定", value: "pending" }] : []),
@@ -653,8 +682,8 @@ onMounted(load);
           :owner="detail.applicantName"
           :current-node="detail.currentNodeName ?? detail.statusLabel"
           :next-step="nextStep"
-          :requested-amount="detail.requestProtocolVersion === 2 ? (detail.estimatedAmount == null ? '预计金额待明确' : `${detail.estimatedAmount} 元`) : money(detail.requestedAmountCents)"
-          :amount-label="detail.requestProtocolVersion === 2 ? '整单独立预计金额' : '原申请金额（参考）'"
+          :requested-amount="generalHeaderAmountDisplay"
+          :amount-label="detail.requestProtocolVersion === 2 ? '预计采购金额' : '原申请金额（参考）'"
         >
           <template #actions>
             <ApprovalDocumentDownload

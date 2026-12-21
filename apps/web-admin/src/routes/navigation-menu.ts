@@ -77,7 +77,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
       { label: "争议冻结资金", path: "/一般争议资金", access: "project_fund_dispute", lowFrequency: true },
       { label: "统一财务更正", path: "/更正中心", access: "correction_center", lowFrequency: true },
       { label: "银行流水认领", path: "/资金执行案件", access: "fund_execution_cases", lowFrequency: true },
-      { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣", access: "loan_ledger", lowFrequency: true },
+      { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣", access: "contract_legacy_debt_offset", lowFrequency: true },
       { label: "历史费用核实入账", path: "/历史费用核实入账", access: "historical_expense", lowFrequency: true },
       { label: "历史全局发票记录", path: "/全局发票与清分分配", access: "global_invoice_allocation", lowFrequency: true },
       { label: "资金移动（历史只读归档）", path: "/资金移动工作台", access: "fund_movement_workbench", lowFrequency: true }

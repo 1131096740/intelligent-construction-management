@@ -48,7 +48,35 @@ const errors = computed(() => props.readonly ? [] : props.modelValue.flatMap((ro
   }
   return result;
 }));
-function locateError(error: {index: number; key: string}) {void grid.value?.editCell(error.index, error.key);}
+const fallbackRowKeys = new Map<number, string>();
+function resolveMobileRowKey(row: ProcurementLineDraft, index: number): string {
+  if (row.clientRowKey) {
+    fallbackRowKeys.delete(index);
+    return row.clientRowKey;
+  }
+  let key = fallbackRowKeys.get(index);
+  if (!key) {
+    key = crypto.randomUUID();
+    fallbackRowKeys.set(index, key);
+  }
+  return key;
+}
+function locateError(error: {index: number; key: string}) {
+  const mobileWrap = rootRef.value?.querySelector<HTMLElement>(".procurement-line-editor__mobile");
+  const isMobileVisible =
+    Boolean(mobileWrap && mobileWrap.offsetParent !== null) ||
+    (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 767px)").matches);
+  if (isMobileVisible && mobileWrap) {
+    const fieldWrap = mobileWrap.querySelector<HTMLElement>(
+      `[data-mobile-line-index="${error.index}"] [data-mobile-field="${error.key}"]`
+    );
+    const input = fieldWrap?.querySelector<HTMLElement>("input, textarea");
+    (input ?? fieldWrap)?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    input?.focus?.();
+    return;
+  }
+  void grid.value?.editCell(error.index, error.key);
+}
 const estimatedSum = computed(() => {try { return sumBusinessAmounts(props.modelValue.map(amount)); } catch { return "需修改输入"; }});
 const totalLabel = computed(() => {
   if (estimatedSum.value === null) return "部分预计金额待确定";
@@ -77,7 +105,7 @@ function toggle(index: number | null, shift: boolean) {
 }
 function replace(value: Record<string, string>[]) {
   if (props.readonly) return;
-  emit("update:modelValue", value.map(row => ({clientRowKey: row.clientRowKey || crypto.randomUUID(), materialName: row.materialName ?? "", specification: row.specification ?? "", unit: row.unit ?? "", quantity: row.quantity ?? "", estimatedUnitPrice: row.estimatedUnitPrice ?? "", estimatedAmount: row.estimatedAmount ?? "", note: row.note ?? ""})));
+  emit("update:modelValue", value.map((row, idx) => ({clientRowKey: row.clientRowKey || fallbackRowKeys.get(idx) || crypto.randomUUID(), materialName: row.materialName ?? "", specification: row.specification ?? "", unit: row.unit ?? "", quantity: row.quantity ?? "", estimatedUnitPrice: row.estimatedUnitPrice ?? "", estimatedAmount: row.estimatedAmount ?? "", note: row.note ?? ""})));
 }
 function updateField(index: number, field: string, value: unknown) {
   if (props.readonly) return;
@@ -186,7 +214,8 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
     >
       <article
         v-for="(line, index) in modelValue"
-        :key="line.clientRowKey || index"
+        :key="resolveMobileRowKey(line, index)"
+        :data-mobile-line-index="index"
         class="procurement-line-editor__card"
       >
         <div class="procurement-line-editor__card-head">
@@ -217,7 +246,10 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
           </div>
         </div>
         <div class="procurement-line-editor__card-grid">
-          <label class="procurement-line-editor__field">
+          <label
+            class="procurement-line-editor__field"
+            data-mobile-field="materialName"
+          >
             <span>材料名称 *</span>
             <t-input
               :value="line.materialName"
@@ -226,7 +258,10 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
               @change="updateField(index, 'materialName', $event)"
             />
           </label>
-          <label class="procurement-line-editor__field">
+          <label
+            class="procurement-line-editor__field"
+            data-mobile-field="specification"
+          >
             <span>规格型号</span>
             <t-input
               :value="line.specification"
@@ -236,7 +271,10 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
             />
           </label>
           <div class="procurement-line-editor__field-row">
-            <label class="procurement-line-editor__field">
+            <label
+              class="procurement-line-editor__field"
+              data-mobile-field="quantity"
+            >
               <span>数量</span>
               <t-input
                 v-input-mode="'decimal'"
@@ -246,7 +284,10 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
                 @change="updateField(index, 'quantity', $event)"
               />
             </label>
-            <label class="procurement-line-editor__field">
+            <label
+              class="procurement-line-editor__field"
+              data-mobile-field="unit"
+            >
               <span>单位</span>
               <t-input
                 :value="line.unit"
@@ -257,7 +298,10 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
             </label>
           </div>
           <div class="procurement-line-editor__field-row">
-            <label class="procurement-line-editor__field">
+            <label
+              class="procurement-line-editor__field"
+              data-mobile-field="estimatedUnitPrice"
+            >
               <span>预计单价（元）</span>
               <t-input
                 v-input-mode="'decimal'"
@@ -268,7 +312,10 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
                 @change="updateField(index, 'estimatedUnitPrice', $event)"
               />
             </label>
-            <label class="procurement-line-editor__field">
+            <label
+              class="procurement-line-editor__field"
+              data-mobile-field="estimatedAmount"
+            >
               <span>预计金额（元）</span>
               <t-input
                 v-input-mode="'decimal'"

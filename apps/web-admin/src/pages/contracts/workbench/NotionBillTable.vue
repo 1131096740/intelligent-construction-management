@@ -413,21 +413,23 @@
               v-else-if="column.systemKey === 'taxRate'"
               size="small"
               :disabled="disabled"
-              :model-value="String(row.cells[column.id] ?? '')"
+              :model-value="mobileTextValue(row, column)"
               :options="taxPresetOptions"
               :filterable="false"
               placeholder="如 13%"
-              @change="(val: unknown) => updateMobileTextCell(row, column, String(val ?? ''))"
+              @change="(val: unknown) => onMobileTextInput(row, column, String(val ?? ''))"
+              @blur="commitMobileTextCell(row, column)"
             />
             <t-input
               v-else
               size="small"
               :disabled="disabled"
-              :model-value="String(row.cells[column.id] ?? '')"
+              :model-value="mobileTextValue(row, column)"
               :align="column.type === 'number' ? 'right' : 'left'"
               :inputmode="column.type === 'number' ? 'decimal' : undefined"
               :placeholder="`填写${column.name}`"
-              @change="(val: unknown) => updateMobileTextCell(row, column, String(val ?? ''))"
+              @change="(val: unknown) => onMobileTextInput(row, column, String(val ?? ''))"
+              @blur="commitMobileTextCell(row, column)"
             />
           </div>
         </div>
@@ -600,6 +602,48 @@ function deleteSingleRow(rowId: string) {
 function mobileTagValue(row: NotionBillRow, column: NotionBillColumn): string | string[] {
   const tags = tagsFor(row, column);
   return column.type === "multi_select" ? tags : (tags[0] ?? "");
+}
+
+const mobileTextDrafts = ref<Record<string, string>>({});
+
+function mobileCellKey(row: NotionBillRow, column: NotionBillColumn): string {
+  return `${row.id}:${column.id}`;
+}
+
+function mobileTextValue(row: NotionBillRow, column: NotionBillColumn): string {
+  const key = mobileCellKey(row, column);
+  if (Object.hasOwn(mobileTextDrafts.value, key)) {
+    return mobileTextDrafts.value[key]!;
+  }
+  return String(row.cells[column.id] ?? "");
+}
+
+function isIntermediateDecimalInput(rawValue: string): boolean {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return false;
+  return /^-?(?:\.|\d+\.|\d*\.\d*0)$/u.test(trimmed);
+}
+
+function onMobileTextInput(row: NotionBillRow, column: NotionBillColumn, rawValue: string) {
+  const key = mobileCellKey(row, column);
+  const isDecimalField = column.type === "number" || column.systemKey === "taxRate";
+  if (isDecimalField) {
+    mobileTextDrafts.value = { ...mobileTextDrafts.value, [key]: rawValue };
+    if (isIntermediateDecimalInput(rawValue)) {
+      return;
+    }
+  }
+  updateMobileTextCell(row, column, rawValue);
+}
+
+function commitMobileTextCell(row: NotionBillRow, column: NotionBillColumn) {
+  const key = mobileCellKey(row, column);
+  if (!Object.hasOwn(mobileTextDrafts.value, key)) return;
+  const draft = mobileTextDrafts.value[key]!;
+  const next = { ...mobileTextDrafts.value };
+  delete next[key];
+  mobileTextDrafts.value = next;
+  updateMobileTextCell(row, column, draft);
 }
 
 function updateMobileTextCell(row: NotionBillRow, column: NotionBillColumn, rawValue: string) {

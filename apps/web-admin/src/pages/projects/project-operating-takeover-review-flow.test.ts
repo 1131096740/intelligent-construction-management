@@ -70,7 +70,8 @@ vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../api/project-operating-profile.api")>();
   return {
     ...original,
-    fetchProjectParticipatingCompanyOptions: runtime.fetchParticipatingCompanyOptions
+    fetchProjectParticipatingCompanyOptions: runtime.fetchParticipatingCompanyOptions,
+    fetchProjectOperatingProfile: vi.fn().mockResolvedValue({ participatingCompanies: [] })
   };
 });
 

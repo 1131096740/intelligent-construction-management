@@ -265,6 +265,7 @@
           :bill-totals="billTotals"
           :extra-clauses-text="contractDetail.simpleForm?.extraClausesText ?? ''"
           :document-groups="documentGroups"
+          :inline-gallery-items="contractInlineGalleryItems"
           :document-preview="documentPreview"
           :document-busy="Boolean(documentBusy || archiveActionBusy)"
           @open-document="openContractDocument"
@@ -308,19 +309,16 @@
           class="content-panel"
           aria-label="合同提交记录"
         >
-          <header class="section-heading">
-            <div>
-              <h2>提交记录</h2>
-              <p>按合同提交时冻结的字段定义和值展示。</p>
-            </div>
-          </header>
-          <BusinessEntryGrid
-            v-for="entry in contractDetail.businessEntrySubmissions"
-            :key="`${entry.approvalInstanceId}:${entry.snapshot.sceneKey}:${entry.snapshot.target.entityType}:${entry.snapshot.target.entityId}:${entry.snapshot.revision}`"
-            :definition="entry.snapshot.definition"
-            :model-value="[frozenSnapshotDraft(entry.snapshot)]"
-            :readonly="true"
-          />
+          <details class="detail-snapshot-collapse">
+            <summary>查看提交时原始填单留痕（共 {{ contractDetail.businessEntrySubmissions.length }} 条）</summary>
+            <BusinessEntryGrid
+              v-for="entry in contractDetail.businessEntrySubmissions"
+              :key="`${entry.approvalInstanceId}:${entry.snapshot.sceneKey}:${entry.snapshot.target.entityType}:${entry.snapshot.target.entityId}:${entry.snapshot.revision}`"
+              :definition="entry.snapshot.definition"
+              :model-value="[frozenSnapshotDraft(entry.snapshot)]"
+              :readonly="true"
+            />
+          </details>
         </section>
 
         <div class="business-boundary">
@@ -335,6 +333,24 @@
         class="tab-content"
         aria-label="合同流程办理"
       >
+        <section
+          v-if="contractInlineGalleryItems.length"
+          class="content-panel"
+          aria-label="审批核对合同文件与附件"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>审批核对合同文件与附件（{{ contractInlineGalleryItems.length }} 份）</h2>
+              <p>合同正文、盖章扫描件、资质附件与归档件直接展示在此，方便核对后审批。</p>
+            </div>
+          </header>
+          <JgInlineFileGallery
+            :items="contractInlineGalleryItems"
+            preview-reason="合同审批资料在线预览"
+            download-reason="合同审批资料下载"
+          />
+        </section>
+
         <section class="content-panel">
           <header class="section-heading">
             <h2>待办操作</h2>
@@ -1009,6 +1025,8 @@ import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vu
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -1888,6 +1906,8 @@ const contractArchiveRecordOptions = computed(() =>
 const contractEvidenceFilesView = computed(() =>
   (contractDetail.value?.archiveFiles ?? []).map((file) => ({
     recordId: file.archiveProtocolVersion === 2 ? file.evidenceId ?? file.fileId : file.archiveRecordId,
+    fileId: file.fileId,
+    mimeType: file.mimeType,
     fileName: file.fileName,
     businessRef: contractDetail.value?.id ?? "当前合同",
     purpose: "合同归档件",
@@ -2059,6 +2079,72 @@ const documentGroups = computed(() => {
     { label: "资质与参考附件", files: (detail.qualificationFiles ?? []).map(simpleDocument) },
     ...(archived.length || isEffectiveContract.value ? [{ label: "双方盖章最终归档件", files: archived }] : [])
   ];
+});
+
+async function loadContractDocumentPreviewBlob(
+  file: ContractDocument
+): Promise<{ blob: Blob; fileName?: string; mimeType?: string }> {
+  const versionId = contractDetail.value?.contractVersionId;
+  if (!versionId) throw new Error("未找到当前合同版本");
+  if (file.source === "body") {
+    const result = await fetchContractRichBodyPdfBlob(versionId, false);
+    return {
+      blob: result.blob,
+      fileName: result.fileName,
+      mimeType: result.blob.type || "application/pdf"
+    };
+  }
+  const blob = file.source === "scan"
+    ? await fetchContractCounterpartyScan(versionId, file.id)
+    : await fetchSimpleContractFile(versionId, file.id, false);
+  return {
+    blob,
+    fileName: file.name,
+    mimeType: blob.type || undefined
+  };
+}
+
+const contractInlineGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const items: InlineFileGalleryItem[] = [];
+  const seenIds = new Set<string>();
+  for (const group of documentGroups.value) {
+    for (const file of group.files) {
+      const itemKey = `${file.source}:${file.id}`;
+      if (seenIds.has(itemKey)) continue;
+      seenIds.add(itemKey);
+      const lowerName = file.name.toLowerCase();
+      const isOfficeFile = /\.(?:docx?|xlsx?)$/u.test(lowerName);
+      const inferredMime = isOfficeFile
+        ? undefined
+        : file.previewType === "image"
+          ? (lowerName.endsWith(".png") ? "image/png" : lowerName.endsWith(".webp") ? "image/webp" : "image/jpeg")
+          : file.previewType === "pdf"
+            ? "application/pdf"
+            : undefined;
+      if (file.source === "formal") {
+        items.push({
+          id: itemKey,
+          fileId: file.id,
+          fileName: file.name,
+          mimeType: inferredMime,
+          canDownload: file.canDownload,
+          disabledReason: file.canDownload ? undefined : "当前状态暂不可查看该文件",
+          tags: [{ label: group.label, theme: "primary" }]
+        });
+      } else {
+        items.push({
+          id: itemKey,
+          fileName: file.name,
+          mimeType: inferredMime,
+          canDownload: file.canDownload,
+          tags: [{ label: group.label, theme: "primary" }],
+          loadPreviewBlob: file.previewType ? () => loadContractDocumentPreviewBlob(file) : undefined,
+          onDownload: file.canDownload ? () => openContractDocument(file, true) : undefined
+        });
+      }
+    }
+  }
+  return items;
 });
 
 const hasArchivableFiles = computed(() =>
@@ -3860,7 +3946,7 @@ useUnsavedChangesGuard({
 }
 
 @media (max-width: 767px) {
-  .contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--theme-primary) {
+  .contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--variant-base.t-button--theme-primary) {
     display: none;
   }
 
@@ -3887,6 +3973,17 @@ useUnsavedChangesGuard({
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+.detail-snapshot-collapse summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.detail-snapshot-collapse[open] summary {
+  margin-bottom: var(--jg-space-sm);
 }
 
 @container jg-page (max-width: 960px) {

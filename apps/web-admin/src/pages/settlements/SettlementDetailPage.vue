@@ -203,30 +203,47 @@
         </section>
 
         <section
+          v-if="settlementLinesView.length"
+          class="content-panel table-panel"
+          aria-label="结算明细概览"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>结算明细（共 {{ settlementLinesView.length }} 项）</h2>
+              <p>金额直接读取提交时记录的含税、不含税和税额明细；人工调整不虚构税额拆分。</p>
+            </div>
+          </header>
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="settlementLineColumns"
+            :data="settlementLinesView"
+          />
+        </section>
+
+        <section
           v-if="settlementDetail.businessEntryHistory?.length"
           class="content-panel"
           aria-label="结算提交记录"
         >
-          <header class="section-heading">
-            <div>
-              <h2>提交记录</h2>
-              <p>按提交时冻结的字段定义和值展示，不跟随后续单据修改。</p>
+          <details class="detail-snapshot-collapse">
+            <summary>查看提交时原始填单留痕（共 {{ settlementDetail.businessEntryHistory.length }} 条）</summary>
+            <div class="entry-history">
+              <section
+                v-for="snapshot in settlementDetail.businessEntryHistory"
+                :key="`${snapshot.sceneKey}:${snapshot.revision}:${snapshot.frozenAt}`"
+                class="entry-history__item"
+              >
+                <p>{{ snapshot.definition.name }} · {{ formatFrozenAt(snapshot.frozenAt) }}</p>
+                <BusinessEntryGrid
+                  :definition="snapshot.definition"
+                  :model-value="[frozenSnapshotDraft(snapshot)]"
+                  :readonly="true"
+                />
+              </section>
             </div>
-          </header>
-          <div class="entry-history">
-            <section
-              v-for="snapshot in settlementDetail.businessEntryHistory"
-              :key="`${snapshot.sceneKey}:${snapshot.revision}:${snapshot.frozenAt}`"
-              class="entry-history__item"
-            >
-              <p>{{ snapshot.definition.name }} · {{ formatFrozenAt(snapshot.frozenAt) }}</p>
-              <BusinessEntryGrid
-                :definition="snapshot.definition"
-                :model-value="[frozenSnapshotDraft(snapshot)]"
-                :readonly="true"
-              />
-            </section>
-          </div>
+          </details>
         </section>
 
         <section class="content-panel">
@@ -271,6 +288,20 @@
           </p>
         </section>
 
+        <section
+          v-if="settlementArchiveFilesView.length"
+          class="content-panel"
+          aria-label="结算附件与凭证资料"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>结算附件与凭证资料（{{ settlementArchiveFilesView.length }} 份）</h2>
+              <p>上传的结算单据照片、PDF 与盖章件直接展示在此，方便核对审批。</p>
+            </div>
+          </header>
+          <JgAttachmentPanel :files="settlementArchiveFilesView" />
+        </section>
+
         <section class="rule-section">
           <header class="section-heading">
             <div>
@@ -294,6 +325,20 @@
         class="tab-content"
         aria-label="结算流程办理"
       >
+        <section
+          v-if="settlementArchiveFilesView.length"
+          class="content-panel"
+          aria-label="审批核对结算附件与凭证"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>审批核对结算附件与凭证（{{ settlementArchiveFilesView.length }} 份）</h2>
+              <p>上传的结算单据照片、PDF 与盖章件直接展示在此，方便核对后审批。</p>
+            </div>
+          </header>
+          <JgAttachmentPanel :files="settlementArchiveFilesView" />
+        </section>
+
         <section class="content-panel">
           <header class="section-heading">
             <div>
@@ -543,7 +588,7 @@
       >
         <section class="content-panel">
           <SettlementRecoveryLedgerPanel
-            :settlement-id="settlementDetail.id"
+            :settlement-id="settlementDetail.settlementId || settlementDetail.id"
             :can-record="canRecordSettlementRecovery"
             :download-busy="archiveActionBusy === 'download'"
             @download="requestGovernedSettlementFileDownload"
@@ -1724,6 +1769,17 @@ onBeforeUnmount(() => {
   .info-list {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.detail-snapshot-collapse summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.detail-snapshot-collapse[open] summary {
+  margin-bottom: var(--jg-space-sm);
 }
 
 @media (max-width: 1023px) {

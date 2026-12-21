@@ -120,10 +120,13 @@ function handleEscKeydown() {
 }
 
 function handleDialogClose(context?: { trigger?: string }) {
+  if (context?.trigger === "close-btn") return;
   if (context?.trigger === "overlay" && !props.closeOnOverlayClick) return;
   if (context?.trigger === "esc" && !props.closeOnEsc) return;
   requestClose();
 }
+
+defineExpose({ requestClose });
 
 function confirmDiscardAndClose() {
   confirmDiscardVisible.value = false;

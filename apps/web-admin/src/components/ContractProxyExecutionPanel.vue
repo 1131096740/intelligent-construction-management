@@ -74,6 +74,7 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
       :message="error"
     />
     <t-button
+      v-if="data?.canPrepare"
       variant="outline"
       :loading="busy"
       @click="start()"
@@ -99,7 +100,7 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
           退回补充
         </t-button>
       </template>
-      <template v-if="entry.status==='confirmed' && entry.entryKind==='payment'">
+      <template v-if="data?.canPrepare && entry.status==='confirmed' && entry.entryKind==='payment'">
         <t-button
           variant="text"
           @click="start('refund',entry)"

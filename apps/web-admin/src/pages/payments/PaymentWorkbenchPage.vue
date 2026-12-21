@@ -588,6 +588,7 @@ import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgInvoiceSlotCard, {
   createEmptyInvoiceSlotDraft,
+  formatInvoiceSlotSummary,
   resolveInvoiceRequirementLabel,
   type InvoiceSlotDraft
 } from "../../components/JgInvoiceSlotCard.vue";
@@ -1043,6 +1044,14 @@ async function applyPaymentDraft(draft: UserFormDraftDetail) {
   const savedRequestedAmountYuan = readDraftString(payload, "requestedAmountYuan");
   const savedPaymentMatter = readDraftString(payload, "paymentMatter");
   const savedAmountCalculationExplanation = readDraftString(payload, "amountCalculationExplanation");
+  const rawInvoiceSlotDraft = payload.invoiceSlotDraft;
+  invoiceSlotDraft.value =
+    rawInvoiceSlotDraft && typeof rawInvoiceSlotDraft === "object" && !Array.isArray(rawInvoiceSlotDraft)
+      ? {
+          ...createEmptyInvoiceSlotDraft(),
+          ...(rawInvoiceSlotDraft as Partial<InvoiceSlotDraft>)
+        }
+      : createEmptyInvoiceSlotDraft();
   const rawSnapshot = payload.savedCapacitySnapshot;
   const savedSnapshot: SavedPaymentCapacitySnapshot | null =
     rawSnapshot && typeof rawSnapshot === "object" && !Array.isArray(rawSnapshot)
@@ -1245,6 +1254,7 @@ const formDraft = useServerFormDraft({
       sourceType: createForm.sourceType,
       code: createForm.code,
       requestedAmountYuan: createForm.requestedAmountYuan,
+      invoiceSlotDraft: { ...invoiceSlotDraft.value },
       savedCapacitySnapshot: captureCurrentCapacitySnapshot()
     },
     attachments: []
@@ -1282,6 +1292,7 @@ async function resetCreateFormForNextEntry() {
   createForm.sourceType = "contract_due";
   createForm.code = `FK-${todayBeijingDate().slice(0, 4)}-${String(Date.now()).slice(-4)}`;
   createForm.requestedAmountYuan = "";
+  invoiceSlotDraft.value = createEmptyInvoiceSlotDraft();
   draftRecheckWarnings.value = [];
   message.value = "";
   await nextTick();
@@ -1880,10 +1891,17 @@ async function executeCreatePayment() {
   createBusy.value = true;
   message.value = "";
   try {
+    const invoiceSummary = formatInvoiceSlotSummary(invoiceSlotDraft.value);
+    const baseExplanation = createForm.amountCalculationExplanation.trim();
+    const mergedExplanation =
+      invoiceSummary && !baseExplanation.includes(invoiceSummary)
+        ? [baseExplanation, invoiceSummary].filter(Boolean).join("；")
+        : createForm.amountCalculationExplanation;
     const payment = await createPaymentRequestWithCapability(
       createForm.projectId,
       buildPaymentCreatePayload(selectedContract.value, selectedSettlement.value, {
         ...createForm,
+        amountCalculationExplanation: mergedExplanation,
         textAgreement: textAgreement.value ?? undefined
       })
     );

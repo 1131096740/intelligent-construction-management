@@ -212,6 +212,17 @@
         暂无文件
       </p>
     </section>
+    <div
+      v-if="inlineGalleryItems.length"
+      class="contract-document-gallery"
+      aria-label="合同附件与图片直接预览"
+    >
+      <JgInlineFileGallery
+        :items="inlineGalleryItems"
+        preview-reason="合同审批资料在线预览"
+        download-reason="合同审批资料下载"
+      />
+    </div>
     <section
       v-if="documentPreview"
       class="contract-document-preview"
@@ -245,8 +256,10 @@
 import { defineAsyncComponent, ref, watch } from "vue";
 import { formatNotionBillCell } from "@jiangkong/shared-domain";
 import JgCopyText from "../../../components/JgCopyText.vue";
+import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
+import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 
 function isCopyableFactLabel(label: string) {
   return /(?:银行账号|开户行|账户名称|统一社会信用代码|税号|编号|单号)/.test(label);
@@ -302,7 +315,7 @@ export interface ContractOverviewPreview {
   objectUrl: boolean;
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   contractSummary: ContractOverviewSummary | null;
   baseInfo: ContractOverviewFact[];
   notionBillRows: ContractOverviewBillRow[];
@@ -310,9 +323,12 @@ const props = defineProps<{
   billTotals: ContractOverviewFact[];
   extraClausesText: string;
   documentGroups: ContractOverviewDocumentGroup[];
+  inlineGalleryItems?: InlineFileGalleryItem[];
   documentPreview: ContractOverviewPreview | null;
   documentBusy: boolean;
-}>();
+}>(), {
+  inlineGalleryItems: () => []
+});
 
 const emit = defineEmits<{
   "open-document": [file: ContractOverviewDocument, download: boolean];
@@ -453,6 +469,10 @@ function multiSelectValues(value: unknown): string[] {
 
 .contract-document-empty {
   color: var(--jg-color-text-secondary);
+}
+
+.contract-document-gallery {
+  margin-top: var(--jg-space-md);
 }
 
 .contract-document-preview img {
