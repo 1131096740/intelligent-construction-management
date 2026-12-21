@@ -13,6 +13,7 @@ import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
+  SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND,
   orderConfirmedSignedSettlements,
   settlementAmountYuanToCents
 } from "../payment/signed-settlement-payment-capacity";
@@ -91,8 +92,8 @@ export class PaymentPlanCandidateService {
         payerAccounts,
         balancePreview,
         approvalRolePreview,
-        ourCompanyCandidates,
-        affiliateCandidates
+        systemContractBatch,
+        factAffiliateCandidates
       ] = await Promise.all([
         this.balanceService.listActivePayerAccounts(tx),
         this.balanceService.computeBalancePreviewInTx(tx, {
@@ -103,11 +104,15 @@ export class PaymentPlanCandidateService {
           contractingMode: project.contractingMode
         }),
         previewPaymentPlanApprovalRoles(tx, project.id),
-        this.loadOurCompanyCandidatesBatch(tx, project.id, input.excludePlanId),
+        this.loadSystemContractCandidatesBatch(tx, project.id, input.excludePlanId, hideAffiliateSection),
         hideAffiliateSection
           ? Promise.resolve<PaymentPlanAffiliateCandidate[]>([])
-          : this.loadAffiliateCandidatesBatch(tx, project.id, input.excludePlanId)
+          : this.loadAffiliateFactCandidatesBatch(tx, project.id, input.excludePlanId)
       ]);
+
+      const affiliateCandidates = hideAffiliateSection
+        ? []
+        : [...systemContractBatch.affiliateCandidates, ...factAffiliateCandidates];
 
       return {
         project: {
@@ -117,7 +122,7 @@ export class PaymentPlanCandidateService {
           hideAffiliateSection
         },
         payerAccounts,
-        ourCompanyCandidates,
+        ourCompanyCandidates: systemContractBatch.ourCompanyCandidates,
         affiliateCandidates,
         balancePreview,
         approvalRolePreview
@@ -125,11 +130,15 @@ export class PaymentPlanCandidateService {
     });
   }
 
-  private async loadOurCompanyCandidatesBatch(
+  private async loadSystemContractCandidatesBatch(
     tx: Prisma.TransactionClient,
     projectId: string,
-    excludePlanId?: string
-  ): Promise<PaymentPlanOurCompanyCandidate[]> {
+    excludePlanId: string | undefined,
+    hideAffiliateSection: boolean
+  ): Promise<{
+    ourCompanyCandidates: PaymentPlanOurCompanyCandidate[];
+    affiliateCandidates: PaymentPlanAffiliateCandidate[];
+  }> {
     const activeCompanies = await tx.companyEntity.findMany({
       where: { isActive: true },
       select: { id: true }
@@ -150,7 +159,9 @@ export class PaymentPlanCandidateService {
         counterparty: true
       }
     });
-    if (contracts.length === 0) return [];
+    if (contracts.length === 0) {
+      return { ourCompanyCandidates: [], affiliateCandidates: [] };
+    }
 
     const contractIds = contracts.map((c) => c.id);
 
@@ -158,7 +169,7 @@ export class PaymentPlanCandidateService {
       effectiveVersions,
       paymentTermsVersions,
       signedSettlements,
-      legacySettlements,
+      effectiveSettlements,
       paymentRequests,
       signedChanges,
       takeovers
@@ -199,7 +210,7 @@ export class PaymentPlanCandidateService {
       tx.signedContractSettlement.findMany({
         where: {
           projectId,
-          contractKind: "inside",
+          contractKind: SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND,
           contractId: { in: contractIds },
           state: "confirmed"
         },
@@ -216,15 +227,14 @@ export class PaymentPlanCandidateService {
         where: {
           projectId,
           contractId: { in: contractIds },
-          status: { in: ["effective", "partially_paid", "paid"] },
-          sourceTakeoverId: null,
-          NOT: { sourceType: "historical_takeover" }
+          status: { in: ["effective", "partially_paid", "paid"] }
         },
-        orderBy: [{ updatedAt: "desc" }],
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         select: {
           id: true,
           code: true,
           contractId: true,
+          status: true,
           amountCents: true,
           payableAmountCents: true,
           paidAmountCents: true,
@@ -237,12 +247,14 @@ export class PaymentPlanCandidateService {
         where: {
           projectId,
           contractId: { in: contractIds },
-          paymentSubjectType: "our_company",
+          paymentSubjectType: { in: ["our_company", "affiliate"] },
           status: { in: [...SETTLEMENT_CAPACITY_PAYMENT_STATUSES, "paid"] },
           ...(excludePlanId ? { NOT: { paymentPlanId: excludePlanId, status: "approval_pending" } } : {})
         },
         select: {
           contractId: true,
+          settlementId: true,
+          paymentSubjectType: true,
           status: true,
           sourceType: true,
           requestedAmountCents: true,
@@ -281,7 +293,6 @@ export class PaymentPlanCandidateService {
       })
     ]);
 
-    // Index latest effective version per contract (filter signingSubjectType === "our_company")
     const versionByContractId = new Map<string, (typeof effectiveVersions)[number]>();
     for (const v of effectiveVersions) {
       if (!versionByContractId.has(v.contractId)) {
@@ -303,19 +314,27 @@ export class PaymentPlanCandidateService {
       signedSettlementsByContract.set(ss.contractId, list);
     }
 
-    const legacySettlementsByContract = new Map<string, typeof legacySettlements>();
-    for (const ls of legacySettlements) {
-      const list = legacySettlementsByContract.get(ls.contractId) ?? [];
-      list.push(ls);
-      legacySettlementsByContract.set(ls.contractId, list);
+    const settlementsByContract = new Map<string, typeof effectiveSettlements>();
+    for (const s of effectiveSettlements) {
+      const list = settlementsByContract.get(s.contractId) ?? [];
+      list.push(s);
+      settlementsByContract.set(s.contractId, list);
     }
 
     const requestsByContract = new Map<string, typeof paymentRequests>();
+    const occupiedBySettlementId = new Map<string, bigint>();
     for (const pr of paymentRequests) {
-      if (!pr.contractId) continue;
-      const list = requestsByContract.get(pr.contractId) ?? [];
-      list.push(pr);
-      requestsByContract.set(pr.contractId, list);
+      if (pr.contractId) {
+        const list = requestsByContract.get(pr.contractId) ?? [];
+        list.push(pr);
+        requestsByContract.set(pr.contractId, list);
+      }
+      if (pr.settlementId) {
+        occupiedBySettlementId.set(
+          pr.settlementId,
+          (occupiedBySettlementId.get(pr.settlementId) ?? 0n) + requestOccupiedCents(pr)
+        );
+      }
     }
 
     const signedChangesByContract = new Map<string, typeof signedChanges>();
@@ -330,11 +349,21 @@ export class PaymentPlanCandidateService {
       takeoverByVersionId.set(t.contractVersionId, t);
     }
 
-    const candidates: PaymentPlanOurCompanyCandidate[] = [];
+    const ourCompanyCandidates: PaymentPlanOurCompanyCandidate[] = [];
+    const affiliateCandidates: PaymentPlanAffiliateCandidate[] = [];
+
+    const isTakeoverOpeningSettlement = (row: (typeof effectiveSettlements)[number]) =>
+      row.sourceType === "historical_takeover" ||
+      row.sourceTakeoverId !== null ||
+      (typeof row.code === "string" && row.code.startsWith("HT-OPEN-"));
 
     for (const contract of contracts) {
       const version = versionByContractId.get(contract.id);
-      if (!version || version.signingSubjectType !== "our_company") continue;
+      if (!version) continue;
+      const isOurCompany = version.signingSubjectType === "our_company";
+      const isAffiliate = version.signingSubjectType === "affiliate";
+      if (!isOurCompany && !isAffiliate) continue;
+      if (isAffiliate && hideAffiliateSection) continue;
 
       const terms = termsByVersionId.get(version.id);
       const changes = signedChangesByContract.get(contract.id) ?? [];
@@ -342,8 +371,10 @@ export class PaymentPlanCandidateService {
       const contractSignedSettlements = orderConfirmedSignedSettlements(
         signedSettlementsByContract.get(contract.id) ?? []
       );
-      const contractLegacySettlements = legacySettlementsByContract.get(contract.id) ?? [];
-      const contractRequests = requestsByContract.get(contract.id) ?? [];
+      const contractAllSettlements = settlementsByContract.get(contract.id) ?? [];
+      const contractRequests = (requestsByContract.get(contract.id) ?? []).filter(
+        (pr) => (pr.paymentSubjectType ?? version.signingSubjectType) === version.signingSubjectType
+      );
 
       // Effective contract amount (including approved signed changes)
       let baseAmountCents =
@@ -363,7 +394,8 @@ export class PaymentPlanCandidateService {
       }
       if (baseAmountCents < 0n) baseAmountCents = 0n;
 
-      const isUncapped = version.amountLimitType === "uncapped";
+      const isUncapped =
+        version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped";
       const advance30PercentLimitCents =
         !isUncapped && baseAmountCents > 0n
           ? ((baseAmountCents * 30n) / 100n).toString()
@@ -378,15 +410,16 @@ export class PaymentPlanCandidateService {
         terms?.originalText?.trim() ||
         null;
 
-      // Historical takeover readiness & balances
+      // Readiness checks (confirmed historical takeover contracts are treated identically to newly signed formal contracts)
       let ineligibleReason: string | null = null;
       if (
+        isOurCompany &&
         version.companyEntityIdSnapshot &&
         !activeCompanyIds.has(version.companyEntityIdSnapshot)
       ) {
         ineligibleReason = "该合同签约我方公司已停用，不能发起资金计划";
       } else if (takeover && takeover.takeoverStatus !== "confirmed") {
-        ineligibleReason = "历史接管合同尚未完成接管确认，暂不可纳入资金计划";
+        ineligibleReason = "合同尚未完成确认生效，暂不可纳入资金计划";
       }
 
       const historicalSettledCents =
@@ -396,23 +429,24 @@ export class PaymentPlanCandidateService {
           ? takeover.historicalPaidCents + takeover.historicalProxyPaidCents
           : 0n;
 
-      const systemLegacySettlements = contractLegacySettlements.filter(
-        (ls) =>
-          ls.sourceType !== "historical_takeover" &&
-          !ls.sourceTakeoverId &&
-          !(typeof ls.code === "string" && ls.code.startsWith("HT-OPEN-"))
+      const ordinarySettlements = contractAllSettlements.filter(
+        (s) => !isTakeoverOpeningSettlement(s)
       );
+      const openingTakeoverSettlements = contractAllSettlements.filter(isTakeoverOpeningSettlement);
+      const hasOpeningTakeoverSettlement = openingTakeoverSettlements.length > 0;
+
       const seenSettlementCodes = new Set<string>();
-      let legacyGrossSettledCents = 0n;
-      let legacyPayableCents = 0n;
-      for (const ls of systemLegacySettlements) {
+      let ordinaryGrossSettledCents = 0n;
+      let ordinaryPayableCents = 0n;
+      for (const ls of ordinarySettlements) {
         const code = ls.code?.trim();
         if (code) seenSettlementCodes.add(code);
         const payable = ls.payableAmountCents;
         const gross = ls.amountCents ?? payable;
-        legacyGrossSettledCents += gross;
-        legacyPayableCents += payable;
+        ordinaryGrossSettledCents += gross;
+        ordinaryPayableCents += payable;
       }
+
       let signedSettledCents = 0n;
       for (const ss of contractSignedSettlements) {
         const code =
@@ -421,116 +455,242 @@ export class PaymentPlanCandidateService {
         seenSettlementCodes.add(code);
         signedSettledCents += ss.amountYuan ? settlementAmountYuanToCents(ss.amountYuan) : 0n;
       }
-      const settledAmountCents =
-        historicalSettledCents + legacyGrossSettledCents + signedSettledCents;
-      const payableAmountCents =
-        historicalSettledCents + legacyPayableCents + signedSettledCents;
+
+      const openingGrossCents = hasOpeningTakeoverSettlement
+        ? openingTakeoverSettlements.reduce(
+            (sum, s) => sum + (s.amountCents ?? s.payableAmountCents),
+            0n
+          )
+        : historicalSettledCents;
+      const openingPayableCents = hasOpeningTakeoverSettlement
+        ? openingTakeoverSettlements.reduce((sum, s) => sum + s.payableAmountCents, 0n)
+        : historicalSettledCents;
+
+      const settledAmountCents = openingGrossCents + ordinaryGrossSettledCents + signedSettledCents;
+      const payableAmountCents = openingPayableCents + ordinaryPayableCents + signedSettledCents;
 
       const paidFromRequestsCents = contractRequests.reduce(
         (sum, pr) => sum + pr.paidAmountCents,
         0n
       );
-      const paidAmountCents = paidFromRequestsCents + historicalPaidCents;
+      const settlementRecordedPaidCents = contractAllSettlements.reduce(
+        (sum, s) => sum + s.paidAmountCents,
+        0n
+      );
+      const nonSettlementPaidCents = contractRequests
+        .filter((pr) => pr.sourceType !== "settlement")
+        .reduce((sum, pr) => sum + pr.paidAmountCents, 0n);
+
+      const paidAmountCents =
+        contractSignedSettlements.length > 0 || !hasOpeningTakeoverSettlement
+          ? paidFromRequestsCents + historicalPaidCents
+          : settlementRecordedPaidCents + nonSettlementPaidCents;
 
       const inTransitAmountCents = contractRequests.reduce(
         (sum, pr) => sum + requestOccupiedCents(pr),
         0n
       );
 
-      // Determine allowed source types & default source type
+      // Select primary formal settlement (including confirmed opening settlement) when using `settlement` source
+      const payableSettlementCandidates = contractAllSettlements.filter((s) =>
+        ["effective", "partially_paid"].includes(s.status)
+      );
+      const settlementRemaining = (s: (typeof contractAllSettlements)[number]) => {
+        const rem =
+          s.payableAmountCents - s.paidAmountCents - (occupiedBySettlementId.get(s.id) ?? 0n);
+        return rem > 0n ? rem : 0n;
+      };
+      const primarySettlement =
+        payableSettlementCandidates.find((s) => settlementRemaining(s) > 0n) ??
+        payableSettlementCandidates[0] ??
+        contractAllSettlements[0] ??
+        null;
+
       const isDirectPaymentMode =
         version.settlementMode === "direct_payment" ||
         (contract.contractTypeKey === "generic_contract" &&
           version.settlementMode !== "settlement_required");
 
-      const allowedSourceTypes: PaymentPlanOurCompanySourceType[] = [];
-      let defaultSourceType: PaymentPlanOurCompanySourceType;
-      let latestSettlementSummary: PaymentPlanOurCompanyCandidate["latestSettlementSummary"] = null;
+      if (isOurCompany) {
+        const allowedSourceTypes: PaymentPlanOurCompanySourceType[] = [];
+        let defaultSourceType: PaymentPlanOurCompanySourceType;
+        let latestSettlementSummary: PaymentPlanOurCompanyCandidate["latestSettlementSummary"] = null;
 
-      if (isDirectPaymentMode) {
-        allowedSourceTypes.push("contract_due");
-        defaultSourceType = "contract_due";
-        if (
-          version.settlementMode === "direct_payment" &&
-          !version.settlementModeConfirmedAt &&
-          !ineligibleReason
+        if (isDirectPaymentMode) {
+          allowedSourceTypes.push("contract_due");
+          defaultSourceType = "contract_due";
+          if (
+            version.settlementMode === "direct_payment" &&
+            !version.settlementModeConfirmedAt &&
+            !ineligibleReason
+          ) {
+            ineligibleReason = "合同结算方式尚未由合同部主管确认，暂不可直接付款";
+          }
+        } else if (
+          SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? "") ||
+          version.settlementMode === "settlement_required"
         ) {
-          ineligibleReason = "合同结算方式尚未由合同部主管确认，暂不可直接付款";
+          if (contractSignedSettlements.length > 0) {
+            allowedSourceTypes.push("signed_settlement", "contract_advance");
+            defaultSourceType = "signed_settlement";
+            const latest = contractSignedSettlements[0];
+            latestSettlementSummary = {
+              id: latest.id,
+              code: latest.number ?? null,
+              confirmedAt: latest.reviewedAt ? latest.reviewedAt.toISOString() : null
+            };
+          } else if (primarySettlement) {
+            allowedSourceTypes.push("settlement", "contract_advance");
+            defaultSourceType = "settlement";
+            latestSettlementSummary = {
+              id: primarySettlement.id,
+              code: isTakeoverOpeningSettlement(primarySettlement)
+                ? "正式已确认结算"
+                : (primarySettlement.code ?? null),
+              confirmedAt: primarySettlement.updatedAt
+                ? primarySettlement.updatedAt.toISOString()
+                : null
+            };
+          } else {
+            allowedSourceTypes.push("contract_advance");
+            defaultSourceType = "contract_advance";
+          }
+        } else {
+          allowedSourceTypes.push("contract_due");
+          defaultSourceType = "contract_due";
         }
-      } else if (SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? "") || version.settlementMode === "settlement_required") {
-        if (contractSignedSettlements.length > 0) {
-          allowedSourceTypes.push("signed_settlement", "contract_advance");
-          defaultSourceType = "signed_settlement";
+
+        let maxPayableCents = 0n;
+        if (defaultSourceType === "signed_settlement") {
+          maxPayableCents = payableAmountCents - paidAmountCents - inTransitAmountCents;
+        } else if (defaultSourceType === "settlement" && primarySettlement) {
+          maxPayableCents = settlementRemaining(primarySettlement);
+        } else if (!isUncapped) {
+          maxPayableCents = baseAmountCents - paidAmountCents - inTransitAmountCents;
+        } else {
+          maxPayableCents = 0n;
+        }
+        if (maxPayableCents < 0n) maxPayableCents = 0n;
+
+        const defaultPayerAccountScopeKey =
+          version.companyEntityIdSnapshot && activeCompanyIds.has(version.companyEntityIdSnapshot)
+            ? `company:${version.companyEntityIdSnapshot}`
+            : null;
+
+        ourCompanyCandidates.push({
+          contractId: contract.id,
+          contractVersionId: version.id,
+          code: contract.code ?? contract.id,
+          name: contract.name,
+          contractTypeKey: contract.contractTypeKey ?? "other",
+          payeeName: contract.counterparty,
+          defaultSourceType,
+          allowedSourceTypes,
+          defaultPayerAccountScopeKey,
+          contractAmountCents: baseAmountCents.toString(),
+          settledAmountCents: settledAmountCents.toString(),
+          payableAmountCents: payableAmountCents.toString(),
+          paidAmountCents: paidAmountCents.toString(),
+          inTransitAmountCents: inTransitAmountCents.toString(),
+          maxPayableCents: maxPayableCents.toString(),
+          isUncapped,
+          advance30PercentLimitCents,
+          latestSettlementSummary,
+          paymentAgreementText,
+          requiresMatterAndExplanation:
+            defaultSourceType === "contract_due" || defaultSourceType === "contract_advance",
+          ineligibleReason
+        });
+      } else {
+        // Formal construction-enterprise (affiliate) contract stored in public."Contract"
+        let lockedSourceType: PaymentPlanAffiliateSourceType;
+        let signedSettlementId: string | null = null;
+        let settlementId: string | null = null;
+        let latestSettlementSummary: PaymentPlanAffiliateCandidate["latestSettlementSummary"] = null;
+
+        if (isDirectPaymentMode) {
+          lockedSourceType = "contract_due";
+          if (
+            version.settlementMode === "direct_payment" &&
+            !version.settlementModeConfirmedAt &&
+            !ineligibleReason
+          ) {
+            ineligibleReason = "合同结算方式尚未由合同部主管确认，暂不可直接付款";
+          }
+        } else if (contractSignedSettlements.length > 0) {
+          lockedSourceType = "signed_settlement";
           const latest = contractSignedSettlements[0];
+          signedSettlementId = latest.id;
           latestSettlementSummary = {
             id: latest.id,
             code: latest.number ?? null,
             confirmedAt: latest.reviewedAt ? latest.reviewedAt.toISOString() : null
           };
-        } else if (systemLegacySettlements.length > 0) {
-          allowedSourceTypes.push("settlement", "contract_advance");
-          defaultSourceType = "settlement";
-          const latest = systemLegacySettlements[0];
+        } else if (primarySettlement) {
+          lockedSourceType = "settlement";
+          settlementId = primarySettlement.id;
           latestSettlementSummary = {
-            id: latest.id,
-            code: latest.code ?? null,
-            confirmedAt: latest.updatedAt ? latest.updatedAt.toISOString() : null
+            id: primarySettlement.id,
+            code: isTakeoverOpeningSettlement(primarySettlement)
+              ? "正式已确认结算"
+              : (primarySettlement.code ?? null),
+            confirmedAt: primarySettlement.updatedAt
+              ? primarySettlement.updatedAt.toISOString()
+              : null
           };
         } else {
-          allowedSourceTypes.push("contract_advance");
-          defaultSourceType = "contract_advance";
+          lockedSourceType = "signed_settlement";
+          if (!ineligibleReason) {
+            ineligibleReason = "施工企业合同尚无已确认结算（表外严禁预付款）";
+          }
         }
-      } else {
-        allowedSourceTypes.push("contract_due");
-        defaultSourceType = "contract_due";
+
+        let maxPayableCents = 0n;
+        if (lockedSourceType === "signed_settlement" && signedSettlementId) {
+          maxPayableCents = payableAmountCents - paidAmountCents - inTransitAmountCents;
+        } else if (lockedSourceType === "settlement" && primarySettlement) {
+          maxPayableCents = settlementRemaining(primarySettlement);
+        } else if (lockedSourceType === "contract_due") {
+          maxPayableCents = isUncapped
+            ? 0n
+            : baseAmountCents - paidAmountCents - inTransitAmountCents;
+        }
+        if (maxPayableCents < 0n) maxPayableCents = 0n;
+
+        affiliateCandidates.push({
+          contractSourceKind: "system_contract",
+          candidateKey: `contract:${contract.id}`,
+          contractId: contract.id,
+          contractVersionId: version.id,
+          settlementId,
+          affiliateContractLedgerId: null,
+          affiliateContractFactId: null,
+          code: contract.code ?? contract.id,
+          name: contract.name,
+          contractTypeKey: contract.contractTypeKey ?? "other",
+          payeeName: contract.counterparty,
+          lockedSourceType,
+          signedSettlementId,
+          affiliateSettlementFactId: null,
+          contractAmountCents: baseAmountCents.toString(),
+          settledAmountCents: settledAmountCents.toString(),
+          payableAmountCents: payableAmountCents.toString(),
+          paidAmountCents: paidAmountCents.toString(),
+          inTransitAmountCents: inTransitAmountCents.toString(),
+          maxPayableCents: maxPayableCents.toString(),
+          isUncapped,
+          latestSettlementSummary,
+          paymentAgreementText,
+          requiresMatterAndExplanation: lockedSourceType === "contract_due",
+          ineligibleReason
+        });
       }
-
-      // Compute maxPayableCents based on defaultSourceType
-      let maxPayableCents = 0n;
-      if (defaultSourceType === "signed_settlement" || defaultSourceType === "settlement") {
-        maxPayableCents = payableAmountCents - paidAmountCents - inTransitAmountCents;
-      } else if (!isUncapped) {
-        maxPayableCents = baseAmountCents - paidAmountCents - inTransitAmountCents;
-      } else {
-        // Uncapped direct payment / advance has no fixed contract cap
-        maxPayableCents = 0n;
-      }
-      if (maxPayableCents < 0n) maxPayableCents = 0n;
-
-      const defaultPayerAccountScopeKey =
-        version.companyEntityIdSnapshot && activeCompanyIds.has(version.companyEntityIdSnapshot)
-          ? `company:${version.companyEntityIdSnapshot}`
-          : null;
-
-      candidates.push({
-        contractId: contract.id,
-        contractVersionId: version.id,
-        code: contract.code ?? contract.id,
-        name: contract.name,
-        contractTypeKey: contract.contractTypeKey ?? "other",
-        payeeName: contract.counterparty,
-        defaultSourceType,
-        allowedSourceTypes,
-        defaultPayerAccountScopeKey,
-        contractAmountCents: baseAmountCents.toString(),
-        settledAmountCents: settledAmountCents.toString(),
-        payableAmountCents: payableAmountCents.toString(),
-        paidAmountCents: paidAmountCents.toString(),
-        inTransitAmountCents: inTransitAmountCents.toString(),
-        maxPayableCents: maxPayableCents.toString(),
-        advance30PercentLimitCents,
-        latestSettlementSummary,
-        paymentAgreementText,
-        requiresMatterAndExplanation:
-          defaultSourceType === "contract_due" || defaultSourceType === "contract_advance",
-        ineligibleReason
-      });
     }
 
-    return candidates;
+    return { ourCompanyCandidates, affiliateCandidates };
   }
 
-  private async loadAffiliateCandidatesBatch(
+  private async loadAffiliateFactCandidatesBatch(
     tx: Prisma.TransactionClient,
     projectId: string,
     excludePlanId?: string
@@ -642,7 +802,8 @@ export class PaymentPlanCandidateService {
       if (!original) continue;
 
       let contractAmountCents = 0n;
-      const isUncapped = original.amountNature === "uncapped";
+      const isUncapped =
+        original.amountNature === "unlimited" || original.amountNature === "uncapped";
       if (!isUncapped) {
         for (const f of facts) {
           if (f.amountCents === null) continue;
@@ -703,6 +864,11 @@ export class PaymentPlanCandidateService {
       if (maxPayableCents < 0n) maxPayableCents = 0n;
 
       candidates.push({
+        contractSourceKind: "affiliate_fact",
+        candidateKey: ledgerId,
+        contractId: null,
+        contractVersionId: null,
+        settlementId: null,
         affiliateContractLedgerId: ledgerId,
         affiliateContractFactId: original.id,
         code: original.externalContractReference,
@@ -714,9 +880,11 @@ export class PaymentPlanCandidateService {
         affiliateSettlementFactId,
         contractAmountCents: contractAmountCents.toString(),
         settledAmountCents: settledAmountCents.toString(),
+        payableAmountCents: settledAmountCents.toString(),
         paidAmountCents: paidAmountCents.toString(),
         inTransitAmountCents: inTransitAmountCents.toString(),
         maxPayableCents: maxPayableCents.toString(),
+        isUncapped,
         requiresMatterAndExplanation: lockedSourceType === "affiliate_direct_payment",
         ineligibleReason
       });

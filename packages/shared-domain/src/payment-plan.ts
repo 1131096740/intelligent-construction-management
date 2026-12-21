@@ -75,9 +75,11 @@ export const PAYMENT_PLAN_OUR_COMPANY_SOURCE_TYPES = [
 export type PaymentPlanOurCompanySourceType =
   (typeof PAYMENT_PLAN_OUR_COMPANY_SOURCE_TYPES)[number];
 
-/** 表外施工企业付款严禁新增合同预付款（contract_advance）。 */
+/** 表外施工企业付款严禁新增合同预付款（contract_advance），支持主合同表与台账补录表两类正式表外合同。 */
 export const PAYMENT_PLAN_AFFILIATE_SOURCE_TYPES = [
   "signed_settlement",
+  "settlement",
+  "contract_due",
   "affiliate_settlement_fact",
   "affiliate_direct_payment"
 ] as const;
@@ -287,6 +289,7 @@ export interface PaymentPlanOurCompanyCandidate {
   paidAmountCents: string;
   inTransitAmountCents: string;
   maxPayableCents: string;
+  isUncapped?: boolean;
   advance30PercentLimitCents: string | null;
   latestSettlementSummary: PaymentPlanLatestSettlementSummary | null;
   paymentAgreementText: string | null;
@@ -295,8 +298,15 @@ export interface PaymentPlanOurCompanyCandidate {
 }
 
 export interface PaymentPlanAffiliateCandidate {
-  affiliateContractLedgerId: string;
-  affiliateContractFactId: string;
+  /** 正式合同来源：system_contract 表示主合同表里的施工企业合同，affiliate_fact 表示台账补录表外合同。 */
+  contractSourceKind?: "system_contract" | "affiliate_fact";
+  /** 前端唯一选择键：system_contract 为 `contract:<contractId>`，affiliate_fact 为 `ledgerId`。 */
+  candidateKey?: string;
+  contractId?: string | null;
+  contractVersionId?: string | null;
+  settlementId?: string | null;
+  affiliateContractLedgerId: string | null;
+  affiliateContractFactId: string | null;
   code: string;
   name: string;
   contractTypeKey: string;
@@ -306,9 +316,13 @@ export interface PaymentPlanAffiliateCandidate {
   affiliateSettlementFactId: string | null;
   contractAmountCents: string;
   settledAmountCents: string;
+  payableAmountCents?: string;
   paidAmountCents: string;
   inTransitAmountCents: string;
   maxPayableCents: string;
+  isUncapped?: boolean;
+  latestSettlementSummary?: PaymentPlanLatestSettlementSummary | null;
+  paymentAgreementText?: string | null;
   requiresMatterAndExplanation: boolean;
   ineligibleReason: string | null;
 }

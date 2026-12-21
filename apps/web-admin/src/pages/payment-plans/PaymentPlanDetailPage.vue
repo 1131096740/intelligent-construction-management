@@ -937,6 +937,21 @@ onBeforeUnmount(() => {
                 <strong>#{{ item.lineNo }} {{ item.payeeNameSnapshot }} · 表外付款依据</strong>
                 <div class="plan-detail__inline-links">
                   <JgBusinessRecordLink
+                    v-if="item.contractId"
+                    :new-tab="true"
+                    business-type="contract"
+                    :record-id="item.contractId"
+                    :version-id="item.contractVersionId"
+                    label="新标签查看已签合同与附件"
+                  />
+                  <JgBusinessRecordLink
+                    v-if="item.settlementId"
+                    :new-tab="true"
+                    business-type="settlement"
+                    :record-id="item.settlementId"
+                    label="新标签查看关联结算"
+                  />
+                  <JgBusinessRecordLink
                     :new-tab="true"
                     business-type="project"
                     :record-id="plan.projectId"

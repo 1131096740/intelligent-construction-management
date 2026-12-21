@@ -51,6 +51,13 @@
             新建项目
           </t-button>
           <JgBusinessRecordLink
+            v-if="selectedProjectId && canOpenPaymentPlans"
+            :to="paymentPlanEntryLocation"
+            appearance="button-outline"
+            size="medium"
+            :label="canCreatePaymentPlan ? '发起资金计划' : '项目资金计划'"
+          />
+          <JgBusinessRecordLink
             v-if="selectedProjectId"
             :to="{ path: '/业主结算与收款', query: { projectId: selectedProjectId } }"
             appearance="button-outline"
@@ -1183,6 +1190,8 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-rout
 import {
   OPERATING_PROJECTION_ROW_STATUSES,
   OPERATING_PROJECTION_ROW_STATUS_LABELS,
+  canPerform,
+  hasNavigationEntryAccess,
   type BusinessEntryDraftPayload,
   type BusinessEntrySceneDefinition,
   type DraftLedgerView,
@@ -2096,6 +2105,26 @@ const FINANCE_REPORTS_ROLE_KEYS = new Set([
 const canOpenFinanceReports = computed(
   () => auth.user?.globalRoleKeys.some((role) => FINANCE_REPORTS_ROLE_KEYS.has(role)) ?? false
 );
+
+const canOpenPaymentPlans = computed(() =>
+  hasNavigationEntryAccess(
+    "project_fund_plan",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
+
+const canCreatePaymentPlan = computed(() =>
+  canPerform("payment_plan.create", [
+    ...(auth.user?.roleKeys ?? []),
+    ...(auth.user?.globalRoleKeys ?? [])
+  ])
+);
+
+const paymentPlanEntryLocation = computed(() => ({
+  path: canCreatePaymentPlan.value ? "/项目资金计划/新建" : "/项目资金计划",
+  query: { projectId: selectedProjectId.value }
+}));
 
 const headerMoreActionOptions = computed<DropdownOption[]>(() => {
   const options: DropdownOption[] = [];

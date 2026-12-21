@@ -6,7 +6,9 @@ import type {
 } from "@jiangkong/shared-domain";
 import {
   formatPlanMoney,
+  isUncappedDirectPaymentSource,
   paymentPlanSourceLabel,
+  resolveAffiliateCandidateKey,
   safeBigInt
 } from "../payment-plan.helpers";
 
@@ -40,16 +42,44 @@ const keyword = ref("");
 const selectedOurIds = ref<string[]>([]);
 const selectedAffiliateIds = ref<string[]>([]);
 
+function isOurCandidatePayable(item: PaymentPlanOurCompanyCandidate): boolean {
+  if (item.ineligibleReason) return false;
+  return (
+    safeBigInt(item.maxPayableCents) > 0n ||
+    isUncappedDirectPaymentSource(item.isUncapped, item.defaultSourceType)
+  );
+}
+
+function isAffiliateCandidatePayable(item: PaymentPlanAffiliateCandidate): boolean {
+  if (item.ineligibleReason) return false;
+  return (
+    safeBigInt(item.maxPayableCents) > 0n ||
+    isUncappedDirectPaymentSource(item.isUncapped, item.lockedSourceType)
+  );
+}
+
+function resolveInitialTab(): "our_company" | "affiliate" {
+  if (props.hideAffiliateSection) return "our_company";
+  const ourPayableCount = props.ourCompanyCandidates.filter(isOurCandidatePayable).length;
+  const affPayableCount = props.affiliateCandidates.filter(isAffiliateCandidatePayable).length;
+  if (ourPayableCount === 0 && affPayableCount > 0) return "affiliate";
+  if (props.ourCompanyCandidates.length === 0 && props.affiliateCandidates.length > 0) {
+    return "affiliate";
+  }
+  return "our_company";
+}
+
 watch(
   () => props.visible,
   (isVisible) => {
     if (!isVisible) return;
-    activeTab.value = "our_company";
+    activeTab.value = resolveInitialTab();
     onlyPositivePayable.value = true;
     keyword.value = "";
     selectedOurIds.value = [];
     selectedAffiliateIds.value = [];
-  }
+  },
+  { immediate: true }
 );
 
 watch(
@@ -67,7 +97,7 @@ const existingAffSet = computed(() => new Set(props.existingAffiliateLedgerIds))
 const filteredOurCandidates = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
   return props.ourCompanyCandidates.filter((item) => {
-    if (onlyPositivePayable.value && (safeBigInt(item.maxPayableCents) <= 0n || item.ineligibleReason)) {
+    if (onlyPositivePayable.value && !isOurCandidatePayable(item)) {
       return false;
     }
     if (!kw) return true;
@@ -80,7 +110,7 @@ const filteredAffiliateCandidates = computed(() => {
   if (props.hideAffiliateSection) return [];
   const kw = keyword.value.trim().toLowerCase();
   return props.affiliateCandidates.filter((item) => {
-    if (onlyPositivePayable.value && (safeBigInt(item.maxPayableCents) <= 0n || item.ineligibleReason)) {
+    if (onlyPositivePayable.value && !isAffiliateCandidatePayable(item)) {
       return false;
     }
     if (!kw) return true;
@@ -92,21 +122,16 @@ const filteredAffiliateCandidates = computed(() => {
 const selectableOurCount = computed(
   () =>
     filteredOurCandidates.value.filter(
-      (item) =>
-        !item.ineligibleReason &&
-        safeBigInt(item.maxPayableCents) > 0n &&
-        !existingOurSet.value.has(item.contractId)
+      (item) => isOurCandidatePayable(item) && !existingOurSet.value.has(item.contractId)
     ).length
 );
 
 const selectableAffiliateCount = computed(
   () =>
-    filteredAffiliateCandidates.value.filter(
-      (item) =>
-        !item.ineligibleReason &&
-        safeBigInt(item.maxPayableCents) > 0n &&
-        !existingAffSet.value.has(item.affiliateContractLedgerId)
-    ).length
+    filteredAffiliateCandidates.value.filter((item) => {
+      const key = resolveAffiliateCandidateKey(item);
+      return Boolean(key) && isAffiliateCandidatePayable(item) && !existingAffSet.value.has(key);
+    }).length
 );
 
 const totalSelectedCount = computed(
@@ -123,36 +148,30 @@ function toggleOurSelection(contractId: string, checked: boolean) {
   }
 }
 
-function toggleAffiliateSelection(ledgerId: string, checked: boolean) {
+function toggleAffiliateSelection(candidateKey: string, checked: boolean) {
+  if (!candidateKey) return;
   if (checked) {
-    if (!selectedAffiliateIds.value.includes(ledgerId)) {
-      selectedAffiliateIds.value = [...selectedAffiliateIds.value, ledgerId];
+    if (!selectedAffiliateIds.value.includes(candidateKey)) {
+      selectedAffiliateIds.value = [...selectedAffiliateIds.value, candidateKey];
     }
   } else {
-    selectedAffiliateIds.value = selectedAffiliateIds.value.filter((id) => id !== ledgerId);
+    selectedAffiliateIds.value = selectedAffiliateIds.value.filter((id) => id !== candidateKey);
   }
 }
 
 function selectAllPositiveCurrentTab() {
   if (activeTab.value === "our_company") {
     const ids = filteredOurCandidates.value
-      .filter(
-        (item) =>
-          !item.ineligibleReason &&
-          safeBigInt(item.maxPayableCents) > 0n &&
-          !existingOurSet.value.has(item.contractId)
-      )
+      .filter((item) => isOurCandidatePayable(item) && !existingOurSet.value.has(item.contractId))
       .map((item) => item.contractId);
     selectedOurIds.value = Array.from(new Set([...selectedOurIds.value, ...ids]));
   } else {
     const ids = filteredAffiliateCandidates.value
-      .filter(
-        (item) =>
-          !item.ineligibleReason &&
-          safeBigInt(item.maxPayableCents) > 0n &&
-          !existingAffSet.value.has(item.affiliateContractLedgerId)
-      )
-      .map((item) => item.affiliateContractLedgerId);
+      .filter((item) => {
+        const key = resolveAffiliateCandidateKey(item);
+        return Boolean(key) && isAffiliateCandidatePayable(item) && !existingAffSet.value.has(key);
+      })
+      .map((item) => resolveAffiliateCandidateKey(item));
     selectedAffiliateIds.value = Array.from(new Set([...selectedAffiliateIds.value, ...ids]));
   }
 }
@@ -173,7 +192,7 @@ function handleConfirm() {
     ourCompany: props.ourCompanyCandidates.filter((item) => ourSet.has(item.contractId)),
     affiliate: props.hideAffiliateSection
       ? []
-      : props.affiliateCandidates.filter((item) => affSet.has(item.affiliateContractLedgerId))
+      : props.affiliateCandidates.filter((item) => affSet.has(resolveAffiliateCandidateKey(item)))
   });
   emit("update:visible", false);
 }
@@ -300,9 +319,15 @@ function handleConfirm() {
               <span>
                 最大可付：
                 <strong
-                  :class="safeBigInt(item.maxPayableCents) > 0n ? 'jg-money--outflow' : 'jg-money--risk'"
+                  :class="isOurCandidatePayable(item) ? 'jg-money--outflow' : 'jg-money--risk'"
                 >
-                  {{ formatPlanMoney(item.maxPayableCents) }}
+                  {{
+                    safeBigInt(item.maxPayableCents) > 0n
+                      ? formatPlanMoney(item.maxPayableCents)
+                      : isUncappedDirectPaymentSource(item.isUncapped, item.defaultSourceType)
+                        ? "不限总额"
+                        : formatPlanMoney(item.maxPayableCents)
+                  }}
                 </strong>
               </span>
             </div>
@@ -329,21 +354,21 @@ function handleConfirm() {
         </p>
         <article
           v-for="item in filteredAffiliateCandidates"
-          :key="item.affiliateContractLedgerId"
+          :key="resolveAffiliateCandidateKey(item)"
           class="candidate-row"
           :class="{
-            'candidate-row--selected': selectedAffiliateIds.includes(item.affiliateContractLedgerId),
+            'candidate-row--selected': selectedAffiliateIds.includes(resolveAffiliateCandidateKey(item)),
             'candidate-row--disabled':
-              Boolean(item.ineligibleReason) || existingAffSet.has(item.affiliateContractLedgerId)
+              Boolean(item.ineligibleReason) || existingAffSet.has(resolveAffiliateCandidateKey(item))
           }"
         >
           <div class="candidate-row__check">
             <t-checkbox
-              :checked="selectedAffiliateIds.includes(item.affiliateContractLedgerId)"
+              :checked="selectedAffiliateIds.includes(resolveAffiliateCandidateKey(item))"
               :disabled="
-                Boolean(item.ineligibleReason) || existingAffSet.has(item.affiliateContractLedgerId)
+                Boolean(item.ineligibleReason) || existingAffSet.has(resolveAffiliateCandidateKey(item))
               "
-              @change="(checked: boolean) => toggleAffiliateSelection(item.affiliateContractLedgerId, checked)"
+              @change="(checked: boolean) => toggleAffiliateSelection(resolveAffiliateCandidateKey(item), checked)"
             />
           </div>
           <div class="candidate-row__body">
@@ -358,7 +383,7 @@ function handleConfirm() {
                 {{ paymentPlanSourceLabel(item.lockedSourceType) }}
               </t-tag>
               <t-tag
-                v-if="existingAffSet.has(item.affiliateContractLedgerId)"
+                v-if="existingAffSet.has(resolveAffiliateCandidateKey(item))"
                 size="small"
                 variant="light"
                 theme="success"
@@ -376,9 +401,15 @@ function handleConfirm() {
               <span>
                 最大可付：
                 <strong
-                  :class="safeBigInt(item.maxPayableCents) > 0n ? 'jg-money--outflow' : 'jg-money--risk'"
+                  :class="isAffiliateCandidatePayable(item) ? 'jg-money--outflow' : 'jg-money--risk'"
                 >
-                  {{ formatPlanMoney(item.maxPayableCents) }}
+                  {{
+                    safeBigInt(item.maxPayableCents) > 0n
+                      ? formatPlanMoney(item.maxPayableCents)
+                      : isUncappedDirectPaymentSource(item.isUncapped, item.lockedSourceType)
+                        ? "不限总额"
+                        : formatPlanMoney(item.maxPayableCents)
+                  }}
                 </strong>
               </span>
             </div>

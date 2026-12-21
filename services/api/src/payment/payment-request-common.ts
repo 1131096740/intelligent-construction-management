@@ -73,6 +73,7 @@ export const SETTLEMENT_PAYMENT_CONTRACT_TYPES = new Set([
 ]);
 
 export const REMAINDER_WITHDRAWAL_SOURCE_TYPES = new Set([
+  "settlement",
   "signed_settlement",
   "contract_advance",
   "contract_due",
@@ -89,6 +90,7 @@ export function supportsRemainderWithdrawal(payment: {
   }
   if (payment.paymentSubjectType === "our_company") {
     return (
+      payment.sourceType === "settlement" ||
       payment.sourceType === "signed_settlement" ||
       payment.sourceType === "contract_advance" ||
       payment.sourceType === "contract_due"
