@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  IMAGE_COMPRESSION_MAX_LONG_EDGE,
+  IMAGE_COMPRESSION_QUALITY,
   IMAGE_COMPRESSION_THRESHOLD_BYTES,
   computeScaledDimensions,
   formatByteSize,
   formatCompressionFeedback,
   isCompressibleImageFile,
+  prepareUploadFormData,
   smartCompressFiles,
   smartCompressImage,
   type CanvasLike
@@ -44,9 +47,12 @@ function makeFakeCanvas(width: number, height: number): CanvasLike & {
   };
 }
 
-describe("image-compression (smart >1.5 MiB client-side image compression)", () => {
-  it("re-exports identical API from smart-image-compress.ts", () => {
+describe("image-compression (smart >500 KB high-fidelity client-side image compression)", () => {
+  it("re-exports identical API from smart-image-compress.ts and locks high-fidelity defaults", () => {
     expect(reexportedCompress).toBe(smartCompressImage);
+    expect(IMAGE_COMPRESSION_THRESHOLD_BYTES).toBe(500 * 1024);
+    expect(IMAGE_COMPRESSION_MAX_LONG_EDGE).toBe(2400);
+    expect(IMAGE_COMPRESSION_QUALITY).toBe(0.85);
   });
 
   it("NEVER compresses PDF, DOCX, XLSX, ZIP, GIF, or SVG files regardless of size", async () => {
@@ -71,7 +77,7 @@ describe("image-compression (smart >1.5 MiB client-side image compression)", () 
     expect(decodeSpy).not.toHaveBeenCalled();
   });
 
-  it("skips images at or below the 1.5 MiB threshold byte-for-byte", async () => {
+  it("skips images at or below the 500 KB threshold byte-for-byte", async () => {
     const decodeSpy = vi.fn();
     const exactBoundary = makeFile("票据.jpg", IMAGE_COMPRESSION_THRESHOLD_BYTES, "image/jpeg");
     const smallPng = makeFile("小截图.png", 420 * 1024, "image/png");
@@ -107,10 +113,10 @@ describe("image-compression (smart >1.5 MiB client-side image compression)", () 
     expect(decodeSpy).not.toHaveBeenCalled();
   });
 
-  it("scales >1.5 MiB photos proportionally to max 2000px long edge at quality 0.82 and reports savings", async () => {
-    expect(computeScaledDimensions(4000, 3000, 2000)).toEqual({ width: 2000, height: 1500 });
-    expect(computeScaledDimensions(1800, 3600, 2000)).toEqual({ width: 1000, height: 2000 });
-    expect(computeScaledDimensions(1200, 900, 2000)).toEqual({ width: 1200, height: 900 });
+  it("scales >500 KB photos proportionally to max 2400px long edge at quality 0.85 and reports savings", async () => {
+    expect(computeScaledDimensions(4000, 3000, 2400)).toEqual({ width: 2400, height: 1800 });
+    expect(computeScaledDimensions(1800, 3600, 2400)).toEqual({ width: 1200, height: 2400 });
+    expect(computeScaledDimensions(1200, 900, 2400)).toEqual({ width: 1200, height: 900 });
 
     const bigPhoto = makeFile("手机拍照.jpg", 5_800_000, "image/jpeg");
     const draw = vi.fn();
@@ -118,8 +124,8 @@ describe("image-compression (smart >1.5 MiB client-side image compression)", () 
     const createCanvasSpy = vi.fn((w: number, h: number) => makeFakeCanvas(w, h));
     const encodeSpy = vi.fn(async (_canvas: CanvasLike, mimeType: string, quality: number) => {
       expect(mimeType).toBe("image/jpeg");
-      expect(quality).toBe(0.82);
-      return new Blob([new Uint8Array(390 * 1024)], { type: "image/jpeg" });
+      expect(quality).toBe(0.85);
+      return new Blob([new Uint8Array(640 * 1024)], { type: "image/jpeg" });
     });
 
     const result = await smartCompressImage(bigPhoto, {
@@ -132,14 +138,45 @@ describe("image-compression (smart >1.5 MiB client-side image compression)", () 
     expect(result.file).not.toBe(bigPhoto);
     expect(result.file.name).toBe("手机拍照.jpg");
     expect(result.file.type).toBe("image/jpeg");
-    expect(result.finalBytes).toBe(390 * 1024);
-    expect(result.savedBytes).toBe(5_800_000 - 390 * 1024);
+    expect(result.finalBytes).toBe(640 * 1024);
+    expect(result.savedBytes).toBe(5_800_000 - 640 * 1024);
     expect(result.summaryText).toContain("已智能压缩");
     expect(result.summaryText).toContain("→");
     expect(createCanvasSpy).toHaveBeenCalledTimes(1);
     expect(draw).toHaveBeenCalledTimes(1);
-    expect(draw).toHaveBeenCalledWith(expect.anything(), 2000, 1500);
+    expect(draw).toHaveBeenCalledWith(expect.anything(), 2400, 1800);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("compresses >500 KB images inside FormData via prepareUploadFormData while leaving PDFs and already-processed files untouched", async () => {
+    const pdf = makeFile("合同.pdf", 4_000_000, "application/pdf");
+    const pdfForm = new FormData();
+    pdfForm.append("file", pdf, pdf.name);
+    pdfForm.append("idempotencyKey", "key-1");
+    expect(await prepareUploadFormData(pdfForm)).toBe(pdfForm);
+
+    const opaquePng = makeFile("现场回单.png", 900 * 1024, "image/png");
+    const photoForm = new FormData();
+    photoForm.append("file", opaquePng, opaquePng.name);
+    photoForm.append("remark", "付款凭证");
+    const prepared = await prepareUploadFormData(photoForm, {
+      decodeImage: async () => ({ width: 3200, height: 2400, draw: vi.fn() }),
+      createCanvas: (w, h) => makeFakeCanvas(w, h),
+      hasAlpha: () => false,
+      encodeCanvas: async (_canvas, mimeType) =>
+        new Blob([new Uint8Array(260 * 1024)], { type: mimeType })
+    });
+    expect(prepared).not.toBe(photoForm);
+    const uploaded = prepared.get("file") as File;
+    expect(uploaded.name).toBe("现场回单.jpg");
+    expect(uploaded.type).toBe("image/jpeg");
+    expect(uploaded.size).toBe(260 * 1024);
+    expect(prepared.get("remark")).toBe("付款凭证");
+
+    // Re-running default prepareUploadFormData on the already-compressed output MUST skip without re-encoding.
+    const repeatForm = new FormData();
+    repeatForm.append("file", uploaded, uploaded.name);
+    expect(await prepareUploadFormData(repeatForm)).toBe(repeatForm);
   });
 
   it("converts opaque >1.5 MiB PNG to JPEG (.jpg) reusing one canvas while keeping transparent PNG as PNG (.png)", async () => {

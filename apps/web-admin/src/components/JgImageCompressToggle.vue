@@ -1,33 +1,25 @@
 <script setup lang="ts">
 const props = withDefaults(defineProps<{
-  modelValue: boolean;
+  modelValue?: boolean;
   disabled?: boolean;
   feedback?: string;
 }>(), {
+  modelValue: false,
   disabled: false,
   feedback: ""
 });
 
-const emit = defineEmits<{
+defineEmits<{
   "update:modelValue": [value: boolean];
 }>();
-
-function handleChange(checked: boolean) {
-  emit("update:modelValue", Boolean(checked));
-}
 </script>
 
 <template>
-  <div class="jg-image-compress-bar">
-    <t-checkbox
-      :checked="props.modelValue"
-      :disabled="props.disabled"
-      @change="handleChange"
-    >
-      保留原图（不压缩）
-    </t-checkbox>
+  <div
+    v-if="props.feedback"
+    class="jg-image-compress-bar"
+  >
     <span
-      v-if="props.feedback"
       class="jg-image-compress-bar__feedback"
       role="status"
     >

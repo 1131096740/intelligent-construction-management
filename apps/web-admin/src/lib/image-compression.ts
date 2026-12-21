@@ -1,6 +1,9 @@
-export const IMAGE_COMPRESSION_THRESHOLD_BYTES = Math.round(1.5 * 1024 * 1024); // 1.5 MiB = 1,572,864 B
-export const IMAGE_COMPRESSION_MAX_LONG_EDGE = 2000;
-export const IMAGE_COMPRESSION_QUALITY = 0.82;
+export const IMAGE_COMPRESSION_THRESHOLD_BYTES = 500 * 1024; // 500 KiB = 512,000 B（高保真档）
+export const IMAGE_COMPRESSION_MAX_LONG_EDGE = 2400;
+export const IMAGE_COMPRESSION_QUALITY = 0.85;
+
+/** 记录已经过默认高保真压缩流程处理的 Blob/File，避免表单选文件与底层 apiFetch 重复二次压缩。 */
+const processedImageBlobs = new WeakSet<Blob>();
 
 const COMPRESSIBLE_IMAGE_MIMES = new Set([
   "image/jpeg",
@@ -31,6 +34,7 @@ const NEVER_COMPRESS_EXTENSIONS = new Set([
 export type SmartImageSkipReason =
   | "disabled"
   | "keep_original"
+  | "already_processed"
   | "non_image"
   | "below_threshold"
   | "not_smaller"
@@ -269,11 +273,10 @@ function buildPassthroughResult(
 }
 
 /**
- * 智能防呆客户端图片压缩：
+ * 智能防呆客户端图片压缩（高保真档）：
  * - PDF / Word / Excel / ZIP / GIF / SVG 等非目标格式 100% 跳过，保证原字节与哈希不变；
- * - 体积 <= 1.5 MiB 的图片跳过，不做无意义重编码；
- * - 勾选「保留原图」或启用降级开关时跳过；
- * - 大图（> 1.5 MiB）等比缩放至最长边 2000px，质量 0.82，通过 Canvas 重绘自然剥离 EXIF/GPS 隐私信息；
+ * - 体积 <= 500 KB 的图片跳过，不做无意义重编码；
+ * - 大图（> 500 KB）等比缩放至最长边 2400px，质量 0.85，通过 Canvas 重绘自然剥离 EXIF/GPS 隐私信息；
  * - 仅在压缩后严格小于原体积时替换，任何异常均无缝回退原图，绝不阻断业务上传。
  */
 export async function smartCompressImage(
@@ -289,6 +292,17 @@ export async function smartCompressImage(
   }
   if (options.keepOriginal) {
     return buildPassthroughResult(file, "keep_original");
+  }
+  const usesDefaultProfile =
+    options.thresholdBytes === undefined &&
+    options.maxLongEdge === undefined &&
+    options.quality === undefined &&
+    options.decodeImage === undefined &&
+    options.createCanvas === undefined &&
+    options.encodeCanvas === undefined &&
+    options.hasAlpha === undefined;
+  if (usesDefaultProfile && processedImageBlobs.has(file)) {
+    return buildPassthroughResult(file, "already_processed");
   }
   const thresholdBytes = options.thresholdBytes ?? IMAGE_COMPRESSION_THRESHOLD_BYTES;
   if (file.size <= thresholdBytes) {
@@ -336,9 +350,14 @@ export async function smartCompressImage(
 
     const blob = await encodeCanvas(canvas, outputMime, quality);
     if (!blob || blob.size === 0 || blob.size >= file.size) {
+      if (usesDefaultProfile) {
+        processedImageBlobs.add(file);
+      }
       return buildPassthroughResult(file, "not_smaller");
     }
-    return finalizeCompressedFile(file, blob, outputMime);
+    const finalized = finalizeCompressedFile(file, blob, outputMime);
+    processedImageBlobs.add(finalized.file);
+    return finalized;
   } catch {
     return buildPassthroughResult(file, "decode_or_encode_failed");
   } finally {
@@ -390,4 +409,90 @@ export function formatCompressionFeedback(results: readonly SmartImageCompressRe
   const originalTotal = compressed.reduce((sum, item) => sum + item.originalBytes, 0);
   const finalTotal = compressed.reduce((sum, item) => sum + item.finalBytes, 0);
   return `已智能压缩 ${compressed.length} 张图片（${formatByteSize(originalTotal)} → ${formatByteSize(finalTotal)}）`;
+}
+
+function isFileEntry(value: FormDataEntryValue): value is File {
+  return typeof File !== "undefined" && value instanceof File;
+}
+
+/** 同步快速判断 FormData 中是否存在尚未处理且超过 500 KB 的可压缩照片（零微任务延迟）。 */
+export function hasCompressibleUploadImage(
+  formData: FormData,
+  thresholdBytes = IMAGE_COMPRESSION_THRESHOLD_BYTES
+): boolean {
+  for (const [, value] of formData.entries()) {
+    if (!isFileEntry(value)) continue;
+    if (thresholdBytes === IMAGE_COMPRESSION_THRESHOLD_BYTES && processedImageBlobs.has(value)) {
+      continue;
+    }
+    if (value.size > thresholdBytes && isCompressibleImageFile(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 统一拦截即将发往后端的 FormData，对所有未压缩过的大图（> 500 KB）自动执行高保真压缩。
+ * 若表单中不含需要压缩的图片，原样返回原 FormData 实例（零拷贝、零开销）。
+ */
+export async function prepareUploadFormData(
+  formData: FormData,
+  options: SmartImageCompressOptions = {}
+): Promise<FormData> {
+  if (options.disabled || options.keepOriginal) {
+    return formData;
+  }
+  const thresholdBytes = options.thresholdBytes ?? IMAGE_COMPRESSION_THRESHOLD_BYTES;
+  const usesDefaultProfile =
+    options.thresholdBytes === undefined &&
+    options.maxLongEdge === undefined &&
+    options.quality === undefined &&
+    options.decodeImage === undefined &&
+    options.createCanvas === undefined &&
+    options.encodeCanvas === undefined &&
+    options.hasAlpha === undefined;
+
+  const entries = Array.from(formData.entries());
+  const hasCandidate = entries.some(([, value]) => {
+    if (!isFileEntry(value)) return false;
+    if (usesDefaultProfile && processedImageBlobs.has(value)) return false;
+    return value.size > thresholdBytes && isCompressibleImageFile(value);
+  });
+  if (!hasCandidate) {
+    return formData;
+  }
+
+  let changed = false;
+  const nextEntries: Array<[string, FormDataEntryValue]> = [];
+  for (const [key, value] of entries) {
+    if (
+      isFileEntry(value) &&
+      value.size > thresholdBytes &&
+      isCompressibleImageFile(value) &&
+      !(usesDefaultProfile && processedImageBlobs.has(value))
+    ) {
+      const result = await smartCompressImage(value, options);
+      if (result.compressed) {
+        changed = true;
+        nextEntries.push([key, result.file]);
+        continue;
+      }
+    }
+    nextEntries.push([key, value]);
+  }
+
+  if (!changed) {
+    return formData;
+  }
+
+  const rebuilt = new FormData();
+  for (const [key, value] of nextEntries) {
+    if (isFileEntry(value)) {
+      rebuilt.append(key, value, value.name);
+    } else {
+      rebuilt.append(key, value);
+    }
+  }
+  return rebuilt;
 }
