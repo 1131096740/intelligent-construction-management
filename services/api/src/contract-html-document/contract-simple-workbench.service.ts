@@ -11,11 +11,17 @@ import { lockContractDraftMutationBoundary } from "../contract/contract-draft-li
 import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
 import { PrismaService } from "../database/prisma.service";
+import { convertOfficeAttachmentToPdf } from "../contract-document/libreoffice-converter";
 import {
   CONTRACT_COUNTERPARTY_SCAN_LIMIT, CONTRACT_COUNTERPARTY_SCAN_SLOT, CONTRACT_SIMPLE_QUALIFICATION_SLOT,
-  isContractCounterpartyScan
+  isContractCounterpartyScan, isContractQualificationAttachment
 } from "../file/contract-rich-body-file";
 import { FileService } from "../file/file.service";
+import {
+  mapOfficePreviewConversionError,
+  replaceExtWithPdf,
+  resolveOfficePreviewExtension
+} from "../file/office-preview-pdf";
 import {
   readUploadedFileHeader,
   uploadMultipartPrivateFile,
@@ -379,12 +385,18 @@ export class ContractSimpleWorkbenchService {
 
   async upload(id: string, actor: string, purpose: unknown, upload: DiskOrMemoryUploadedFile | undefined) {
     if (purpose !== "qualification" && purpose !== "counterparty_scan") throw new BadRequestException("请选择合同附件用途");
+    const invalidAttachmentMessage = purpose === "qualification"
+      ? "请选择有效的 PDF、Excel（.xls / .xlsx）、JPG、PNG 或 WebP 附件"
+      : "请选择有效的 PDF、JPG、PNG 或 WebP 附件";
     if (!upload || upload.size <= 0 || (upload.buffer !== undefined && upload.size !== upload.buffer.length)) {
-      throw new BadRequestException("请选择有效的 PDF、JPG、PNG 或 WebP 附件");
+      throw new BadRequestException(invalidAttachmentMessage);
     }
     const header = await readUploadedFileHeader(upload, 512);
-    if (!isContractCounterpartyScan(upload.mimetype, header)) {
-      throw new BadRequestException("请选择有效的 PDF、JPG、PNG 或 WebP 附件");
+    const validUpload = purpose === "qualification"
+      ? isContractQualificationAttachment(upload.originalname, upload.mimetype, header)
+      : isContractCounterpartyScan(upload.mimetype, header);
+    if (!validUpload) {
+      throw new BadRequestException(invalidAttachmentMessage);
     }
     this.freeze.assertCanWrite("files");
     await this.prisma.$transaction(async tx => {
@@ -476,15 +488,21 @@ export class ContractSimpleWorkbenchService {
     return result;
   }
 
-  async readFile(id: string, actor: string, fileId: string) {
+  async readFile(id: string, actor: string, fileId: string, options: { preview?: boolean } = {}) {
     const result = await this.prisma.$transaction(async tx => {
       await this.contractRead.assertCanReadVersionFile(tx, id, actor);
       const { version } = await this.scope(tx, id);
       const { qualificationFiles, counterpartyScans } = await readSimpleWorkbenchFiles(tx, id, version.draftData);
       const reference = [...qualificationFiles, ...counterpartyScans].find(file => file.id === fileId);
       if (!reference) throw new NotFoundException("未找到当前版本的合同附件");
-      const { file, buffer } = await this.files.getFileBuffer(fileId, tx);
-      const sizeBytes = file?.sizeBytes ?? buffer.length;
+      const previewOfficeExtension = options.preview
+        ? resolveOfficePreviewExtension({ mimeType: reference.mimeType })
+        : null;
+      const shouldDeferOfficePreview = Boolean(
+        previewOfficeExtension && typeof this.files.getOfficePreviewPdfBuffer === "function"
+      );
+      const stored = shouldDeferOfficePreview ? null : await this.files.getFileBuffer(fileId, tx);
+      const sizeBytes = stored ? (stored.file?.sizeBytes ?? stored.buffer.length) : reference.sizeBytes;
       await this.audit.record(tx, {
         actorUserId: actor,
         action: "contract.simple.file.read",
@@ -493,10 +511,18 @@ export class ContractSimpleWorkbenchService {
         metadata: {
           fileId,
           originalName: reference.originalName,
-          sizeBytes
+          sizeBytes,
+          ...(options.preview ? { accessMode: "preview" } : {})
         }
       });
-      return { buffer, fileName: reference.originalName, mimeType: reference.mimeType, sizeBytes };
+      return {
+        buffer: stored?.buffer ?? null,
+        fileName: reference.originalName,
+        mimeType: reference.mimeType,
+        sizeBytes,
+        previewOfficeExtension,
+        shouldDeferOfficePreview
+      };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     if (this.downloadAnomalyMonitor) {
       void this.downloadAnomalyMonitor
@@ -509,7 +535,22 @@ export class ContractSimpleWorkbenchService {
         })
         .catch(() => undefined);
     }
-    return { buffer: result.buffer, fileName: result.fileName, mimeType: result.mimeType };
+    if (result.previewOfficeExtension) {
+      let pdfBuffer: Buffer;
+      try {
+        pdfBuffer = result.shouldDeferOfficePreview
+          ? await this.files.getOfficePreviewPdfBuffer(fileId)
+          : await convertOfficeAttachmentToPdf(result.buffer!, result.previewOfficeExtension);
+      } catch (error) {
+        mapOfficePreviewConversionError(error);
+      }
+      return {
+        buffer: pdfBuffer,
+        fileName: replaceExtWithPdf(result.fileName),
+        mimeType: "application/pdf"
+      };
+    }
+    return { buffer: result.buffer!, fileName: result.fileName, mimeType: result.mimeType };
   }
 
   async assertCanImport(id: string, actor: string) {

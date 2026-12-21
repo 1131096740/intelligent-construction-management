@@ -93,9 +93,10 @@ export class ContractSimpleWorkbenchController {
   @Header("X-Content-Type-Options", "nosniff")
   async file(@Param("contractVersionId", FriendlyContractDraftIdPipe) id: string, @Param("fileId", FriendlyContractFileIdPipe) fileId: string,
     @CurrentUser() user: AuthenticatedUser, @Query("download") download?: string) {
-    const result = await this.workbench.readFile(id, user.id, fileId);
+    const isDownload = download === "1";
+    const result = await this.workbench.readFile(id, user.id, fileId, { preview: !isDownload });
     return new StreamableFile(result.buffer, {
-      type: result.mimeType, disposition: fileContentDisposition(result.fileName, download === "1" ? "attachment" : "inline")
+      type: result.mimeType, disposition: fileContentDisposition(result.fileName, isDownload ? "attachment" : "inline")
     });
   }
 

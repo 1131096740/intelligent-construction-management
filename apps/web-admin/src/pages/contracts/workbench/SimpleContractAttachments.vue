@@ -20,12 +20,12 @@
       >
         {{ label }}
       </t-button>
-      <span>或拖入多份 PDF、JPG、PNG 附件</span>
+      <span>{{ allowExcel ? "或拖入多份 PDF、Excel（.xls / .xlsx）、JPG、PNG 附件（WPS 的 .et 请先另存为 .xlsx 或 .xls）" : "或拖入多份 PDF、JPG、PNG 附件" }}</span>
       <!-- ui-rules-ignore: native-file-input -->
       <input
         ref="picker"
         type="file"
-        accept=".pdf,.jpg,.jpeg,.png,.webp"
+        :accept="allowExcel ? '.pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx' : '.pdf,.jpg,.jpeg,.png,.webp'"
         multiple
         hidden
         @change="selectFiles"
@@ -47,7 +47,7 @@
         <span
           v-else
           class="file-mark"
-        >{{ /\.pdf$/iu.test(file.originalName) ? "PDF" : "图片" }}</span>
+        >{{ fileMark(file) }}</span>
         <div class="file-info">
           <strong>{{ file.originalName }}</strong>
           <span>{{ sizeText(file.sizeBytes) }}<template v-if="file.local"> · 待上传</template></span>
@@ -59,6 +59,16 @@
           @click="preview(file)"
         >
           预览
+        </t-button>
+        <t-button
+          v-if="isExcelFile(file)"
+          size="small"
+          variant="text"
+          :loading="downloadingFileId === file.id"
+          :aria-label="`下载 ${file.originalName}`"
+          @click="downloadFile(file)"
+        >
+          下载
         </t-button>
         <t-popconfirm
           v-if="!readonly"
@@ -97,7 +107,22 @@
         v-if="previewError"
         theme="error"
         :message="previewError"
-      />
+      >
+        <template
+          v-if="current && isExcelFile(current)"
+          #operation
+        >
+          <t-button
+            size="small"
+            variant="outline"
+            theme="primary"
+            :loading="downloadingFileId === current.id"
+            @click="downloadCurrent"
+          >
+            下载原版 Excel
+          </t-button>
+        </template>
+      </t-alert>
       <t-loading
         v-else-if="!previewUrl"
         :delay="200"
@@ -138,7 +163,7 @@
         :blob="previewBlob"
         :context-label="current?.originalName || 'PDF 附件'"
         allow-download
-        download-label="下载原件"
+        :download-label="current && isExcelFile(current) ? '下载原版 Excel' : '下载原件'"
         @download="downloadCurrent"
       />
     </t-dialog>
@@ -151,7 +176,7 @@ import { saveBlob } from "../../../api/core-flow-read.api";
 import { fetchSimpleContractFileBlob, type SimpleContractFile } from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import ContinuousPdfPreview from "../../../components/files/ContinuousPdfPreview.vue";
-import { toastSuccess } from "../../../lib/feedback-toast";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 
 type PendingFile = { id: string; file: File };
@@ -164,6 +189,7 @@ const props = defineProps<{
   pending?: PendingFile[];
   disabled?: boolean;
   readonly?: boolean;
+  allowExcel?: boolean;
   fetchBlob?: (fileId: string) => Promise<Blob>;
   emptyText?: string;
 }>();
@@ -175,6 +201,7 @@ const previewError = ref("");
 const previewUrl = ref("");
 const previewBlob = ref<Blob | null>(null);
 const previewImage = ref(false);
+const downloadingFileId = ref("");
 const thumbnails = ref<Record<string, string>>({});
 const items = computed<Item[]>(() => [
   ...props.files,
@@ -214,6 +241,18 @@ function dropFiles(event: DragEvent) {
   if (!props.disabled && event.dataTransfer?.files.length) emit("upload", Array.from(event.dataTransfer.files));
 }
 
+function isExcelFile(file: Pick<Item, "originalName" | "mimeType">) {
+  return /\.xlsx?$/iu.test(file.originalName) ||
+    /^application\/(vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)$/iu.test(file.mimeType || "");
+}
+
+function fileMark(file: Pick<Item, "originalName" | "mimeType">) {
+  if (/\.pdf$/iu.test(file.originalName) || file.mimeType === "application/pdf") return "PDF";
+  if (/\.xlsx$/iu.test(file.originalName) || file.mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") return "XLSX";
+  if (/\.xls$/iu.test(file.originalName) || file.mimeType === "application/vnd.ms-excel") return "XLS";
+  return "图片";
+}
+
 function sizeText(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
@@ -222,6 +261,10 @@ async function preview(file: Item) {
   closePreview();
   current.value = file;
   try {
+    if (file.local && isExcelFile(file)) {
+      previewError.value = "Excel 表格请先点击「保存草稿」后再在线预览，或直接下载原版 Excel 查看";
+      return;
+    }
     const blob = file.local
       ?? await (props.fetchBlob ? props.fetchBlob(file.id) : fetchSimpleContractFileBlob(props.versionId, file.id));
     if (current.value?.id !== file.id) return;
@@ -234,8 +277,34 @@ async function preview(file: Item) {
   }
 }
 
-function downloadCurrent() {
-  if (!previewBlob.value || !current.value) return;
+async function downloadFile(file: Item) {
+  if (downloadingFileId.value) return;
+  if (file.local) {
+    saveBlob(file.local, file.originalName || "附件原件");
+    toastSuccess("文件已开始下载");
+    return;
+  }
+  downloadingFileId.value = file.id;
+  try {
+    const blob = props.fetchBlob
+      ? await props.fetchBlob(file.id)
+      : await fetchSimpleContractFileBlob(props.versionId, file.id, true);
+    saveBlob(blob, file.originalName || "附件原件");
+    toastSuccess("文件已开始下载");
+  } catch (failure) {
+    toastError(formatUnknownApiError(failure, "下载附件失败"));
+  } finally {
+    downloadingFileId.value = "";
+  }
+}
+
+async function downloadCurrent() {
+  if (!current.value) return;
+  if (isExcelFile(current.value)) {
+    await downloadFile(current.value);
+    return;
+  }
+  if (!previewBlob.value) return;
   saveBlob(previewBlob.value, current.value.originalName || "附件原件");
   toastSuccess("文件已开始下载");
 }

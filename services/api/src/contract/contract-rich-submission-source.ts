@@ -4,6 +4,7 @@ import { Prisma, type FileObject } from "@prisma/client";
 import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
 import {
   CONTRACT_COUNTERPARTY_SCAN_LIMIT, CONTRACT_COUNTERPARTY_SCAN_MIME_TYPES, CONTRACT_COUNTERPARTY_SCAN_SLOT,
+  CONTRACT_QUALIFICATION_MIME_TYPES,
   contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix
 } from "../file/contract-rich-body-file";
 
@@ -58,7 +59,7 @@ export async function readRichSubmissionFiles(
   const qualificationIds = simpleFileIds(draft[QUALIFICATION_FILES_KEY]);
   const qualificationFiles = qualificationIds.length ? (await tx.fileObject.findMany({
     where: { id: { in: qualificationIds } }, orderBy: { id: "asc" }
-  })).flatMap(file => validFile(file, contractQualificationObjectPrefix(versionId), CONTRACT_COUNTERPARTY_SCAN_MIME_TYPES)
+  })).flatMap(file => validFile(file, contractQualificationObjectPrefix(versionId), CONTRACT_QUALIFICATION_MIME_TYPES)
     ? [{ ...fileReference(file), originalName: file.originalName }] : []) : [];
   return { pdf: fileReference(pdf), counterpartySignedFiles, richBodyDocumentMeta, qualificationFiles };
 }

@@ -305,4 +305,46 @@ describe("streamlined contract detail", () => {
     );
     expect(bindings.sensitiveAction.visible).toBe(false);
   });
+
+  it("supports inline PDF preview and original Excel download for Excel qualificationFiles", async () => {
+    const data = detail("in_approval");
+    data.qualificationFiles = [
+      {
+        id: "qual-xlsx-1",
+        originalName: "水稳料合同单价表.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      }
+    ];
+    const excelBlob = new Blob(["PK\x03\x04"], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    runtime.apiFetch.mockImplementation(async (url: string) => ({
+      ok: true,
+      blob: async () => (url.includes("download=1") ? excelBlob : pdf)
+    }));
+
+    const { buttons, bindings } = await renderDetail(data);
+    expect(buttons.has("预览 水稳料合同单价表.xlsx")).toBe(true);
+    expect(buttons.has("下载 水稳料合同单价表.xlsx")).toBe(true);
+
+    buttons.get("预览 水稳料合同单价表.xlsx")!();
+    await vi.waitFor(() =>
+      expect(bindings.documentPreview.value).toMatchObject({
+        name: "水稳料合同单价表.xlsx",
+        type: "pdf",
+        objectUrl: true
+      })
+    );
+    expect(runtime.apiFetch).toHaveBeenCalledWith(
+      `/contract-drafts/${encodeURIComponent(versionId)}/simple/files/qual-xlsx-1`
+    );
+
+    buttons.get("下载 水稳料合同单价表.xlsx")!();
+    await vi.waitFor(() =>
+      expect(runtime.save).toHaveBeenCalledWith(excelBlob, "水稳料合同单价表.xlsx")
+    );
+    expect(runtime.apiFetch).toHaveBeenCalledWith(
+      `/contract-drafts/${encodeURIComponent(versionId)}/simple/files/qual-xlsx-1?download=1`
+    );
+  });
 });

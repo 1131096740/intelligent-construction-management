@@ -933,3 +933,121 @@ test("self_operated project hard-blocks affiliate and upward drafts in ContractS
   });
   expect(inside.form.contractName).toBe("自营项目表内采购合同");
 });
+
+test("表内新签合同资质与参考附件支持上传 Excel（.xls/.xlsx）、在线预览转 PDF、原版下载与送审冻结，且乙方盖章件仍禁止 Excel", async () => {
+  const f = fixture();
+  const convertedPdf = Buffer.from("%PDF-1.7 excel-preview");
+  (f.fileService as unknown as { getOfficePreviewPdfBuffer: jest.Mock }).getOfficePreviewPdfBuffer = jest.fn(
+    async () => convertedPdf
+  );
+  f.fileService.uploadPrivateFile.mockImplementation(async (input: UploadPrivateFileInput) => {
+    const prefix = input.contractQualificationVersionId
+      ? contractQualificationObjectPrefix(input.contractQualificationVersionId)
+      : input.contractCounterpartyScanVersionId
+        ? contractCounterpartyScanObjectPrefix(input.contractCounterpartyScanVersionId)
+        : contractRichBodyObjectPrefix(input.contractRichBodyVersionId!);
+    const id = randomUUID();
+    const lowerName = input.originalName.toLowerCase();
+    const canonicalMime = lowerName.endsWith(".xlsx")
+      ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      : lowerName.endsWith(".xls")
+        ? "application/vnd.ms-excel"
+        : input.mimeType;
+    const file = {
+      id,
+      objectKey: prefix + id,
+      contentSha256: createHash("sha256").update(input.buffer).digest("hex"),
+      storageStatus: "active",
+      sizeBytes: input.sizeBytes,
+      originalName: input.originalName,
+      mimeType: canonicalMime,
+      buffer: input.buffer
+    };
+    f.stored.set(id, file);
+    return file;
+  });
+
+  await f.workbench.create(actor, {
+    ...minimal,
+    partyA: { name: existingCompany.name, companyId: existingCompany.id },
+    partyB: { name: "供货商" },
+    amountYuan: 120
+  });
+
+  const xlsxMagicBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+  const xlsMagicBytes = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00]);
+  const fakeHtmlXlsx = Buffer.from("<html><body>not excel</body></html>");
+
+  // 伪装 HTML 的 .xlsx 必须被魔数校验拒绝
+  await expect(
+    f.workbench.upload(versionId, actor, "qualification", upload(fakeHtmlXlsx, "伪造清单.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+  ).rejects.toMatchObject({ status: 400 });
+
+  // 乙方盖章回传件仍严格禁止 Excel
+  await expect(
+    f.workbench.upload(versionId, actor, "counterparty_scan", upload(xlsxMagicBytes, "单价表.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+  ).rejects.toMatchObject({ status: 400 });
+
+  // 即使浏览器上报 application/octet-stream，合法魔数的 .xlsx 与 .xls 均可作为资质与参考附件上传
+  const xlsxUploaded = await f.workbench.upload(
+    versionId,
+    actor,
+    "qualification",
+    upload(xlsxMagicBytes, "合同单价表.xlsx", "application/octet-stream")
+  );
+  const xlsUploaded = await f.workbench.upload(
+    versionId,
+    actor,
+    "qualification",
+    upload(xlsMagicBytes, "历史报价表.xls", "application/octet-stream")
+  );
+  expect(xlsxUploaded.file.originalName).toBe("合同单价表.xlsx");
+  expect(xlsUploaded.qualificationFiles.map((item) => item.originalName)).toEqual([
+    "合同单价表.xlsx",
+    "历史报价表.xls"
+  ]);
+
+  // 预览模式转 PDF，下载模式返回原始 Excel
+  await expect(
+    f.workbench.readFile(versionId, "approver", xlsxUploaded.file.id, { preview: true })
+  ).resolves.toMatchObject({
+    mimeType: "application/pdf",
+    fileName: "合同单价表.pdf",
+    buffer: convertedPdf
+  });
+  await expect(
+    f.workbench.readFile(versionId, "approver", xlsxUploaded.file.id, { preview: false })
+  ).resolves.toMatchObject({
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    fileName: "合同单价表.xlsx",
+    buffer: xlsxMagicBytes
+  });
+
+  // 补齐正文与乙方盖章件后送审，Excel 附件须完整冻结进审批快照
+  await f.documents.generate(versionId, actor, {});
+  const generated = await f.documents.generatePdf(versionId, actor);
+  await f.workbench.upload(versionId, actor, "counterparty_scan", upload(pdf, "乙方盖章件.pdf"));
+  await f.submissions.submit(versionId, actor, {
+    richBody: true,
+    submissionProtocolVersion: 2,
+    idempotencyKey: randomUUID(),
+    expectedRevision: f.version.draftRevision,
+    documentContentRevision: generated.revision,
+    documentContentFingerprint: generated.contentSha256
+  });
+  const round = f.tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes[0].submissionSnapshot;
+  expect(round.qualificationFiles).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        fileId: xlsxUploaded.file.id,
+        originalName: "合同单价表.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      }),
+      expect.objectContaining({
+        fileId: xlsUploaded.file.id,
+        originalName: "历史报价表.xls",
+        mimeType: "application/vnd.ms-excel"
+      })
+    ])
+  );
+});

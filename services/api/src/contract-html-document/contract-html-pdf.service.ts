@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, Optional, ServiceUnavailableException, type OnModuleDestroy } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger, Optional, ServiceUnavailableException, type OnModuleDestroy } from "@nestjs/common";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
@@ -8,6 +8,15 @@ import {
   ConcurrencyGate,
   parsePositiveIntEnv
 } from "../common/concurrency-gate";
+import {
+  convertOfficeAttachmentToPdf,
+  OfficeAttachmentValidationError
+} from "../contract-document/libreoffice-converter";
+import { OoxmlSecurityError } from "../contract-document/ooxml-security-validator";
+import {
+  OFFICE_PREVIEW_PDF_CONVERTER,
+  type OfficePreviewPdfConverter
+} from "../file/office-preview-pdf";
 import {
   findSharedChromiumExecutable,
   SharedChromiumService,
@@ -225,13 +234,16 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
   private readonly logger = new Logger(ContractHtmlPdfService.name);
   private readonly chromiumPool: SharedChromiumPool;
   private readonly renderGate: ConcurrencyGate;
+  private readonly officeToPdfConverter: OfficePreviewPdfConverter;
 
   constructor(
     @Optional() sharedChromium?: SharedChromiumService,
-    @Optional() renderGate?: ConcurrencyGate
+    @Optional() renderGate?: ConcurrencyGate,
+    @Optional() @Inject(OFFICE_PREVIEW_PDF_CONVERTER) officeToPdfConverter?: OfficePreviewPdfConverter
   ) {
     this.chromiumPool = sharedChromium?.pool ?? sharedChromiumPool;
     this.renderGate = renderGate ?? contractHtmlPdfConcurrencyGate;
+    this.officeToPdfConverter = officeToPdfConverter ?? convertOfficeAttachmentToPdf;
   }
 
   async render(
@@ -283,7 +295,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
   }
 
   /**
-   * Appends PDF or image attachments directly via pdf-lib (zero Chromium browser pages for images).
+   * Appends PDF, Excel (.xls/.xlsx converted to PDF), or image attachments via pdf-lib.
    * Preserves exact A4 portrait/landscape dimensions, 20mm margins, Chinese title header, and aspect ratio.
    */
   private async appendAttachment(
@@ -292,7 +304,35 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
     index: number
   ): Promise<void> {
     try {
-      if (attachment.mimeType === "application/pdf") {
+      const normalizedMime = attachment.mimeType.trim().toLowerCase();
+      if (
+        normalizedMime === "application/vnd.ms-excel" ||
+        normalizedMime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      ) {
+        const extension = normalizedMime === "application/vnd.ms-excel" ? "xls" : "xlsx";
+        let convertedPdfBytes: Buffer;
+        try {
+          convertedPdfBytes = await this.officeToPdfConverter(attachment.buffer, extension);
+        } catch (error) {
+          if (error instanceof OoxmlSecurityError || error instanceof OfficeAttachmentValidationError) {
+            throw new BadRequestException(error.message);
+          }
+          if (error instanceof BadRequestException || error instanceof ServiceUnavailableException) {
+            throw error;
+          }
+          this.logger.error("合同 Excel 附件转换为 PDF 失败");
+          throw new ServiceUnavailableException("Excel 附件转换为 PDF 失败，请稍后重试或检查表格内容");
+        }
+        const source = await PDFDocument.load(convertedPdfBytes, { ignoreEncryption: true, updateMetadata: false });
+        const pageIndices = source.getPageIndices();
+        if (pdf.getPageCount() + pageIndices.length > MAX_CONTRACT_HTML_PDF_PAGES) {
+          throw new BadRequestException(`合同正文与附件总页数超过系统限制（最多 ${MAX_CONTRACT_HTML_PDF_PAGES} 页）`);
+        }
+        const pages = await pdf.copyPages(source, pageIndices);
+        for (const page of pages) pdf.addPage(page);
+        return;
+      }
+      if (normalizedMime === "application/pdf") {
         const source = await PDFDocument.load(attachment.buffer, { ignoreEncryption: true, updateMetadata: false });
         const pageIndices = source.getPageIndices();
         if (pdf.getPageCount() + pageIndices.length > MAX_CONTRACT_HTML_PDF_PAGES) {
@@ -302,7 +342,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
         for (const page of pages) pdf.addPage(page);
         return;
       }
-      if (/^image\/(jpeg|png|webp)$/iu.test(attachment.mimeType)) {
+      if (/^image\/(jpeg|png|webp)$/iu.test(normalizedMime)) {
         if (pdf.getPageCount() + 1 > MAX_CONTRACT_HTML_PDF_PAGES) {
           throw new BadRequestException(`合同正文与附件总页数超过系统限制（最多 ${MAX_CONTRACT_HTML_PDF_PAGES} 页）`);
         }
@@ -312,7 +352,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
         })
           .rotate()
           .resize(2400, 2400, { fit: "inside", withoutEnlargement: true });
-        const isJpeg = attachment.mimeType.toLowerCase() === "image/jpeg";
+        const isJpeg = normalizedMime === "image/jpeg";
         const { data, info } = await (isJpeg ? pipeline.jpeg({ quality: 88 }) : pipeline.png()).toBuffer({
           resolveWithObject: true
         });
@@ -341,7 +381,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
         page.drawImage(embeddedImage, { x, y, width: drawWidth, height: drawHeight });
       }
     } catch (error) {
-      if (error instanceof BadRequestException) throw error;
+      if (error instanceof BadRequestException || error instanceof ServiceUnavailableException) throw error;
       if (error instanceof Error && /pixel limit|exceeds/i.test(error.message)) {
         throw new BadRequestException("资质附件图片像素尺寸超过系统限制，请压缩或调整分辨率后重试");
       }

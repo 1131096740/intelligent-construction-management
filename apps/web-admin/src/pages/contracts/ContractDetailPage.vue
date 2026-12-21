@@ -2010,7 +2010,13 @@ const contractFinalFileSummary = computed(() => buildFileUploadSummary(
   FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.limitText
 ));
 function documentPreviewType(mimeType: string): ContractDocument["previewType"] {
-  if (mimeType === "application/pdf") return "pdf";
+  if (
+    mimeType === "application/pdf" ||
+    mimeType === "application/vnd.ms-excel" ||
+    mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  ) {
+    return "pdf";
+  }
   if (/^image\/(jpeg|png|webp)$/u.test(mimeType)) return "image";
 }
 

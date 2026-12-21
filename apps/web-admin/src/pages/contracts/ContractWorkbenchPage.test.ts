@@ -446,4 +446,23 @@ describe("ContractWorkbenchPage state", () => {
     expect(mocks.push).toHaveBeenCalledTimes(1);
     expect(dirtyDuringSubmitPush).toBe(false);
   });
+
+  it("allows Excel (.xls/.xlsx) files for qualification attachments while keeping counterparty_scan restricted to PDF/images", async () => {
+    const page = await mount();
+    const xlsx = new File(["PK\x03\x04"], "合同单价表.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    const xls = new File(["OLE2"], "历史单价表.xls", {
+      type: "application/vnd.ms-excel"
+    });
+
+    page.queueFiles("qualification", [xlsx, xls]);
+    expect(page.pendingFiles.value.filter((item) => item.purpose === "qualification").map((item) => item.file.name)).toEqual([
+      "合同单价表.xlsx",
+      "历史单价表.xls"
+    ]);
+
+    page.queueFiles("counterparty_scan", [xlsx]);
+    expect(page.pendingFiles.value.filter((item) => item.purpose === "counterparty_scan")).toEqual([]);
+  });
 });
