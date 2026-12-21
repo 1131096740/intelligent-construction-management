@@ -289,6 +289,11 @@ const workflowLabels: Record<string, string> = {
   returned: "已退回"
 };
 
+const caseOptions = computed(() => cases.value.map((item) => ({
+  value: item.id,
+  label: displaySubject(item)
+})));
+
 const eventActionEntries = [
   { key: "edit", label: "修订", theme: undefined },
   { key: "submit", label: "提交", theme: undefined },
@@ -721,10 +726,22 @@ async function saveCase() {
         authoritativeGrossCapCents: yuanTextToCentsText(caseForm.authoritativeGrossCapYuan)
       });
     }
+    const createdProjectId = caseForm.category === "deposit" ? "" : caseForm.projectId;
+    const filterDiffers =
+      Boolean(selectedProjectId.value) &&
+      Boolean(createdProjectId) &&
+      selectedProjectId.value !== createdProjectId;
     caseDialogVisible.value = false;
-    selectedProjectId.value = caseForm.projectId;
-    await loadCases();
-    await toastSuccess("清分事项已创建");
+    await Promise.all([
+      loadCases(),
+      loadAuthorityOptions(),
+      loadSelectedProjectProfile(selectedProjectId.value)
+    ]);
+    await toastSuccess(
+      filterDiffers
+        ? "清分事项已创建，可切换至「全部可见项目」或对应项目查看"
+        : "清分事项已创建"
+    );
   } catch (error) {
     caseDialogError.value = formatUnknownApiError(error, "创建清分事项失败");
   } finally {
@@ -1124,6 +1141,18 @@ function formatCompactDateTime(value: string | null | undefined) {
                 :disabled="loading"
               />
             </div>
+            <label class="clearing-mobile-case-picker">
+              <span>扣款对账事项</span>
+              <t-select
+                :value="detail?.id || ''"
+                :options="caseOptions"
+                size="medium"
+                :loading="loading"
+                :disabled="loading"
+                placeholder="选择现有扣款对账事项"
+                @change="openCase"
+              />
+            </label>
           </template>
           <template #actions>
             <span class="clearing-toolbar-hint">点击下方对账事项即可展开版本明细与核验操作</span>
@@ -1236,7 +1265,9 @@ function formatCompactDateTime(value: string | null | undefined) {
           <dl class="clearing-mobile-card__kv">
             <div><dt>分类</dt><dd>{{ clearingCategoryLabel(row.category) }}</dd></div>
             <div><dt>经营总额</dt><dd class="jg-money">{{ formatCentsDisplay(row.authoritativeGrossCapCents) }}</dd></div>
+            <div><dt>经办人</dt><dd>{{ row.handlerName?.trim() || "—" }}</dd></div>
             <div><dt>版本</dt><dd>第 {{ row.revision }} 版</dd></div>
+            <div><dt>提交时间</dt><dd class="jg-mono-code">{{ formatCompactDateTime(resolveClearingCaseCreatedAt(row)) }}</dd></div>
           </dl>
           <div class="clearing-mobile-card__foot">
             <JgBusinessRecordLink
@@ -1640,6 +1671,12 @@ function formatCompactDateTime(value: string | null | undefined) {
   width: 280px;
   max-width: 100%;
 }
+.clearing-mobile-case-picker {
+  display: none;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
 .clearing-toolbar-hint {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
@@ -1665,7 +1702,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (max-width: 767px) {
   .case-facts { grid-template-columns: 1fr; }
   .desktop-tables { display: none; }
-  .clearing-filter-project { width: 100%; }
+  .clearing-filter-project,
+  .clearing-mobile-case-picker { width: 100%; }
+  .clearing-mobile-case-picker { display: grid; }
   .clearing-toolbar-hint { display: none; }
   .clearing-mobile-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
   .compact-items { display: grid; gap: var(--jg-space-sm); }

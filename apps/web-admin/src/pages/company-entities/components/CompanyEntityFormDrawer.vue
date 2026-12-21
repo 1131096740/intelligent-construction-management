@@ -1,5 +1,6 @@
 <template>
   <JgSlideDrawer
+    ref="drawerRef"
     v-model:visible="visible"
     :title="entity ? '修改我方公司主体' : '新增我方公司主体'"
     size="medium"
@@ -22,7 +23,7 @@
       />
     </div>
     <template #footer>
-      <t-button variant="outline" :disabled="saving" @click="visible = false">取消</t-button>
+      <t-button variant="outline" :disabled="saving" @click="handleCancel">取消</t-button>
       <t-button theme="primary" :loading="saving" :disabled="!definition" @click="save">保存</t-button>
     </template>
   </JgSlideDrawer>
@@ -45,7 +46,15 @@ import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 
 const props = defineProps<{ modelValue: boolean; entity: CompanyEntityModel | null }>();
 const emit = defineEmits<{ "update:modelValue": [value: boolean]; saved: [warning: string | null]; "dirty-change": [dirty: boolean] }>();
+const drawerRef = ref<{ requestClose?: () => void }>();
 const visible = computed({ get: () => props.modelValue, set: (value: boolean) => emit("update:modelValue", value) });
+function handleCancel() {
+  if (drawerRef.value?.requestClose) {
+    drawerRef.value.requestClose();
+    return;
+  }
+  visible.value = false;
+}
 const draft = ref<BusinessEntryDraftPayload>({ sceneKey: "company_entity", values: {} });
 const initialDraftSnapshot = ref("");
 const definition = shallowRef<BusinessEntrySceneDefinition | null>(null);

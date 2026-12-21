@@ -28,4 +28,10 @@ describe("组织管理入口", () => {
     expect(drawerSource).toContain("hasNoDepartments");
     expect(drawerSource).toContain("立即新建部门");
   });
+  it("excludes directory error state from zero-department guard and provides retry on directory failure", () => {
+    expect(pageSource).toContain("!directoryMessage.value");
+    expect(pageSource).toContain("directoryLoaded.value");
+    expect(pageSource).toContain('v-if="isZeroDepartmentState && capabilities?.canManageDepartments"');
+    expect(pageSource).toContain('@click="loadDirectory"');
+  });
 });

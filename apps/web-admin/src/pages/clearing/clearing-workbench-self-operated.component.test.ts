@@ -72,7 +72,16 @@ interface ClearingSetupBindings {
   isSelfOperatedProject: Ref<boolean>;
   caseDialogVisible: Ref<boolean>;
   errorMessage: Ref<string>;
+  caseForm: {
+    projectId: string;
+    category: string;
+    authoritySelectionRef: string;
+    guaranteeTrancheYuan: string;
+    governedSubjectKey: string;
+    authoritativeGrossCapYuan: string;
+  };
   openCaseCreate: () => void;
+  saveCase: () => Promise<void>;
   changeProject: () => Promise<void>;
   loadInitial: () => Promise<void>;
   retryLoad: () => void;
@@ -211,6 +220,45 @@ describe("ClearingWorkbenchPage self-operated project friendly guard", () => {
 
     expect(mocks.fetchClearingCases).toHaveBeenCalledTimes(2);
     expect(vm.errorMessage.value).toBe("");
+    scope.stop();
+  });
+
+  it("keeps current project filter after creating a case, refreshes authority options and profile, and restores mobile switcher and card meta", async () => {
+    const source = readFileSync(new URL("./ClearingWorkbenchPage.vue", import.meta.url), "utf8");
+    expect(source).toContain("clearing-mobile-case-picker");
+    expect(source).toContain("<div><dt>经办人</dt>");
+    expect(source).toContain("<div><dt>提交时间</dt>");
+
+    const clearingApi = await import("../../api/clearing.api");
+    vi.mocked(clearingApi.createClearingCase).mockResolvedValueOnce({} as never);
+
+    const scope = effectScope();
+    const setupFn = (
+      ClearingWorkbenchPage as unknown as {
+        setup: (props: Record<string, never>, ctx: { expose: () => void }) => ClearingSetupBindings;
+      }
+    ).setup;
+    const vm = scope.run(() => setupFn({}, { expose: () => undefined }))!;
+    await vm.loadInitial();
+    await flush();
+
+    // 默认在「全部可见项目」下为外部项目新建事项，不擅自切走筛选并同步重拉列表/选项/档案
+    expect(vm.selectedProjectId.value).toBe("");
+    mocks.fetchClearingCases.mockClear();
+    mocks.fetchAuthorityOptions.mockClear();
+    mocks.fetchProjectOperatingProfile.mockClear();
+
+    vm.openCaseCreate();
+    vm.caseForm.projectId = "proj-ext-1";
+    vm.caseForm.governedSubjectKey = "管理费";
+    vm.caseForm.authoritativeGrossCapYuan = "1000";
+    await vm.saveCase();
+    await flush();
+
+    expect(clearingApi.createClearingCase).toHaveBeenCalledTimes(1);
+    expect(vm.selectedProjectId.value).toBe("");
+    expect(mocks.fetchClearingCases).toHaveBeenCalledWith(undefined);
+    expect(mocks.fetchAuthorityOptions).toHaveBeenCalledWith(undefined);
     scope.stop();
   });
 });

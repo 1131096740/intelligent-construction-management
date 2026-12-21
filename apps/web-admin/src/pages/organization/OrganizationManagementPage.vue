@@ -34,7 +34,18 @@
       theme="error"
       :title="directoryMessage"
       :close="false"
-    />
+    >
+      <template #operation>
+        <t-button
+          variant="outline"
+          size="small"
+          :loading="directoryLoading"
+          @click="loadDirectory"
+        >
+          重试
+        </t-button>
+      </template>
+    </t-alert>
 
     <t-alert
       v-if="savedMessage"
@@ -84,7 +95,7 @@
 
       <div v-show="activeSection === 'users'" class="org-tab-pane">
         <t-alert
-          v-if="!directoryLoading && directory.summary.departments === 0 && capabilities?.canManageDepartments"
+          v-if="isZeroDepartmentState && capabilities?.canManageDepartments"
           theme="info"
           class="org-empty-dept-guide"
           title="尚未创建任何部门"
@@ -586,7 +597,10 @@ const manageablePositions = computed(() => directory.positions.filter((position)
 const initialRoleOptions = computed(() => manageablePositions.value.filter((position) => position.key !== "super_admin").map((position) => ({ label: position.name, value: position.key })));
 const activeProjectOptions = computed(() => activeOrganizationProjectOptions(directory.projects));
 const manageableDepartmentOptions = computed(() => flatDepartments.value.filter((department) => department.isActive && capabilities.value?.manageableDepartmentIds.includes(department.id)).map((department) => ({ label: department.path, value: department.id })));
-const isZeroDepartmentState = computed(() => !directoryLoading.value && directory.summary.departments === 0);
+const directoryLoaded = ref(false);
+const isZeroDepartmentState = computed(
+  () => !directoryLoading.value && !directoryMessage.value && directoryLoaded.value && directory.summary.departments === 0
+);
 function openDepartment(department?: FlatOrganizationDepartment) { selectedUser.value = undefined; selectedDepartment.value = department; detailsVisible.value = true; }
 function openDepartmentFromUserCreation() { createUserVisible.value = false; openDepartment(); }
 async function openUser(user: OrganizationDirectoryUser) {
@@ -728,6 +742,7 @@ async function loadDirectory() {
       if (user && canManagePersonnel(user.id)) { personnelUser.value = user; pendingPersonnel.value = true; personnelVisible.value = true; }
     }
     applicationRefreshKey.value += 1;
+    directoryLoaded.value = true;
     directoryMessage.value = "";
   } catch (error) {
     capabilities.value = null;

@@ -59,6 +59,7 @@ function compileFundAccountsPage(mocks: {
   routeParams?: Record<string, string>;
   routeQuery?: Record<string, string>;
   globalRoleKeys?: string[];
+  onSavedRef?: { emit?: () => void };
 }): Vue.Component {
   const source = fs.readFileSync(path.join(srcRoot, "pages/funds/FundAccountsPage.vue"), "utf8");
   const { descriptor } = parse(source, { filename: "FundAccountsPage.vue" });
@@ -168,6 +169,17 @@ function compileFundAccountsPage(mocks: {
     }
     if (name === "../../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-fd", globalRoleKeys: mocks.globalRoleKeys ?? ["finance_director"] } }) };
     if (name === "../../components/JgWorkbenchShell.vue") return { default: shell };
+    if (name === "./FundAccountAdvanceReceipt.vue" && mocks.onSavedRef) {
+      return {
+        default: defineComponent({
+          emits: ["saved"],
+          setup(_props, { emit }) {
+            mocks.onSavedRef!.emit = () => emit("saved");
+            return () => null;
+          }
+        })
+      };
+    }
     if (name.endsWith(".vue")) return { default: noop };
     throw new Error(`Unexpected dependency: ${name}`);
   }, exports);
@@ -269,6 +281,7 @@ function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
         props.header ? h("span", {}, String(props.header)) : null,
         slots.label?.(),
         slots.default?.(),
+        slots.operation?.(),
         slots.footer?.()
       ]);
     }
@@ -839,6 +852,146 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     await flush();
     expect(findNodes(root, (node) => node.tag === "TSkeleton")).toHaveLength(0);
     expect(findNodes(root, (node) => node.tag === "article").length).toBeGreaterThan(0);
+    app.unmount();
+  });
+
+  it("待办角标接口失败时展示明确错误与重试按钮，且不把已有角标计数静默归零", async () => {
+    const fetchFundAccountTabBadges = vi.fn()
+      .mockResolvedValueOnce({
+        offlineBackfills: { pending: 2, returned: 0 },
+        cashReturns: { pending: 0, returned: 0 },
+        advances: { pending: 0, returned: 0 },
+        nonOpIncomes: { pending: 0, returned: 0 },
+        companyPoolReceipts: { pending: 0, returned: 0 },
+        legacyDebtOffsets: { pending: 0 },
+        principalBackfills: { pending: 0, returned: 0 },
+        bankFees: { pending: 0, returned: 0 }
+      })
+      .mockRejectedValueOnce(new Error("badges network error"))
+      .mockResolvedValueOnce({
+        offlineBackfills: { pending: 3, returned: 0 },
+        cashReturns: { pending: 0, returned: 0 },
+        advances: { pending: 0, returned: 0 },
+        nonOpIncomes: { pending: 0, returned: 0 },
+        companyPoolReceipts: { pending: 0, returned: 0 },
+        legacyDebtOffsets: { pending: 0 },
+        principalBackfills: { pending: 0, returned: 0 },
+        bankFees: { pending: 0, returned: 0 }
+      });
+
+    const onSavedRef: { emit?: () => void } = {};
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel()),
+      fetchFundAccountTabBadges,
+      fetchFundReview: vi.fn(),
+      onSavedRef
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    // 首次成功：1 条余额更正 + 2 条线下补录 = 3
+    let summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(collectText(summaryBar)).toContain("3 条待财务主管复核");
+
+    // 通过子组件 @saved 触发真实刷新，此时角标接口失败：必须保留原角标 3，并弹出带重试按钮的错误提示
+    expect(onSavedRef.emit).toBeDefined();
+    onSavedRef.emit!();
+    await flush();
+
+    summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(collectText(summaryBar)).toContain("3 条待财务主管复核");
+
+    const badgeErrorAlert = findNodes(root, (node) => node.tag === "TAlert" && node.props["aria-label"] === "待办角标读取失败提醒")[0];
+    expect(badgeErrorAlert).toBeDefined();
+    const retryBtn = findNodes(badgeErrorAlert, (node) => node.tag === "TButton" && collectText(node).includes("重试"))[0];
+    expect(retryBtn).toBeDefined();
+
+    // 点击重试恢复并更新为 1 + 3 = 4
+    (retryBtn.props.onClick as () => void)();
+    await flush();
+    expect(findNodes(root, (node) => node.tag === "TAlert" && node.props["aria-label"] === "待办角标读取失败提醒")).toHaveLength(0);
+    summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(collectText(summaryBar)).toContain("4 条待财务主管复核");
+    app.unmount();
+  });
+
+  it("展开待办懒加载明细部分失败时保留原待办角标不跳 0，并展示失败明细与重试按钮", async () => {
+    const fetchFundAccountTabBadges = vi.fn().mockResolvedValue({
+      offlineBackfills: { pending: 0, returned: 0 },
+      cashReturns: { pending: 0, returned: 0 },
+      advances: { pending: 0, returned: 0 },
+      nonOpIncomes: { pending: 0, returned: 0 },
+      companyPoolReceipts: { pending: 0, returned: 0 },
+      legacyDebtOffsets: { pending: 0 },
+      principalBackfills: { pending: 0, returned: 0 },
+      bankFees: { pending: 2, returned: 0 }
+    });
+    const fetchBankFees = vi.fn()
+      .mockRejectedValueOnce(new Error("bank fee timeout"))
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: "bf-1",
+            code: "SXF-001",
+            companyName: "建工一公司",
+            feeCategoryLabel: "账户管理费",
+            amountYuan: "30.00",
+            occurredOn: "2026-12-10",
+            createdBy: { id: "u-1", name: "出纳", phone: "13800000001" },
+            availableActions: { canConfirm: true, canResubmit: false }
+          },
+          {
+            id: "bf-2",
+            code: "SXF-002",
+            companyName: "建工一公司",
+            feeCategoryLabel: "短信费",
+            amountYuan: "15.00",
+            occurredOn: "2026-12-11",
+            createdBy: { id: "u-1", name: "出纳", phone: "13800000001" },
+            availableActions: { canConfirm: true, canResubmit: false }
+          }
+        ]
+      });
+
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel()),
+      fetchFundAccountTabBadges,
+      fetchFundReview: vi.fn(),
+      fetchBankFees
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    // 1 条余额更正 + 2 条银行扣费 = 3
+    let summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(collectText(summaryBar)).toContain("3 条待财务主管复核");
+
+    // 展开后银行扣费接口失败：角标绝不能从 3 静默掉到 1，并显示带重试按钮的错误提示
+    const expandBtn = findNodes(summaryBar, (node) => node.tag === "TButton" && collectText(node).includes("展开待办明细"))[0];
+    (expandBtn.props.onClick as () => void)();
+    await flush();
+
+    summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(collectText(summaryBar)).toContain("3 条待财务主管复核");
+    const detailErrorAlert = findNodes(summaryBar, (node) => node.tag === "TAlert" && node.props["aria-label"] === "待办明细读取失败提醒")[0];
+    expect(detailErrorAlert).toBeDefined();
+    expect(String(detailErrorAlert.props.message)).toContain("待复核历史银行扣费");
+
+    // 点击重试恢复并展示明细
+    const retryBtn = findNodes(detailErrorAlert, (node) => node.tag === "TButton" && collectText(node).includes("重试"))[0];
+    expect(retryBtn).toBeDefined();
+    (retryBtn.props.onClick as () => void)();
+    await flush();
+
+    expect(findNodes(root, (node) => node.tag === "TAlert" && node.props["aria-label"] === "待办明细读取失败提醒")).toHaveLength(0);
+    expect(collectText(root)).toContain("SXF-001");
+    expect(collectText(root)).toContain("SXF-002");
     app.unmount();
   });
 });
