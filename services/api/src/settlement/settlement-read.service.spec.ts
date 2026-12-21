@@ -1670,4 +1670,55 @@ describe("SettlementReadService", () => {
     expect(internals.archiveFileStatusLabel("superseded")).toBe("已替代");
     expect(internals.archiveFileStatusLabel("unknown_archive_state")).toBe("状态待确认");
   });
+
+  it("never misreports negative or zero payable settlements as fully requested or waiting for retention", () => {
+    const service = new SettlementReadService({} as never);
+    const internals = service as unknown as {
+      payableBalanceState: (
+        settlement: { status: string; payableAmountCents?: bigint | null },
+        requestedAmountCents?: bigint
+      ) => "available" | "exhausted" | "non_payable_negative" | "non_payable_zero";
+      nextActionLabel: (
+        status: string,
+        generationFailed?: boolean,
+        hasRemainingPayable?: boolean | "available" | "exhausted" | "non_payable_negative" | "non_payable_zero"
+      ) => string;
+      paymentBlockMessage: (
+        status: string,
+        hasRemainingPayable?: boolean | "available" | "exhausted" | "non_payable_negative" | "non_payable_zero",
+        retentionWithheldCents?: bigint
+      ) => string;
+    };
+
+    const negState = internals.payableBalanceState(
+      { status: "effective", payableAmountCents: -500_000n },
+      undefined
+    );
+    expect(negState).toBe("non_payable_negative");
+    expect(internals.nextActionLabel("effective", false, negState)).toContain("负数/追回款");
+    expect(internals.nextActionLabel("effective", false, negState)).not.toContain("已全部申请");
+    const negBlock = internals.paymentBlockMessage("effective", negState, 0n);
+    expect(negBlock).toContain("负数/追回款");
+    expect(negBlock).not.toContain("已全部发起付款申请");
+    expect(negBlock).not.toContain("质保金");
+
+    const zeroState = internals.payableBalanceState(
+      { status: "effective", payableAmountCents: 0n },
+      0n
+    );
+    expect(zeroState).toBe("non_payable_zero");
+    expect(internals.nextActionLabel("effective", false, zeroState)).not.toContain("已全部申请");
+    const zeroBlock = internals.paymentBlockMessage("effective", zeroState, 0n);
+    expect(zeroBlock).toContain("¥0.00");
+    expect(zeroBlock).not.toContain("已全部发起付款申请");
+    expect(zeroBlock).not.toContain("质保金");
+
+    const exhaustedWithRetention = internals.payableBalanceState(
+      { status: "effective", payableAmountCents: 800_000n },
+      800_000n
+    );
+    expect(exhaustedWithRetention).toBe("exhausted");
+    expect(internals.paymentBlockMessage("effective", exhaustedWithRetention, 200_000n)).toContain("质保金");
+    expect(internals.paymentBlockMessage("effective", exhaustedWithRetention, 0n)).not.toContain("质保金");
+  });
 });

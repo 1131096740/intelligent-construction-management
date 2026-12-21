@@ -711,7 +711,7 @@ function show(row: SignedSettlementRow) {
   lastSelectedContractKey = contractKey.value;
   number.value = row.number ?? "";
   amount.value = row.amountYuan ?? "";
-  attachments.value = [...row.attachments];
+  attachments.value = [...(row.attachments ?? [])];
   localFilesByFileId.value = {};
   uploadingLocalItems.value = [];
   compressionFeedback.value = "";
@@ -848,7 +848,7 @@ function addFiles(event: Event) {
 }
 
 function isSavedAttachment(fileId: string) {
-  return selected.value?.attachments.some(file => file.fileId === fileId) === true;
+  return (selected.value?.attachments ?? []).some(file => file.fileId === fileId);
 }
 
 function removeFile(id: string) {
@@ -909,8 +909,16 @@ function withdrawPending() {
   return run(async () => {
     if (!overview.value?.canRegister) return;
     if (!selected.value || !projectId.value) return;
-    const withdrawn = await withdrawSignedSettlement(projectId.value, selected.value);
-    selected.value = withdrawn;
+    const previous = selected.value;
+    const withdrawn = await withdrawSignedSettlement(projectId.value, previous);
+    const nextAttachments = withdrawn.attachments ?? previous.attachments ?? [];
+    selected.value = {
+      ...previous,
+      ...withdrawn,
+      attachments: nextAttachments,
+      canReadAttachments: withdrawn.canReadAttachments ?? previous.canReadAttachments ?? false
+    };
+    attachments.value = [...nextAttachments];
     notice.value = "已撤回为草稿，可修改后重新提交复核";
     rows.value = await fetchSignedSettlements(projectId.value);
   });

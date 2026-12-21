@@ -710,18 +710,25 @@ export class SettlementReadService {
     return result;
   }
 
-  private hasRemainingPayableBalance(
+  private payableBalanceState(
     settlement: { status: string; payableAmountCents?: bigint | null },
     requestedAmountCents?: bigint
-  ): boolean {
+  ): "available" | "exhausted" | "non_payable_negative" | "non_payable_zero" {
     if (!["effective", "partially_paid"].includes(settlement.status)) {
-      return true;
+      return "available";
     }
-    if (settlement.payableAmountCents == null || requestedAmountCents === undefined) {
-      return true;
+    if (settlement.payableAmountCents == null) {
+      return "available";
     }
     const payable = dbMoneyToBigInt(settlement.payableAmountCents, "本期可付金额");
-    return payable - requestedAmountCents > 0n;
+    if (payable < 0n) {
+      return "non_payable_negative";
+    }
+    if (payable === 0n) {
+      return "non_payable_zero";
+    }
+    const requested = requestedAmountCents ?? 0n;
+    return payable - requested > 0n ? "available" : "exhausted";
   }
 
   async listRecent(
@@ -770,7 +777,7 @@ export class SettlementReadService {
     const rows = settlements.map((settlement) => {
       const contract = contractById.get(settlement.contractId);
       const termsVersion = termsById.get(settlement.paymentTermsVersionId);
-      const hasRemainingPayable = this.hasRemainingPayableBalance(
+      const payableState = this.payableBalanceState(
         settlement,
         requestedBySettlementId.get(settlement.id)
       );
@@ -786,7 +793,7 @@ export class SettlementReadService {
           status: settlement.status
         },
         settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null,
-        hasRemainingPayable
+        payableState
       );
     });
     await this.attachPendingHandlersToRows(rows, internalOptions?.actorUserId);
@@ -1019,7 +1026,7 @@ export class SettlementReadService {
       selectedSettlements.map((s) => s.id)
     );
     const formalRows = selectedSettlements.map((settlement) => {
-      const hasRemainingPayable = this.hasRemainingPayableBalance(
+      const payableState = this.payableBalanceState(
         settlement,
         requestedBySettlementId.get(settlement.id)
       );
@@ -1037,7 +1044,7 @@ export class SettlementReadService {
           lifecycleUpdatedAt: settlement.updatedAt.toISOString()
         },
         settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null,
-        hasRemainingPayable
+        payableState
       );
       sortMetaByRow.set(row, {
         createdAtMs: (settlement.createdAt ?? settlement.updatedAt).getTime(),
@@ -1464,14 +1471,18 @@ export class SettlementReadService {
         : await this.approvalForms.downloadAvailability("settlement", settlement.id, actorUserId)
       : undefined;
     const payableAmountCents = settlement.payableAmountCents ?? null;
-    const hasRemainingPayable =
-      !["effective", "partially_paid"].includes(settlement.status) ||
-      payableAmountCents === null ||
-      dbMoneyToBigInt(payableAmountCents, "本期可付金额") - paymentActivity.requestedAmountCents > 0n;
+    const payableState = this.payableBalanceState(
+      settlement,
+      paymentActivity.requestedAmountCents
+    );
+    const hasRemainingPayable = payableState === "available";
+    const payableAmountBigInt =
+      payableAmountCents !== null ? dbMoneyToBigInt(payableAmountCents, "本期可付金额") : null;
     const retentionWithheldCents =
-      payableAmountCents !== null &&
-      dbMoneyToBigInt(settlement.amountCents, "结算金额") > dbMoneyToBigInt(payableAmountCents, "本期可付金额")
-        ? dbMoneyToBigInt(settlement.amountCents, "结算金额") - dbMoneyToBigInt(payableAmountCents, "本期可付金额")
+      payableAmountBigInt !== null &&
+      payableAmountBigInt > 0n &&
+      dbMoneyToBigInt(settlement.amountCents, "结算金额") > payableAmountBigInt
+        ? dbMoneyToBigInt(settlement.amountCents, "结算金额") - payableAmountBigInt
         : 0n;
     const availableActions = this.settlementActions(
       settlement.status,
@@ -1530,7 +1541,7 @@ export class SettlementReadService {
         { label: "责任部门", value: "合同部" },
         {
           label: "下一步动作",
-          value: this.nextActionLabel(settlement.status, generationFailed, hasRemainingPayable),
+          value: this.nextActionLabel(settlement.status, generationFailed, payableState),
           tone: status.tone
         }
       ],
@@ -1580,7 +1591,7 @@ export class SettlementReadService {
       ),
       paymentBlockMessage: this.paymentBlockMessage(
         settlement.status,
-        hasRemainingPayable,
+        payableState,
         retentionWithheldCents
       ),
       archiveFiles,
@@ -2149,13 +2160,25 @@ export class SettlementReadService {
   private nextActionLabel(
     status: string,
     generationFailed = false,
-    hasRemainingPayable = true
+    hasRemainingPayable: boolean | "available" | "exhausted" | "non_payable_negative" | "non_payable_zero" = true
   ): string {
     if (status === "pending_generation" && generationFailed) {
       return "审批结果不受影响，请合同部主管重试生成";
     }
-    if ((status === "effective" || status === "partially_paid") && !hasRemainingPayable) {
-      return "本期可付已全部申请（待财务付款）";
+    const payableState =
+      typeof hasRemainingPayable === "boolean"
+        ? (hasRemainingPayable ? "available" : "exhausted")
+        : hasRemainingPayable;
+    if (status === "effective" || status === "partially_paid") {
+      if (payableState === "non_payable_negative") {
+        return "无需付款申请（负数/追回款结算，请按回收或抵扣办理）";
+      }
+      if (payableState === "non_payable_zero") {
+        return "无需付款申请（本期应付金额为 ¥0.00）";
+      }
+      if (payableState === "exhausted") {
+        return "本期可付已全部申请（待财务付款）";
+      }
     }
     const labels: Record<string, string> = {
       in_approval: "查看历史审批",
@@ -2344,13 +2367,25 @@ export class SettlementReadService {
 
   private paymentBlockMessage(
     status: string,
-    hasRemainingPayable = true,
+    hasRemainingPayable: boolean | "available" | "exhausted" | "non_payable_negative" | "non_payable_zero" = true,
     retentionWithheldCents = 0n
   ): string {
-    if ((status === "effective" || status === "partially_paid") && !hasRemainingPayable) {
-      return retentionWithheldCents > 0n
-        ? "本期可付金额已全部发起付款申请，当前剩余可申请余额为 ¥0.00（未到期质保金待质保期满后按约定办理）。"
-        : "本期可付金额已全部发起付款申请，当前剩余可申请余额为 ¥0.00。";
+    const payableState =
+      typeof hasRemainingPayable === "boolean"
+        ? (hasRemainingPayable ? "available" : "exhausted")
+        : hasRemainingPayable;
+    if (status === "effective" || status === "partially_paid") {
+      if (payableState === "non_payable_negative") {
+        return "本结算为负数/追回款结算，无正向可付金额，暂不可发起付款申请；请按结算退款或抵扣流程办理。";
+      }
+      if (payableState === "non_payable_zero") {
+        return "本期可付金额为 ¥0.00，无正向可付余额，暂不可发起付款申请。";
+      }
+      if (payableState === "exhausted") {
+        return retentionWithheldCents > 0n
+          ? "本期可付金额已全部发起付款申请，当前剩余可申请余额为 ¥0.00（未到期质保金待质保期满后按约定办理）。"
+          : "本期可付金额已全部发起付款申请，当前剩余可申请余额为 ¥0.00。";
+      }
     }
     if (status === "effective") {
       return "结算已生效，可按绑定付款条款版本创建付款申请；付款比例和账期必须追溯当前版本。";
@@ -2400,7 +2435,7 @@ export class SettlementReadService {
     project?: { name: string } | null,
     lifecycle: Record<string, unknown> = {},
     initiatorName?: string | null,
-    hasRemainingPayable = true
+    hasRemainingPayable: boolean | "available" | "exhausted" | "non_payable_negative" | "non_payable_zero" = true
   ) {
     const status = this.statusView(settlement.status);
     const nextAction = this.nextActionLabel(settlement.status, false, hasRemainingPayable);

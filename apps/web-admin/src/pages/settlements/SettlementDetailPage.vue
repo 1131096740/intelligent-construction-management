@@ -774,8 +774,9 @@ import {
   formatSettlementTriggerCondition,
   isGovernedSettlementEvidence,
   isSettlementDraftExcelAvailable,
+  isSettlementNonPayable,
   isSettlementRemainingRequestableExhausted,
-  SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE,
+  settlementNoPayableMessage,
   settlementAttachmentTemplates,
   settlementDetailTabs,
   settlementLineColumns,
@@ -876,8 +877,9 @@ const settlementDetailHeaderView = computed(() => {
     settlementBaseInfoView.value
   );
   const nextStep =
-    settlementRemainingRequestableExhausted.value && /创建付款申请/.test(header.nextStep)
-      ? SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE
+    (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) &&
+    /创建付款申请/.test(header.nextStep)
+      ? settlementNoPayableReason.value
       : header.nextStep;
   return {
     ...header,
@@ -916,23 +918,35 @@ const settlementPayableCalculationView = computed(() => settlementDetail.value?.
   items: [],
   note: "详情读取成功后显示本期可付金额、已申请付款、已实付和剩余可申请金额。"
 });
+const settlementNonPayableState = computed(() =>
+  isSettlementNonPayable(settlementPayableCalculationView.value.items)
+);
 const settlementRemainingRequestableExhausted = computed(() =>
   isSettlementRemainingRequestableExhausted(settlementPayableCalculationView.value.items)
+);
+const settlementNoPayableReason = computed(() =>
+  settlementNoPayableMessage(settlementPayableCalculationView.value.items)
 );
 const settlementLinesView = computed(() => settlementDetail.value?.settlementLines ?? []);
 const settlementPaymentBlockMessageView = computed(() => {
   const rawMessage =
     settlementDetail.value?.paymentBlockMessage ?? "详情读取成功后显示付款申请规则。";
   if (
-    settlementRemainingRequestableExhausted.value &&
+    settlementNonPayableState.value !== null &&
+    /全额|质保金|可按绑定付款条款|可按剩余可付/.test(rawMessage)
+  ) {
+    return settlementNoPayableReason.value;
+  }
+  if (
+    (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) &&
     !/尚未|不可|暂不可|未生效|阻塞|限制/.test(rawMessage)
   ) {
-    return SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE;
+    return settlementNoPayableReason.value;
   }
   return rawMessage;
 });
 const settlementPaymentBlocked = computed(() =>
-  /尚未|不可|暂不可|未生效|阻塞|限制/.test(settlementPaymentBlockMessageView.value)
+  /尚未|不可|暂不可|未生效|阻塞|限制|无需发起付款申请/.test(settlementPaymentBlockMessageView.value)
 );
 const settlementDualStatusSummary = computed(() => {
   const steps = settlementEffectivenessStepsView.value;
@@ -984,11 +998,12 @@ const settlementArchiveRecordOptions = computed(() => settlementArchiveFilesView
 })));
 const settlementAvailableActionsView = computed(() =>
   (settlementDetail.value?.availableActions ?? []).map((action) =>
-    settlementRemainingRequestableExhausted.value && action.key === "create_payment"
+    (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) &&
+    action.key === "create_payment"
       ? {
           ...action,
           enabled: false,
-          disabledReason: SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE
+          disabledReason: settlementNoPayableReason.value
         }
       : action
   )
@@ -1003,7 +1018,10 @@ const canRegenerateSettlementSignatureEvidence = computed(() =>
 const settlementHeaderPrimaryAction = computed(() => {
   const primaryAction = settlementDetail.value?.primaryAction;
   if (!primaryAction) return null;
-  if (settlementRemainingRequestableExhausted.value && primaryAction === "create_payment") {
+  if (
+    (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) &&
+    primaryAction === "create_payment"
+  ) {
     return null;
   }
   const action = settlementActionByKey.value.get(primaryAction);

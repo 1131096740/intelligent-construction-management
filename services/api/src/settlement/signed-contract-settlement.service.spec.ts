@@ -844,9 +844,10 @@ describe("已签结算金额边界与草稿删除/待复核撤回", () => {
     await expect(svc.deleteDraft("project", "s-confirmed", "staff", 3)).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it("原制单人可撤回待复核结算至草稿并递增版本号写审计，非本人/非待复核均拦截", async () => {
+  it("原制单人可撤回待复核结算至草稿并递增版本号写审计，返回完整附件与读取权限，非本人/非待复核均拦截", async () => {
     const { svc, tx } = fixture();
     const auditCreate = jest.fn().mockResolvedValue({ id: "audit-2" });
+    const createdAt = new Date("2026-12-20T01:00:00.000Z");
     Object.assign(tx, {
       auditLog: { create: auditCreate },
       signedContractSettlement: {
@@ -859,7 +860,19 @@ describe("已签结算金额边界与草稿删除/待复核撤回", () => {
           number: "JS-PEND",
           amountYuan: new Prisma.Decimal("200.0000"),
           state: "pending_review",
-          revision: 3
+          revision: 3,
+          confirmationNo: null,
+          createdAt,
+          attachments: [
+            {
+              fileId: "file-2",
+              file: { id: "file-2", originalName: "b.pdf", mimeType: "application/pdf" }
+            },
+            {
+              fileId: "file-1",
+              file: { id: "file-1", originalName: "a.png", mimeType: "image/png" }
+            }
+          ]
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       }
@@ -871,8 +884,21 @@ describe("已签结算金额边界与草稿删除/待复核撤回", () => {
       id: "s-pending",
       state: "draft",
       revision: 4,
+      amountYuan: "200.0000",
+      createdAt: createdAt.toISOString(),
+      submittedAt: null,
+      reviewedAt: null,
+      reviewedByUserId: null,
+      reviewReason: null,
+      confirmationNo: null,
+      attachments: [
+        { fileId: "file-1", originalName: "a.png", mimeType: "image/png" },
+        { fileId: "file-2", originalName: "b.pdf", mimeType: "application/pdf" }
+      ],
       canUpdate: true,
-      canReview: false
+      canReview: false,
+      canReadAttachments: true,
+      selfReview: true
     });
     expect(auditCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({

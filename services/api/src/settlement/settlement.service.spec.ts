@@ -3455,6 +3455,66 @@ describe("SettlementService", () => {
       status: 400,
       message: "已生效结算不支持导出草稿表格，请下载正式归档件"
     });
+
+    for (const status of ["draft", "rejected", "withdrawn"]) {
+      tx.settlement.findUnique.mockResolvedValueOnce({ id: `settlement-${status}`, status });
+      await expect(settlementService.exportDraftExcel(`settlement-${status}`, "contract-staff-1")).rejects.toMatchObject({
+        status: 400,
+        message: "当前结算单不是审批中或审批退回状态，不能导出草稿明细表。请在结算发起或退回后再导出"
+      });
+    }
+  });
+
+  it("allows draft settlement Excel export for in_approval settlements matching the 审批中 status label", async () => {
+    const tx = {
+      settlement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "settlement-in-approval",
+          projectId: "project-1",
+          contractId: "contract-1",
+          contractVersionId: "contract-version-1",
+          paymentTermsVersionId: "terms-1",
+          code: "JS-2026-099",
+          periodLabel: "2026-07",
+          status: "in_approval",
+          amountCents: 100_000n,
+          payableAmountCents: 100_000n,
+          paidAmountCents: 0n,
+          isFinal: false,
+          finalCumulativeAmountCents: null
+        }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "contract-1",
+          code: "HT-2026-009",
+          name: "测试合同",
+          counterparty: "测试乙方",
+          companyEntityName: "测试甲方"
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "project-1",
+          name: "测试项目"
+        })
+      },
+      settlementLine: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      }
+    };
+    attachApprovalSignatureFixture(tx);
+    const prisma = {
+      $transaction: jest.fn(async (callback) => callback(tx))
+    };
+    const settlementService = new SettlementService(prisma as never, audit as never);
+
+    const result = await settlementService.exportDraftExcel("settlement-in-approval", "contract-staff-1");
+    expect(result.fileName).toBe("JS-2026-099-结算单-草稿.xlsx");
   });
 
   it("exports approval signature rows with frozen node names, role labels, and approver names", async () => {

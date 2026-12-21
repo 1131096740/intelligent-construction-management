@@ -2603,11 +2603,11 @@ export class SettlementService {
         throw new NotFoundException("结算单不存在，无法导出结算明细表。请刷新结算台账后重试");
       }
 
-      if (!["approval_pending", "approval_rejected"].includes(settlement.status)) {
+      if (!["approval_pending", "in_approval", "approval_rejected"].includes(settlement.status)) {
         if (["effective", "partially_paid", "paid"].includes(settlement.status)) {
           throw new BadRequestException("已生效结算不支持导出草稿表格，请下载正式归档件");
         }
-        throw new BadRequestException("当前结算单不是待审批或已退回状态，不能导出草稿明细表。请在结算发起或退回后再导出");
+        throw new BadRequestException("当前结算单不是审批中或审批退回状态，不能导出草稿明细表。请在结算发起或退回后再导出");
       }
 
       return this.loadSettlementDocumentInput(tx, settlement.id, true);

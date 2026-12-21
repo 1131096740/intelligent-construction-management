@@ -48,6 +48,11 @@ type SignedSettlementBindings = {
   invoiceSlotDraft: Ref<{ invoiceType: string; invoiceNumber: string; taxRatePercent: string }>;
   handleContractChange: () => unknown;
   show: (row: Record<string, unknown>) => void;
+  hasUnsavedSettlementDraft: Ref<boolean>;
+  isSavedAttachment: (fileId: string) => boolean;
+  attachments: Ref<Array<{ fileId: string; originalName: string; mimeType: string }>>;
+  selected: Ref<Record<string, unknown> | undefined>;
+  overview: Ref<{ canRegister: boolean } | undefined>;
 };
 
 function setupPage() {
@@ -189,5 +194,45 @@ describe("SignedContractSettlementPage UX polish", () => {
     expect(page).toContain("rejectDialogReasonError");
     expect(page).toMatch(/catch \(failure\) \{\s*notice\.value = "";/u);
     expect(page).toContain("formatYuanDisplay(amount.value.trim() || row.amountYuan || \"0.00\")");
+  });
+
+  it("handles missing attachments safely without crashing or marking a withdrawn draft dirty", () => {
+    const { bindings, scope } = setupPage();
+    bindings.overview.value = { canRegister: true };
+    bindings.attachments.value = [
+      { fileId: "file-1", originalName: "signed.pdf", mimeType: "application/pdf" }
+    ];
+    bindings.selected.value = {
+      id: "s-1",
+      contractKind: "downstream",
+      contractId: "con-1",
+      number: "JS-001",
+      amountYuan: "1000.0000",
+      state: "draft",
+      revision: 2,
+      canUpdate: true,
+      canReview: false
+    };
+
+    expect(() => bindings.isSavedAttachment("file-1")).not.toThrow();
+    expect(bindings.isSavedAttachment("file-1")).toBe(false);
+    expect(() => bindings.show({
+      id: "s-2",
+      contractKind: "downstream",
+      contractId: "con-2",
+      number: "JS-002",
+      amountYuan: "2000.0000",
+      state: "draft",
+      revision: 1,
+      canUpdate: true,
+      canReview: false
+    })).not.toThrow();
+    expect(bindings.attachments.value).toEqual([]);
+    expect(bindings.hasUnsavedSettlementDraft.value).toBe(false);
+
+    expect(page).toContain("withdrawn.attachments ?? previous.attachments ?? []");
+    expect(page).toContain("withdrawn.canReadAttachments ?? previous.canReadAttachments ?? false");
+
+    scope.stop();
   });
 });
