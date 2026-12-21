@@ -40226,10 +40226,10 @@
             "sourceFile": "services/api/src/spot-procurement/spot-procurement-payment.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
-            "guardAuthorization": "project_action",
+            "guardAuthorization": "authenticated_only",
             "isPublic": false,
             "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.payment.submit"
+            "requiredProjectAction": null
           },
           "productionConsumers": [
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -40291,10 +40291,10 @@
             "sourceFile": "services/api/src/spot-procurement/spot-procurement-payment.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
-            "guardAuthorization": "project_action",
+            "guardAuthorization": "authenticated_only",
             "isPublic": false,
             "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.payment.submit"
+            "requiredProjectAction": null
           },
           "productionConsumers": [
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -40356,10 +40356,10 @@
             "sourceFile": "services/api/src/spot-procurement/spot-procurement-payment.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
-            "guardAuthorization": "project_action",
+            "guardAuthorization": "authenticated_only",
             "isPublic": false,
             "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.payment.submit"
+            "requiredProjectAction": null
           },
           "productionConsumers": [
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -41184,10 +41184,10 @@
             "sourceFile": "services/api/src/spot-procurement/spot-procurement-payment.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
-            "guardAuthorization": "project_action",
+            "guardAuthorization": "authenticated_only",
             "isPublic": false,
             "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.payment.submit"
+            "requiredProjectAction": null
           },
           "productionConsumers": [
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -41314,10 +41314,10 @@
             "sourceFile": "services/api/src/spot-procurement/spot-procurement-payment.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
-            "guardAuthorization": "project_action",
+            "guardAuthorization": "authenticated_only",
             "isPublic": false,
             "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.payment.submit"
+            "requiredProjectAction": null
           },
           "productionConsumers": [
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
