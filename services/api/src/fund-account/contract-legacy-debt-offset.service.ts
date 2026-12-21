@@ -16,7 +16,10 @@ import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import {
+  COMPANY_ROLE_RESOLUTION_ERROR,
+  CompanyRoleResolverService
+} from "../auth/company-role-resolver.service";
 import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { PrismaService } from "../database/prisma.service";
@@ -1860,15 +1863,33 @@ export class ContractLegacyDebtOffsetService {
     let roles: RoleKey[];
     try {
       roles = await this.roles.resolveActiveRoleScopesInTransaction(tx, actorId);
-    } catch {
-      const user = await tx.user.findUnique({
-        where: { id: actorId },
-        select: { isActive: true }
-      });
-      if (!user?.isActive) {
-        throw new ForbiddenException("当前账号缺少有效公司级岗位");
+    } catch (error) {
+      if (error instanceof ForbiddenException) {
+        return null;
       }
-      return null;
+      if (
+        error instanceof Error &&
+        error.message === COMPANY_ROLE_RESOLUTION_ERROR
+      ) {
+        // CompanyRoleResolverService collapses both "no global positions" and DB
+        // failures into COMPANY_ROLE_RESOLUTION_ERROR. Re-read directly without
+        // catching DB errors so real faults propagate loudly.
+        const user = await tx.user.findUnique({
+          where: { id: actorId },
+          select: { isActive: true }
+        });
+        if (!user?.isActive) {
+          throw new ForbiddenException("当前账号缺少有效公司级岗位");
+        }
+        const globalAssignments = await tx.userPosition.findMany({
+          where: { userId: actorId, projectId: null },
+          select: { positionId: true }
+        });
+        if (globalAssignments.length === 0) {
+          return null;
+        }
+      }
+      throw error;
     }
     return roles.some((r) => LEGACY_DEBT_OFFSET_READ_ROLES.includes(r))
       ? roles
