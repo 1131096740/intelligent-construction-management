@@ -26,9 +26,11 @@ import {
   formatNetPairHeadline,
   formatReportYuan,
   isNonZeroYuan,
+  parseReportAmountNumber,
   reportAmountToneClass,
   resolveReportDrilldownTarget,
   sumReportYuanStrings,
+  summarizeRegisteredBalances,
   type CompanyMatrixGridRow
 } from "../finance-reports.helpers";
 
@@ -40,7 +42,10 @@ function mobileCompanyFacts(row: CompanySubledgerSummaryRow): JgMobileRecordFact
     {
       key: "registeredBalance",
       label: "银行实盘余额",
-      value: row.registeredBalanceYuan !== null ? formatReportYuan(row.registeredBalanceYuan) : "待核对"
+      value:
+        parseReportAmountNumber(row.registeredBalanceYuan) !== null
+          ? formatReportYuan(row.registeredBalanceYuan)
+          : "待核对"
     },
     { key: "confirmedRevenue", label: "已确认收入", amount: row.confirmedRevenueYuan },
     { key: "confirmedCost", label: "已确认成本", amount: row.confirmedCostYuan },
@@ -95,6 +100,7 @@ const report = ref<CompaniesMatrixResponse | null>(null);
 interface CompanyKpiCard {
   label: string;
   value: string;
+  meta?: string;
   tone: string;
   hint: string;
   to: RouteLocationRaw | null;
@@ -104,21 +110,25 @@ const summaryCards = computed<CompanyKpiCard[]>(() => {
   if (!report.value) return [];
   const companies = report.value.companies;
   const projectQuery = buildReportDrilldownQuery({ projectId: projectIdFilter.value });
-  const totalBalance = sumReportYuanStrings(companies.map((item) => item.registeredBalanceYuan));
+  const balanceSummary = summarizeRegisteredBalances(
+    companies.map((item) => item.registeredBalanceYuan)
+  );
   const totalProfit = sumReportYuanStrings(companies.map((item) => item.operatingProfitYuan));
   const totalUnpaid = sumReportYuanStrings(companies.map((item) => item.unpaidPayableYuan));
   const totalNetDebt = sumReportYuanStrings(report.value.netPairs.map((pair) => pair.netAmountYuan));
   const rawCards: Array<{
     label: string;
     value: string;
+    meta?: string;
     tone: string;
     hint: string;
     to: RouteLocationRaw;
   }> = [
     {
       label: "银行实盘余额合计",
-      value: formatReportYuan(totalBalance),
-      tone: "fr-amount--brand",
+      value: balanceSummary.displayValue,
+      meta: balanceSummary.statusNote ?? undefined,
+      tone: balanceSummary.totalYuan === null ? "fr-amount--muted" : "fr-amount--brand",
       hint: "查看内部银行",
       to: { path: "/资金账户/内部银行总表", query: projectQuery }
     },
@@ -154,6 +164,7 @@ const summaryCards = computed<CompanyKpiCard[]>(() => {
     return {
       label: card.label,
       value: card.value,
+      meta: card.meta,
       tone: card.tone,
       hint: resolved.hint,
       to: resolved.to
@@ -312,6 +323,12 @@ onMounted(() => {
               >
                 {{ item.value }}
               </div>
+              <div
+                v-if="item.meta"
+                class="fr-kpi-card__meta"
+              >
+                {{ item.meta }}
+              </div>
               <div class="fr-kpi-card__hint">{{ item.hint }}</div>
             </t-card>
           </RouterLink>
@@ -332,6 +349,12 @@ onMounted(() => {
                 :class="item.tone"
               >
                 {{ item.value }}
+              </div>
+              <div
+                v-if="item.meta"
+                class="fr-kpi-card__meta"
+              >
+                {{ item.meta }}
               </div>
               <div class="fr-kpi-card__hint">{{ item.hint }}</div>
             </t-card>
@@ -384,7 +407,7 @@ onMounted(() => {
             <div class="fr-balance-cell">
               <span class="fr-mono fr-amount-strong">
                 {{
-                  row.registeredBalanceYuan !== null
+                  parseReportAmountNumber(row.registeredBalanceYuan) !== null
                     ? formatReportYuan(row.registeredBalanceYuan)
                     : "待核对"
                 }}
@@ -688,6 +711,12 @@ onMounted(() => {
   color: var(--jg-color-text-primary);
 }
 
+.fr-kpi-card__meta {
+  margin-top: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-warning);
+}
+
 .fr-kpi-card__hint {
   margin-top: var(--jg-space-xs);
   font-size: var(--jg-font-size-mini);
@@ -817,6 +846,10 @@ onMounted(() => {
 
 .fr-amount--neutral {
   color: var(--jg-color-text-primary);
+}
+
+.fr-amount--muted {
+  color: var(--jg-color-text-tertiary);
 }
 
 .fr-muted {

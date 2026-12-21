@@ -252,21 +252,87 @@ export function buildReportDrilldownQuery(
 }
 
 export function sumReportYuanStrings(values: ReadonlyArray<string | null | undefined>): string {
-  let totalMicro = 0n;
+  const parsed: Array<{ negative: boolean; whole: string; frac: string }> = [];
+  let maxScale = 2;
   for (const raw of values) {
     if (!raw) continue;
     const cleaned = raw.trim().replace(/[¥￥,\s]/gu, "");
-    const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(cleaned);
+    const match = /^([+-]?)(\d+)(?:\.(\d+))?$/u.exec(cleaned);
     if (!match) continue;
     const [, sign, whole, frac = ""] = match;
-    const magnitude = BigInt(whole) * 100n + BigInt(frac.padEnd(2, "0").slice(0, 2));
-    totalMicro += sign === "-" ? -magnitude : magnitude;
+    parsed.push({ negative: sign === "-", whole, frac });
+    if (frac.length > maxScale) {
+      maxScale = frac.length;
+    }
   }
-  const negative = totalMicro < 0n;
-  const abs = negative ? -totalMicro : totalMicro;
-  const whole = abs / 100n;
-  const cents = String(abs % 100n).padStart(2, "0");
-  return `${negative ? "-" : ""}${whole.toString()}.${cents}`;
+  let totalScaled = 0n;
+  for (const item of parsed) {
+    const scaleFactor = 10n ** BigInt(maxScale);
+    const fracScaled = BigInt((item.frac || "").padEnd(maxScale, "0"));
+    const magnitude = BigInt(item.whole) * scaleFactor + fracScaled;
+    totalScaled += item.negative ? -magnitude : magnitude;
+  }
+  const negative = totalScaled < 0n;
+  const absDigits = (negative ? -totalScaled : totalScaled).toString().padStart(maxScale + 1, "0");
+  const whole = absDigits.slice(0, -maxScale);
+  const fracRaw = absDigits.slice(-maxScale);
+  const fracTrimmed = fracRaw.replace(/0+$/u, "");
+  const frac = fracTrimmed.length >= 2 ? fracTrimmed : fracRaw.slice(0, 2).padEnd(2, "0");
+  return `${negative ? "-" : ""}${whole}.${frac}`;
+}
+
+export interface VerifiedBalanceAggregate {
+  verifiedCount: number;
+  pendingCount: number;
+  totalCount: number;
+  totalYuan: string | null;
+  displayValue: string;
+  statusNote: string | null;
+}
+
+export function summarizeRegisteredBalances(
+  values: ReadonlyArray<string | null | undefined>
+): VerifiedBalanceAggregate {
+  const verified: string[] = [];
+  let pendingCount = 0;
+  for (const raw of values) {
+    if (parseReportAmountNumber(raw) === null) {
+      pendingCount += 1;
+    } else {
+      verified.push(raw as string);
+    }
+  }
+  const totalCount = values.length;
+  const verifiedCount = verified.length;
+  if (totalCount > 0 && verifiedCount === 0) {
+    return {
+      verifiedCount: 0,
+      pendingCount,
+      totalCount,
+      totalYuan: null,
+      displayValue: "待核对",
+      statusNote: `共 ${pendingCount} 项待核对`
+    };
+  }
+  const totalYuan = sumReportYuanStrings(verified);
+  if (pendingCount > 0) {
+    return {
+      verifiedCount,
+      pendingCount,
+      totalCount,
+      totalYuan,
+      displayValue: formatReportYuan(totalYuan),
+      statusNote: `部分已核对（含 ${pendingCount} 项待核对）`
+    };
+  }
+  return {
+    verifiedCount,
+    pendingCount: 0,
+    totalCount,
+    totalYuan,
+    displayValue: formatReportYuan(totalYuan),
+    statusNote: null
+  };
 }
 
 export function subtractReportYuanStrings(

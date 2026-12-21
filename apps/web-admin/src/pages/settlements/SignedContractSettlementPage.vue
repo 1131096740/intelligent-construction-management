@@ -212,7 +212,6 @@
             </span>
             <JgImageCompressToggle
               v-if="overview?.canRegister"
-              v-model="keepOriginal"
               :disabled="!projectId || busy || readOnly"
               :feedback="compressionFeedback"
             />
@@ -464,7 +463,6 @@ const amount = ref("");
 const attachments = ref<SignedSettlementFile[]>([]);
 const localFilesByFileId = ref<Record<string, File>>({});
 const uploadingLocalItems = ref<InlineFileGalleryItem[]>([]);
-const keepOriginal = ref(false);
 const compressionFeedback = ref("");
 const selected = ref<SignedSettlementRow>();
 const overview = ref<Awaited<ReturnType<typeof fetchSignedSettlementOverview>>>();
@@ -831,9 +829,7 @@ function addFiles(event: Event) {
         uploadProgressText: "上传中…",
         canDownload: false
       }));
-      const compressed = await smartCompressFiles(files, {
-        keepOriginal: keepOriginal.value
-      });
+      const compressed = await smartCompressFiles(files);
       compressionFeedback.value = formatCompressionFeedback(compressed);
       for (const entry of compressed) {
         const uploaded = await uploadSignedSettlementFile(projectId.value, entry.file);

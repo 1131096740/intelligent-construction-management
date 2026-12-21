@@ -537,6 +537,8 @@ export function resolveAuditBusinessRoute(row: {
     case "合同业务":
     case "合同版本":
     case "税务事实修订":
+    case "税务修订":
+    case "contract_tax_fact_revision":
       return "/合同工作台";
     case "历史合同接管":
     case "历史合同接管台账":
@@ -572,6 +574,8 @@ export function resolveAuditBusinessRoute(row: {
       return "/历史经营接管";
     case "业主结算":
     case "经营投影":
+    case "项目经营汇总":
+    case "operating_projection":
       return "/项目经营";
     case "文件":
       return "/资料库";

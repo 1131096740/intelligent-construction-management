@@ -374,7 +374,7 @@ onMounted(() => void load());
 
     <section class="jg-ledger-card movement-ledger">
       <div class="jg-ledger-card__tabs movement-ledger__head">
-        <h2>跨项目挪用与垫资台账</h2>
+        <h2>资金移动历史记录</h2>
         <details class="movement-rules-toggle">
           <summary>办理说明</summary>
           <p>每条资金移动按项目分腿形成经营事实；确认前会重新核验分腿、往来、余额和职责分离，本页不直接执行付款。</p>

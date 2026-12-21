@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { getActivePinia } from "pinia";
 import type { TableSort } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
@@ -12,6 +13,7 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { centsTextToYuanText } from "../../lib/money";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   fetchGlobalInvoiceCapabilities,
   fetchGlobalInvoiceEvidenceRepairImpacts,
@@ -31,12 +33,23 @@ import {
 } from "./clearing-workbench-table.config";
 
 const auth = getActivePinia() ? useAuthStore() : null;
+const route = useRoute();
+const router = useRouter();
 const loading = ref(true);
 const loadError = ref("");
 const message = ref("");
 const canReadHistory = ref(false);
+const keyword = ref("");
 const globalInvoices = ref<GlobalInvoiceOption[]>([]);
 const evidenceRepairImpacts = ref<GlobalInvoiceEvidenceRepairImpact[]>([]);
+
+useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    q: { type: "string", state: keyword }
+  }
+});
 
 const invoiceColumns: readonly JgLedgerColumnDefinition<GlobalInvoiceTableRow>[] = [
   { key: "sellerName", label: "销售方名称", required: true, fixed: "left", defaultWidth: 220, minWidth: 160, cellRole: "full-name", sortable: true },
@@ -132,19 +145,29 @@ const invoiceStatusLabel = (status: string) => {
   return "历史状态";
 };
 
+const normalizedKeyword = computed(() => keyword.value.trim().toLowerCase());
+
 const invoiceRows = computed<GlobalInvoiceTableRow[]>(() =>
-  globalInvoices.value.map((invoice) => ({
-    id: invoice.id,
-    sellerName: invoice.sellerName,
-    identifier: invoice.invoiceNumber || invoice.externalIdentifier || invoice.invoiceCode || "未显示编号",
-    issueDate: invoice.issueDate,
-    directionLabel: invoiceDirectionLabel(invoice.direction),
-    totalAmountCents: invoice.totalAmountCents,
-    amountText: `¥${centsTextToYuanText(invoice.totalAmountCents)}`,
-    statusLabel: invoiceStatusLabel(invoice.status),
-    allocationCountNumber: invoice.allocations.length,
-    allocationCount: `${invoice.allocations.length} 笔`
-  }))
+  globalInvoices.value
+    .map((invoice) => ({
+      id: invoice.id,
+      sellerName: invoice.sellerName,
+      identifier: invoice.invoiceNumber || invoice.externalIdentifier || invoice.invoiceCode || "未显示编号",
+      issueDate: invoice.issueDate,
+      directionLabel: invoiceDirectionLabel(invoice.direction),
+      totalAmountCents: invoice.totalAmountCents,
+      amountText: `¥${centsTextToYuanText(invoice.totalAmountCents)}`,
+      statusLabel: invoiceStatusLabel(invoice.status),
+      allocationCountNumber: invoice.allocations.length,
+      allocationCount: `${invoice.allocations.length} 笔`
+    }))
+    .filter((row) => {
+      if (!normalizedKeyword.value) return true;
+      return (
+        row.sellerName.toLowerCase().includes(normalizedKeyword.value) ||
+        row.identifier.toLowerCase().includes(normalizedKeyword.value)
+      );
+    })
 );
 
 const sortedInvoiceRows = computed(() =>
@@ -152,28 +175,41 @@ const sortedInvoiceRows = computed(() =>
 );
 
 const impactRows = computed<GlobalInvoiceImpactTableRow[]>(() =>
-  evidenceRepairImpacts.value.map((impact) => ({
-    id: impact.id,
-    sellerName: impact.invalidatedInvoice?.sellerName ?? "历史原发票",
-    identifier:
-      impact.invalidatedInvoice?.invoiceNumber ||
-      impact.invalidatedInvoice?.externalIdentifier ||
-      impact.invalidatedInvoice?.invoiceCode ||
-      "未显示编号",
-    invalidatedAmountCents: impact.invalidatedAmountCents,
-    invalidatedAmountText: `¥${centsTextToYuanText(impact.invalidatedAmountCents)}`,
-    reasonLabel: impactReasonLabel(impact.reasonCode),
-    resolutionStatus: impact.resolution ? "已解决" : "待修复",
-    createdAt: impact.createdAt
-  }))
+  evidenceRepairImpacts.value
+    .map((impact) => ({
+      id: impact.id,
+      sellerName: impact.invalidatedInvoice?.sellerName ?? "历史原发票",
+      identifier:
+        impact.invalidatedInvoice?.invoiceNumber ||
+        impact.invalidatedInvoice?.externalIdentifier ||
+        impact.invalidatedInvoice?.invoiceCode ||
+        "未显示编号",
+      invalidatedAmountCents: impact.invalidatedAmountCents,
+      invalidatedAmountText: `¥${centsTextToYuanText(impact.invalidatedAmountCents)}`,
+      reasonLabel: impactReasonLabel(impact.reasonCode),
+      resolutionStatus: impact.resolution ? "已解决" : "待修复",
+      createdAt: impact.createdAt
+    }))
+    .filter((row) => {
+      if (!normalizedKeyword.value) return true;
+      return (
+        row.sellerName.toLowerCase().includes(normalizedKeyword.value) ||
+        row.identifier.toLowerCase().includes(normalizedKeyword.value) ||
+        row.reasonLabel.toLowerCase().includes(normalizedKeyword.value)
+      );
+    })
 );
 
 const sortedImpactRows = computed(() =>
   sortGlobalInvoiceImpactRows(impactRows.value, impactTablePrefs.sort.value)
 );
 
-const unresolvedImpactCount = computed(() => evidenceRepairImpacts.value.filter((impact) => !impact.resolution).length);
-const resolvedImpactCount = computed(() => evidenceRepairImpacts.value.filter((impact) => Boolean(impact.resolution)).length);
+const unresolvedImpactCount = computed(() => impactRows.value.filter((impact) => impact.resolutionStatus === "待修复").length);
+const resolvedImpactCount = computed(() => impactRows.value.filter((impact) => impact.resolutionStatus === "已解决").length);
+
+function clearKeyword() {
+  keyword.value = "";
+}
 
 async function loadData() {
   loading.value = true;
@@ -215,6 +251,25 @@ onMounted(() => void loadData());
       theme="info"
       :message="message"
     />
+    <div class="filter-strip">
+      <t-input
+        v-model="keyword"
+        class="filter-strip__input"
+        size="small"
+        clearable
+        aria-label="搜索销售方或发票编号"
+        placeholder="搜索销售方名称或发票编号"
+        @clear="clearKeyword"
+      />
+      <t-button
+        v-if="normalizedKeyword"
+        variant="text"
+        size="small"
+        @click="clearKeyword"
+      >
+        清除筛选
+      </t-button>
+    </div>
     <t-card
       title="历史全局发票清单"
       class="panel"
@@ -223,8 +278,8 @@ onMounted(() => void loadData());
         :loading="loading"
         :has-results="invoiceRows.length > 0"
         :error="loadError"
-        empty-title="暂无历史全局发票记录"
-        empty-description="当前账号可见范围内没有历史全局发票记录。"
+        :empty-title="normalizedKeyword ? '未找到匹配的历史全局发票记录' : '暂无历史全局发票记录'"
+        :empty-description="normalizedKeyword ? '可尝试修改或清除搜索关键词后查看全部记录。' : '当前账号可见范围内没有历史全局发票记录。'"
         @retry="loadData"
       >
         <JgLedgerTable
@@ -268,8 +323,8 @@ onMounted(() => void loadData());
         :loading="loading"
         :has-results="impactRows.length > 0"
         :error="loadError"
-        empty-title="暂无发票证据待修复记录"
-        empty-description="当前没有需要处理的发票证据修复影响记录。"
+        :empty-title="normalizedKeyword ? '未找到匹配的发票证据修复记录' : '暂无发票证据待修复记录'"
+        :empty-description="normalizedKeyword ? '可尝试修改或清除搜索关键词后查看全部记录。' : '当前没有需要处理的发票证据修复影响记录。'"
         @retry="loadData"
       >
         <JgLedgerTable
@@ -301,6 +356,15 @@ onMounted(() => void loadData());
   max-width: var(--jg-layout-detail-max-width);
 }
 .panel { min-width: 0; }
+.filter-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+.filter-strip__input {
+  width: min(360px, 100%);
+}
 .status-strip {
   display: flex;
   flex-wrap: wrap;

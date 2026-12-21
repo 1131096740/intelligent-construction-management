@@ -264,6 +264,7 @@ type PageBindings = {
   handleTabChange: (next: string) => void;
   focusOverdueOutbound: () => void;
   clearOutboundCounterpartyFilter: () => void;
+  resetOutboundFilters: () => void;
 };
 
 let scope: ReturnType<typeof effectScope>;
@@ -358,6 +359,34 @@ describe("LoanLedgerPage", () => {
       expect.objectContaining({
         view: "by_borrower",
         counterpartyKey: undefined
+      })
+    );
+  });
+
+  it("支持从 route.query.q 预填当前页签关键词并在重置时清除 q", async () => {
+    runtime.query = { q: "华新水泥" };
+    const page = mountSetup();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(page.activeTab.value).toBe("outbound");
+    expect(page.outboundFilters.keyword).toBe("华新水泥");
+    expect(runtime.fetchOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({
+        view: "by_borrower",
+        keyword: "华新水泥"
+      })
+    );
+
+    page.resetOutboundFilters();
+    expect(page.outboundFilters.keyword).toBe("");
+    expect(runtime.replace).toHaveBeenCalledWith({
+      query: {}
+    });
+    expect(runtime.fetchOutbound).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        view: "by_borrower",
+        keyword: undefined
       })
     );
   });

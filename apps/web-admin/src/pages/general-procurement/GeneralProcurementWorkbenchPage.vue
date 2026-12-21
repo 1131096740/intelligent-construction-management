@@ -120,10 +120,13 @@ const gpUrlSync = useUrlQuerySync({
       debounceMs: 0
     },
     q: { type: "string", state: keyword },
+    dateFrom: { type: "string", state: dateFrom, debounceMs: 0 },
+    dateTo: { type: "string", state: dateTo, debounceMs: 0 },
     page: { type: "page", state: currentPage }
   },
   onExternalSync: () => {
     syncingExternalQuery = true;
+    if (dateFrom.value || dateTo.value) advancedFiltersOpen.value = true;
     void load(currentPage.value);
     queueMicrotask(() => {
       syncingExternalQuery = false;
@@ -544,6 +547,7 @@ watch([statusFilter, scopeFilter, projectFilter, dateFrom, dateTo], () => {
 });
 onMounted(() => {
   if (projectFilter.value) void ensureFilterProjects();
+  if (dateFrom.value || dateTo.value) advancedFiltersOpen.value = true;
   void load(currentPage.value);
 });
 </script>

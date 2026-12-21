@@ -14,7 +14,8 @@ import {
   reportAmountToneClass,
   resolveCounterpartyPayableAndRetention,
   resolveReportDrilldownTarget,
-  sumReportYuanStrings
+  sumReportYuanStrings,
+  summarizeRegisteredBalances
 } from "./finance-reports.helpers";
 
 function readLocal(relativePath: string): string {
@@ -158,6 +159,46 @@ describe("finance-reports helpers", () => {
       })
     ).toEqual({ projectId: "proj-1", q: "钢筋" });
     expect(sumReportYuanStrings(["¥1,000.10", "250.25", "-50.35", null])).toBe("1200.00");
+    expect(sumReportYuanStrings(["1.234", "2.345"])).toBe("3.579");
+    expect(sumReportYuanStrings(["1.005", "1.005"])).toBe("2.01");
+    expect(sumReportYuanStrings(["10.1234", "0.0066"])).toBe("10.13");
+    expect(sumReportYuanStrings(["0.0012", "0.0023"])).toBe("0.0035");
+    expect(sumReportYuanStrings(["+100.5", "-20.255"])).toBe("80.245");
+  });
+
+  it("summarizes registered balances without masking pending null values as complete totals", () => {
+    expect(summarizeRegisteredBalances(["1000.10", "200.25"])).toEqual({
+      verifiedCount: 2,
+      pendingCount: 0,
+      totalCount: 2,
+      totalYuan: "1200.35",
+      displayValue: "¥1,200.35",
+      statusNote: null
+    });
+    expect(summarizeRegisteredBalances(["1000.10", null, "200.25", ""])).toEqual({
+      verifiedCount: 2,
+      pendingCount: 2,
+      totalCount: 4,
+      totalYuan: "1200.35",
+      displayValue: "¥1,200.35",
+      statusNote: "部分已核对（含 2 项待核对）"
+    });
+    expect(summarizeRegisteredBalances([null, undefined, "   "])).toEqual({
+      verifiedCount: 0,
+      pendingCount: 3,
+      totalCount: 3,
+      totalYuan: null,
+      displayValue: "待核对",
+      statusNote: "共 3 项待核对"
+    });
+    expect(summarizeRegisteredBalances([])).toEqual({
+      verifiedCount: 0,
+      pendingCount: 0,
+      totalCount: 0,
+      totalYuan: "0.00",
+      displayValue: "¥0.00",
+      statusNote: null
+    });
   });
 });
 
@@ -329,5 +370,38 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
       to: null,
       hint: "点击下方单位行核对欠票明细"
     });
+  });
+
+  it("prevents pending balance masking, drops unsupported projectId/q drilldowns, and keeps mobile cards same-tab", () => {
+    // CompaniesMatrixTab uses summarizeRegisteredBalances and surfaces partial/pending notes
+    expect(companiesSource).toContain("summarizeRegisteredBalances");
+    expect(companiesSource).not.toContain("sumReportYuanStrings(companies.map((item) => item.registeredBalanceYuan))");
+    expect(companiesSource).toContain("fr-kpi-card__meta");
+
+    // CompanyOverheadTab does not bind or forward unsupported projectId
+    expect(overheadSource).not.toContain("projectIdFilter");
+    expect(overheadSource).not.toContain("projectId:");
+
+    // CounterpartyGlobalLedgerTab keeps mobile record card actions same-tab
+    expect(counterpartiesSource).not.toContain(':primary-action-new-tab="true"');
+
+    // ProjectsOverviewComparisonTab never forwards project keyword as ?q= or misjumps non-op income to overhead tab
+    expect(projectsSource).not.toContain("q: filters.keyword");
+    expect(projectsSource).not.toContain('tab: "overhead"');
+    expect(projectsSource).toContain('tab: "non-operating-income"');
+    expect(projectsSource).toContain('fallbackTo: { path: "/项目经营", query: projectQuery }');
+
+    // Target drilldown pages consume dateFrom/dateTo and q from URL
+    const generalProcurementPage = readLocal("../general-procurement/GeneralProcurementWorkbenchPage.vue");
+    expect(generalProcurementPage).toContain('dateFrom: { type: "string", state: dateFrom, debounceMs: 0 }');
+    expect(generalProcurementPage).toContain('dateTo: { type: "string", state: dateTo, debounceMs: 0 }');
+
+    const businessPartyPage = readLocal("../business-parties/BusinessPartyListPage.vue");
+    expect(businessPartyPage).toContain("useUrlQuerySync");
+    expect(businessPartyPage).toContain('q: { type: "string", state: query }');
+
+    const globalInvoicePage = readLocal("../clearing/GlobalInvoiceWorkbenchPage.vue");
+    expect(globalInvoicePage).toContain("useUrlQuerySync");
+    expect(globalInvoicePage).toContain('q: { type: "string", state: keyword }');
   });
 });

@@ -218,6 +218,7 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { businessPartyDetailPath } from "./business-party-create.state";
 import {
   BUSINESS_PARTY_LEDGER_COLUMNS,
@@ -258,6 +259,16 @@ let lastEffectiveSort: PersonalTableSort = tablePrefs.sort.value
   : { ...DEFAULT_BUSINESS_PARTY_SORT };
 
 const query = ref("");
+useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    q: { type: "string", state: query }
+  },
+  onExternalSync: () => {
+    void loadParties();
+  }
+});
 const categoryFilter = ref("");
 const statusFilter = ref<"all" | "active" | "inactive">("all");
 const parties = ref<BusinessPartyListRow[]>([]);

@@ -108,6 +108,7 @@ const FUND_ACCOUNTS_INVALIDATING_PREFIXES = [
   "/contracts",
   "/contract-",
   "/spot-procurements",
+  "/spot-procurement-payments",
   "/general-procurements",
   "/clearing",
   "/loan",

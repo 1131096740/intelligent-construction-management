@@ -85,8 +85,11 @@ const normalizeTabBadges = (raw?: Partial<FundAccountTabBadges> | null): FundAcc
   };
 };
 const tabBadges = ref<FundAccountTabBadges>(emptyTabBadges());
+const tabBadgesError = ref("");
+const tabBadgesRetrying = ref(false);
 const todoDetailsLoaded = ref(false);
 const todoDetailsLoading = ref(false);
+const todoDetailsError = ref("");
 const fundAccountsSkeletonRowCol = [
   { width: "36%", height: "22px" },
   [{ width: "28%", height: "32px" }, { width: "22%", height: "32px" }],
@@ -365,6 +368,7 @@ const projectOptions = computed(() => data.value.projects.map(project => ({ labe
 const projectName = (source: Pick<FundAccountSource, "projectStatus" | "projectId">) => source.projectStatus === "project" ? data.value.projects.find(project => project.id === source.projectId)?.name ?? "原登记项目" : source.projectStatus === "company_daily" ? "公司日常（不属于项目）" : "项目归属待核对";
 const amount = (value: string | null) => value === null ? "余额待核对（未知）" : formatYuanDisplay(value);
 let loadRevision = 0;
+let tabBadgesRevision = 0;
 let todoDetailsRevision = 0;
 function clearTodoDetails() {
   pendingBackfills.value = [];
@@ -383,11 +387,29 @@ function clearTodoDetails() {
   pendingBankFees.value = [];
   returnedBankFees.value = [];
   todoDetailsLoaded.value = false;
+  todoDetailsError.value = "";
 }
 async function loadTodoDetails(badges: FundAccountTabBadges = tabBadges.value) {
   const ownRevision = ++todoDetailsRevision;
   const needReturned = canOperateFundTabs.value;
+  const failedLabels: string[] = [];
+  const runDetailTask = <T extends { items: unknown[] }>(
+    enabled: boolean,
+    label: string,
+    request: () => Promise<T>,
+    fallback: { items: T["items"] }
+  ): Promise<{ ok: boolean; value: { items: T["items"] } }> => {
+    if (!enabled) return Promise.resolve({ ok: true, value: fallback });
+    return request().then(
+      (value) => ({ ok: true, value }),
+      () => {
+        failedLabels.push(label);
+        return { ok: false, value: fallback };
+      }
+    );
+  };
   todoDetailsLoading.value = true;
+  todoDetailsError.value = "";
   try {
     const [
       backfillRes,
@@ -406,117 +428,147 @@ async function loadTodoDetails(badges: FundAccountTabBadges = tabBadges.value) {
       pendingBfRes,
       returnedBfRes
     ] = await Promise.all([
-      badges.offlineBackfills.pending > 0
-        ? fetchOfflinePaidBackfills({ status: "pending_review" }).catch(() => ({
-            items: [] as OfflineBackfillListItem[],
-            canCreate: false
-          }))
-        : Promise.resolve({ items: [] as OfflineBackfillListItem[], canCreate: false }),
-      needReturned && badges.offlineBackfills.returned > 0
-        ? fetchOfflinePaidBackfills({ status: "returned" }).catch(() => ({
-            items: [] as OfflineBackfillListItem[],
-            canCreate: false
-          }))
-        : Promise.resolve({ items: [] as OfflineBackfillListItem[], canCreate: false }),
-      badges.cashReturns.pending > 0
-        ? fetchProjectCashReturns({ status: "pending_review", includeReversed: false }).catch(() => ({
-            items: [] as ProjectCashReturnRecord[]
-          }))
-        : Promise.resolve({ items: [] as ProjectCashReturnRecord[] }),
-      needReturned && badges.cashReturns.returned > 0
-        ? fetchProjectCashReturns({ status: "returned", includeReversed: false }).catch(() => ({
-            items: [] as ProjectCashReturnRecord[]
-          }))
-        : Promise.resolve({ items: [] as ProjectCashReturnRecord[] }),
-      badges.advances.pending > 0
-        ? fetchFundAdvances({ status: "pending_review", includeReversed: false }).catch(() => ({
-            items: [] as FundAdvanceRecord[]
-          }))
-        : Promise.resolve({ items: [] as FundAdvanceRecord[] }),
-      needReturned && badges.advances.returned > 0
-        ? fetchFundAdvances({ status: "returned", includeReversed: false }).catch(() => ({
-            items: [] as FundAdvanceRecord[]
-          }))
-        : Promise.resolve({ items: [] as FundAdvanceRecord[] }),
-      badges.nonOpIncomes.pending > 0
-        ? fetchNonOperatingIncomes({ status: "pending_review", includeReversed: false }).catch(() => ({
-            items: [] as NonOperatingIncomeRecord[]
-          }))
-        : Promise.resolve({ items: [] as NonOperatingIncomeRecord[] }),
-      needReturned && badges.nonOpIncomes.returned > 0
-        ? fetchNonOperatingIncomes({ status: "returned", includeReversed: false }).catch(() => ({
-            items: [] as NonOperatingIncomeRecord[]
-          }))
-        : Promise.resolve({ items: [] as NonOperatingIncomeRecord[] }),
-      badges.companyPoolReceipts.pending > 0
-        ? fetchCompanyPoolReceipts({ status: "pending_review", includeReversed: false }).catch(() => ({
-            items: [] as CompanyPoolReceiptRecord[]
-          }))
-        : Promise.resolve({ items: [] as CompanyPoolReceiptRecord[] }),
-      needReturned && badges.companyPoolReceipts.returned > 0
-        ? fetchCompanyPoolReceipts({ status: "returned", includeReversed: false }).catch(() => ({
-            items: [] as CompanyPoolReceiptRecord[]
-          }))
-        : Promise.resolve({ items: [] as CompanyPoolReceiptRecord[] }),
-      badges.legacyDebtOffsets.pending > 0
-        ? fetchContractLegacyDebtOffsets({ status: "pending_review", includeReversed: false }).catch(() => ({
-            items: [] as ContractLegacyDebtOffsetRecord[]
-          }))
-        : Promise.resolve({ items: [] as ContractLegacyDebtOffsetRecord[] }),
-      badges.principalBackfills.pending > 0
-        ? fetchPrincipalRepaymentBackfills({
-            status: "pending_review",
-            includeReversed: false
-          }).catch(() => ({
-            items: [] as PrincipalRepaymentBackfillRecord[],
-            readOnly: true
-          }))
-        : Promise.resolve({ items: [] as PrincipalRepaymentBackfillRecord[], readOnly: true }),
-      needReturned && badges.principalBackfills.returned > 0
-        ? fetchPrincipalRepaymentBackfills({
-            status: "returned",
-            includeReversed: false
-          }).catch(() => ({
-            items: [] as PrincipalRepaymentBackfillRecord[],
-            readOnly: true
-          }))
-        : Promise.resolve({ items: [] as PrincipalRepaymentBackfillRecord[], readOnly: true }),
-      badges.bankFees.pending > 0
-        ? fetchBankFees({
-            status: "pending_review",
-            includeReversed: false
-          }).catch(() => ({
-            items: [] as BankFeeRecord[]
-          }))
-        : Promise.resolve({ items: [] as BankFeeRecord[] }),
-      needReturned && badges.bankFees.returned > 0
-        ? fetchBankFees({
-            status: "returned",
-            includeReversed: false
-          }).catch(() => ({
-            items: [] as BankFeeRecord[]
-          }))
-        : Promise.resolve({ items: [] as BankFeeRecord[] })
+      runDetailTask(
+        badges.offlineBackfills.pending > 0,
+        "待复核线下补录",
+        () => fetchOfflinePaidBackfills({ status: "pending_review" }),
+        { items: [] as OfflineBackfillListItem[] }
+      ),
+      runDetailTask(
+        needReturned && badges.offlineBackfills.returned > 0,
+        "已退回线下补录",
+        () => fetchOfflinePaidBackfills({ status: "returned" }),
+        { items: [] as OfflineBackfillListItem[] }
+      ),
+      runDetailTask(
+        badges.cashReturns.pending > 0,
+        "待复核项目现金回流",
+        () => fetchProjectCashReturns({ status: "pending_review", includeReversed: false }),
+        { items: [] as ProjectCashReturnRecord[] }
+      ),
+      runDetailTask(
+        needReturned && badges.cashReturns.returned > 0,
+        "已退回项目现金回流",
+        () => fetchProjectCashReturns({ status: "returned", includeReversed: false }),
+        { items: [] as ProjectCashReturnRecord[] }
+      ),
+      runDetailTask(
+        badges.advances.pending > 0,
+        "待复核垫资借款",
+        () => fetchFundAdvances({ status: "pending_review", includeReversed: false }),
+        { items: [] as FundAdvanceRecord[] }
+      ),
+      runDetailTask(
+        needReturned && badges.advances.returned > 0,
+        "已退回垫资借款",
+        () => fetchFundAdvances({ status: "returned", includeReversed: false }),
+        { items: [] as FundAdvanceRecord[] }
+      ),
+      runDetailTask(
+        badges.nonOpIncomes.pending > 0,
+        "待复核营业外收入",
+        () => fetchNonOperatingIncomes({ status: "pending_review", includeReversed: false }),
+        { items: [] as NonOperatingIncomeRecord[] }
+      ),
+      runDetailTask(
+        needReturned && badges.nonOpIncomes.returned > 0,
+        "已退回营业外收入",
+        () => fetchNonOperatingIncomes({ status: "returned", includeReversed: false }),
+        { items: [] as NonOperatingIncomeRecord[] }
+      ),
+      runDetailTask(
+        badges.companyPoolReceipts.pending > 0,
+        "待复核统筹资金入账",
+        () => fetchCompanyPoolReceipts({ status: "pending_review", includeReversed: false }),
+        { items: [] as CompanyPoolReceiptRecord[] }
+      ),
+      runDetailTask(
+        needReturned && badges.companyPoolReceipts.returned > 0,
+        "已退回统筹资金入账",
+        () => fetchCompanyPoolReceipts({ status: "returned", includeReversed: false }),
+        { items: [] as CompanyPoolReceiptRecord[] }
+      ),
+      runDetailTask(
+        badges.legacyDebtOffsets.pending > 0,
+        "待复核老项目旧欠抵扣",
+        () => fetchContractLegacyDebtOffsets({ status: "pending_review", includeReversed: false }),
+        { items: [] as ContractLegacyDebtOffsetRecord[] }
+      ),
+      runDetailTask(
+        badges.principalBackfills.pending > 0,
+        "待复核已归还本金补录",
+        () => fetchPrincipalRepaymentBackfills({ status: "pending_review", includeReversed: false }),
+        { items: [] as PrincipalRepaymentBackfillRecord[] }
+      ),
+      runDetailTask(
+        needReturned && badges.principalBackfills.returned > 0,
+        "已退回已归还本金补录",
+        () => fetchPrincipalRepaymentBackfills({ status: "returned", includeReversed: false }),
+        { items: [] as PrincipalRepaymentBackfillRecord[] }
+      ),
+      runDetailTask(
+        badges.bankFees.pending > 0,
+        "待复核历史银行扣费",
+        () => fetchBankFees({ status: "pending_review", includeReversed: false }),
+        { items: [] as BankFeeRecord[] }
+      ),
+      runDetailTask(
+        needReturned && badges.bankFees.returned > 0,
+        "已退回历史银行扣费",
+        () => fetchBankFees({ status: "returned", includeReversed: false }),
+        { items: [] as BankFeeRecord[] }
+      )
     ]);
     if (ownRevision !== todoDetailsRevision || isTargetReview.value) return;
-    pendingBackfills.value = Array.isArray(backfillRes?.items) ? backfillRes.items : [];
-    returnedBackfills.value = Array.isArray(returnedBackfillRes?.items) ? returnedBackfillRes.items : [];
-    pendingCashReturns.value = Array.isArray(pendingCrRes?.items) ? pendingCrRes.items : [];
-    returnedCashReturns.value = Array.isArray(returnedCrRes?.items) ? returnedCrRes.items : [];
-    pendingAdvances.value = Array.isArray(pendingAdvRes?.items) ? pendingAdvRes.items : [];
-    returnedAdvances.value = Array.isArray(returnedAdvRes?.items) ? returnedAdvRes.items : [];
-    pendingNonOpIncomes.value = Array.isArray(pendingNoiRes?.items) ? pendingNoiRes.items : [];
-    returnedNonOpIncomes.value = Array.isArray(returnedNoiRes?.items) ? returnedNoiRes.items : [];
-    pendingCompanyPoolReceipts.value = Array.isArray(pendingPoolRes?.items) ? pendingPoolRes.items : [];
-    returnedCompanyPoolReceipts.value = Array.isArray(returnedPoolRes?.items) ? returnedPoolRes.items : [];
-    pendingLegacyDebtOffsets.value = Array.isArray(pendingLegacyOffsetRes?.items) ? pendingLegacyOffsetRes.items : [];
-    pendingPrincipalBackfills.value = Array.isArray(pendingPrbRes?.items) ? pendingPrbRes.items : [];
-    returnedPrincipalBackfills.value = Array.isArray(returnedPrbRes?.items) ? returnedPrbRes.items : [];
-    pendingBankFees.value = Array.isArray(pendingBfRes?.items) ? pendingBfRes.items : [];
-    returnedBankFees.value = Array.isArray(returnedBfRes?.items) ? returnedBfRes.items : [];
+    if (backfillRes.ok) pendingBackfills.value = Array.isArray(backfillRes.value?.items) ? backfillRes.value.items : [];
+    if (returnedBackfillRes.ok) returnedBackfills.value = Array.isArray(returnedBackfillRes.value?.items) ? returnedBackfillRes.value.items : [];
+    if (pendingCrRes.ok) pendingCashReturns.value = Array.isArray(pendingCrRes.value?.items) ? pendingCrRes.value.items : [];
+    if (returnedCrRes.ok) returnedCashReturns.value = Array.isArray(returnedCrRes.value?.items) ? returnedCrRes.value.items : [];
+    if (pendingAdvRes.ok) pendingAdvances.value = Array.isArray(pendingAdvRes.value?.items) ? pendingAdvRes.value.items : [];
+    if (returnedAdvRes.ok) returnedAdvances.value = Array.isArray(returnedAdvRes.value?.items) ? returnedAdvRes.value.items : [];
+    if (pendingNoiRes.ok) pendingNonOpIncomes.value = Array.isArray(pendingNoiRes.value?.items) ? pendingNoiRes.value.items : [];
+    if (returnedNoiRes.ok) returnedNonOpIncomes.value = Array.isArray(returnedNoiRes.value?.items) ? returnedNoiRes.value.items : [];
+    if (pendingPoolRes.ok) pendingCompanyPoolReceipts.value = Array.isArray(pendingPoolRes.value?.items) ? pendingPoolRes.value.items : [];
+    if (returnedPoolRes.ok) returnedCompanyPoolReceipts.value = Array.isArray(returnedPoolRes.value?.items) ? returnedPoolRes.value.items : [];
+    if (pendingLegacyOffsetRes.ok) pendingLegacyDebtOffsets.value = Array.isArray(pendingLegacyOffsetRes.value?.items) ? pendingLegacyOffsetRes.value.items : [];
+    if (pendingPrbRes.ok) pendingPrincipalBackfills.value = Array.isArray(pendingPrbRes.value?.items) ? pendingPrbRes.value.items : [];
+    if (returnedPrbRes.ok) returnedPrincipalBackfills.value = Array.isArray(returnedPrbRes.value?.items) ? returnedPrbRes.value.items : [];
+    if (pendingBfRes.ok) pendingBankFees.value = Array.isArray(pendingBfRes.value?.items) ? pendingBfRes.value.items : [];
+    if (returnedBfRes.ok) returnedBankFees.value = Array.isArray(returnedBfRes.value?.items) ? returnedBfRes.value.items : [];
+    if (failedLabels.length > 0) {
+      todoDetailsLoaded.value = false;
+      todoDetailsError.value = `部分待办明细读取失败（${failedLabels.join("、")}），已保留原待办角标计数，请点击重试。`;
+      return;
+    }
     todoDetailsLoaded.value = true;
+  } catch (failure) {
+    if (ownRevision !== todoDetailsRevision || isTargetReview.value) return;
+    todoDetailsLoaded.value = false;
+    todoDetailsError.value = formatUnknownApiError(failure, "待办明细读取失败，已保留原待办角标计数，请点击重试。");
   } finally {
     if (ownRevision === todoDetailsRevision) todoDetailsLoading.value = false;
+  }
+}
+async function retryTabBadges() {
+  if (isTargetReview.value || tabBadgesRetrying.value) return;
+  const ownBadges = ++tabBadgesRevision;
+  tabBadgesRetrying.value = true;
+  try {
+    const badges = await fetchFundAccountTabBadges();
+    if (ownBadges !== tabBadgesRevision || isTargetReview.value) return;
+    tabBadges.value = normalizeTabBadges(badges);
+    tabBadgesError.value = "";
+    if (todoBannerExpanded.value) {
+      await loadTodoDetails(tabBadges.value);
+    } else {
+      todoDetailsRevision += 1;
+      clearTodoDetails();
+    }
+  } catch (failure) {
+    if (ownBadges !== tabBadgesRevision || isTargetReview.value) return;
+    tabBadgesError.value = formatUnknownApiError(failure, "待办角标数量读取失败，请点击重试。");
+  } finally {
+    if (ownBadges === tabBadgesRevision) tabBadgesRetrying.value = false;
   }
 }
 function toggleTodoBanner() {
@@ -538,17 +590,29 @@ async function load() {
       targetReview.value = receipt;
       data.value = { accounts: [receipt.account], projects: receipt.projects ?? [], notice: "本页仅显示本次复核和所需原有效登记，其他账户及无关历史不在本次办理范围内。" };
     } else {
-      const badgesPromise = fetchFundAccountTabBadges().catch(() => emptyTabBadges());
+      const ownBadges = ++tabBadgesRevision;
+      const badgesPromise = fetchFundAccountTabBadges().then(
+        (badges) => ({ ok: true as const, data: badges }),
+        (failure) => ({ ok: false as const, error: failure })
+      );
       const response = await fetchFundAccounts();
       if (ownLoad === loadRevision && !isTargetReview.value) data.value = response;
-      const badges = await badgesPromise;
-      if (ownLoad !== loadRevision || isTargetReview.value) return;
-      tabBadges.value = normalizeTabBadges(badges);
-      if (todoBannerExpanded.value) {
-        await loadTodoDetails(tabBadges.value);
+      const badgesOutcome = await badgesPromise;
+      if (ownLoad !== loadRevision || ownBadges !== tabBadgesRevision || isTargetReview.value) return;
+      if (badgesOutcome.ok) {
+        tabBadges.value = normalizeTabBadges(badgesOutcome.data);
+        tabBadgesError.value = "";
+        if (todoBannerExpanded.value) {
+          await loadTodoDetails(tabBadges.value);
+        } else {
+          todoDetailsRevision += 1;
+          clearTodoDetails();
+        }
       } else {
-        todoDetailsRevision += 1;
-        clearTodoDetails();
+        tabBadgesError.value = formatUnknownApiError(badgesOutcome.error, "待办角标数量读取失败，请点击重试。");
+        if (todoBannerExpanded.value) {
+          await loadTodoDetails(tabBadges.value);
+        }
       }
     }
   } catch (failure) { if (ownLoad === loadRevision) error.value = formatUnknownApiError(failure, "资金账户读取失败"); } finally { if (ownLoad === loadRevision) loading.value = false; }
@@ -840,6 +904,23 @@ onMounted(load);
       :message="error"
     />
     <t-alert
+      v-if="!isTargetReview && tabBadgesError"
+      theme="error"
+      :message="tabBadgesError"
+      aria-label="待办角标读取失败提醒"
+    >
+      <template #operation>
+        <t-button
+          variant="outline"
+          size="small"
+          :loading="tabBadgesRetrying"
+          @click="retryTabBadges"
+        >
+          重试
+        </t-button>
+      </template>
+    </t-alert>
+    <t-alert
       v-if="success"
       theme="success"
       :message="success"
@@ -904,7 +985,7 @@ onMounted(load);
       提示：「项目现金回流」「垫资与借款」「营业外收入」三类收款入口均支持日常实时入账与历史收款补录（含历史收款补录，系统按账户最近余额核对日自动防错，历史收款不重复增加当前余额）。
     </p>
     <section
-      v-if="!isTargetReview && totalTodoBannerCount > 0"
+      v-if="!isTargetReview && (totalTodoBannerCount > 0 || todoDetailsError)"
       class="fund-accounts__todo-summary"
       aria-label="资金待办摘要提醒"
     >
@@ -940,6 +1021,24 @@ onMounted(load);
           </t-button>
         </div>
       </div>
+
+      <t-alert
+        v-if="todoBannerExpanded && todoDetailsError"
+        theme="error"
+        :message="todoDetailsError"
+        aria-label="待办明细读取失败提醒"
+      >
+        <template #operation>
+          <t-button
+            variant="outline"
+            size="small"
+            :loading="todoDetailsLoading"
+            @click="loadTodoDetails()"
+          >
+            重试
+          </t-button>
+        </template>
+      </t-alert>
 
       <div
         v-if="todoBannerExpanded && todoDetailsLoading && !todoDetailsLoaded"

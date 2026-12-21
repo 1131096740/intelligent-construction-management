@@ -306,6 +306,42 @@ describe("resolveBusinessRecordRoute", () => {
         businessTarget: "—"
       })
     ).toBeNull();
+    expect(
+      resolveAuditBusinessRoute({
+        businessType: "税务修订",
+        businessTarget: "SW-001"
+      })
+    ).toBe("/合同工作台");
+    expect(
+      resolveAuditBusinessRoute({
+        businessType: "税务事实修订",
+        businessTarget: "SW-001"
+      })
+    ).toBe("/合同工作台");
+    expect(
+      resolveAuditBusinessRoute({
+        businessType: "contract_tax_fact_revision",
+        businessTarget: "SW-001"
+      })
+    ).toBe("/合同工作台");
+    expect(
+      resolveAuditBusinessRoute({
+        businessType: "项目经营汇总",
+        businessTarget: "相关业务"
+      })
+    ).toBe("/项目经营");
+    expect(
+      resolveAuditBusinessRoute({
+        businessType: "经营投影",
+        businessTarget: "相关业务"
+      })
+    ).toBe("/项目经营");
+    expect(
+      resolveAuditBusinessRoute({
+        businessType: "operating_projection",
+        businessTarget: "相关业务"
+      })
+    ).toBe("/项目经营");
   });
 
   it("validates safe internal route paths and prioritizes backend targetPath for archive and audit rows while preserving desensitized/deleted guards", () => {

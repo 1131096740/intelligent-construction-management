@@ -903,4 +903,135 @@ describe("AuditService", () => {
     expect(result.project).toEqual({ id: "proj-uuid-1", code: "JGXM-001", name: "生态河道治理工程" });
     expect(result.summary).toEqual({ total: 320, login: 15, approval: 280, file: 18, security: 7 });
   });
+
+  it("resolves targetPath and legacy/new businessType labels for contract_tax_fact_revision and operating_projection", async () => {
+    const { resolveAuditBusinessTypeKeysByLabelOrKeyword } = await import("./audit-format");
+    expect(resolveAuditBusinessTypeKeysByLabelOrKeyword("税务修订", true)).toEqual(["contract_tax_fact_revision"]);
+    expect(resolveAuditBusinessTypeKeysByLabelOrKeyword("税务事实修订", true)).toEqual(["contract_tax_fact_revision"]);
+    expect(resolveAuditBusinessTypeKeysByLabelOrKeyword("项目经营汇总", true)).toEqual(["operating_projection"]);
+    expect(resolveAuditBusinessTypeKeysByLabelOrKeyword("经营投影", true)).toEqual(["operating_projection"]);
+    expect(resolveAuditBusinessTypeKeysByLabelOrKeyword("税务事实")).toEqual(["contract_tax_fact_revision"]);
+    expect(resolveAuditBusinessTypeKeysByLabelOrKeyword("投影")).toEqual(["operating_projection"]);
+
+    const prisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "a-tax-1",
+            actorUserId: "u-1",
+            action: "contract.tax_fact_revision.submit",
+            businessType: "contract_tax_fact_revision",
+            businessId: "rev-1",
+            metadata: { projectId: "proj-1", takeoverId: "tk-1", code: "SW-001" },
+            createdAt: new Date("2026-12-20T09:00:00.000Z")
+          },
+          {
+            id: "a-tax-2",
+            actorUserId: "u-1",
+            action: "contract.tax_fact_revision.submit",
+            businessType: "contract_tax_fact_revision",
+            businessId: "rev-2",
+            metadata: { code: "SW-002" },
+            createdAt: new Date("2026-12-20T08:55:00.000Z")
+          },
+          {
+            id: "a-op-1",
+            actorUserId: "u-1",
+            action: "operating_projection.export",
+            businessType: "operating_projection",
+            businessId: "op-1",
+            metadata: { projectId: "proj-2", code: "JY-001" },
+            createdAt: new Date("2026-12-20T08:50:00.000Z")
+          },
+          {
+            id: "a-op-2",
+            actorUserId: "u-1",
+            action: "operating_projection.export",
+            businessType: "operating_projection",
+            businessId: "op-2",
+            metadata: { code: "JY-002" },
+            createdAt: new Date("2026-12-20T08:45:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "周工" }])
+      }
+    };
+
+    const result = await new AuditService(prisma as never).listRecent("10");
+    expect(result.rows.map((row) => [row.id, row.businessType, row.targetPath])).toEqual([
+      ["a-tax-1", "税务修订", "/历史合同接管?takeoverId=tk-1&projectId=proj-1"],
+      ["a-tax-2", "税务修订", "/合同工作台"],
+      ["a-op-1", "项目经营汇总", "/项目经营?projectId=proj-2"],
+      ["a-op-2", "项目经营汇总", "/项目经营"]
+    ]);
+  });
+
+  it("avoids duplicate count query when actionCategory is all and skips findMany/joins when listFileDownloads summaryOnly is true", async () => {
+    const recentCount = jest.fn()
+      .mockResolvedValueOnce(100) // shared total / scopeTotal
+      .mockResolvedValueOnce(10)  // login
+      .mockResolvedValueOnce(40)  // approval
+      .mockResolvedValueOnce(20)  // file
+      .mockResolvedValueOnce(5);  // security
+    const recentPrisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: recentCount
+      },
+      user: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const recentResult = await new AuditService(recentPrisma as never).listRecent(undefined, {
+      page: 1,
+      pageSize: 20,
+      actionCategory: "all"
+    });
+    expect(recentCount).toHaveBeenCalledTimes(5);
+    expect(recentResult.total).toBe(100);
+    expect(recentResult.summary).toEqual({
+      total: 100,
+      login: 10,
+      approval: 40,
+      file: 20,
+      security: 5
+    });
+
+    const downloadFindMany = jest.fn();
+    const downloadUserFindMany = jest.fn();
+    const downloadFileFindMany = jest.fn();
+    const downloadCount = jest.fn()
+      .mockResolvedValueOnce(32)
+      .mockResolvedValueOnce(12)
+      .mockResolvedValueOnce(20);
+    const downloadPrisma = {
+      auditLog: {
+        findMany: downloadFindMany,
+        count: downloadCount
+      },
+      user: { findMany: downloadUserFindMany },
+      fileObject: { findMany: downloadFileFindMany }
+    };
+
+    const downloadResult = await new AuditService(downloadPrisma as never).listFileDownloads(undefined, {
+      summaryOnly: true
+    });
+    expect(downloadFindMany).not.toHaveBeenCalled();
+    expect(downloadUserFindMany).not.toHaveBeenCalled();
+    expect(downloadFileFindMany).not.toHaveBeenCalled();
+    expect(downloadCount).toHaveBeenCalledTimes(3);
+    expect(downloadResult).toMatchObject({
+      rows: [],
+      total: 32,
+      page: 1,
+      pageSize: 0,
+      summary: {
+        total: 32,
+        ticket: 12,
+        downloaded: 20,
+        missingReason: 0
+      }
+    });
+  });
 });

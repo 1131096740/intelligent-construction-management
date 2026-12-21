@@ -311,7 +311,7 @@ function submitWithdraw() {
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitReject"
-      @closed="() => { if (!rejectDialogVisible) { form.reason = ''; } }"
+      @closed="() => { if (!rejectDialogVisible) { form.reason = ''; clearSecrets(); localError = ''; } }"
     >
       <div class="outbound-loan-approval-panel__dialog">
         <t-alert

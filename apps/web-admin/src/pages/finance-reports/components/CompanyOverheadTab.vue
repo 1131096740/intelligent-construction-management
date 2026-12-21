@@ -83,7 +83,6 @@ const filters = reactive<{
   year: currentYear,
   month: ""
 });
-const projectIdFilter = ref("");
 
 const yearQuery = computed<string>({
   get: () => String(filters.year),
@@ -107,7 +106,6 @@ const monthQuery = computed<string>({
 const tableQuery = useUrlTableQuery({
   route,
   router,
-  projectId: projectIdFilter,
   fields: {
     year: {
       type: "enum",
@@ -130,7 +128,7 @@ const tableQuery = useUrlTableQuery({
 });
 
 const hasActivePeriodFilter = computed(
-  () => filters.year !== currentYear || filters.month !== "" || Boolean(projectIdFilter.value.trim())
+  () => filters.year !== currentYear || filters.month !== ""
 );
 
 const loading = ref(false);
@@ -152,11 +150,9 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
   if (!s) return [];
   const periodRange = buildOverheadPeriodDateRange(filters.year, filters.month);
   const periodQuery = buildReportDrilldownQuery({
-    projectId: projectIdFilter.value,
     dateFrom: periodRange.dateFrom,
     dateTo: periodRange.dateTo
   });
-  const projectQuery = buildReportDrilldownQuery({ projectId: projectIdFilter.value });
   const rawCards: Array<{
     label: string;
     value: string;
@@ -195,7 +191,7 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
       meta: "公司统筹池口径现金回流费用",
       tone: "fr-amount--neutral",
       hint: "查看内部银行",
-      to: { path: "/资金账户/内部银行总表", query: projectQuery }
+      to: { path: "/资金账户/内部银行总表" }
     },
     {
       label: "坏账核销损失",
@@ -203,7 +199,7 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
       meta: "无项目对外出借坏账核销",
       tone: isNonZeroYuan(s.badDebtLossYuan) ? "fr-amount--negative" : "fr-amount--muted",
       hint: "查看借款总账",
-      to: { path: "/借款总台账", query: projectQuery }
+      to: { path: "/借款总台账" }
     },
     {
       label: "公司净费用（扣营业外）",
@@ -294,7 +290,6 @@ function handleResetFilters() {
     () => {
       filters.year = currentYear;
       filters.month = "";
-      projectIdFilter.value = "";
     },
     { preserveKeys: ["tab"], afterReset: () => void loadReport() }
   );

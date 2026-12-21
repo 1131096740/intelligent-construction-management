@@ -336,14 +336,24 @@ export function resolveAuditActionKeysByLabelOrKeyword(text: string, exact = fal
   return matches;
 }
 
+const LEGACY_AUDIT_BUSINESS_TYPE_LABELS: Record<string, readonly string[]> = {
+  contract_tax_fact_revision: ["税务事实修订"],
+  operating_projection: ["经营投影"]
+};
+
 export function resolveAuditBusinessTypeKeysByLabelOrKeyword(text: string, exact = false): string[] {
   const needle = text.trim().toLowerCase();
   if (!needle) return [];
   const matches: string[] = [];
   for (const [key, label] of Object.entries(AUDIT_BUSINESS_TYPE_LABELS)) {
-    const normalizedLabel = label.toLowerCase();
+    const candidates = [label, ...(LEGACY_AUDIT_BUSINESS_TYPE_LABELS[key] ?? [])].map((item) =>
+      item.toLowerCase()
+    );
     const normalizedKey = key.toLowerCase();
-    if (exact ? normalizedLabel === needle || normalizedKey === needle : normalizedLabel.includes(needle) || normalizedKey.includes(needle)) {
+    const matched = exact
+      ? normalizedKey === needle || candidates.some((candidate) => candidate === needle)
+      : normalizedKey.includes(needle) || candidates.some((candidate) => candidate.includes(needle));
+    if (matched) {
       matches.push(key);
     }
   }

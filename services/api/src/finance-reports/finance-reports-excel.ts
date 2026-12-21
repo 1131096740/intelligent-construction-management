@@ -45,6 +45,66 @@ function parseDecimalValue(value: unknown): { units: bigint; scale: number } | n
   return { units: BigInt(`${integer}${fraction}`), scale: fraction.length };
 }
 
+function formatScaledUnits(units: bigint, scale: number): string {
+  const negative = units < 0n;
+  const absDigits = (negative ? -units : units).toString().padStart(scale + 1, "0");
+  const whole = scale === 0 ? absDigits : absDigits.slice(0, -scale);
+  const fracRaw = scale === 0 ? "" : absDigits.slice(-scale);
+  const fracTrimmed = fracRaw.replace(/0+$/u, "");
+  const frac = fracTrimmed.length >= 2 ? fracTrimmed : fracRaw.padEnd(2, "0").slice(0, 2);
+  return `${negative ? "-" : ""}${whole}.${frac}`;
+}
+
+function sumDecimalStrings(values: ReadonlyArray<string | null | undefined>): string {
+  const parsed: Array<{ units: bigint; scale: number }> = [];
+  let maxScale = 2;
+  for (const raw of values) {
+    const value = parseDecimalValue(raw);
+    if (!value) continue;
+    parsed.push(value);
+    if (value.scale > maxScale) maxScale = value.scale;
+  }
+  let total = 0n;
+  for (const item of parsed) {
+    total += item.units * 10n ** BigInt(maxScale - item.scale);
+  }
+  return formatScaledUnits(total, maxScale);
+}
+
+function subtractDecimalStrings(
+  left: string | null | undefined,
+  right: string | null | undefined
+): string {
+  const parsedRight = parseDecimalValue(right);
+  if (!parsedRight) return sumDecimalStrings([left]);
+  const negatedRight = formatScaledUnits(-parsedRight.units, parsedRight.scale);
+  return sumDecimalStrings([left, negatedRight]);
+}
+
+function resolveCounterpartyRowPayableAndRetention(row: {
+  settledYuan: string;
+  payableYuan?: string | null;
+  retentionWithheldYuan?: string | null;
+}): { payableYuan: string; retentionWithheldYuan: string } {
+  if (row.payableYuan !== undefined && row.payableYuan !== null) {
+    const retentionWithheldYuan =
+      row.retentionWithheldYuan !== undefined && row.retentionWithheldYuan !== null
+        ? row.retentionWithheldYuan
+        : subtractDecimalStrings(row.settledYuan, row.payableYuan);
+    return { payableYuan: row.payableYuan, retentionWithheldYuan };
+  }
+  if (row.retentionWithheldYuan !== undefined && row.retentionWithheldYuan !== null) {
+    return {
+      payableYuan: subtractDecimalStrings(row.settledYuan, row.retentionWithheldYuan),
+      retentionWithheldYuan: row.retentionWithheldYuan
+    };
+  }
+  return {
+    payableYuan: row.settledYuan,
+    retentionWithheldYuan: "0.00"
+  };
+}
+
 function writeMoneyCell(
   cell: ExcelJS.Cell,
   raw: unknown,
@@ -237,6 +297,8 @@ export async function buildCounterpartiesWorkbookBuffer(
     { key: "contractCount", header: "合同数", kind: "integer", align: "right", minW: 10, maxW: 14 },
     { key: "contractAmountYuan", header: "有效合同额（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "settledYuan", header: "累计已结算（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
+    { key: "retentionWithheldYuan", header: "质保金扣留（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
+    { key: "payableYuan", header: "应付款总额（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "paidCashYuan", header: "银行/现金实付（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "paidLoanOffsetYuan", header: "抵扣对外出借（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "paidTotalYuan", header: "累计已付合计（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
@@ -252,13 +314,20 @@ export async function buildCounterpartiesWorkbookBuffer(
 
   const { sheet, widths } = initTableSheet(workbook, COUNTERPARTIES_SHEET_NAME, columns);
 
-  for (const row of report.rows) {
+  const resolvedRows = report.rows.map((row) => ({
+    row,
+    ...resolveCounterpartyRowPayableAndRetention(row)
+  }));
+
+  for (const { row, retentionWithheldYuan, payableYuan } of resolvedRows) {
     appendTableRow(sheet, columns, widths, {
       counterpartyName: row.counterpartyName,
       projectCount: row.projectCount,
       contractCount: row.contractCount,
       contractAmountYuan: row.contractAmountYuan,
       settledYuan: row.settledYuan,
+      retentionWithheldYuan,
+      payableYuan,
       paidCashYuan: row.paidCashYuan,
       paidLoanOffsetYuan: row.paidLoanOffsetYuan,
       paidTotalYuan: row.paidTotalYuan,
@@ -273,6 +342,22 @@ export async function buildCounterpartiesWorkbookBuffer(
     });
   }
 
+  const totalPayableYuan =
+    report.summary.totalPayableYuan !== undefined && report.summary.totalPayableYuan !== null
+      ? report.summary.totalPayableYuan
+      : report.summary.totalRetentionWithheldYuan !== undefined &&
+          report.summary.totalRetentionWithheldYuan !== null
+        ? subtractDecimalStrings(
+            report.summary.totalSettledYuan,
+            report.summary.totalRetentionWithheldYuan
+          )
+        : sumDecimalStrings(resolvedRows.map((item) => item.payableYuan));
+  const totalRetentionWithheldYuan =
+    report.summary.totalRetentionWithheldYuan !== undefined &&
+    report.summary.totalRetentionWithheldYuan !== null
+      ? report.summary.totalRetentionWithheldYuan
+      : subtractDecimalStrings(report.summary.totalSettledYuan, totalPayableYuan);
+
   appendTableRow(
     sheet,
     columns,
@@ -283,6 +368,8 @@ export async function buildCounterpartiesWorkbookBuffer(
       contractCount: report.rows.reduce((sum, item) => sum + item.contractCount, 0),
       contractAmountYuan: report.summary.totalContractAmountYuan,
       settledYuan: report.summary.totalSettledYuan,
+      retentionWithheldYuan: totalRetentionWithheldYuan,
+      payableYuan: totalPayableYuan,
       paidCashYuan: null,
       paidLoanOffsetYuan: null,
       paidTotalYuan: report.summary.totalPaidYuan,

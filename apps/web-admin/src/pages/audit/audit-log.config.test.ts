@@ -325,6 +325,23 @@ describe("audit log page configuration", () => {
     expect(normalizeAuditActionCategoryQuery("approval")).toBe("approval");
     expect(normalizeAuditActionCategoryQuery("unknown")).toBe("all");
   });
+
+  it("restores action/businessType exact filters, searchable actor input, symmetric reset, double-request prevention, race guards, and URL keyword clearing", () => {
+    const pageSource = readFileSync(new URL("./AuditLogPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain('v-model="recentFilters.actor"');
+    expect(pageSource).toContain("<t-auto-complete");
+    expect(pageSource).toContain('v-model="recentFilters.action"');
+    expect(pageSource).toContain('v-model="recentFilters.businessType"');
+    expect(pageSource).toContain("recentActionOptions");
+    expect(pageSource).toContain("recentBusinessTypeOptions");
+    expect(pageSource).toContain("recentPageResetByFilter");
+    expect(pageSource).toContain("downloadPageResetByFilter");
+    expect(pageSource).toContain("auditLogsRequestSeq");
+    expect(pageSource).toContain("fileDownloadRequestSeq");
+    expect(pageSource).toContain("reloadBothTabsAfterFilterReset");
+    expect(pageSource).toContain("nextKeyword !== fileDownloadFilters.keyword");
+    expect(pageSource).not.toContain("if (nextKeyword) {");
+  });
 });
 
 function downloadRow(overrides: Partial<FileDownloadAuditRow>): FileDownloadAuditRow {

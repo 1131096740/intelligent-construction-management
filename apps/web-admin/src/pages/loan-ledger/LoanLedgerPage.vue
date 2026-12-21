@@ -66,6 +66,7 @@ function normalizeQueryString(raw: unknown): string {
 }
 
 const initialCounterpartyKey = normalizeQueryString(route.query.counterpartyKey);
+const initialKeyword = normalizeQueryString(route.query.q);
 
 const activeTab = ref<LoanLedgerTabKey>(
   initialCounterpartyKey ? "outbound" : normalizeLoanLedgerTab(route.query.tab)
@@ -84,7 +85,7 @@ const outboundFilters = reactive<{
   onlyOutstanding: boolean;
   entryMode: "" | OutboundLoanEntryMode;
 }>({
-  keyword: "",
+  keyword: activeTab.value === "outbound" ? initialKeyword : "",
   counterpartyKey: initialCounterpartyKey,
   overdueOnly: route.query.overdueOnly === "1" || route.query.overdueOnly === "true",
   onlyOutstanding: false,
@@ -97,7 +98,7 @@ const outboundError = ref("");
 const expandedBorrowerKeys = ref<string[]>([]);
 
 const employeeFilters = reactive({
-  keyword: "",
+  keyword: activeTab.value === "employee" ? initialKeyword : "",
   onlyOutstanding: false
 });
 const employeeData = ref<LoanLedgerEmployeeLoansResponse | null>(null);
@@ -105,7 +106,7 @@ const employeeLoading = ref(false);
 const employeeError = ref("");
 
 const inboundFilters = reactive({
-  keyword: "",
+  keyword: activeTab.value === "inbound" ? initialKeyword : "",
   onlyOutstanding: false
 });
 const inboundData = ref<LoanLedgerInboundResponse | null>(null);
@@ -118,7 +119,7 @@ const companyTransferFilters = reactive<{
   kind: "" | LoanLedgerCompanyTransferKind;
   onlyOutstanding: boolean;
 }>({
-  keyword: "",
+  keyword: activeTab.value === "company_transfers" ? initialKeyword : "",
   kind: "",
   onlyOutstanding: false
 });
@@ -429,19 +430,29 @@ function focusOverdueOutbound() {
   void loadOutbound();
 }
 
-function stripCounterpartyKeyFromRoute() {
-  if (!normalizeQueryString(route.query.counterpartyKey)) return;
+function stripQueryKeysFromRoute(keys: readonly string[]) {
+  const hasAny = keys.some((key) => normalizeQueryString(route.query[key]));
+  if (!hasAny) return;
   const nextQuery = { ...route.query };
-  delete nextQuery.counterpartyKey;
+  for (const key of keys) {
+    delete nextQuery[key];
+  }
   if (nextQuery.tab && normalizeLoanLedgerTab(nextQuery.tab) !== activeTab.value) {
     nextQuery.tab = activeTab.value;
   }
   void router.replace({ query: nextQuery });
 }
 
+function activeKeywordFilter(): { keyword: string } {
+  if (activeTab.value === "outbound") return outboundFilters;
+  if (activeTab.value === "employee") return employeeFilters;
+  if (activeTab.value === "inbound") return inboundFilters;
+  return companyTransferFilters;
+}
+
 function clearOutboundCounterpartyFilter() {
   outboundFilters.counterpartyKey = "";
-  stripCounterpartyKeyFromRoute();
+  stripQueryKeysFromRoute(["counterpartyKey"]);
   void loadOutbound();
 }
 
@@ -451,19 +462,21 @@ function resetOutboundFilters() {
   outboundFilters.overdueOnly = false;
   outboundFilters.onlyOutstanding = false;
   outboundFilters.entryMode = "";
-  stripCounterpartyKeyFromRoute();
+  stripQueryKeysFromRoute(["counterpartyKey", "q"]);
   void loadOutbound();
 }
 
 function resetEmployeeFilters() {
   employeeFilters.keyword = "";
   employeeFilters.onlyOutstanding = false;
+  stripQueryKeysFromRoute(["q"]);
   void loadEmployeeLoans();
 }
 
 function resetInboundFilters() {
   inboundFilters.keyword = "";
   inboundFilters.onlyOutstanding = false;
+  stripQueryKeysFromRoute(["q"]);
   void loadInbound();
 }
 
@@ -471,6 +484,7 @@ function resetCompanyTransferFilters() {
   companyTransferFilters.keyword = "";
   companyTransferFilters.kind = "";
   companyTransferFilters.onlyOutstanding = false;
+  stripQueryKeysFromRoute(["q"]);
   void loadCompanyTransfers();
 }
 
@@ -534,6 +548,17 @@ watch(
     } else if (activeTab.value === "outbound") {
       void loadOutbound();
     }
+  }
+);
+
+watch(
+  () => route.query.q,
+  (raw) => {
+    const nextKeyword = normalizeQueryString(raw);
+    const target = activeKeywordFilter();
+    if (nextKeyword === target.keyword) return;
+    target.keyword = nextKeyword;
+    loadActiveTabData();
   }
 );
 

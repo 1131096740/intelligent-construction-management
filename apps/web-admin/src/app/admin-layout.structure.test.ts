@@ -139,4 +139,12 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(navigation).toContain("新窗口打开");
     expect(navigation).toContain("↗");
   });
+
+  it("prevents narrow-desktop header clipping and keeps sidebar badges inline", () => {
+    expect(layout).toContain("flex: 1 1 auto;");
+    expect(layout).toMatch(/\.header-breadcrumb\s*\{[^}]*overflow:\s*hidden;[^}]*white-space:\s*nowrap;/s);
+    expect(layout).toMatch(/\.header-breadcrumb__current\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/s);
+    expect(layout).toMatch(/\.header-tools\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0;/s);
+    expect(navigation).toMatch(/\.business-navigation__badge\s*:deep\(\.t-badge--circle\)[\s\S]*position:\s*static;\s*transform:\s*none;/);
+  });
 });

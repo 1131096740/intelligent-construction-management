@@ -180,7 +180,6 @@ const form = reactive({
 
 const attachmentCategory = ref<ExpenseClaimAttachmentCategory>("invoice");
 const attachmentCategoryManuallyPicked = ref(false);
-const attachmentKeepOriginal = ref(false);
 const attachmentCompressionFeedback = ref("");
 const attachmentUploading = ref(false);
 const attachmentUploadProgress = ref("");
@@ -250,9 +249,7 @@ async function handleAttachmentUploadChange(files: UploadFile[]) {
     canDownload: false
   }));
 
-  const results = await smartCompressFiles(selectedFiles, {
-    keepOriginal: attachmentKeepOriginal.value
-  });
+  const results = await smartCompressFiles(selectedFiles);
   attachmentCompressionFeedback.value = formatCompressionFeedback(results);
   const rawFiles = results.map((item) => item.file);
   localUploadingItems.value = rawFiles.map((file, index) => ({
@@ -1836,7 +1833,6 @@ onBeforeUnmount(() => {
               </div>
 
               <JgImageCompressToggle
-                v-model="attachmentKeepOriginal"
                 :disabled="saving || attachmentUploading"
                 :feedback="attachmentCompressionFeedback"
               />

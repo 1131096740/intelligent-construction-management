@@ -301,6 +301,7 @@ describe("read-cache", () => {
       "/public-cash-handovers",
       "/company-transfers",
       "/other-project-payments",
+      "/spot-procurement-payments",
       "/upward-receipt-matches",
       "/project-fund-plans"
     ]) {

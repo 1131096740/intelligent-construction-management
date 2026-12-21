@@ -60,6 +60,7 @@ export interface FileDownloadAuditListQuery {
   downloadReason?: string;
   dateFrom?: string;
   dateTo?: string;
+  summaryOnly?: boolean | string;
 }
 
 export interface ResolvedAuditProject {
@@ -231,11 +232,14 @@ export class AuditService {
 
     const canCount = typeof this.prisma.auditLog.count === "function";
     if (canCount) {
-      const [total, scopeTotal, login, approval, file, security] = await Promise.all([
-        this.prisma.auditLog.count(listWhere ? { where: listWhere } : undefined),
+      const totalPromise = this.prisma.auditLog.count(listWhere ? { where: listWhere } : undefined);
+      const scopeTotalPromise =
         listWhere === scopeWhere
-          ? this.prisma.auditLog.count(scopeWhere ? { where: scopeWhere } : undefined)
-          : this.prisma.auditLog.count(scopeWhere ? { where: scopeWhere } : undefined),
+          ? totalPromise
+          : this.prisma.auditLog.count(scopeWhere ? { where: scopeWhere } : undefined);
+      const [total, scopeTotal, login, approval, file, security] = await Promise.all([
+        totalPromise,
+        scopeTotalPromise,
         this.prisma.auditLog.count({ where: mergeWhere(scopeWhere, this.categoryWhere("login")) }),
         this.prisma.auditLog.count({ where: mergeWhere(scopeWhere, this.categoryWhere("approval")) }),
         this.prisma.auditLog.count({ where: mergeWhere(scopeWhere, this.categoryWhere("file")) }),
@@ -305,6 +309,39 @@ export class AuditService {
     });
     const extraFileWhere = this.buildFileDownloadExtraWhere(query?.fileName, query?.downloadReason);
     const where = mergeWhere(baseFileDownloadWhere, commonWhere, extraFileWhere) ?? baseFileDownloadWhere;
+
+    const summaryOnly =
+      query?.summaryOnly === true || query?.summaryOnly === "true" || query?.summaryOnly === "1";
+    const canCount = typeof this.prisma.auditLog.count === "function";
+    if (summaryOnly && canCount) {
+      const [total, ticket, downloaded] = await Promise.all([
+        this.prisma.auditLog.count({ where }),
+        this.prisma.auditLog.count({
+          where: mergeWhere(where, { action: { in: [...FILE_DOWNLOAD_TICKET_ACTIONS] } })
+        }),
+        this.prisma.auditLog.count({
+          where: mergeWhere(where, {
+            OR: [
+              { action: { in: [...FILE_DOWNLOAD_READ_ACTIONS] } },
+              { action: { endsWith: ".export" } }
+            ]
+          })
+        })
+      ]);
+      return {
+        rows: [],
+        total,
+        page: 1,
+        pageSize: 0,
+        summary: {
+          total,
+          ticket,
+          downloaded,
+          missingReason: 0
+        },
+        ...(resolvedProject ? { project: resolvedProject } : {})
+      };
+    }
 
     const findArgs: Prisma.AuditLogFindManyArgs = {
       take: pageSize,
@@ -423,7 +460,6 @@ export class AuditService {
     });
 
     const missingReason = rows.filter((row) => row.downloadReason === "未记录原因").length;
-    const canCount = typeof this.prisma.auditLog.count === "function";
     if (canCount) {
       const [total, ticket, downloaded] = await Promise.all([
         this.prisma.auditLog.count({ where }),
@@ -850,6 +886,16 @@ export class AuditService {
       }
       case "contract_takeover":
         return `/历史合同接管?takeoverId=${encodeURIComponent(businessId)}`;
+      case "contract_tax_fact_revision": {
+        const takeoverId = stringFromMetadata(metadata, "takeoverId");
+        if (takeoverId) {
+          const projectId = stringFromMetadata(metadata, "projectId");
+          return projectId
+            ? `/历史合同接管?takeoverId=${encodeURIComponent(takeoverId)}&projectId=${encodeURIComponent(projectId)}`
+            : `/历史合同接管?takeoverId=${encodeURIComponent(takeoverId)}`;
+        }
+        return "/合同工作台";
+      }
       case "settlement":
         return `/结算管理/${encodeURIComponent(businessId)}`;
       case "payment":
@@ -920,6 +966,12 @@ export class AuditService {
         return `/合作单位档案/${encodeURIComponent(businessId)}`;
       case "project":
         return `/项目经营?projectId=${encodeURIComponent(businessId)}`;
+      case "operating_projection": {
+        const projectId = stringFromMetadata(metadata, "projectId");
+        return projectId
+          ? `/项目经营?projectId=${encodeURIComponent(projectId)}`
+          : "/项目经营";
+      }
       default:
         return null;
     }

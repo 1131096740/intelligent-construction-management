@@ -57,6 +57,12 @@ describe("API error messages", () => {
     expect(formatApiErrorMessage("当前 B 级版本已完成实名 attest", 409, "提交失败")).toBe(
       "提交失败：当前记录状态已更新或存在重复操作，请刷新页面核对后重试。"
     );
+    expect(
+      formatApiErrorMessage("B级岗位汇总缺少独立实名 attest，禁止激活", 409, "激活失败")
+    ).toBe("B级岗位汇总缺少独立实名核验，禁止激活");
+    expect(
+      formatApiErrorMessage("B级证据缺少独立实名 attest，不允许直接确认", 409, "确认失败")
+    ).toBe("B级证据缺少独立实名核验，不允许直接确认");
   });
 
   it("formats insufficient project funding cents into yuan with actionable guidance", () => {

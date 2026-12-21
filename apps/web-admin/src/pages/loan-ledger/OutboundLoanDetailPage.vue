@@ -927,6 +927,7 @@ onMounted(load);
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitAttachEvidence"
+      @closed="() => { if (!evidenceDialogVisible) { actionError = ''; } }"
     >
       <div class="outbound-loan-detail__dialog">
         <t-alert
@@ -962,6 +963,7 @@ onMounted(load);
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitAttachVoucher"
+      @closed="() => { if (!voucherDialogVisible) { actionError = ''; } }"
     >
       <div class="outbound-loan-detail__dialog">
         <t-alert
@@ -997,7 +999,7 @@ onMounted(load);
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitReverseDisbursement"
-      @closed="() => { if (!reverseDialogVisible) { reverseForm.reason = ''; reverseForm.confirmationPassword = ''; } }"
+      @closed="() => { if (!reverseDialogVisible) { reverseForm.reason = ''; reverseForm.confirmationPassword = ''; actionError = ''; } }"
     >
       <div class="outbound-loan-detail__dialog">
         <t-alert

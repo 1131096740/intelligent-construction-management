@@ -135,7 +135,6 @@ const expandedManualAllocation = ref(false);
 const costAllocationsExpanded = ref(false);
 
 const voucherFiles = ref<UploadFile[]>([]);
-const keepOriginalVoucher = ref(false);
 const voucherCompressionFeedback = ref("");
 const preparedVoucherFile = ref<File | null>(null);
 const voucherPreviewItems = ref<InlineFileGalleryItem[]>([]);
@@ -622,9 +621,7 @@ async function prepareVoucherFile(files: UploadFile[]) {
     voucherCompressionFeedback.value = "";
     return;
   }
-  const [compressed] = await smartCompressFiles([raw], {
-    keepOriginal: keepOriginalVoucher.value
-  });
+  const [compressed] = await smartCompressFiles([raw]);
   const finalFile = compressed?.file ?? raw;
   preparedVoucherFile.value = finalFile;
   voucherCompressionFeedback.value = compressed ? formatCompressionFeedback([compressed]) : "";
@@ -639,12 +636,6 @@ async function prepareVoucherFile(files: UploadFile[]) {
     }
   ];
 }
-
-watch(keepOriginalVoucher, () => {
-  if (voucherFiles.value.length > 0) {
-    void prepareVoucherFile(voucherFiles.value);
-  }
-});
 
 async function uploadExpenseClaimPaymentBatchVoucherWithCapability(
   anchorClaimId: string,
@@ -1358,7 +1349,6 @@ function goBack() {
                   @change="prepareVoucherFile"
                 />
                 <JgImageCompressToggle
-                  v-model="keepOriginalVoucher"
                   :disabled="submitting"
                   :feedback="voucherCompressionFeedback"
                 />

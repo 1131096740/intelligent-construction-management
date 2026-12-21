@@ -107,12 +107,33 @@
             placeholder="全部类别"
             :options="auditActionCategoryOptions"
           />
-          <t-input
+          <t-auto-complete
             v-model="recentFilters.actor"
             size="small"
             clearable
+            filterable
+            highlight-keyword
             aria-label="操作人"
             placeholder="操作人姓名"
+            :options="recentActorOptions"
+          />
+          <t-select
+            v-model="recentFilters.action"
+            size="small"
+            clearable
+            filterable
+            aria-label="动作类型"
+            placeholder="全部动作类型"
+            :options="recentActionOptions"
+          />
+          <t-select
+            v-model="recentFilters.businessType"
+            size="small"
+            clearable
+            filterable
+            aria-label="业务类型"
+            placeholder="全部业务类型"
+            :options="recentBusinessTypeOptions"
           />
           <t-input
             v-model="recentFilters.projectId"
@@ -139,6 +160,7 @@
           />
           <t-input
             v-model="recentFilters.keyword"
+            class="recent-filter-bar__keyword"
             size="small"
             clearable
             aria-label="搜索审计日志"
@@ -644,7 +666,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchAuditLogs,
@@ -704,6 +726,9 @@ const loading = ref(false);
 const fileDownloadLoading = ref(false);
 const auditRows = ref<AuditLogRow[]>([]);
 const fileDownloadRows = ref<FileDownloadAuditRow[]>([]);
+const knownActors = ref<string[]>([]);
+const knownActions = ref<string[]>([]);
+const knownBusinessTypes = ref<string[]>([]);
 const resolvedProject = ref<AuditLogProjectContext | null>(null);
 
 const initialProjectFilter = readRouteProjectFilter((route.query ?? {}) as Record<string, unknown>);
@@ -822,6 +847,41 @@ const sortedAuditRows = computed(() =>
   )
 );
 
+const recentActorOptions = computed(() => {
+  const values = new Set(knownActors.value);
+  const current = (recentFilters.actor ?? "").trim();
+  if (current) values.add(current);
+  return Array.from(values);
+});
+
+const recentActionOptions = computed(() => {
+  const values = new Set(knownActions.value);
+  const current = recentFilters.action.trim();
+  if (current) values.add(current);
+  return Array.from(values).map((value) => ({ label: value, value }));
+});
+
+const recentBusinessTypeOptions = computed(() => {
+  const values = new Set(knownBusinessTypes.value);
+  const current = recentFilters.businessType.trim();
+  if (current) values.add(current);
+  return Array.from(values).map((value) => ({ label: value, value }));
+});
+
+function recordRecentFilterOptions(rows: readonly AuditLogRow[]) {
+  const actorSet = new Set(knownActors.value);
+  const actionSet = new Set(knownActions.value);
+  const businessTypeSet = new Set(knownBusinessTypes.value);
+  for (const row of rows) {
+    if (row.actor) actorSet.add(row.actor);
+    if (row.action) actionSet.add(row.action);
+    if (row.businessType) businessTypeSet.add(row.businessType);
+  }
+  knownActors.value = Array.from(actorSet);
+  knownActions.value = Array.from(actionSet);
+  knownBusinessTypes.value = Array.from(businessTypeSet);
+}
+
 const sortedFileDownloadRows = computed(() =>
   sortFileDownloadAuditRows(
     fileDownloadRows.value,
@@ -832,10 +892,48 @@ const sortedFileDownloadRows = computed(() =>
 let recentReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let downloadReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let fileDownloadTabLoaded = false;
-let isSyncingFromRoute = false;
+let suppressWatchDepth = 0;
+let recentPageResetByFilter = false;
+let downloadPageResetByFilter = false;
+let pendingSyncedQueryKey: string | null = null;
+let auditLogsRequestSeq = 0;
+let fileDownloadRequestSeq = 0;
+
+function serializeQuery(query: Record<string, unknown>): string {
+  return Object.keys(query)
+    .filter((key) => typeof query[key] === "string" && (query[key] as string).length > 0)
+    .sort()
+    .map((key) => `${key}=${query[key] as string}`)
+    .join("&");
+}
+
+function clearPendingReloadTimers() {
+  if (recentReloadTimer) {
+    clearTimeout(recentReloadTimer);
+    recentReloadTimer = null;
+  }
+  if (downloadReloadTimer) {
+    clearTimeout(downloadReloadTimer);
+    downloadReloadTimer = null;
+  }
+}
+
+function runWithSuppressedWatchers(mutate: () => void) {
+  suppressWatchDepth += 1;
+  try {
+    mutate();
+  } finally {
+    void nextTick().finally(() => {
+      suppressWatchDepth = Math.max(0, suppressWatchDepth - 1);
+    });
+  }
+}
 
 function scheduleRecentReload(resetPage = true) {
-  if (resetPage) recentPage.value = 1;
+  if (resetPage && recentPage.value !== 1) {
+    recentPageResetByFilter = true;
+    recentPage.value = 1;
+  }
   if (recentReloadTimer) clearTimeout(recentReloadTimer);
   recentReloadTimer = setTimeout(() => {
     recentReloadTimer = null;
@@ -845,7 +943,10 @@ function scheduleRecentReload(resetPage = true) {
 }
 
 function scheduleDownloadReload(resetPage = true) {
-  if (resetPage) downloadPage.value = 1;
+  if (resetPage && downloadPage.value !== 1) {
+    downloadPageResetByFilter = true;
+    downloadPage.value = 1;
+  }
   if (downloadReloadTimer) clearTimeout(downloadReloadTimer);
   downloadReloadTimer = setTimeout(() => {
     downloadReloadTimer = null;
@@ -870,6 +971,7 @@ function syncUrlQuery() {
     Object.keys(nextQuery).length === Object.keys(currentQuery).length &&
     Object.entries(nextQuery).every(([key, value]) => currentQuery[key] === value);
   if (unchanged) return;
+  pendingSyncedQueryKey = serializeQuery(nextQuery);
   void router.replace({ query: nextQuery });
 }
 
@@ -885,7 +987,7 @@ watch(
     recentFilters.keyword
   ],
   () => {
-    if (isSyncingFromRoute) return;
+    if (suppressWatchDepth > 0) return;
     if (recentFilters.projectId !== fileDownloadFilters.projectId) {
       fileDownloadFilters.projectId = recentFilters.projectId;
     }
@@ -894,11 +996,25 @@ watch(
 );
 
 watch([recentPage, recentPageSize], ([page, size], [prevPage, prevSize]) => {
+  if (suppressWatchDepth > 0) {
+    recentPageResetByFilter = false;
+    return;
+  }
   if (size !== prevSize && page !== 1) {
+    recentPageResetByFilter = false;
     recentPage.value = 1;
     return;
   }
+  if (recentPageResetByFilter) {
+    recentPageResetByFilter = false;
+    if (size === prevSize) return;
+  }
   if (page === prevPage && size === prevSize) return;
+  if (recentReloadTimer) {
+    clearTimeout(recentReloadTimer);
+    recentReloadTimer = null;
+    syncUrlQuery();
+  }
   void loadAuditLogs();
 });
 
@@ -913,7 +1029,7 @@ watch(
     fileDownloadFilters.keyword
   ],
   () => {
-    if (isSyncingFromRoute) return;
+    if (suppressWatchDepth > 0) return;
     if (fileDownloadFilters.projectId !== recentFilters.projectId) {
       recentFilters.projectId = fileDownloadFilters.projectId;
     }
@@ -923,12 +1039,26 @@ watch(
 );
 
 watch([downloadPage, downloadPageSize], ([page, size], [prevPage, prevSize]) => {
+  if (suppressWatchDepth > 0) {
+    downloadPageResetByFilter = false;
+    return;
+  }
   if (size !== prevSize && page !== 1) {
+    downloadPageResetByFilter = false;
     downloadPage.value = 1;
     return;
   }
+  if (downloadPageResetByFilter) {
+    downloadPageResetByFilter = false;
+    if (size === prevSize) return;
+  }
   if (page === prevPage && size === prevSize) return;
   if (!fileDownloadTabLoaded) return;
+  if (downloadReloadTimer) {
+    clearTimeout(downloadReloadTimer);
+    downloadReloadTimer = null;
+    syncUrlQuery();
+  }
   void loadFileDownloadAudits();
 });
 
@@ -936,6 +1066,12 @@ watch(
   () => route.query,
   (nextQuery) => {
     const queryObj = (nextQuery ?? {}) as Record<string, unknown>;
+    const incomingKey = serializeQuery(queryObj);
+    if (pendingSyncedQueryKey !== null && incomingKey === pendingSyncedQueryKey) {
+      pendingSyncedQueryKey = null;
+      return;
+    }
+    pendingSyncedQueryKey = null;
     const nextProject = readRouteProjectFilter(queryObj);
     const nextKeyword = typeof queryObj.keyword === "string" ? queryObj.keyword.trim() : "";
     const nextCategory = normalizeAuditActionCategoryQuery(queryObj.actionCategory);
@@ -944,23 +1080,29 @@ watch(
       nextProject !== recentFilters.projectId ||
       nextProject !== fileDownloadFilters.projectId ||
       nextKeyword !== recentFilters.keyword ||
+      nextKeyword !== fileDownloadFilters.keyword ||
       nextCategory !== recentFilters.actionCategory ||
       nextTab !== activeTab.value;
     if (!changed) return;
-    isSyncingFromRoute = true;
-    recentFilters.projectId = nextProject;
-    fileDownloadFilters.projectId = nextProject;
-    if (nextKeyword) {
+    clearPendingReloadTimers();
+    recentPageResetByFilter = false;
+    downloadPageResetByFilter = false;
+    runWithSuppressedWatchers(() => {
+      recentFilters.projectId = nextProject;
+      fileDownloadFilters.projectId = nextProject;
       recentFilters.keyword = nextKeyword;
       fileDownloadFilters.keyword = nextKeyword;
+      recentFilters.actionCategory = nextCategory;
+      activeTab.value = nextTab;
+      recentPage.value = 1;
+      downloadPage.value = 1;
+    });
+    const loadFullDownload = nextTab === "download" || fileDownloadTabLoaded;
+    if (nextTab === "download") {
+      fileDownloadTabLoaded = true;
     }
-    recentFilters.actionCategory = nextCategory;
-    activeTab.value = nextTab;
-    recentPage.value = 1;
-    downloadPage.value = 1;
-    isSyncingFromRoute = false;
     void loadAuditLogs();
-    void loadFileDownloadAudits({ summaryOnly: nextTab !== "download" && !fileDownloadTabLoaded });
+    void loadFileDownloadAudits({ summaryOnly: !loadFullDownload });
   }
 );
 
@@ -968,13 +1110,24 @@ function selectActionCategory(category: AuditActionCategory) {
   recentFilters.actionCategory = category;
 }
 
+function reloadBothTabsAfterFilterReset() {
+  clearPendingReloadTimers();
+  syncUrlQuery();
+  void loadAuditLogs();
+  void loadFileDownloadAudits({ summaryOnly: !fileDownloadTabLoaded });
+}
+
 function clearProjectFilter() {
-  recentFilters.projectId = "";
-  fileDownloadFilters.projectId = "";
-  resolvedProject.value = null;
-  if (fileDownloadTabLoaded) {
-    scheduleDownloadReload(true);
-  }
+  recentPageResetByFilter = false;
+  downloadPageResetByFilter = false;
+  runWithSuppressedWatchers(() => {
+    recentFilters.projectId = "";
+    fileDownloadFilters.projectId = "";
+    resolvedProject.value = null;
+    recentPage.value = 1;
+    downloadPage.value = 1;
+  });
+  reloadBothTabsAfterFilterReset();
 }
 
 function handleRecentSortChange() {
@@ -1020,20 +1173,20 @@ function handleDownloadResetPreferences() {
 }
 
 function resetRecentFilters() {
-  Object.assign(recentFilters, emptyAuditLogClientFilters());
-  fileDownloadFilters.projectId = "";
-  resolvedProject.value = null;
-  recentPage.value = 1;
-  syncUrlQuery();
-  void loadAuditLogs();
-  if (fileDownloadTabLoaded) {
-    void loadFileDownloadAudits();
-  } else {
-    void loadFileDownloadAudits({ summaryOnly: true });
-  }
+  recentPageResetByFilter = false;
+  downloadPageResetByFilter = false;
+  runWithSuppressedWatchers(() => {
+    Object.assign(recentFilters, emptyAuditLogClientFilters());
+    fileDownloadFilters.projectId = "";
+    resolvedProject.value = null;
+    recentPage.value = 1;
+    downloadPage.value = 1;
+  });
+  reloadBothTabsAfterFilterReset();
 }
 
 watch(activeTab, (tab) => {
+  if (suppressWatchDepth > 0) return;
   syncUrlQuery();
   if (tab === "download" && !fileDownloadTabLoaded) {
     fileDownloadTabLoaded = true;
@@ -1052,11 +1205,11 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  if (recentReloadTimer) clearTimeout(recentReloadTimer);
-  if (downloadReloadTimer) clearTimeout(downloadReloadTimer);
+  clearPendingReloadTimers();
 });
 
 async function loadAuditLogs() {
+  const requestSeq = ++auditLogsRequestSeq;
   loading.value = true;
   try {
     const result = await fetchAuditLogs({
@@ -1071,7 +1224,10 @@ async function loadAuditLogs() {
       dateTo: recentFilters.dateTo,
       keyword: recentFilters.keyword
     });
-    auditRows.value = result.rows as AuditLogRow[];
+    if (requestSeq !== auditLogsRequestSeq) return;
+    const rows = result.rows as AuditLogRow[];
+    auditRows.value = rows;
+    recordRecentFilterOptions(rows);
     summary.value = result.summary;
     recentTotal.value = result.total ?? result.summary?.total ?? result.rows.length;
     if (result.project) {
@@ -1081,13 +1237,17 @@ async function loadAuditLogs() {
     }
     loadError.value = "";
   } catch (error) {
+    if (requestSeq !== auditLogsRequestSeq) return;
     loadError.value = formatUnknownApiError(error, "读取审计日志失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === auditLogsRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
 async function loadFileDownloadAudits(options: { summaryOnly?: boolean } = {}) {
+  const requestSeq = ++fileDownloadRequestSeq;
   const summaryOnly = options.summaryOnly === true;
   if (!summaryOnly) {
     fileDownloadLoading.value = true;
@@ -1104,33 +1264,41 @@ async function loadFileDownloadAudits(options: { summaryOnly?: boolean } = {}) {
       dateTo: fileDownloadFilters.dateTo,
       keyword: fileDownloadFilters.keyword
     });
+    if (requestSeq !== fileDownloadRequestSeq) return;
     fileDownloadSummary.value = result.summary;
     downloadTotal.value = result.total ?? result.summary?.total ?? result.rows.length;
     if (result.project) {
       resolvedProject.value = result.project;
+    } else if (!fileDownloadFilters.projectId.trim()) {
+      resolvedProject.value = null;
     }
     if (!summaryOnly) {
       fileDownloadRows.value = result.rows as FileDownloadAuditRow[];
       loadError.value = "";
     }
   } catch (error) {
+    if (requestSeq !== fileDownloadRequestSeq) return;
     if (!summaryOnly) {
       loadError.value = formatUnknownApiError(error, "读取文件下载审计失败");
     }
   } finally {
-    if (!summaryOnly) {
+    if (requestSeq === fileDownloadRequestSeq && !summaryOnly) {
       fileDownloadLoading.value = false;
     }
   }
 }
 
 function resetFileDownloadFilters() {
-  Object.assign(fileDownloadFilters, emptyFileDownloadAuditFilters());
-  recentFilters.projectId = "";
-  resolvedProject.value = null;
-  downloadPage.value = 1;
-  syncUrlQuery();
-  void loadFileDownloadAudits();
+  recentPageResetByFilter = false;
+  downloadPageResetByFilter = false;
+  runWithSuppressedWatchers(() => {
+    Object.assign(fileDownloadFilters, emptyFileDownloadAuditFilters());
+    recentFilters.projectId = "";
+    resolvedProject.value = null;
+    recentPage.value = 1;
+    downloadPage.value = 1;
+  });
+  reloadBothTabsAfterFilterReset();
 }
 
 function auditTimeParts(value: string) {
@@ -1201,10 +1369,26 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
 }
 
 .recent-filter-bar {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(128px, 160px)) repeat(2, minmax(130px, 150px)) minmax(180px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--jg-space-sm);
   align-items: center;
+}
+
+.recent-filter-bar > * {
+  flex: 1 1 156px;
+  min-width: 140px;
+}
+
+.recent-filter-bar > .recent-filter-bar__keyword {
+  flex: 2 1 220px;
+  min-width: 180px;
+}
+
+.recent-filter-bar > .filter-actions {
+  flex: 0 0 auto;
+  min-width: auto;
+  margin-left: auto;
 }
 
 .audit-table-count {
@@ -1227,38 +1411,14 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
   font-variant-numeric: tabular-nums;
 }
 
-@container jg-page (max-width: 1120px) {
-  .recent-filter-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-
-  .recent-filter-bar > :nth-child(-n + 3) {
-    flex: 1 1 calc((100% - 2 * var(--jg-space-sm)) / 3);
-    min-width: 160px;
-  }
-
-  .recent-filter-bar > :nth-child(4),
-  .recent-filter-bar > :nth-child(5) {
-    flex: 1 1 156px;
-    min-width: 144px;
-  }
-
-  .recent-filter-bar > :nth-child(6) {
-    flex: 2 1 220px;
-    min-width: 180px;
-  }
-
-  .recent-filter-bar > .filter-actions {
-    flex: 0 0 auto;
-  }
-}
-
 @container jg-page (max-width: 820px) {
   .recent-filter-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recent-filter-bar > .filter-actions {
+    margin-left: 0;
   }
 }
 
