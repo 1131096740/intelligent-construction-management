@@ -119,7 +119,7 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
 
     const generalGrid = readSrc("pages/general-procurement/components/GeneralProcurementRequestGrid.vue");
     expect(generalGrid).toContain("readonlyTableColumns");
-    expect(generalGrid).toContain("linesEstimatedTotalDisplay");
+    expect(generalGrid).toContain("linesEstimatedSummary");
 
     const expenseLines = readSrc("pages/expense-claims/components/ExpenseClaimLinesCards.vue");
     expect(expenseLines).toContain("linesTotalDisplay");
