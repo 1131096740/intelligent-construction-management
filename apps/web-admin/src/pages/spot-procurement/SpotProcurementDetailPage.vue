@@ -446,10 +446,14 @@ const spotLinesEstimatedSummary = computed(() => {
   const lineAmounts = lines.map((line) => resolveLineEstimatedAmountText(line));
   const pricedCount = lineAmounts.filter((item): item is string => Boolean(item)).length;
   const totalYuan = sumDecimalYuanTexts(lineAmounts);
+  const label = pricedCount > 0 && pricedCount < lines.length
+    ? `已核价 ${pricedCount}/${lines.length} 项小计`
+    : "预计金额合计";
   return {
     itemCount: lines.length,
     pricedCount,
     totalYuan,
+    label,
     totalDisplay: totalYuan ? formatYuanDisplay(totalYuan) : "待采购核价"
   };
 });
@@ -2166,7 +2170,7 @@ onBeforeUnmount(() => {
           <header class="spot-detail-materials__head">
             <h3>采购材料明细（共 {{ detail.lines.length }} 项）</h3>
             <span class="spot-detail-materials__total">
-              预计金额合计：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+              {{ spotLinesEstimatedSummary.label }}：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
             </span>
           </header>
           <div
@@ -2191,7 +2195,7 @@ onBeforeUnmount(() => {
               <template #footerSummary>
                 <div class="spot-table-summary">
                   <span>共 {{ detail.lines.length }} 项材料</span>
-                  <strong>预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+                  <strong>{{ spotLinesEstimatedSummary.label }}：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
                 </div>
               </template>
             </t-table>
@@ -2220,7 +2224,7 @@ onBeforeUnmount(() => {
             </article>
             <div class="spot-table-summary spot-table-summary--mobile">
               <span>共 {{ detail.lines.length }} 项材料</span>
-              <strong>预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+              <strong>{{ spotLinesEstimatedSummary.label }}：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
             </div>
           </div>
           <t-empty
@@ -2315,7 +2319,7 @@ onBeforeUnmount(() => {
         <header>
           <h2>材料明细（共 {{ detail.lines.length }} 项）</h2>
           <p v-if="detail.currentVersion.requestProtocolVersion === 2">
-            需求数量、预计单价和预计金额供实际采购核对；预计金额合计：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>。
+            需求数量、预计单价和预计金额供实际采购核对；{{ spotLinesEstimatedSummary.label }}：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>。
           </p>
         </header>
         <div
@@ -2340,7 +2344,7 @@ onBeforeUnmount(() => {
             <template #footerSummary>
               <div class="spot-table-summary">
                 <span>共 {{ detail.lines.length }} 项材料</span>
-                <strong>预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+                <strong>{{ spotLinesEstimatedSummary.label }}：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
               </div>
             </template>
           </t-table>
@@ -2369,7 +2373,7 @@ onBeforeUnmount(() => {
           </article>
           <div class="spot-table-summary spot-table-summary--mobile">
             <span>共 {{ detail.lines.length }} 项材料</span>
-            <strong>预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
+            <strong>{{ spotLinesEstimatedSummary.label }}：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
           </div>
         </div>
         <t-empty

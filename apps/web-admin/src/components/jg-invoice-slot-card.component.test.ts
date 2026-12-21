@@ -1,7 +1,22 @@
 /* eslint-disable vue/one-component-per-file */
-import { createSSRApp, defineComponent, h } from "vue";
+import { createSSRApp, defineComponent, effectScope, h } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const apiMocks = vi.hoisted(() => ({
+  apiFetch: vi.fn()
+}));
+
+vi.mock("vue", async (original) => ({
+  ...(await original<typeof import("vue")>()),
+  onMounted: () => undefined,
+  useSSRContext: () => ({ modules: new Set<string>() })
+}));
+
+vi.mock("../api/api-fetch", () => ({
+  apiFetch: apiMocks.apiFetch
+}));
+
 import JgInvoiceSlotCard, {
   DEFAULT_VAT_RATE_OPTIONS,
   UNSTRUCTURED_INVOICE_REQUIREMENT_LABEL,
@@ -145,5 +160,141 @@ describe("JgInvoiceSlotCard helpers and component", () => {
     expect(html).toContain(UNSTRUCTURED_INVOICE_REQUIREMENT_LABEL);
     expect(html).toContain("展开填写 / 演算税额");
     expect(html).toContain("增值税专用发票");
+  });
+
+  it("returns empty summary when untouched or stale 13%-only draft has no actual invoice input", async () => {
+    const empty = createEmptyInvoiceSlotDraft();
+    expect(empty.taxRatePercent).toBe("");
+    expect(formatInvoiceSlotSummary(empty)).toBe("");
+
+    // Legacy saved draft that had default taxRatePercent: "13" without user input
+    expect(
+      formatInvoiceSlotSummary({
+        invoiceType: "",
+        invoiceNumber: "   ",
+        taxRatePercent: "13",
+        taxInclusiveAmountYuan: "",
+        attachmentNote: ""
+      })
+    ).toBe("");
+
+    // Picking invoiceType alone must not invent a 13% tax rate
+    expect(
+      formatInvoiceSlotSummary({
+        ...createEmptyInvoiceSlotDraft(),
+        invoiceType: "vat_special"
+      })
+    ).toBe("票种：增值税专用发票");
+
+    // Explicit 9% rate without amount is preserved
+    expect(
+      formatInvoiceSlotSummary({
+        ...createEmptyInvoiceSlotDraft(),
+        invoiceType: "vat_special",
+        taxRatePercent: "9"
+      })
+    ).toBe("票种：增值税专用发票；税率 9%");
+
+    // Amount entered without tax rate is preserved without inventing 13%
+    expect(
+      formatInvoiceSlotSummary({
+        ...createEmptyInvoiceSlotDraft(),
+        taxInclusiveAmountYuan: "10000"
+      })
+    ).toBe("含税金额：10000元");
+
+    const html = await renderSlot({ modelValue: empty, defaultExpanded: false });
+    expect(html).toContain("可选 · 不阻塞流程");
+    expect(html).not.toContain("税率 13%");
+    expect(html).not.toContain("已填辅助信息");
+  });
+
+  it("does not raise conflict warnings for negated invoice phrases while keeping mixed/positive clauses flagged", () => {
+    const nonConflicts = [
+      "验收合格后付款，无需发票",
+      "验收后30日内付款，不开发票",
+      "本笔款项不含发票",
+      "无票付款",
+      "免开票",
+      "不开具增值税专用发票",
+      "无需提供13%专票",
+      "暂不开发票",
+      "不含增值税，无需发票",
+      "无发票要求",
+      "本合同不提供发票",
+      "不要求发票，但需开具收据",
+      "免开增值税专用发票"
+    ];
+    for (const agreement of nonConflicts) {
+      expect(hasInvoiceAgreementConflict(false, agreement), agreement).toBe(false);
+      expect(hasInvoiceAgreementConflict("不要求发票", agreement), agreement).toBe(false);
+      expect(hasInvoiceAgreementConflict(null, agreement), agreement).toBe(false);
+    }
+
+    const conflicts = [
+      "验收合格后凭增值税专用发票付款",
+      "预付款无需发票，结算款凭增值税专用发票付款",
+      "结算价不含增值税，凭普通发票付款",
+      "免除违约金，凭增值税发票付款",
+      "未收到发票暂不付款",
+      "无发票不付款"
+    ];
+    for (const agreement of conflicts) {
+      expect(hasInvoiceAgreementConflict(false, agreement), agreement).toBe(true);
+    }
+  });
+
+  it("retries VAT rate dictionary loading after HTTP failure or network error, then locks after success", async () => {
+    apiMocks.apiFetch.mockReset();
+    apiMocks.apiFetch
+      .mockResolvedValueOnce({ ok: false, json: async () => [] })
+      .mockRejectedValueOnce(new Error("网络断开"))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [{ rateValue: "5", label: "简易征收", enabled: true, sortOrder: 1 }]
+      });
+
+    const scope = effectScope();
+    const bindings = scope.run(() =>
+      (
+        JgInvoiceSlotCard as unknown as {
+          setup: (
+            props: Record<string, unknown>,
+            ctx: { expose: () => void; emit: () => void }
+          ) => {
+            loadVatRateOptions: () => Promise<void>;
+            rateOptions: { value: Array<{ value: string; label: string }> };
+            ratesLoaded: { value: boolean };
+            ratesLoadNotice: { value: string };
+          };
+        }
+      ).setup({ defaultExpanded: false }, { expose() {}, emit() {} })
+    );
+    if (!bindings) throw new Error("Failed to setup JgInvoiceSlotCard");
+
+    // 1st attempt: HTTP !ok -> notice shown, ratesLoaded remains false
+    await bindings.loadVatRateOptions();
+    expect(apiMocks.apiFetch).toHaveBeenCalledTimes(1);
+    expect(bindings.ratesLoaded.value).toBe(false);
+    expect(bindings.ratesLoadNotice.value).toContain("常用法定税率");
+
+    // 2nd attempt: network throw -> retries, ratesLoaded still false
+    await bindings.loadVatRateOptions();
+    expect(apiMocks.apiFetch).toHaveBeenCalledTimes(2);
+    expect(bindings.ratesLoaded.value).toBe(false);
+    expect(bindings.ratesLoadNotice.value).toBeTruthy();
+
+    // 3rd attempt: success -> merges custom rates and sets ratesLoaded = true
+    await bindings.loadVatRateOptions();
+    expect(apiMocks.apiFetch).toHaveBeenCalledTimes(3);
+    expect(bindings.ratesLoaded.value).toBe(true);
+    expect(bindings.ratesLoadNotice.value).toBe("");
+    expect(bindings.rateOptions.value[0]).toEqual({ value: "5", label: "5%（简易征收）" });
+
+    // 4th attempt: already loaded -> does not refetch
+    await bindings.loadVatRateOptions();
+    expect(apiMocks.apiFetch).toHaveBeenCalledTimes(3);
+
+    scope.stop();
   });
 });

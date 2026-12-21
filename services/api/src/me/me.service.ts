@@ -235,6 +235,12 @@ export interface WorkItem {
   contractRelationshipLabel?: string; signingParty?: string; accountingEffect?: string;
   id: string;
   reminderId?: string;
+  latestInAppReminder?: {
+    id: string;
+    actorName: string;
+    remindedAt: string;
+    note: string | null;
+  };
   noticeKey?: string;
   [workItemNoticeAt]?: Date;
   [workItemExpenseDutyIndexes]?: number[];
@@ -1169,6 +1175,10 @@ export class MeService {
     ];
 
     await addContractRelationshipSummaries(this.prisma,[...pending,...blocked,...started,...draftResult.items,...handledByMe]);
+    await Promise.all([
+      this.attachIndependentApprovalReminders(userId, pending, evaluatedAt),
+      this.attachActiveApprovalReminders(userId, pending, evaluatedAt)
+    ]);
     const currentUserName = await this.loadCurrentUserName(userId);
     finalizeWorkItemMetadata(pending, currentUserName);
     finalizeWorkItemMetadata([...blocked, ...started, ...handledByMe], null);
@@ -4263,13 +4273,27 @@ export class MeService {
             candidate.id === `contract-archive:${reminder.businessId}` && candidate.currentNode === "确认合同归档")
           || (reminder.kind === "contract_seal" && candidate.businessType === "contract_version" &&
             candidate.id === `contract-archive:${reminder.businessId}` && ["待同意用章", "待确认用章"].includes(candidate.currentNode))));
+      const latestInApp =
+        reminder.channel === "in_app"
+          ? {
+              id: reminder.reminderId,
+              actorName: reminder.actorName || "同事",
+              remindedAt: reminder.remindedAt.toISOString(),
+              note: reminder.note ?? null
+            }
+          : undefined;
       if (item) {
         item.reminderId = reminder.reminderId;
+        if (latestInApp && (!item.latestInAppReminder || reminder.remindedAt.getTime() >= Date.parse(item.latestInAppReminder.remindedAt))) {
+          item.latestInAppReminder = latestInApp;
+        }
         if (!item[workItemNoticeAt] || reminder.remindedAt > item[workItemNoticeAt]) item[workItemNoticeAt] = reminder.remindedAt;
       } else {
         supplemental.push({
           id: `independent-notice:${reminder.id}`, type: "approval", businessType: reminder.kind, businessId: reminder.businessId,
-          reminderId: reminder.reminderId, title: reminder.title, projectName: reminder.projectName, businessCode: reminder.businessCode,
+          reminderId: reminder.reminderId,
+          ...(latestInApp ? { latestInAppReminder: latestInApp } : {}),
+          title: reminder.title, projectName: reminder.projectName, businessCode: reminder.businessCode,
           currentNode: reminder.currentNodeName, amountText: "", stayedText: "", nextAction: "查看审核进度",
           [workItemNoticeAt]: reminder.remindedAt,
           targetPath: `/审批中心?review=${encodeURIComponent(reminder.id)}`, tone: "warning"
@@ -4280,6 +4304,7 @@ export class MeService {
   }
 
   private async attachActiveApprovalReminders(userId: string, pending: WorkItem[], evaluatedAt: Date) {
+    if (typeof this.prisma?.approvalActionLog?.findMany !== "function") return;
     const targets = pending.flatMap<{ item: WorkItem; instanceId: string; dutyIndexes?: number[] }>(item => {
       const general = /^general-request-duty:([^:]+):(\d+)$/.exec(item.id);
       if (general) return [{ item, instanceId: general[1], dutyIndexes: [Number(general[2])] }];
@@ -4294,26 +4319,70 @@ export class MeService {
         action: "remind",
         createdAt: { gte: new Date(evaluatedAt.getTime() - 24 * 60 * 60 * 1000) },
         AND: [
-          { metadata: { path: ["kind"], equals: "sms_request" } },
+          {
+            OR: [
+              { metadata: { path: ["kind"], equals: "sms_request" } },
+              { metadata: { path: ["kind"], equals: "in_app_request" } }
+            ]
+          },
           { metadata: { path: ["recipientIds"], array_contains: [userId] } }
         ]
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, approvalInstanceId: true, metadata: true, createdAt: true }
+      select: { id: true, approvalInstanceId: true, actorUserId: true, comment: true, metadata: true, createdAt: true }
     });
-    for (const { item, instanceId, dutyIndexes: itemDutyIndexes } of targets) {
-      const reminder = reminders.find(row => {
-        if (row.approvalInstanceId !== instanceId || !row.metadata || typeof row.metadata !== "object" || Array.isArray(row.metadata)) return false;
-        const { kind, recipientIds, dutyIndexes, reimbursementDutiesByRecipient } = row.metadata;
-        if (kind !== "sms_request" || !Array.isArray(recipientIds) || !recipientIds.includes(userId)) return false;
-        if (!itemDutyIndexes) return true;
-        const recipientDuties = reimbursementDutiesByRecipient && typeof reimbursementDutiesByRecipient === "object" &&
-          !Array.isArray(reimbursementDutiesByRecipient) ? reimbursementDutiesByRecipient[userId] : dutyIndexes;
-        return Array.isArray(recipientDuties) && itemDutyIndexes.some(index => recipientDuties.includes(index));
+    const matchesTarget = (
+      row: (typeof reminders)[number],
+      instanceId: string,
+      itemDutyIndexes?: number[]
+    ) => {
+      if (row.approvalInstanceId !== instanceId || !row.metadata || typeof row.metadata !== "object" || Array.isArray(row.metadata)) return false;
+      const { kind, recipientIds, dutyIndexes, reimbursementDutiesByRecipient } = row.metadata;
+      if ((kind !== "sms_request" && kind !== "in_app_request") || !Array.isArray(recipientIds) || !recipientIds.includes(userId)) return false;
+      if (!itemDutyIndexes) return true;
+      const recipientDuties = reimbursementDutiesByRecipient && typeof reimbursementDutiesByRecipient === "object" &&
+        !Array.isArray(reimbursementDutiesByRecipient) ? reimbursementDutiesByRecipient[userId] : dutyIndexes;
+      return Array.isArray(recipientDuties) && itemDutyIndexes.some(index => recipientDuties.includes(index));
+    };
+    const matchedInAppActorIds = new Set<string>();
+    const matchedByTarget = targets.map(target => {
+      const reminder = reminders.find(row => matchesTarget(row, target.instanceId, target.dutyIndexes));
+      const inAppReminder = reminders.find(row => {
+        if (!matchesTarget(row, target.instanceId, target.dutyIndexes)) return false;
+        return row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata) && row.metadata.kind === "in_app_request";
       });
+      if (inAppReminder?.actorUserId) matchedInAppActorIds.add(inAppReminder.actorUserId);
+      return { ...target, reminder, inAppReminder };
+    });
+    const actorNameById = new Map<string, string>();
+    if (matchedInAppActorIds.size && typeof this.prisma?.user?.findMany === "function") {
+      const actors = await this.prisma.user.findMany({
+        where: { id: { in: [...matchedInAppActorIds] } },
+        select: { id: true, name: true }
+      });
+      for (const actor of actors) {
+        if (actor.name?.trim()) actorNameById.set(actor.id, actor.name.trim());
+      }
+    }
+    for (const { item, reminder, inAppReminder } of matchedByTarget) {
       if (reminder && (!item.reminderId || !item[workItemNoticeAt] || reminder.createdAt >= item[workItemNoticeAt])) {
         item.reminderId = reminder.id;
         if (!item[workItemNoticeAt] || reminder.createdAt > item[workItemNoticeAt]) item[workItemNoticeAt] = reminder.createdAt;
+      }
+      if (inAppReminder) {
+        const meta = inAppReminder.metadata && typeof inAppReminder.metadata === "object" && !Array.isArray(inAppReminder.metadata)
+          ? inAppReminder.metadata
+          : {};
+        const rawNote = typeof meta.note === "string" ? meta.note : typeof inAppReminder.comment === "string" ? inAppReminder.comment : "";
+        const note = rawNote.trim() || null;
+        if (!item.latestInAppReminder || inAppReminder.createdAt.getTime() >= Date.parse(item.latestInAppReminder.remindedAt)) {
+          item.latestInAppReminder = {
+            id: inAppReminder.id,
+            actorName: (inAppReminder.actorUserId ? actorNameById.get(inAppReminder.actorUserId) : null) ?? "同事",
+            remindedAt: inAppReminder.createdAt.toISOString(),
+            note
+          };
+        }
       }
     }
   }

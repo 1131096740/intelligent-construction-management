@@ -293,23 +293,28 @@ export class ArchiveService {
       spotArchives.receipts.map((row) => [row.id, row])
     );
 
+    const paymentIdsToCheck = [
+      ...paymentVouchers
+        .map((row) => paymentById.get(row.paymentRequestId))
+        .filter((payment): payment is NonNullable<typeof payment> => Boolean(payment)),
+      ...archiveRecords
+        .filter((row) => row.businessType === "payment_request")
+        .map((row) => paymentById.get(row.businessId))
+        .filter((payment): payment is NonNullable<typeof payment> => Boolean(payment))
+    ];
     const readablePaymentVoucherIds =
       actorUserId && projectAccess
         ? await sensitiveBusinessReadAllowedBatch(
             this.prisma,
             "payment_request",
             actorUserId,
-            paymentVouchers
-              .map((row) => {
-                const payment = paymentById.get(row.paymentRequestId);
-                if (!payment) return null;
-                const roleKeys = [
-                  ...projectAccess.globalRoleKeys,
-                  ...(projectAccess.projectRolesByProject.get(payment.projectId) ?? [])
-                ];
-                return { businessId: payment.id, roleKeys };
-              })
-              .filter((item): item is { businessId: string; roleKeys: RoleKey[] } => item !== null)
+            paymentIdsToCheck.map((payment) => ({
+              businessId: payment.id,
+              roleKeys: [
+                ...projectAccess.globalRoleKeys,
+                ...(projectAccess.projectRolesByProject.get(payment.projectId) ?? [])
+              ]
+            }))
           )
         : null;
 
@@ -509,6 +514,11 @@ export class ArchiveService {
           archiveProjectId,
           recordContract?.id
         );
+        const isPaymentArchiveRecord = row.businessType === "payment_request";
+        const canDownload =
+          !isPaymentArchiveRecord ||
+          !readablePaymentVoucherIds ||
+          readablePaymentVoucherIds.has(row.businessId);
         return {
           archiveDomain: (CONTRACT_CHAIN_ARCHIVE_BUSINESS_TYPES.has(row.businessType)
             ? "contract_chain"
@@ -540,8 +550,8 @@ export class ArchiveService {
           uploadDepartment: this.departmentLabel(row.departmentScope),
           confirmedBy: "-",
           lastAction: this.date(row.createdAt),
-          canDownload: true,
-          disabledReason: null,
+          canDownload,
+          disabledReason: canDownload ? null : "当前岗位仅可查看记录，暂不支持下载该付款档案",
           createdAt: row.createdAt
         };
       }),

@@ -19,8 +19,8 @@ const reason = ref(""); const estimate = ref(""); const estimateTouched = ref(fa
 function validatePositiveEstimate(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
-  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/u.test(trimmed) || Number(trimmed) <= 0) {
-    return "预计金额须为大于 0 的数字（最多四位小数），未定可留空";
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/u.test(trimmed)) {
+    return "预计金额须为非负数字（最多四位小数），未定可留空";
   }
   return "";
 }

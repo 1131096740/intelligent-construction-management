@@ -16,29 +16,63 @@ function fixture(roles: string[], participant = false) {
   const visibility={effectiveRoleKeys:async()=>roles};
   return {settlement:new SettlementReadService(db as never,visibility as never),payment:new PaymentReadService(db as never,visibility as never)};
 }
-it.each(["employee","super_admin"])("普通员工或技术超管%s不能读取他人结算及付款敏感台账",async(role)=>{
+const UNAUTHORIZED_ROLES = [
+  "employee",
+  "super_admin",
+  "engineering_foreman",
+  "engineering_tech",
+  "engineering_director",
+  "engineering_department_member",
+  "engineering_department_director",
+  "material_staff",
+  "material_director",
+  "budget_staff",
+  "budget_director",
+  "comprehensive_staff",
+  "contract_staff"
+] as const;
+
+const AUTHORIZED_ROLES = [
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "comprehensive_director",
+  "contract_director",
+  "project_manager"
+] as const;
+
+it.each(UNAUTHORIZED_ROLES)("非授权岗位%s不能读取他人结算及付款敏感台账",async(role)=>{
  const services=fixture([role]);
- expect((await services.settlement.listRecent(undefined,["project-1"],{actorUserId:"employee"} as never)).rows).toEqual([]);
- expect((await services.payment.listRecent(undefined,["project-1"],{actorUserId:"employee"})).rows).toEqual([]);
+ expect((await services.settlement.listRecent(undefined,["project-1"],{actorUserId:"non-participant"} as never)).rows).toEqual([]);
+ expect((await services.payment.listRecent(undefined,["project-1"],{actorUserId:"non-participant"})).rows).toEqual([]);
 });
-it.each(["employee","super_admin"])("普通员工或技术超管%s不能用已知业务编号读取他人敏感详情",async(role)=>{
+it.each(UNAUTHORIZED_ROLES)("非授权岗位%s不能用已知业务编号读取他人敏感详情",async(role)=>{
  const services=fixture([role]);
- await expect(services.settlement.getDetail("JS-1",["project-1"],"employee")).rejects.toThrow("未找到该结算单");
- await expect(services.payment.getDetail("FK-1",["project-1"],"employee")).rejects.toThrow("未找到付款申请");
+ await expect(services.settlement.getDetail("JS-1",["project-1"],"non-participant")).rejects.toThrow("未找到该结算单");
+ await expect(services.payment.getDetail("FK-1",["project-1"],"non-participant")).rejects.toThrow("未找到付款申请");
 });
 
-it.each([
-  "finance_staff","finance_director","comprehensive_director","contract_director","project_manager",
-  "material_director","budget_director","engineering_department_director","contract_staff","material_staff","budget_staff","engineering_tech","engineering_foreman"
-])("台账可见业务岗位保持本范围只读台账读取：%s", async role => {
+it.each(AUTHORIZED_ROLES)("有权岗位保持本范围结算及付款台账读取：%s", async role => {
  const services=fixture([role]);
  expect((await services.settlement.listRecent(undefined,["project-1"],{actorUserId:"reader"})).rows).toHaveLength(1);
  expect((await services.payment.listRecent(undefined,["project-1"],{actorUserId:"reader"})).rows).toHaveLength(1);
 });
-it("普通员工仅凭自己真实审批参与事实读取相关单据",async()=>{
- const services=fixture(["employee"],true);
- expect((await services.settlement.listRecent(undefined,["project-1"],{actorUserId:"employee"})).rows).toHaveLength(1);
- expect((await services.payment.listRecent(undefined,["project-1"],{actorUserId:"employee"})).rows).toHaveLength(1);
+
+it.each([
+  "engineering_foreman",
+  "engineering_tech",
+  "material_staff",
+  "budget_staff",
+  "comprehensive_staff",
+  "contract_staff",
+  "employee"
+])("非授权岗位%s凭自己真实审批参与事实仍可读取相关单据",async(role)=>{
+ const services=fixture([role],true);
+ expect((await services.settlement.listRecent(undefined,["project-1"],{actorUserId:"participant"})).rows).toHaveLength(1);
+ expect((await services.payment.listRecent(undefined,["project-1"],{actorUserId:"participant"})).rows).toHaveLength(1);
 });
 
 it("技术管理员无业务岗位不自动取得结算付款敏感读取权",async()=>{

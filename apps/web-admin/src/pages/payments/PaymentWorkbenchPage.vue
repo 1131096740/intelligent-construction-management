@@ -1498,6 +1498,9 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
           ]
         : [])
     ] : [{ label: "付款方式", value: paymentSourceLabel(createForm.sourceType) }]),
+    ...(formatInvoiceSlotSummary(invoiceSlotDraft.value)
+      ? [{ label: "发票辅助信息", value: formatInvoiceSlotSummary(invoiceSlotDraft.value) }]
+      : []),
     {
       label: "可申请额度",
       value: affiliatePreview

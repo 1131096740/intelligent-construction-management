@@ -5,29 +5,80 @@ import { parseDisplayAmountToCents } from "../../lib/ledger-totals";
 
 export const SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE =
   "当前应付款已全额申请（未到期质保金待到期后申请）";
+export const SETTLEMENT_REMAINING_EXHAUSTED_NO_RETENTION_MESSAGE =
+  "当前应付款已全额申请";
+export const SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE =
+  "当前为负数/追回款结算，无正向可付金额，无需发起付款申请";
+export const SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE =
+  "当前本期可付金额为 ¥0.00，无正向可付余额，无需发起付款申请";
 
-const DRAFT_OR_RETURNED_SETTLEMENT_STATUSES = new Set([
-  "草稿",
-  "审批退回",
-  "已退回",
-  "退回待修改",
-  "已撤回"
+const DRAFT_EXCEL_AVAILABLE_SETTLEMENT_STATUSES = new Set([
+  "审批中",
+  "审批退回"
 ]);
 
-/** 仅在结算处于草稿或退回/撤回态时展示「下载草稿表格」入口，避免已生效/付款中单据触发 500。 */
+/** 与后端 exportDraftExcel 允许状态（approval_pending / in_approval / approval_rejected）保持一致。 */
 export function isSettlementDraftExcelAvailable(statusLabel: string | null | undefined): boolean {
   const normalized = typeof statusLabel === "string" ? statusLabel.trim() : "";
-  return DRAFT_OR_RETURNED_SETTLEMENT_STATUSES.has(normalized);
+  return DRAFT_EXCEL_AVAILABLE_SETTLEMENT_STATUSES.has(normalized);
 }
 
-/** 根据后端核定的「剩余可申请」展示值判断当前是否已无剩余可申请付款额度。 */
+/** 识别负数/追回款或零应付结算（无正向可付金额，不属于“已全额申请”）。 */
+export function isSettlementNonPayable(
+  items: readonly { label: string; value: string }[]
+): "negative" | "zero" | null {
+  const payableItem = items.find(
+    (item) => item.label === "抵扣后可申请金额" || item.label === "本期可付金额"
+  );
+  if (payableItem) {
+    const payableCents = parseDisplayAmountToCents(payableItem.value);
+    if (payableCents !== null && payableCents < 0n) return "negative";
+    if (payableCents !== null && payableCents === 0n) return "zero";
+  }
+  const settlementAmountItem = items.find((item) => item.label === "本期结算金额");
+  if (!payableItem && settlementAmountItem) {
+    const amountCents = parseDisplayAmountToCents(settlementAmountItem.value);
+    if (amountCents !== null && amountCents < 0n) return "negative";
+    if (amountCents !== null && amountCents === 0n) return "zero";
+  }
+  return null;
+}
+
+/** 根据后端核定的「剩余可申请」展示值判断正向可付结算是否已全额申请。 */
 export function isSettlementRemainingRequestableExhausted(
   items: readonly { label: string; value: string }[]
 ): boolean {
+  if (isSettlementNonPayable(items) !== null) return false;
   const remainingItem = items.find((item) => item.label === "剩余可申请");
   if (!remainingItem) return false;
   const cents = parseDisplayAmountToCents(remainingItem.value);
   return cents !== null && cents <= 0n;
+}
+
+/** 返回不可继续发起付款申请时的准确中文提示，避免负数/零应付或无质保金场景误报质保金文案。 */
+export function settlementNoPayableMessage(
+  items: readonly { label: string; value: string }[]
+): string {
+  const nonPayable = isSettlementNonPayable(items);
+  if (nonPayable === "negative") return SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE;
+  if (nonPayable === "zero") return SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE;
+  const settlementAmountItem = items.find((item) => item.label === "本期结算金额");
+  const payableItem = items.find(
+    (item) => item.label === "抵扣后可申请金额" || item.label === "本期可付金额"
+  );
+  const settlementAmountCents = settlementAmountItem
+    ? parseDisplayAmountToCents(settlementAmountItem.value)
+    : null;
+  const payableCents = payableItem ? parseDisplayAmountToCents(payableItem.value) : null;
+  if (
+    settlementAmountCents !== null &&
+    payableCents !== null &&
+    payableCents > 0n &&
+    settlementAmountCents <= payableCents
+  ) {
+    return SETTLEMENT_REMAINING_EXHAUSTED_NO_RETENTION_MESSAGE;
+  }
+  return SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE;
 }
 
 export type SettlementDetailTone = "default" | "primary" | "warning" | "danger" | "success";

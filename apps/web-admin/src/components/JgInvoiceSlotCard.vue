@@ -34,8 +34,18 @@ export const DEFAULT_VAT_RATE_OPTIONS: ReadonlyArray<VatRateOptionView> = [
 ];
 
 export const INVOICE_AGREEMENT_KEYWORD_PATTERN = /专票|增值税|发票/u;
+const INVOICE_AGREEMENT_NEGATION_PATTERN =
+  /(?:暂?(?:无需|无须|不需|不需要|不用|不必|不要求)|暂不|无法|不开具?|不出具?|不提供|不含|不附|不带|免开具?|免提供|免|无)(?:\s{0,2}(?:开具|提供|出具|要求|开|具|附|带|含|收))?(?:\s{0,2}(?:任何|本笔|本次))?(?:\s{0,2}\d+(?:\.\d+)?%?)?(?:\s{0,2}(?:增值税|专用|普通|电子|纸质|数电)){0,4}\s{0,2}(?:专票|普票|增值税|发票|票据|票)(?!\s*(?:不付|不予))/gu;
 export const UNSTRUCTURED_INVOICE_REQUIREMENT_LABEL =
   "未单独登记结构化要求（请以付款约定原文为准）";
+
+function hasPositiveInvoiceAgreementKeyword(agreement: string): boolean {
+  if (!INVOICE_AGREEMENT_KEYWORD_PATTERN.test(agreement)) {
+    return false;
+  }
+  const withoutNegations = agreement.replace(INVOICE_AGREEMENT_NEGATION_PATTERN, "");
+  return INVOICE_AGREEMENT_KEYWORD_PATTERN.test(withoutNegations);
+}
 
 export function normalizeTaxRateValue(raw: string | number | null | undefined): string {
   const text = String(raw ?? "").trim().replace(/%$/u, "");
@@ -92,7 +102,7 @@ export function hasInvoiceAgreementConflict(
   paymentAgreementText: string | null | undefined
 ): boolean {
   const agreement = (paymentAgreementText ?? "").trim();
-  if (!agreement || !INVOICE_AGREEMENT_KEYWORD_PATTERN.test(agreement)) {
+  if (!agreement || !hasPositiveInvoiceAgreementKeyword(agreement)) {
     return false;
   }
   if (rawRequirement === false) return true;
@@ -164,7 +174,7 @@ export function createEmptyInvoiceSlotDraft(): InvoiceSlotDraft {
   return {
     invoiceType: "",
     invoiceNumber: "",
-    taxRatePercent: "13",
+    taxRatePercent: "",
     taxInclusiveAmountYuan: "",
     attachmentNote: ""
   };
@@ -177,26 +187,46 @@ export function formatInvoiceSlotSummary(draft: InvoiceSlotDraft): string {
     none: "暂无需发票",
     "": ""
   };
+  const invoiceNumber = draft.invoiceNumber.trim();
+  const taxInclusiveAmount = draft.taxInclusiveAmountYuan.trim();
+  const attachmentNote = draft.attachmentNote.trim();
+  const hasPrimaryInput = Boolean(
+    (draft.invoiceType && typeLabels[draft.invoiceType]) ||
+      invoiceNumber ||
+      taxInclusiveAmount ||
+      attachmentNote
+  );
+  if (!hasPrimaryInput) {
+    return "";
+  }
   const parts: string[] = [];
   if (draft.invoiceType && typeLabels[draft.invoiceType]) {
     parts.push(`票种：${typeLabels[draft.invoiceType]}`);
   }
-  if (draft.invoiceNumber.trim()) {
-    parts.push(`发票号：${draft.invoiceNumber.trim()}`);
+  if (invoiceNumber) {
+    parts.push(`发票号：${invoiceNumber}`);
   }
   const breakdown =
     draft.invoiceType === "none"
       ? null
-      : calculateVatBreakdown(draft.taxInclusiveAmountYuan, draft.taxRatePercent);
+      : calculateVatBreakdown(taxInclusiveAmount, draft.taxRatePercent);
   if (breakdown) {
     parts.push(
       `税率 ${breakdown.taxRatePercent}% · 不含税 ${breakdown.taxExclusiveFormatted} · 税额 ${breakdown.taxAmountFormatted} · 含税 ${breakdown.taxInclusiveFormatted}`
     );
-  } else if (draft.invoiceType !== "none" && draft.taxRatePercent) {
-    parts.push(`税率 ${normalizeTaxRateValue(draft.taxRatePercent) || draft.taxRatePercent}%`);
+  } else if (draft.invoiceType !== "none") {
+    if (draft.taxRatePercent.trim()) {
+      const normalizedRate = normalizeTaxRateValue(draft.taxRatePercent);
+      if (normalizedRate) {
+        parts.push(`税率 ${normalizedRate}%`);
+      }
+    }
+    if (taxInclusiveAmount) {
+      parts.push(`含税金额：${taxInclusiveAmount}元`);
+    }
   }
-  if (draft.attachmentNote.trim()) {
-    parts.push(`票据备注：${draft.attachmentNote.trim()}`);
+  if (attachmentNote) {
+    parts.push(`票据备注：${attachmentNote}`);
   }
   return parts.join("；");
 }
@@ -320,12 +350,12 @@ async function loadVatRateOptions() {
     } else {
       rateOptions.value = [...DEFAULT_VAT_RATE_OPTIONS];
     }
+    ratesLoaded.value = true;
   } catch (failure) {
     ratesLoadNotice.value = formatUnknownApiError(failure, "已启用常用法定税率");
     rateOptions.value = [...DEFAULT_VAT_RATE_OPTIONS];
   } finally {
     ratesLoading.value = false;
-    ratesLoaded.value = true;
   }
 }
 
@@ -419,6 +449,7 @@ onMounted(() => {
           <span>税率</span>
           <t-select
             v-model="localDraft.taxRatePercent"
+            clearable
             :loading="ratesLoading"
             :disabled="disabled || readonly || localDraft.invoiceType === 'none'"
             :options="rateOptions"
@@ -456,6 +487,16 @@ onMounted(() => {
         class="jg-invoice-slot__meta"
       >
         {{ ratesLoadNotice }}
+        <t-button
+          v-if="!ratesLoaded"
+          size="small"
+          variant="text"
+          theme="primary"
+          :disabled="ratesLoading"
+          @click="loadVatRateOptions"
+        >
+          重试
+        </t-button>
       </p>
 
       <div

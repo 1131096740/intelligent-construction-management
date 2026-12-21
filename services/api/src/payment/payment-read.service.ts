@@ -2441,10 +2441,10 @@ export class PaymentReadService {
         ...(payment.approvedAmountCents === null
           ? []
           : [{ label: "批准金额", value: this.formatMoney(payment.approvedAmountCents) }]),
-        ...((isContractAdvance || Boolean(affiliateContractFact)) && payment.paymentMatter
+        ...(payment.paymentMatter && !paymentDirectSummary?.unlimitedTotal
           ? [{ label: "本次付款事项", value: payment.paymentMatter }]
           : []),
-        ...((isContractAdvance || Boolean(affiliateContractFact)) && payment.amountCalculationExplanation
+        ...(payment.amountCalculationExplanation && !paymentDirectSummary?.unlimitedTotal
           ? [{ label: "金额计算说明", value: payment.amountCalculationExplanation }]
           : []),
         ...(isContractAdvance && paymentAdvanceWarning?.message

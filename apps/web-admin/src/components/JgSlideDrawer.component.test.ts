@@ -107,7 +107,8 @@ function createTDialogStub() {
       "footer",
       "destroyOnClose",
       "ariaLabel",
-      "attach"
+      "attach",
+      "zIndex"
     ],
     emits: ["update:visible", "closeBtnClick", "overlayClick", "escKeydown", "close", "confirm", "cancel"],
     setup(dialogProps, { slots, emit }) {
@@ -222,19 +223,28 @@ describe("JgModalDialog & JgSlideDrawer (zero business drawers)", () => {
     clean.unmount();
 
     const dirty = mountComponent(compileDrawer(), { visible: true, title: "新建表单", dirty: true });
+    const bodyEl = walk(dirty.root).find((node) => node.tag === "div" && node.props.class === "jg-modal-dialog__body")!;
+    const inputFocus = vi.fn();
+    const fakeInput = { isConnected: true, focus: inputFocus };
+    (bodyEl.props.onFocusin as (event: { target: unknown }) => void)({ target: fakeInput });
+
     const [dirtyDialog] = walk(dirty.root).filter((node) => node.tag === "t-dialog");
     (dirtyDialog.props.onOverlayClick as () => void)();
     await nextTick();
     expect(dirty.emitted.filter(([event]) => event === "close")).toHaveLength(0);
     let confirmDialog = walk(dirty.root).filter((node) => node.tag === "t-dialog")[1]!;
     expect(confirmDialog.props.visible).toBe(true);
+    expect(confirmDialog.props.attach).toBe("body");
+    expect(confirmDialog.props.zIndex).toBe(2800);
     expect(confirmDialog.props.cancelBtn).toBe("继续填写");
     expect(confirmDialog.props.confirmBtn).toEqual({ content: "放弃当前填写", theme: "danger" });
 
     (confirmDialog.props.onCancel as () => void)();
     await nextTick();
+    await nextTick();
     confirmDialog = walk(dirty.root).filter((node) => node.tag === "t-dialog")[1]!;
     expect(confirmDialog.props.visible).toBe(false);
+    expect(inputFocus).toHaveBeenCalledWith({ preventScroll: true });
     expect(dirty.emitted.filter(([event]) => event === "close")).toHaveLength(0);
 
     (dirtyDialog.props.onEscKeydown as () => void)();

@@ -473,6 +473,58 @@ describe("Wave 1 (2.6) — 资金口径、500/403/400止血与22岗位权限矩�
     expect(voucherRow).toBeDefined();
     expect(voucherRow?.canDownload).toBe(true);
     expect(voucherRow?.disabledReason).toBeNull();
+
+    // Non-authorized roles cannot download others' payment vouchers or payment archive records
+    for (const deniedRole of [
+      "engineering_foreman",
+      "engineering_tech",
+      "material_staff",
+      "budget_staff",
+      "comprehensive_staff",
+      "contract_staff"
+    ]) {
+      const deniedPrisma = {
+        ...archivePrisma,
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-denied", key: deniedRole }]) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-denied", projectId: null }]) },
+        archiveRecord: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ar-pay-1",
+              businessType: "payment_request",
+              businessId: "pr-1",
+              fileId: "file-v1",
+              departmentScope: "finance",
+              createdAt: now
+            }
+          ])
+        },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      };
+      const deniedListed = await new ArchiveService(deniedPrisma as never).listRecent(50, ["p-1"], {}, "u-other");
+      const deniedVoucher = deniedListed.rows.find((row) => row.documentType === "付款凭证");
+      const deniedArchive = deniedListed.rows.find((row) => row.id === "archive-ar-pay-1");
+      if (deniedRole === "contract_staff") {
+        // contract_staff sees archive index rows for contracts, but cannot download others' payment files
+        expect(deniedVoucher?.canDownload).toBe(false);
+        expect(deniedVoucher?.disabledReason).toContain("暂不支持下载该付款凭证");
+        expect(deniedArchive?.canDownload).toBe(false);
+        expect(deniedArchive?.disabledReason).toContain("暂不支持下载该付款档案");
+
+        // Participation fallback still grants read/download for the actor's own participated payment
+        const participantPrisma = {
+          ...deniedPrisma,
+          $queryRaw: jest.fn().mockResolvedValue([{ businessId: "pr-1", id: "inst-pr-1" }])
+        };
+        const participantListed = await new ArchiveService(participantPrisma as never).listRecent(50, ["p-1"], {}, "u-participant");
+        expect(participantListed.rows.find((row) => row.documentType === "付款凭证")?.canDownload).toBe(true);
+        expect(participantListed.rows.find((row) => row.id === "archive-ar-pay-1")?.canDownload).toBe(true);
+      } else {
+        // Non-archive roles do not receive payment voucher or payment archive rows at all
+        expect(deniedVoucher).toBeUndefined();
+        expect(deniedArchive).toBeUndefined();
+      }
+    }
   });
 
   it("Item 5 sanity: BadRequestException is used for effective settlement draft-excel", () => {

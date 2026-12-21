@@ -7,8 +7,13 @@ import {
   formatSettlementPaymentRequestStatus,
   formatSettlementTriggerCondition,
   isSettlementDraftExcelAvailable,
+  isSettlementNonPayable,
   isSettlementRemainingRequestableExhausted,
+  SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE,
+  SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE,
   SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE,
+  SETTLEMENT_REMAINING_EXHAUSTED_NO_RETENTION_MESSAGE,
+  settlementNoPayableMessage,
   settlementBaseInfo,
   settlementArchiveResponsibilities,
   settlementAttachmentTemplates,
@@ -266,32 +271,71 @@ describe("settlement detail page configuration", () => {
     expect(source).toContain(':fallback-to-viewable="true"');
   });
 
-  it("hides draft Excel download outside draft/returned states and suppresses create_payment guidance when remaining <= 0", () => {
-    expect(isSettlementDraftExcelAvailable("草稿")).toBe(true);
+  it("aligns draft Excel download visibility with backend approval_pending/in_approval/approval_rejected and avoids retention wording for negative or zero payable settlements", () => {
+    expect(isSettlementDraftExcelAvailable("审批中")).toBe(true);
     expect(isSettlementDraftExcelAvailable("审批退回")).toBe(true);
-    expect(isSettlementDraftExcelAvailable("已退回")).toBe(true);
+    expect(isSettlementDraftExcelAvailable("草稿")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("已退回")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("退回待修改")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("已撤回")).toBe(false);
     expect(isSettlementDraftExcelAvailable("已生效")).toBe(false);
     expect(isSettlementDraftExcelAvailable("部分已付款")).toBe(false);
     expect(isSettlementDraftExcelAvailable("已付款")).toBe(false);
 
-    expect(
-      isSettlementRemainingRequestableExhausted([
-        { label: "本期可付金额", value: "¥256,000.00" },
-        { label: "剩余可申请", value: "¥0.00" }
-      ])
-    ).toBe(true);
+    const positiveExhaustedWithRetention = [
+      { label: "本期结算金额", value: "¥300,000.00" },
+      { label: "本期可付金额", value: "¥256,000.00" },
+      { label: "剩余可申请", value: "¥0.00" }
+    ];
+    expect(isSettlementNonPayable(positiveExhaustedWithRetention)).toBeNull();
+    expect(isSettlementRemainingRequestableExhausted(positiveExhaustedWithRetention)).toBe(true);
+    expect(settlementNoPayableMessage(positiveExhaustedWithRetention)).toBe(
+      SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE
+    );
+
+    const positiveExhaustedNoRetention = [
+      { label: "本期结算金额", value: "¥256,000.00" },
+      { label: "本期可付金额", value: "¥256,000.00" },
+      { label: "剩余可申请", value: "¥0.00" }
+    ];
+    expect(isSettlementRemainingRequestableExhausted(positiveExhaustedNoRetention)).toBe(true);
+    expect(settlementNoPayableMessage(positiveExhaustedNoRetention)).toBe(
+      SETTLEMENT_REMAINING_EXHAUSTED_NO_RETENTION_MESSAGE
+    );
+    expect(settlementNoPayableMessage(positiveExhaustedNoRetention)).not.toContain("质保金");
+
+    const negativeRecovery = [
+      { label: "本期结算金额", value: "¥-50,000.00" },
+      { label: "本期可付金额", value: "¥-50,000.00" },
+      { label: "剩余可申请", value: "¥0.00" }
+    ];
+    expect(isSettlementNonPayable(negativeRecovery)).toBe("negative");
+    expect(isSettlementRemainingRequestableExhausted(negativeRecovery)).toBe(false);
+    expect(settlementNoPayableMessage(negativeRecovery)).toBe(SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE);
+    expect(settlementNoPayableMessage(negativeRecovery)).not.toContain("全额申请");
+    expect(settlementNoPayableMessage(negativeRecovery)).not.toContain("质保金");
+
+    const zeroPayable = [
+      { label: "本期结算金额", value: "¥0.00" },
+      { label: "本期可付金额", value: "¥0.00" },
+      { label: "剩余可申请", value: "¥0.00" }
+    ];
+    expect(isSettlementNonPayable(zeroPayable)).toBe("zero");
+    expect(isSettlementRemainingRequestableExhausted(zeroPayable)).toBe(false);
+    expect(settlementNoPayableMessage(zeroPayable)).toBe(SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE);
+    expect(settlementNoPayableMessage(zeroPayable)).not.toContain("全额申请");
+    expect(settlementNoPayableMessage(zeroPayable)).not.toContain("质保金");
+
     expect(
       isSettlementRemainingRequestableExhausted([
         { label: "剩余可申请", value: "¥100.00" }
       ])
     ).toBe(false);
-    expect(SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE).toBe(
-      "当前应付款已全额申请（未到期质保金待到期后申请）"
-    );
 
     const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
     expect(source).toContain('v-if="canDownloadSettlementDraftExcel"');
+    expect(source).toContain("settlementNonPayableState");
     expect(source).toContain("settlementRemainingRequestableExhausted");
-    expect(source).toContain("SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE");
+    expect(source).toContain("settlementNoPayableMessage");
   });
 });

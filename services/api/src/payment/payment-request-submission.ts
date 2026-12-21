@@ -916,7 +916,7 @@ async function createSignedSettlementPaymentRequest(
 
   const paymentMatter = optionalTrimmedText(input.paymentMatter);
   const amountCalculationExplanation = optionalTrimmedText(input.amountCalculationExplanation);
-  if ((paymentMatter === null) !== (amountCalculationExplanation === null)) {
+  if (paymentMatter !== null && amountCalculationExplanation === null) {
     throw new BadRequestException("本次付款事项和金额计算说明必须同时填写或同时留空");
   }
 
@@ -940,9 +940,8 @@ async function createSignedSettlementPaymentRequest(
     requestedAmountCents: input.requestedAmountCents,
     approvedAmountCents: null,
     paidAmountCents: 0n,
-    ...(paymentMatter && amountCalculationExplanation
-      ? { paymentMatter, amountCalculationExplanation }
-      : {})
+    ...(paymentMatter ? { paymentMatter } : {}),
+    ...(amountCalculationExplanation ? { amountCalculationExplanation } : {})
   }, revision);
   return finishPaymentSubmission(deps, tx, payment, applicantUserId, revision);
 }
@@ -1085,9 +1084,7 @@ async function createContractDuePaymentRequest(
     input.amountCalculationExplanation
   );
   const amountNature = directPaymentAmountNature(contractVersion);
-  if (
-    (paymentMatter === null) !== (amountCalculationExplanation === null)
-  ) {
+  if (paymentMatter !== null && amountCalculationExplanation === null) {
     throw new BadRequestException(
       "本次付款事项和金额计算说明必须同时填写"
     );
@@ -1129,9 +1126,8 @@ async function createContractDuePaymentRequest(
     requestedAmountCents: input.requestedAmountCents,
     approvedAmountCents: null,
     paidAmountCents: 0n,
-    ...(paymentMatter === null || amountCalculationExplanation === null
-      ? {}
-      : { paymentMatter, amountCalculationExplanation })
+    ...(paymentMatter ? { paymentMatter } : {}),
+    ...(amountCalculationExplanation ? { amountCalculationExplanation } : {})
   }, revision);
   return finishPaymentSubmission(deps, tx, payment, applicantUserId, revision);
 }
@@ -1372,7 +1368,7 @@ async function createOutsideFactSignedSettlementPaymentRequest(
 
   const paymentMatter = optionalTrimmedText(input.paymentMatter);
   const amountCalculationExplanation = optionalTrimmedText(input.amountCalculationExplanation);
-  if ((paymentMatter === null) !== (amountCalculationExplanation === null)) {
+  if (paymentMatter !== null && amountCalculationExplanation === null) {
     throw new BadRequestException("本次付款事项和金额计算说明必须同时填写或同时留空");
   }
 
@@ -1404,9 +1400,8 @@ async function createOutsideFactSignedSettlementPaymentRequest(
       requestedAmountCents: input.requestedAmountCents,
       approvedAmountCents: null,
       paidAmountCents: 0n,
-      ...(paymentMatter && amountCalculationExplanation
-        ? { paymentMatter, amountCalculationExplanation }
-        : {})
+      ...(paymentMatter ? { paymentMatter } : {}),
+      ...(amountCalculationExplanation ? { amountCalculationExplanation } : {})
     },
     revision
   );
@@ -1460,7 +1455,7 @@ async function createAffiliateSettlementFactPaymentRequest(
 
   const paymentMatter = optionalTrimmedText(input.paymentMatter);
   const amountCalculationExplanation = optionalTrimmedText(input.amountCalculationExplanation);
-  if ((paymentMatter === null) !== (amountCalculationExplanation === null)) {
+  if (paymentMatter !== null && amountCalculationExplanation === null) {
     throw new BadRequestException("本次付款事项和金额计算说明必须同时填写或同时留空");
   }
 
@@ -1483,9 +1478,8 @@ async function createAffiliateSettlementFactPaymentRequest(
       requestedAmountCents: input.requestedAmountCents,
       approvedAmountCents: null,
       paidAmountCents: 0n,
-      ...(paymentMatter && amountCalculationExplanation
-        ? { paymentMatter, amountCalculationExplanation }
-        : {})
+      ...(paymentMatter ? { paymentMatter } : {}),
+      ...(amountCalculationExplanation ? { amountCalculationExplanation } : {})
     },
     revision
   );

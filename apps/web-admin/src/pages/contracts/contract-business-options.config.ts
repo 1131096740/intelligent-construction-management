@@ -137,6 +137,12 @@ export function buildPaymentCreatePayload(
       ? { paymentSubjectType: "affiliate" as const }
       : {})
   };
+  const optionalMatterField = form.paymentMatter?.trim()
+    ? { paymentMatter: form.paymentMatter.trim() }
+    : {};
+  const optionalExplanationField = form.amountCalculationExplanation?.trim()
+    ? { amountCalculationExplanation: form.amountCalculationExplanation.trim() }
+    : {};
 
   if (form.sourceType === "affiliate_settlement_fact") {
     if (!contract?.canCreatePayment) {
@@ -155,7 +161,8 @@ export function buildPaymentCreatePayload(
       paymentSubjectType: "affiliate",
       affiliateContractFactId,
       affiliateSettlementFactId,
-      ...(form.paymentMatter?.trim() ? { paymentMatter: form.paymentMatter.trim() } : {})
+      ...optionalMatterField,
+      ...optionalExplanationField
     };
   }
 
@@ -188,7 +195,9 @@ export function buildPaymentCreatePayload(
     }
     return {
       ...commonPayload,
-      settlementId: settlement.settlementId
+      settlementId: settlement.settlementId,
+      ...optionalMatterField,
+      ...optionalExplanationField
     };
   }
 
@@ -202,7 +211,9 @@ export function buildPaymentCreatePayload(
     );
     return {
       ...commonPayload,
-      signedSettlementId
+      signedSettlementId,
+      ...optionalMatterField,
+      ...optionalExplanationField
     };
   }
 
@@ -237,7 +248,9 @@ export function buildPaymentCreatePayload(
     contractVersionId: contract.contractVersionId,
     ...(form.sourceType === "contract_due"
       ? { paymentTermsStageId: form.paymentTermsStageId!.trim() }
-      : {})
+      : {}),
+    ...optionalMatterField,
+    ...optionalExplanationField
   };
 }
 

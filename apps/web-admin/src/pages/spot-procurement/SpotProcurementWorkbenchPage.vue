@@ -119,9 +119,11 @@ const createAmountFieldError = computed(() => {
   if (!createFieldTouched.estimatedTotalAmount) return "";
   const raw = createForm.estimatedTotalAmount?.trim() ?? "";
   if (!raw) return "";
-  return /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/u.test(raw) && Number(raw) >= 0
+  const validFormat = /^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/u.test(raw);
+  const integerDigits = raw.split(".", 1)[0]?.length ?? 0;
+  return validFormat && integerDigits <= 20
     ? ""
-    : "预计总金额格式不正确，请填写非负数字（最多两位小数）或留空。";
+    : "预计总金额格式不正确，请填写非负数字（最多四位小数）或留空。";
 });
 type SavedRequestDraft = {id: string; versionId: string; revision: number};
 const savedRequestDraft = ref<SavedRequestDraft | undefined>();

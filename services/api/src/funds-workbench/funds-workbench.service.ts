@@ -539,49 +539,46 @@ export class FundsWorkbenchService {
                 )
               : [];
           const contractExecutionIds = contractExecutions.map((execution) => execution.id);
-          const [
-            registeredContractVouchers,
-            contractExecutionRefunds,
-            contractExecutionCorrections
-          ] = contractExecutionIds.length
-            ? await Promise.all([
-                typeof tx.registeredPaymentVoucher?.findMany === "function"
-                  ? collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
-                      tx.registeredPaymentVoucher.findMany({
-                        where: { executionId: { in: ids } },
-                        select: { executionId: true, fileId: true },
-                        take: remaining + 1
-                      })
-                    )
-                  : Promise.resolve([]),
-                typeof tx.paymentExecutionRefund?.findMany === "function"
-                  ? collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
-                      tx.paymentExecutionRefund.findMany({
-                        where: { paymentExecutionId: { in: ids } },
-                        select: { paymentExecutionId: true, amountCents: true },
-                        take: remaining + 1
-                      })
-                    )
-                  : Promise.resolve([]),
-                typeof tx.paymentExecutionCorrection?.findMany === "function"
-                  ? collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
-                      tx.paymentExecutionCorrection.findMany({
-                        where: { paymentExecutionId: { in: ids }, status: "confirmed" },
-                        orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }],
-                        select: {
-                          paymentExecutionId: true,
-                          originalAmountCents: true,
-                          correctedAmountCents: true,
-                          amountDeltaCents: true,
-                          originalPaidAt: true,
-                          correctedPaidAt: true
-                        },
-                        take: remaining + 1
-                      })
-                    )
-                  : Promise.resolve([])
-              ])
-            : [[], [], []];
+          // Query contract execution sub-tables serially so FundsQueryBudget
+          // (remaining/consume) and the interactive Prisma transaction never race.
+          const registeredContractVouchers =
+            contractExecutionIds.length && typeof tx.registeredPaymentVoucher?.findMany === "function"
+              ? await collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
+                  tx.registeredPaymentVoucher.findMany({
+                    where: { executionId: { in: ids } },
+                    select: { executionId: true, fileId: true },
+                    take: remaining + 1
+                  })
+                )
+              : [];
+          const contractExecutionRefunds =
+            contractExecutionIds.length && typeof tx.paymentExecutionRefund?.findMany === "function"
+              ? await collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
+                  tx.paymentExecutionRefund.findMany({
+                    where: { paymentExecutionId: { in: ids } },
+                    select: { paymentExecutionId: true, amountCents: true },
+                    take: remaining + 1
+                  })
+                )
+              : [];
+          const contractExecutionCorrections =
+            contractExecutionIds.length && typeof tx.paymentExecutionCorrection?.findMany === "function"
+              ? await collectFundsInBatches(contractExecutionIds, queryBudget, (ids, _index, remaining) =>
+                  tx.paymentExecutionCorrection.findMany({
+                    where: { paymentExecutionId: { in: ids }, status: "confirmed" },
+                    orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }],
+                    select: {
+                      paymentExecutionId: true,
+                      originalAmountCents: true,
+                      correctedAmountCents: true,
+                      amountDeltaCents: true,
+                      originalPaidAt: true,
+                      correctedPaidAt: true
+                    },
+                    take: remaining + 1
+                  })
+                )
+              : [];
           const voucherFileIds = [...new Set([
             ...executions.map((execution) => execution.voucherFileId),
             ...executionVouchers.map((voucher) => voucher.fileId),
@@ -1397,7 +1394,7 @@ export class FundsWorkbenchService {
       paidAmountCents: input.paid === null ? null : moneyCentsToApi(input.paid),
       remainingAmountCents: remaining === null ? null : moneyCentsToApi(remaining),
       status: input.status,
-      statusLabel: this.statusLabel(input.status, remaining, input.pendingRefund ?? false, input.pendingEvidence ?? false),
+      statusLabel: this.statusLabel(input.status, remaining, input.pendingRefund ?? false, input.pendingEvidence ?? false, input.source),
       pendingRefund: input.pendingRefund ?? false,
       pendingEvidence: input.pendingEvidence ?? false,
       pendingMyAction: input.pendingMyAction ?? false,
@@ -1414,17 +1411,32 @@ export class FundsWorkbenchService {
 
   private inView(row: FundRow, view: FundView) {
     if (view === "all") return true;
-    if (view === "pending_action") return row.pendingMyAction && !row.pendingRefund && !row.pendingEvidence;
+    const allowsPendingEvidence = !row.pendingEvidence || isContractPartialWithRemaining(row);
+    if (view === "pending_action") return row.pendingMyAction && !row.pendingRefund && allowsPendingEvidence;
     if (view === "in_progress") return row.status === "approval_pending";
-    if (view === "pending_funds") return !row.pendingRefund && !row.pendingEvidence && row.remainingAmountCents !== "0" && ["approved_pending_payment", "approved_pending_disbursement", "partially_disbursed", "partially_paid"].includes(row.status);
-    if (view === "partial_payment") return !row.pendingRefund && !row.pendingEvidence && ["partially_paid", "partially_disbursed"].includes(row.status);
+    if (view === "pending_funds") return !row.pendingRefund && allowsPendingEvidence && row.remainingAmountCents !== "0" && ["approved_pending_payment", "approved_pending_disbursement", "partially_disbursed", "partially_paid"].includes(row.status);
+    if (view === "partial_payment") return !row.pendingRefund && allowsPendingEvidence && ["partially_paid", "partially_disbursed"].includes(row.status);
     if (view === "pending_refund") return row.pendingRefund;
     if (view === "pending_evidence") return !row.pendingRefund && row.pendingEvidence;
     return !row.pendingRefund && !row.pendingEvidence && row.remainingAmountCents === "0" && ["paid", "settled", "disbursed", "offset_completed"].includes(row.status);
   }
 
-  private statusLabel(status: string, remaining: bigint | null, pendingRefund: boolean, pendingEvidence: boolean) {
+  private statusLabel(
+    status: string,
+    remaining: bigint | null,
+    pendingRefund: boolean,
+    pendingEvidence: boolean,
+    source?: FundSource
+  ) {
     if (pendingRefund) return "待退款处理";
+    if (
+      pendingEvidence &&
+      source === "contract_payment" &&
+      status === "partially_paid" &&
+      remaining !== 0n
+    ) {
+      return "部分支付（待补凭证）";
+    }
     if (pendingEvidence) return "待补凭证";
     if (status === "approval_pending" || status === "in_approval") return "审批中";
     if (status === "withdrawn") return "已撤回";
@@ -1497,6 +1509,18 @@ function fundsFinanceOrPublicCashRoleKey(projectId: string | null | undefined): 
   return `finance_or_public_cash:${projectId ?? "global"}`;
 }
 
+function isContractPartialWithRemaining(input: {
+  source: FundSource;
+  status: string;
+  remainingAmountCents: string | null;
+}): boolean {
+  return (
+    input.source === "contract_payment" &&
+    input.status === "partially_paid" &&
+    input.remainingAmountCents !== "0"
+  );
+}
+
 function resolveFundRowPendingHandlers(input: {
   row: FundRow;
   activeApproval: ActiveApprovalSummary | null;
@@ -1516,7 +1540,7 @@ function resolveFundRowPendingHandlers(input: {
       currentHandlerSubtitle: "待退款处理"
     };
   }
-  if (row.pendingEvidence) {
+  if (row.pendingEvidence && !isContractPartialWithRemaining(row)) {
     const names = financeHolders.length ? financeHolders : (handlerName ? [handlerName] : []);
     return {
       currentHandlerNames: names,
@@ -1555,7 +1579,7 @@ function resolveFundRowPendingHandlers(input: {
         : channel === "either"
           ? (roleHolders?.get(fundsFinanceOrPublicCashRoleKey(projectId)) ?? [])
           : financeHolders;
-    const subtitle =
+    const baseSubtitle =
       channel === "public_cash"
         ? isLoan
           ? (isPartial ? "待公共现金保管人继续放款" : "待公共现金保管人放款")
@@ -1565,6 +1589,7 @@ function resolveFundRowPendingHandlers(input: {
           : isLoan
             ? (isPartial ? "待出纳继续放款" : "待出纳放款")
             : (isPartial ? "待出纳继续付款" : "待出纳付款");
+    const subtitle = row.pendingEvidence ? `${baseSubtitle}（待补凭证）` : baseSubtitle;
     return {
       currentHandlerNames: holders,
       currentHandlerMode: holders.length > 1 ? "any" : "single",
@@ -1750,6 +1775,14 @@ async function countFundsViewsInTransaction(
   const selectedSourceSql = source
     ? Prisma.sql`source = ${source}`
     : Prisma.sql`TRUE`;
+  const allowsPendingEvidenceSql = Prisma.sql`(
+    NOT "pendingEvidence"
+    OR (
+      source = 'contract_payment'
+      AND status = 'partially_paid'
+      AND remaining IS DISTINCT FROM 0
+    )
+  )`;
   const expenseProjectScopeSql = includeGlobalNullProject
     ? projectIds.length
       ? Prisma.sql`(claim."projectId" IS NULL OR claim."projectId" IN (${Prisma.join(projectIds)}))`
@@ -1951,14 +1984,14 @@ async function countFundsViewsInTransaction(
       COUNT(*) FILTER (WHERE ${selectedSourceSql})::bigint AS "all",
       COUNT(*) FILTER (
         WHERE ${selectedSourceSql}
-          AND "pendingMyAction" AND NOT "pendingRefund" AND NOT "pendingEvidence"
+          AND "pendingMyAction" AND NOT "pendingRefund" AND ${allowsPendingEvidenceSql}
       )::bigint AS pending_action,
       COUNT(*) FILTER (
         WHERE ${selectedSourceSql} AND status = 'approval_pending'
       )::bigint AS in_progress,
       COUNT(*) FILTER (
         WHERE ${selectedSourceSql}
-          AND NOT "pendingRefund" AND NOT "pendingEvidence"
+          AND NOT "pendingRefund" AND ${allowsPendingEvidenceSql}
           AND remaining IS DISTINCT FROM 0
           AND status IN (
             'approved_pending_payment', 'approved_pending_disbursement',
@@ -1967,7 +2000,7 @@ async function countFundsViewsInTransaction(
       )::bigint AS pending_funds,
       COUNT(*) FILTER (
         WHERE ${selectedSourceSql}
-          AND NOT "pendingRefund" AND NOT "pendingEvidence"
+          AND NOT "pendingRefund" AND ${allowsPendingEvidenceSql}
           AND status IN ('partially_paid', 'partially_disbursed')
       )::bigint AS partial_payment,
       COUNT(*) FILTER (

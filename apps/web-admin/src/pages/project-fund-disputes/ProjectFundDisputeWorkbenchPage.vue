@@ -545,6 +545,10 @@ async function saveDraft() {
     draftErrorMessage.value = "自营总包项目请选择我方参与公司作为资金当前持有主体";
     return;
   }
+  if (!draft.referenceCode.trim()) {
+    draftErrorMessage.value = "请填写外部案号或内部依据编号";
+    return;
+  }
   submitting.value = true;
   try {
     const file = evidenceFiles.value[0]?.raw;
@@ -573,7 +577,7 @@ async function saveDraft() {
       counterpartyNameSnapshot: draft.counterpartyNameSnapshot,
       basisKind: draft.basisKind,
       basisBusinessIdOrEvidenceSha256: draft.basisBusinessIdOrEvidenceSha256 || draft.evidenceSha256,
-      referenceCode: draft.referenceCode,
+      referenceCode: draft.referenceCode.trim(),
       entryKind: draft.entryKind,
       ...(draft.adjustsEntryId ? { adjustsEntryId: draft.adjustsEntryId } : {}),
       amountCents: yuanTextToCentsText(draft.amountYuan.trim()),
@@ -1141,8 +1145,8 @@ async function sha256File(file: File) {
         <t-form-item label="关联业务单号（没有可留空，以所传附件为准）">
           <t-input v-model="draft.basisBusinessIdOrEvidenceSha256" placeholder="选填" />
         </t-form-item>
-        <t-form-item label="外部案号或内部依据编号" class="draft-form__full">
-          <t-input v-model="draft.referenceCode" placeholder="选填" />
+        <t-form-item label="外部案号或内部依据编号" required-mark class="draft-form__full">
+          <t-input v-model="draft.referenceCode" placeholder="例如（2026）粤01民初123号 或内部依据单号" />
         </t-form-item>
         <t-form-item label="争议摘要" required-mark class="draft-form__full">
           <t-textarea v-model="draft.disputeSummary" placeholder="请简述争议事由、金额来源与当前进展" />

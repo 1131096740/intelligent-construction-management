@@ -360,7 +360,7 @@ export class SignedContractSettlementService {
   async withdraw(projectId: string, id: string, actor: string, revision: number) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await this.authorize(tx, projectId, actor);
+        const access = await this.authorize(tx, projectId, actor);
         if (typeof tx.$queryRaw === "function") {
           await tx.$queryRaw(Prisma.sql`SELECT "id" FROM public."SignedContractSettlement" WHERE "id" = ${id} AND "projectId" = ${projectId} FOR UPDATE`);
         }
@@ -375,7 +375,22 @@ export class SignedContractSettlementService {
             number: true,
             amountYuan: true,
             state: true,
-            revision: true
+            revision: true,
+            confirmationNo: true,
+            createdAt: true,
+            attachments: {
+              select: {
+                fileId: true,
+                file: {
+                  select: {
+                    id: true,
+                    originalName: true,
+                    mimeType: true
+                  }
+                }
+              },
+              orderBy: { fileId: "asc" }
+            }
           }
         });
         if (!row) throw new NotFoundException("结算记录不存在");
@@ -419,6 +434,13 @@ export class SignedContractSettlementService {
             nextRevision
           }
         });
+        const attachments = (row.attachments ?? [])
+          .map((item) => ({
+            fileId: item.file?.id ?? item.fileId,
+            originalName: item.file?.originalName ?? "",
+            mimeType: item.file?.mimeType ?? ""
+          }))
+          .sort((a, b) => a.fileId.localeCompare(b.fileId));
         return {
           id: row.id,
           projectId: row.projectId,
@@ -426,13 +448,26 @@ export class SignedContractSettlementService {
           contractId: row.contractId,
           ownerUserId: row.ownerUserId,
           number: row.number,
-          amountYuan: row.amountYuan?.toString() ?? null,
+          amountYuan:
+            row.amountYuan == null
+              ? null
+              : typeof row.amountYuan.toFixed === "function"
+                ? row.amountYuan.toFixed(4)
+                : row.amountYuan.toString(),
           state: "draft" as const,
           revision: nextRevision,
+          confirmationNo: row.confirmationNo != null ? row.confirmationNo.toString() : null,
+          ...(row.createdAt instanceof Date ? { createdAt: row.createdAt.toISOString() } : {}),
+          updatedAt: now.toISOString(),
           submittedAt: null,
+          reviewedAt: null,
+          reviewedByUserId: null,
           reviewReason: null,
+          attachments,
           canUpdate: true,
-          canReview: false
+          canReview: false,
+          canReadAttachments: access.director || (access.staff && row.ownerUserId === actor),
+          selfReview: row.ownerUserId === actor
         };
       });
     } catch (error) {

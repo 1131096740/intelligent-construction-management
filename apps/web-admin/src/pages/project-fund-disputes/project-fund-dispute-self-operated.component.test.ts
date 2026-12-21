@@ -163,6 +163,7 @@ describe("ProjectFundDisputeWorkbenchPage self-operated project support", () => 
 
     vm.openCreate();
     vm.draft.businessCode = "DISP-ZY-001";
+    vm.draft.referenceCode = "REF-ZY-001";
     vm.draft.amountYuan = "20000";
     vm.draft.evidenceFileId = "file-disp-1";
     vm.draft.evidenceSha256 = "b".repeat(64);
@@ -177,6 +178,37 @@ describe("ProjectFundDisputeWorkbenchPage self-operated project support", () => 
     expect(payload.projectId).toBe("proj-self-1");
     expect(payload.fundHolderKind).toBe("participating_company");
     expect(payload.fundHolderId).toBe("co-gc-1");
+    expect(payload.referenceCode).toBe("REF-ZY-001");
+
+    scope.stop();
+  });
+
+  it("blocks draft submission when referenceCode is blank before uploading or calling API", async () => {
+    const scope = effectScope();
+    const setupFn = (
+      ProjectFundDisputeWorkbenchPage as unknown as {
+        setup: (props: Record<string, never>, ctx: { expose: () => void }) => DisputeSetupBindings & {
+          draftErrorMessage: Ref<string>;
+        };
+      }
+    ).setup;
+    const vm = scope.run(() => setupFn({}, { expose: () => undefined }))!;
+    for (const hook of mountedHooks) await hook();
+    await flush();
+
+    vm.openCreate();
+    vm.draft.businessCode = "DISP-ZY-002";
+    vm.draft.referenceCode = "   ";
+    vm.draft.amountYuan = "1000";
+    vm.draft.evidenceFileId = "file-disp-1";
+    vm.draft.evidenceSha256 = "b".repeat(64);
+    vm.draft.disputeSummary = "缺少外部案号测试";
+    await vm.saveDraft();
+    await flush();
+
+    expect(vm.draftErrorMessage.value).toBe("请填写外部案号或内部依据编号");
+    expect(mocks.uploadPrivateFile).not.toHaveBeenCalled();
+    expect(mocks.saveDraft).not.toHaveBeenCalled();
 
     scope.stop();
   });

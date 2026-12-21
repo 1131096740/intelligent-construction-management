@@ -1458,6 +1458,45 @@ name: "签批人甲",
       expect(data.signedSettlementContractConfirmedYuan.toFixed(4)).toBe("70.0000");
     });
 
+    it("persists amountCalculationExplanation alone on signed_settlement while still rejecting paymentMatter alone", async () => {
+      const rows = [signedSettlementRow("signed-inv-1", "100.0000", 1n)];
+      const { prisma, tx } = signedSettlementCreateTx({
+        rows,
+        selectedId: "signed-inv-1"
+      });
+      const paymentService = new PaymentRequestService(
+        new PaymentAmountService(),
+        prisma as never
+      );
+
+      await paymentService.create({
+        sourceType: "signed_settlement",
+        signedSettlementId: "signed-inv-1",
+        code: "FK-SIGNED-INV-1",
+        requestedAmountCents: "5000",
+        amountCalculationExplanation: "票种：增值税专用发票；税率 9%"
+      });
+      expect(tx.paymentRequest.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          sourceType: "signed_settlement",
+          amountCalculationExplanation: "票种：增值税专用发票；税率 9%"
+        })
+      });
+      expect(tx.paymentRequest.create.mock.calls[0]![0].data).not.toHaveProperty(
+        "paymentMatter"
+      );
+
+      await expect(
+        paymentService.create({
+          sourceType: "signed_settlement",
+          signedSettlementId: "signed-inv-1",
+          code: "FK-SIGNED-MATTER-ONLY",
+          requestedAmountCents: "5000",
+          paymentMatter: "只填事项不填计算说明"
+        })
+      ).rejects.toThrow("本次付款事项和金额计算说明必须同时填写或同时留空");
+    });
+
     it("includes confirmed legacy settlements in the same contract capacity as signed settlements", async () => {
       const rows = [signedSettlementRow("signed-100", "100.0000", 1n)];
       const { tx, prisma } = signedSettlementCreateTx({ rows, selectedId: "signed-100" });

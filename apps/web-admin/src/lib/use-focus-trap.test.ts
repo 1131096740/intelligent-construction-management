@@ -117,6 +117,7 @@ describe("useFocusTrap", () => {
     await nextTick();
     await nextTick();
     expect(first.focus).toHaveBeenCalledTimes(1);
+    expect(first.focus).toHaveBeenCalledWith({ preventScroll: true });
 
     // Escape closes top trap and restores focus to trigger element
     const escPrevent = vi.fn();
@@ -136,6 +137,108 @@ describe("useFocusTrap", () => {
     await nextTick();
     await nextTick();
     expect(triggerBtn.focus).toHaveBeenCalledTimes(1);
+    expect(triggerBtn.focus).toHaveBeenCalledWith({ preventScroll: true });
     expect(listeners.size).toBe(0);
+  });
+
+  it("defers Escape to visible body-attached TDesign popups/dropdowns and respects open-order stack for reverse-mounted dialogs", async () => {
+    const popupEl = {
+      isConnected: true,
+      hidden: false,
+      style: { display: "block", visibility: "visible" },
+      getAttribute: () => null,
+      classList: { contains: () => false }
+    } as unknown as HTMLElement;
+    let visiblePopups: HTMLElement[] = [popupEl];
+
+    const dialogCtxB = {
+      isConnected: true,
+      hidden: false,
+      style: { display: "block", visibility: "visible", zIndex: "2500" },
+      getAttribute: () => null,
+      classList: { contains: (cls: string) => cls === "t-dialog__ctx" }
+    } as unknown as HTMLElement;
+    const dialogCtxA = {
+      isConnected: true,
+      hidden: false,
+      style: { display: "block", visibility: "visible", zIndex: "2500" },
+      getAttribute: () => null,
+      classList: { contains: (cls: string) => cls === "t-dialog__ctx" }
+    } as unknown as HTMLElement;
+    const unmanagedConfirmCtx = {
+      isConnected: true,
+      hidden: false,
+      style: { display: "block", visibility: "visible", zIndex: "2800" },
+      getAttribute: () => null,
+      classList: { contains: (cls: string) => cls === "t-dialog__ctx" }
+    } as unknown as HTMLElement;
+    let siblingDialogs: HTMLElement[] = [];
+
+    const fakeDoc = {
+      activeElement: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      querySelectorAll: (selector: string) => {
+        if (selector.includes(".t-select__dropdown") || selector.includes(".t-popup")) {
+          return visiblePopups;
+        }
+        return siblingDialogs;
+      }
+    } as unknown as Document;
+
+    const makeDialogContainer = (ctx: HTMLElement) => ({
+      focus: vi.fn(),
+      querySelectorAll: () => [],
+      contains: () => false,
+      closest: (sel: string) => (sel === ".t-dialog__ctx" ? ctx : null)
+    }) as unknown as HTMLElement;
+
+    const activeB = ref(false);
+    const activeA = ref(false);
+    const refB = ref<HTMLElement | null>(makeDialogContainer(dialogCtxB));
+    const refA = ref<HTMLElement | null>(makeDialogContainer(dialogCtxA));
+    const onEscapeB = vi.fn();
+    const onEscapeA = vi.fn();
+
+    const trapB = useFocusTrap({ active: activeB, containerRef: refB, onEscape: onEscapeB, documentRef: fakeDoc });
+    const trapA = useFocusTrap({ active: activeA, containerRef: refA, onEscape: onEscapeA, documentRef: fakeDoc });
+
+    // Reverse DOM order: dialogCtxA appears BEFORE dialogCtxB in DOM, yet B opens first and A opens second.
+    siblingDialogs = [dialogCtxA, dialogCtxB];
+    activeB.value = true;
+    await nextTick();
+    activeA.value = true;
+    await nextTick();
+
+    const escEvent = () => ({
+      key: "Escape",
+      target: null,
+      isComposing: false,
+      keyCode: 27,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn()
+    }) as unknown as KeyboardEvent;
+
+    // 1. Visible body-attached popup open -> Escape is deferred (neither dialog closes)
+    trapA.handleKeydown(escEvent());
+    trapB.handleKeydown(escEvent());
+    expect(onEscapeA).not.toHaveBeenCalled();
+    expect(onEscapeB).not.toHaveBeenCalled();
+
+    // 2. Popup closed -> top-of-stack dialog A closes even though dialogCtxB is later in DOM
+    visiblePopups = [];
+    trapB.handleKeydown(escEvent());
+    expect(onEscapeB).not.toHaveBeenCalled();
+    trapA.handleKeydown(escEvent());
+    expect(onEscapeA).toHaveBeenCalledTimes(1);
+
+    // 3. Unmanaged higher confirm dialog (z-index 2800) visible -> Escape is deferred to confirm dialog
+    siblingDialogs = [dialogCtxA, dialogCtxB, unmanagedConfirmCtx];
+    trapA.handleKeydown(escEvent());
+    expect(onEscapeA).toHaveBeenCalledTimes(1);
+
+    // Cleanup global stack
+    trapA.deactivate(false);
+    trapB.deactivate(false);
   });
 });

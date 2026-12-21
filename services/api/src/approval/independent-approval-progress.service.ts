@@ -19,8 +19,15 @@ type Db = Prisma.TransactionClient;
 const ID_PREFIX = 'independent:';
 const CURSOR_PREFIX = 'independent-cursor:';
 const REMINDER_BUSINESS = 'approval_progress_reminder';
-const ACTION = { request: 'approval_progress.sms_request', recipient: 'approval_progress.sms_recipient_result', result: 'approval_progress.sms_result' } as const;
+const ACTION = {
+  request: 'approval_progress.sms_request',
+  recipient: 'approval_progress.sms_recipient_result',
+  result: 'approval_progress.sms_result',
+  inAppRequest: 'approval_progress.in_app_request',
+  inAppResult: 'approval_progress.in_app_result'
+} as const;
 const COOLDOWN_MS = 300_000;
+const IN_APP_COOLDOWN_MS = 600_000;
 const REMIND_GLOBAL_LEADER_ROLES = new Set<RoleKey>(['chairman', 'general_manager', 'comprehensive_director']);
 const REMIND_FORBIDDEN_MESSAGE = '仅申请人、业务经办人或公司管理层（董事长/总经理/综合部主管）可发起催办';
 const SCAN_LIMIT = 200;
@@ -276,11 +283,12 @@ export class IndependentApprovalProgressService {
   async recentPendingReminders(actorId: string, evaluatedAt: Date) {
     const candidates = await this.prisma.auditLog.findMany({
       where: {
-        businessType: REMINDER_BUSINESS, action: ACTION.request,
+        businessType: REMINDER_BUSINESS,
+        action: { in: [ACTION.request, ACTION.inAppRequest] },
         createdAt: { gte: new Date(evaluatedAt.getTime() - 24 * 60 * 60 * 1000), lte: evaluatedAt },
         metadata: { path: ['recipientIds'], array_contains: [actorId] }
       },
-      select: { id: true, businessId: true, metadata: true, createdAt: true },
+      select: { id: true, actorUserId: true, action: true, businessId: true, metadata: true, createdAt: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 60
     });
@@ -291,18 +299,26 @@ export class IndependentApprovalProgressService {
     const notices: Array<{
       id: string; businessId: string; kind: string; reminderId: string; remindedAt: Date;
       title: string; currentNodeName: string; businessCode: string; projectName: string;
+      channel: 'sms' | 'in_app'; actorName: string; note: string | null;
     }> = [];
     for (const row of candidates) {
-      if (!row.businessId || matched.has(row.businessId) || !strings(object(row.metadata).recipientIds).includes(actorId)) continue;
+      const meta = object(row.metadata);
+      if (!row.businessId || matched.has(row.businessId) || !strings(meta.recipientIds).includes(actorId)) continue;
       try {
         const context = await this.context(this.prisma, row.businessId, actorId, directory);
-        if (!context.pendingIds.includes(actorId) || object(row.metadata).currentNodeIndex !== context.subject.currentNodeIndex) continue;
+        if (!context.pendingIds.includes(actorId) || meta.currentNodeIndex !== context.subject.currentNodeIndex) continue;
         const current = this.project(context);
-        if (object(row.metadata).reminderToken !== current.reminderToken) continue;
+        if (meta.reminderToken !== current.reminderToken) continue;
         matched.add(row.businessId);
-        notices.push({ id: current.id, businessId: current.businessId, kind: current.businessType,
+        const channel: 'sms' | 'in_app' = row.action === ACTION.inAppRequest || meta.channel === 'in_app' ? 'in_app' : 'sms';
+        const note = typeof meta.note === 'string' && meta.note.trim() ? meta.note.trim() : null;
+        const actorName = directory.byId.get(row.actorUserId ?? '')?.name?.trim() || '同事';
+        notices.push({
+          id: current.id, businessId: current.businessId, kind: current.businessType,
           title: current.title, currentNodeName: current.currentNodeName, businessCode: current.businessCode,
-          projectName: current.projectName, reminderId: row.id, remindedAt: row.createdAt });
+          projectName: current.projectName, reminderId: row.id, remindedAt: row.createdAt,
+          channel, actorName, note
+        });
       } catch (error) {
         if (!(error instanceof NotFoundException)) throw error;
       }
@@ -311,13 +327,27 @@ export class IndependentApprovalProgressService {
     return notices;
   }
 
-  async remind(id: string, actorId: string, requestId: string, expectedToken: string, selectedRecipientIds?: string[]) {
+  async remind(id: string, actorId: string, requestId: string, expectedToken: string, selectedRecipientIds?: string[], note?: string) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) throw new BadRequestException('催办请求无效，请刷新后重试');
+    const normalizedNote = note === undefined ? null : note.trim() || null;
+    if (normalizedNote && normalizedNote.length > 100) {
+      throw new BadRequestException('催办留言不能超过100个字');
+    }
     const reservation = await this.prisma.$transaction(async tx => {
       const context = await this.lockedContext(tx, id, actorId, true);
       const existing = await tx.auditLog.findUnique({ where: { id: requestId } });
       if (existing) {
-        if (existing.businessType !== REMINDER_BUSINESS || existing.businessId !== id || existing.actorUserId !== actorId || existing.action !== ACTION.request) throw new ConflictException('催办请求已被使用，请刷新后重试');
+        if (existing.businessType !== REMINDER_BUSINESS || existing.businessId !== id || existing.actorUserId !== actorId || ![ACTION.request, ACTION.inAppRequest].includes(existing.action as typeof ACTION.request | typeof ACTION.inAppRequest)) {
+          throw new ConflictException('催办请求已被使用，请刷新后重试');
+        }
+        const existingMeta = object(existing.metadata);
+        if (selectedRecipientIds !== undefined &&
+          JSON.stringify([...selectedRecipientIds].sort()) !== JSON.stringify(strings(existingMeta.recipientIds).sort())) {
+          throw new ConflictException('催办请求已绑定不同接收人，请核对原记录');
+        }
+        if (existing.action === ACTION.inAppRequest) {
+          return { mode: 'replay_in_app' as const, recipientIds: strings(existingMeta.recipientIds), reminderToken: String(existingMeta.reminderToken ?? '') };
+        }
         return null;
       }
       if (!context.canRemindActor) throw new ForbiddenException(REMIND_FORBIDDEN_MESSAGE);
@@ -328,10 +358,50 @@ export class IndependentApprovalProgressService {
       if (!recipientIds.length || recipientIds.some(userId => !context.pendingIds.includes(userId))) {
         throw new ConflictException('待审核人已变化，请刷新后重新选择');
       }
-      await tx.auditLog.create({ data: { id: requestId, actorUserId: actorId, businessType: REMINDER_BUSINESS, businessId: id, action: ACTION.request, metadata: { recipientIds, reminderToken: progress.reminderToken, currentNodeIndex: context.subject.currentNodeIndex } } });
-      return { recipientIds, reminderToken: progress.reminderToken };
+      if (!this.sms.available()) {
+        const inAppResults = recipientIds.map(userId => ({ userId, status: 'sent', message: '已发送站内催办提醒' }));
+        await tx.auditLog.create({
+          data: {
+            id: requestId, actorUserId: actorId, businessType: REMINDER_BUSINESS, businessId: id,
+            action: ACTION.inAppRequest,
+            metadata: {
+              kind: 'in_app_request', channel: 'in_app', recipientIds,
+              reminderToken: progress.reminderToken, currentNodeIndex: context.subject.currentNodeIndex,
+              ...(normalizedNote ? { note: normalizedNote } : {})
+            }
+          }
+        });
+        await tx.auditLog.create({
+          data: {
+            actorUserId: actorId, businessType: REMINDER_BUSINESS, businessId: id,
+            action: ACTION.inAppResult,
+            metadata: { kind: 'in_app_result', channel: 'in_app', requestId, results: inAppResults }
+          }
+        });
+        return { mode: 'in_app' as const, recipientIds, reminderToken: progress.reminderToken };
+      }
+      await tx.auditLog.create({
+        data: {
+          id: requestId, actorUserId: actorId, businessType: REMINDER_BUSINESS, businessId: id,
+          action: ACTION.request,
+          metadata: {
+            recipientIds, reminderToken: progress.reminderToken, currentNodeIndex: context.subject.currentNodeIndex,
+            ...(normalizedNote ? { note: normalizedNote } : {})
+          }
+        }
+      });
+      return { mode: 'sms' as const, recipientIds, reminderToken: progress.reminderToken };
     }, { maxWait: 15000, timeout: 20000 });
     if (!reservation) return this.detail(id, actorId, true);
+    if (reservation.mode === 'in_app' || reservation.mode === 'replay_in_app') {
+      const detail = await this.detail(id, actorId, true);
+      return {
+        ...detail,
+        channel: 'in_app' as const,
+        remindedCount: reservation.recipientIds.length,
+        message: '已发送站内催办提醒'
+      };
+    }
     const results: Array<{ userId: string; status: string; message: string }> = [];
     for (const userId of reservation.recipientIds) {
       const message = await this.prisma.$transaction(async tx => {
@@ -513,14 +583,30 @@ export class IndependentApprovalProgressService {
   private project(context: Awaited<ReturnType<IndependentApprovalProgressService['context']>>) {
     const { id, subject, targetPath, directory, nodeIds, pendingIds, pendingByNode, logs, project, pilotBlocked, projectBlocked } = context;
     const person = (userId: string | null) => ({ id: userId ?? '', name: directory.byId.get(userId ?? '')?.name ?? '历史人员（未记录）' });
-    const requests = logs.filter(log => log.action === ACTION.request);
-    const last = requests.filter(request => {
+    const requests = logs.filter(log => log.action === ACTION.request || log.action === ACTION.inAppRequest);
+    const relevantRequests = requests.filter(request => {
       const index = object(request.metadata).currentNodeIndex;
       return index === undefined || index === subject.currentNodeIndex;
-    }).at(-1);
-    const nextRemindAt = last ? new Date(last.createdAt.getTime() + COOLDOWN_MS).toISOString() : null;
+    });
+    const now = Date.now();
+    const requestCooldownExpiry = (request: (typeof requests)[number]) =>
+      request.createdAt.getTime() + (request.action === ACTION.inAppRequest ? IN_APP_COOLDOWN_MS : COOLDOWN_MS);
+    const activeCooldownExpiries = relevantRequests.map(requestCooldownExpiry).filter(expiry => expiry > now);
+    const last = relevantRequests.at(-1);
+    const nextRemindAt = activeCooldownExpiries.length
+      ? new Date(Math.max(...activeCooldownExpiries)).toISOString()
+      : last
+        ? new Date(requestCooldownExpiry(last)).toISOString()
+        : null;
     const active = subject.status === 'in_progress';
-    const reminderUnavailableReason = !active ? '流程已结束' : projectBlocked ? '项目已停用，暂不能催办' : pilotBlocked ? '该项目尚未启用零采办理，暂不能催办' : !context.canRemindActor ? REMIND_FORBIDDEN_MESSAGE : !pendingIds.length ? '当前没有有效待审核人' : !this.sms.available() ? '短信服务尚未启用' : nextRemindAt && Date.parse(nextRemindAt) > Date.now() ? '刚刚已催办，请稍后再试' : null;
+    const smsAvailable = this.sms.available();
+    const baseUnavailableReason = !active ? '流程已结束' : projectBlocked ? '项目已停用，暂不能催办' : pilotBlocked ? '该项目尚未启用零采办理，暂不能催办' : !context.canRemindActor ? REMIND_FORBIDDEN_MESSAGE : !pendingIds.length ? '当前没有有效待审核人' : nextRemindAt && Date.parse(nextRemindAt) > now ? '刚刚已催办，请稍后再试' : null;
+    const canInAppRemind = baseUnavailableReason === null;
+    const canRemind = canInAppRemind;
+    const remindChannel: 'sms' | 'in_app' | null = !canInAppRemind ? null : (smsAvailable ? 'sms' : 'in_app');
+    const reminderUnavailableReason = baseUnavailableReason;
+    const smsReminderUnavailableReason = baseUnavailableReason ?? (!smsAvailable ? '短信服务尚未启用' : null);
+    const inAppReminderUnavailableReason = baseUnavailableReason;
     const rejectionEvent = subject.status === 'rejected'
       ? [...subject.history].reverse().find(event => /驳回|退回/.test(event.action)) ?? null
       : null;
@@ -578,17 +664,32 @@ export class IndependentApprovalProgressService {
           ? { id: `${id}:rejection:${index}`, actor: rejection.actor, role: '', action: rejection.action, comment: rejection.comment, actedAt: rejection.actedAt }
           : null
       })),
-      pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: !context.isParticipant, canHandle: active && pendingIds.includes(context.actorId), remindableRecipients: reminderUnavailableReason ? [] : pendingIds.map(person), canRemind: reminderUnavailableReason === null, reminderUnavailableReason, nextRemindAt,
+      pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: !context.isParticipant, canHandle: active && pendingIds.includes(context.actorId), remindableRecipients: reminderUnavailableReason ? [] : pendingIds.map(person), canRemind, canInAppRemind, remindChannel, reminderUnavailableReason, smsReminderUnavailableReason, inAppReminderUnavailableReason, nextRemindAt,
       reminderToken: createHash('sha256').update(JSON.stringify([id, subject.status, subject.currentNodeIndex, subject.updatedAt.toISOString(), subject.nodes.map(node => [node.name, node.status]), [...pendingIds].sort()])).digest('hex'),
       history: [
         ...subject.history.map((event, index) => ({ id: `${id}:history:${index}`, actor: person(event.actorUserId), action: event.action, comment: event.comment, createdAt: event.createdAt.toISOString() })),
-        ...requests.map(log => ({ id: log.id, actor: person(log.actorUserId), action: '催办', comment: null, createdAt: log.createdAt.toISOString() }))
+        ...requests.map(log => {
+          const meta = object(log.metadata);
+          const isInApp = log.action === ACTION.inAppRequest || meta.channel === 'in_app';
+          const note = typeof meta.note === 'string' && meta.note.trim() ? meta.note.trim() : null;
+          return { id: log.id, actor: person(log.actorUserId), action: isInApp ? '发送站内催办' : '催办', comment: note, createdAt: log.createdAt.toISOString() };
+        })
       ].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
       reminders: requests.map(request => {
-        const final = logs.find(log => log.action === ACTION.result && object(log.metadata).requestId === request.id);
-        const partial = logs.filter(log => log.action === ACTION.recipient && object(log.metadata).requestId === request.id).map(log => object(log.metadata));
+        const meta = object(request.metadata);
+        const isInApp = request.action === ACTION.inAppRequest || meta.channel === 'in_app';
+        const note = typeof meta.note === 'string' && meta.note.trim() ? meta.note.trim() : undefined;
+        const resultAction = isInApp ? ACTION.inAppResult : ACTION.result;
+        const final = logs.find(log => log.action === resultAction && object(log.metadata).requestId === request.id);
+        const partial = isInApp ? [] : logs.filter(log => log.action === ACTION.recipient && object(log.metadata).requestId === request.id).map(log => object(log.metadata));
         const rows = Array.isArray(object(final?.metadata).results) ? object(final?.metadata).results as unknown[] : partial;
-        return { id: request.id, actor: person(request.actorUserId), createdAt: request.createdAt.toISOString(), recipients: strings(object(request.metadata).recipientIds).map(person), pending: !final, results: rows.map(value => { const result = object(value); return { userId: String(result.userId), status: String(result.status), message: String(result.message) }; }) };
+        return {
+          id: request.id, actor: person(request.actorUserId), createdAt: request.createdAt.toISOString(),
+          channel: isInApp ? ('in_app' as const) : ('sms' as const),
+          ...(note ? { note } : {}),
+          recipients: strings(meta.recipientIds).map(person), pending: !final,
+          results: rows.map(value => { const result = object(value); return { userId: String(result.userId), status: String(result.status), message: String(result.message) }; })
+        };
       })
     };
   }

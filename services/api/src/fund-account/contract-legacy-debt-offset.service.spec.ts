@@ -4,6 +4,7 @@ import {
   ForbiddenException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { COMPANY_ROLE_RESOLUTION_ERROR } from "../auth/company-role-resolver.service";
 import { ContractLegacyDebtOffsetService } from "./contract-legacy-debt-offset.service";
 
 type MakeServiceOpts = {
@@ -596,7 +597,9 @@ describe("ContractLegacyDebtOffsetService", () => {
   });
 
   it("returns empty readonly list without querying offset rows for non-read roles or project-only active users, while keeping write/options forbidden", async () => {
-    const { service, tx } = makeService({ roles: ["material_staff"] });
+    // Use a valid global non-read role (`material_director`) because project-only
+    // roles such as `material_staff` are invalid when stored with `projectId: null`.
+    const { service, tx } = makeService({ roles: ["material_director"] });
     const listRes = await service.list("actor-1", {
       status: "pending_review",
       includeReversed: "false"
@@ -626,5 +629,77 @@ describe("ContractLegacyDebtOffsetService", () => {
       isFinanceDirector: false
     });
     expect(projectOnly.tx.contractLegacyDebtOffset.findMany).not.toHaveBeenCalled();
+  });
+
+  it("propagates database, timeout, and unexpected errors in list() instead of returning an empty ledger", async () => {
+    const dbFailure = new Error("Connection terminated unexpectedly");
+    const directDbFail = makeService({ roles: ["finance_director"] });
+    jest
+      .spyOn(
+        (directDbFail.service as unknown as {
+          roles: { resolveActiveRoleScopesInTransaction: jest.Mock };
+        }).roles,
+        "resolveActiveRoleScopesInTransaction"
+      )
+      .mockRejectedValueOnce(dbFailure);
+    await expect(directDbFail.service.list("actor-1", {})).rejects.toThrow(dbFailure);
+    expect(directDbFail.tx.contractLegacyDebtOffset.findMany).not.toHaveBeenCalled();
+
+    // When CompanyRoleResolverService wraps a DB error into COMPANY_ROLE_RESOLUTION_ERROR
+    // during userPosition lookup, re-reading directly must let the DB error propagate.
+    const positionDbFail = makeService({ roles: ["finance_director"] });
+    jest
+      .spyOn(
+        (positionDbFail.service as unknown as {
+          roles: { resolveActiveRoleScopesInTransaction: jest.Mock };
+        }).roles,
+        "resolveActiveRoleScopesInTransaction"
+      )
+      .mockRejectedValueOnce(new Error(COMPANY_ROLE_RESOLUTION_ERROR));
+    positionDbFail.tx.userPosition.findMany.mockRejectedValueOnce(new Error("statement timeout"));
+    await expect(positionDbFail.service.list("actor-1", {})).rejects.toThrow("statement timeout");
+
+    // When user is active AND has global positions, COMPANY_ROLE_RESOLUTION_ERROR indicates
+    // a data/position query fault and must propagate rather than masking as empty ledger.
+    const metaFault = makeService({ roles: ["finance_director"] });
+    jest
+      .spyOn(
+        (metaFault.service as unknown as {
+          roles: { resolveActiveRoleScopesInTransaction: jest.Mock };
+        }).roles,
+        "resolveActiveRoleScopesInTransaction"
+      )
+      .mockRejectedValueOnce(new Error(COMPANY_ROLE_RESOLUTION_ERROR));
+    await expect(metaFault.service.list("actor-1", {})).rejects.toThrow(
+      COMPANY_ROLE_RESOLUTION_ERROR
+    );
+
+    // Inactive user must still fail with ForbiddenException.
+    const inactive = makeService({ roles: [] });
+    inactive.tx.user.findUnique.mockResolvedValue({ id: "actor-1", isActive: false });
+    await expect(inactive.service.list("actor-1", {})).rejects.toThrow(ForbiddenException);
+
+    // Explicit ForbiddenException from role resolver still yields empty read-only probe result.
+    const explicitForbidden = makeService({ roles: ["material_staff"] });
+    jest
+      .spyOn(
+        (explicitForbidden.service as unknown as {
+          roles: { resolveActiveRoleScopesInTransaction: jest.Mock };
+        }).roles,
+        "resolveActiveRoleScopesInTransaction"
+      )
+      .mockRejectedValueOnce(new ForbiddenException("无权访问"));
+    await expect(explicitForbidden.service.list("actor-1", {})).resolves.toMatchObject({
+      items: [],
+      summary: {
+        confirmedCount: 0,
+        pendingCount: 0,
+        totalConfirmedAmountCents: "0",
+        totalPendingAmountCents: "0"
+      },
+      canCreate: false,
+      isFinanceDirector: false
+    });
+    expect(explicitForbidden.tx.contractLegacyDebtOffset.findMany).not.toHaveBeenCalled();
   });
 });
