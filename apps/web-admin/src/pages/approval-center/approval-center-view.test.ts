@@ -567,8 +567,32 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     expect(pageSource).toContain('label="查看原单"');
     expect(pageSource).toContain("查看进度");
     expect(pageSource).toContain("proxyApplicantSubtitle");
+    expect(pageSource).toContain('attach="body"');
+    expect(pageSource).toContain("max-height: min(76vh, 680px);");
+    expect(pageSource).toContain("overflow-y: auto;");
+    expect(pageSource).toContain("已催办");
+    expect(pageSource).toContain("latestInAppReminder");
     expect(pageSource).not.toContain("<RelatedApprovalList");
     expect(pageSource).not.toContain("流程已结束");
+  });
+
+  it("workItemToApprovalCenterRow 透传站内催办信息 latestInAppReminder", () => {
+    const reminded = workItemToApprovalCenterRow(
+      item({
+        latestInAppReminder: {
+          id: "rem-1",
+          actorName: "王总",
+          remindedAt: "2026-12-10T09:00:00.000Z",
+          note: "请加急处理"
+        }
+      })
+    );
+    expect(reminded.latestInAppReminder).toEqual({
+      id: "rem-1",
+      actorName: "王总",
+      remindedAt: "2026-12-10T09:00:00.000Z",
+      note: "请加急处理"
+    });
   });
 
   it("approvalProgressToApprovalCenterRow 优先采用后端 currentHandler* 字段，并兼容中文节点状态与审批方式回退", () => {
@@ -591,15 +615,16 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
         id: "p-rej",
         status: "rejected",
         resultLabel: "已驳回",
-        currentNodeName: "流程已结束",
+        currentNodeName: "财务主管审批",
         currentHandlerNames: ["申请人甲"],
         currentHandlerMode: "single",
         currentHandlerSubtitle: "财务主管已驳回"
       })
     );
-    expect(backendRejectedRow.currentHandlerNames).toEqual(["申请人甲"]);
-    expect(backendRejectedRow.currentHandlerMode).toBe("single");
-    expect(backendRejectedRow.currentHandlerSubtitle).toBe("财务主管已驳回");
+    expect(backendRejectedRow.currentNode).toBe("—");
+    expect(backendRejectedRow.currentHandlerNames).toBeUndefined();
+    expect(backendRejectedRow.currentHandlerMode).toBeUndefined();
+    expect(backendRejectedRow.currentHandlerSubtitle).toBeNull();
 
     const chineseFallbackOrRow = approvalProgressToApprovalCenterRow(
       progressItem({

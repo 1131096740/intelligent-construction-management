@@ -273,6 +273,21 @@
                   >
                     {{ row.overdueText }}
                   </t-tag>
+                  <t-tooltip
+                    v-if="activeView === 'pendingApproval' && row.latestInAppReminder"
+                    :content="inAppReminderSummaryText(row.latestInAppReminder)"
+                    placement="top"
+                  >
+                    <t-tag
+                      size="small"
+                      theme="warning"
+                      variant="light"
+                      class="approval-reminded-tag"
+                      :aria-label="inAppReminderSummaryText(row.latestInAppReminder)"
+                    >
+                      已催办
+                    </t-tag>
+                  </t-tooltip>
                 </div>
               </template>
 
@@ -429,8 +444,25 @@
                   >
                     {{ row.overdueText }}
                   </t-tag>
+                  <t-tag
+                    v-if="activeView === 'pendingApproval' && row.latestInAppReminder"
+                    size="small"
+                    theme="warning"
+                    variant="light"
+                    class="approval-reminded-tag"
+                    :aria-label="inAppReminderSummaryText(row.latestInAppReminder)"
+                  >
+                    已催办
+                  </t-tag>
                 </template>
                 <template #extra>
+                  <div
+                    v-if="activeView === 'pendingApproval' && row.latestInAppReminder"
+                    class="approval-mobile-reminder"
+                    role="note"
+                  >
+                    {{ inAppReminderSummaryText(row.latestInAppReminder) }}
+                  </div>
                   <div class="approval-mobile-handler">
                     <span class="approval-mobile-handler__label">当前待办人</span>
                     <JgPendingHandlerCell
@@ -506,6 +538,7 @@
       :header="progressDialogTitle"
       width="min(800px, 94vw)"
       placement="center"
+      attach="body"
       :footer="false"
       destroy-on-close
       @close="closeProgressDialog"
@@ -632,6 +665,7 @@ import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import {
   JgLedgerSummaryCell,
@@ -1116,6 +1150,14 @@ const activeFilterCountWithKeyword = computed(
 
 const hasAnyFilter = computed(() => Boolean(filters.value.keyword.trim() || activeFilterCount.value));
 
+function inAppReminderSummaryText(
+  reminder: NonNullable<ApprovalCenterRow["latestInAppReminder"]>
+): string {
+  const timeText = formatBeijingDateTime(reminder.remindedAt);
+  const head = `${reminder.actorName}于 ${timeText} 催办`;
+  return reminder.note ? `${head}：${reminder.note}` : head;
+}
+
 function mobileApprovalFacts(row: ApprovalCenterRow): JgMobileRecordFact[] {
   const handlerDisplay = row.proxyApplicantSubtitle
     ? `${row.handlerName}（${row.proxyApplicantSubtitle}）`
@@ -1517,6 +1559,14 @@ p {
   min-width: 0;
 }
 
+.approval-mobile-reminder {
+  margin-bottom: var(--jg-space-xs);
+  color: var(--jg-color-warning);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
+  overflow-wrap: anywhere;
+}
+
 .approval-mobile-handler {
   display: flex;
   flex-wrap: wrap;
@@ -1552,6 +1602,8 @@ p {
   display: grid;
   gap: var(--jg-space-md);
   min-width: 0;
+  max-height: min(76vh, 680px);
+  overflow-y: auto;
 }
 
 .approval-progress-dialog__summary {

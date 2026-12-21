@@ -372,7 +372,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       return { root, app };
     };
 
-    // 1. 单人待办：默认自动选中，直接可发送，且明确提示立即发送催办短信与冷却期
+    // 1. 单人待办：默认自动选中，直接可发送，且明确提示立即发送催办短信与 5 分钟冷却期
     const single = await mountPanel("inst-single");
     const singlePop = findNodes(single.root, (item) => item.tag === "TPopconfirm")[0];
     expect((singlePop.props.confirmBtn as { content: string; disabled: boolean })).toEqual({
@@ -380,17 +380,17 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       disabled: false
     });
     expect(collectText(singlePop)).toContain("将立即向财务主管张发送催办短信？");
-    expect(collectText(singlePop)).toContain("默认已全选，可按需取消");
+    expect(collectText(singlePop)).toContain("短信催办冷却期为 5 分钟");
     single.app.unmount();
 
-    // 2. 多人待办：默认全选、确认按钮可用、展示职责标签；取消勾选至 1 人后仅发送给该人
+    // 2. 多人待办：默认不勾选（防误群发）、确认按钮禁用；勾选 1 人后仅发送给该人
     const multi = await mountPanel("inst-multi");
     const multiPop = findNodes(multi.root, (item) => item.tag === "TPopconfirm")[0];
-    expect((multiPop.props.confirmBtn as { disabled: boolean }).disabled).toBe(false);
-    expect(collectText(multiPop)).toContain("王董事长（董事长/总经理审批）、李总经理（董事长/总经理审批）");
+    expect((multiPop.props.confirmBtn as { disabled: boolean }).disabled).toBe(true);
+    expect(collectText(multiPop)).toContain("默认不勾选，避免误群发");
 
     const checkboxGroup = findNodes(multi.root, (item) => item.tag === "TCheckboxGroup")[0];
-    expect(checkboxGroup.props.value).toEqual(["u-chair", "u-gm"]);
+    expect(checkboxGroup.props.value).toEqual([]);
     expect(checkboxGroup.props.options).toEqual([
       { label: "王董事长（董事长/总经理审批）", value: "u-chair" },
       { label: "李总经理（董事长/总经理审批）", value: "u-gm" }
@@ -412,6 +412,35 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(remindApprovalBySms.mock.calls[0][3]).toEqual(["u-chair"]);
     expect(collectText(multi.root)).toContain("已发送催办短信给王董事长");
     multi.app.unmount();
+
+    // 2a. 站内催办模式：明确 10 分钟冷却文案，且催办记录展示「催办记录」、渠道标签与留言
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...singleFlow,
+      id: "inst-in-app",
+      canRemind: true,
+      canInAppRemind: true,
+      remindChannel: "in_app",
+      reminders: [
+        {
+          id: "rem-1",
+          actor: { id: "u-init", name: "发起人" },
+          createdAt: "2026-12-09T02:00:00Z",
+          channel: "in_app",
+          note: "请优先审批此单",
+          recipients: [{ id: "u-dir", name: "财务主管张" }],
+          results: [{ userId: "u-dir", status: "sent", message: "已发送站内催办提醒" }],
+          pending: false
+        }
+      ]
+    });
+    const inApp = await mountPanel("inst-in-app");
+    const inAppText = collectText(inApp.root);
+    expect(inAppText).toContain("站内催办冷却期为 10 分钟");
+    expect(inAppText).toContain("催办记录");
+    expect(inAppText).not.toContain("短信催办记录");
+    expect(inAppText).toContain("站内");
+    expect(inAppText).toContain("留言：请优先审批此单");
+    inApp.app.unmount();
 
     // 2b. 未启用短信服务时按钮保持可点击，支持附带留言并展示清晰反馈（不假装后端已发短信）
     fetchApprovalProgress.mockResolvedValueOnce({

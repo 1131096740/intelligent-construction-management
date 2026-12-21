@@ -32,9 +32,15 @@ function fixture() {
     projectMember: { findMany: jest.fn(async (): Promise<Array<{ userId: string; projectId: string; positionKey: string }>> => []) },
     project: { findUnique: jest.fn(async () => project) },
     auditLog: {
-      findMany: jest.fn(async ({ where }: { where: { businessId?: string; action?: string; metadata?: { array_contains: string[] } } }) =>
-        where.businessId ? logs.filter(log => log.businessId === where.businessId) :
-          logs.filter(log => log.action === where.action && (log.metadata as { recipientIds?: string[] }).recipientIds?.includes(where.metadata!.array_contains[0]))),
+      findMany: jest.fn(async ({ where }: { where: { businessId?: string; action?: string | { in?: string[] }; metadata?: { path?: string[]; array_contains?: string[] } } }) => {
+        if (where.businessId) return logs.filter(log => log.businessId === where.businessId);
+        const actions = typeof where.action === 'string' ? [where.action] : where.action?.in ?? [];
+        const needle = where.metadata?.array_contains?.[0];
+        return logs.filter(log =>
+          actions.includes(log.action) &&
+          (!needle || (log.metadata as { recipientIds?: string[] })?.recipientIds?.includes(needle))
+        );
+      }),
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => logs.find(log => log.id === where.id) ?? null),
       create: jest.fn(async ({ data }: { data: Partial<AuditLog> }) => { const log = { id: data.id ?? `log-${logs.length}`, createdAt: new Date(), ...data } as AuditLog; logs.push(log); return log; })
     },
@@ -281,7 +287,10 @@ describe('独立审核短信事务与幂等', () => {
     expect(await read('later')).toEqual([]);
     expect(await read('owner')).toEqual([]);
     expect(db.auditLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ action: 'approval_progress.sms_request', metadata: { path: ['recipientIds'], array_contains: ['first'] } }),
+      where: expect.objectContaining({
+        action: { in: ['approval_progress.sms_request', 'approval_progress.in_app_request'] },
+        metadata: { path: ['recipientIds'], array_contains: ['first'] }
+      }),
       take: 60, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
     }));
     subject.updatedAt = new Date(subject.updatedAt.getTime() + 1);
@@ -327,9 +336,45 @@ describe('独立审核短信事务与幂等', () => {
     await expect(send(service)).rejects.toThrow('锁定');
     expect(db.$queryRaw).not.toHaveBeenCalled(); expect(sms.send).not.toHaveBeenCalled();
   });
-  it('未启用短信不写催办记录', async () => {
-    const { service, sms, logs } = fixture(); sms.available.mockReturnValue(false);
-    await expect(send(service)).rejects.toThrow('短信服务尚未启用'); expect(logs).toEqual([]);
+  it('未启用短信时走站内催办并保留留言、10分钟冷却与幂等重放', async () => {
+    const { service, sms, logs } = fixture();
+    sms.available.mockReturnValue(false);
+    const detail = await service.detail(id, 'owner');
+    expect(detail).toMatchObject({
+      canRemind: true,
+      canInAppRemind: true,
+      remindChannel: 'in_app',
+      reminderUnavailableReason: null,
+      smsReminderUnavailableReason: '短信服务尚未启用'
+    });
+    await expect(
+      service.remind(id, 'owner', requestId, detail.reminderToken, ['first'], '催'.repeat(101))
+    ).rejects.toThrow('催办留言不能超过100个字');
+    const sent = await service.remind(id, 'owner', requestId, detail.reminderToken, ['first'], '节点紧张请优先审核');
+    expect(sent).toMatchObject({
+      channel: 'in_app',
+      remindedCount: 1,
+      message: '已发送站内催办提醒'
+    });
+    expect(sms.send).not.toHaveBeenCalled();
+    expect(sent.history.some(entry => entry.action === '发送站内催办' && entry.comment === '节点紧张请优先审核')).toBe(true);
+    expect(sent.reminders[0]).toMatchObject({ channel: 'in_app', note: '节点紧张请优先审核', pending: false });
+    expect(Date.parse(sent.nextRemindAt!) - logs[0].createdAt.getTime()).toBe(600_000);
+
+    // 幂等重放不重复写入
+    const countAfterFirst = logs.length;
+    const replay = await service.remind(id, 'owner', requestId, detail.reminderToken, ['first'], '节点紧张请优先审核');
+    expect(replay).toMatchObject({ channel: 'in_app', remindedCount: 1, message: '已发送站内催办提醒' });
+    expect(logs).toHaveLength(countAfterFirst);
+
+    // recentPendingReminders 返回站内渠道、催办人姓名与留言
+    const notices = await service.recentPendingReminders('first', new Date());
+    expect(notices).toEqual([expect.objectContaining({
+      id, reminderId: requestId, channel: 'in_app', actorName: '人员0', note: '节点紧张请优先审核'
+    })]);
+
+    // 10 分钟内重复催办拦截
+    await expect(service.remind(id, 'owner', secondId, detail.reminderToken, ['first'])).rejects.toThrow('刚刚已催办');
   });
 });
 

@@ -44,6 +44,7 @@ const emit = defineEmits<{
 const bodyAnchorRef = ref<HTMLElement | null>(null);
 const trapContainerRef = ref<HTMLElement | null>(null);
 const confirmDiscardVisible = ref(false);
+let lastBodyFocusedEl: HTMLElement | null = null;
 
 const dialogWidth = computed(() => {
   if (props.size === "sm" || props.size === "small") {
@@ -55,7 +56,10 @@ const dialogWidth = computed(() => {
   return "min(var(--jg-dialog-width-md), 94vw)";
 });
 
-const trapActive = computed(() => props.visible && !confirmDiscardVisible.value);
+// Keep the outer trap alive while discard confirm is visible so previouslyFocused
+// (the page trigger) is preserved until the dialog actually closes.
+// Higher-overlay handling in useFocusTrap defers Esc/Tab to the body-attached confirm dialog.
+const trapActive = computed(() => props.visible);
 
 useFocusTrap({
   active: trapActive,
@@ -89,6 +93,7 @@ watch(
       return;
     }
     confirmDiscardVisible.value = false;
+    lastBodyFocusedEl = null;
     trapContainerRef.value = null;
   },
   { immediate: true }
@@ -128,13 +133,38 @@ function handleDialogClose(context?: { trigger?: string }) {
 
 defineExpose({ requestClose });
 
+function handleBodyFocusIn(event: FocusEvent) {
+  const target = event.target;
+  if (target && typeof target === "object" && typeof (target as HTMLElement).focus === "function") {
+    lastBodyFocusedEl = target as HTMLElement;
+  }
+}
+
+function restoreBodyFocusAfterDiscard() {
+  const candidate = lastBodyFocusedEl;
+  if (!candidate || !candidate.isConnected || typeof candidate.focus !== "function") return;
+  void nextTick(() => {
+    if (props.visible && !confirmDiscardVisible.value && candidate.isConnected) {
+      candidate.focus({ preventScroll: true });
+    }
+  });
+}
+
 function confirmDiscardAndClose() {
   confirmDiscardVisible.value = false;
+  lastBodyFocusedEl = null;
   finishClose();
 }
 
 function cancelDiscard() {
   confirmDiscardVisible.value = false;
+  restoreBodyFocusAfterDiscard();
+}
+
+function handleDiscardDialogClose() {
+  if (!confirmDiscardVisible.value) return;
+  confirmDiscardVisible.value = false;
+  restoreBodyFocusAfterDiscard();
 }
 </script>
 
@@ -182,6 +212,7 @@ function cancelDiscard() {
     <div
       ref="bodyAnchorRef"
       class="jg-modal-dialog__body"
+      @focusin="handleBodyFocusIn"
     >
       <slot />
     </div>
@@ -206,8 +237,11 @@ function cancelDiscard() {
     :close-on-overlay-click="false"
     :close-on-esc-keydown="true"
     destroy-on-close
+    attach="body"
+    :z-index="2800"
     @confirm="confirmDiscardAndClose"
     @cancel="cancelDiscard"
+    @close="handleDiscardDialogClose"
   />
 </template>
 

@@ -190,8 +190,8 @@ function selectedRecipients(flow: ApprovalProgress) {
   if (selection?.token === flow.reminderToken) {
     return eligible.filter(user => selection.recipientIds.includes(user.id));
   }
-  // 单人及多位待办人均默认预选全部可催办对象，避免打开弹层后确认按钮默认禁用。
-  return eligible;
+  // 单人默认选中以便一键催办；多人默认不勾选，避免误群发。
+  return eligible.length === 1 ? eligible : [];
 }
 
 function selectRecipients(flow: ApprovalProgress, values: Array<string | number>) {
@@ -224,6 +224,24 @@ function remindConfirmText(flow: ReminderAwareFlow): string {
   if (mode === "in_app") return "发送站内催办";
   if (mode === "copy_fallback") return "复制催办提醒";
   return "立即发送短信";
+}
+
+function remindHintText(flow: ReminderAwareFlow): string {
+  const mode = reminderMode(flow);
+  const isMulti = eligibleRecipients(flow).length > 1;
+  if (mode === "sms") {
+    return isMulti
+      ? "请先勾选需要催办的待处理人（默认不勾选，避免误群发）；同节点短信催办冷却期为 5 分钟。"
+      : "确认后将立即发送催办短信，同节点短信催办冷却期为 5 分钟。";
+  }
+  if (mode === "in_app") {
+    return isMulti
+      ? "请先勾选需要催办的待处理人（默认不勾选，避免误群发）；同节点站内催办冷却期为 10 分钟。"
+      : "确认后将立即发送站内催办提醒，同节点站内催办冷却期为 10 分钟。";
+  }
+  return isMulti
+    ? "请先勾选需要提醒的待处理人（默认不勾选，避免误群发）。"
+    : "当前未启用短信服务，点击后可复制催办内容手动发送。";
 }
 
 function buildFallbackReminderText(flow: ReminderAwareFlow, recipients: ApprovalPerson[], note: string): string {
@@ -473,9 +491,9 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
                 <p v-if="selectedRecipients(flow).length && reminderMode(flow) === 'sms'">将立即向{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}发送催办短信？</p>
                 <p v-else-if="selectedRecipients(flow).length && reminderMode(flow) === 'in_app'">将向{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}发送站内催办提醒？</p>
                 <p v-else-if="selectedRecipients(flow).length && reminderMode(flow) === 'copy_fallback'">当前未启用短信服务，点击后将生成并复制催办内容供发给{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}。</p>
-                <p v-else>请至少保留一位需要催办的待处理人</p>
+                <p v-else>请至少勾选一位需要催办的待处理人</p>
                 <p class="approval-progress__remind-hint">
-                  {{ reminderMode(flow) === 'sms' ? '确认后将立即向所选未办理人员发送催办短信（默认已全选，可按需取消），同节点冷却期内不可重复催办。' : '默认已全选当前待处理人，可按需取消勾选。' }}
+                  {{ remindHintText(flow) }}
                 </p>
                 <t-checkbox-group
                   v-if="canTriggerReminder(flow) && eligibleRecipients(flow).length > 1"
@@ -687,13 +705,28 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
         v-if="flow.reminders.length"
         :open="flowIndex === 0"
       >
-        <summary>短信催办记录</summary>
+        <summary>催办记录</summary>
         <ul>
           <li
             v-for="entry in flow.reminders"
             :key="entry.id"
           >
-            {{ time(entry.createdAt) }} · {{ entry.actor.name }}催办{{ names(entry.recipients) }}
+            {{ time(entry.createdAt) }} ·
+            <t-tag
+              size="small"
+              :theme="entry.channel === 'in_app' ? 'warning' : 'primary'"
+              variant="light-outline"
+              class="approval-progress__delegation-badge"
+            >
+              {{ entry.channel === 'in_app' ? '站内' : '短信' }}
+            </t-tag>
+            {{ entry.actor.name }}催办{{ names(entry.recipients) }}
+            <p
+              v-if="entry.note"
+              class="approval-progress__remind-record-note"
+            >
+              留言：{{ entry.note }}
+            </p>
             <p v-if="entry.pending">
               发送结果待确认，请勿重复发送。
             </p>
@@ -762,6 +795,10 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 }
 .approval-progress__remind-note {
   margin-top: var(--jg-space-sm);
+}
+.approval-progress__remind-record-note {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 .approval-progress__flow-actions {
   display: flex;

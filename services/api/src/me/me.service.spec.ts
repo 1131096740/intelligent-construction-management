@@ -2518,6 +2518,107 @@ describe("MeService", () => {
     ]);
   });
 
+  it("待我审批列表批量联查站内催办并返回催办人、时间与留言（无 N+1）", async () => {
+    const remindedAt = new Date();
+    const approvalLogFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "in-app-1",
+        approvalInstanceId: "inst-1",
+        actorUserId: "u-boss",
+        comment: "请加急审批",
+        metadata: { kind: "in_app_request", channel: "in_app", recipientIds: ["reviewer"], dutyIndexes: [0], note: "请加急审批" },
+        createdAt: remindedAt
+      }
+    ]);
+    const userFindMany = jest.fn().mockResolvedValue([{ id: "u-boss", name: "王总" }]);
+    const prisma = {
+      approvalActionLog: { findMany: approvalLogFindMany },
+      user: { findMany: userFindMany, findUnique: jest.fn().mockResolvedValue({ name: "审核人" }) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const independentApprovals = {
+      recentPendingReminders: jest.fn().mockResolvedValue([
+        {
+          id: "independent:settlement_archive:s-1",
+          businessId: "s-1",
+          kind: "settlement_archive",
+          reminderId: "ind-in-app-1",
+          remindedAt,
+          title: "结算归档确认",
+          currentNodeName: "确认归档",
+          businessCode: "JS-1",
+          projectName: "测试项目",
+          channel: "in_app",
+          actorName: "李合同",
+          note: "归档资料已齐"
+        }
+      ])
+    };
+    const service = new MeService(prisma as never, {} as never, undefined, independentApprovals as never);
+    jest.spyOn(service as never, "loadProjectRoleScopes" as never).mockResolvedValue([] as never);
+    jest.spyOn(service as never, "projectNames" as never).mockResolvedValue(new Map() as never);
+    jest.spyOn(service as never, "contractV2LifecycleWorkItems" as never).mockResolvedValue({ pending: [], blocked: [] } as never);
+    jest.spyOn(service as never, "collectCurrentPending" as never).mockResolvedValue([
+      {
+        id: "approval:inst-1",
+        type: "approval",
+        title: "付款审批",
+        projectName: "测试项目",
+        businessCode: "FK-1",
+        businessType: "payment_request",
+        businessId: "pay-1",
+        amountText: "¥1,000.00",
+        currentNode: "财务主管",
+        stayedText: "1小时",
+        nextAction: "审批",
+        targetPath: "/付款管理/pay-1",
+        tone: "warning"
+      },
+      {
+        id: "settlement-archive:s-1",
+        type: "archive",
+        title: "结算归档确认",
+        projectName: "测试项目",
+        businessCode: "JS-1",
+        businessType: "settlement",
+        businessId: "s-1",
+        amountText: "¥2,000.00",
+        currentNode: "确认归档",
+        stayedText: "2小时",
+        nextAction: "确认归档",
+        targetPath: "/结算管理/JS-1",
+        tone: "warning"
+      }
+    ] as never);
+    jest.spyOn(service as never, "myDraftWorkItems" as never).mockResolvedValue({ items: [], total: 0 } as never);
+    jest.spyOn(service as never, "contractTakeoverWorkItems" as never).mockResolvedValue([] as never);
+    jest.spyOn(service as never, "approvalWorkItems" as never).mockResolvedValue([] as never);
+    jest.spyOn(service as never, "startedContractTakeoverWorkItems" as never).mockResolvedValue([] as never);
+    jest.spyOn(service as never, "startedCompanyTransferWorkItems" as never).mockResolvedValue([] as never);
+    jest.spyOn(service as never, "handledApprovalWorkItems" as never).mockResolvedValue([] as never);
+
+    const workItems = await service.getWorkItems("reviewer");
+    const mainItem = workItems.approvalCenter.pendingApproval.find(item => item.id === "approval:inst-1");
+    const indItem = workItems.approvalCenter.pendingApproval.find(item => item.id === "settlement-archive:s-1");
+    expect(approvalLogFindMany).toHaveBeenCalledTimes(1);
+    expect(userFindMany).toHaveBeenCalledTimes(1);
+    expect(mainItem?.latestInAppReminder).toEqual({
+      id: "in-app-1",
+      actorName: "王总",
+      remindedAt: remindedAt.toISOString(),
+      note: "请加急审批"
+    });
+    expect(indItem?.latestInAppReminder).toEqual({
+      id: "ind-in-app-1",
+      actorName: "李合同",
+      remindedAt: remindedAt.toISOString(),
+      note: "归档资料已齐"
+    });
+  });
+
   it("费用资金待办只展示可办项目的非零余额，办结或撤岗后消失", async () => {
     const approvedAt = new Date();
     const row = { id: "loan/1", code: "JK-01", claimType: "loan", loanFundingChannel: "company", status: "partially_disbursed", projectId: "project-1",

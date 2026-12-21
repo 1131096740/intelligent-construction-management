@@ -512,6 +512,12 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   parallelCompletion?: { completed: number; total: number };
   parallelCompletionText: string;
   isRejected: boolean;
+  latestInAppReminder?: {
+    id: string;
+    actorName: string;
+    remindedAt: string;
+    note: string | null;
+  } | null;
   workItem?: WorkItemReadModel;
   progressItem?: ApprovalProgress;
 }
@@ -587,6 +593,7 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     parallelCompletion: item.parallelCompletion,
     parallelCompletionText: parallelCompletionText(item),
     isRejected: isRejectedWorkItem(item),
+    latestInAppReminder: item.latestInAppReminder ?? null,
     workItem: item
   };
 }
@@ -618,7 +625,9 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
   const updatedAtMs = parseTimestampMs(updatedAt);
 
   const isCompletedOrMuted =
-    APPROVED_STATUSES.has(statusKey) || MUTED_STATUSES.has(statusKey);
+    APPROVED_STATUSES.has(statusKey) ||
+    MUTED_STATUSES.has(statusKey) ||
+    REJECTED_STATUSES.has(statusKey);
   const currentNode = isCompletedOrMuted
     ? "—"
     : resolveApprovalCurrentNode(item.currentNodeName, statusLabel);

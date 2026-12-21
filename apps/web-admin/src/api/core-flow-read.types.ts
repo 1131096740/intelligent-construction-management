@@ -2351,6 +2351,12 @@ export type ApprovalCenterViewKey = "pendingApproval" | "startedByMe" | "handled
 
 export interface WorkItemReadModel {
   reminderId?: string;
+  latestInAppReminder?: {
+    id: string;
+    actorName: string;
+    remindedAt: string;
+    note: string | null;
+  } | null;
   noticeKey?: string;
   contractRelationshipLabel?: string; signingParty?: string; accountingEffect?: string;
   id: string;

@@ -907,6 +907,8 @@ describe('formal evidence projects to its authoritative independent source',()=>
     const service=new ApprovalProgressService(f.db as unknown as PrismaService,f.sms as unknown as ApprovalSmsService,independent as never);
     expect(await service.detail('flow','later')).toEqual({id:'independent:receipt_review:receipt-id'});
     expect(independent.detail).toHaveBeenCalledWith('independent:receipt_review:receipt-id','later');
+    await service.remind('independent:receipt_review:receipt-id','owner',requestId,'tok',['later'],'请优先复核');
+    expect(independent.remind).toHaveBeenCalledWith('independent:receipt_review:receipt-id','owner',requestId,'tok',['later'],'请优先复核');
   });
   it('excludes formal evidence from regular lists to prevent duplicate flows',async()=>{
     const f=fixture();f.db.approvalInstance.findMany.mockResolvedValue([]);

@@ -28,7 +28,131 @@ export interface UseFocusTrapOptions {
   documentRef?: Document | null;
 }
 
-const activeTrapStack: symbol[] = [];
+interface ActiveTrapEntry {
+  id: symbol;
+  getDialogCtx: () => HTMLElement | null;
+}
+
+const activeTrapStack: ActiveTrapEntry[] = [];
+
+const FLOATING_POPUP_SELECTOR = [
+  ".t-popup",
+  ".t-select__dropdown",
+  ".t-date-picker__panel",
+  ".t-cascader__panel",
+  ".t-time-picker__panel"
+].join(",");
+
+const HIGHER_OVERLAY_SELECTOR = [
+  ".t-dialog__ctx",
+  ".t-image-viewer",
+  FLOATING_POPUP_SELECTOR
+].join(",");
+
+function resolveDialogCtx(container: HTMLElement | null | undefined): HTMLElement | null {
+  if (!container || typeof container.closest !== "function") return null;
+  return container.closest<HTMLElement>(".t-dialog__ctx");
+}
+
+function isManagedDialogCtx(el: HTMLElement): boolean {
+  return activeTrapStack.some((entry) => entry.getDialogCtx() === el);
+}
+
+function resolveNumericZIndex(el: HTMLElement): number | null {
+  const inline = el.style?.zIndex;
+  if (inline) {
+    const parsed = Number.parseInt(inline, 10);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  if (typeof getComputedStyle === "function") {
+    try {
+      const parsed = Number.parseInt(getComputedStyle(el).zIndex, 10);
+      if (Number.isFinite(parsed)) return parsed;
+    } catch {
+      // Ignore non-DOM stubs in unit tests.
+    }
+  }
+  return null;
+}
+
+function isElementVisible(el: HTMLElement): boolean {
+  if (!el.isConnected) return false;
+  if (el.hidden || el.getAttribute("aria-hidden") === "true") return false;
+  if (el.style?.display === "none" || el.style?.visibility === "hidden") return false;
+  if (typeof getComputedStyle === "function") {
+    try {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+    } catch {
+      // Ignore non-DOM stubs in unit tests.
+    }
+  }
+  return true;
+}
+
+function hasVisibleFloatingPopup(
+  doc: Document | null | undefined,
+  container: HTMLElement | null
+): boolean {
+  if (!doc || typeof doc.querySelectorAll !== "function") return false;
+  const popups = Array.from(doc.querySelectorAll<HTMLElement>(FLOATING_POPUP_SELECTOR));
+  return popups.some(
+    (popup) =>
+      (!container || typeof container.contains !== "function" || !container.contains(popup)) &&
+      isElementVisible(popup)
+  );
+}
+
+function isHandledByHigherOverlay(
+  doc: Document | null | undefined,
+  container: HTMLElement | null,
+  eventTarget: EventTarget | null,
+  activeElement: Element | null,
+  eventKey?: string
+): boolean {
+  if (!container) return false;
+  const ownDialogCtx = resolveDialogCtx(container);
+  const checkNode = (node: unknown): boolean => {
+    if (!node || typeof node !== "object" || !("closest" in node)) return false;
+    const el = node as HTMLElement;
+    if (typeof container.contains === "function" && container.contains(el)) return false;
+    const overlay = typeof el.closest === "function" ? el.closest<HTMLElement>(HIGHER_OVERLAY_SELECTOR) : null;
+    if (!overlay || overlay === ownDialogCtx || !isElementVisible(overlay)) return false;
+    // Managed sibling dialogs follow activeTrapStack open order rather than DOM order.
+    if (isManagedDialogCtx(overlay)) return false;
+    return true;
+  };
+  if (checkNode(eventTarget) || checkNode(activeElement)) {
+    return true;
+  }
+  // When a body-attached TDesign popup/dropdown/datepicker is visibly open, let Escape dismiss it
+  // instead of closing the outer modal underneath.
+  if (eventKey === "Escape" && hasVisibleFloatingPopup(doc, container)) {
+    return true;
+  }
+  // Check unmanaged sibling TDesign dialogs / image viewers (e.g. inner confirm dialog or viewer).
+  // Managed traps are ordered strictly by activeTrapStack open order to avoid reverse-mount bugs.
+  if (doc && typeof doc.querySelectorAll === "function") {
+    const overlays = Array.from(doc.querySelectorAll<HTMLElement>(".t-dialog__ctx, .t-image-viewer"));
+    const ownIdx = ownDialogCtx ? overlays.indexOf(ownDialogCtx) : -1;
+    const ownZ = ownDialogCtx ? resolveNumericZIndex(ownDialogCtx) : null;
+    for (let i = 0; i < overlays.length; i += 1) {
+      const overlay = overlays[i]!;
+      if (overlay === ownDialogCtx || !isElementVisible(overlay)) continue;
+      if (isManagedDialogCtx(overlay)) continue;
+      if (overlay.classList?.contains("t-image-viewer") && !ownDialogCtx) {
+        return true;
+      }
+      const overlayZ = resolveNumericZIndex(overlay);
+      if (ownZ !== null && overlayZ !== null) {
+        if (overlayZ >= ownZ) return true;
+        continue;
+      }
+      if (ownIdx >= 0 && i > ownIdx) return true;
+    }
+  }
+  return false;
+}
 
 function resolveDocument(doc?: Document | null): Document | null {
   if (doc !== undefined) return doc;
@@ -124,19 +248,22 @@ export function useFocusTrap(options: UseFocusTrapOptions) {
   let pendingInitialFocus = false;
 
   function isTopTrap(): boolean {
-    return activeTrapStack.length === 0 || activeTrapStack[activeTrapStack.length - 1] === trapId;
+    return activeTrapStack.length === 0 || activeTrapStack[activeTrapStack.length - 1]?.id === trapId;
   }
 
   function pushTrap() {
-    const idx = activeTrapStack.indexOf(trapId);
+    const idx = activeTrapStack.findIndex((entry) => entry.id === trapId);
     if (idx >= 0) {
       activeTrapStack.splice(idx, 1);
     }
-    activeTrapStack.push(trapId);
+    activeTrapStack.push({
+      id: trapId,
+      getDialogCtx: () => resolveDialogCtx(options.containerRef.value)
+    });
   }
 
   function popTrap() {
-    const idx = activeTrapStack.indexOf(trapId);
+    const idx = activeTrapStack.findIndex((entry) => entry.id === trapId);
     if (idx >= 0) {
       activeTrapStack.splice(idx, 1);
     }
@@ -147,80 +274,24 @@ export function useFocusTrap(options: UseFocusTrapOptions) {
     if (!container) return false;
     const explicit = options.initialFocus?.();
     if (explicit && typeof explicit.focus === "function") {
-      explicit.focus();
+      explicit.focus({ preventScroll: true });
       pendingInitialFocus = false;
       return true;
     }
     const focusables = getFocusableElements(container);
     const target = focusables[0] ?? container;
     if (typeof target.focus === "function") {
-      target.focus();
+      target.focus({ preventScroll: true });
     }
     pendingInitialFocus = false;
     return true;
   }
 
-const HIGHER_OVERLAY_SELECTOR = [
-  ".t-dialog__ctx",
-  ".t-popup",
-  ".t-image-viewer",
-  ".t-select__dropdown",
-  ".t-date-picker__panel"
-].join(",");
-
-function isElementVisible(el: HTMLElement): boolean {
-  if (!el.isConnected) return false;
-  if (el.hidden || el.getAttribute("aria-hidden") === "true") return false;
-  if (el.style?.display === "none" || el.style?.visibility === "hidden") return false;
-  if (typeof getComputedStyle === "function") {
-    try {
-      const style = getComputedStyle(el);
-      if (style.display === "none" || style.visibility === "hidden") return false;
-    } catch {
-      // Ignore non-DOM stubs in unit tests.
-    }
-  }
-  return true;
-}
-
-function isHandledByHigherOverlay(
-  doc: Document | null | undefined,
-  container: HTMLElement | null,
-  eventTarget: EventTarget | null,
-  activeElement: Element | null
-): boolean {
-  if (!container) return false;
-  const ownDialogCtx =
-    typeof container.closest === "function" ? container.closest(".t-dialog__ctx") : null;
-  const checkNode = (node: unknown): boolean => {
-    if (!node || typeof node !== "object" || !("closest" in node)) return false;
-    const el = node as HTMLElement;
-    if (container.contains(el)) return false;
-    const overlay = typeof el.closest === "function" ? el.closest<HTMLElement>(HIGHER_OVERLAY_SELECTOR) : null;
-    return Boolean(overlay && overlay !== ownDialogCtx && isElementVisible(overlay));
-  };
-  if (checkNode(eventTarget) || checkNode(activeElement)) {
-    return true;
-  }
-  // If a sibling TDesign dialog or image viewer is mounted later in DOM above our dialog,
-  // defer Escape to that top-most overlay instead of closing the underlying modal.
-  if (doc && typeof doc.querySelectorAll === "function" && ownDialogCtx) {
-    const overlays = Array.from(doc.querySelectorAll<HTMLElement>(".t-dialog__ctx, .t-image-viewer"));
-    const ownIdx = overlays.indexOf(ownDialogCtx as HTMLElement);
-    if (ownIdx >= 0) {
-      for (let i = ownIdx + 1; i < overlays.length; i += 1) {
-        if (isElementVisible(overlays[i]!)) return true;
-      }
-    }
-  }
-  return false;
-}
-
   function handleKeydown(event: KeyboardEvent) {
     if (!options.active.value || !isTopTrap()) return;
     if (event.isComposing || event.keyCode === 229) return;
     const container = options.containerRef.value ?? null;
-    if (isHandledByHigherOverlay(doc, container, event.target, doc?.activeElement ?? null)) {
+    if (isHandledByHigherOverlay(doc, container, event.target, doc?.activeElement ?? null, event.key)) {
       return;
     }
 
@@ -236,7 +307,7 @@ function isHandledByHigherOverlay(
       const target = resolveNextTrapFocus(container, doc?.activeElement ?? null, event.shiftKey);
       if (target && typeof target.focus === "function") {
         event.preventDefault();
-        target.focus();
+        target.focus({ preventScroll: true });
       }
     }
   }
@@ -251,7 +322,7 @@ function isHandledByHigherOverlay(
     if (candidate && typeof candidate.focus === "function") {
       void nextTick(() => {
         if (candidate.isConnected) {
-          candidate.focus();
+          candidate.focus({ preventScroll: true });
         }
       });
     }
