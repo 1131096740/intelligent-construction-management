@@ -414,6 +414,7 @@
         :files="files"
         :pending="pending"
         :disabled="disabled"
+        allow-excel
         @upload="$emit('upload', $event)"
         @remove="$emit('remove', $event)"
       />

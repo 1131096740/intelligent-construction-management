@@ -2983,6 +2983,22 @@ export class FileService {
     return { file, buffer: await this.readVerifiedFileBuffer(file) };
   }
 
+  // 内部服务读取 Office（Word/Excel）在线预览 PDF（带对象存储预览缓存与并发去重），调用方须已完成业务鉴权与审计。
+  async getOfficePreviewPdfBuffer(
+    fileId: string,
+    tx: Pick<Prisma.TransactionClient, "fileObject"> = this.prisma
+  ): Promise<Buffer> {
+    const file = await tx.fileObject.findUnique({ where: { id: fileId } });
+    if (!file) {
+      throw new Error("资料文件不存在或已被移除");
+    }
+    const extension = resolveOfficePreviewExtension(file);
+    if (!extension) {
+      throw new BadRequestException(UNSUPPORTED_PREVIEW_FILE_MESSAGE);
+    }
+    return this.resolveOfficePreviewPdfBuffer(file, extension, null);
+  }
+
   /** Internal non-buffering file stream reader (e.g. for streaming archive bundles). */
   async openFileReadStream(
     fileId: string,

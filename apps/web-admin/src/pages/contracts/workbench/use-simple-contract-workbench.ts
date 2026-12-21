@@ -544,10 +544,19 @@ export function useSimpleContractWorkbench() {
 
   function queueFiles(purpose: SimpleContractFilePurpose, files: File[]) {
     if (!editable.value || operation.value) return;
-    const allowed = files.filter(file => /\.(pdf|jpe?g|png|webp)$/iu.test(file.name));
+    const pattern = purpose === "qualification"
+      ? /\.(pdf|jpe?g|png|webp|xlsx?)$/iu
+      : /\.(pdf|jpe?g|png|webp)$/iu;
+    const allowed = files.filter(file => pattern.test(file.name));
     pendingFiles.value = [...pendingFiles.value, ...allowed.map(file => ({ id: crypto.randomUUID(), purpose, file }))];
     if (allowed.length && id.value) void run("file", uploadPending);
-    if (allowed.length !== files.length) toastError("请选择 PDF、JPG、PNG 或 WebP 附件");
+    if (allowed.length !== files.length) {
+      toastError(
+        purpose === "qualification"
+          ? "请选择 PDF、Excel（.xls / .xlsx）、JPG、PNG 或 WebP 附件"
+          : "请选择 PDF、JPG、PNG 或 WebP 附件"
+      );
+    }
   }
 
   function removeFile(fileId: string) {

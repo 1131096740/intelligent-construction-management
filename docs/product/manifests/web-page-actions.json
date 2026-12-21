@@ -17,7 +17,7 @@
     "totalVueFileCount": 334,
     "parsedVueFileCount": 334,
     "reachableProductionModuleCount": 596,
-    "templateEventDirectiveCount": 2647,
+    "templateEventDirectiveCount": 2649,
     "propCallbackDirectiveCount": 5,
     "coveredProductionMutationConsumerCount": 589,
     "candidateProductionMutationConsumerCount": 589,
@@ -5201,7 +5201,7 @@
         "event": "call",
         "handler": "downloadArchiveBundleWithCapability",
         "kind": "background_call",
-        "sourceLine": 2293,
+        "sourceLine": 2299,
         "sourceColumn": 0
       },
       "semantic": "business_write",

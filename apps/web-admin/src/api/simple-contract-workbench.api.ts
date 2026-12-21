@@ -166,7 +166,15 @@ export async function fetchSimpleContractFileBlob(contractVersionId: string, fil
     : await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/simple/files/${encodeURIComponent(fileId)}`);
   await ensureOk(response, "读取合同附件失败");
   const blob = await response.blob();
-  if (!/^(application\/pdf|image\/(jpeg|png|webp))$/iu.test(blob.type)) throw new Error("附件格式不支持预览");
+  if (!download && !/^(application\/pdf|image\/(jpeg|png|webp))$/iu.test(blob.type)) {
+    throw new Error("附件格式不支持预览");
+  }
+  if (
+    download &&
+    !/^(application\/pdf|image\/(jpeg|png|webp)|application\/vnd\.ms-excel|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)$/iu.test(blob.type)
+  ) {
+    throw new Error("附件格式不支持下载");
+  }
   return blob;
 }
 

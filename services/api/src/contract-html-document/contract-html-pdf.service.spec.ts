@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import sharpModule = require("sharp");
 import { ConcurrencyGate } from "../common/concurrency-gate";
+import { OfficeAttachmentValidationError } from "../contract-document/libreoffice-converter";
 import type { SharedChromiumService } from "../pdf/shared-chromium.service";
 import {
   buildContractHtmlPrintDocument,
@@ -180,5 +181,59 @@ describe("合同正文 A4 PDF", () => {
     } finally {
       await browserPdf.onModuleDestroy();
     }
+  });
+
+  it("将上传的 Excel（.xls/.xlsx）参考附件转换为 PDF 并自动拼接至合同正文末尾", async () => {
+    const validBodyPdf = await PDFDocument.create();
+    validBodyPdf.addPage([595.28, 841.89]);
+    const validBodyBytes = Buffer.from(await validBodyPdf.save());
+
+    const convertedExcelPdf = await PDFDocument.create();
+    convertedExcelPdf.addPage([841.89, 595.28]);
+    convertedExcelPdf.addPage([841.89, 595.28]);
+    const convertedExcelBytes = Buffer.from(await convertedExcelPdf.save());
+
+    const mockChromium = {
+      pool: {
+        withContext: jest.fn(async (callback: (context: unknown) => Promise<Uint8Array>) => {
+          const page = {
+            route: jest.fn().mockResolvedValue(undefined),
+            setContent: jest.fn().mockResolvedValue(undefined),
+            pdf: jest.fn().mockResolvedValue(validBodyBytes),
+            close: jest.fn().mockResolvedValue(undefined)
+          };
+          return callback({ newPage: jest.fn().mockResolvedValue(page) });
+        }),
+        close: jest.fn().mockResolvedValue(undefined)
+      }
+    } as unknown as SharedChromiumService;
+    const converter = jest.fn(async () => convertedExcelBytes);
+    const service = new ContractHtmlPdfService(mockChromium, undefined, converter);
+
+    const xlsxBuffer = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+    const mergedBytes = await service.render("<p>合同正文</p>", [
+      {
+        originalName: "合同单价表.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: xlsxBuffer
+      }
+    ]);
+    expect(converter).toHaveBeenCalledWith(xlsxBuffer, "xlsx");
+    const mergedPdf = await PDFDocument.load(mergedBytes);
+    expect(mergedPdf.getPageCount()).toBe(3);
+
+    const failingConverter = jest.fn(async () => {
+      throw new OfficeAttachmentValidationError("表格文件损坏");
+    });
+    const rejectingService = new ContractHtmlPdfService(mockChromium, undefined, failingConverter);
+    await expect(
+      rejectingService.render("<p>合同正文</p>", [
+        {
+          originalName: "损坏清单.xls",
+          mimeType: "application/vnd.ms-excel",
+          buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+        }
+      ])
+    ).rejects.toThrow(BadRequestException);
   });
 });
