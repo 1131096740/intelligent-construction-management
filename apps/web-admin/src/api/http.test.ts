@@ -413,4 +413,33 @@ describe("createApiFetch", () => {
       expect.objectContaining({ status: 500, requestId: "REQ-9F3A2C" })
     );
   });
+
+  it("automatically optimizes FormData photo uploads once before sending and bypasses canvas signature routes", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200));
+    const compressedForm = new FormData();
+    compressedForm.append("file", new File(["small"], "photo.jpg", { type: "image/jpeg" }));
+    const prepareUploadFormData = vi.fn(async () => compressedForm);
+
+    const apiFetch = createApiFetch(bridge(), fetchImpl, {
+      defaultGetMaxRetries: 0,
+      prepareUploadFormData
+    });
+
+    const originalForm = new FormData();
+    originalForm.append("file", new File(["big"], "photo.png", { type: "image/png" }));
+    await apiFetch("/files", { method: "POST", body: originalForm });
+
+    expect(prepareUploadFormData).toHaveBeenCalledTimes(1);
+    expect(prepareUploadFormData).toHaveBeenCalledWith(originalForm);
+    const [, sentInit] = fetchImpl.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit];
+    expect(sentInit.body).toBe(compressedForm);
+
+    // Canvas signature endpoint MUST bypass FormData compression.
+    const sigForm = new FormData();
+    sigForm.append("file", new File(["sig"], "signature.png", { type: "image/png" }));
+    await apiFetch("/me/signature/canvas", { method: "POST", body: sigForm });
+    expect(prepareUploadFormData).toHaveBeenCalledTimes(1);
+    const [, sigInit] = fetchImpl.mock.calls[1] as unknown as [RequestInfo | URL, RequestInit];
+    expect(sigInit.body).toBe(sigForm);
+  });
 });

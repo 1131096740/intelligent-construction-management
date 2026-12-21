@@ -102,5 +102,8 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgImageCompressToggle");
     expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgImageCompressToggle");
+    const compressBar = readSrc("components/JgImageCompressToggle.vue");
+    expect(compressBar).not.toContain("<t-checkbox");
+    expect(compressBar).not.toContain("保留原图");
   });
 });

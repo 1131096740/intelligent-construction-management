@@ -541,4 +541,150 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     app.unmount();
     expect(disconnect).toHaveBeenCalled();
   });
+
+  it("never triggers concurrent pdf.js renders on page 1 when IntersectionObserver fires immediately or user expands mid-render", async () => {
+    const activeCanvases = new Set<unknown>();
+    const renderCalls: number[] = [];
+    const pendingResolvers = new Map<number, () => void>();
+
+    class FakeDivElement {
+      tag = "div";
+      text = "";
+      props: Record<string, unknown> = {};
+      children: TestNode[] = [];
+      parent: TestNode | null = null;
+      clientWidth = 720;
+      style: Record<string, unknown> = {};
+      width = 0;
+      height = 0;
+      dataset: { pageWrap?: string } = {};
+      getContext() { return {}; }
+      scrollIntoView = vi.fn();
+      getBoundingClientRect() { return { top: 0 }; }
+    }
+    vi.stubGlobal("HTMLDivElement", FakeDivElement);
+    const localRenderer = createRenderer<TestNode, TestNode>({
+      createElement: (tag) => (tag === "div" ? (new FakeDivElement() as unknown as TestNode) : makeNode(tag)),
+      createText: (text) => makeNode("text", text),
+      createComment: (text) => makeNode("comment", text),
+      insert: (child, parent, anchor) => {
+        if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child);
+        child.parent = parent;
+        const index = anchor ? parent.children.indexOf(anchor) : -1;
+        if (index >= 0) parent.children.splice(index, 0, child);
+        else parent.children.push(child);
+      },
+      remove: (child) => {
+        if (child.parent) {
+          child.parent.children = child.parent.children.filter((item) => item !== child);
+          child.parent = null;
+        }
+      },
+      setText: (target, text) => { target.text = text; },
+      setElementText: (target, text) => { target.text = text; },
+      parentNode: (target) => target.parent,
+      nextSibling: (target) => {
+        const siblings = target.parent?.children ?? [];
+        const index = siblings.indexOf(target);
+        return index >= 0 ? (siblings[index + 1] ?? null) : null;
+      },
+      patchProp: (target, key, _old, value) => {
+        target.props[key] = value;
+        if (key === "data-page-wrap" && "dataset" in target) {
+          (target as unknown as FakeDivElement).dataset.pageWrap = String(value ?? "");
+        }
+      }
+    });
+
+    // Simulate real browser behavior: observing page 1 immediately fires isIntersecting=true on microtask.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        private cb: (entries: Array<{ isIntersecting: boolean; target: FakeDivElement }>) => void;
+        constructor(cb: (entries: Array<{ isIntersecting: boolean; target: FakeDivElement }>) => void) {
+          this.cb = cb;
+        }
+        observe = (target: FakeDivElement) => {
+          if (target.dataset.pageWrap === "1" || target.dataset.pageWrap === "2") {
+            queueMicrotask(() => {
+              this.cb([{ isIntersecting: true, target }]);
+            });
+          }
+        };
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      }
+    );
+
+    const doc = {
+      numPages: 5,
+      destroy: vi.fn().mockResolvedValue(undefined),
+      getPage: vi.fn(async (pageNo: number) => ({
+        getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+        cleanup: vi.fn(),
+        render: vi.fn(({ canvas }: { canvas: unknown }) => {
+          if (activeCanvases.has(canvas)) {
+            throw new Error("Cannot use the same canvas during multiple render() operations.");
+          }
+          activeCanvases.add(canvas);
+          renderCalls.push(pageNo);
+          const promise = new Promise<void>((resolve) => {
+            pendingResolvers.set(pageNo, () => {
+              activeCanvases.delete(canvas);
+              resolve();
+            });
+          });
+          return { promise, cancel: vi.fn() };
+        })
+      }))
+    };
+    pdfjs.getDocument.mockReturnValue({
+      promise: Promise.resolve(doc),
+      destroy: vi.fn().mockResolvedValue(undefined)
+    });
+
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+    const root = new FakeDivElement() as unknown as TestNode;
+    const app = localRenderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:five-page-doc", contextLabel: "14.PVC管.doc" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render() { return h("div", "loading"); } }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", { class: "pdf-alert" }, String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(pendingResolvers.has(1)).toBe(true);
+    });
+
+    // Click expand while page 1 is STILL rendering in flight — MUST NOT start a second render on page 1!
+    const expandBtn = walk(root).find((node) => node.tag === "button" && textOf(node).includes("展开全部 5 页"));
+    expect(expandBtn).toBeDefined();
+    (expandBtn!.props.onClick as () => void)();
+    await flush();
+
+    // Resolve page 1, then drain remaining pages as they enqueue
+    pendingResolvers.get(1)?.();
+    await flush();
+    for (const pageNo of [2, 3, 4, 5]) {
+      await vi.waitFor(() => {
+        expect(pendingResolvers.has(pageNo)).toBe(true);
+      });
+      pendingResolvers.get(pageNo)?.();
+      await flush();
+    }
+
+    // Page 1 must have rendered strictly ONCE, and zero error alert may be shown.
+    expect(renderCalls.filter((pageNo) => pageNo === 1)).toEqual([1]);
+    expect(walk(root).find((node) => node.props.class === "pdf-alert")).toBeUndefined();
+
+    app.unmount();
+    await flush();
+  });
 });

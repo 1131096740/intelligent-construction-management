@@ -7,6 +7,7 @@
  * 逻辑做成纯工厂 + 依赖注入，便于单测；默认实例在 `api-fetch.ts` 里接 Pinia store。
  */
 import { extractResponseRequestId, formatUnknownApiError } from "./error-message";
+import * as imageCompression from "../lib/image-compression";
 
 export interface AuthBridge {
   getAccessToken(): string | null;
@@ -34,7 +35,11 @@ export interface CreateApiFetchOptions {
   defaultTimeoutMs?: number;
   defaultGetMaxRetries?: number;
   retryDelayMs?: (attempt: number) => number;
+  /** 测试注入用上传表单图片压缩钩子（默认对所有非手写签名 FormData 自动执行高保真照片压缩）。 */
+  prepareUploadFormData?: (formData: FormData) => Promise<FormData>;
 }
+
+const SKIP_FORMDATA_IMAGE_COMPRESSION_PATH = /^\/me\/signature\/canvas(?:\/|$)/;
 
 export const DEFAULT_API_TIMEOUT_MS = 30_000;
 const TRANSIENT_RETRY_STATUSES = new Set([502, 503, 504]);
@@ -153,6 +158,12 @@ export function createApiFetch(
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_API_TIMEOUT_MS;
   const defaultGetMaxRetries = options.defaultGetMaxRetries ?? 2;
   const retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+  const prepareFormData =
+    options.prepareUploadFormData ??
+    ((formData: FormData) =>
+      typeof imageCompression.prepareUploadFormData === "function"
+        ? imageCompression.prepareUploadFormData(formData)
+        : Promise.resolve(formData));
   let refreshInFlight: Promise<boolean> | null = null;
 
   const refreshOnce = () => {
@@ -178,13 +189,29 @@ export function createApiFetch(
         ? Math.max(0, Math.min(2, maxRetries ?? defaultGetMaxRetries))
         : 0;
     const accessToken = bridge.getAccessToken();
+    let effectiveBody = requestInit.body;
+    const shouldPrepareFormData =
+      typeof FormData !== "undefined" &&
+      effectiveBody instanceof FormData &&
+      !SKIP_FORMDATA_IMAGE_COMPRESSION_PATH.test(path) &&
+      (options.prepareUploadFormData !== undefined ||
+        (typeof imageCompression.hasCompressibleUploadImage === "function" &&
+          imageCompression.hasCompressibleUploadImage(effectiveBody)));
+    if (shouldPrepareFormData && effectiveBody instanceof FormData) {
+      try {
+        effectiveBody = await prepareFormData(effectiveBody);
+      } catch {
+        // 压缩异常时无缝回退原图，绝不阻断业务上传。
+      }
+    }
 
     const sendAttempt = async (token: string | null) => {
       const timed = buildTimedSignal(callerSignal, timeoutMs);
       try {
         const baseInit: RequestInit = {
           credentials: requestInit.credentials ?? "same-origin",
-          ...requestInit
+          ...requestInit,
+          ...(effectiveBody !== undefined ? { body: effectiveBody } : {})
         };
         const finalInit = timed.signal ? { ...baseInit, signal: timed.signal } : baseInit;
         return await (fetchImpl ?? fetch)(`/api${path}`, withAuth(finalInit, token));

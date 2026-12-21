@@ -70,6 +70,7 @@ let pdfDoc: PDFDocumentProxy | undefined;
 const activeRenderTasks = new Map<number, RenderTask>();
 const pendingLazyPages = new Set<number>();
 const renderedPageSet = new Set<number>();
+const renderingPageGeneration = new Map<number, number>();
 let loadGeneration = 0;
 let renderGeneration = 0;
 let resizeObserver: ResizeObserver | undefined;
@@ -158,6 +159,7 @@ function releaseDocument() {
   canvasMap.clear();
   pageWrapMap.clear();
   renderedPageSet.clear();
+  renderingPageGeneration.clear();
   renderedPages.value = [];
 }
 
@@ -182,11 +184,14 @@ async function renderPageToCanvas(
   pageNo: number,
   generation: number
 ) {
+  if (renderingPageGeneration.get(pageNo) === generation) return;
   const target = canvasMap.get(pageNo);
   if (!target || generation !== renderGeneration || pdf !== pdfDoc) return;
 
-  const page = await pdf.getPage(pageNo);
+  renderingPageGeneration.set(pageNo, generation);
+  let page: Awaited<ReturnType<PDFDocumentProxy["getPage"]>> | undefined;
   try {
+    page = await pdf.getPage(pageNo);
     if (generation !== renderGeneration || pdf !== pdfDoc) return;
 
     const base = page.getViewport({ scale: 1 });
@@ -229,23 +234,31 @@ async function renderPageToCanvas(
       renderedPages.value = [...renderedPages.value, pageNo];
     }
   } finally {
+    if (renderingPageGeneration.get(pageNo) === generation) {
+      renderingPageGeneration.delete(pageNo);
+    }
     try {
-      page.cleanup?.();
+      page?.cleanup?.();
     } catch {
       // Ignore cleanup errors on already destroyed documents.
     }
   }
 }
 
-let lazyFlushInFlight = false;
+let activeLazyFlushGeneration: number | null = null;
 async function flushLazyQueue(pdf: PDFDocumentProxy, generation: number) {
-  if (lazyFlushInFlight) return;
-  lazyFlushInFlight = true;
+  if (activeLazyFlushGeneration === generation) return;
+  activeLazyFlushGeneration = generation;
   try {
     while (pendingLazyPages.size > 0 && generation === renderGeneration && pdf === pdfDoc) {
       const [nextPage] = pendingLazyPages;
       pendingLazyPages.delete(nextPage);
-      if (renderedPageSet.has(nextPage)) continue;
+      if (
+        renderedPageSet.has(nextPage) ||
+        renderingPageGeneration.get(nextPage) === generation
+      ) {
+        continue;
+      }
       await renderPageToCanvas(pdf, nextPage, generation);
     }
   } catch (cause) {
@@ -254,13 +267,26 @@ async function flushLazyQueue(pdf: PDFDocumentProxy, generation: number) {
     error.value = `${previewLabel.value}渲染失败，请点击下载核对原件。`;
     emit("error", error.value);
   } finally {
-    lazyFlushInFlight = false;
+    if (activeLazyFlushGeneration === generation) {
+      activeLazyFlushGeneration = null;
+    }
+    if (pendingLazyPages.size > 0 && pdfDoc && generation === renderGeneration) {
+      void flushLazyQueue(pdfDoc, renderGeneration);
+    }
   }
 }
 
 function enqueueLazyPage(pageNo: number) {
   const pdf = pdfDoc;
-  if (!pdf || renderedPageSet.has(pageNo) || pageNo < 1 || pageNo > pdf.numPages) return;
+  if (
+    !pdf ||
+    renderedPageSet.has(pageNo) ||
+    renderingPageGeneration.get(pageNo) === renderGeneration ||
+    pageNo < 1 ||
+    pageNo > pdf.numPages
+  ) {
+    return;
+  }
   pendingLazyPages.add(pageNo);
   void flushLazyQueue(pdf, renderGeneration);
 }
@@ -313,14 +339,18 @@ async function renderAllPages() {
     const useLazy =
       isLongDocument.value &&
       displayMode.value === "scrollable-reader" &&
-      setupLazyObserver(pdf, generation);
+      typeof IntersectionObserver !== "undefined" &&
+      Boolean(trayRef.value);
     if (useLazy) {
-      await renderPageToCanvas(pdf, Math.min(Math.max(1, currentPage.value), pdf.numPages), generation);
-      if (currentPage.value !== 1 && generation === renderGeneration && pdf === pdfDoc) {
-        enqueueLazyPage(1);
+      const initialPage = Math.min(Math.max(1, currentPage.value), pdf.numPages);
+      await renderPageToCanvas(pdf, initialPage, generation);
+      if (generation !== renderGeneration || pdf !== pdfDoc) return;
+      busy.value = false;
+      if (displayMode.value === "scrollable-reader") {
+        setupLazyObserver(pdf, generation);
       }
-      if (generation === renderGeneration) {
-        busy.value = false;
+      if (initialPage !== 1) {
+        enqueueLazyPage(1);
       }
       return;
     }

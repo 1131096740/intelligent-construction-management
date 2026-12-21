@@ -6,6 +6,7 @@ export {
   formatByteSize,
   formatCompressionFeedback,
   isCompressibleImageFile,
+  prepareUploadFormData,
   smartCompressFiles,
   smartCompressImage,
   type CanvasLike,

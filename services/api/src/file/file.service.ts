@@ -1,4 +1,5 @@
 import { contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix, isContractQualificationObjectKey, isContractRichBodyObjectKey } from "./contract-rich-body-file";
+import { optimizeUploadedImageFallback } from "./image-upload-optimizer";
 import { isPendingLegacyContractCutover } from "../contract/contract-approval-cutover";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
 import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-archive-access";
@@ -1568,7 +1569,19 @@ export class FileService {
     const headerBytes = tempFilePath
       ? await this.readFileHeaderBytes(tempFilePath, 512)
       : input.buffer!.subarray(0, 512);
-    const canonicalMimeType = resolveCanonicalPrivateFileMime(extension, headerBytes);
+    const detectedMimeType = resolveCanonicalPrivateFileMime(extension, headerBytes);
+
+    const optimizedImage = await optimizeUploadedImageFallback({
+      source: tempFilePath ?? input.buffer!,
+      originalName: input.originalName,
+      canonicalMimeType: detectedMimeType,
+      sizeBytes: input.sizeBytes
+    });
+    const effectiveOriginalName = optimizedImage.originalName;
+    const canonicalMimeType = optimizedImage.canonicalMimeType;
+    const effectiveSizeBytes = optimizedImage.sizeBytes;
+    const effectiveTempFilePath = optimizedImage.optimized ? undefined : tempFilePath;
+    const effectiveBuffer = optimizedImage.optimized ? optimizedImage.buffer! : input.buffer;
 
     const idempotencyKey = input.idempotencyKey;
     if (
@@ -1592,9 +1605,9 @@ export class FileService {
     if (settlementClaimToken && !UUID_V4_PATTERN.test(settlementClaimToken)) {
       throw new BadRequestException("结算签名合成任务令牌无效，请重新发起生成");
     }
-    const contentSha256 = tempFilePath
-      ? await this.computeFileSha256(tempFilePath)
-      : createHash("sha256").update(input.buffer!).digest("hex");
+    const contentSha256 = effectiveTempFilePath
+      ? await this.computeFileSha256(effectiveTempFilePath)
+      : createHash("sha256").update(effectiveBuffer!).digest("hex");
     const signedSettlementPrefix = input.signedSettlementProjectId === undefined
       ? null
       : signedSettlementUploadPrefix(input.signedSettlementProjectId);
@@ -1615,25 +1628,25 @@ export class FileService {
     const objectKey = richBodyVersionId
       ? `${contractRichBodyObjectPrefix(richBodyVersionId)}${randomUUID()}.pdf`
       : scanPrefix
-      ? `${scanPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
+      ? `${scanPrefix}${randomUUID()}-${this.safeFileName(effectiveOriginalName)}`
       : qualificationPrefix
-      ? `${qualificationPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
+      ? `${qualificationPrefix}${randomUUID()}-${this.safeFileName(effectiveOriginalName)}`
       : signedSettlementPrefix
-      ? `${signedSettlementPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
+      ? `${signedSettlementPrefix}${randomUUID()}-${this.safeFileName(effectiveOriginalName)}`
       : settlementClaimToken
       ? `uploads/settlement-signed-generation/${settlementClaimToken}.pdf`
       : idempotencyKey
-        ? `uploads/idempotent/${idempotencyKey}/${randomUUID()}-${contentSha256}-${this.safeFileName(input.originalName)}`
-        : `uploads/${randomUUID()}-${this.safeFileName(input.originalName)}`;
+        ? `uploads/idempotent/${idempotencyKey}/${randomUUID()}-${contentSha256}-${this.safeFileName(effectiveOriginalName)}`
+        : `uploads/${randomUUID()}-${this.safeFileName(effectiveOriginalName)}`;
     const fileId = idempotencyKey ?? randomUUID();
     const bucket = this.storage.bucketName();
     const attemptOwnsObjectKey = !settlementClaimToken;
     const matchesExpectedUploadFingerprint = (file: FileObject) =>
       file.id === fileId &&
       file.bucket === bucket &&
-      file.originalName === input.originalName &&
+      file.originalName === effectiveOriginalName &&
       file.mimeType === canonicalMimeType &&
-      file.sizeBytes === input.sizeBytes &&
+      file.sizeBytes === effectiveSizeBytes &&
       file.uploadedByUserId === input.uploadedByUserId &&
       file.contentSha256 === contentSha256 &&
       file.storageStatus === "active" &&
@@ -1676,10 +1689,10 @@ export class FileService {
       }
     };
     try {
-      if (tempFilePath) {
-        await this.storage.writeFromFile(objectKey, tempFilePath, input.sizeBytes);
+      if (effectiveTempFilePath) {
+        await this.storage.writeFromFile(objectKey, effectiveTempFilePath, effectiveSizeBytes);
       } else {
-        await this.storage.write(objectKey, input.buffer!);
+        await this.storage.write(objectKey, effectiveBuffer!);
       }
     } catch (storageError) {
       if (storageError instanceof RejectedPrivateFileUploadException) throw storageError;
@@ -1696,9 +1709,9 @@ export class FileService {
           id: fileId,
           bucket,
           objectKey,
-          originalName: input.originalName,
+          originalName: effectiveOriginalName,
           mimeType: canonicalMimeType,
-          sizeBytes: input.sizeBytes,
+          sizeBytes: effectiveSizeBytes,
           uploadedByUserId: input.uploadedByUserId,
           contentSha256,
           storageStatus: "active",
@@ -1716,7 +1729,7 @@ export class FileService {
             bucket: fullFile?.bucket ?? bucket,
             objectKey: fullFile?.objectKey ?? objectKey,
             originalName: file.originalName,
-            sizeBytes: fullFile?.sizeBytes ?? input.sizeBytes
+            sizeBytes: fullFile?.sizeBytes ?? effectiveSizeBytes
           }
         });
 
