@@ -61,7 +61,31 @@ export interface PaymentPlanEditableLine {
   paymentAgreementText: string | null;
   latestSettlementCode: string | null;
   latestSettlementConfirmedAt: string | null;
+  isUncapped?: boolean;
   ineligibleReason: string | null;
+}
+
+export function resolveAffiliateCandidateKey(candidate: {
+  candidateKey?: string | null;
+  contractId?: string | null;
+  affiliateContractLedgerId?: string | null;
+}): string {
+  if (candidate.candidateKey?.trim()) return candidate.candidateKey.trim();
+  if (candidate.contractId?.trim()) return `contract:${candidate.contractId.trim()}`;
+  if (candidate.affiliateContractLedgerId?.trim()) return candidate.affiliateContractLedgerId.trim();
+  return "";
+}
+
+export function isUncappedDirectPaymentSource(
+  isUncapped: boolean | undefined,
+  sourceType: PaymentPlanSourceType
+): boolean {
+  return Boolean(
+    isUncapped &&
+      (sourceType === "contract_due" ||
+        sourceType === "contract_advance" ||
+        sourceType === "affiliate_direct_payment")
+  );
 }
 
 export interface PaymentPlanAccountBalanceRow {
@@ -562,19 +586,22 @@ export function createEditableLineFromOurCompanyCandidate(
   fallbackAccountScopeKey: string | null = null
 ): PaymentPlanEditableLine {
   const maxPayable = safeBigInt(candidate.maxPayableCents);
+  const defaultSource = candidate.defaultSourceType;
   return {
     localKey: `our:${candidate.contractId}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
     paymentSubjectType: "our_company",
-    sourceType: candidate.defaultSourceType,
+    sourceType: defaultSource,
     allowedSourceTypes: candidate.allowedSourceTypes.length
       ? [...candidate.allowedSourceTypes]
-      : [candidate.defaultSourceType],
+      : [defaultSource],
     contractId: candidate.contractId,
     contractVersionId: candidate.contractVersionId,
     affiliateContractLedgerId: null,
     affiliateContractFactId: null,
-    settlementId: null,
-    signedSettlementId: candidate.latestSettlementSummary?.id ?? null,
+    settlementId:
+      defaultSource === "settlement" ? (candidate.latestSettlementSummary?.id ?? null) : null,
+    signedSettlementId:
+      defaultSource === "signed_settlement" ? (candidate.latestSettlementSummary?.id ?? null) : null,
     affiliateSettlementFactId: null,
     contractTypeKey: candidate.contractTypeKey,
     contractCode: candidate.code,
@@ -595,6 +622,7 @@ export function createEditableLineFromOurCompanyCandidate(
     paymentAgreementText: candidate.paymentAgreementText,
     latestSettlementCode: candidate.latestSettlementSummary?.code ?? null,
     latestSettlementConfirmedAt: candidate.latestSettlementSummary?.confirmedAt ?? null,
+    isUncapped: Boolean(candidate.isUncapped),
     ineligibleReason: candidate.ineligibleReason
   };
 }
@@ -603,18 +631,25 @@ export function createEditableLineFromAffiliateCandidate(
   candidate: PaymentPlanAffiliateCandidate
 ): PaymentPlanEditableLine {
   const maxPayable = safeBigInt(candidate.maxPayableCents);
+  const candidateKey = resolveAffiliateCandidateKey(candidate);
+  const lockedSource = candidate.lockedSourceType;
   return {
-    localKey: `aff:${candidate.affiliateContractLedgerId}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+    localKey: `aff:${candidateKey}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
     paymentSubjectType: "affiliate",
-    sourceType: candidate.lockedSourceType,
-    allowedSourceTypes: [candidate.lockedSourceType],
-    contractId: null,
-    contractVersionId: null,
-    affiliateContractLedgerId: candidate.affiliateContractLedgerId,
-    affiliateContractFactId: candidate.affiliateContractFactId,
-    settlementId: null,
-    signedSettlementId: candidate.signedSettlementId,
-    affiliateSettlementFactId: candidate.affiliateSettlementFactId,
+    sourceType: lockedSource,
+    allowedSourceTypes: [lockedSource],
+    contractId: candidate.contractId ?? null,
+    contractVersionId: candidate.contractVersionId ?? null,
+    affiliateContractLedgerId: candidate.affiliateContractLedgerId ?? null,
+    affiliateContractFactId: candidate.affiliateContractFactId ?? null,
+    settlementId:
+      lockedSource === "settlement"
+        ? (candidate.settlementId ?? candidate.latestSettlementSummary?.id ?? null)
+        : null,
+    signedSettlementId:
+      lockedSource === "signed_settlement" ? candidate.signedSettlementId : null,
+    affiliateSettlementFactId:
+      lockedSource === "affiliate_settlement_fact" ? candidate.affiliateSettlementFactId : null,
     contractTypeKey: candidate.contractTypeKey,
     contractCode: candidate.code,
     contractName: candidate.name,
@@ -631,9 +666,10 @@ export function createEditableLineFromAffiliateCandidate(
     maxPayableCents: candidate.maxPayableCents,
     originalMaxPayableCents: candidate.maxPayableCents,
     advance30PercentLimitCents: null,
-    paymentAgreementText: null,
-    latestSettlementCode: null,
-    latestSettlementConfirmedAt: null,
+    paymentAgreementText: candidate.paymentAgreementText ?? null,
+    latestSettlementCode: candidate.latestSettlementSummary?.code ?? null,
+    latestSettlementConfirmedAt: candidate.latestSettlementSummary?.confirmedAt ?? null,
+    isUncapped: Boolean(candidate.isUncapped),
     ineligibleReason: candidate.ineligibleReason
   };
 }
@@ -663,14 +699,26 @@ export function createEditableLineFromDetailItem(
     sourceType: item.sourceType,
     allowedSourceTypes,
     contractId: item.contractId,
-    contractVersionId: ourCandidate?.contractVersionId ?? item.contractVersionId,
+    contractVersionId:
+      ourCandidate?.contractVersionId ??
+      affiliateCandidate?.contractVersionId ??
+      item.contractVersionId,
     affiliateContractLedgerId: item.affiliateContractLedgerId,
     affiliateContractFactId: affiliateCandidate?.affiliateContractFactId ?? item.affiliateContractFactId,
-    settlementId: item.settlementId,
+    settlementId:
+      item.settlementId ??
+      (item.sourceType === "settlement"
+        ? (ourCandidate?.latestSettlementSummary?.id ??
+          affiliateCandidate?.settlementId ??
+          affiliateCandidate?.latestSettlementSummary?.id ??
+          null)
+        : null),
     signedSettlementId:
-      item.paymentSubjectType === "our_company"
-        ? (item.signedSettlementId ?? ourCandidate?.latestSettlementSummary?.id ?? null)
-        : (item.signedSettlementId ?? affiliateCandidate?.signedSettlementId ?? null),
+      item.sourceType === "signed_settlement"
+        ? item.paymentSubjectType === "our_company"
+          ? (item.signedSettlementId ?? ourCandidate?.latestSettlementSummary?.id ?? null)
+          : (item.signedSettlementId ?? affiliateCandidate?.signedSettlementId ?? null)
+        : item.signedSettlementId,
     affiliateSettlementFactId:
       item.affiliateSettlementFactId ?? affiliateCandidate?.affiliateSettlementFactId ?? null,
     contractTypeKey: item.contractTypeKeySnapshot,
@@ -694,9 +742,17 @@ export function createEditableLineFromDetailItem(
     maxPayableCents: liveMaxPayable,
     originalMaxPayableCents: item.maxPayableCents,
     advance30PercentLimitCents: ourCandidate?.advance30PercentLimitCents ?? null,
-    paymentAgreementText: ourCandidate?.paymentAgreementText ?? null,
-    latestSettlementCode: ourCandidate?.latestSettlementSummary?.code ?? null,
-    latestSettlementConfirmedAt: ourCandidate?.latestSettlementSummary?.confirmedAt ?? null,
+    paymentAgreementText:
+      ourCandidate?.paymentAgreementText ?? affiliateCandidate?.paymentAgreementText ?? null,
+    latestSettlementCode:
+      ourCandidate?.latestSettlementSummary?.code ??
+      affiliateCandidate?.latestSettlementSummary?.code ??
+      null,
+    latestSettlementConfirmedAt:
+      ourCandidate?.latestSettlementSummary?.confirmedAt ??
+      affiliateCandidate?.latestSettlementSummary?.confirmedAt ??
+      null,
+    isUncapped: Boolean(ourCandidate?.isUncapped ?? affiliateCandidate?.isUncapped ?? false),
     ineligibleReason: ourCandidate?.ineligibleReason ?? affiliateCandidate?.ineligibleReason ?? null
   };
 }
@@ -716,12 +772,13 @@ export function evaluateEditableLineCapacity(
     };
   }
 
+  const uncappedDirect = isUncappedDirectPaymentSource(line.isUncapped, line.sourceType);
   const requested = safeBigInt(line.requestedAmountCents);
   const maxPayable = line.maxPayableCents !== null ? safeBigInt(line.maxPayableCents) : null;
   const originalMax =
     line.originalMaxPayableCents !== null ? safeBigInt(line.originalMaxPayableCents) : null;
 
-  if (maxPayable !== null && maxPayable <= 0n) {
+  if (!uncappedDirect && maxPayable !== null && maxPayable <= 0n) {
     return {
       status: "ineligible_or_zero",
       blocking: true,
@@ -730,7 +787,7 @@ export function evaluateEditableLineCapacity(
     };
   }
 
-  if (maxPayable !== null && requested > maxPayable) {
+  if (!uncappedDirect && maxPayable !== null && requested > maxPayable) {
     return {
       status: "exceeds_max",
       blocking: true,
@@ -775,15 +832,16 @@ export function toPaymentPlanItemInput(line: PaymentPlanEditableLine): PaymentPl
   return {
     paymentSubjectType: line.paymentSubjectType,
     sourceType: line.sourceType,
-    contractId: line.paymentSubjectType === "our_company" ? line.contractId : null,
-    contractVersionId: line.paymentSubjectType === "our_company" ? line.contractVersionId : null,
+    contractId: line.contractId,
+    contractVersionId: line.contractVersionId,
     affiliateContractLedgerId:
       line.paymentSubjectType === "affiliate" ? line.affiliateContractLedgerId : null,
     affiliateContractFactId:
       line.paymentSubjectType === "affiliate" ? line.affiliateContractFactId : null,
-    settlementId: line.settlementId,
-    signedSettlementId: line.signedSettlementId,
-    affiliateSettlementFactId: line.affiliateSettlementFactId,
+    settlementId: line.sourceType === "settlement" ? line.settlementId : null,
+    signedSettlementId: line.sourceType === "signed_settlement" ? line.signedSettlementId : null,
+    affiliateSettlementFactId:
+      line.sourceType === "affiliate_settlement_fact" ? line.affiliateSettlementFactId : null,
     plannedPayerAccountScopeKey:
       line.paymentSubjectType === "our_company" ? line.plannedPayerAccountScopeKey : null,
     requestedAmountCents: line.requestedAmountCents.trim(),

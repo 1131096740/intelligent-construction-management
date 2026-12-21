@@ -151,4 +151,5 @@
 | 阶段 | 核心交付内容 | 状态 |
 | --- | --- | --- |
 | **阶段 0（前置基础与规格定稿）** | ① 修复 `affiliate-contract-payment-capacity.ts` 表外已签结算误取 `.at(-1)` 改为取最新一期 `[0]` 及回归单测；② 迁移 `#411` + 服务层/读模型放开表内 `contract_due` 与表外 `affiliate` 一次性撤回未付余款（含表外待确认实付双层拦截与容量释放）；③ 修正 `docs/specs/approvals-and-notifications.md` 合同付款补齐 `副总经理`；④ 定稿本文档。 | 本次交付 |
-| **阶段 1（核心闭环 MVP）** | `PaymentPlan` / `PaymentPlanItem` / `PaymentRequest.paymentPlanId` 迁移与 3 个实付 DB 函数原生升级；完整编报/候选聚合/分层双口径余额测算/原子提交/并联审批/驳回重提/汇总 PDF 与单笔穿透 API；Web Admin（桌面 + 375px 移动端）计划台账、编报页、详情审阅页与审批中心/出纳工作台来源标识。 | 下一阶段 |
+| **阶段 1（核心闭环 MVP）** | `PaymentPlan` / `PaymentPlanItem` / `PaymentRequest.paymentPlanId` 迁移与 3 个实付 DB 函数原生升级；完整编报/候选聚合/分层双口径余额测算/原子提交/并联审批/驳回重提/汇总 PDF 与单笔穿透 API；Web Admin（桌面 + 375px 移动端）计划台账、编报页、详情审阅页与审批中心/出纳工作台来源标识。 | 已上线（2026-12-18） |
+| **阶段 1.1（正式台账全口径对齐与入口前置）** | ① 贯彻所有者明确规则：**历史接管经确认进入正式台账后与新签合同一视同仁，不再区分历史接管与新签**；候选聚合统一覆盖正式 `Contract` 表中的我方（`our_company`）与施工企业（`affiliate`）生效合同、`SignedContractSettlement(contractKind='downstream')`、生效 `Settlement`（含已确认期初结算 `HT-OPEN-*`）及 `amountLimitType = 'unlimited'` 不限总额合同；② 迁移 `#413` 扩展 `PaymentPlanItem_subject_source_chk` 支持正式 `Contract(affiliate)`（`signed_settlement` / `settlement` / `contract_due`，继续严禁表外 `contract_advance`），并扩展余款撤回约束与触发器覆盖 `settlement`；③ 在「付款工作台」「付款台账」「项目经营」新增直达入口并在侧边栏「资金与财务」前置「项目资金计划」。 | 本次交付（2026-12-21） |

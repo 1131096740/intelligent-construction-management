@@ -1446,15 +1446,15 @@ export class PaymentPlanService {
     projectId: string,
     items: readonly PaymentPlanItem[]
   ) {
-    const ourCompanyContractIds = [
+    const allContractIds = [
       ...new Set(
         items
-          .filter((i) => i.paymentSubjectType === "our_company" && i.contractId)
+          .filter((i) => Boolean(i.contractId))
           .map((i) => i.contractId!)
       )
     ].sort((a, b) => a.localeCompare(b));
 
-    for (const contractId of ourCompanyContractIds) {
+    for (const contractId of allContractIds) {
       await lockContractPaymentCapacityRows(tx, contractId);
       await lockContractAdvancePaymentRows(tx, contractId);
     }
@@ -1489,7 +1489,7 @@ export class PaymentPlanService {
     const contractIds = [
       ...new Set(
         rawItems
-          .filter((i) => i.paymentSubjectType === "our_company" && i.contractId)
+          .filter((i) => Boolean(i.contractId))
           .map((i) => i.contractId!)
       )
     ];
@@ -1632,45 +1632,98 @@ export class PaymentPlanService {
           remark: optionalTrimmed(item.remark)
         });
       } else {
-        const ledgerId = optionalTrimmed(item.affiliateContractLedgerId);
-        if (!ledgerId) {
-          throw new BadRequestException(`第 ${lineNo} 行：表外付款明细必须选择已确认的表外合同`);
-        }
-        const fact = affiliateFactByLedgerId.get(ledgerId);
-        if (!fact) {
-          throw new BadRequestException(`第 ${lineNo} 行：所选表外合同不存在或尚未确认生效`);
-        }
         if (optionalTrimmed(item.plannedPayerAccountScopeKey)) {
           throw new BadRequestException(`第 ${lineNo} 行：表外施工企业付款不得指定我方拟出款账户`);
         }
 
-        normalized.push({
-          lineNo,
-          paymentSubjectType: "affiliate",
-          sourceType: item.sourceType,
-          contractId: null,
-          contractVersionId: null,
-          affiliateContractLedgerId: fact.ledgerId,
-          affiliateContractFactId: optionalTrimmed(item.affiliateContractFactId) ?? fact.id,
-          settlementId: null,
-          signedSettlementId:
-            item.sourceType === "signed_settlement"
-              ? optionalTrimmed(item.signedSettlementId)
-              : null,
-          affiliateSettlementFactId:
-            item.sourceType === "affiliate_settlement_fact"
-              ? optionalTrimmed(item.affiliateSettlementFactId)
-              : null,
-          contractTypeKeySnapshot: fact.contractType,
-          contractNameSnapshot: fact.externalContractReference,
-          payeeNameSnapshot: fact.counterpartyName,
-          plannedPayerAccountScopeKey: null,
-          plannedPayerAccountNameSnapshot: null,
-          requestedAmountCents: amountCents,
-          paymentMatter,
-          amountCalculationExplanation,
-          remark: optionalTrimmed(item.remark)
-        });
+        const systemContractId = optionalTrimmed(item.contractId);
+        const ledgerId = optionalTrimmed(item.affiliateContractLedgerId);
+
+        if (systemContractId && ledgerId) {
+          throw new BadRequestException(`第 ${lineNo} 行：表外付款明细不能同时指定主合同与台账表外合同`);
+        }
+
+        if (systemContractId) {
+          if (!["signed_settlement", "settlement", "contract_due"].includes(item.sourceType)) {
+            throw new BadRequestException(
+              `第 ${lineNo} 行：表外正式合同仅支持已签结算、结算付款或按合同直接付款`
+            );
+          }
+          const contract = contractById.get(systemContractId);
+          const version = latestVersionByContractId.get(systemContractId);
+          if (!contract || !version || version.signingSubjectType !== "affiliate") {
+            throw new BadRequestException(`第 ${lineNo} 行：所选表外合同不存在、已作废或尚未归档生效`);
+          }
+          normalized.push({
+            lineNo,
+            paymentSubjectType: "affiliate",
+            sourceType: item.sourceType,
+            contractId: contract.id,
+            contractVersionId: optionalTrimmed(item.contractVersionId) ?? version.id,
+            affiliateContractLedgerId: null,
+            affiliateContractFactId: null,
+            settlementId: item.sourceType === "settlement" ? optionalTrimmed(item.settlementId) : null,
+            signedSettlementId:
+              item.sourceType === "signed_settlement"
+                ? optionalTrimmed(item.signedSettlementId)
+                : null,
+            affiliateSettlementFactId: null,
+            contractTypeKeySnapshot: contract.contractTypeKey ?? "other",
+            contractNameSnapshot: contract.name,
+            payeeNameSnapshot: contract.counterparty,
+            plannedPayerAccountScopeKey: null,
+            plannedPayerAccountNameSnapshot: null,
+            requestedAmountCents: amountCents,
+            paymentMatter,
+            amountCalculationExplanation,
+            remark: optionalTrimmed(item.remark)
+          });
+        } else {
+          if (!ledgerId) {
+            throw new BadRequestException(`第 ${lineNo} 行：表外付款明细必须选择已确认的表外合同`);
+          }
+          if (
+            !["signed_settlement", "affiliate_settlement_fact", "affiliate_direct_payment"].includes(
+              item.sourceType
+            )
+          ) {
+            throw new BadRequestException(
+              `第 ${lineNo} 行：表外台账合同的付款来源类型无效，请重新选择`
+            );
+          }
+          const fact = affiliateFactByLedgerId.get(ledgerId);
+          if (!fact) {
+            throw new BadRequestException(`第 ${lineNo} 行：所选表外合同不存在或尚未确认生效`);
+          }
+
+          normalized.push({
+            lineNo,
+            paymentSubjectType: "affiliate",
+            sourceType: item.sourceType,
+            contractId: null,
+            contractVersionId: null,
+            affiliateContractLedgerId: fact.ledgerId,
+            affiliateContractFactId: optionalTrimmed(item.affiliateContractFactId) ?? fact.id,
+            settlementId: null,
+            signedSettlementId:
+              item.sourceType === "signed_settlement"
+                ? optionalTrimmed(item.signedSettlementId)
+                : null,
+            affiliateSettlementFactId:
+              item.sourceType === "affiliate_settlement_fact"
+                ? optionalTrimmed(item.affiliateSettlementFactId)
+                : null,
+            contractTypeKeySnapshot: fact.contractType,
+            contractNameSnapshot: fact.externalContractReference,
+            payeeNameSnapshot: fact.counterpartyName,
+            plannedPayerAccountScopeKey: null,
+            plannedPayerAccountNameSnapshot: null,
+            requestedAmountCents: amountCents,
+            paymentMatter,
+            amountCalculationExplanation,
+            remark: optionalTrimmed(item.remark)
+          });
+        }
       }
     }
 
@@ -1707,15 +1760,15 @@ export class PaymentPlanService {
       : new Set<string>();
 
     // Aggregate requested amounts by contract / affiliate ledger across lines in this plan
-    const ourCompanyAggByContract = new Map<string, { total: bigint; lineNos: number[] }>();
+    const systemContractAgg = new Map<string, { total: bigint; lineNos: number[] }>();
     const affiliateAggByLedger = new Map<string, { total: bigint; lineNos: number[] }>();
     for (const item of items) {
-      if (item.paymentSubjectType === "our_company" && item.contractId) {
+      if (item.contractId) {
         const key = `${item.contractId}:${item.sourceType}`;
-        const entry = ourCompanyAggByContract.get(key) ?? { total: 0n, lineNos: [] };
+        const entry = systemContractAgg.get(key) ?? { total: 0n, lineNos: [] };
         entry.total += item.requestedAmountCents;
         entry.lineNos.push(item.lineNo);
-        ourCompanyAggByContract.set(key, entry);
+        systemContractAgg.set(key, entry);
       } else if (item.paymentSubjectType === "affiliate" && item.affiliateContractLedgerId) {
         const entry = affiliateAggByLedger.get(item.affiliateContractLedgerId) ?? {
           total: 0n,
@@ -1754,17 +1807,21 @@ export class PaymentPlanService {
         }
       }
 
-      if (item.paymentSubjectType === "our_company") {
-        if (
-          !item.plannedPayerAccountScopeKey ||
-          !activePayerScopes.has(item.plannedPayerAccountScopeKey)
-        ) {
-          throw new ConflictException(
-            `${options.phaseLabel}失败：第 ${item.lineNo} 行（${item.contractNameSnapshot}）所选拟出款账户已停用或无效`
+      if (item.contractId) {
+        const isOurCompany = item.paymentSubjectType === "our_company";
+        if (isOurCompany) {
+          if (
+            !item.plannedPayerAccountScopeKey ||
+            !activePayerScopes.has(item.plannedPayerAccountScopeKey)
+          ) {
+            throw new ConflictException(
+              `${options.phaseLabel}失败：第 ${item.lineNo} 行（${item.contractNameSnapshot}）所选拟出款账户已停用或无效`
+            );
+          }
+        } else if (item.plannedPayerAccountScopeKey) {
+          throw new BadRequestException(
+            `${options.phaseLabel}失败：第 ${item.lineNo} 行（${item.contractNameSnapshot}）表外施工企业付款不得指定我方拟出款账户`
           );
-        }
-        if (!item.contractId) {
-          throw new BadRequestException(`第 ${item.lineNo} 行缺少关联合同`);
         }
 
         const contract = await tx.contract.findUnique({
@@ -1785,12 +1842,14 @@ export class PaymentPlanService {
           },
           orderBy: { versionNo: "desc" }
         });
-        if (!version || version.signingSubjectType !== "our_company") {
+        const expectedSubject = isOurCompany ? "our_company" : "affiliate";
+        if (!version || version.signingSubjectType !== expectedSubject) {
           throw new ConflictException(
             `${options.phaseLabel}失败：第 ${item.lineNo} 行（${contract.name}）合同版本尚未归档生效`
           );
         }
         if (
+          isOurCompany &&
           version.companyEntityIdSnapshot &&
           !activeCompanyIds.has(version.companyEntityIdSnapshot)
         ) {
@@ -1825,7 +1884,7 @@ export class PaymentPlanService {
         }
 
         const groupKey = `${contract.id}:${item.sourceType}`;
-        const groupInfo = ourCompanyAggByContract.get(groupKey)!;
+        const groupInfo = systemContractAgg.get(groupKey)!;
         const proposedGroupTotal = groupInfo.total;
         const linesTag =
           groupInfo.lineNos.length > 1
@@ -1861,7 +1920,7 @@ export class PaymentPlanService {
               signedSettlementOccupiedCents: basis.occupiedCents,
               signedSettlementBasisAt: new Date(),
               sourceType: "signed_settlement",
-              paymentSubjectType: "our_company",
+              paymentSubjectType: expectedSubject,
               contractId: contract.id,
               contractVersionId: version.id,
               paymentTermsVersionId: paymentTermsVersion.id,
@@ -1917,7 +1976,7 @@ export class PaymentPlanService {
               projectId: project.id,
               settlementId: settlement.id,
               sourceType: "settlement",
-              paymentSubjectType: "our_company",
+              paymentSubjectType: expectedSubject,
               contractId: contract.id,
               contractVersionId: version.id,
               paymentTermsVersionId: paymentTermsVersion.id,
@@ -2007,7 +2066,7 @@ export class PaymentPlanService {
               projectId: project.id,
               settlementId: null,
               sourceType: "contract_due",
-              paymentSubjectType: "our_company",
+              paymentSubjectType: expectedSubject,
               contractId: contract.id,
               contractVersionId: version.id,
               paymentTermsVersionId: paymentTermsVersion.id,
@@ -2174,7 +2233,6 @@ export class PaymentPlanService {
     return items
       .filter(
         (i) =>
-          i.paymentSubjectType === "our_company" &&
           i.contractId === contractId &&
           i.paymentRequestId &&
           planPendingRequestIds.has(i.paymentRequestId)

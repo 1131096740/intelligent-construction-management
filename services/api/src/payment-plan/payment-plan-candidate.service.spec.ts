@@ -169,13 +169,235 @@ describe("PaymentPlanCandidateService (P0-04)", () => {
     expect(candidate.paidAmountCents).toBe("12800000");
     expect(candidate.inTransitAmountCents).toBe("12800000");
     expect(candidate.maxPayableCents).toBe("11500000");
-    expect(tx.settlement.findMany).toHaveBeenCalledWith(
+    expect(tx.signedContractSettlement.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          sourceTakeoverId: null,
-          NOT: { sourceType: "historical_takeover" }
+          contractKind: "downstream"
         })
       })
     );
+  });
+
+  it("includes formal affiliate contracts in Contract table, confirmed opening settlements (HT-OPEN-*), and unlimited amountLimitType without double-counting", async () => {
+    const tx = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proj-ch2",
+          name: "草海二标",
+          contractingMode: "external_construction_enterprise"
+        })
+      },
+      companyEntity: {
+        findMany: jest.fn().mockResolvedValue([{ id: "co-1" }])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-aff-1",
+            code: "HT-2026-008",
+            name: "施工企业钢材合同",
+            contractTypeKey: "material_purchase",
+            counterparty: "钢材供应商"
+          },
+          {
+            id: "c-aff-unlimited",
+            code: "HT-2026-012",
+            name: "无固定总价表外合同",
+            contractTypeKey: "material_purchase",
+            counterparty: "商混供应商"
+          },
+          {
+            id: "c-our-open",
+            code: "HT-2026-014",
+            name: "我方正式接管合同",
+            contractTypeKey: "material_purchase",
+            counterparty: "管材供应商"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-aff-1",
+            contractId: "c-aff-1",
+            versionNo: 1,
+            signingSubjectType: "affiliate",
+            companyEntityIdSnapshot: null,
+            amountCents: 200_000_000n,
+            amountYuan: new Prisma.Decimal("2000000.0000"),
+            amountLimitType: "capped",
+            settlementMode: "settlement_required",
+            settlementModeConfirmedAt: new Date("2026-01-01T00:00:00Z"),
+            effectiveAt: new Date("2026-01-01T00:00:00Z")
+          },
+          {
+            id: "cv-aff-unlimited",
+            contractId: "c-aff-unlimited",
+            versionNo: 1,
+            signingSubjectType: "affiliate",
+            companyEntityIdSnapshot: null,
+            amountCents: 0n,
+            amountYuan: null,
+            amountLimitType: "unlimited",
+            settlementMode: "settlement_required",
+            settlementModeConfirmedAt: new Date("2026-01-01T00:00:00Z"),
+            effectiveAt: new Date("2026-01-01T00:00:00Z")
+          },
+          {
+            id: "cv-our-open",
+            contractId: "c-our-open",
+            versionNo: 1,
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: "co-1",
+            amountCents: 5_000_000n,
+            amountYuan: new Prisma.Decimal("50000.0000"),
+            amountLimitType: "capped",
+            settlementMode: "settlement_required",
+            settlementModeConfirmedAt: new Date("2026-01-01T00:00:00Z"),
+            effectiveAt: new Date("2026-01-01T00:00:00Z")
+          }
+        ])
+      },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "s-aff-open-1",
+            code: "HT-OPEN-aff-1",
+            contractId: "c-aff-1",
+            status: "effective",
+            amountCents: 193_569_590n,
+            payableAmountCents: 193_569_590n,
+            paidAmountCents: 133_307_116n,
+            sourceType: "historical_takeover",
+            sourceTakeoverId: "tk-aff-1",
+            updatedAt: new Date("2026-01-01T00:00:00Z")
+          },
+          {
+            id: "s-aff-open-2",
+            code: "HT-OPEN-aff-2",
+            contractId: "c-aff-unlimited",
+            status: "effective",
+            amountCents: 47_027_000n,
+            payableAmountCents: 47_027_000n,
+            paidAmountCents: 37_582_500n,
+            sourceType: "historical_takeover",
+            sourceTakeoverId: "tk-aff-2",
+            updatedAt: new Date("2026-01-01T00:00:00Z")
+          },
+          {
+            id: "s-our-open",
+            code: "HT-OPEN-our-1",
+            contractId: "c-our-open",
+            status: "effective",
+            amountCents: 3_600_000n,
+            payableAmountCents: 3_600_000n,
+            paidAmountCents: 2_500_000n,
+            sourceType: "historical_takeover",
+            sourceTakeoverId: "tk-our-1",
+            updatedAt: new Date("2026-01-01T00:00:00Z")
+          }
+        ])
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            contractId: "c-aff-1",
+            contractVersionId: "cv-aff-1",
+            takeoverStatus: "confirmed",
+            lifecycleStatus: "active",
+            historicalSettledCents: 193_569_590n,
+            historicalPaidCents: 133_307_116n,
+            historicalProxyPaidCents: 0n
+          },
+          {
+            contractId: "c-aff-unlimited",
+            contractVersionId: "cv-aff-unlimited",
+            takeoverStatus: "confirmed",
+            lifecycleStatus: "active",
+            historicalSettledCents: 47_027_000n,
+            historicalPaidCents: 37_582_500n,
+            historicalProxyPaidCents: 0n
+          },
+          {
+            contractId: "c-our-open",
+            contractVersionId: "cv-our-open",
+            takeoverStatus: "confirmed",
+            lifecycleStatus: "active",
+            historicalSettledCents: 3_600_000n,
+            historicalPaidCents: 2_500_000n,
+            historicalProxyPaidCents: 0n
+          }
+        ])
+      },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const service = new PaymentPlanCandidateService(
+      { $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(tx)) } as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
+      {
+        listActivePayerAccounts: jest.fn().mockResolvedValue([]),
+        computeBalancePreviewInTx: jest.fn().mockResolvedValue({
+          balanceVisibility: "full",
+          accountBalances: [],
+          affiliateFunds: null
+        })
+      } as never
+    );
+
+    const res = await service.getProjectCandidates({
+      projectId: "proj-ch2",
+      actorUserId: "u-fd"
+    });
+
+    // Our-company formal contract with confirmed opening settlement resolves to `settlement` (not `contract_advance`)
+    expect(res.ourCompanyCandidates).toHaveLength(1);
+    expect(res.ourCompanyCandidates[0]).toMatchObject({
+      contractId: "c-our-open",
+      defaultSourceType: "settlement",
+      settledAmountCents: "3600000",
+      paidAmountCents: "2500000",
+      maxPayableCents: "1100000",
+      isUncapped: false,
+      ineligibleReason: null
+    });
+    expect(res.ourCompanyCandidates[0]?.latestSettlementSummary?.id).toBe("s-our-open");
+
+    // Both formal affiliate contracts stored in Contract table appear in affiliateCandidates
+    expect(res.affiliateCandidates).toHaveLength(2);
+    expect(res.affiliateCandidates[0]).toMatchObject({
+      contractSourceKind: "system_contract",
+      candidateKey: "contract:c-aff-1",
+      contractId: "c-aff-1",
+      contractVersionId: "cv-aff-1",
+      settlementId: "s-aff-open-1",
+      affiliateContractLedgerId: null,
+      lockedSourceType: "settlement",
+      settledAmountCents: "193569590",
+      paidAmountCents: "133307116",
+      maxPayableCents: "60262474",
+      isUncapped: false,
+      ineligibleReason: null
+    });
+    expect(res.affiliateCandidates[1]).toMatchObject({
+      contractSourceKind: "system_contract",
+      candidateKey: "contract:c-aff-unlimited",
+      contractId: "c-aff-unlimited",
+      settlementId: "s-aff-open-2",
+      lockedSourceType: "settlement",
+      maxPayableCents: "9444500",
+      isUncapped: true,
+      ineligibleReason: null
+    });
   });
 });

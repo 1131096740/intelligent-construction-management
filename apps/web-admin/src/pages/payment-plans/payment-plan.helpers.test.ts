@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  PaymentPlanAffiliateCandidate,
   PaymentPlanBalancePreview,
   PaymentPlanOurCompanyCandidate
 } from "@jiangkong/shared-domain";
@@ -10,6 +11,7 @@ import {
   computeAffiliateOverviewMetrics,
   computeOurCompanyAccountSubtotals,
   computePeriodDates,
+  createEditableLineFromAffiliateCandidate,
   createEditableLineFromOurCompanyCandidate,
   evaluateEditableLineCapacity,
   paymentPlanPeriodLabel,
@@ -17,7 +19,9 @@ import {
   paymentPlanSourceOptionsForSubject,
   paymentPlanStatusLabel,
   requiresMatterAndExplanationForSource,
-  sumSubjectAmountCents
+  resolveAffiliateCandidateKey,
+  sumSubjectAmountCents,
+  toPaymentPlanItemInput
 } from "./payment-plan.helpers";
 
 describe("payment-plan.helpers", () => {
@@ -49,6 +53,8 @@ describe("payment-plan.helpers", () => {
     expect(affiliateOptions.map((o) => o.value)).not.toContain("contract_advance");
     expect(affiliateOptions.map((o) => o.value)).toEqual([
       "signed_settlement",
+      "settlement",
+      "contract_due",
       "affiliate_settlement_fact",
       "affiliate_direct_payment"
     ]);
@@ -305,5 +311,68 @@ describe("payment-plan.helpers", () => {
     expect(paymentPlanStatusLabel("unknown_status")).toBe("状态待核对");
     expect(paymentPlanPeriodLabel("unknown_period")).toBe("其他周期");
     expect(paymentPlanSourceLabel("unknown_source")).toBe("其他来源");
+  });
+
+  it("preserves formal system affiliate contractId, settlementId, and uncapped capacity in editable lines and inputs", () => {
+    const sysAffiliate: PaymentPlanAffiliateCandidate = {
+      contractSourceKind: "system_contract",
+      candidateKey: "contract:c-aff-1",
+      contractId: "c-aff-1",
+      contractVersionId: "cv-aff-1",
+      settlementId: "s-open-1",
+      affiliateContractLedgerId: null,
+      affiliateContractFactId: null,
+      code: "HT-2026-008",
+      name: "商混采购合同",
+      contractTypeKey: "material_purchase",
+      payeeName: "滇中商混公司",
+      lockedSourceType: "settlement",
+      signedSettlementId: null,
+      affiliateSettlementFactId: null,
+      contractAmountCents: "20000000",
+      settledAmountCents: "16320000",
+      paidAmountCents: "0",
+      inTransitAmountCents: "0",
+      maxPayableCents: "16320000",
+      isUncapped: false,
+      latestSettlementSummary: { id: "s-open-1", code: "HT-OPEN-001", confirmedAt: "2026-12-01" },
+      paymentAgreementText: "按月结算付款",
+      requiresMatterAndExplanation: false,
+      ineligibleReason: null
+    };
+
+    expect(resolveAffiliateCandidateKey(sysAffiliate)).toBe("contract:c-aff-1");
+    const line = createEditableLineFromAffiliateCandidate(sysAffiliate);
+    expect(line.contractId).toBe("c-aff-1");
+    expect(line.contractVersionId).toBe("cv-aff-1");
+    expect(line.settlementId).toBe("s-open-1");
+    expect(line.affiliateContractLedgerId).toBeNull();
+    expect(line.requestedAmountCents).toBe("16320000");
+
+    const input = toPaymentPlanItemInput(line);
+    expect(input.contractId).toBe("c-aff-1");
+    expect(input.contractVersionId).toBe("cv-aff-1");
+    expect(input.settlementId).toBe("s-open-1");
+    expect(input.signedSettlementId).toBeNull();
+    expect(input.affiliateContractLedgerId).toBeNull();
+    expect(input.plannedPayerAccountScopeKey).toBeNull();
+
+    // Uncapped direct payment contract stays selectable/non-blocking even when maxPayableCents is 0
+    const uncappedLine = createEditableLineFromAffiliateCandidate({
+      ...sysAffiliate,
+      contractId: "c-aff-2",
+      candidateKey: "contract:c-aff-2",
+      lockedSourceType: "contract_due",
+      settlementId: null,
+      latestSettlementSummary: null,
+      maxPayableCents: "0",
+      isUncapped: true,
+      requiresMatterAndExplanation: true
+    });
+    uncappedLine.requestedAmountCents = "9440000";
+    expect(evaluateEditableLineCapacity(uncappedLine)).toMatchObject({
+      status: "ok",
+      blocking: false
+    });
   });
 });

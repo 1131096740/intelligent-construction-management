@@ -75,8 +75,8 @@ describe("payment-plan shared domain contract", () => {
     expect(isAllowedPaymentPlanSourceType("affiliate", "contract_advance")).toBe(
       false
     );
-    expect(isAllowedPaymentPlanSourceType("affiliate", "contract_due")).toBe(false);
-    expect(isAllowedPaymentPlanSourceType("affiliate", "settlement")).toBe(false);
+    expect(isAllowedPaymentPlanSourceType("affiliate", "contract_due")).toBe(true);
+    expect(isAllowedPaymentPlanSourceType("affiliate", "settlement")).toBe(true);
   });
 
   it("classifies balance visibility strictly into full, affiliate_only, and hidden tiers", () => {
