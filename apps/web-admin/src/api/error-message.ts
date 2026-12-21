@@ -209,6 +209,11 @@ export function formatApiErrorMessage(
     return withTrace(text);
   }
 
+  // Preserve specific B-level missing-attestation business conflict errors in plain Chinese.
+  if (/^B级(?:岗位汇总|证据)缺少独立实名\s*attest[，,](?:禁止激活|不允许直接确认)$/u.test(text)) {
+    return withTrace(text.replace(/实名\s*attest/iu, "实名核验"));
+  }
+
   if (containsDisallowedTechnicalText(text)) {
     return withTrace(statusText(status, fallback));
   }

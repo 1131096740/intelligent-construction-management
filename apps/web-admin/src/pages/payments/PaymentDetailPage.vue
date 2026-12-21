@@ -455,7 +455,6 @@
                     @change="handlePaymentVoucherChange"
                   />
                   <JgImageCompressToggle
-                    v-model="paymentVoucherKeepOriginal"
                     :disabled="actionBusy === 'execution'"
                     :feedback="paymentVoucherCompressionFeedback"
                   />
@@ -1229,7 +1228,6 @@ const registeredDetailRefreshWarning = ref("");
 const actionMessageTone = ref<"success" | "danger">("success");
 const paymentVoucherFiles = ref<UploadFile[]>([]);
 const paymentVoucherOriginalFile = ref<File | null>(null);
-const paymentVoucherKeepOriginal = ref(false);
 const paymentVoucherCompressionFeedback = ref("");
 let paymentVoucherCompressionToken = 0;
 const paymentPdfArchiveFiles = ref<UploadFile[]>([]);
@@ -1513,21 +1511,7 @@ async function applyPaymentVoucherCompression() {
   const currentEntry = paymentVoucherFiles.value[0];
   paymentVoucherCompressionFeedback.value = "";
   if (!original || !currentEntry) return;
-  if (paymentVoucherKeepOriginal.value) {
-    paymentVoucherFiles.value = [
-      {
-        ...currentEntry,
-        name: original.name,
-        size: original.size,
-        type: original.type,
-        raw: original
-      }
-    ];
-    return;
-  }
-  const result = await smartCompressImage(original, {
-    keepOriginal: false
-  });
+  const result = await smartCompressImage(original);
   if (token !== paymentVoucherCompressionToken || paymentVoucherOriginalFile.value !== original) {
     return;
   }
@@ -1557,10 +1541,6 @@ async function handlePaymentVoucherChange(files: UploadFile[]) {
   paymentVoucherOriginalFile.value = raw;
   await applyPaymentVoucherCompression();
 }
-
-watch(paymentVoucherKeepOriginal, () => {
-  void applyPaymentVoucherCompression();
-});
 const selectedPaymentPdfArchiveFile = computed(() => selectedUploadFile(paymentPdfArchiveFiles.value));
 const coreArchiveUploadSizeLimit = {
   size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,

@@ -69,6 +69,8 @@ describe("fund execution workbench structure", () => {
 
   it("hides 新建流水认领单 and skips finance-only option probes for read-only executives", () => {
     expect(page).toContain("FUND_EXECUTION_READ_ROLE_KEYS");
+    expect(page).toContain('"general_manager"');
+    expect(page).toContain('"deputy_general_manager"');
     expect(page).toContain("if (canManageFundExecution.value)");
     expect(page).toContain('v-if="canCreateExecution"');
     expect(page).toContain("if (!canCreateExecution.value) return;");

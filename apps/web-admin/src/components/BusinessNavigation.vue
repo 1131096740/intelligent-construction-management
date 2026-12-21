@@ -324,6 +324,12 @@ function iconForPath(path: string): JgNavIconName {
   font-weight: var(--jg-font-weight-medium);
   justify-content: space-between;
 }
+.business-navigation__group-toggle :deep(.t-button__text) {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+}
 .business-navigation__group-toggle-inner {
   display: flex;
   width: 100%;
@@ -379,6 +385,15 @@ function iconForPath(path: string): JgNavIconName {
 }
 .business-navigation__badge {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+.business-navigation__badge :deep(.t-badge--circle),
+.business-navigation__badge :deep(.t-badge--round),
+.business-navigation__badge :deep(.t-badge--dot) {
+  position: static;
+  transform: none;
+  font-variant-numeric: tabular-nums;
 }
 .business-navigation__toggle-meta {
   display: inline-flex;

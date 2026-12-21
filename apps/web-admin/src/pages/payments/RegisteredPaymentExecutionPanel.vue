@@ -125,7 +125,6 @@ const voucherFileId = ref<string | null>(null);
 const voucherProgressExecutionId = ref("");
 const voucherBusy = ref(false);
 const voucherError = ref("");
-const voucherKeepOriginal = ref(false);
 const voucherCompressionFeedback = ref("");
 const selectedVoucherFile = computed(() => voucherFiles.value[0]?.raw);
 const voucherLocalPreviewItems = computed<InlineFileGalleryItem[]>(() => {
@@ -1114,7 +1113,7 @@ async function saveVoucher() {
  if (!selectedVoucher || !rawFile || busy) { voucherError.value = "请先选择需要补充的电子付款凭证"; return; }
  if (!allowed) { voucherError.value = "当前记录尚未取得后补凭证许可，请重新读取已登记实付"; return; }
  voucherBusy.value = true; voucherError.value = "";
- const compressed = await smartCompressImage(rawFile, { keepOriginal: voucherKeepOriginal.value });
+ const compressed = await smartCompressImage(rawFile);
  voucherCompressionFeedback.value = compressed.summaryText;
  const file = compressed.file;
  const request = supplementRegisteredPaymentVoucher(selectedVoucher.executionId,file,voucherUploadKey.value,voucherFileId.value,fileId => { voucherFileId.value = fileId; });
@@ -1796,7 +1795,6 @@ onMounted(async () => {
             @change="voucherFileChanged"
           />
           <JgImageCompressToggle
-            v-model="voucherKeepOriginal"
             :disabled="voucherBusy"
             :feedback="voucherCompressionFeedback"
           />

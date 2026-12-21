@@ -72,10 +72,9 @@ const abandonReason = ref("");
 const closeReason = ref("");
 const archiveNote = ref("");
 const archiveFiles = ref<UploadFile[]>([]);
-const archiveKeepOriginal = ref(false);
 const archiveCompressionFeedback = ref("");
 const uploadKey = ref("");
-const uploadedArchive = ref<{ file: File; keepOriginal: boolean; id: string }>();
+const uploadedArchive = ref<{ file: File; id: string }>();
 const archiveGalleryItems = computed<InlineFileGalleryItem[]>(() =>
   detail.value?.archive
     ? [{
@@ -518,14 +517,13 @@ async function archive() {
   await runDialogAction(async () => {
     const selectedFile = archiveFiles.value[0]?.raw;
     if (!selectedFile || !archiveNote.value.trim()) throw new Error("请上传采购依据并填写归档说明");
-    const keepOrig = archiveKeepOriginal.value;
-    const compressed = await smartCompressImage(selectedFile, { keepOriginal: keepOrig });
+    const compressed = await smartCompressImage(selectedFile);
     archiveCompressionFeedback.value = compressed.summaryText;
     const file = compressed.file;
-    if (uploadedArchive.value?.file !== selectedFile || uploadedArchive.value?.keepOriginal !== keepOrig) {
+    if (uploadedArchive.value?.file !== selectedFile) {
       if (uploadedArchive.value) uploadKey.value = crypto.randomUUID();
       const uploaded = await uploadProcurementArchiveWithCapability(detail.value!.id, file, uploadKey.value);
-      uploadedArchive.value = { file: selectedFile, keepOriginal: keepOrig, id: uploaded.id };
+      uploadedArchive.value = { file: selectedFile, id: uploaded.id };
     }
     await archiveProcurementWithCapability(
       detail.value!.id,
@@ -1173,7 +1171,6 @@ onMounted(load);
           :max="1"
           :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
         /><JgImageCompressToggle
-          v-model="archiveKeepOriginal"
           :disabled="busy"
           :feedback="archiveCompressionFeedback"
         /><JgInlineFileGallery

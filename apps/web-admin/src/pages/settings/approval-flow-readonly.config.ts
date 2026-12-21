@@ -299,7 +299,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
   },
   {
     id: "fund_execution_case",
-    title: "资金执行案件审批",
+    title: "银行流水认领审批",
     businessType: "资金执行",
     status: "readonly",
     mechanismLabel: "并签审批",
@@ -309,7 +309,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     ],
     guardrails: [
       "财务主管、董事长/总经理两方独立并签，不限签批顺序，全部通过后方可确认入账",
-      "副总经理保留查看权，不参与资金执行案件审批",
+      "副总经理保留查看权，不参与银行流水认领审批",
       "董事长/总经理为任一人审批节点，任一人签批即可完成该职责"
     ]
   }

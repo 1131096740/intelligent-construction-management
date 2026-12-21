@@ -27,7 +27,6 @@ const emit = defineEmits<{
   clearFailed: [];
 }>();
 
-const keepOriginal = ref(false);
 const compressionFeedback = ref("");
 const localUploadingItems = ref<InlineFileGalleryItem[]>([]);
 let batchSeq = 0;
@@ -71,9 +70,7 @@ async function handleUploadChange(files: UploadFile[]) {
   }));
   compressionFeedback.value = "";
 
-  const results = await smartCompressFiles(selectedFiles, {
-    keepOriginal: keepOriginal.value
-  });
+  const results = await smartCompressFiles(selectedFiles);
   compressionFeedback.value = formatCompressionFeedback(results);
   const rawFiles = results.map((item) => item.file);
   localUploadingItems.value = rawFiles.map((file, index) => ({
@@ -130,7 +127,6 @@ async function handleUploadChange(files: UploadFile[]) {
     </div>
 
     <JgImageCompressToggle
-      v-model="keepOriginal"
       :disabled="props.uploading"
       :feedback="compressionFeedback"
     />

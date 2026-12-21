@@ -155,9 +155,12 @@ const optionLoading = ref(false);
 const errorMessage = ref("");
 const cases = ref<FundExecutionCaseListItem[]>([]);
 const canCreateExecution = ref(false);
+const FUND_EXECUTION_CAPABILITY_PROBE_ROLE_KEYS: readonly string[] = Array.from(
+  new Set<string>([...FUND_EXECUTION_READ_ROLE_KEYS, "general_manager", "deputy_general_manager"])
+);
 const canManageFundExecution = computed(() =>
   resolveOptionalGlobalRoleKeys().some((role) =>
-    (FUND_EXECUTION_READ_ROLE_KEYS as readonly string[]).includes(role)
+    FUND_EXECUTION_CAPABILITY_PROBE_ROLE_KEYS.includes(role)
   )
 );
 const observationOptions = ref<FundExecutionObservationOption[]>([]);

@@ -114,6 +114,7 @@
           <div
             class="header-breadcrumb"
             aria-label="当前位置"
+            :title="activeGroupLabel ? `${activeGroupLabel} / ${activeTitle}` : activeTitle"
           >
             <span
               v-if="activeGroupLabel"
@@ -1084,10 +1085,13 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .header-left {
   display: flex;
   align-items: center;
+  flex: 1 1 auto;
   gap: var(--jg-space-sm);
   min-width: 0;
+  overflow: hidden;
 }
 .sidebar-toggle {
+  flex: 0 0 auto;
   min-width: 30px;
   height: 30px;
   padding: 0;
@@ -1098,13 +1102,30 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   align-items: center;
   gap: var(--jg-space-xs);
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   font-size: var(--jg-font-size-body);
 }
 .header-breadcrumb__group,
 .header-breadcrumb__sep {
   color: var(--jg-color-text-tertiary);
 }
+.header-breadcrumb__group {
+  flex: 0 2 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header-breadcrumb__sep {
+  flex: 0 0 auto;
+}
 .header-breadcrumb__current {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--jg-color-text-primary);
   font-weight: var(--jg-font-weight-semibold);
 }
@@ -1113,9 +1134,12 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   align-items: center;
   gap: var(--jg-space-md);
   margin-inline-start: auto;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 .header-search-link {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   min-width: 212px;
@@ -1157,6 +1181,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   color: var(--jg-color-text-secondary);
 }
 .header-divider {
+  flex: 0 0 auto;
   width: var(--jg-border-width-base);
   height: 18px;
   background: var(--jg-color-border);
@@ -1171,6 +1196,13 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-medium);
+}
+.header-user :deep(.t-button__text) {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 .header-user__inner {
   display: inline-flex;
@@ -1262,7 +1294,10 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 }
 @media (min-width: 768px) and (max-width: 1280px) {
   .admin-shell--home .content { padding-inline: var(--jg-layout-content-padding-compact); }
-  .header-user__text { max-width: 200px; }
+  .header { gap: var(--jg-space-sm); }
+  .header-tools { gap: var(--jg-space-sm); }
+  .header-search-link { min-width: 168px; }
+  .header-user__text { max-width: 160px; }
 }
 @media (max-width: 767px) {
   .admin-shell { min-height: 0; }

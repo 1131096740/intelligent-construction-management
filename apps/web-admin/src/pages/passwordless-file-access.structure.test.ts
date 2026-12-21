@@ -50,7 +50,7 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(paymentDetail).toContain("<JgImageCompressToggle");
     expect(paymentDetail).toContain("<JgInlineFileGallery");
     expect(paymentDetail).toContain("paymentVoucherOriginalFile");
-    expect(paymentDetail).toContain("watch(paymentVoucherKeepOriginal");
+    expect(paymentDetail).not.toContain("paymentVoucherKeepOriginal");
 
     const spotDetail = readSrc("pages/spot-procurement/SpotProcurementDetailPage.vue");
     expect(spotDetail).not.toContain('reasonLabel: "下载原因"');
