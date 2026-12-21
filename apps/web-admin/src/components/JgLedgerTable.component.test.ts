@@ -476,4 +476,100 @@ describe("JgLedgerTable", () => {
     expect(resolvedCols.find((c) => c.colKey === "amount")?.cell).toBeUndefined();
     expect(resolvedCols.find((c) => c.colKey === "remark")?.cell).toBeUndefined();
   });
+
+  it("aligns keyboard active row matching and Enter activation across client-side pagination and expanded rows", async () => {
+    const sfcSource = readFileSync(
+      fileURLToPath(new URL("./JgLedgerTable.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(sfcSource).toContain("slotNameSet.value.has(key)");
+    expect(sfcSource).toContain('v-for="slotName in slotNames"');
+    expect(sfcSource).toContain("t-table__expanded-row");
+    expect(sfcSource).toContain("visibleKeyboardRows");
+
+    const rows = [
+      { id: "r1", code: "HT-001" },
+      { id: "r2", code: "HT-002" },
+      { id: "r3", code: "HT-003" },
+      { id: "r4", code: "HT-004" }
+    ];
+    const onRowActivate = vi.fn();
+    const keyListeners: Array<(event: KeyboardEvent) => void> = [];
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (name: string, fn: (event: KeyboardEvent) => void) => {
+        if (name === "keydown") keyListeners.push(fn);
+      },
+      removeEventListener: (name: string, fn: (event: KeyboardEvent) => void) => {
+        if (name === "keydown") {
+          const idx = keyListeners.indexOf(fn);
+          if (idx >= 0) keyListeners.splice(idx, 1);
+        }
+      }
+    };
+    try {
+      const container = makeNode("root");
+      const app = testRenderer.createApp({
+        render: () =>
+          h(JgLedgerTable, {
+            data: rows,
+            columns: [{ colKey: "code", title: "编号", width: 160 }],
+            pagination: { current: 2, pageSize: 2, total: 4 },
+            onRowActivate
+          })
+      });
+      registerTDesignStubs(app);
+      app.mount(container);
+      await nextTick();
+
+      const region = findNodes(container, (node) =>
+        String(node.props.class ?? "").includes("jg-table-region")
+      )[0];
+      (region.props.onPointerdown as () => void)?.();
+      await nextTick();
+
+      const dispatchKey = (key: string) => {
+        for (const fn of [...keyListeners]) {
+          fn({
+            key,
+            keyCode: 0,
+            isComposing: false,
+            metaKey: false,
+            ctrlKey: false,
+            altKey: false,
+            shiftKey: false,
+            target: null,
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn()
+          } as unknown as KeyboardEvent);
+        }
+      };
+
+      // First visible row on page 2 is rows[2] (HT-003)
+      dispatchKey("j");
+      await nextTick();
+      const tTable = findNodes(container, (node) => node.tag === "TTable")[0];
+      const rowClassFn = tTable.props["row-class-name"] as (ctx: { row: typeof rows[number]; rowIndex: number }) => string;
+      expect(typeof rowClassFn).toBe("function");
+      expect(rowClassFn({ row: rows[2], rowIndex: 0 })).toContain("jg-ledger-table__row--keyboard-active");
+      expect(rowClassFn({ row: rows[0], rowIndex: 0 })).not.toContain("jg-ledger-table__row--keyboard-active");
+
+      dispatchKey("Enter");
+      expect(onRowActivate).toHaveBeenCalledWith({ row: rows[2], rowIndex: 2 });
+
+      // Simulate page change callback with newDataSource (page 2 second row -> rows[3])
+      const pageChangeHandler = (tTable.props.onPageChange ??
+        tTable.props["onPage-change"]) as (info: { current: number; pageSize: number }, ds: typeof rows) => void;
+      pageChangeHandler({ current: 2, pageSize: 2 }, [rows[2], rows[3]]);
+      await nextTick();
+      dispatchKey("j");
+      dispatchKey("j");
+      dispatchKey("Enter");
+      expect(onRowActivate).toHaveBeenLastCalledWith({ row: rows[3], rowIndex: 3 });
+
+      app.unmount();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  });
 });

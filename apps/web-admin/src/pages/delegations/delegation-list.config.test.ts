@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   buildDelegationPersonOptions,
+  DELEGATION_LEDGER_COLUMN_DEFINITIONS,
   DELEGATION_LEDGER_DEFAULT_SORT,
   delegationLedgerColumns,
   emptyDelegationLedgerFilters,
@@ -35,6 +36,12 @@ describe("delegation ledger page configuration", () => {
     for (const column of delegationLedgerColumns) {
       expect(column.ellipsis).not.toBe(true);
     }
+    const byKey = new Map(DELEGATION_LEDGER_COLUMN_DEFINITIONS.map((col) => [col.key, col]));
+    expect(byKey.get("scopeLabel")?.defaultVisible).toBe(true);
+    expect(byKey.get("startsAt")?.defaultVisible).toBe(true);
+    expect(byKey.get("endsAt")?.defaultVisible).toBe(true);
+    expect(byKey.get("actingLabel")?.defaultVisible).toBe(false);
+    expect(byKey.get("createdAt")?.defaultVisible).toBe(false);
   });
 
   it("allows safe internal paths including principal return and other business records while blocking unsafe external URLs", () => {

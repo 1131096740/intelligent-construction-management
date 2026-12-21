@@ -142,7 +142,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     v-else
     :visible="visible"
     :title="detail ? '修改综合采购申请' : '新建综合采购申请'"
-    size="large"
+    size="xl"
     :busy="busy"
     :close-on-overlay-click="false"
     @close="close"

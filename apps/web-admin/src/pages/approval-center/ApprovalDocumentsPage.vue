@@ -693,7 +693,7 @@ function openPreview(item: ApprovalDocumentItem, event: MouseEvent) {
 async function closePreview() {
   previewItem.value = null;
   await nextTick();
-  previewTrigger?.focus();
+  previewTrigger?.focus({ preventScroll: true });
   previewTrigger = null;
 }
 function displayDate(value: string) { return formatBeijingDateTime(value); }

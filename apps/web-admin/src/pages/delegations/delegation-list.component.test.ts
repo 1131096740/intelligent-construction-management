@@ -142,8 +142,14 @@ it("委托记录撤销须经二次确认，未确认不提交DELETE，确认后�
  expect(deletes).toHaveLength(0);
  expect(text(root)).toContain("确认撤销临时委托");
  expect(text(root)).toContain("临时接收人");
- expect(all(root).find(n=>n.tag==="textarea")).toBeUndefined();
+ expect(text(root)).toContain("撤销原因");
+ const reasonInput=all(root).find(n=>n.tag==="textarea");
+ expect(reasonInput).toBeDefined();
  const confirmBtn=all(root).find(n=>n.tag==="button"&&text(n).includes("确认撤销委托"))!;
+ (confirmBtn.props.onClick as()=>void)();await flush();
+ expect(deletes).toHaveLength(0);
+ (reasonInput!.props["onUpdate:modelValue"] as(v:string)=>void)("项目人员已调整");
+ await nextTick();
  (confirmBtn.props.onClick as()=>void)();await flush();
  expect(deletes).toHaveLength(1);
  expect(all(root).filter(n=>n.tag==="button"&&text(n).includes("撤销委托"))).toHaveLength(0);
@@ -158,6 +164,9 @@ it("服务端已撤回撤销能力时保留记录并禁止DELETE",async()=>{
  const root=mount();await flush();const button=all(root).find(n=>n.tag==="button"&&text(n).includes("撤销委托"))!;
  (button.props.onClick as()=>void)();await flush();
  const confirmBtn=all(root).find(n=>n.tag==="button"&&text(n).includes("确认撤销委托"))!;
+ const reasonInput=all(root).find(n=>n.tag==="textarea")!;
+ (reasonInput.props["onUpdate:modelValue"] as(v:string)=>void)("测试无权限");
+ await nextTick();
  (confirmBtn.props.onClick as()=>void)();await flush();
  expect(deletes).toEqual([]);expect(text(root)).toContain("当前无权撤销该委托");
 });

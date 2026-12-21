@@ -196,7 +196,7 @@ async function repreviewPending() {
   <JgSlideDrawer
     :visible="visible"
     :title="actionLabel"
-    size="medium"
+    size="wide"
     :dirty="isDirty"
     :busy="phase === 'submitting'"
     @close="requestClose"

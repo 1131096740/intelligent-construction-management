@@ -85,7 +85,7 @@ export const DELEGATION_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
   {
     key: "scopeLabel",
     label: "委托范围",
-    defaultVisible: false,
+    defaultVisible: true,
     defaultWidth: 184,
     minWidth: 148,
     cellRole: "full-name"
@@ -101,7 +101,7 @@ export const DELEGATION_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
   {
     key: "startsAt",
     label: "生效时间",
-    defaultVisible: false,
+    defaultVisible: true,
     defaultWidth: 152,
     minWidth: 140,
     cellRole: "time",
@@ -110,7 +110,7 @@ export const DELEGATION_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
   {
     key: "endsAt",
     label: "失效时间",
-    defaultVisible: false,
+    defaultVisible: true,
     defaultWidth: 152,
     minWidth: 140,
     cellRole: "time",

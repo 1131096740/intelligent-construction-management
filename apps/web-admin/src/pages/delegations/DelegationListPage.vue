@@ -240,6 +240,7 @@
     <t-dialog
       v-if="createVisible"
       :visible="createVisible"
+      attach="body"
       role="dialog"
       aria-modal="true"
       aria-label="新建临时委托"
@@ -327,6 +328,8 @@
       :facts="revokeFacts"
       confirm-text="确认撤销委托"
       confirm-theme="danger"
+      require-reason
+      reason-label="撤销原因"
       :loading="saving"
       :error="revokeDialogError"
       @update:model-value="(visible) => { if (!visible) closeRevokeDialog(); }"
@@ -394,7 +397,7 @@ const hasActiveFilters = computed(() =>
 );
 const delegationTablePrefs = useTablePreferences<DelegationLedgerRow>({
   pageId: "delegation-ledger",
-  schemaVersion: 3,
+  schemaVersion: 4,
   userId: () => auth.user?.id,
   columns: DELEGATION_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: DELEGATION_LEDGER_DEFAULT_SORT

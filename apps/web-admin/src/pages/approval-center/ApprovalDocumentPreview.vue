@@ -1,6 +1,7 @@
 <template>
   <t-dialog
     :visible="visible"
+    attach="body"
     mode="full-screen"
     class="retained-approval-dialog"
     dialog-class-name="retained-approval-viewer"
@@ -15,6 +16,8 @@
     <div
       ref="viewer"
       class="approval-preview"
+      role="dialog"
+      aria-modal="true"
       aria-labelledby="approval-preview-title"
       @keydown.tab.prevent="cycleFocus"
     >
@@ -145,13 +148,15 @@ function openInNewTab() {
 }
 
 function focusViewer() {
-  if (!viewer.value?.contains(window.document.activeElement)) viewer.value?.querySelector("button")?.focus();
+  if (!viewer.value?.contains(window.document.activeElement)) {
+    viewer.value?.querySelector("button")?.focus({ preventScroll: true });
+  }
 }
 function cycleFocus(event: KeyboardEvent) {
   const controls = Array.from(viewer.value?.querySelectorAll<HTMLElement>("button:not([disabled]), [tabindex='0'], summary") ?? []);
   const index = controls.indexOf(window.document.activeElement as HTMLElement);
   const step = event.shiftKey ? -1 : 1;
-  controls[(index + step + controls.length) % controls.length]?.focus();
+  controls[(index + step + controls.length) % controls.length]?.focus({ preventScroll: true });
 }
 
 onMounted(() => {

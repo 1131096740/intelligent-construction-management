@@ -616,7 +616,7 @@ async function submitCorrectionConfirmation() {
   <JgSlideDrawer
     v-model:visible="visible"
     title="施工企业已付金额"
-    size="large"
+    size="xl"
   >
     <div class="construction-paid-drawer jg-surface-panel">
       <div class="construction-paid-drawer__help-row">

@@ -65,7 +65,7 @@ const drawerRef = ref<{ requestClose?: () => void }>();
     ref="drawerRef"
     :visible="visible"
     title="修改历史综合采购申请"
-    size="medium"
+    size="wide"
     :dirty="isDirty"
     :busy="busy"
     :close-on-overlay-click="false"

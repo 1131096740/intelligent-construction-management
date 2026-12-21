@@ -11,10 +11,12 @@ import {
   h,
   nextTick,
   onBeforeUnmount,
+  onBeforeUpdate,
   onMounted,
   onUpdated,
   provide,
   ref,
+  shallowRef,
   unref,
   useAttrs,
   useSlots,
@@ -163,14 +165,99 @@ function scrollKeyboardActiveRowIntoView() {
   });
 }
 
-function activateKeyboardRow(rowIndex: number) {
-  const row = props.data[rowIndex];
+const RESERVED_TOOLBAR_SLOTS = new Set(["toolbar-left", "toolbar-right"]);
+
+function getForwardedTableSlotNames(currentSlots: Record<string, unknown>): string[] {
+  return Object.keys(currentSlots).filter((name) => !RESERVED_TOOLBAR_SLOTS.has(name));
+}
+
+const slotNames = ref<string[]>(getForwardedTableSlotNames(slots));
+const slotNameSet = computed(() => new Set(slotNames.value));
+
+function syncSlotNames() {
+  const next = getForwardedTableSlotNames(slots);
+  const prev = slotNames.value;
+  if (next.length !== prev.length || next.some((name, idx) => name !== prev[idx])) {
+    slotNames.value = next;
+  }
+}
+
+const localPageCurrent = ref(1);
+const localPageSize = ref(0);
+const latestRenderedPageRows = shallowRef<TRow[] | null>(null);
+
+watch(
+  () => props.pagination,
+  (pagination) => {
+    if (!pagination || typeof pagination !== "object") {
+      localPageCurrent.value = 1;
+      localPageSize.value = 0;
+      latestRenderedPageRows.value = null;
+      return;
+    }
+    const pageObj = pagination as {
+      current?: number;
+      defaultCurrent?: number;
+      pageSize?: number;
+      defaultPageSize?: number;
+    };
+    const nextCurrent = Number(pageObj.current ?? pageObj.defaultCurrent ?? 1);
+    const nextPageSize = Number(pageObj.pageSize ?? pageObj.defaultPageSize ?? 0);
+    localPageCurrent.value =
+      Number.isFinite(nextCurrent) && nextCurrent > 0 ? Math.floor(nextCurrent) : 1;
+    localPageSize.value =
+      Number.isFinite(nextPageSize) && nextPageSize > 0 ? Math.floor(nextPageSize) : 0;
+  },
+  { immediate: true, deep: true }
+);
+
+watch(
+  () => props.data,
+  () => {
+    latestRenderedPageRows.value = null;
+  }
+);
+
+const isClientPaginated = computed(() => {
+  if (!props.pagination || typeof props.pagination !== "object") return false;
+  if (props.disableDataPage) return false;
+  return localPageSize.value > 0 && props.data.length > localPageSize.value;
+});
+
+const keyboardPageOffset = computed(() =>
+  isClientPaginated.value ? (localPageCurrent.value - 1) * localPageSize.value : 0
+);
+
+const visibleKeyboardRows = computed<TRow[]>(() => {
+  if (latestRenderedPageRows.value) {
+    return latestRenderedPageRows.value;
+  }
+  if (isClientPaginated.value) {
+    const start = keyboardPageOffset.value;
+    return props.data.slice(start, start + localPageSize.value);
+  }
+  return props.data;
+});
+
+function activateKeyboardRow(activeIdx: number) {
+  const row = visibleKeyboardRows.value[activeIdx];
   if (!row) return;
-  emit("row-activate", { row, rowIndex });
+  const rawIdx = props.data.indexOf(row);
+  const dataRowIndex = rawIdx >= 0 ? rawIdx : keyboardPageOffset.value + activeIdx;
+  emit("row-activate", { row, rowIndex: dataRowIndex });
   const root = regionRef.value;
   if (!root || typeof root.querySelectorAll !== "function") return;
-  const rows = root.querySelectorAll<HTMLElement>("tbody > tr");
-  const targetRow = rows[rowIndex];
+  const activeRowEl =
+    typeof root.querySelector === "function"
+      ? root.querySelector<HTMLElement>("tbody > tr.jg-ledger-table__row--keyboard-active")
+      : null;
+  const targetRow =
+    activeRowEl ??
+    Array.from(root.querySelectorAll<HTMLElement>("tbody > tr")).filter(
+      (tr) =>
+        !tr.classList?.contains("t-table__expanded-row") &&
+        !tr.classList?.contains("t-table__empty-row")
+    )[activeIdx];
   if (!targetRow) return;
   const primaryAction = targetRow.querySelector<HTMLElement>(
     ".jg-business-record-link, a[href], td.jg-col-role--actions button"
@@ -178,8 +265,8 @@ function activateKeyboardRow(rowIndex: number) {
   primaryAction?.click();
 }
 
-const { activeIndex: keyboardActiveIndex } = useListKeyboardNav({
-  itemsCount: () => props.data.length,
+const { activeIndex: keyboardActiveIndex, clearActive: clearKeyboardActive } = useListKeyboardNav({
+  itemsCount: () => visibleKeyboardRows.value.length,
   enabled: () => isActiveKeyboardTable.value && !props.loading,
   onActivate: activateKeyboardRow,
   onActiveChange: (index) => {
@@ -192,13 +279,15 @@ const { activeIndex: keyboardActiveIndex } = useListKeyboardNav({
 const effectiveRowClassName = computed(() => {
   if (keyboardActiveIndex.value < 0) return props.rowClassName;
   const activeIdx = keyboardActiveIndex.value;
+  const activeRow = visibleKeyboardRows.value[activeIdx];
   const baseClassName = props.rowClassName;
   return (context: { row: TRow; rowIndex: number }) => {
     const base =
       typeof baseClassName === "function"
         ? baseClassName(context as never)
         : baseClassName;
-    if (context.rowIndex !== activeIdx) return base ?? "";
+    const isMatch = activeRow ? context.row === activeRow : context.rowIndex === activeIdx;
+    if (!isMatch) return base ?? "";
     if (!base) return "jg-ledger-table__row--keyboard-active";
     if (Array.isArray(base)) return [...base, "jg-ledger-table__row--keyboard-active"];
     return `${String(base)} jg-ledger-table__row--keyboard-active`;
@@ -221,7 +310,7 @@ const effectiveColumns = computed<PrimaryTableCol<TRow>[]>(() => {
     : props.columns ?? [];
   return rawColumns.map((col) => {
     const key = String(col.colKey ?? "");
-    if (!isCopyableColumn(col) || col.cell || (key && slots[key])) {
+    if (!isCopyableColumn(col) || col.cell || (key && slotNameSet.value.has(key))) {
       return col;
     }
     const className = typeof col.className === "string" ? col.className : "";
@@ -320,12 +409,6 @@ const effectiveMaxHeight = computed<string | number | undefined>(() => {
   return undefined;
 });
 
-const RESERVED_TOOLBAR_SLOTS = new Set(["toolbar-left", "toolbar-right"]);
-
-function getForwardedTableSlotNames(currentSlots: Record<string, unknown>): string[] {
-  return Object.keys(currentSlots).filter((name) => !RESERVED_TOOLBAR_SLOTS.has(name));
-}
-
 const rootClasses = computed(() => [
   "jg-ledger-table",
   effectiveDensity.value === "expanded"
@@ -419,6 +502,19 @@ function handleRowDblclick(context: unknown) {
 }
 
 function handlePageChange(pageInfo: unknown, newDataSource?: unknown) {
+  if (pageInfo && typeof pageInfo === "object") {
+    const info = pageInfo as { current?: number; pageSize?: number };
+    const nextCurrent = Number(info.current);
+    const nextPageSize = Number(info.pageSize);
+    if (Number.isFinite(nextCurrent) && nextCurrent > 0) {
+      localPageCurrent.value = Math.floor(nextCurrent);
+    }
+    if (Number.isFinite(nextPageSize) && nextPageSize > 0) {
+      localPageSize.value = Math.floor(nextPageSize);
+    }
+  }
+  latestRenderedPageRows.value = Array.isArray(newDataSource) ? (newDataSource as TRow[]) : null;
+  clearKeyboardActive();
   emit("page-change", pageInfo, newDataSource);
 }
 
@@ -439,6 +535,10 @@ onBeforeUnmount(() => {
   if (activeKeyboardToken.value === instanceKeyboardToken) {
     activeKeyboardToken.value = null;
   }
+});
+
+onBeforeUpdate(() => {
+  syncSlotNames();
 });
 
 onUpdated(() => {
@@ -563,7 +663,7 @@ defineExpose({
         @change="handleTableChange"
       >
         <template
-          v-for="slotName in getForwardedTableSlotNames($slots)"
+          v-for="slotName in slotNames"
           :key="slotName"
           #[slotName]="slotProps"
         >
