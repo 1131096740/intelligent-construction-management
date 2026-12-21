@@ -146,4 +146,43 @@ describe("approvalTimelineForBusiness", () => {
       })
     ]);
   });
+
+  it("filters out legacy and normalized spot_parallel_duty_notification_v1 purchase events", async () => {
+    const prisma = {
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue({ id: "inst-spot-1" }) },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "legacy-purchase-log",
+            action: "system_notification",
+            actorUserId: "applicant-1",
+            comment: null,
+            metadata: { kind: "spot_parallel_duty_notification_v1", event: "queued", phase: "purchase", recipientId: "staff-1" },
+            createdAt: new Date("2026-12-21T01:00:00.000Z")
+          },
+          {
+            id: "new-purchase-log",
+            action: "system_notification",
+            actorUserId: "applicant-1",
+            comment: null,
+            metadata: { kind: "spot_parallel_duty_notification_v1", event: "accepted", phase: "purchase", nodeIndex: 0, recipientId: "staff-1" },
+            createdAt: new Date("2026-12-21T01:01:00.000Z")
+          },
+          {
+            id: "approve-log",
+            action: "approve",
+            actorUserId: "director-1",
+            comment: "同意",
+            metadata: { nodeName: "物资主管" },
+            approvedRoleKey: "material_director",
+            createdAt: new Date("2026-12-21T00:59:00.000Z")
+          }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "director-1", name: "张主管" }]) }
+    };
+
+    const timeline = await approvalTimelineForBusiness(prisma, "spot_procurement_version", "ver-1");
+    expect(timeline.map((item) => item.id)).toEqual(["approve-log"]);
+  });
 });

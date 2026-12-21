@@ -16,7 +16,8 @@ import {
   isParallelApprovalRound,
   isApprovalDutyComplete,
   isParallelDutyNotificationEvent,
-  isRegisteredPaymentExecutionNotificationEvent
+  isRegisteredPaymentExecutionNotificationEvent,
+  isSpotParallelPurchaseNotificationEvent
 } from "./parallel-approval-protocol";
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma, type ApprovalInstance } from "@prisma/client";
@@ -2171,19 +2172,20 @@ export class ApprovalProgressService {
       history: [
         ...logs.filter(log => !["sms_result", "sms_recipient_result", "in_app_result"].includes(String(object(log.metadata).kind)) &&
           !isRegisteredPaymentExecutionNotificationEvent(log) &&
-          !(isParallelDutyNotificationEvent(log) && ["queued", "dispatch_claimed"].includes(String(object(log.metadata).event)))).map(log => {
+          !((isParallelDutyNotificationEvent(log) || isSpotParallelPurchaseNotificationEvent(log)) && ["queued", "dispatch_claimed"].includes(String(object(log.metadata).event)))).map(log => {
             const delegated = delegationAttribution(log);
             const actionKind = object(log.metadata).kind;
-            const actionLabel = isParallelDutyNotificationEvent(log)
+            const isDutyNotice = isParallelDutyNotificationEvent(log) || isSpotParallelPurchaseNotificationEvent(log);
+            const actionLabel = isDutyNotice
               ? ({ accepted: "已提交审批通知", failed: "审批通知发送失败", unknown: "审批通知结果待核对", cancelled: "审批通知已取消" } as Record<string, string>)[String(object(log.metadata).event)] ?? "审批通知"
               : actionKind === "in_app_request"
                 ? "发送站内催办"
                 : ({ submit: "发起申请", resubmit: "重新提交", approve: "同意", reject: "驳回", reject_previous: "退回上一节点", return_to_applicant: "退回申请人", withdraw: "撤回", transfer: "转审", delegate: "委托", remind: "催办", node_skipped: "节点跳过" } as Record<string, string>)[log.action] ?? "流程记录";
             return {
               id: log.id,
-              actor: isParallelDutyNotificationEvent(log) ? { id: "system", name: "系统" } : person(log.actorUserId),
+              actor: isDutyNotice ? { id: "system", name: "系统" } : person(log.actorUserId),
               action: actionLabel,
-              comment: isParallelDutyNotificationEvent(log) ? `${String(object(log.metadata).dutyName)} · ${person(String(object(log.metadata).recipientId)).name}` : log.comment,
+              comment: isDutyNotice ? `${String(object(log.metadata).dutyName)} · ${person(String(object(log.metadata).recipientId)).name}` : log.comment,
               createdAt: log.createdAt.toISOString(),
               ...(delegated ?? {})
             };

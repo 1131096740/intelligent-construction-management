@@ -36,6 +36,16 @@ export function isParallelDutyNotificationEvent(log: { action: string; metadata?
     Number.isInteger(value.nodeIndex) && Number(value.nodeIndex) >= 0;
 }
 
+export function isSpotParallelPurchaseNotificationEvent(log: { action: string; metadata?: unknown }): boolean {
+  const value = log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata) ? log.metadata as Record<string, unknown> : {};
+  return log.action === "system_notification" &&
+    value.kind === SPOT_PARALLEL_NOTIFICATION_KIND &&
+    value.phase === "purchase" &&
+    ["queued", "dispatch_claimed", "accepted", "failed", "unknown", "cancelled"].includes(String(value.event)) &&
+    typeof value.recipientId === "string" && value.recipientId.trim().length > 0 &&
+    (value.nodeIndex === undefined || (Number.isInteger(value.nodeIndex) && Number(value.nodeIndex) >= 0));
+}
+
 export function isRegisteredPaymentExecutionNotificationEvent(log: { action: string; metadata?: unknown }): boolean {
   const value = log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata) ? log.metadata as Record<string, unknown> : {};
   return log.action === "system_notification" &&

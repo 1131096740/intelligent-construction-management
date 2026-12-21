@@ -171,16 +171,86 @@ interface FrozenApprovalRelationship {
 
 const ROLE_LABELS = APPROVAL_PDF_ROLE_LABELS;
 
+const EXTRA_APPROVAL_TITLES: Record<string, string> = {
+  necessary_expense_reserve: "必要费用准备审批单",
+  project_fund_dispute: "项目资金争议审批单",
+  fund_account_balance_registration: "资金账户余额复核单",
+  registered_principal_return: "垫资本金归还审批单",
+  actual_purchase_batch_correction: "实际采购批次更正审批单"
+};
+
+function normalizeApprovalFrozenNodes(businessType: string, frozenNodes: unknown): unknown {
+  if (
+    businessType === "actual_purchase_batch_correction" &&
+    Array.isArray(frozenNodes) &&
+    frozenNodes.length > 0 &&
+    frozenNodes.every(
+      (node) =>
+        node &&
+        typeof node === "object" &&
+        !Array.isArray(node) &&
+        (node as Record<string, unknown>).protocolVersion === 1 &&
+        !("executionMode" in node)
+    )
+  ) {
+    return frozenNodes.map((node) => {
+      const rest = { ...(node as Record<string, unknown>) };
+      delete rest.protocolVersion;
+      return rest;
+    });
+  }
+  return frozenNodes;
+}
+
+function pendingSerialApprovalEvidence<T extends ApprovalEvidenceAction>(
+  frozenNodes: unknown,
+  logs: readonly T[]
+): T[] {
+  if (!Array.isArray(frozenNodes) || !frozenNodes.length) return [];
+  const approvals: T[] = [];
+  for (const log of logs) {
+    if (["submit", "resubmit", "payer_changed_reapproval"].includes(log.action)) {
+      approvals.length = 0;
+    } else if (log.action === "reject_previous") {
+      if (approvals.length > 0) approvals.pop();
+    } else if (["reject", "return_to_applicant", "withdraw", "terminate", "void", "abandon"].includes(log.action)) {
+      approvals.length = 0;
+    } else if (log.action === "approve") {
+      const meta = approvalEvidenceMetadata(log.metadata);
+      if (
+        log.actorUserId &&
+        log.signatureFileIdSnapshot &&
+        log.signatureVersionIdSnapshot &&
+        /^[a-f0-9]{64}$/iu.test(log.signatureSha256Snapshot ?? "") &&
+        typeof meta.approverName === "string" &&
+        meta.approverName.trim()
+      ) {
+        approvals.push(log);
+      }
+    }
+  }
+  return approvals;
+}
+
 function approvalFormEvidence<T extends ApprovalEvidenceAction>(
   instance: { id: string; businessId: string; businessType: string; flowType?: string; frozenNodes: unknown }, status: string, logs: readonly T[]
 ) {
+  const normalizedNodes = normalizeApprovalFrozenNodes(instance.businessType, instance.frozenNodes);
+  if (
+    status === "approval_pending" &&
+    !isParallelApprovalRound(normalizedNodes) &&
+    !hasVersionedApprovalNodes(normalizedNodes)
+  ) {
+    return pendingSerialApprovalEvidence(normalizedNodes, logs);
+  }
   return instance.businessType === "payment_request" && instance.flowType === "payment.approve"
-    ? paymentParallelRoundEvidence(status, instance.frozenNodes, logs, instance)
-    : finalApprovalEvidence(status, instance.frozenNodes, logs);
+    ? paymentParallelRoundEvidence(status, normalizedNodes, logs, instance)
+    : finalApprovalEvidence(status, normalizedNodes, logs);
 }
 
 const BUSINESS_TYPE_LABELS: Record<string, string> = {
   ...ADDITIONAL_APPROVAL_TITLES,
+  ...EXTRA_APPROVAL_TITLES,
   contract_version: "合同审批单",
   settlement: "结算单",
   payment_request: "项目付款审批表",
@@ -787,27 +857,30 @@ export class ApprovalFormService implements OnModuleDestroy {
       if (!instance || (businessType === "expense_claim" && expectedApprovalInstanceId !== undefined &&
           instance.id !== expectedApprovalInstanceId)) return { available: false };
       const pendingContract = businessType === "contract_version" && instance.status === "in_progress";
-      // 新并联机制允许办理中下载当前轮审批单；旧串联在途材料维持原规则。
-      const pendingParallelRound = !pendingContract && !SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType) &&
-        APPROVAL_ROUND_ACTIVE_STATUSES.has(instance.status) && isParallelApprovalRound(instance.frozenNodes);
+      const pendingSpotRound = SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType) &&
+        APPROVAL_ROUND_ACTIVE_STATUSES.has(instance.status);
+      // 老板拍板：全站审批中单据（含串联、并联及全部零采申请/付款）均允许带水印预览与下载。
+      const pendingActiveRound = !pendingContract && !SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType) &&
+        APPROVAL_ROUND_ACTIVE_STATUSES.has(instance.status);
       if (SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)) {
         if (!this.spotAccess || await this.spotAccess.resolveBusinessDownloadAccess(businessType, businessId, actorUserId) !== "allowed") return { available: false };
-      } else if (pendingParallelRound) {
+      } else if (pendingActiveRound) {
         await this.assertCanViewPendingParallelRound(this.prisma, this.files, instance, actorUserId);
       } else await this.files.assertCanDownloadApprovalFormByBusiness(businessType, businessId, actorUserId);
       if (pendingContract) {
         const snapshot = await this.pendingContractRound(businessId, instance);
         if (!snapshot) return { available: false };
       }
-      if (!pendingContract && !pendingParallelRound && instance.status !== "approved" &&
-          !(businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes) && instance.status === "approval_pending")) return { available: false };
+      if (!pendingContract && !pendingActiveRound && !pendingSpotRound && instance.status !== "approved") return { available: false };
       if (instance.status === "approved" && await this.missingRetiredArchiveReason(this.prisma, instance)) return { available: false };
       if (isParallelApprovalRound(instance.frozenNodes)) await this.currentParallelApplication(businessType, businessId);
       const logs = await this.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-      const incomplete = pendingContract || pendingParallelRound ||
-        (businessType === "spot_procurement_version" && instance.status === "approval_pending" && isParallelApprovalRound(instance.frozenNodes));
+      const incomplete = pendingContract || pendingActiveRound || pendingSpotRound;
       approvalFormEvidence(instance, incomplete ? "approval_pending" : instance.status, logs);
       await additionalApprovalFacts(this.prisma, businessType, businessId, logs, instance.id);
+      if (Object.hasOwn(EXTRA_APPROVAL_TITLES, businessType)) {
+        await this.loadExtraApprovalFacts(this.prisma, businessType, businessId);
+      }
       return incomplete ? { available: true, incomplete: true } : { available: true };
     } catch (error) {
       if (error instanceof BadRequestException || error instanceof ForbiddenException || error instanceof ConflictException ||
@@ -912,7 +985,8 @@ export class ApprovalFormService implements OnModuleDestroy {
         let facts: ApprovalBusinessFacts | null = null;
         try {
           approvalFormEvidence(instance, instance.status, logs);
-          facts = await additionalApprovalFacts(this.prisma, instance.businessType, instance.businessId, logs, instance.id);
+          facts = await additionalApprovalFacts(this.prisma, instance.businessType, instance.businessId, logs, instance.id)
+            ?? await this.loadExtraApprovalFacts(this.prisma, instance.businessType, instance.businessId);
           code = facts?.code ?? await this.resolveBusinessCode(this.prisma, instance.businessType, instance.businessId);
         } catch (error) {
           if (!(error instanceof BadRequestException)) throw error;
@@ -1884,10 +1958,12 @@ export class ApprovalFormService implements OnModuleDestroy {
     const currentInstance = await this.prisma.approvalInstance.findFirst({
       where: { businessType, businessId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }]
     });
-    const pendingParallelRound = currentInstance && businessType !== "contract_version" &&
+    const pendingActiveRound = currentInstance && businessType !== "contract_version" &&
       !SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType) &&
-      APPROVAL_ROUND_ACTIVE_STATUSES.has(currentInstance.status) &&
-      isParallelApprovalRound(currentInstance.frozenNodes);
+      APPROVAL_ROUND_ACTIVE_STATUSES.has(currentInstance.status);
+    const pendingSpotRound = currentInstance &&
+      SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType) &&
+      APPROVAL_ROUND_ACTIVE_STATUSES.has(currentInstance.status);
     if (businessType === "contract_version") {
       await this.files.assertCanDownloadContractApprovalForm(businessId, downloaderUserId);
     } else if (SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)) {
@@ -1902,7 +1978,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       if (access !== "allowed") {
         throw new ForbiddenException("当前账号无权下载该零星采购审批单");
       }
-    } else if (pendingParallelRound) {
+    } else if (pendingActiveRound) {
       await this.assertCanViewPendingParallelRound(this.prisma, this.files, currentInstance, downloaderUserId);
     } else {
       await this.files.assertCanDownloadApprovalFormByBusiness(
@@ -1930,7 +2006,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       }
     }
 
-    if (pendingParallelRound && currentInstance) {
+    if (pendingActiveRound && currentInstance) {
       return this.renderPendingParallelApproval(this.prisma, currentInstance, downloaderUserId, resolvedReason, disposition);
     }
 
@@ -1940,7 +2016,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       const downloader = await this.prisma.user.findUnique({ where: { id: downloaderUserId } });
       const incomplete = parallel.status !== "approved";
       const watermark = isPreview
-        ? undefined
+        ? (incomplete ? ["审批未完成 · 仅供查看办理进度"] : undefined)
         : [...(incomplete ? ["审批未完成 · 仅供查看办理进度"] : []), `下载人：${downloader?.name ?? "下载人未读取"}`, formatDateTime(new Date())];
       const input = await this.buildSpotProcurementApprovalFormInput(parallel, watermark);
       let buffer = await renderSpotProcurementApprovalForm(input);
@@ -1952,6 +2028,10 @@ export class ApprovalFormService implements OnModuleDestroy {
       await this.audit.record(this.prisma, { actorUserId: downloaderUserId, action: auditAction, businessType, businessId,
         metadata: { approvalInstanceId: parallel.id, downloadReason: resolvedReason, incomplete } });
       return { buffer, fileName: `${incomplete ? "审批未完成-" : ""}${spotProcurementApprovalFileName(input)}` };
+    }
+
+    if (pendingSpotRound && currentInstance) {
+      return this.renderPendingParallelApproval(this.prisma, currentInstance, downloaderUserId, resolvedReason, disposition);
     }
 
     // 复用归档 PdfDocument 做权限锚点与幂等；其字节为无水印存档件，下载件按下载人重渲染。
@@ -2162,7 +2242,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     const input = await this.buildRenderInput(instance, undefined, undefined, "approval_pending");
     const isPreview = disposition === "inline";
     const watermark = isPreview
-      ? undefined
+      ? ["审批未完成 · 仅供查看办理进度"]
       : ["审批未完成 · 仅供查看办理进度", `下载人：${downloader?.name ?? "下载人未读取"}`, formatDateTime(new Date())];
     const buffer = await this.renderPdf({ ...input, title: `${input.title}（审批未完成）`, incompleteRound: true, watermark });
     const current = await prisma.approvalInstance.findFirst({
@@ -2271,7 +2351,8 @@ export class ApprovalFormService implements OnModuleDestroy {
       }
       approvalActionSetHash = settlementApprovalActionSetHash([submission, ...logs]);
     }
-    const facts = await additionalApprovalFacts(prisma, instance.businessType, instance.businessId, logs, instance.id);
+    const facts = await additionalApprovalFacts(prisma, instance.businessType, instance.businessId, logs, instance.id)
+      ?? await this.loadExtraApprovalFacts(prisma, instance.businessType, instance.businessId);
     const submittedContract = instance.businessType === "contract_version" && instance.status === "approved"
       ? contractRoundSubmissionSnapshot(instance.frozenNodes) : null;
     const frozenContract = pendingContract?.facts ??
@@ -2435,6 +2516,156 @@ export class ApprovalFormService implements OnModuleDestroy {
       } : {}),
       ...(projectFundPlan ? { projectFundPlan } : {})
     };
+  }
+
+  private async loadExtraApprovalFacts(
+    prisma: ApprovalFormClient,
+    businessType: string,
+    businessId: string
+  ): Promise<ApprovalBusinessFacts | null> {
+    if (!Object.hasOwn(EXTRA_APPROVAL_TITLES, businessType)) return null;
+    const title = EXTRA_APPROVAL_TITLES[businessType];
+    const money = (amount: bigint) => `${formatMoneyCentsAsYuan(amount)} 元`;
+    const db = prisma as unknown as Record<
+      string,
+      { findUnique?: (args: Record<string, unknown>) => Promise<Record<string, unknown> | null> } | undefined
+    >;
+    if (businessType === "necessary_expense_reserve") {
+      if (typeof db.projectNecessaryExpenseReserveEntry?.findUnique !== "function") return null;
+      const entry = await db.projectNecessaryExpenseReserveEntry.findUnique({ where: { id: businessId } });
+      if (!entry) throw new BadRequestException("必要费用准备记录不存在");
+      const reserve = entry.reserveId && typeof db.projectNecessaryExpenseReserve?.findUnique === "function"
+        ? await db.projectNecessaryExpenseReserve.findUnique({ where: { id: entry.reserveId } })
+        : null;
+      const projectId = typeof reserve?.projectId === "string" ? reserve.projectId : null;
+      const project = projectId ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
+      const applicant = typeof (entry.submittedByUserId ?? entry.preparedByUserId) === "string"
+        ? await prisma.user.findUnique({ where: { id: String(entry.submittedByUserId ?? entry.preparedByUserId) }, select: { name: true } })
+        : null;
+      const amountCents = typeof entry.amountCents === "bigint" ? entry.amountCents : BigInt(String(entry.amountCents ?? 0));
+      return {
+        title,
+        code: String(reserve?.businessCode ?? businessId),
+        projectId,
+        companyName: String(reserve?.affiliateNameSnapshot ?? ""),
+        applicantName: applicant?.name,
+        summary: [
+          ...(project?.name ? [{ label: "所属项目", value: project.name }] : []),
+          ...(reserve?.title ? [{ label: "准备事项", value: String(reserve.title) }] : []),
+          { label: "变动金额", value: money(amountCents) },
+          { label: "原因说明", value: String(entry.reason ?? "—") },
+          { label: "当前状态", value: String(entry.status ?? "—") }
+        ]
+      };
+    }
+    if (businessType === "project_fund_dispute") {
+      if (typeof db.projectFundDisputeEntry?.findUnique !== "function") return null;
+      const entry = await db.projectFundDisputeEntry.findUnique({ where: { id: businessId } });
+      if (!entry) throw new BadRequestException("项目资金争议记录不存在");
+      const dispute = entry.disputeId && typeof db.projectFundDispute?.findUnique === "function"
+        ? await db.projectFundDispute.findUnique({ where: { id: entry.disputeId } })
+        : null;
+      const projectId = typeof dispute?.projectId === "string" ? dispute.projectId : null;
+      const project = projectId ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
+      const applicant = typeof (entry.submittedByUserId ?? entry.preparedByUserId) === "string"
+        ? await prisma.user.findUnique({ where: { id: String(entry.submittedByUserId ?? entry.preparedByUserId) }, select: { name: true } })
+        : null;
+      const amountCents = typeof entry.amountCents === "bigint" ? entry.amountCents : BigInt(String(entry.amountCents ?? 0));
+      return {
+        title,
+        code: String(dispute?.businessCode ?? dispute?.referenceCode ?? businessId),
+        projectId,
+        companyName: String(dispute?.affiliateNameSnapshot ?? ""),
+        applicantName: applicant?.name,
+        summary: [
+          ...(project?.name ? [{ label: "所属项目", value: project.name }] : []),
+          ...(dispute?.counterpartyNameSnapshot ? [{ label: "对方单位", value: String(dispute.counterpartyNameSnapshot) }] : []),
+          ...(dispute?.referenceCode ? [{ label: "参考编号", value: String(dispute.referenceCode) }] : []),
+          { label: "争议金额", value: money(amountCents) },
+          { label: "当前状态", value: String(entry.status ?? "—") }
+        ]
+      };
+    }
+    if (businessType === "fund_account_balance_registration") {
+      if (typeof db.fundAccountBalanceRegistration?.findUnique !== "function") return null;
+      const row = await db.fundAccountBalanceRegistration.findUnique({ where: { id: businessId } });
+      if (!row) throw new BadRequestException("资金账户余额登记记录不存在");
+      const applicant = typeof row.createdByUserId === "string"
+        ? await prisma.user.findUnique({ where: { id: row.createdByUserId }, select: { name: true } })
+        : null;
+      return {
+        title,
+        code: String(row.evidenceReference ?? `BAL-V${row.version ?? 1}`),
+        projectId: null,
+        companyName: "资金账户余额复核",
+        applicantName: applicant?.name,
+        summary: [
+          { label: "登记版本", value: `第 ${String(row.version ?? 1)} 版` },
+          { label: "截止日期", value: String(row.asOfDate ?? "—") },
+          { label: "登记余额", value: row.balanceYuan != null ? `${String(row.balanceYuan)} 元` : "—" },
+          { label: "对账说明", value: String(row.reconciliationNote ?? "—") },
+          { label: "更正原因", value: String(row.reason ?? "—") },
+          { label: "当前状态", value: String(row.status ?? "—") }
+        ]
+      };
+    }
+    if (businessType === "registered_principal_return") {
+      if (typeof db.registeredPrincipalReturnApplication?.findUnique !== "function") return null;
+      const row = await db.registeredPrincipalReturnApplication.findUnique({ where: { id: businessId } });
+      if (!row) throw new BadRequestException("垫资本金归还申请不存在");
+      const projectId = typeof row.projectId === "string" ? row.projectId : null;
+      const project = projectId ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
+      const applicant = typeof row.createdByUserId === "string"
+        ? await prisma.user.findUnique({ where: { id: row.createdByUserId }, select: { name: true } })
+        : null;
+      return {
+        title,
+        code: `PR-${businessId.slice(0, 8)}`,
+        projectId,
+        companyName: String(row.contributorName ?? "垫资本金归还"),
+        applicantName: applicant?.name,
+        summary: [
+          ...(project?.name ? [{ label: "所属项目", value: project.name }] : []),
+          { label: "出资人/主体", value: String(row.contributorName ?? "—") },
+          { label: "申请归还金额", value: row.requestedYuan != null ? `${String(row.requestedYuan)} 元` : "—" },
+          { label: "批准金额", value: row.approvedYuan != null ? `${String(row.approvedYuan)} 元` : "待批准" },
+          { label: "申请原因", value: String(row.reason ?? "—") },
+          { label: "当前状态", value: String(row.status ?? "—") }
+        ]
+      };
+    }
+    if (businessType === "actual_purchase_batch_correction") {
+      if (typeof db.actualPurchaseBatchCorrection?.findUnique !== "function") return null;
+      const row = await db.actualPurchaseBatchCorrection.findUnique({ where: { id: businessId } });
+      if (!row) throw new BadRequestException("实际采购批次更正记录不存在");
+      const batch = row.batchId && typeof db.actualPurchaseBatch?.findUnique === "function"
+        ? await db.actualPurchaseBatch.findUnique({ where: { id: row.batchId } })
+        : null;
+      const projectId = typeof batch?.projectId === "string" ? batch.projectId : null;
+      const project = projectId ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
+      const applicant = typeof row.requestedByUserId === "string"
+        ? await prisma.user.findUnique({ where: { id: row.requestedByUserId }, select: { name: true } })
+        : null;
+      const orig = typeof row.originalTotalAmountCents === "bigint" ? row.originalTotalAmountCents : BigInt(String(row.originalTotalAmountCents ?? 0));
+      const corrected = typeof row.correctedTotalAmountCents === "bigint" ? row.correctedTotalAmountCents : BigInt(String(row.correctedTotalAmountCents ?? 0));
+      return {
+        title,
+        code: `APBC-${businessId.slice(0, 8)}`,
+        projectId,
+        companyName: String(batch?.supplierName ?? "实际采购更正"),
+        applicantName: applicant?.name,
+        summary: [
+          ...(project?.name ? [{ label: "所属项目", value: project.name }] : []),
+          ...(batch?.supplierName ? [{ label: "供应商", value: String(batch.supplierName) }] : []),
+          { label: "原批次总额", value: money(orig) },
+          { label: "更正后总额", value: money(corrected) },
+          { label: "更正差额", value: money(corrected - orig) },
+          { label: "更正原因", value: String(row.reason ?? "—") },
+          { label: "当前状态", value: String(row.status ?? "—") }
+        ]
+      };
+    }
+    return null;
   }
 
   private async loadProjectFundPlanPdfData(

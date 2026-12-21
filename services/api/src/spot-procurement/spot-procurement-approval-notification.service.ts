@@ -170,7 +170,7 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
     return (await tx.approvalActionLog.createMany({ skipDuplicates: true, data: recipients.map(recipientId => ({
       id: originalId(round.id, "purchase", recipientId),
       approvalInstanceId: round.id, actorUserId: round.applicantUserId, action: "system_notification", metadata: {
-        kind: KIND, event: "queued", phase: "purchase", recipientId, projectId, businessCode, dutyName: "项目物资采购",
+        kind: KIND, event: "queued", phase: "purchase", nodeIndex: 0, recipientId, projectId, businessCode, dutyName: "项目物资采购",
         link: "/零星材料采购"
       }
     })) })).count > 0;
