@@ -377,8 +377,8 @@ test("production IaC templates, scripts, and runbook satisfy all Wave 3B safety 
   assert.match(siteConf, /X-Frame-Options/u);
   assert.match(siteConf, /Referrer-Policy/u);
   assert.match(siteConf, /Permissions-Policy/u);
-  assert.match(siteConf, /Content-Security-Policy-Report-Only/u);
-  assert.doesNotMatch(siteConf, /^\s*add_header\s+Content-Security-Policy\s+"/mu);
+  assert.match(siteConf, /^\s*add_header\s+Content-Security-Policy\s+"/mu);
+  assert.doesNotMatch(siteConf, /Content-Security-Policy-Report-Only/u);
   assert.match(siteConf, /location\s+=\s+\/robots\.txt/u);
   assert.match(siteConf, /Disallow:\s*\//u);
 

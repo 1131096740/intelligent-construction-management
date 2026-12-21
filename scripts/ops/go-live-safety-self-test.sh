@@ -70,11 +70,11 @@ for (const filePath of process.argv.slice(1)) {
   for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i].trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    if (/^add_header\s+Content-Security-Policy\s+/u.test(trimmed)) {
-      console.error(`${filePath}:${i + 1}: enforcing CSP is forbidden until production validation completes`);
+    if (/^add_header\s+Content-Security-Policy-Report-Only\s+/u.test(trimmed)) {
+      console.error(`${filePath}:${i + 1}: CSP Report-Only must be promoted to enforcing Content-Security-Policy`);
       process.exit(1);
     }
-    if (/^add_header\s+Content-Security-Policy-Report-Only\s+/u.test(trimmed)) {
+    if (/^add_header\s+Content-Security-Policy\s+/u.test(trimmed)) {
       const loc = [...stack].reverse().find((b) => b.startsWith("location "));
       if (!loc) {
         console.error(`${filePath}:${i + 1}: CSP must not be declared at top level`);
@@ -100,13 +100,13 @@ for (const filePath of process.argv.slice(1)) {
   }
   for (const loc of requiredLocations) {
     if (!seenLocations.has(loc)) {
-      console.error(`${filePath}: missing CSP Report-Only in ${loc}`);
+      console.error(`${filePath}: missing enforcing CSP in ${loc}`);
       process.exit(1);
     }
   }
 }
 ' "$NGINX_SECURITY_SNIPPET" "$NGINX_SITE_TEMPLATE" ||
-  fail "Nginx CSP templates failed report-only / route-scoping / directive checks"
+  fail "Nginx CSP templates failed enforcing / route-scoping / directive checks"
 
 assert_file() {
   [[ -f "$1" ]] || fail "expected file $1"
