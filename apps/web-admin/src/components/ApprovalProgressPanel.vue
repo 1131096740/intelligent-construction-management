@@ -198,25 +198,19 @@ function selectRecipients(flow: ApprovalProgress, values: Array<string | number>
   selections.value[flow.id] = { token: flow.reminderToken, recipientIds: values.map(String) };
 }
 
-function hasExplicitInAppSupport(flow: ReminderAwareFlow): boolean {
-  return (
-    flow.canInAppRemind === true ||
-    flow.supportsInAppReminder === true ||
-    (Array.isArray(flow.reminderChannels) && flow.reminderChannels.includes("in_app"))
-  );
-}
-
 function isSmsUnavailableReason(reason: string | null | undefined): boolean {
   return Boolean(reason && /短信服务尚未启用|短信.*未配置|短信.*不可用|未启用短信/.test(reason));
 }
 
 function reminderMode(flow: ReminderAwareFlow): ReminderMode {
   if (flow.viewerOnly) return "disabled";
-  if (flow.canRemind && eligibleRecipients(flow).length) return "sms";
+  if (flow.canRemind && eligibleRecipients(flow).length) {
+    if (flow.remindChannel === "in_app") return "in_app";
+    return "sms";
+  }
   if (!isActiveFlow(flow) || !eligibleRecipients(flow).length || cooldownSeconds(flow.nextRemindAt) > 0) {
     return "disabled";
   }
-  if (hasExplicitInAppSupport(flow)) return "in_app";
   if (isSmsUnavailableReason(flow.reminderUnavailableReason)) return "copy_fallback";
   return "disabled";
 }
@@ -470,7 +464,8 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           <t-popconfirm
             v-if="!flow.viewerOnly"
             placement="bottom-right"
-            :confirm-btn="{ content: remindConfirmText(flow), disabled: !selectedRecipients(flow).length || sending }"
+            :disabled="!canTriggerReminder(flow) || !eligibleRecipients(flow).length || sending"
+            :confirm-btn="{ content: remindConfirmText(flow), disabled: !canTriggerReminder(flow) || !selectedRecipients(flow).length || sending }"
             @confirm="remind(flow)"
           >
             <template #content>

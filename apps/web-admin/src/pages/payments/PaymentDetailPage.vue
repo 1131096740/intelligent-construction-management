@@ -182,7 +182,7 @@
         </t-tabs>
       </nav>
 
-      <template v-if="!paymentReviewEnabled && activeTab === 'overview'">
+      <template v-if="activeTab === 'overview'">
         <PaymentDetailOverviewTab
           :business-entry-history="paymentDetail.businessEntryHistory ?? []"
           :overview-meta="paymentOverviewMetaView"

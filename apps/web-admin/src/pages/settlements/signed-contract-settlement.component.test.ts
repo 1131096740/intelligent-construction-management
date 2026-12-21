@@ -172,7 +172,7 @@ describe("SignedContractSettlementPage UX polish", () => {
   });
 
   it("provides collapsible category/deduction/retention calculation and lightweight invoice slot card", () => {
-    expect(page).toContain("结算分类与扣款/质保金辅助核算（选填）");
+    expect(page).toContain("结算分类与扣款/质保金本机试算（仅本地复制，不入库）");
     expect(page).toContain("进度结算");
     expect(page).toContain("完工结算");
     expect(page).toContain("扣款金额（元，选填）");

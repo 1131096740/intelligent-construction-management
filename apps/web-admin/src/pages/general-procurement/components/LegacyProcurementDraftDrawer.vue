@@ -58,14 +58,17 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
   if (!operationAllowed) throw new Error("当前账号不能修改此申请");
   return updateProcurement(id, body);
 }
+const drawerRef = ref<{ requestClose?: () => void }>();
 </script>
 <template>
   <JgSlideDrawer
+    ref="drawerRef"
     :visible="visible"
     title="修改历史综合采购申请"
     size="medium"
     :dirty="isDirty"
     :busy="busy"
+    :close-on-overlay-click="false"
     @close="!busy && emit('update:visible', false)"
   >
     <section class="jg-surface-panel legacy-procurement-panel">
@@ -88,7 +91,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         <t-button
           theme="default"
           :disabled="busy"
-          @click="emit('update:visible', false)"
+          @click="drawerRef?.requestClose ? drawerRef.requestClose() : emit('update:visible', false)"
         >
           取消
         </t-button><t-button

@@ -21032,6 +21032,8 @@
         "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
+        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
+        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
@@ -21067,7 +21069,6 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/fund-flow/FundFlowPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
       ],
       "unreachableConsumers": []

@@ -543,7 +543,7 @@
       >
         <section class="content-panel">
           <SettlementRecoveryLedgerPanel
-            :settlement-id="settlementDetail.id"
+            :settlement-id="settlementDetail.settlementId || settlementDetail.id"
             :can-record="canRecordSettlementRecovery"
             :download-busy="archiveActionBusy === 'download'"
             @download="requestGovernedSettlementFileDownload"

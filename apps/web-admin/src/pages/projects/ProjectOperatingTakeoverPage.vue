@@ -660,7 +660,7 @@ import BusinessMobileCards, { type BusinessMobileCard } from "../../components/B
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { listBusinessParties } from "../../api/contract-workbench.api";
-import { fetchProjectParticipatingCompanyOptions } from "../../api/project-operating-profile.api";
+import { fetchProjectOperatingProfile } from "../../api/project-operating-profile.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
@@ -1542,9 +1542,9 @@ async function activate() {
 
 async function refreshDialogReferenceOptions(projectId: string) {
   if (!projectId) return;
-  const [partyResult, companyResult] = await Promise.allSettled([
+  const [partyResult, profileResult] = await Promise.allSettled([
     listBusinessParties(""),
-    fetchProjectParticipatingCompanyOptions(projectId)
+    fetchProjectOperatingProfile(projectId)
   ]);
   if (selectedProjectId.value !== projectId) return;
   if (partyResult.status === "fulfilled" && Array.isArray(partyResult.value)) {
@@ -1552,10 +1552,12 @@ async function refreshDialogReferenceOptions(projectId: string) {
       .filter((party) => typeof party?.name === "string" && party.name.trim() && (party.status === undefined || party.status === "active"))
       .map((party) => (party.name as string).trim());
   }
-  if (companyResult.status === "fulfilled" && Array.isArray(companyResult.value)) {
-    participatingCompanyNames.value = companyResult.value
-      .map((company) => company.name?.trim() ?? "")
+  if (profileResult.status === "fulfilled" && Array.isArray(profileResult.value?.participatingCompanies)) {
+    const names = profileResult.value.participatingCompanies
+      .filter((company) => company.status !== "inactive")
+      .map((company) => company.companyName?.trim() ?? "")
       .filter(Boolean);
+    participatingCompanyNames.value = Array.from(new Set(names));
   }
 }
 

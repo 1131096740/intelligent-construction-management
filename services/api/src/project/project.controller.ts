@@ -266,7 +266,8 @@ export class ProjectController {
   @RequireScopedPositions(
     ...new Set([
       ...PROJECT_OVERVIEW_READ_POSITION_KEYS,
-      ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS
+      ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
+      "contract_staff" as const
     ])
   )
   getOperatingProfile(

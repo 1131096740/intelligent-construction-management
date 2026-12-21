@@ -613,6 +613,7 @@ async function openEdit(mode: "draft" | "version" = "draft") {
   editForm.note = current.currentVersion.note ?? "";
   editForm.changeReason = "";
   editForm.lines = current.lines.map((line) => ({
+    clientRowKey: line.id || crypto.randomUUID(),
     materialName: line.materialName,
     specification: line.specification ?? "",
     unit: line.unit ?? "",

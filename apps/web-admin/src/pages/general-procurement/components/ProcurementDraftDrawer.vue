@@ -144,6 +144,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     :title="detail ? '修改综合采购申请' : '新建综合采购申请'"
     size="large"
     :busy="busy"
+    :close-on-overlay-click="false"
     @close="close"
   >
     <section class="jg-surface-panel procurement-draft-panel">

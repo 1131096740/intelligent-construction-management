@@ -3860,7 +3860,7 @@ useUnsavedChangesGuard({
 }
 
 @media (max-width: 767px) {
-  .contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--theme-primary) {
+  .contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--variant-base.t-button--theme-primary) {
     display: none;
   }
 

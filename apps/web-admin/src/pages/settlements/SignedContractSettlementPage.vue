@@ -70,7 +70,7 @@
         <div class="signed-settlements__aux">
           <div class="signed-settlements__aux-header">
             <div class="signed-settlements__aux-title">
-              <strong>结算分类与扣款/质保金辅助核算（选填）</strong>
+              <strong>结算分类与扣款/质保金本机试算（仅本地复制，不入库）</strong>
               <t-tag
                 size="small"
                 variant="light"
@@ -156,7 +156,7 @@
               </t-button>
             </div>
             <p class="signed-settlements__aux-hint">
-              说明：此处为制单辅助分类与核算留存，不影响已签结算原本的必填要求。
+              说明：本区与下方发票信息仅用于本机核对试算与复制摘要，不会随草稿提交入库，不影响已签结算原本的必填要求。正式票据请随双方已签附件一并上传。
             </p>
           </div>
         </div>

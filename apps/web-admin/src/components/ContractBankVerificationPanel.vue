@@ -64,17 +64,12 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       :message="error"
     />
     <t-button
+      v-if="data?.canPrepare"
       variant="outline"
       @click="start()"
     >
       提交银行流水核验
     </t-button>
-    <t-input
-      v-if="data?.rows.some(r=>r.canConfirm)"
-      v-model="password"
-      type="password"
-      placeholder="核对原回单前填写当前登录密码"
-    />
     <t-select
       v-model="status"
       :options="[{value:'pending_confirm',label:'待核验'},{value:'confirmed',label:'已核验'},{value:'returned',label:'已退回'},{value:'all',label:'全部状态'}]"

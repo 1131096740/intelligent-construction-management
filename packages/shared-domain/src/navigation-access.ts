@@ -343,6 +343,21 @@ export const NAVIGATION_ENTRY_ACCESS = {
 
   fund_account: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS },
   loan_ledger: { kind: "positions", roles: LOAN_LEDGER_READ_ROLE_KEYS },
+  contract_legacy_debt_offset: {
+    kind: "positions",
+    roles: [
+      "comprehensive_director",
+      "comprehensive_staff",
+      "contract_director",
+      "contract_staff",
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager"
+    ]
+  },
   correction_center: {
     kind: "positions",
     roles: CORRECTION_CENTER_READ_ROLE_KEYS

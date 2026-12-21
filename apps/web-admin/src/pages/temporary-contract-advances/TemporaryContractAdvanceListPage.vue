@@ -1171,6 +1171,12 @@ onMounted(async () => {
               上传急付依据附件
             </t-button>
           </t-upload>
+          <small
+            v-if="!formProjectId"
+            class="temp-advance-field__hint"
+          >
+            请先在上方选择所属项目，再上传急付依据附件。
+          </small>
           <div
             v-if="uploadedAttachments.length"
             class="temp-advance-file-list"

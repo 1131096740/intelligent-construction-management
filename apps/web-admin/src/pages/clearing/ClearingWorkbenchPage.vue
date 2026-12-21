@@ -216,7 +216,7 @@ const requiresAllocation = computed(() =>
     : false
 );
 const caseEntryOptions = computed(() => ({
-  projectId: projectOptions.value,
+  projectId: projectOptions.value.filter((option) => Boolean(option.value)),
   authoritySelectionRef: authorityCaseOptions.value.map((option) => ({
     value: option.selectionRef,
     label: authorityOptionLabel(option)

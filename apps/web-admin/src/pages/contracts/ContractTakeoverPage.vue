@@ -2392,6 +2392,7 @@ onMounted(async () => {
 @media (max-width: 767px) {
   .opening-fields, .summary-grid { grid-template-columns: minmax(0, 1fr); }
   .takeover-header { padding: var(--jg-space-sm); }
+  .takeover-header--sticky { position: static; }
   .filter-select { width: 100%; }
   .takeover-mobile-list { display: grid; gap: var(--jg-space-md); }
   .takeover-mobile-status { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }

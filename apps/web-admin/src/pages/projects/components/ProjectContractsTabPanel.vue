@@ -60,6 +60,7 @@
           label="历史合同接管"
         />
         <JgBusinessRecordLink
+          v-if="canOpenPaymentWorkbench"
           :to="{ path: '/付款工作台', query: { project: projectId } }"
           appearance="button-outline"
           size="small"
@@ -192,7 +193,7 @@
               label="查看办理"
             />
             <JgBusinessRecordLink
-              v-if="row.applicationType === 'outside' && row.status === 'effective' && row.materializedAffiliateFactId"
+              v-if="canOpenPaymentWorkbench && row.applicationType === 'outside' && row.status === 'effective' && row.materializedAffiliateFactId"
               :to="{ path: '/付款工作台', query: { project: projectId, contract: row.materializedAffiliateFactId } }"
               label="发起付款需求"
             />
@@ -208,7 +209,10 @@ import type { DropdownOption, TableSort } from "tdesign-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { getActivePinia } from "pinia";
-import { HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import {
+  HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
+  hasNavigationEntryAccess
+} from "@jiangkong/shared-domain";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import {
   useTablePreferences,
@@ -260,6 +264,11 @@ const canReadHistoricalContractTakeover = computed(() => {
   if (!user) return false;
   const roles = new Set([...(user.globalRoleKeys ?? []), ...(user.roleKeys ?? [])]);
   return HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS.some((role) => roles.has(role));
+});
+const canOpenPaymentWorkbench = computed(() => {
+  const user = auth?.user;
+  if (!user) return false;
+  return hasNavigationEntryAccess("payment_workbench", user.roleKeys, user.globalRoleKeys);
 });
 
 const applications = ref<ExternalContractApplicationListItem[]>([]);

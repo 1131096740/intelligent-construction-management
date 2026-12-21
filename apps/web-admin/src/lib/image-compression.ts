@@ -5,6 +5,11 @@ export const IMAGE_COMPRESSION_QUALITY = 0.85;
 /** 记录已经过默认高保真压缩流程处理的 Blob/File，避免表单选文件与底层 apiFetch 重复二次压缩。 */
 const processedImageBlobs = new WeakSet<Blob>();
 
+/** 将已由前端组件完成高保真压缩（如从本机 IndexedDB 恢复重建）的 Blob/File 标记为已处理，避免底层 apiFetch 二次有损重编码。 */
+export function markImageBlobProcessed(blob: Blob): void {
+  processedImageBlobs.add(blob);
+}
+
 const COMPRESSIBLE_IMAGE_MIMES = new Set([
   "image/jpeg",
   "image/jpg",

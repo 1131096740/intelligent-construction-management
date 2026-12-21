@@ -565,6 +565,7 @@ watch([createForm, entryDefinitions], queueCreateSave, {deep: true, flush: "post
 
 function blankLine(): ProcurementLineDraft {
   return {
+    clientRowKey: crypto.randomUUID(),
     materialName: "",
     specification: "",
     unit: "",
@@ -773,6 +774,10 @@ async function openCreate() {
       if (generation !== createOpenGeneration || current !== recovery || auth.user?.id !== owner || !createVisible.value) return;
       if (saved) {
         Object.assign(createForm, saved.form);
+        createForm.lines = (createForm.lines?.length ? createForm.lines : [blankLine()]).map((row) => ({
+          ...row,
+          clientRowKey: row.clientRowKey || crypto.randomUUID()
+        }));
         createForm.applicationDepartment = cleanDepartmentText(createForm.applicationDepartment);
         localDraftId.value = saved.id;
         submissionUncertain.value = saved.uncertain;
@@ -1595,8 +1600,54 @@ onMounted(() => {
           v-model="createForm.lines"
           @editor-input="createEditorInput"
         />
+        <section class="attachment-section">
+          <div>
+            <h3>现场参考照片（可选）</h3>
+            <p>{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitText }}；仅作申请参考，不作为实际采购凭证。</p>
+            <p
+              v-if="!createForm.projectId"
+              class="attachment-project-hint"
+            >
+              请先在上方选择项目，再上传现场参考照片。
+            </p>
+          </div>
+          <DurableFilePicker
+            ref="photoPicker"
+            v-model="referencePhotoFiles"
+            :owner="auth.user?.id || ''"
+            :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:photo` : ''"
+            :accept="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptAttribute"
+            :limit-bytes="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitBytes"
+            :disabled="createBusy || submissionUncertain || !recoveryReady"
+            :run-mutation="changeAttachments"
+            @busy="fileBusy.photo = $event"
+          />
+        </section>
+        <section class="attachment-section">
+          <div>
+            <h3>报价单、材料清单或其他说明附件（可选）</h3>
+            <p>{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。</p>
+            <p
+              v-if="!createForm.projectId"
+              class="attachment-project-hint"
+            >
+              请先在上方选择项目，再上传报价单或清单附件。
+            </p>
+          </div>
+          <DurableFilePicker
+            ref="quotationPicker"
+            v-model="quotationFiles"
+            :owner="auth.user?.id || ''"
+            :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:quotation` : ''"
+            :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+            :limit-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+            :disabled="createBusy || submissionUncertain || !recoveryReady"
+            :run-mutation="changeAttachments"
+            @busy="fileBusy.quotation = $event"
+          />
+        </section>
         <details class="create-optional-section">
-          <summary>更多选填信息（申请部门、申请人、要求到位日期、预计总金额、用途、备注与附件）</summary>
+          <summary>更多选填信息（申请部门、申请人、要求到位日期、预计总金额、用途与备注）</summary>
           <div class="create-optional-section__body">
             <div class="form-grid">
               <label class="form-field">
@@ -1668,40 +1719,6 @@ onMounted(() => {
                 />
               </label>
             </div>
-            <section class="attachment-section">
-              <div>
-                <h3>报价单、材料清单或其他说明附件（可选）</h3>
-                <p>{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。</p>
-              </div>
-              <DurableFilePicker
-                ref="quotationPicker"
-                v-model="quotationFiles"
-                :owner="auth.user?.id || ''"
-                :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:quotation` : ''"
-                :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-                :limit-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
-                :disabled="createBusy || submissionUncertain || !recoveryReady"
-                :run-mutation="changeAttachments"
-                @busy="fileBusy.quotation = $event"
-              />
-            </section>
-            <section class="attachment-section">
-              <div>
-                <h3>现场参考照片（可选）</h3>
-                <p>{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitText }}；仅作申请参考，不作为实际采购凭证。</p>
-              </div>
-              <DurableFilePicker
-                ref="photoPicker"
-                v-model="referencePhotoFiles"
-                :owner="auth.user?.id || ''"
-                :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:photo` : ''"
-                :accept="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptAttribute"
-                :limit-bytes="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitBytes"
-                :disabled="createBusy || submissionUncertain || !recoveryReady"
-                :run-mutation="changeAttachments"
-                @busy="fileBusy.photo = $event"
-              />
-            </section>
           </div>
         </details>
         <t-alert
@@ -1906,6 +1923,12 @@ onMounted(() => {
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
+}
+
+.attachment-project-hint {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-warning);
+  font-size: var(--jg-font-size-meta);
 }
 
 .create-optional-section {

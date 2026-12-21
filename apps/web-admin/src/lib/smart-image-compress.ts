@@ -6,6 +6,7 @@ export {
   formatByteSize,
   formatCompressionFeedback,
   isCompressibleImageFile,
+  markImageBlobProcessed,
   prepareUploadFormData,
   smartCompressFiles,
   smartCompressImage,

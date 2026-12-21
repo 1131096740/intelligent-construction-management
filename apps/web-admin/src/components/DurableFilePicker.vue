@@ -6,6 +6,7 @@ import { formatFileSize } from "./file-upload-summary.config";
 import { formatUnknownApiError } from "../api/error-message";
 import {
   formatCompressionFeedback,
+  markImageBlobProcessed,
   smartCompressFiles
 } from "../lib/image-compression";
 import type { InlineFileGalleryItem } from "../lib/inline-file-gallery";
@@ -61,10 +62,17 @@ let generation = 0;
 let disposed = false;
 
 function publish() {
-  emit("update:modelValue", files.value.filter((file) => file.bytes).map((file) => ({
-    name: file.name, size: file.size, type: file.type, status: "waiting",
-    raw: Object.assign(new File([file.bytes!], file.name, { type: file.type, lastModified: file.modified }), { uploadRequestKey: file.id })
-  })));
+  emit("update:modelValue", files.value.filter((file) => file.bytes).map((file) => {
+    const rawFile = Object.assign(
+      new File([file.bytes!], file.name, { type: file.type, lastModified: file.modified }),
+      { uploadRequestKey: file.id }
+    );
+    markImageBlobProcessed(rawFile);
+    return {
+      name: file.name, size: file.size, type: file.type, status: "waiting",
+      raw: rawFile
+    };
+  }));
   emit("busy", busy.value || hydrating.value || restoreFailed.value || pending.value);
 }
 async function refresh(owner: string, scope: string, request: number) {
