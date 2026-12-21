@@ -189,4 +189,49 @@ describe("在线合同正文服务", () => {
     expect(pdf.render).toHaveBeenLastCalledWith("<p>打印期间保存的新内容</p>");
     expect(files.uploadPrivateFile).toHaveBeenCalledTimes(1);
   });
+
+  it("拼入 Excel 资质附件时优先复用 getOfficePreviewPdfBuffer 预览缓存", async () => {
+    const { service, version, tx, files, pdf } = fixture();
+    const excelFileId = "f2a4b6c8-1111-4222-8333-444455556666";
+    const previewPdf = Buffer.from("%PDF-preview-cache");
+    const getOfficePreviewPdfBuffer = jest.fn(async () => previewPdf);
+    (files as unknown as { getOfficePreviewPdfBuffer: jest.Mock }).getOfficePreviewPdfBuffer = getOfficePreviewPdfBuffer;
+    (tx.fileObject as unknown as { findMany: jest.Mock }).findMany = jest.fn(async () => [
+      {
+        id: excelFileId,
+        originalName: "报价清单.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        sizeBytes: 1234,
+        contentSha256: "a".repeat(64),
+        objectKey: `uploads/contract-qualification/${ID}/quote.xlsx`
+      }
+    ]);
+    (tx as unknown as { contractDraftAttachment: { findMany: jest.Mock } }).contractDraftAttachment = {
+      findMany: jest.fn(async () => [])
+    };
+    (tx as unknown as { contractFormalFile: { findMany: jest.Mock } }).contractFormalFile = {
+      findMany: jest.fn(async () => [])
+    };
+    version.draftData = {
+      simpleForm: { contractName: "钢材采购合同", taxRatePercent: 13 },
+      simpleQualificationFileIds: [excelFileId]
+    };
+
+    await service.generate(ID, OWNER, {});
+    await service.generatePdf(ID, OWNER);
+
+    expect(getOfficePreviewPdfBuffer).toHaveBeenCalledWith(excelFileId);
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith(excelFileId);
+    expect(pdf.render).toHaveBeenCalledWith(
+      expect.any(String),
+      [
+        {
+          originalName: "报价清单.xlsx",
+          mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          buffer: previewPdf,
+          preConvertedPdf: true
+        }
+      ]
+    );
+  });
 });

@@ -52,12 +52,17 @@ const emit = defineEmits<{
   download: [];
 }>();
 
+const MIN_SCALE = 0.35;
+const MAX_SCALE = 2.5;
+const DEFAULT_FIT_MAX_SCALE = 1;
+const EXPLICIT_FIT_WIDTH_MAX_SCALE = 1.6;
+
 const trayRef = ref<HTMLDivElement | null>(null);
 const canvasMap = new Map<number, HTMLCanvasElement>();
 const pageCount = ref(0);
 const currentPage = ref(1);
 const expanded = ref(false);
-const zoomMode = ref<"fit" | "fit-page" | "manual">("fit");
+const zoomMode = ref<"fit" | "fit-width" | "fit-page" | "manual">("fit");
 const requestedScale = ref(1);
 const renderedScale = ref(1);
 const busy = ref(true);
@@ -166,17 +171,18 @@ function releaseDocument() {
 function resolveRenderScale(base: { width: number; height: number }): number {
   if (zoomMode.value === "manual") return requestedScale.value;
   const containerWidth = Math.max(240, (trayRef.value?.clientWidth ?? base.width) - 48);
-  const fitWidthScale = Math.min(1, Math.max(0.35, containerWidth / base.width));
+  const fitWidthMaxScale = zoomMode.value === "fit-width" ? EXPLICIT_FIT_WIDTH_MAX_SCALE : DEFAULT_FIT_MAX_SCALE;
+  const fitWidthScale = Math.min(fitWidthMaxScale, Math.max(MIN_SCALE, containerWidth / base.width));
   if (zoomMode.value === "fit-page") {
     const maxViewportHeight =
       typeof window !== "undefined" && window.innerHeight > 0
         ? Math.max(360, window.innerHeight - 240)
         : 600;
     const containerHeight = Math.max(320, Math.min(trayRef.value?.clientHeight || maxViewportHeight, maxViewportHeight) - 32);
-    const fitPageScale = Math.min(fitWidthScale, Math.max(0.35, containerHeight / base.height));
-    return Math.max(0.35, Math.floor(fitPageScale * 100) / 100);
+    const fitPageScale = Math.min(fitWidthScale, Math.max(MIN_SCALE, containerHeight / base.height));
+    return Math.max(MIN_SCALE, Math.floor(fitPageScale * 100) / 100);
   }
-  return Math.max(0.35, Math.floor(fitWidthScale * 100) / 100);
+  return Math.max(MIN_SCALE, Math.floor(fitWidthScale * 100) / 100);
 }
 
 async function renderPageToCanvas(
@@ -249,6 +255,7 @@ let activeLazyFlushGeneration: number | null = null;
 async function flushLazyQueue(pdf: PDFDocumentProxy, generation: number) {
   if (activeLazyFlushGeneration === generation) return;
   activeLazyFlushGeneration = generation;
+  let failed = false;
   try {
     while (pendingLazyPages.size > 0 && generation === renderGeneration && pdf === pdfDoc) {
       const [nextPage] = pendingLazyPages;
@@ -264,13 +271,15 @@ async function flushLazyQueue(pdf: PDFDocumentProxy, generation: number) {
   } catch (cause) {
     if (generation !== renderGeneration || pdf !== pdfDoc) return;
     if (cause instanceof Error && cause.name === "RenderingCancelledException") return;
+    failed = true;
+    disconnectLazyObserver();
     error.value = `${previewLabel.value}渲染失败，请点击下载核对原件。`;
     emit("error", error.value);
   } finally {
     if (activeLazyFlushGeneration === generation) {
       activeLazyFlushGeneration = null;
     }
-    if (pendingLazyPages.size > 0 && pdfDoc && generation === renderGeneration) {
+    if (!failed && pendingLazyPages.size > 0 && pdfDoc && generation === renderGeneration) {
       void flushLazyQueue(pdfDoc, renderGeneration);
     }
   }
@@ -280,6 +289,7 @@ function enqueueLazyPage(pageNo: number) {
   const pdf = pdfDoc;
   if (
     !pdf ||
+    error.value ||
     renderedPageSet.has(pageNo) ||
     renderingPageGeneration.get(pageNo) === renderGeneration ||
     pageNo < 1 ||
@@ -444,13 +454,13 @@ function handleTrayScroll() {
 function changeZoom(delta: number) {
   if (busy.value || !pdfDoc) return;
   zoomMode.value = "manual";
-  requestedScale.value = Math.min(2.5, Math.max(0.5, Math.round((renderedScale.value + delta) * 100) / 100));
+  requestedScale.value = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round((renderedScale.value + delta) * 100) / 100));
   void renderAllPages();
 }
 
 function resetFit() {
   if (busy.value || !pdfDoc) return;
-  zoomMode.value = "fit";
+  zoomMode.value = "fit-width";
   void renderAllPages();
 }
 
@@ -491,7 +501,7 @@ onMounted(() => {
       resizeTimer = undefined;
       const width = trayRef.value?.clientWidth ?? 0;
       if (
-        zoomMode.value === "fit" &&
+        (zoomMode.value === "fit" || zoomMode.value === "fit-width") &&
         !busy.value &&
         pdfDoc &&
         width > 0 &&
@@ -574,7 +584,7 @@ onBeforeUnmount(() => {
         <t-button
           size="small"
           variant="text"
-          :disabled="busy || !pageCount || renderedScale <= 0.5"
+          :disabled="busy || !pageCount || renderedScale <= MIN_SCALE"
           @click="changeZoom(-0.25)"
         >
           缩小
@@ -589,7 +599,7 @@ onBeforeUnmount(() => {
         <t-button
           size="small"
           variant="text"
-          :disabled="busy || !pageCount || renderedScale >= 2.5"
+          :disabled="busy || !pageCount || renderedScale >= MAX_SCALE"
           @click="changeZoom(0.25)"
         >
           放大

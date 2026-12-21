@@ -6,6 +6,7 @@ import {
   computeScaledDimensions,
   formatByteSize,
   formatCompressionFeedback,
+  hasCompressibleUploadImage,
   isCompressibleImageFile,
   prepareUploadFormData,
   smartCompressFiles,
@@ -102,6 +103,24 @@ describe("image-compression (smart >500 KB high-fidelity client-side image compr
     expect(kept.compressed).toBe(false);
     expect(kept.skipReason).toBe("keep_original");
     expect(kept.file).toBe(bigPhoto);
+
+    // Once marked keepOriginal, interceptor helpers MUST skip this file silently.
+    const keepForm = new FormData();
+    keepForm.append("file", bigPhoto, bigPhoto.name);
+    expect(hasCompressibleUploadImage(keepForm)).toBe(false);
+    expect(await prepareUploadFormData(keepForm, { decodeImage: decodeSpy })).toBe(keepForm);
+    const repeatDefault = await smartCompressImage(bigPhoto, { decodeImage: decodeSpy });
+    expect(repeatDefault.compressed).toBe(false);
+    expect(repeatDefault.skipReason).toBe("keep_original");
+
+    // Toggling keepOriginal explicitly back to false re-enables compression on the same File instance.
+    const reenabled = await smartCompressImage(bigPhoto, {
+      keepOriginal: false,
+      decodeImage: async () => ({ width: 3200, height: 2400, draw: vi.fn() }),
+      createCanvas: (w, h) => makeFakeCanvas(w, h),
+      encodeCanvas: async () => new Blob([new Uint8Array(400 * 1024)], { type: "image/jpeg" })
+    });
+    expect(reenabled.compressed).toBe(true);
 
     const disabled = await smartCompressImage(bigPhoto, {
       disabled: true,

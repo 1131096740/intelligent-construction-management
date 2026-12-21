@@ -4,10 +4,56 @@ export const IMAGE_COMPRESSION_QUALITY = 0.85;
 
 /** 记录已经过默认高保真压缩流程处理的 Blob/File，避免表单选文件与底层 apiFetch 重复二次压缩。 */
 const processedImageBlobs = new WeakSet<Blob>();
+/** 兼容 FormData.append/entries 克隆 File 实例导致 WeakSet 失配：保留有上限的文件指纹集合。 */
+const processedImageFingerprints = new Set<string>();
+/** 记录调用方显式要求保留原图（keepOriginal: true）的 Blob/File，避免底层 apiFetch 静默二次压缩覆盖。 */
+const keepOriginalImageBlobs = new WeakSet<Blob>();
+const keepOriginalImageFingerprints = new Set<string>();
+const MAX_IMAGE_FINGERPRINT_CACHE = 500;
+
+function fileFingerprint(blob: Blob): string | null {
+  if (typeof File === "undefined" || !(blob instanceof File)) return null;
+  return `${blob.name}\0${blob.size}\0${blob.type}\0${blob.lastModified}`;
+}
+
+function rememberFingerprint(target: Set<string>, blob: Blob): void {
+  const key = fileFingerprint(blob);
+  if (!key) return;
+  if (target.has(key)) target.delete(key);
+  target.add(key);
+  if (target.size > MAX_IMAGE_FINGERPRINT_CACHE) {
+    const oldest = target.values().next().value;
+    if (oldest !== undefined) target.delete(oldest);
+  }
+}
+
+function forgetFingerprint(target: Set<string>, blob: Blob): void {
+  const key = fileFingerprint(blob);
+  if (key) target.delete(key);
+}
+
+function isBlobProcessed(blob: Blob): boolean {
+  if (processedImageBlobs.has(blob)) return true;
+  const key = fileFingerprint(blob);
+  return key !== null && processedImageFingerprints.has(key);
+}
+
+function isBlobKeepOriginal(blob: Blob): boolean {
+  if (keepOriginalImageBlobs.has(blob)) return true;
+  const key = fileFingerprint(blob);
+  return key !== null && keepOriginalImageFingerprints.has(key);
+}
 
 /** 将已由前端组件完成高保真压缩（如从本机 IndexedDB 恢复重建）的 Blob/File 标记为已处理，避免底层 apiFetch 二次有损重编码。 */
 export function markImageBlobProcessed(blob: Blob): void {
   processedImageBlobs.add(blob);
+  rememberFingerprint(processedImageFingerprints, blob);
+}
+
+/** 标记该 Blob/File 按用户选择保留原图，阻止后续 apiFetch 拦截器静默压缩。 */
+export function markImageBlobKeepOriginal(blob: Blob): void {
+  keepOriginalImageBlobs.add(blob);
+  rememberFingerprint(keepOriginalImageFingerprints, blob);
 }
 
 const COMPRESSIBLE_IMAGE_MIMES = new Set([
@@ -296,7 +342,13 @@ export async function smartCompressImage(
     return buildPassthroughResult(file, "non_image");
   }
   if (options.keepOriginal) {
+    keepOriginalImageBlobs.add(file);
+    rememberFingerprint(keepOriginalImageFingerprints, file);
     return buildPassthroughResult(file, "keep_original");
+  }
+  if (options.keepOriginal === false) {
+    keepOriginalImageBlobs.delete(file);
+    forgetFingerprint(keepOriginalImageFingerprints, file);
   }
   const usesDefaultProfile =
     options.thresholdBytes === undefined &&
@@ -306,7 +358,10 @@ export async function smartCompressImage(
     options.createCanvas === undefined &&
     options.encodeCanvas === undefined &&
     options.hasAlpha === undefined;
-  if (usesDefaultProfile && processedImageBlobs.has(file)) {
+  if (options.keepOriginal !== false && isBlobKeepOriginal(file)) {
+    return buildPassthroughResult(file, "keep_original");
+  }
+  if (usesDefaultProfile && isBlobProcessed(file)) {
     return buildPassthroughResult(file, "already_processed");
   }
   const thresholdBytes = options.thresholdBytes ?? IMAGE_COMPRESSION_THRESHOLD_BYTES;
@@ -356,12 +411,12 @@ export async function smartCompressImage(
     const blob = await encodeCanvas(canvas, outputMime, quality);
     if (!blob || blob.size === 0 || blob.size >= file.size) {
       if (usesDefaultProfile) {
-        processedImageBlobs.add(file);
+        markImageBlobProcessed(file);
       }
       return buildPassthroughResult(file, "not_smaller");
     }
     const finalized = finalizeCompressedFile(file, blob, outputMime);
-    processedImageBlobs.add(finalized.file);
+    markImageBlobProcessed(finalized.file);
     return finalized;
   } catch {
     return buildPassthroughResult(file, "decode_or_encode_failed");
@@ -427,7 +482,8 @@ export function hasCompressibleUploadImage(
 ): boolean {
   for (const [, value] of formData.entries()) {
     if (!isFileEntry(value)) continue;
-    if (thresholdBytes === IMAGE_COMPRESSION_THRESHOLD_BYTES && processedImageBlobs.has(value)) {
+    if (isBlobKeepOriginal(value)) continue;
+    if (thresholdBytes === IMAGE_COMPRESSION_THRESHOLD_BYTES && isBlobProcessed(value)) {
       continue;
     }
     if (value.size > thresholdBytes && isCompressibleImageFile(value)) {
@@ -461,7 +517,8 @@ export async function prepareUploadFormData(
   const entries = Array.from(formData.entries());
   const hasCandidate = entries.some(([, value]) => {
     if (!isFileEntry(value)) return false;
-    if (usesDefaultProfile && processedImageBlobs.has(value)) return false;
+    if (options.keepOriginal !== false && isBlobKeepOriginal(value)) return false;
+    if (usesDefaultProfile && isBlobProcessed(value)) return false;
     return value.size > thresholdBytes && isCompressibleImageFile(value);
   });
   if (!hasCandidate) {
@@ -475,7 +532,8 @@ export async function prepareUploadFormData(
       isFileEntry(value) &&
       value.size > thresholdBytes &&
       isCompressibleImageFile(value) &&
-      !(usesDefaultProfile && processedImageBlobs.has(value))
+      !(options.keepOriginal !== false && isBlobKeepOriginal(value)) &&
+      !(usesDefaultProfile && isBlobProcessed(value))
     ) {
       const result = await smartCompressImage(value, options);
       if (result.compressed) {

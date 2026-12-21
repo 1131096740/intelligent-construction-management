@@ -27,6 +27,8 @@ export interface ApiFetchInit extends RequestInit {
   timeoutMs?: number;
   /** Override transient retry count for safe GET requests (defaults to 2; forced to 0 for non-GET or one-shot requests). */
   maxRetries?: number;
+  /** Skip automatic FormData photo compression (e.g. caller explicitly chose keepOriginal). */
+  skipImageCompression?: boolean;
   /** Auth and failure side effects belong only to the originating UI context. */
   responseIsCurrent?: () => boolean;
 }
@@ -180,6 +182,7 @@ export function createApiFetch(
       retryUnauthorized = true,
       timeoutMs = defaultTimeoutMs,
       maxRetries,
+      skipImageCompression = false,
       responseIsCurrent = () => true,
       ...requestInit
     } = init;
@@ -191,6 +194,7 @@ export function createApiFetch(
     const accessToken = bridge.getAccessToken();
     let effectiveBody = requestInit.body;
     const shouldPrepareFormData =
+      !skipImageCompression &&
       typeof FormData !== "undefined" &&
       effectiveBody instanceof FormData &&
       !SKIP_FORMDATA_IMAGE_COMPRESSION_PATH.test(path) &&

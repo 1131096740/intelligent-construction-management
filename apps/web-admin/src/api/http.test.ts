@@ -441,5 +441,13 @@ describe("createApiFetch", () => {
     expect(prepareUploadFormData).toHaveBeenCalledTimes(1);
     const [, sigInit] = fetchImpl.mock.calls[1] as unknown as [RequestInfo | URL, RequestInit];
     expect(sigInit.body).toBe(sigForm);
+
+    // Explicit skipImageCompression opt-out MUST bypass FormData compression.
+    const keepForm = new FormData();
+    keepForm.append("file", new File(["raw"], "original.jpg", { type: "image/jpeg" }));
+    await apiFetch("/files", { method: "POST", body: keepForm, skipImageCompression: true });
+    expect(prepareUploadFormData).toHaveBeenCalledTimes(1);
+    const [, keepInit] = fetchImpl.mock.calls[2] as unknown as [RequestInfo | URL, RequestInit];
+    expect(keepInit.body).toBe(keepForm);
   });
 });

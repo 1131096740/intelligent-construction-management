@@ -431,7 +431,173 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     app.unmount();
     const privatePdfSource = readFileSync(new URL("./PrivatePdfActions.vue", import.meta.url), "utf8");
     expect(privatePdfSource).not.toContain("新标签页阅读");
+    expect(privatePdfSource).toContain(":show-open-in-new-tab=\"false\"");
+    expect(privatePdfSource).toContain(":show-download=\"false\"");
     expect(privatePdfSource).toContain(":allow-download=\"true\"");
+    const approvalDocSource = readFileSync(new URL("../approval/ApprovalDocumentDownload.vue", import.meta.url), "utf8");
+    expect(approvalDocSource).toContain(":show-open-in-new-tab=\"true\"");
+    expect(approvalDocSource).not.toContain(":show-open-new-tab");
+  });
+
+  it("scales up to 160% on explicit fit-width click while keeping default fit at 100%", async () => {
+    const fixture = makePdfFixture(1);
+    pdfjs.getDocument.mockReturnValue(fixture.loadingTask);
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+
+    class WideDivElement {
+      tag = "div";
+      text = "";
+      props: Record<string, unknown> = {};
+      children: TestNode[] = [];
+      parent: TestNode | null = null;
+      clientWidth = 1080;
+      style: Record<string, unknown> = {};
+      width = 0;
+      height = 0;
+      getContext() { return {}; }
+      scrollIntoView = vi.fn();
+      getBoundingClientRect() { return { top: 0 }; }
+    }
+    const wideRenderer = createRenderer<TestNode, TestNode>({
+      createElement: (tag) => (tag === "div" ? (new WideDivElement() as unknown as TestNode) : makeNode(tag)),
+      createText: (text) => makeNode("text", text),
+      createComment: (text) => makeNode("comment", text),
+      insert: (child, parent, anchor) => {
+        if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child);
+        child.parent = parent;
+        const index = anchor ? parent.children.indexOf(anchor) : -1;
+        if (index >= 0) parent.children.splice(index, 0, child);
+        else parent.children.push(child);
+      },
+      remove: (child) => {
+        if (child.parent) {
+          child.parent.children = child.parent.children.filter((item) => item !== child);
+          child.parent = null;
+        }
+      },
+      setText: (target, text) => { target.text = text; },
+      setElementText: (target, text) => { target.text = text; },
+      parentNode: (target) => target.parent,
+      nextSibling: (target) => {
+        const siblings = target.parent?.children ?? [];
+        const index = siblings.indexOf(target);
+        return index >= 0 ? (siblings[index + 1] ?? null) : null;
+      },
+      patchProp: (target, key, _old, value) => { target.props[key] = value; }
+    });
+
+    const root = new WideDivElement() as unknown as TestNode;
+    const app = wideRenderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:wide-explicit", contextLabel: "宽屏适宽.pdf" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(fixture.renderCalls).toEqual([1]);
+    });
+    await flush();
+    expect(textOf(root)).toContain("100%");
+
+    const fitWidthBtn = walk(root).find((node) => node.tag === "button" && textOf(node).trim() === "适宽");
+    expect(fitWidthBtn).toBeDefined();
+    (fitWidthBtn!.props.onClick as () => void)();
+    await vi.waitFor(() => {
+      expect(fixture.renderCalls.length).toBeGreaterThanOrEqual(2);
+    });
+    await flush();
+    // (1080 - 48) / 600 = 1.72 -> capped at 160%.
+    expect(textOf(root)).toContain("160%");
+    app.unmount();
+  });
+
+  it("allows narrow-screen zoom down to 0.35 without jumping to 0.5", async () => {
+    const fixture = makePdfFixture(1);
+    pdfjs.getDocument.mockReturnValue(fixture.loadingTask);
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+
+    class NarrowDivElement {
+      tag = "div";
+      text = "";
+      props: Record<string, unknown> = {};
+      children: TestNode[] = [];
+      parent: TestNode | null = null;
+      clientWidth = 300;
+      style: Record<string, unknown> = {};
+      width = 0;
+      height = 0;
+      getContext() { return {}; }
+      scrollIntoView = vi.fn();
+      getBoundingClientRect() { return { top: 0 }; }
+    }
+    const narrowRenderer = createRenderer<TestNode, TestNode>({
+      createElement: (tag) => (tag === "div" ? (new NarrowDivElement() as unknown as TestNode) : makeNode(tag)),
+      createText: (text) => makeNode("text", text),
+      createComment: (text) => makeNode("comment", text),
+      insert: (child, parent, anchor) => {
+        if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child);
+        child.parent = parent;
+        const index = anchor ? parent.children.indexOf(anchor) : -1;
+        if (index >= 0) parent.children.splice(index, 0, child);
+        else parent.children.push(child);
+      },
+      remove: (child) => {
+        if (child.parent) {
+          child.parent.children = child.parent.children.filter((item) => item !== child);
+          child.parent = null;
+        }
+      },
+      setText: (target, text) => { target.text = text; },
+      setElementText: (target, text) => { target.text = text; },
+      parentNode: (target) => target.parent,
+      nextSibling: (target) => {
+        const siblings = target.parent?.children ?? [];
+        const index = siblings.indexOf(target);
+        return index >= 0 ? (siblings[index + 1] ?? null) : null;
+      },
+      patchProp: (target, key, _old, value) => { target.props[key] = value; }
+    });
+
+    const root = new NarrowDivElement() as unknown as TestNode;
+    const app = narrowRenderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:narrow-pdf", contextLabel: "窄屏样张.pdf" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(fixture.renderCalls).toEqual([1]);
+    });
+    await flush();
+    // (300 - 48) / 600 = 0.42
+    expect(textOf(root)).toContain("42%");
+
+    const zoomOutBtn = walk(root).find((node) => node.tag === "button" && textOf(node).trim() === "缩小");
+    expect(zoomOutBtn).toBeDefined();
+    (zoomOutBtn!.props.onClick as () => void)();
+    await vi.waitFor(() => {
+      expect(fixture.renderCalls.length).toBeGreaterThanOrEqual(2);
+    });
+    await flush();
+    // Must clamp down to 35% instead of jumping UP to 50%!
+    expect(textOf(root)).toContain("35%");
+    app.unmount();
   });
 
   it("lazily renders long PDFs via IntersectionObserver so only visible pages paint on initial load", async () => {
@@ -683,6 +849,132 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     // Page 1 must have rendered strictly ONCE, and zero error alert may be shown.
     expect(renderCalls.filter((pageNo) => pageNo === 1)).toEqual([1]);
     expect(walk(root).find((node) => node.props.class === "pdf-alert")).toBeUndefined();
+
+    app.unmount();
+    await flush();
+  });
+
+  it("stops flushing queued lazy pages after a render error instead of retrying infinitely", async () => {
+    let observerCallback: ((entries: Array<{ isIntersecting: boolean; target: { dataset: { pageWrap: string } } }>) => void) | undefined;
+    const disconnect = vi.fn();
+    const onError = vi.fn();
+    const attemptedPages: number[] = [];
+
+    class FakeDivElement {
+      tag = "div";
+      text = "";
+      props: Record<string, unknown> = {};
+      children: TestNode[] = [];
+      parent: TestNode | null = null;
+      clientWidth = 720;
+      style: Record<string, unknown> = {};
+      width = 0;
+      height = 0;
+      dataset: { pageWrap?: string } = {};
+      getContext() { return {}; }
+      scrollIntoView = vi.fn();
+      getBoundingClientRect() { return { top: 0 }; }
+    }
+    vi.stubGlobal("HTMLDivElement", FakeDivElement);
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: typeof observerCallback) {
+          observerCallback = cb;
+        }
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = disconnect;
+      }
+    );
+    const localRenderer = createRenderer<TestNode, TestNode>({
+      createElement: (tag) => (tag === "div" ? (new FakeDivElement() as unknown as TestNode) : makeNode(tag)),
+      createText: (text) => makeNode("text", text),
+      createComment: (text) => makeNode("comment", text),
+      insert: (child, parent, anchor) => {
+        if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child);
+        child.parent = parent;
+        const index = anchor ? parent.children.indexOf(anchor) : -1;
+        if (index >= 0) parent.children.splice(index, 0, child);
+        else parent.children.push(child);
+      },
+      remove: (child) => {
+        if (child.parent) {
+          child.parent.children = child.parent.children.filter((item) => item !== child);
+          child.parent = null;
+        }
+      },
+      setText: (target, text) => { target.text = text; },
+      setElementText: (target, text) => { target.text = text; },
+      parentNode: (target) => target.parent,
+      nextSibling: (target) => {
+        const siblings = target.parent?.children ?? [];
+        const index = siblings.indexOf(target);
+        return index >= 0 ? (siblings[index + 1] ?? null) : null;
+      },
+      patchProp: (target, key, _old, value) => {
+        target.props[key] = value;
+        if (key === "data-page-wrap" && "dataset" in target) {
+          (target as unknown as FakeDivElement).dataset.pageWrap = String(value ?? "");
+        }
+      }
+    });
+
+    const doc = {
+      numPages: 6,
+      destroy: vi.fn().mockResolvedValue(undefined),
+      getPage: vi.fn(async (pageNo: number) => ({
+        getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+        cleanup: vi.fn(),
+        render: vi.fn(() => {
+          attemptedPages.push(pageNo);
+          if (pageNo >= 2) {
+            return { promise: Promise.reject(new Error("canvas crash")), cancel: vi.fn() };
+          }
+          return { promise: Promise.resolve(), cancel: vi.fn() };
+        })
+      }))
+    };
+    pdfjs.getDocument.mockReturnValue({
+      promise: Promise.resolve(doc),
+      destroy: vi.fn().mockResolvedValue(undefined)
+    });
+
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+    const root = new FakeDivElement() as unknown as TestNode;
+    const app = localRenderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:failing-lazy", contextLabel: "异常长文档.pdf", onError })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", { class: "pdf-alert" }, String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(attemptedPages).toEqual([1]);
+    });
+    await flush();
+
+    // Enqueue pages 2, 3, 4 at once -> page 2 fails and MUST stop the queue without attempting 3/4.
+    observerCallback!([
+      { isIntersecting: true, target: { dataset: { pageWrap: "2" } } },
+      { isIntersecting: true, target: { dataset: { pageWrap: "3" } } },
+      { isIntersecting: true, target: { dataset: { pageWrap: "4" } } }
+    ]);
+    await flush();
+    await vi.waitFor(() => {
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+    await flush();
+
+    expect(attemptedPages).toEqual([1, 2]);
+    expect(disconnect).toHaveBeenCalled();
 
     app.unmount();
     await flush();
