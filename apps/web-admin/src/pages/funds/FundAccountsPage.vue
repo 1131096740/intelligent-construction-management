@@ -393,12 +393,12 @@ async function loadTodoDetails(badges: FundAccountTabBadges = tabBadges.value) {
   const ownRevision = ++todoDetailsRevision;
   const needReturned = canOperateFundTabs.value;
   const failedLabels: string[] = [];
-  const runDetailTask = <T>(
+  const runDetailTask = <T extends { items: unknown[] }>(
     enabled: boolean,
     label: string,
     request: () => Promise<T>,
-    fallback: T
-  ): Promise<{ ok: boolean; value: T }> => {
+    fallback: { items: T["items"] }
+  ): Promise<{ ok: boolean; value: { items: T["items"] } }> => {
     if (!enabled) return Promise.resolve({ ok: true, value: fallback });
     return request().then(
       (value) => ({ ok: true, value }),
@@ -432,13 +432,13 @@ async function loadTodoDetails(badges: FundAccountTabBadges = tabBadges.value) {
         badges.offlineBackfills.pending > 0,
         "待复核线下补录",
         () => fetchOfflinePaidBackfills({ status: "pending_review" }),
-        { items: [] as OfflineBackfillListItem[], canCreate: false }
+        { items: [] as OfflineBackfillListItem[] }
       ),
       runDetailTask(
         needReturned && badges.offlineBackfills.returned > 0,
         "已退回线下补录",
         () => fetchOfflinePaidBackfills({ status: "returned" }),
-        { items: [] as OfflineBackfillListItem[], canCreate: false }
+        { items: [] as OfflineBackfillListItem[] }
       ),
       runDetailTask(
         badges.cashReturns.pending > 0,
@@ -498,13 +498,13 @@ async function loadTodoDetails(badges: FundAccountTabBadges = tabBadges.value) {
         badges.principalBackfills.pending > 0,
         "待复核已归还本金补录",
         () => fetchPrincipalRepaymentBackfills({ status: "pending_review", includeReversed: false }),
-        { items: [] as PrincipalRepaymentBackfillRecord[], readOnly: true }
+        { items: [] as PrincipalRepaymentBackfillRecord[] }
       ),
       runDetailTask(
         needReturned && badges.principalBackfills.returned > 0,
         "已退回已归还本金补录",
         () => fetchPrincipalRepaymentBackfills({ status: "returned", includeReversed: false }),
-        { items: [] as PrincipalRepaymentBackfillRecord[], readOnly: true }
+        { items: [] as PrincipalRepaymentBackfillRecord[] }
       ),
       runDetailTask(
         badges.bankFees.pending > 0,

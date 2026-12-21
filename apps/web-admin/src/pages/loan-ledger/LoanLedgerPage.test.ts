@@ -264,6 +264,7 @@ type PageBindings = {
   handleTabChange: (next: string) => void;
   focusOverdueOutbound: () => void;
   clearOutboundCounterpartyFilter: () => void;
+  resetOutboundFilters: () => void;
 };
 
 let scope: ReturnType<typeof effectScope>;

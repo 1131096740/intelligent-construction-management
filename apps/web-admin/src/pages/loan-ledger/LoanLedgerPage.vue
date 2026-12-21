@@ -119,7 +119,7 @@ const companyTransferFilters = reactive<{
   kind: "" | LoanLedgerCompanyTransferKind;
   onlyOutstanding: boolean;
 }>({
-  keyword: activeTab.value === "company_transfer" ? initialKeyword : "",
+  keyword: activeTab.value === "company_transfers" ? initialKeyword : "",
   kind: "",
   onlyOutstanding: false
 });
