@@ -253,8 +253,8 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
       })
     );
 
-    expect(html).toContain("整单独立预计金额");
-    expect(html).toContain("500.00 元");
+    expect(html).toContain("预计采购金额");
+    expect(html).toContain("¥500.00");
     expect(html).toContain("采购需求清单");
     expect(html).toContain("已发起申请合计");
     expect(html).toContain("累计已实付");

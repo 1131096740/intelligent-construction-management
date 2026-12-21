@@ -16,6 +16,12 @@
     <template #evidenceType="{ row }">
       {{ evidenceTypeLabel(row.evidenceType) }}
     </template>
+    <template #footerSummary>
+      <div class="expense-claim-detail__line-summary">
+        <span>共 {{ lines.length }} 项费用</span>
+        <strong>金额合计：{{ linesTotalDisplay }}</strong>
+      </div>
+    </template>
   </t-table>
   <div
     class="jg-mobile-record-list"
@@ -63,16 +69,25 @@
         </div>
       </dl>
     </t-card>
+    <div
+      v-if="lines.length"
+      class="expense-claim-detail__line-summary expense-claim-detail__line-summary--mobile"
+    >
+      <span>共 {{ lines.length }} 项费用</span>
+      <strong>金额合计：{{ linesTotalDisplay }}</strong>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import { formatBeijingDate } from "../../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../../lib/ledger-plain-text";
+import { formatCentsDisplay, formatYuanDisplay, sumDecimalYuanTexts } from "../../../lib/money";
 import { displayExpenseAmount } from "../expense-claim-money";
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   lines: ExpenseClaimDetailReadModel["lines"];
   scrollX?: number;
   mobileAriaLabel?: string;
@@ -81,6 +96,32 @@ withDefaults(defineProps<{
   scrollX: 1000,
   mobileAriaLabel: "费用明细",
   detailedMobile: false
+});
+
+const linesTotalDisplay = computed(() => {
+  const yuanValues = props.lines
+    .map((line) => line.amountYuan?.trim() ?? null)
+    .filter((value): value is string => Boolean(value));
+  if (yuanValues.length === props.lines.length && yuanValues.length > 0) {
+    const sum = sumDecimalYuanTexts(yuanValues);
+    if (sum !== null) return formatYuanDisplay(sum);
+  }
+  if (props.lines.length > 0) {
+    let totalCents = 0n;
+    let hasCents = false;
+    for (const line of props.lines) {
+      if (line.amountCents !== null && line.amountCents !== undefined && String(line.amountCents).trim() !== "") {
+        try {
+          totalCents += BigInt(String(line.amountCents).trim());
+          hasCents = true;
+        } catch {
+          // ignore invalid cents
+        }
+      }
+    }
+    if (hasCents) return formatCentsDisplay(totalCents.toString());
+  }
+  return "—";
 });
 
 const columns = [
@@ -150,6 +191,28 @@ function evidenceTypeLabel(value: string) {
 
 .expense-claim-detail__line-wide {
   grid-column: 1 / -1;
+}
+
+.expense-claim-detail__line-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  font-size: var(--jg-font-size-body);
+}
+
+.expense-claim-detail__line-summary strong {
+  color: var(--jg-color-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-claim-detail__line-summary--mobile {
+  margin-top: var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
 }
 
 @container jg-page (max-width: 840px) {

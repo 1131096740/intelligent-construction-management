@@ -643,7 +643,8 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
   await expect(page.getByText("当前账号在此单据暂无可办理动作。")).toBeVisible();
   await expect(page.getByText("当前不可办理原因")).toBeVisible();
   await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
-  await expect(page.getByText("E2E-盖章合同.pdf")).toBeVisible();
+  await expect(page.locator(".evidence-main").getByText("E2E-盖章合同.pdf", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-盖章合同.pdf", { exact: true })).toBeVisible();
   await page.locator(".detail-navigation").getByText("关联与审计", { exact: true }).click();
   await expect(page.getByText("审批通过").first()).toBeVisible();
 

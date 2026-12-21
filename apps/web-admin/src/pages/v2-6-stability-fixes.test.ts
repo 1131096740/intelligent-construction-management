@@ -106,4 +106,26 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
     expect(contractOverview).toContain("<JgInlineFileGallery");
     expect(contractOverview).toContain(':items="inlineGalleryItems"');
   });
+
+  it("renders material/expense line tables with totals and line-sum header amounts on approval overview screens", () => {
+    const spotDetail = readSrc("pages/spot-procurement/SpotProcurementDetailPage.vue");
+    expect(spotDetail).toContain('aria-label="采购材料明细表"');
+    expect(spotDetail).toContain("spotLinesEstimatedSummary");
+    expect(spotDetail).toContain("spotHeaderAmountDisplay");
+    expect(spotDetail).toContain("查看原始提交留痕");
+
+    const generalDetail = readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue");
+    expect(generalDetail).toContain("generalHeaderAmountDisplay");
+
+    const generalGrid = readSrc("pages/general-procurement/components/GeneralProcurementRequestGrid.vue");
+    expect(generalGrid).toContain("readonlyTableColumns");
+    expect(generalGrid).toContain("linesEstimatedTotalDisplay");
+
+    const expenseLines = readSrc("pages/expense-claims/components/ExpenseClaimLinesCards.vue");
+    expect(expenseLines).toContain("linesTotalDisplay");
+
+    const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
+    expect(settlementDetail).toContain('aria-label="结算明细概览"');
+    expect(settlementDetail).toContain("查看提交时原始填单留痕");
+  });
 });

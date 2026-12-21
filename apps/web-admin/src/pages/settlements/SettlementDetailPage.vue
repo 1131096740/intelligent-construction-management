@@ -203,30 +203,47 @@
         </section>
 
         <section
+          v-if="settlementLinesView.length"
+          class="content-panel table-panel"
+          aria-label="结算明细概览"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>结算明细（共 {{ settlementLinesView.length }} 项）</h2>
+              <p>金额直接读取提交时记录的含税、不含税和税额明细；人工调整不虚构税额拆分。</p>
+            </div>
+          </header>
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="settlementLineColumns"
+            :data="settlementLinesView"
+          />
+        </section>
+
+        <section
           v-if="settlementDetail.businessEntryHistory?.length"
           class="content-panel"
           aria-label="结算提交记录"
         >
-          <header class="section-heading">
-            <div>
-              <h2>提交记录</h2>
-              <p>按提交时冻结的字段定义和值展示，不跟随后续单据修改。</p>
+          <details class="detail-snapshot-collapse">
+            <summary>查看提交时原始填单留痕（共 {{ settlementDetail.businessEntryHistory.length }} 条）</summary>
+            <div class="entry-history">
+              <section
+                v-for="snapshot in settlementDetail.businessEntryHistory"
+                :key="`${snapshot.sceneKey}:${snapshot.revision}:${snapshot.frozenAt}`"
+                class="entry-history__item"
+              >
+                <p>{{ snapshot.definition.name }} · {{ formatFrozenAt(snapshot.frozenAt) }}</p>
+                <BusinessEntryGrid
+                  :definition="snapshot.definition"
+                  :model-value="[frozenSnapshotDraft(snapshot)]"
+                  :readonly="true"
+                />
+              </section>
             </div>
-          </header>
-          <div class="entry-history">
-            <section
-              v-for="snapshot in settlementDetail.businessEntryHistory"
-              :key="`${snapshot.sceneKey}:${snapshot.revision}:${snapshot.frozenAt}`"
-              class="entry-history__item"
-            >
-              <p>{{ snapshot.definition.name }} · {{ formatFrozenAt(snapshot.frozenAt) }}</p>
-              <BusinessEntryGrid
-                :definition="snapshot.definition"
-                :model-value="[frozenSnapshotDraft(snapshot)]"
-                :readonly="true"
-              />
-            </section>
-          </div>
+          </details>
         </section>
 
         <section class="content-panel">
@@ -1752,6 +1769,17 @@ onBeforeUnmount(() => {
   .info-list {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.detail-snapshot-collapse summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.detail-snapshot-collapse[open] summary {
+  margin-bottom: var(--jg-space-sm);
 }
 
 @media (max-width: 1023px) {

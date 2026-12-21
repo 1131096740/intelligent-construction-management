@@ -309,19 +309,16 @@
           class="content-panel"
           aria-label="合同提交记录"
         >
-          <header class="section-heading">
-            <div>
-              <h2>提交记录</h2>
-              <p>按合同提交时冻结的字段定义和值展示。</p>
-            </div>
-          </header>
-          <BusinessEntryGrid
-            v-for="entry in contractDetail.businessEntrySubmissions"
-            :key="`${entry.approvalInstanceId}:${entry.snapshot.sceneKey}:${entry.snapshot.target.entityType}:${entry.snapshot.target.entityId}:${entry.snapshot.revision}`"
-            :definition="entry.snapshot.definition"
-            :model-value="[frozenSnapshotDraft(entry.snapshot)]"
-            :readonly="true"
-          />
+          <details class="detail-snapshot-collapse">
+            <summary>查看提交时原始填单留痕（共 {{ contractDetail.businessEntrySubmissions.length }} 条）</summary>
+            <BusinessEntryGrid
+              v-for="entry in contractDetail.businessEntrySubmissions"
+              :key="`${entry.approvalInstanceId}:${entry.snapshot.sceneKey}:${entry.snapshot.target.entityType}:${entry.snapshot.target.entityId}:${entry.snapshot.revision}`"
+              :definition="entry.snapshot.definition"
+              :model-value="[frozenSnapshotDraft(entry.snapshot)]"
+              :readonly="true"
+            />
+          </details>
         </section>
 
         <div class="business-boundary">
@@ -3976,6 +3973,17 @@ useUnsavedChangesGuard({
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+.detail-snapshot-collapse summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.detail-snapshot-collapse[open] summary {
+  margin-bottom: var(--jg-space-sm);
 }
 
 @container jg-page (max-width: 960px) {
