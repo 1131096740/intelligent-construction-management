@@ -15,9 +15,12 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     expect(source).toContain('normalizeLegacyProject: () => ""');
   });
 
-  it("reorders default visible columns so key decision fields fit within 1440px first screen", () => {
-    expect(source).toContain("schemaVersion: 2");
+  it("reorders default visible columns and keeps project/payee/handler visible by default", () => {
+    expect(source).toContain("schemaVersion: 3");
     expect(source).toContain("approvalCenterDesktopColumns.value");
+    expect(source).toContain("projectName: { defaultVisible: true, defaultWidth: 180, minWidth: 140 }");
+    expect(source).toContain("payeeName: { defaultVisible: true, defaultWidth: 164, minWidth: 132 }");
+    expect(source).toContain("handlerName: { defaultVisible: true, defaultWidth: 116, minWidth: 96 }");
     const orderMatch = source.match(
       /const APPROVAL_CENTER_FIRST_SCREEN_ORDER = \[([\s\S]*?)\];/
     );
@@ -33,16 +36,14 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
       "submittedAt"
     ]);
     expect(order.at(-1)).toBe("operation");
-
-    const defaultWidths = [148, 108, 128, 132, 204, 104, 138, 148];
-    const totalVisibleWidth = defaultWidths.reduce((sum, width) => sum + width, 0);
-    expect(totalVisibleWidth).toBeLessThanOrEqual(1160);
+    expect(source).not.toContain('v-show="!compactRecords || mobileFiltersExpanded"');
   });
 
   it("hides continuous approval controls and empty quick filter capsules when pending approval count is zero", () => {
     expect(source).toContain("showContinuousApprovalControls");
     expect(source).toContain("pendingApprovalTotal.value > 0");
-    expect(source).toContain('v-if="showAnyQuickChips"');
+    expect(source).toContain('v-if="!compactRecords && showAnyQuickChips"');
+    expect(source).toContain('v-if="compactRecords && showAnyQuickChips"');
     expect(source).toContain('v-if="showOverdueQuickChip"');
     expect(source).toContain('v-if="showApprovalGroupQuickChip"');
     expect(source).toContain('v-if="showReviewGroupQuickChip"');

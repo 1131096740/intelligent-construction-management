@@ -58,47 +58,25 @@
       </template>
 
       <template #toolbar>
-        <div
-          v-if="compactRecords"
-          class="approval-mobile-filter-bar"
+        <JgFilterBar
+          v-model:keyword="filters.keyword"
+          v-model:expanded="filtersOpen"
+          filter-mode="client-all"
+          embedded
+          keyword-placeholder="搜索事由、单号、项目、经办人或收款人"
+          keyword-aria-label="搜索审批事由、单号、项目、经办人或收款人"
+          :active-filter-count="activeAdvancedFilterCount"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasAnyFilter"
+          :show-reset="true"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
         >
-          <t-button
-            variant="outline"
-            size="medium"
-            class="approval-mobile-filter-toggle"
-            :aria-expanded="mobileFiltersExpanded"
-            @click="mobileFiltersExpanded = !mobileFiltersExpanded"
-          >
-            {{ mobileFiltersExpanded
-              ? `收起筛选条件（已选 ${activeFilterCountWithKeyword} 项）`
-              : `筛选条件（已选 ${activeFilterCountWithKeyword} 项）` }}
-          </t-button>
-          <t-button
-            v-if="hasAnyFilter"
-            variant="text"
-            size="medium"
-            @click="resetFilters"
-          >
-            重置
-          </t-button>
-        </div>
-        <div v-show="!compactRecords || mobileFiltersExpanded">
-          <JgFilterBar
-            v-model:keyword="filters.keyword"
-            v-model:expanded="filtersOpen"
-            filter-mode="client-all"
-            embedded
-            keyword-placeholder="搜索事由、单号、项目、经办人或收款人"
-            keyword-aria-label="搜索审批事由、单号、项目、经办人或收款人"
-            :active-filter-count="activeAdvancedFilterCount"
-            :active-chips="activeFilterChips"
-            :has-active-filters="hasAnyFilter"
-            :show-reset="true"
-            @reset="resetFilters"
-            @remove-chip="removeFilterChip"
-          >
           <template #primary>
-            <div class="approval-filter-select">
+            <div
+              v-if="!compactRecords"
+              class="approval-filter-select"
+            >
               <t-select
                 v-model="filters.projectName"
                 :options="filterOptions.projects.map(value => ({ label: value, value }))"
@@ -109,7 +87,10 @@
                 aria-label="按项目筛选"
               />
             </div>
-            <div class="approval-filter-select">
+            <div
+              v-if="!compactRecords"
+              class="approval-filter-select"
+            >
               <t-select
                 v-model="filters.businessType"
                 :options="filterOptions.businessTypes.map(value => ({ label: value, value }))"
@@ -131,7 +112,7 @@
               />
             </div>
             <t-space
-              v-if="showAnyQuickChips"
+              v-if="!compactRecords && showAnyQuickChips"
               size="small"
               class="approval-quick-chips"
               role="group"
@@ -167,6 +148,36 @@
             </t-space>
           </template>
           <template #advanced>
+            <div
+              v-if="compactRecords"
+              class="approval-advanced-field"
+            >
+              <span class="approval-advanced-field__label">项目</span>
+              <t-select
+                v-model="filters.projectName"
+                :options="filterOptions.projects.map(value => ({ label: value, value }))"
+                size="medium"
+                filterable
+                clearable
+                placeholder="全部项目"
+                aria-label="按项目筛选"
+              />
+            </div>
+            <div
+              v-if="compactRecords"
+              class="approval-advanced-field"
+            >
+              <span class="approval-advanced-field__label">业务类型</span>
+              <t-select
+                v-model="filters.businessType"
+                :options="filterOptions.businessTypes.map(value => ({ label: value, value }))"
+                size="medium"
+                filterable
+                clearable
+                placeholder="全部业务类型"
+                aria-label="按业务类型筛选"
+              />
+            </div>
             <div class="approval-advanced-field">
               <span class="approval-advanced-field__label">经办人 / 申请人</span>
               <t-select
@@ -179,9 +190,43 @@
                 aria-label="按经办人或申请人筛选"
               />
             </div>
+            <t-space
+              v-if="compactRecords && showAnyQuickChips"
+              size="small"
+              class="approval-quick-chips"
+              role="group"
+              aria-label="审批快捷筛选"
+            >
+              <t-button
+                v-if="showOverdueQuickChip"
+                size="small"
+                :variant="filters.overdueOnly ? 'base' : 'outline'"
+                :theme="filters.overdueOnly ? 'danger' : 'default'"
+                @click="toggleOverduePreset"
+              >
+                只看逾期
+              </t-button>
+              <t-button
+                v-if="showApprovalGroupQuickChip"
+                size="small"
+                :variant="filters.actionGroup === 'approval' ? 'base' : 'outline'"
+                :theme="filters.actionGroup === 'approval' ? 'primary' : 'default'"
+                @click="applyApprovalActionPreset('approval')"
+              >
+                待审批（{{ pendingActionGroupCounts.approval }}）
+              </t-button>
+              <t-button
+                v-if="showReviewGroupQuickChip"
+                size="small"
+                :variant="filters.actionGroup === 'review' ? 'base' : 'outline'"
+                :theme="filters.actionGroup === 'review' ? 'primary' : 'default'"
+                @click="applyApprovalActionPreset('review')"
+              >
+                待复核/归档（{{ pendingActionGroupCounts.review }}）
+              </t-button>
+            </t-space>
           </template>
-          </JgFilterBar>
-        </div>
+        </JgFilterBar>
       </template>
 
       <div :aria-busy="activeLoading">
@@ -759,7 +804,6 @@ const initialQuery = readApprovalCenterQuery(route.query as Record<string, unkno
 const activeView = ref<ApprovalCenterTabKey>(initialQuery.view);
 const filters = ref<ApprovalCenterFilters>({ ...initialQuery.filters });
 const filtersOpen = ref(false);
-const mobileFiltersExpanded = ref(false);
 const compactRecords = useCompactViewport();
 
 const syncedApprovalKeyword = computed({
@@ -864,9 +908,9 @@ const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
   summary: { defaultWidth: 204, minWidth: 160 },
   businessTypeLabel: { defaultWidth: 104, minWidth: 92 },
   submittedAt: { defaultWidth: 138, minWidth: 124 },
-  projectName: { defaultVisible: false, defaultWidth: 180, minWidth: 140 },
-  payeeName: { defaultVisible: false, defaultWidth: 164, minWidth: 132 },
-  handlerName: { defaultVisible: false, defaultWidth: 116, minWidth: 96 },
+  projectName: { defaultVisible: true, defaultWidth: 180, minWidth: 140 },
+  payeeName: { defaultVisible: true, defaultWidth: 164, minWidth: 132 },
+  handlerName: { defaultVisible: true, defaultWidth: 116, minWidth: 96 },
   operation: { defaultWidth: 148, minWidth: 136 }
 };
 const APPROVAL_CENTER_FIRST_SCREEN_ORDER = [
@@ -896,7 +940,7 @@ const approvalCenterDesktopColumns = computed(() => {
 
 const tablePrefs = useTablePreferences<ApprovalCenterRow>({
   pageId: "approval-center",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: approvalCenterDesktopColumns.value
 });
@@ -1131,9 +1175,18 @@ const approvalLedgerTabs = computed<JgLedgerCardTab[]>(() =>
   }))
 );
 
-const activeAdvancedFilterCount = computed(() =>
-  [filters.value.applicantName].filter(Boolean).length
-);
+const activeAdvancedFilterCount = computed(() => {
+  const fields = compactRecords.value
+    ? [
+        filters.value.projectName,
+        filters.value.businessType,
+        filters.value.applicantName,
+        isWorkItemView.value && filters.value.overdueOnly,
+        activeView.value === "pendingApproval" && filters.value.actionGroup !== "all"
+      ]
+    : [filters.value.applicantName];
+  return fields.filter(Boolean).length;
+});
 
 const activeFilterCount = computed(() => [
   filters.value.projectName,
@@ -1143,10 +1196,6 @@ const activeFilterCount = computed(() => [
   isWorkItemView.value && filters.value.overdueOnly,
   activeView.value === "pendingApproval" && filters.value.actionGroup !== "all"
 ].filter(Boolean).length);
-
-const activeFilterCountWithKeyword = computed(
-  () => activeFilterCount.value + (filters.value.keyword.trim() ? 1 : 0)
-);
 
 const hasAnyFilter = computed(() => Boolean(filters.value.keyword.trim() || activeFilterCount.value));
 
@@ -1532,19 +1581,6 @@ p {
   align-items: center;
   justify-content: flex-end;
   gap: var(--jg-space-sm);
-}
-
-.approval-mobile-filter-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
-}
-
-.approval-mobile-filter-toggle {
-  flex: 1 1 auto;
-  min-height: 44px;
 }
 
 .approval-mobile-cards {

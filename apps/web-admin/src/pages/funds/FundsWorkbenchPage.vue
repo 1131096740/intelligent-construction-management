@@ -169,25 +169,25 @@ const DEFAULT_FUNDS_SORT: PersonalTableSort = {
 };
 
 const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = [
-  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 48, align: "center", resizable: false },
-  { key: "code", label: "业务编号", required: true, defaultWidth: 148, cellRole: "code" },
-  { key: "source", label: "来源", defaultWidth: 96, cellRole: "short" },
-  { key: "project", label: "项目 / 来源单据", defaultWidth: 148, cellRole: "full-name" },
-  { key: "progress", label: "金额进度", defaultWidth: 176, cellRole: "money", align: "right", sortable: true },
-  { key: "reason", label: "付款事由", defaultWidth: 132, cellRole: "summary" },
-  { key: "payeeName", label: "收款对象", defaultWidth: 128, cellRole: "full-name" },
-  { key: "status", label: "状态", defaultWidth: 104, cellRole: "short" },
-  { key: "payerName", label: "我方付款主体", defaultVisible: false, defaultWidth: 148, cellRole: "full-name" },
-  { key: "handlerName", label: "经办人", defaultVisible: false, defaultWidth: 108, cellRole: "short" },
-  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultVisible: false, defaultWidth: 136, cellRole: "short" },
-  { key: "createdAt", label: "提交时间", defaultVisible: false, defaultWidth: 148, cellRole: "time", sortable: true },
-  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 148, cellRole: "time", sortable: true },
-  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 136, cellRole: "actions", resizable: false }
+  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 56, align: "center", resizable: false },
+  { key: "code", label: "业务编号", required: true, defaultWidth: 160, cellRole: "code" },
+  { key: "source", label: "来源", defaultWidth: 140, cellRole: "short" },
+  { key: "project", label: "项目 / 来源单据", defaultWidth: 240, cellRole: "full-name" },
+  { key: "progress", label: "金额进度", defaultWidth: 200, cellRole: "money", align: "right", sortable: true },
+  { key: "reason", label: "付款事由", defaultWidth: 280, cellRole: "summary" },
+  { key: "payeeName", label: "收款对象", defaultWidth: 170, cellRole: "full-name" },
+  { key: "status", label: "状态", defaultWidth: 120, cellRole: "short" },
+  { key: "payerName", label: "我方付款主体", defaultVisible: true, defaultWidth: 170, cellRole: "full-name" },
+  { key: "handlerName", label: "经办人", defaultVisible: true, defaultWidth: 140, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultVisible: true, defaultWidth: 160, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultVisible: true, defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 165, cellRole: "actions", resizable: false }
 ];
 
 const tablePrefs = useTablePreferences<FundsWorkbenchItem>({
   pageId: "funds-workbench",
-  schemaVersion: 4,
+  schemaVersion: 5,
   userId: () => auth.user?.id,
   columns: FUNDS_WORKBENCH_COLUMNS,
   defaultSort: DEFAULT_FUNDS_SORT

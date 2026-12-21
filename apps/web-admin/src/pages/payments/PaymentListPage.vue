@@ -218,7 +218,7 @@
                 data-testid="payment-list-plan-tag"
               >
                 <JgBusinessRecordLink
-                  :new-tab="true"
+                  :new-tab="false"
                   business-type="project_fund_plan"
                   :record-id="row.paymentPlanId"
                   :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
@@ -371,7 +371,7 @@
               <div class="payment-mobile-plan-ref">
                 <JgBusinessRecordLink
                   v-if="row.paymentPlanId"
-                  :new-tab="true"
+                  :new-tab="false"
                   business-type="project_fund_plan"
                   :record-id="row.paymentPlanId"
                   :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
@@ -607,7 +607,7 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
 const activeView = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
 const paymentTablePrefs = useTablePreferences<PaymentLedgerRow>({
   pageId: "payment-ledger",
-  schemaVersion: 5,
+  schemaVersion: 6,
   userId: () => auth.user?.id,
   columns: PAYMENT_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: DEFAULT_PAYMENT_LEDGER_SORT
@@ -630,25 +630,22 @@ const lifecycleSummary = ref({
 });
 const lifecycleMeta = ref({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
 
-const partiallyPaidCount = computed(() => {
+const partiallyPaidCount = computed<number | null>(() => {
+  const serverCount = (ledgerSummary.value as { partiallyPaid?: unknown }).partiallyPaid;
+  if (typeof serverCount === "number" && Number.isFinite(serverCount) && serverCount >= 0) {
+    return serverCount;
+  }
   if (
     activeView.value === "formal_ledger" &&
-    lifecycleMeta.value.total > 0 &&
     paymentLedgerRows.value.length === lifecycleSummary.value.formal_ledger
   ) {
     return paymentLedgerRows.value.filter((row) => row.paymentStatus === "部分付款").length;
   }
-  return Math.max(
-    0,
-    lifecycleSummary.value.formal_ledger -
-      ledgerSummary.value.pendingApproval -
-      ledgerSummary.value.pendingPayment -
-      ledgerSummary.value.paid
-  );
+  return null;
 });
 
 const summaryValues = computed(() => {
-  const values = [
+  const values: Array<string | number | null> = [
     `¥${centsTextToYuanText(ledgerSummary.value.formalRequestedAmountCents)}`,
     `¥${centsTextToYuanText(ledgerSummary.value.formalPaidAmountCents)}`,
     ledgerSummary.value.pendingApproval,
@@ -659,7 +656,7 @@ const summaryValues = computed(() => {
 
   return paymentSummaryItems.map((item, index) => ({
     ...item,
-    value: errorMessage.value ? "—" : String(values[index] ?? 0)
+    value: errorMessage.value || values[index] === null ? "—" : String(values[index] ?? 0)
   }));
 });
 const filteredPaymentLedgerRows = computed(() => paymentLedgerRows.value);
