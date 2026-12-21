@@ -65,9 +65,19 @@ const readonlyTableRows = computed(() =>
     note: line.note || "—"
   }))
 );
-const linesEstimatedTotalDisplay = computed(() => {
-  const total = sumDecimalYuanTexts(props.lines.map((line) => resolveLineEstimatedRaw(line)));
-  return total ? formatYuanDisplay(total) : "待采购核价";
+const linesEstimatedSummary = computed(() => {
+  const lineAmounts = props.lines.map((line) => resolveLineEstimatedRaw(line));
+  const pricedCount = lineAmounts.filter((item): item is string => Boolean(item)).length;
+  const total = sumDecimalYuanTexts(lineAmounts);
+  const label = pricedCount > 0 && pricedCount < props.lines.length
+    ? `已核价 ${pricedCount}/${props.lines.length} 项小计`
+    : "预计金额合计";
+  return {
+    pricedCount,
+    itemCount: props.lines.length,
+    label,
+    totalDisplay: total ? formatYuanDisplay(total) : "待采购核价"
+  };
 });
 function copyLine(index: number) {
   if (props.readonly) return;
@@ -153,7 +163,7 @@ function update(rows: JgBusinessGridRow[]) {
         <template #footerSummary>
           <div class="request-grid__summary">
             <span>共 {{ lines.length }} 项采购需求</span>
-            <strong>预计金额合计：{{ linesEstimatedTotalDisplay }}</strong>
+            <strong>{{ linesEstimatedSummary.label }}：{{ linesEstimatedSummary.totalDisplay }}</strong>
           </div>
         </template>
       </t-table>
@@ -315,7 +325,7 @@ function update(rows: JgBusinessGridRow[]) {
           class="request-grid__summary request-grid__summary--mobile"
         >
           <span>共 {{ lines.length }} 项采购需求</span>
-          <strong>预计金额合计：{{ linesEstimatedTotalDisplay }}</strong>
+          <strong>{{ linesEstimatedSummary.label }}：{{ linesEstimatedSummary.totalDisplay }}</strong>
         </div>
       </template>
     </div>

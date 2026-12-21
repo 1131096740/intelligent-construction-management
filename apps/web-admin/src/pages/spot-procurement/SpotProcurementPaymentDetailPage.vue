@@ -727,6 +727,76 @@ function money(value: string | null | undefined) {
   try { return `¥${centsTextToYuanText(value)}`; } catch { return "金额异常"; }
 }
 
+const CENTS_INT_TEXT_PATTERN = /^-?\d+$/u;
+
+function summarizePaymentLinesCents(
+  lines: ReadonlyArray<{ amountCents?: string | null }>,
+  approvalAmountCents: string | null | undefined
+): { label: string; value: string; approvalHint: string } {
+  let sumCents = 0n;
+  let pricedCount = 0;
+  let invalidCount = 0;
+  for (const line of lines) {
+    const raw = typeof line.amountCents === "string" ? line.amountCents.trim() : "";
+    if (!raw) continue;
+    if (!CENTS_INT_TEXT_PATTERN.test(raw)) {
+      invalidCount += 1;
+      continue;
+    }
+    sumCents += BigInt(raw);
+    pricedCount += 1;
+  }
+
+  const approvalRaw = typeof approvalAmountCents === "string" ? approvalAmountCents.trim() : "";
+  const approvalCents = approvalRaw && CENTS_INT_TEXT_PATTERN.test(approvalRaw)
+    ? BigInt(approvalRaw)
+    : null;
+  const approvalText = approvalCents !== null ? money(approvalCents.toString()) : null;
+
+  if (invalidCount > 0) {
+    return {
+      label: "明细合计：",
+      value: "金额异常",
+      approvalHint: approvalText ? `（审批金额 ${approvalText}）` : ""
+    };
+  }
+  if (pricedCount === 0) {
+    return {
+      label: "明细合计：",
+      value: "待确定",
+      approvalHint: approvalText ? `（审批金额 ${approvalText}）` : ""
+    };
+  }
+
+  const totalText = money(sumCents.toString());
+  const isPartial = pricedCount < lines.length;
+  const isMismatch = approvalCents !== null && sumCents !== approvalCents;
+  const label = isPartial
+    ? `已核价 ${pricedCount}/${lines.length} 项小计`
+    : isMismatch
+      ? "明细合计 "
+      : "金额合计：";
+  return {
+    label: isPartial ? `${label} ` : label,
+    value: totalText,
+    approvalHint: isMismatch && approvalText ? `（审批金额 ${approvalText}）` : ""
+  };
+}
+
+const actualLinesSummary = computed(() =>
+  summarizePaymentLinesCents(
+    detail.value?.actualLines ?? [],
+    detail.value?.payment.approvalAmountCents
+  )
+);
+
+const materialsSummary = computed(() =>
+  summarizePaymentLinesCents(
+    detail.value?.materials ?? [],
+    detail.value?.payment.approvalAmountCents
+  )
+);
+
 function dateTime(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
@@ -1149,7 +1219,7 @@ async function closePayer() {
 
 async function restorePayerTriggerFocus() {
   await nextTick();
-  if (payerTriggerElement?.isConnected) payerTriggerElement.focus();
+  if (payerTriggerElement?.isConnected) payerTriggerElement.focus({ preventScroll: true });
   payerTriggerElement = null;
   payerOpenedPaymentId = null;
   payerForm.payerChoice = "";
@@ -2135,7 +2205,7 @@ async function restoreExecutionTriggerFocus() {
       ".payment-execution-drawer.jg-fullscreen-page--open"
     )].some((element) => element.getClientRects().length > 0);
     if (openDrawer) return false;
-    if (trigger.isConnected) trigger.focus();
+    if (trigger.isConnected) trigger.focus({ preventScroll: true });
     clearExecutionFocusRestore();
     clearExecutionCoordinates();
     return true;
@@ -2389,7 +2459,7 @@ async function restoreApplicationTriggerFocus() {
   await nextTick();
   const trigger = applicationTriggerElement;
   window.setTimeout(() => {
-    if (trigger?.isConnected) trigger.focus();
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   }, 0);
 }
 function normalizeAttachmentCategory(value: string) { return ["merchant_receipt", "merchant_quote", "merchant_invoice", "other"].includes(value) ? value as "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other" : "other" as const; }
@@ -2967,7 +3037,7 @@ function canInvalidateInvoiceRow(row: {
                 {{ row.unitPrice ?? "—" }}
               </template>
               <template #amountCents="{ row }">
-                <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
+                <strong>{{ row.amountCents !== null && row.amountCents !== undefined && row.amountCents.trim() !== "" ? money(row.amountCents) : "—" }}</strong>
               </template>
               <template #note="{ row }">
                 {{ row.note ?? "—" }}
@@ -2975,7 +3045,7 @@ function canInvalidateInvoiceRow(row: {
               <template #footerSummary>
                 <div class="spot-payment-table-summary">
                   <span>共 {{ detail.actualLines.length }} 项材料</span>
-                  <strong>金额合计：{{ money(payment.approvalAmountCents) }}</strong>
+                  <strong>{{ actualLinesSummary.label }}{{ actualLinesSummary.value }}{{ actualLinesSummary.approvalHint }}</strong>
                 </div>
               </template>
             </t-table>
@@ -3003,7 +3073,7 @@ function canInvalidateInvoiceRow(row: {
               <template #footerSummary>
                 <div class="spot-payment-table-summary">
                   <span>共 {{ detail.materials.length }} 项材料</span>
-                  <strong>金额合计：{{ money(payment.approvalAmountCents) }}</strong>
+                  <strong>{{ materialsSummary.label }}{{ materialsSummary.value }}{{ materialsSummary.approvalHint }}</strong>
                 </div>
               </template>
             </t-table>

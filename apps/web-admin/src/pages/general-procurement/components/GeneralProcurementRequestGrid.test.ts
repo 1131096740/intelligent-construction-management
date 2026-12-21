@@ -104,5 +104,13 @@ describe("GeneralProcurementRequestGrid mobile card form", () => {
     const readonlyHtml = await renderGrid(true);
     expect(readonlyHtml).toContain("复印纸");
     expect(readonlyHtml).toContain("¥360.00");
+    expect(readonlyHtml).toContain("预计金额合计：¥360.00");
+
+    lines.value = [
+      ...lines.value,
+      makeLine({ id: "line-2", name: "中性笔", quantity: "10", unit: "支" })
+    ];
+    const partialHtml = await renderGrid(true);
+    expect(partialHtml).toContain("已核价 1/2 项小计：¥360.00");
   });
 });
