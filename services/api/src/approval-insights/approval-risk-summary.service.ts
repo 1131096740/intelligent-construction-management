@@ -324,15 +324,6 @@ export class ApprovalRiskSummaryService {
           detail: "当前付款单尚未关联有效电子发票，审批通过后需跟进补票"
         });
       }
-      if (duplicateRadar.hasDuplicates) {
-        const totalHits = duplicateRadar.fileHashMatches.length + duplicateRadar.nearDuplicateMatches.length;
-        restrictedFlags.push({
-          code: "duplicate_warning",
-          level: "warning",
-          title: `防重雷达提示 ${totalHits} 项疑似重复记录`,
-          detail: "请点开下方关联单号核对，确认非重复付款后再签批"
-        });
-      }
       return {
         businessType: "payment_request",
         businessId: payment.id,
@@ -470,15 +461,6 @@ export class ApprovalRiskSummaryService {
         level: "warning",
         title: "收款户名与签约相对方不一致",
         detail: `签约方「${counterparty.name}」与银行户名「${counterparty.accountName}」不一致，请核实委托收款说明`
-      });
-    }
-    if (duplicateRadar.hasDuplicates) {
-      const totalHits = duplicateRadar.fileHashMatches.length + duplicateRadar.nearDuplicateMatches.length;
-      flags.push({
-        code: "duplicate_warning",
-        level: "warning",
-        title: `防重雷达提示 ${totalHits} 项疑似重复记录`,
-        detail: "请点开下方关联单号核对，确认非重复付款后再签批"
       });
     }
 
@@ -1085,14 +1067,6 @@ export class ApprovalRiskSummaryService {
         detail: `收款方「${counterparty.name}」与账户户名「${counterparty.accountName}」不一致`
       });
     }
-    if (duplicateRadar.hasDuplicates) {
-      flags.push({
-        code: "duplicate_warning",
-        level: "warning",
-        title: "防重雷达提示存在疑似重复单据或发票",
-        detail: "请点击下方单号核对是否重复申报"
-      });
-    }
 
     return {
       businessType: "spot_procurement",
@@ -1204,14 +1178,6 @@ export class ApprovalRiskSummaryService {
         level: "warning",
         title: "采购资料尚未归档",
         detail: "完成采购后请及时上传资料归档"
-      });
-    }
-    if (duplicateRadar.hasDuplicates) {
-      flags.push({
-        code: "duplicate_warning",
-        level: "warning",
-        title: "防重雷达提示近 30 天内存在同金额相似采购单",
-        detail: "请核对是否重复发起采购申请"
       });
     }
 
@@ -1338,14 +1304,6 @@ export class ApprovalRiskSummaryService {
         level: "warning",
         title: "收款户名与报销收款人不一致",
         detail: `收款人「${counterparty.name}」与银行户名「${counterparty.accountName}」不一致，请核实代收说明`
-      });
-    }
-    if (duplicateRadar.hasDuplicates) {
-      flags.push({
-        code: "duplicate_warning",
-        level: "warning",
-        title: `防重雷达提示 ${duplicateRadar.fileHashMatches.length + duplicateRadar.nearDuplicateMatches.length} 项疑似重复票据/报销`,
-        detail: "请点击下方关联单号核对，避免同一张票据重复报销"
       });
     }
 
