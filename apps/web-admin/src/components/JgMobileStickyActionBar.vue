@@ -146,8 +146,8 @@ const emit = defineEmits<{
     height: 44px;
   }
 
-  :global(html[data-keyboard="open"]) .jg-mobile-sticky-bar,
-  :global(html[data-keyboard="open"]) .jg-mobile-sticky-bar__spacer {
+  html[data-keyboard="open"] .jg-mobile-sticky-bar,
+  html[data-keyboard="open"] .jg-mobile-sticky-bar__spacer {
     display: none;
   }
 }

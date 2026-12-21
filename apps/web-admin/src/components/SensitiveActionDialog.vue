@@ -107,6 +107,7 @@ function confirm() {
 <template>
   <t-dialog
     v-model:visible="visible"
+    attach="body"
     :header="title"
     :placement="placement"
     :close-btn="!loading"

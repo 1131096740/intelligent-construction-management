@@ -168,6 +168,12 @@ afterEach(() => {
 });
 
 describe("SensitiveActionDialog component upgrades (PR-P0-2)", () => {
+  it("teleports t-dialog to body so fullscreen action pages cannot occlude confirmation dialogs", () => {
+    const { root } = mountDialog({});
+    const dialog = allNodes(root).find((node) => node.tag === "t-dialog-stub");
+    expect(dialog?.props.attach).toBe("body");
+  });
+
   it("defaults confirmTheme to danger while preserving explicit primary override", () => {
     const defaultMounted = mountDialog({});
     const defaultConfirmBtn = allNodes(defaultMounted.root).find(

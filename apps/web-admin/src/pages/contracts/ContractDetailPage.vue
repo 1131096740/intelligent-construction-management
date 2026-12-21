@@ -2671,7 +2671,7 @@ async function scrollToContractApprovalPanel(focusComment: boolean) {
   panel?.scrollIntoView({ behavior: "smooth", block: "center" });
   if (focusComment) {
     const textarea = panel?.querySelector("textarea");
-    if (textarea instanceof HTMLElement) textarea.focus();
+    if (textarea instanceof HTMLElement) textarea.focus({ preventScroll: true });
   }
 }
 
