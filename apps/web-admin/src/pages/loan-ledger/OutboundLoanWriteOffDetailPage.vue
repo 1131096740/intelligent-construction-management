@@ -12,6 +12,7 @@ import {
   type OutboundLoanWriteOffRecord
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -203,6 +204,17 @@ onMounted(load);
     :back-to="backTarget"
     :back-label="backLabel"
   >
+    <template
+      v-if="detail"
+      #header-actions
+    >
+      <ApprovalDocumentDownload
+        business-type="outbound_loan_write_off"
+        :business-id="detail.id"
+        :approval-instance-id="detail.approvalInstanceId"
+        :refresh-key="approvalRefreshKey"
+      />
+    </template>
     <t-alert
       v-if="loadError"
       theme="error"

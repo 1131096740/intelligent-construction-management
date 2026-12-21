@@ -41,8 +41,15 @@
           :business-id="contractDetail.sealTask.id"
           :refresh-key="contractDetail.sealTask"
         />
+        <ApprovalDocumentDownload
+          v-if="contractDetail?.contractVersionId"
+          business-type="contract_version"
+          :business-id="contractDetail.contractVersionId"
+          :refresh-key="`${contractDetail.contractVersionId}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}`"
+          @availability-change="headerContractApprovalDocAvailable = $event.available"
+        />
         <t-button
-          v-if="showApprovalPdf"
+          v-if="!headerContractApprovalDocAvailable && showApprovalPdf"
           :theme="contractDetail?.canEditInSimpleWorkbench ? 'default' : 'primary'"
           variant="outline"
           :loading="archiveActionBusy === 'approvalForm'"
@@ -1783,6 +1790,7 @@ const canInitiateContractPayment = computed(() =>
   )
 );
 const showApprovalPdf = computed(() => isContractActionEnabled("download_approval_form"));
+const headerContractApprovalDocAvailable = ref(false);
 const billColumns = computed(() => (contractDetail.value?.notionBill?.columns ?? []).map((source, index) => ({
   colKey: `bill_${index}`, title: source.name, width: source.width || 140, source
 })));

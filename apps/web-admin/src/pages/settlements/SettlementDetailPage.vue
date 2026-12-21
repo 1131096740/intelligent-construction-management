@@ -35,8 +35,15 @@
       @primary-action="openPrimaryAction"
     >
       <template #actions>
+        <ApprovalDocumentDownload
+          v-if="settlementDetail"
+          business-type="settlement"
+          :business-id="settlementDetail.settlementId || settlementDetail.id"
+          :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
+          @availability-change="headerApprovalDocAvailable = $event.available"
+        />
         <t-button
-          v-if="isSettlementActionEnabled('download_approval_form')"
+          v-if="!headerApprovalDocAvailable && isSettlementActionEnabled('download_approval_form')"
           variant="outline"
           :loading="archiveActionBusy === 'approvalForm'"
           @click="requestApprovalFormDownload"
@@ -724,6 +731,7 @@ import {
   type CoreFlowTone,
   type SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
@@ -818,6 +826,7 @@ const detailLoading = ref(false);
 const settlementDetailLoadError = ref("");
 const activeTab = ref("overview");
 const archiveActionBusy = ref("");
+const headerApprovalDocAvailable = ref(false);
 const archiveActionMessage = ref("");
 const archiveActionMessageTone = ref<"success" | "danger">("success");
 const settlementArchiveUploadFiles = ref<UploadFile[]>([]);

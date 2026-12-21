@@ -49,6 +49,7 @@ vi.mock("../../api/archive-bundle.api", () => ({
 vi.mock("./SignedContractChanges.vue", () => ({ default: { render: () => null } }));
 vi.mock("./EffectiveContractTaxFacts.vue", () => ({ default: { render: () => null } }));
 vi.mock("./ContractWorkCompletionSection.vue", () => ({ default: { render: () => null } }));
+vi.mock("../../components/approval/ApprovalDocumentDownload.vue", () => ({ default: { render: () => null } }));
 vi.mock("../../components/ApprovalProgressPanel.vue", () => ({ default: { render: () => null } }));
 vi.mock("../../components/ApprovalRejectionBanner.vue", () => ({ default: { render: () => null } }));
 

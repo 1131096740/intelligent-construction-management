@@ -65,6 +65,9 @@ import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 import { printPdfBlob } from "../../lib/pdf-print";
 
 const props = defineProps<{ businessType: string; businessId: string; approvalInstanceId?: string | null; refreshKey?: unknown }>();
+const emit = defineEmits<{
+  "availability-change": [state: { available: boolean; incomplete: boolean }];
+}>();
 const available = ref(false);
 const incomplete = ref(false);
 const downloading = ref(false);
@@ -74,7 +77,14 @@ const previewError = ref("");
 const previewUrl = ref("");
 const previewBlob = ref<Blob | null>(null);
 let request = 0;
+let lastTargetKey = "";
 let previewController: AbortController | null = null;
+
+function setAvailability(nextAvailable: boolean, nextIncomplete: boolean) {
+  available.value = nextAvailable;
+  incomplete.value = nextIncomplete;
+  emit("availability-change", { available: nextAvailable, incomplete: nextIncomplete });
+}
 
 function revokePreview() {
   previewController?.abort();
@@ -88,22 +98,24 @@ function revokePreview() {
 
 watch(() => [props.businessType, props.businessId, props.approvalInstanceId, props.refreshKey], async () => {
   const token = ++request;
-  available.value = false;
-  incomplete.value = false;
-  previewVisible.value = false;
-  previewError.value = "";
-  revokePreview();
+  const targetKey = `${props.businessType}:${props.businessId}:${props.approvalInstanceId ?? ""}`;
+  const targetChanged = targetKey !== lastTargetKey;
+  lastTargetKey = targetKey;
+  if (targetChanged || !props.businessId) {
+    setAvailability(false, false);
+    previewVisible.value = false;
+    previewError.value = "";
+    revokePreview();
+  }
   if (!props.businessId) return;
   try {
     const capability = await approvalDocumentCapability(props.businessType, props.businessId, props.approvalInstanceId ?? undefined);
     if (request === token) {
-      available.value = capability.available;
-      incomplete.value = capability.incomplete === true;
+      setAvailability(capability.available, capability.incomplete === true);
     }
   } catch {
     if (request === token) {
-      available.value = false;
-      incomplete.value = false;
+      setAvailability(false, false);
     }
   }
 }, { immediate: true });
