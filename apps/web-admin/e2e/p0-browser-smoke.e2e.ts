@@ -377,6 +377,13 @@ async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false,
             disabledReason: "需要出纳操作",
             requiresPassword: true,
             requiresFile: true
+          },
+          {
+            key: "download_file",
+            label: "下载付款凭证",
+            kind: "normal",
+            enabled: true,
+            requiresPassword: true
           }
         ],
         primaryAction: "record_execution",
@@ -777,54 +784,57 @@ test("current work notifications stay unread-independent and open the authorized
   })));
   await page.goto("/首页");
   const area = page.getByRole("region", { name: "待办通知" });
+  const noticePanel = page.getByRole("dialog", { name: "待办通知列表" });
   const initialToggle = area.getByRole("button", { name: "消息，共 1 项待办，1 项新待办" });
   await expect(initialToggle).toBeVisible();
   await expect(area).toHaveCSS("position", "relative");
   await initialToggle.click();
-  await expect(area.getByText("有 1 项新待办")).toBeVisible();
-  await expect(area.getByRole("heading", { name: "待我处理" })).toBeVisible();
+  await expect(noticePanel).toBeVisible();
+  await expect(noticePanel.getByText("有 1 项新待办")).toBeVisible();
+  await expect(noticePanel.getByRole("heading", { name: "待我处理" })).toBeVisible();
   if (!startsNarrow) await page.setViewportSize({ width: 390, height: 844 });
   await expect(area).toHaveCSS("position", "relative");
   const [noticeTab] = await Promise.all([
     context.waitForEvent("page"),
-    area.locator("#work-notices-list").getByRole("link", { name: /CG-E2E-001/ }).click()
+    noticePanel.getByRole("link", { name: /CG-E2E-001/ }).click()
   ]);
   await expect(noticeTab).toHaveURL(/%E5%AE%A1%E6%89%B9%E4%B8%AD%E5%BF%83/u);
   await noticeTab.close();
-  await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
+  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
   await expect(area.getByRole("button", { name: "消息，共 1 项待办" })).toBeVisible();
   pending = [];
   recentNotices = [];
   await page.reload();
   await expect(area.getByRole("button", { name: "消息，共 0 项待办" })).toBeVisible();
-  await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
+  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
 
   pending = Array.from({ length: 102 }, (_, index) => ({ ...item, id: `approval:queued-${index}`, businessCode: `CG-QUEUE-${index}` }));
   recentNotices = pending.slice(0, 10);
   await page.clock.fastForward(31_000);
   await area.getByRole("button", { name: "消息，共 102 项待办，10 项新待办" }).click();
-  await area.getByRole("button", { name: "关闭提示" }).click();
+  await expect(noticePanel).toBeVisible();
+  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
   await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
-  await area.getByRole("button", { name: "下一页" }).click();
-  await expect(area.getByText("第 2 页")).toBeVisible();
-  await expect(area.getByRole("link", { name: /CG-QUEUE-30$/ })).toBeVisible();
+  await noticePanel.getByRole("button", { name: "下一页" }).click();
+  await expect(noticePanel.getByText("第 2 页")).toBeVisible();
+  await expect(noticePanel.getByRole("link", { name: /CG-QUEUE-30$/ })).toBeVisible();
 
   const latest = { ...item, id: "approval:new-while-paging", businessCode: "CG-NEW-PAGE" };
   pending = [latest, ...pending];
   recentNotices = pending.slice(0, 10);
   await page.clock.fastForward(31_000);
-  await expect(area.getByText("有 1 项新待办")).toBeVisible();
-  await expect(area.getByRole("link", { name: /CG-NEW-PAGE$/ })).toBeVisible();
-  await expect(area.getByText("第 2 页")).toBeVisible();
+  await expect(noticePanel.getByText("有 1 项新待办")).toBeVisible();
+  await expect(noticePanel.getByRole("link", { name: /CG-NEW-PAGE$/ })).toBeVisible();
+  await expect(noticePanel.getByText("第 2 页")).toBeVisible();
   await expect(area.getByRole("button", { name: "消息，共 103 项待办，1 项新待办" })).toBeVisible();
-  await area.getByRole("button", { name: "关闭提示" }).click();
+  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
   await page.clock.fastForward(31_000);
-  await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
+  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
   pending = pending.filter(row => row.id !== latest.id);
   recentNotices = pending.slice(0, 10);
   await page.clock.fastForward(31_000);
   await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
-  await expect(area.getByRole("link", { name: /CG-NEW-PAGE$/ })).toHaveCount(0);
+  await expect(noticePanel.getByRole("link", { name: /CG-NEW-PAGE$/ })).toHaveCount(0);
 
   const reviewId = "independent:no_invoice:receipt-1";
   await context.route(url => decodeURIComponent(url.pathname) === `/api/approval-progress/${reviewId}`, route => route.fulfill({ json: {
@@ -838,7 +848,7 @@ test("current work notifications stay unread-independent and open the authorized
   await page.clock.fastForward(31_000);
   const [reviewTab] = await Promise.all([
     context.waitForEvent("page"),
-    area.getByRole("link", { name: /RC-1$/ }).click()
+    noticePanel.getByRole("link", { name: /RC-1$/ }).click()
   ]);
   await expect(reviewTab.getByRole("region", { name: "完整审批进度" }).getByText("无票据确认", { exact: false })).toBeVisible();
   await reviewTab.close();
@@ -919,38 +929,40 @@ test("versioned work notices report bursts and old assignments across pages", as
   });
   await page.goto("/首页");
   const area = page.getByRole("region", { name: "待办通知" });
+  const noticePanel = page.getByRole("dialog", { name: "待办通知列表" });
   await area.getByRole("button", { name: "消息，共 102 项待办，10 项新待办" }).click();
-  await area.getByRole("button", { name: "关闭提示" }).click();
+  await expect(noticePanel).toBeVisible();
+  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
   expect(keyRequests).toBe(2);
   await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
-  await area.getByRole("button", { name: "下一页" }).click();
-  await expect(area.getByText("第 2 页")).toBeVisible();
+  await noticePanel.getByRole("button", { name: "下一页" }).click();
+  await expect(noticePanel.getByText("第 2 页")).toBeVisible();
   expect(keyRequests).toBe(2);
 
   pending = [...pending, ...Array.from({ length: 14 }, (_, i) => makeItem(103 + i))];
   version = "b".repeat(64);
   await page.clock.fastForward(31_000);
-  await expect(area.getByText("有 14 项新待办")).toBeVisible();
-  await expect(area.getByText("第 2 页")).toBeVisible();
+  await expect(noticePanel.getByText("有 14 项新待办")).toBeVisible();
+  await expect(noticePanel.getByText("第 2 页")).toBeVisible();
   await expect(area.getByRole("button", { name: "消息，共 116 项待办，14 项新待办" })).toBeVisible();
   expect(detailRequests).toBe(0);
-  await area.getByRole("button", { name: "关闭提示" }).click();
+  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
   await page.clock.fastForward(31_000);
-  await expect(area.getByText("有 14 项新待办")).toHaveCount(0);
+  await expect(noticePanel.getByText("有 14 项新待办")).toHaveCount(0);
   expect(keyRequests).toBe(4);
 
   const oldAssigned = makeItem(117);
   pending = [...pending, oldAssigned];
   version = "c".repeat(64);
   await page.clock.fastForward(31_000);
-  await expect(area.getByText("有 1 项新待办")).toBeVisible();
-  await expect(area.getByRole("link", { name: /CG-INDEX-117$/u })).toBeVisible();
+  await expect(noticePanel.getByText("有 1 项新待办")).toBeVisible();
+  await expect(noticePanel.getByRole("link", { name: /CG-INDEX-117$/u })).toBeVisible();
   expect(detailRequests).toBe(1);
   pending = pending.filter(item => item !== oldAssigned);
   version = "d".repeat(64);
   await page.clock.fastForward(31_000);
   await expect(area.getByRole("button", { name: "消息，共 116 项待办" })).toBeVisible();
-  await expect(area.getByRole("link", { name: /CG-INDEX-117$/u })).toHaveCount(0);
+  await expect(noticePanel.getByRole("link", { name: /CG-INDEX-117$/u })).toHaveCount(0);
 
   // A different account on the same browser must see an event it has not seen.
   // The synthetic read model intentionally gives it an event already seen by A.
@@ -970,13 +982,14 @@ test("versioned work notices report bursts and old assignments across pages", as
   await expect(area).toHaveCSS("position", "relative");
   await expect.poll(() => workItemsAuthorization).toBe("Bearer mock-notice-second-access");
   await area.getByRole("button", { name: "消息，共 1 项待办，1 项新待办" }).click();
-  await expect(area.getByText("有 1 项新待办")).toBeVisible();
-  await expect(area.getByRole("link", { name: /CG-INDEX-1$/u })).toBeVisible();
-  await area.getByRole("button", { name: "关闭提示" }).click();
+  await expect(noticePanel).toBeVisible();
+  await expect(noticePanel.getByText("有 1 项新待办")).toBeVisible();
+  await expect(noticePanel.getByRole("link", { name: /CG-INDEX-1$/u })).toBeVisible();
+  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
   await page.reload();
   await expect(area.getByRole("button", { name: "消息，共 1 项待办" })).toBeVisible();
   await area.getByRole("button", { name: "消息，共 1 项待办" }).click();
-  await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
+  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
 
   pending = [makeItem(1), makeItem(2)];
   await page.evaluate(session => localStorage.setItem("jiangkong-web-admin-auth", session), firstAccount);
@@ -984,7 +997,7 @@ test("versioned work notices report bursts and old assignments across pages", as
   await expect(area.getByRole("button", { name: "消息，共 2 项待办" })).toBeVisible();
   await expect.poll(() => workItemsAuthorization).toBe("Bearer mock-notice-index-access");
   await area.getByRole("button", { name: "消息，共 2 项待办" }).click();
-  await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
+  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
 });
 
 test("registered payment shows SMS retry only for the selected authorized failed attempt", async ({ page }) => {

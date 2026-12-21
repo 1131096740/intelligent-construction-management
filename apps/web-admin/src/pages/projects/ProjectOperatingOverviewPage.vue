@@ -632,7 +632,7 @@
 
           <template #receipt-confirm>
             <div
-              v-if="canWriteCurrentProjectUpstreamFunds && ((receiptEntryDefinition && directUpstreamReceipt) || pendingReceiptAttempt)"
+              v-if="canWriteCurrentProjectUpstreamFunds && receiptEntryDefinition && (directUpstreamReceipt || pendingReceiptAttempt)"
               class="receipt-form__confirm"
             >
               <t-alert
@@ -2422,8 +2422,7 @@ const canWriteUpstreamFunds = computed(
   () =>
     !isAccountantReadonly.value &&
     (actorRoleSet.value.has("finance_director") ||
-      actorRoleSet.value.has("finance_staff") ||
-      actorRoleSet.value.has("comprehensive_director"))
+      actorRoleSet.value.has("finance_staff"))
 );
 const canWriteCurrentProjectUpstreamFunds = computed(() =>
   !receiptEntryForbidden.value &&

@@ -37,7 +37,7 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain("useTablePreferences");
     expect(source).toContain("selectedProjectId");
-    expect(source).toContain('{ key: "code", label: "业务编号", required: true, defaultWidth: 148, cellRole: "code" }');
+    expect(source).toContain('{ key: "code", label: "业务编号", required: true, defaultWidth: 160, cellRole: "code" }');
     expect(source).not.toContain("ContractRelationshipLedger");
   });
 
