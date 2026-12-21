@@ -13,7 +13,7 @@ limit_conn_zone $binary_remote_addr zone=jgzg_conn:10m;
 limit_conn_zone $binary_remote_addr zone=jgzg_upload_conn:10m;
 
 # Place these baseline directives at the top level of the HTTPS server {} block for jgzg.site.
-# CRITICAL: Keep Content-Security-Policy-Report-Only OUT of top-level server {} so co-hosted
+# CRITICAL: Keep Content-Security-Policy OUT of top-level server {} so co-hosted
 # /jxc/ never inherits JiangKong CSP; attach CSP only inside JiangKong HTML/static locations below.
 client_max_body_size 2m;
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
@@ -36,7 +36,7 @@ location = /csp-report {
   return 204;
 }
 
-# Scoped JiangKong CSP Report-Only + 5 baseline headers (never omit baseline headers when a
+# Scoped JiangKong enforcing CSP + 5 baseline headers (never omit baseline headers when a
 # location declares add_header, or Nginx drops server-level add_header inheritance).
 location ^~ /assets/ {
   add_header Cache-Control "public, max-age=31536000, immutable";
@@ -45,7 +45,7 @@ location ^~ /assets/ {
   add_header X-Frame-Options "DENY" always;
   add_header Referrer-Policy "strict-origin-when-cross-origin" always;
   add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
-  add_header Content-Security-Policy-Report-Only "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
+  add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
   try_files $uri =404;
 }
 
@@ -57,7 +57,7 @@ location = /index.html {
   add_header X-Frame-Options "DENY" always;
   add_header Referrer-Policy "strict-origin-when-cross-origin" always;
   add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
-  add_header Content-Security-Policy-Report-Only "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
+  add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
 }
 
 location / {
@@ -66,7 +66,7 @@ location / {
   add_header X-Frame-Options "DENY" always;
   add_header Referrer-Policy "strict-origin-when-cross-origin" always;
   add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
-  add_header Content-Security-Policy-Report-Only "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
+  add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
   try_files $uri $uri/ /index.html;
 }
 
