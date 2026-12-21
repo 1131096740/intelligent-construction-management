@@ -15,4 +15,24 @@ describe("OwnerContractPanel layout overflow & contractor fallback", () => {
   it("falls back to bound project contractor party display name before dash", () => {
     expect(source).toContain("contractorPartyDisplayName.value ||");
   });
+
+  it("aligns gallery file-read whitelist with full owner contract read roles and excludes employee/super_admin", () => {
+    for (const role of [
+      "general_manager",
+      "deputy_general_manager",
+      "project_manager",
+      "budget_director",
+      "budget_staff",
+      "material_director",
+      "material_staff",
+      "comprehensive_director",
+      "comprehensive_staff"
+    ]) {
+      expect(source).toContain(`"${role}"`);
+    }
+    const setMatch = source.match(/OWNER_CONTRACT_FILE_READ_ROLES = new Set\(\[([\s\S]*?)\]\);/);
+    expect(setMatch).not.toBeNull();
+    expect(setMatch![1]).not.toContain('"employee"');
+    expect(setMatch![1]).not.toContain('"super_admin"');
+  });
 });

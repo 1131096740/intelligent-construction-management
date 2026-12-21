@@ -172,7 +172,7 @@ export const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
 
 export function isZeroOperatingMetricValue(value: string): boolean {
   const normalized = value.trim();
-  return /^[+-]?¥0(?:\.00)?(?:\s*（[^）]*）)?$/.test(normalized);
+  return /^[+-]?¥0(?:\.0{1,4})?(?:\s*（[^）]*）)?$/.test(normalized);
 }
 
 export function filterOperatingMetricItems(

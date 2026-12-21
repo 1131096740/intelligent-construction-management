@@ -88,19 +88,209 @@ export class RegisteredPaymentExecutionService {
   async recordedItems(actorUserId: string, paymentId?: string) {
     return runReadOnlyTransaction(this.prisma, async tx=>{
       if (!(await this.canRegister(tx,actorUserId))) throw new ForbiddenException("只有当前财务人员或综合部主管可以查看已登记实付");
-      const funding = await tx.registeredPaymentFunding.findMany();
-      const fundingByExecutionId = new Map(funding.map(row => [row.executionId, row]));
       const executions = await tx.paymentExecution.findMany({
         where: paymentId ? { paymentRequestId: paymentId } : undefined,
         orderBy: { createdAt: "desc" }
       });
+      if (executions.length === 0) return { items: [], total: 0 };
+
+      const executionIds = executions.map((row) => row.id);
+      const funding = await tx.registeredPaymentFunding.findMany({
+        where: { executionId: { in: executionIds } }
+      });
+      const fundingByExecutionId = new Map(funding.map(row => [row.executionId, row]));
+
+      const requestIds = [...new Set(executions.map((row) => row.paymentRequestId))];
+      type PaymentRequestRow = NonNullable<Awaited<ReturnType<typeof tx.paymentRequest.findUnique>>>;
+      const requestById = new Map<string, PaymentRequestRow>();
+      if (typeof tx.paymentRequest?.findMany === "function") {
+        const requests = await tx.paymentRequest.findMany({ where: { id: { in: requestIds } } });
+        for (const row of requests) requestById.set(row.id, row);
+      } else {
+        for (const id of requestIds) {
+          const row = await tx.paymentRequest.findUnique({ where: { id } });
+          if (row) requestById.set(row.id, row);
+        }
+      }
+
+      const supportedRequestIds = new Set<string>();
+      const candidateRequests = [...requestById.values()].filter(
+        (payment) =>
+          payment.paymentSubjectType === "our_company" &&
+          Boolean(payment.contractVersionId) &&
+          ["settlement", "signed_settlement", "contract_due", "contract_advance"].includes(payment.sourceType)
+      );
+      if (
+        typeof tx.contractVersion?.findMany === "function" &&
+        typeof tx.paymentExecutionWagePayableBinding?.findMany === "function" &&
+        typeof tx.historicalWageSummaryPaymentExecutionLink?.findMany === "function"
+      ) {
+        if (candidateRequests.length > 0) {
+          const versionIds = [...new Set(candidateRequests.map((r) => r.contractVersionId!))];
+          const versions = await tx.contractVersion.findMany({
+            where: { id: { in: versionIds } },
+            select: { id: true, signingSubjectType: true }
+          });
+          const ourCompanyVersionIds = new Set(
+            versions.filter((v) => v.signingSubjectType === "our_company").map((v) => v.id)
+          );
+          const versionMatchedRequests = candidateRequests.filter(
+            (r) => r.contractVersionId && ourCompanyVersionIds.has(r.contractVersionId)
+          );
+          if (versionMatchedRequests.length > 0) {
+            const matchedRequestIds = versionMatchedRequests.map((r) => r.id);
+            const allRequestExecutions = await tx.paymentExecution.findMany({
+              where: { paymentRequestId: { in: matchedRequestIds } },
+              select: { id: true, paymentRequestId: true }
+            });
+            const allRelatedExecutionIds = [...new Set(allRequestExecutions.map((row) => row.id))];
+            const wageLinkedExecutionIds = new Set<string>();
+            if (allRelatedExecutionIds.length > 0) {
+              const [wageBindings, historicalWageLinks] = await Promise.all([
+                tx.paymentExecutionWagePayableBinding.findMany({
+                  where: { paymentExecutionId: { in: allRelatedExecutionIds } },
+                  select: { paymentExecutionId: true }
+                }),
+                tx.historicalWageSummaryPaymentExecutionLink.findMany({
+                  where: { paymentExecutionId: { in: allRelatedExecutionIds } },
+                  select: { paymentExecutionId: true }
+                })
+              ]);
+              for (const binding of wageBindings) wageLinkedExecutionIds.add(binding.paymentExecutionId);
+              for (const link of historicalWageLinks) wageLinkedExecutionIds.add(link.paymentExecutionId);
+            }
+            const wageLinkedRequestIds = new Set<string>();
+            for (const exec of allRequestExecutions) {
+              if (wageLinkedExecutionIds.has(exec.id)) wageLinkedRequestIds.add(exec.paymentRequestId);
+            }
+            for (const req of versionMatchedRequests) {
+              if (!wageLinkedRequestIds.has(req.id)) supportedRequestIds.add(req.id);
+            }
+          }
+        }
+      } else {
+        for (const req of requestById.values()) {
+          if ((await currentRegisteredPaymentDomain(tx, req.id)).supportedDomain) {
+            supportedRequestIds.add(req.id);
+          }
+        }
+      }
+
+      const supportedExecutions = executions.filter((execution) => supportedRequestIds.has(execution.paymentRequestId));
+      if (supportedExecutions.length === 0) return { items: [], total: 0 };
+
+      const supportedRequests = [...new Map(
+        supportedExecutions
+          .map((execution) => requestById.get(execution.paymentRequestId)!)
+          .map((req) => [req.id, req])
+      ).values()];
+
+      const actorIds = [...new Set(supportedExecutions.map((row) => row.executedByUserId).filter(Boolean))];
+      const actorNameById = new Map<string, string>();
+      if (actorIds.length > 0) {
+        if (typeof tx.user?.findMany === "function") {
+          const users = await tx.user.findMany({
+            where: { id: { in: actorIds } },
+            select: { id: true, name: true }
+          });
+          for (const user of users) actorNameById.set(user.id, user.name);
+        } else {
+          for (const id of actorIds) {
+            const actor = await tx.user.findUnique({ where: { id }, select: { name: true } });
+            if (actor?.name) actorNameById.set(id, actor.name);
+          }
+        }
+      }
+
+      const missingVoucherExecutionIds = supportedExecutions
+        .filter((execution) => execution.voucherFileId === null)
+        .map((execution) => execution.id);
+      const supplementaryVoucherByExecutionId = new Map<string, string>();
+      if (missingVoucherExecutionIds.length > 0) {
+        if (typeof tx.registeredPaymentVoucher?.findMany === "function") {
+          const vouchers = await tx.registeredPaymentVoucher.findMany({
+            where: { executionId: { in: missingVoucherExecutionIds } },
+            select: { executionId: true, fileId: true }
+          });
+          for (const voucher of vouchers) {
+            if (voucher.fileId) supplementaryVoucherByExecutionId.set(voucher.executionId, voucher.fileId);
+          }
+        } else {
+          for (const execution of supportedExecutions) {
+            if (execution.voucherFileId !== null) continue;
+            const fileId = await paymentExecutionVoucherFileId(tx, execution);
+            if (fileId) supplementaryVoucherByExecutionId.set(execution.id, fileId);
+          }
+        }
+      }
+
+      const projectIds = [...new Set(supportedRequests.map((req) => req.projectId).filter(Boolean))];
       const projectNameCache = new Map<string, string | null>();
+      const projectClient = (tx as unknown as {
+        project?: {
+          findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>>;
+        };
+      }).project;
+      if (projectIds.length > 0) {
+        if (typeof projectClient?.findMany === "function") {
+          const projects = await projectClient.findMany({
+            where: { id: { in: projectIds } },
+            select: { id: true, name: true }
+          });
+          for (const project of projects) {
+            projectNameCache.set(project.id, project.name?.trim() || null);
+          }
+        } else {
+          for (const projectId of projectIds) {
+            projectNameCache.set(projectId, await this.readProjectName(tx, projectId));
+          }
+        }
+      }
+
+      const contractIds = [...new Set(supportedRequests.map((req) => req.contractId).filter((id): id is string => Boolean(id)))];
+      const contractCounterpartyById = new Map<string, string>();
+      const contractClient = (tx as unknown as {
+        contract?: {
+          findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; counterparty: true } }) => Promise<Array<{ id: string; counterparty: string }>>;
+        };
+      }).contract;
+      const canBatchContracts = typeof contractClient?.findMany === "function";
+      if (contractIds.length > 0 && typeof contractClient?.findMany === "function") {
+        const contracts = await contractClient.findMany({
+          where: { id: { in: contractIds } },
+          select: { id: true, counterparty: true }
+        });
+        for (const contract of contracts) {
+          if (contract.counterparty?.trim()) {
+            contractCounterpartyById.set(contract.id, contract.counterparty.trim());
+          }
+        }
+      }
+
+      const affiliateIds = [...new Set(supportedRequests.map((req) => req.affiliateContractFactId).filter((id): id is string => Boolean(id)))];
+      const affiliateCounterpartyById = new Map<string, string>();
+      const affiliateClient = (tx as unknown as {
+        projectAffiliateContractFact?: {
+          findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; counterpartyName: true } }) => Promise<Array<{ id: string; counterpartyName: string }>>;
+        };
+      }).projectAffiliateContractFact;
+      const canBatchAffiliates = typeof affiliateClient?.findMany === "function";
+      if (affiliateIds.length > 0 && typeof affiliateClient?.findMany === "function") {
+        const facts = await affiliateClient.findMany({
+          where: { id: { in: affiliateIds } },
+          select: { id: true, counterpartyName: true }
+        });
+        for (const fact of facts) {
+          if (fact.counterpartyName?.trim()) {
+            affiliateCounterpartyById.set(fact.id, fact.counterpartyName.trim());
+          }
+        }
+      }
+
       const items = [];
-      for (const execution of executions) {
-        const request = await tx.paymentRequest.findUnique({where:{id:execution.paymentRequestId}});
+      for (const execution of supportedExecutions) {
+        const request = requestById.get(execution.paymentRequestId);
         if (!request) continue;
-        if (!(await currentRegisteredPaymentDomain(tx,request.id)).supportedDomain) continue;
-        const actor = await tx.user.findUnique({where:{id:execution.executedByUserId},select:{name:true}});
         const receipt = fundingByExecutionId.get(execution.id);
         const snapshot = receipt?.actualPayerSnapshot;
         const actualPayerName = receipt
@@ -110,17 +300,25 @@ export class RegisteredPaymentExecutionService {
                 ? snapshot.name
                 : "\u4ed8\u6b3e\u8d44\u91d1\u8d44\u6599\u5f85\u6838\u5bf9")
           : (execution.companyEntityNameSnapshot?.trim() || "历史实付账户待核对");
-        const voucherPending = (await paymentExecutionVoucherFileId(tx,execution)) === null;
-        if (!projectNameCache.has(request.projectId)) {
-          projectNameCache.set(request.projectId, await this.readProjectName(tx, request.projectId));
-        }
+        const resolvedVoucherFileId =
+          execution.voucherFileId ?? supplementaryVoucherByExecutionId.get(execution.id) ?? null;
+        const voucherPending = resolvedVoucherFileId === null;
         const projectName = projectNameCache.get(request.projectId) ?? null;
-        const payeeName = await this.readPayeeName(tx, request);
+        let payeeName: string | null = null;
+        if (request.contractId && canBatchContracts) {
+          payeeName = contractCounterpartyById.get(request.contractId) ?? null;
+        }
+        if (!payeeName && request.affiliateContractFactId && canBatchAffiliates) {
+          payeeName = affiliateCounterpartyById.get(request.affiliateContractFactId) ?? null;
+        }
+        if (!payeeName && ((request.contractId && !canBatchContracts) || (request.affiliateContractFactId && !canBatchAffiliates))) {
+          payeeName = await this.readPayeeName(tx, request);
+        }
         const paymentMatter = request.paymentMatter?.trim() || request.amountCalculationExplanation?.trim() || null;
         const createdAtIso = (execution.createdAt instanceof Date ? execution.createdAt : execution.paidAt).toISOString();
         items.push({executionId:execution.id,paymentId:request.id,paymentRequestId:request.id,code:request.code,projectId:request.projectId,
           projectName,payeeName,paymentMatter,createdAt:createdAtIso,
-          amountCents:execution.amountCents.toString(),paidAt:chinaDateOnly(execution.paidAt),registeredByName:actor?.name??"原登记人",actualPayerName,
+          amountCents:execution.amountCents.toString(),paidAt:chinaDateOnly(execution.paidAt),registeredByName:actorNameById.get(execution.executedByUserId)??"原登记人",actualPayerName,
           voucherPending,canSupplementVoucher:Boolean(receipt && execution.voucherFileId === null && voucherPending),resultKey:execution.idempotencyKey});
       }
       return {items,total:items.length};
