@@ -565,22 +565,38 @@ describe("V3 foundation components", () => {
     expect(normalizeMobileCardAmount("−￥320,000.00")).toBe("-320,000.00");
   });
 
-  it("BusinessNavigation renders 更多专项与历史 toggles for every low-frequency group and auto-expands when activePath is folded", async () => {
+  it("BusinessNavigation renders 更多专项与历史 toggles for every low-frequency group, rolls up badges, and auto-expands when activePath is folded", async () => {
     const { html: homeHtml } = await renderComponent(BusinessNavigation, {
       groups: adminNavigationGroups,
       activePath: "/首页",
       counts: {}
     });
-    expect(homeHtml).toContain("更多专项与历史（4）");
-    expect(homeHtml).toContain("更多专项与历史（12）");
+    expect(homeHtml).toContain("更多专项与历史（2）");
+    expect(homeHtml).toContain("更多专项与历史（8）");
     expect(homeHtml).toContain("更多专项与历史（1）");
-    expect(homeHtml).toContain('aria-label="展开合同与结算的更多专项与历史（4）"');
-    expect(homeHtml).toContain('aria-label="展开资金与财务的更多专项与历史（12）"');
+    expect(homeHtml).toContain('aria-label="展开合同与结算的更多专项与历史（2）"');
+    expect(homeHtml).toContain('aria-label="展开资金与财务的更多专项与历史（8）"');
     expect(homeHtml).toContain('aria-label="展开项目与采购的更多专项与历史（1）"');
+
+    const groupsWithCollapsedFinance = adminNavigationGroups.map((group) =>
+      group.label === "资金与财务" ? { ...group, defaultCollapsed: true } : group
+    );
+    const { html: badgeRollupHtml } = await renderComponent(BusinessNavigation, {
+      groups: groupsWithCollapsedFinance,
+      activePath: "/首页",
+      counts: {
+        "/合同工作台/已签补录": 2,
+        "/历史合同接管": 3,
+        "/付款工作台": 4,
+        "/更正中心": 1
+      }
+    });
+    expect(badgeRollupHtml).toContain('aria-label="展开资金与财务（5项待办）"');
+    expect(badgeRollupHtml).toContain('aria-label="展开合同与结算的更多专项与历史（2），含5项待办"');
 
     const { html: foldedContractHtml } = await renderComponent(BusinessNavigation, {
       groups: adminNavigationGroups,
-      activePath: "/合同台账",
+      activePath: "/历史合同接管",
       counts: {}
     });
     expect(foldedContractHtml).toContain('aria-label="收起合同与结算的更多专项与历史"');

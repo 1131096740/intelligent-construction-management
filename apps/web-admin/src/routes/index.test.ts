@@ -41,20 +41,23 @@ import {
 } from "./route-records";
 
 describe("web admin routes", () => {
-  it("旧结算新建路由转到已签登记并保留带坐标的历史链接", async () => {
+  it("旧结算新建路由转到结算工作台并保留带坐标的历史链接", async () => {
     const legacy = childRoute("结算工作台/新建");
     const component = { render: () => null };
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: "/结算工作台/新建", component, beforeEnter: legacy?.beforeEnter },
-        { path: "/结算工作台/已签登记", component },
+        { path: "/结算工作台", component },
         { path: "/", component }
       ]
     });
 
     await router.push("/结算工作台/新建");
-    expect(router.currentRoute.value.path).toBe("/结算工作台/已签登记");
+    expect(router.currentRoute.value.path).toBe("/结算工作台");
+    await router.push({ path: "/结算工作台/新建", query: { project: "project-1" } });
+    expect(router.currentRoute.value.path).toBe("/结算工作台");
+    expect(router.currentRoute.value.query).toEqual({ project: "project-1" });
     await router.push({ path: "/结算工作台/新建", query: { project: "project-1", draftId: "draft-1" } });
     expect(router.currentRoute.value.path).toBe("/结算工作台/新建");
     expect(router.currentRoute.value.query).toEqual({ project: "project-1", draftId: "draft-1" });
@@ -168,10 +171,17 @@ describe("web admin routes", () => {
     expect(changePasswordRoute?.meta?.passwordChange).toBe(true);
   });
 
-  it("redirects legacy receipt and spot payment workbench routes into the merged spot procurement workbench", () => {
+  it("redirects legacy receipt and spot payment workbench routes into the merged spot procurement workbench while preserving query", () => {
     expect(redirectOf("零星采购收货/:procurementId")).toBe("/零星采购工作台");
     expect(redirectOf("收货确认工作台")).toBe("/零星采购工作台");
-    expect(redirectOf("零星材料付款工作台")).toBe("/零星采购工作台?tab=payments");
+    expect(redirectOf("零星材料付款工作台")).toEqual({
+      path: "/零星采购工作台",
+      query: { tab: "payments" }
+    });
+    expect(redirectOf("零星材料付款工作台", {}, { project: "proj-1" })).toEqual({
+      path: "/零星采购工作台",
+      query: { project: "proj-1", tab: "payments" }
+    });
   });
 
   it("derives document titles from route metadata or the Chinese path", () => {
@@ -761,7 +771,11 @@ describe("web admin routes", () => {
     expect(redirectOf("contract-takeovers")).toBe("/历史合同接管");
     expect(redirectOf("contracts/:contractId/workbench", { contractId: "HT-1" })).toBe("/合同工作台/HT-1");
     expect(redirectOf("settlements")).toBe("/结算工作台");
-    expect(redirectOf("settlements/new")).toBe("/结算工作台/已签登记");
+    expect(redirectOf("settlements/new")).toBe("/结算工作台");
+    expect(redirectOf("settlements/new", {}, { project: "proj-1" })).toEqual({
+      path: "/结算工作台",
+      query: { project: "proj-1" }
+    });
     expect(redirectOf("settlements/new", {}, { draftId: "draft-1" })).toEqual({
       path: "/结算工作台/新建",
       query: { draftId: "draft-1" }
@@ -776,9 +790,14 @@ describe("web admin routes", () => {
         procurementId: "LXCG-1"
       })
     ).toBe("/零星采购/LXCG-1");
-    expect(redirectOf("spot-procurement-payments")).toBe(
-      "/零星采购工作台?tab=payments"
-    );
+    expect(redirectOf("spot-procurement-payments")).toEqual({
+      path: "/零星采购工作台",
+      query: { tab: "payments" }
+    });
+    expect(redirectOf("spot-procurement-payments", {}, { project: "proj-1" })).toEqual({
+      path: "/零星采购工作台",
+      query: { project: "proj-1", tab: "payments" }
+    });
     expect(
       redirectOf("spot-procurement-payments/:paymentId", {
         paymentId: "LXFK-1"
@@ -941,11 +960,11 @@ describe("web admin routes", () => {
       { label: "资金流水明细账", path: "/资金流水" },
       { label: "公司互转台账", path: "/公司互转台账" },
       { label: "待补合同暂付款", path: "/待补合同暂付款" },
+      { label: "银行流水认领", path: "/资金执行案件" },
       { label: "施工企业扣款对账", path: "/清分工作台" },
       { label: "收尾与质保预留金", path: "/必要费用准备" },
       { label: "争议冻结资金", path: "/一般争议资金" },
       { label: "统一财务更正", path: "/更正中心" },
-      { label: "银行流水认领", path: "/资金执行案件" },
       { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
       { label: "历史费用核实入账", path: "/历史费用核实入账" },
       { label: "历史全局发票记录", path: "/全局发票与清分分配" },
@@ -977,10 +996,10 @@ describe("web admin routes", () => {
 
     expect(
       groupByLabel("合同与结算").items.filter((item) => !item.lowFrequency).map((item) => item.label)
-    ).toEqual(["合同工作台", "结算工作台"]);
+    ).toEqual(["合同工作台", "结算工作台", "合同台账", "结算台账"]);
     expect(
       groupByLabel("合同与结算").items.filter((item) => item.lowFrequency).map((item) => item.label)
-    ).toEqual(["已签合同补录", "历史合同接管", "合同台账", "结算台账"]);
+    ).toEqual(["已签合同补录", "历史合同接管"]);
 
     expect(
       groupByLabel("资金与财务").items.filter((item) => !item.lowFrequency).map((item) => item.label)
@@ -992,19 +1011,19 @@ describe("web admin routes", () => {
       "付款台账",
       "付款工作台",
       "项目资金计划",
-      "统一借款总台账"
+      "统一借款总台账",
+      "资金流水明细账",
+      "公司互转台账",
+      "待补合同暂付款",
+      "银行流水认领"
     ]);
     expect(
       groupByLabel("资金与财务").items.filter((item) => item.lowFrequency).map((item) => item.label)
     ).toEqual([
-      "资金流水明细账",
-      "公司互转台账",
-      "待补合同暂付款",
       "施工企业扣款对账",
       "收尾与质保预留金",
       "争议冻结资金",
       "统一财务更正",
-      "银行流水认领",
       "老项目旧欠抵扣台账",
       "历史费用核实入账",
       "历史全局发票记录",
@@ -1070,7 +1089,7 @@ describe("web admin routes", () => {
     }
   });
 
-  it("prioritizes role-specific groups, restricts employee to 2 groups / 5 items, and strips business noise from super_admin", () => {
+  it("prioritizes role-specific groups, restricts employee to 2 groups / 6 items including global search, and strips business noise from super_admin", () => {
     expect(visibleAdminNavigationGroups(undefined).map((group) => group.label)).toEqual([
       "工作台与协同"
     ]);
@@ -1080,6 +1099,7 @@ describe("web admin routes", () => {
     expect(employeeGroups.flatMap((group) => group.items.map((item) => item.path))).toEqual([
       "/首页",
       "/审批中心",
+      "/全局搜索",
       "/费用与报销工作台",
       "/综合采购申请",
       "/零星采购工作台"
@@ -1148,8 +1168,8 @@ describe("web admin routes", () => {
       "资金流水明细账",
       "公司互转台账",
       "待补合同暂付款",
-      "统一财务更正",
       "银行流水认领",
+      "统一财务更正",
       "老项目旧欠抵扣台账"
     ]);
     expect(
@@ -1167,11 +1187,11 @@ describe("web admin routes", () => {
       "资金流水明细账",
       "公司互转台账",
       "待补合同暂付款",
+      "银行流水认领",
       "施工企业扣款对账",
       "收尾与质保预留金",
       "争议冻结资金",
       "统一财务更正",
-      "银行流水认领",
       "老项目旧欠抵扣台账",
       "历史费用核实入账",
       "历史全局发票记录",
@@ -1261,7 +1281,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(130);
+    expect(componentRouteCount).toBe(131);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });
@@ -1355,13 +1375,61 @@ describe("web admin routes", () => {
     ).toBeUndefined();
   });
 
+  it("mounts NotFoundPage as the authenticated catch-all route while still normalizing encoded paths and redirecting guests", () => {
+    const notFoundRoute = childRoute(":pathMatch(.*)*");
+    expect(notFoundRoute?.name).toBe("not-found");
+    expect(String(notFoundRoute?.component)).toContain("NotFoundPage.vue");
+    expect(notFoundRoute?.meta).toMatchObject({
+      accessMode: "authenticated_any",
+      title: "页面不存在",
+      isNotFound: true
+    });
+    expect(
+      resolveRouteNavigation(
+        {
+          path: "/%E7%BB%84%E7%BB%87%E6%9D%83%E9%99%90",
+          fullPath: "/%E7%BB%84%E7%BB%87%E6%9D%83%E9%99%90?tab=roles",
+          query: { tab: "roles" },
+          hash: "",
+          meta: { isNotFound: true },
+          matched: [{}]
+        },
+        { matched: [{}] },
+        { isAuthenticated: true, roleKeys: [] }
+      )
+    ).toEqual({
+      path: "/组织权限",
+      query: { tab: "roles" },
+      hash: "",
+      replace: true
+    });
+    expect(
+      resolveRouteNavigation(
+        {
+          path: "/不存在的旧页面",
+          fullPath: "/不存在的旧页面",
+          query: {},
+          hash: "",
+          meta: { isNotFound: true },
+          matched: [{}]
+        },
+        { matched: [{}] },
+        { isAuthenticated: false, roleKeys: [] }
+      )
+    ).toEqual({ path: "/login", query: { redirect: "/不存在的旧页面" } });
+  });
+
   it("keeps old create routes as redirects to the dedicated workbenches", () => {
-    expect(redirectOf("结算管理/新建")).toBe("/结算工作台/已签登记");
+    expect(redirectOf("结算管理/新建")).toBe("/结算工作台");
+    expect(redirectOf("结算管理/新建", {}, { project: "project-1" })).toEqual({
+      path: "/结算工作台",
+      query: { project: "project-1" }
+    });
     expect(redirectOf("结算管理/新建", {}, { draftId: "draft-2" })).toEqual({
       path: "/结算工作台/新建",
       query: { draftId: "draft-2" }
     });
-    expect(redirectOf("settlements/new")).toBe("/结算工作台/已签登记");
+    expect(redirectOf("settlements/new")).toBe("/结算工作台");
     expect(redirectOf("付款管理/新建")).toBe("/付款工作台");
     expect(redirectOf("payments/new")).toBe("/付款工作台");
     const paymentNewRedirect = childRoute("付款工作台/新建")?.redirect;

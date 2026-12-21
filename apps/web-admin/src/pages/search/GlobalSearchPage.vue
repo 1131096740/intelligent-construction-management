@@ -97,6 +97,17 @@
         </t-button>
       </div>
 
+      <div
+        v-if="truncationWarning"
+        class="partial-warning truncation-warning"
+        role="status"
+      >
+        <t-alert
+          theme="info"
+          :message="truncationWarning"
+        />
+      </div>
+
       <JgResultState
         :loading="loading"
         :has-results="filteredItems.length > 0"
@@ -268,6 +279,7 @@ const activeType = ref<"all" | GlobalSearchType>("all");
 const loading = ref(false);
 const loadError = ref("");
 const partialWarning = ref("");
+const truncatedSections = ref<Partial<Record<GlobalSearchType, { loaded: number; total: number }>>>({});
 const allItems = ref<GlobalSearchItem[]>([]);
 const hasSearched = ref(false);
 const loadedSections = ref(new Set<GlobalSearchType>());
@@ -313,6 +325,35 @@ const sortedItems = computed(() =>
     searchTablePrefs.sort.value ?? GLOBAL_SEARCH_DEFAULT_SORT
   )
 );
+const truncationWarning = computed(() => {
+  const entries = Object.entries(truncatedSections.value) as Array<
+    [GlobalSearchType, { loaded: number; total: number }]
+  >;
+  const visible = entries.filter(
+    ([section]) => activeType.value === "all" || activeType.value === section
+  );
+  if (!visible.length) return "";
+  const summary = visible
+    .map(([section, meta]) => `${section}（已检索 ${meta.loaded}/${meta.total} 条）`)
+    .join("、");
+  return `部分分类超过 100 条上限，仅检索了前 100 条：${summary}。如需查找更早记录，请前往对应工作台按条件筛选。`;
+});
+
+function setSectionTruncation(section: GlobalSearchType, loaded: number, total: number | undefined) {
+  if (typeof total === "number" && Number.isFinite(total) && loaded < total) {
+    truncatedSections.value = {
+      ...truncatedSections.value,
+      [section]: { loaded, total }
+    };
+    return;
+  }
+  if (section in truncatedSections.value) {
+    const next = { ...truncatedSections.value };
+    delete next[section];
+    truncatedSections.value = next;
+  }
+}
+
 const emptySearchTitle = computed(() => {
   if (!allowedSections.value.length) return "当前账号无可检索业务台账";
   return hasSearched.value ? "未找到匹配业务" : "输入关键词开始全局搜索";
@@ -399,14 +440,17 @@ watch(allowedSections, (sections) => {
   if (!allowedSet.has("费用报销")) {
     sectionCache.expenseClaims = [];
     loadedSections.value.delete("费用报销");
+    setSectionTruncation("费用报销", 0, 0);
   }
   if (!allowedSet.has("零星采购")) {
     sectionCache.spotProcurements = [];
     loadedSections.value.delete("零星采购");
+    setSectionTruncation("零星采购", 0, 0);
   }
   if (!allowedSet.has("综合采购")) {
     sectionCache.generalProcurements = [];
     loadedSections.value.delete("综合采购");
+    setSectionTruncation("综合采购", 0, 0);
   }
   if (!allowedSet.has("资料")) {
     sectionCache.archives = [];
@@ -543,6 +587,7 @@ async function loadSearchIndex(force = false) {
         promise: fetchExpenseClaimLedger({ view: "all", page: 1, pageSize: 100 }).then((res) => {
           if (controller.signal.aborted || requestId !== searchRequestId) return {};
           sectionCache.expenseClaims = res.rows;
+          setSectionTruncation("费用报销", res.rows.length, res.pagination?.total);
           loadedSections.value.add("费用报销");
           return { partialFailed: false };
         })
@@ -554,6 +599,7 @@ async function loadSearchIndex(force = false) {
         promise: fetchSpotProcurements({ page: 1, pageSize: 100 }).then((res) => {
           if (controller.signal.aborted || requestId !== searchRequestId) return {};
           sectionCache.spotProcurements = res.items;
+          setSectionTruncation("零星采购", res.items.length, res.pagination?.total);
           loadedSections.value.add("零星采购");
           return { partialFailed: false };
         })
@@ -565,6 +611,7 @@ async function loadSearchIndex(force = false) {
         promise: fetchProcurementList({ page: 1, pageSize: 100 }).then((res) => {
           if (controller.signal.aborted || requestId !== searchRequestId) return {};
           sectionCache.generalProcurements = res.items;
+          setSectionTruncation("综合采购", res.items.length, res.total);
           loadedSections.value.add("综合采购");
           return { partialFailed: false };
         })

@@ -22,7 +22,6 @@ describe("navigation entry access matrix", () => {
   it("普通员工仅见首页、审批中心与报销/采购入口，不获得管理、台账、审计、档案、资金与项目经营入口", () => {
     const employee = visible("employee");
     for (const denied of [
-      "global_search",
       "approval_archive",
       "approval_delegation",
       "archives",
@@ -49,6 +48,7 @@ describe("navigation entry access matrix", () => {
     }
     for (const allowed of [
       "home",
+      "global_search",
       "approval_center",
       "spot_procurement_workbench",
       "general_procurement_request",

@@ -88,7 +88,14 @@ interface RedirectTarget {
 const settlementNewRedirect = (to: RedirectTarget) =>
   typeof to.query?.draftId === "string" && to.query.draftId.trim()
     ? { path: "/结算工作台/新建", query: to.query }
-    : "/结算工作台/已签登记";
+    : to.query && Object.keys(to.query).length
+      ? { path: "/结算工作台", query: to.query }
+      : "/结算工作台";
+
+const spotProcurementPaymentsRedirect = (to: RedirectTarget) => ({
+  path: "/零星采购工作台",
+  query: { ...to.query, tab: "payments" }
+});
 
 const contractDetailRedirect = (to: RedirectTarget) => `/合同管理/${String(to.params.contractId)}`;
 const contractWorkbenchRedirect = (to: RedirectTarget) => `/合同工作台/${String(to.params.contractId)}`;
@@ -383,7 +390,11 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "结算工作台/新建",
         beforeEnter: (to) => typeof to.query.draftId === "string" && to.query.draftId.trim()
           ? true
-          : { path: "/结算工作台/已签登记", replace: true },
+          : {
+              path: "/结算工作台",
+              ...(Object.keys(to.query).length ? { query: to.query } : {}),
+              replace: true
+            },
         component: () => import("../pages/settlements/HistoricalSettlementDraftPage.vue"),
         meta: { accessMode: "role_scoped", requiredRoleKeys: settlementMaintenanceRoleKeys, title: "历史结算草稿", activeNavigationPath: "/结算工作台" }
       },
@@ -976,7 +987,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "零星材料付款工作台",
-        redirect: "/零星采购工作台?tab=payments"
+        redirect: spotProcurementPaymentsRedirect
       },
       {
         path: "零星材料付款/:paymentId",
@@ -1182,7 +1193,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "spot-procurement-payments",
-        redirect: "/零星采购工作台?tab=payments"
+        redirect: spotProcurementPaymentsRedirect
       },
       {
         path: "spot-procurement-payments/:paymentId",
@@ -1199,7 +1210,13 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       { path: "delegations", redirect: "/委托台账" },
       { path: "audit", redirect: "/审计日志" },
       { path: "organization", redirect: "/组织权限" },
-      { path: "settings", redirect: "/系统配置" }
+      { path: "settings", redirect: "/系统配置" },
+      {
+        path: ":pathMatch(.*)*",
+        name: "not-found",
+        component: () => import("../components/NotFoundPage.vue"),
+        meta: { accessMode: "authenticated_any", title: "页面不存在", isNotFound: true }
+      }
     ]
   }
 ];

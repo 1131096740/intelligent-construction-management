@@ -88,14 +88,15 @@ export function resolveMobileQuickActions(
   globalRoleKeys: readonly RoleKey[] = roleKeys ?? []
 ): MobileQuickAction[] {
   const effectiveRoles = roleKeys ?? [];
+  const combinedRoles = [...effectiveRoles, ...globalRoleKeys];
   return MOBILE_QUICK_ACTION_DEFINITIONS.filter((item) => {
     if (!hasNavigationEntryAccess(item.access, effectiveRoles, globalRoleKeys)) {
       return false;
     }
-    if (item.requiredAction && !canPerform(item.requiredAction, [...effectiveRoles, ...globalRoleKeys])) {
+    if (item.requiredAction && !canPerform(item.requiredAction, combinedRoles)) {
       return false;
     }
-    if (item.requiredRoles?.length && !item.requiredRoles.some((role) => effectiveRoles.includes(role))) {
+    if (item.requiredRoles?.length && !item.requiredRoles.some((role) => combinedRoles.includes(role))) {
       return false;
     }
     return true;
@@ -268,13 +269,19 @@ function handleSelect(action: MobileQuickAction) {
 }
 
 @media (max-width: 767px) {
-  :global(.mobile-quick-action-sheet .t-dialog__wrap) {
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .t-dialog__wrap) {
     align-items: flex-end;
     padding: 0;
   }
 
-  :global(.mobile-quick-action-sheet .t-dialog) {
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .t-dialog__position) {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .t-dialog) {
     max-width: 100%;
+    margin: 0;
     border-radius: var(--jg-radius-panel) var(--jg-radius-panel) 0 0;
   }
 }

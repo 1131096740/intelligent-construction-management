@@ -284,6 +284,7 @@ interface RouteAccessTarget {
     requiredRoleKeys?: readonly RoleKey[];
     requiredGlobalRoleKeys?: readonly RoleKey[];
     requiredServerAction?: "business_party.create";
+    isNotFound?: unknown;
     title?: unknown;
   };
 }
@@ -401,6 +402,13 @@ export function resolveRouteNavigation(
   const lockNavigation = resolveScreenLockNavigation(to, from, auth);
   if (lockNavigation !== null) {
     return lockNavigation;
+  }
+
+  if (to.meta.isNotFound) {
+    const encodedRouteRedirect = buildEncodedRouteRedirect(to);
+    if (encodedRouteRedirect) {
+      return encodedRouteRedirect;
+    }
   }
 
   if (to.matched.length === 0) {
