@@ -336,7 +336,7 @@
           </t-card>
         </div>
 
-        <div v-if="isSuperAdmin" v-show="activeTab === 'health'" class="settings-pane">
+        <div v-if="canViewSystemHealth" v-show="activeTab === 'health'" class="settings-pane">
           <JgSystemHealthCard v-if="healthTabLoaded" />
         </div>
 
@@ -485,7 +485,11 @@ interface SettingsNavGroup {
   label: string;
   items: SettingsNavItem[];
 }
+const SYSTEM_HEALTH_ROLES = new Set(["chairman", "general_manager", "super_admin"]);
 const isSuperAdmin = computed(() => auth.user?.globalRoleKeys?.includes("super_admin") === true);
+const canViewSystemHealth = computed(() =>
+  (auth.user?.globalRoleKeys ?? []).some((role) => SYSTEM_HEALTH_ROLES.has(role))
+);
 const healthTabLoaded = ref(false);
 const navGroups = computed<SettingsNavGroup[]>(() => {
   const groups: SettingsNavGroup[] = [
@@ -506,14 +510,18 @@ const navGroups = computed<SettingsNavGroup[]>(() => {
       ]
     }
   ];
-  if (isSuperAdmin.value) {
+  if (canViewSystemHealth.value || isSuperAdmin.value) {
+    const operationItems: SettingsNavItem[] = [];
+    if (canViewSystemHealth.value) {
+      operationItems.push({ value: "health", label: "系统健康体检" });
+    }
+    if (isSuperAdmin.value) {
+      operationItems.push({ value: "retention", label: "临时数据保留预览" });
+    }
     groups.push({
       id: "operations",
       label: "系统运维",
-      items: [
-        { value: "health", label: "系统健康体检" },
-        { value: "retention", label: "临时数据保留预览" }
-      ]
+      items: operationItems
     });
   }
   return groups;
@@ -525,10 +533,13 @@ const recoveryDialogOpen = ref(false);
 const smsAvailable = ref(false);
 const canGenerateRecoveryCode = computed(() => auth.user?.globalRoleKeys?.includes("chairman") === true);
 const phoneVerificationRequired = computed(() => String(profileDraft.value.values.phone ?? "") !== auth.user?.phone);
-watch(isSuperAdmin, (allowed) => {
-  if (!allowed && (activeTab.value === "health" || activeTab.value === "retention")) {
+watch([canViewSystemHealth, isSuperAdmin], ([canHealth, superAdmin]) => {
+  if (!canHealth && activeTab.value === "health") {
     activeTab.value = "account";
     healthTabLoaded.value = false;
+  }
+  if (!superAdmin && activeTab.value === "retention") {
+    activeTab.value = "account";
   }
 });
 const retentionPreview = ref<DraftRetentionPreviewReadModel | null>(null);
@@ -684,7 +695,7 @@ watch(activeTab, (tab) => {
   if (tab === "signature" && !signatureTabLoaded) {
     signatureTabLoaded = true;
     void Promise.all([loadSignature(), loadSignatureCapabilities()]);
-  } else if (tab === "health" && isSuperAdmin.value && !healthTabLoaded.value) {
+  } else if (tab === "health" && canViewSystemHealth.value && !healthTabLoaded.value) {
     healthTabLoaded.value = true;
   } else if (tab === "retention" && isSuperAdmin.value && !retentionTabLoaded) {
     retentionTabLoaded = true;

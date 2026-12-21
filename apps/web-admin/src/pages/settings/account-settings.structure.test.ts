@@ -20,13 +20,14 @@ describe("self-service account settings", () => {
     expect(settingsPage).toContain("退出登录");
   });
 
-  it("separates personal settings from super_admin-only system operations and health diagnostics", () => {
+  it("separates personal settings from system operations, allowing chairman/general_manager/super_admin global roles to view system health while keeping retention super_admin-only", () => {
     expect(settingsPage).toContain('label: "个人设置"');
     expect(settingsPage).toContain('label: "系统运维"');
-    expect(settingsPage).toContain('v-if="isSuperAdmin" v-show="activeTab === \'health\'"');
+    expect(settingsPage).toContain('const SYSTEM_HEALTH_ROLES = new Set(["chairman", "general_manager", "super_admin"]);');
+    expect(settingsPage).toContain("(auth.user?.globalRoleKeys ?? []).some((role) => SYSTEM_HEALTH_ROLES.has(role))");
+    expect(settingsPage).toContain('v-if="canViewSystemHealth" v-show="activeTab === \'health\'"');
+    expect(settingsPage).toContain('v-if="isSuperAdmin" v-show="activeTab === \'retention\'"');
     expect(settingsPage).toContain('const isSuperAdmin = computed(() => auth.user?.globalRoleKeys?.includes("super_admin") === true);');
-    expect(settingsPage).not.toContain("SYSTEM_HEALTH_ROLES");
-    expect(settingsPage).not.toContain("canViewSystemHealth");
     expect(settingsPage).not.toContain("<code>{{ entry.key }}</code>");
   });
 });

@@ -130,7 +130,7 @@ describe("统一更正入口：实际采购批次", () => {
     });
     await expect(
       materialReadonly.service.capability("payment_request", "pay-1", "mat-1")
-    ).resolves.toMatchObject({ actions: [] });
+    ).rejects.toThrow("当前账号无权查看该付款单据的财务更正入口");
   });
 
   it("keeps finance_accountant strictly read-only on payment correction/refund entry actions and routes finance_staff to execution tab", async () => {

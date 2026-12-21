@@ -547,10 +547,9 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     await expect(buildReadService("employee", "project").listForPayment("pay-1", "emp-1")).rejects.toThrow(
       "当前账号无权查看该付款申请的实付更正记录"
     );
-    await expect(buildReadService("material_director").listForPayment("pay-1", "mat-1")).resolves.toEqual({
-      paymentId: "pay-1",
-      items: []
-    });
+    await expect(buildReadService("material_director").listForPayment("pay-1", "mat-1")).rejects.toThrow(
+      "当前账号无权查看该付款申请的实付更正记录"
+    );
     await expect(buildReadService("finance_director").listForPayment("pay-1", "fin-1")).resolves.toEqual({
       paymentId: "pay-1",
       items: []

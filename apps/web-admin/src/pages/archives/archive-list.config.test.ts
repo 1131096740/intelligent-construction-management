@@ -313,7 +313,7 @@ describe("archive ledger page configuration", () => {
     expect(statusOptions.map((item) => item.value)).toContain("已入账");
   });
 
-  it("blocks contract_director from downloading/previewing payment vouchers (FK-2026-006) with a tooltip reason, gates audit log link, and aligns desktop checkboxes to top", () => {
+  it("aligns payment voucher download/preview roles with backend (allowing contract_director/finance/management/project_manager, blocking non-privileged roles), gates audit log link, and aligns desktop checkboxes to top", () => {
     const paymentVoucher = archiveRow({
       id: "voucher-fk-2026-006",
       documentType: "付款凭证",
@@ -331,12 +331,35 @@ describe("archive ledger page configuration", () => {
       disabledReason: null
     });
 
-    const denied = resolveEffectiveArchiveDownloadAccess(paymentVoucher, ["contract_director"]);
-    expect(denied.canDownload).toBe(false);
-    expect(denied.disabledReason).toContain("无权预览或下载该付款档案");
+    for (const allowedRole of [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "comprehensive_director",
+      "contract_director",
+      "project_manager"
+    ] as const) {
+      expect(resolveEffectiveArchiveDownloadAccess(paymentVoucher, [allowedRole]).canDownload).toBe(true);
+    }
 
-    expect(resolveEffectiveArchiveDownloadAccess(paymentVoucher, ["finance_director"]).canDownload).toBe(true);
-    expect(resolveEffectiveArchiveDownloadAccess(paymentVoucher, ["chairman"]).canDownload).toBe(true);
+    for (const deniedRole of [
+      "engineering_foreman",
+      "engineering_tech",
+      "material_staff",
+      "budget_staff",
+      "comprehensive_staff",
+      "contract_staff",
+      "employee",
+      "super_admin"
+    ] as const) {
+      const denied = resolveEffectiveArchiveDownloadAccess(paymentVoucher, [deniedRole]);
+      expect(denied.canDownload).toBe(false);
+      expect(denied.disabledReason).toContain("无权预览或下载该付款档案");
+    }
+
     expect(resolveEffectiveArchiveDownloadAccess(contractArchive, ["contract_director"]).canDownload).toBe(true);
 
     const pageSource = readFileSync(new URL("./ArchiveListPage.vue", import.meta.url), "utf8");

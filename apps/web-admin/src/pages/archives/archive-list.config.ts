@@ -429,6 +429,7 @@ export const ARCHIVE_PAYMENT_DOWNLOAD_ROLE_KEYS = new Set<RoleKey>([
   "finance_accountant",
   "finance_director",
   "comprehensive_director",
+  "contract_director",
   "project_manager"
 ]);
 
@@ -460,7 +461,7 @@ export function resolveEffectiveArchiveDownloadAccess(
     if (!hasPaymentReadRole) {
       return {
         canDownload: false,
-        disabledReason: "当前账号岗位无权预览或下载该付款档案（需财务、项目经理或管理层权限）"
+        disabledReason: "当前账号岗位无权预览或下载该付款档案（需财务、合同部主管、综合部主管、项目经理或管理层权限）"
       };
     }
   }

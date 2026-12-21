@@ -404,7 +404,7 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
         expect(actual.has("revoked-no-roles")).toBe(false);
         expect(actual.has("stranger-record")).toBe(false);
         expect(actual.has("role-contract_director")).toBe(true);
-        expect(actual.has("role-material_director")).toBe(true);
+        expect(actual.has("role-material_director")).toBe(false);
         expect(actual.has("role-chairman")).toBe(true);
         expect(actual.has("role-finance_director")).toBe(true);
         expect(actual.has("own-prepared")).toBe(true);
