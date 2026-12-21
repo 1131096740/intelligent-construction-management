@@ -1,4 +1,4 @@
-import { effectScope, reactive } from "vue";
+import { effectScope, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserFormDraftDetail } from "../../api/user-form-draft.api";
 
@@ -101,6 +101,17 @@ interface WorkbenchBindings {
   };
   submitDisabledReason: { value: string };
   messageErrorSource: { value: string };
+  invoiceSlotDraft: {
+    value: {
+      invoiceType: string;
+      invoiceNumber: string;
+      taxRatePercent: string;
+      taxInclusiveAmountYuan: string;
+      attachmentNote: string;
+    };
+  };
+  confirmationItems: { value: Array<{ label: string; value: string }> };
+  clearSourceState: () => void;
   submitCreatePayment: () => Promise<void>;
 }
 
@@ -497,6 +508,68 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     expect(bindings.selectedContractHint.value).toContain("已生效");
     expect(bindings.selectedContractHint.value).not.toContain("均未生效");
     expect(bindings.contractSelectOptions.value[0]?.label).toContain("已生效");
+
+    scope.stop();
+  });
+
+  it("omits invoice summary when card is untouched and forwards filled invoice summary for settlement and signed_settlement", async () => {
+    runtime.createPaymentRequest.mockResolvedValue({ code: "FK-2026-INV" });
+
+    const { bindings, scope } = setupWorkbench();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    bindings.createForm.contractOptionValue = "cv-1";
+    bindings.createForm.sourceType = "settlement";
+    bindings.createForm.settlementOptionValue = "set-1";
+    bindings.createForm.code = "FK-2026-INV-EMPTY";
+    bindings.createForm.requestedAmountYuan = "1000.00";
+
+    // Untouched invoice slot must not inject default 13% tax rate
+    await bindings.submitCreatePayment();
+    expect(runtime.createPaymentRequest).toHaveBeenCalledTimes(1);
+    expect(runtime.createPaymentRequest.mock.calls[0]?.[0]).not.toHaveProperty(
+      "amountCalculationExplanation"
+    );
+
+    // Fill invoice card and submit settlement payment
+    bindings.createForm.code = "FK-2026-INV-1";
+    bindings.invoiceSlotDraft.value = {
+      invoiceType: "vat_special",
+      invoiceNumber: "24449999",
+      taxRatePercent: "9",
+      taxInclusiveAmountYuan: "1090",
+      attachmentNote: "已附数电票"
+    };
+    expect(
+      bindings.confirmationItems.value.find((item) => item.label === "发票辅助信息")?.value
+    ).toContain("税率 9%");
+
+    await bindings.submitCreatePayment();
+    expect(runtime.createPaymentRequest).toHaveBeenCalledTimes(2);
+    expect(runtime.createPaymentRequest.mock.calls[1]?.[0]).toMatchObject({
+      sourceType: "settlement",
+      settlementId: "set-1",
+      amountCalculationExplanation: expect.stringContaining("发票号：24449999")
+    });
+    expect(runtime.createPaymentRequest.mock.calls[1]?.[0]?.amountCalculationExplanation).toContain(
+      "税率 9%"
+    );
+
+    // Switch to signed_settlement via the same handler as the UI select
+    bindings.createForm.sourceType = "signed_settlement";
+    bindings.clearSourceState();
+    bindings.createForm.code = "FK-2026-INV-2";
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await bindings.submitCreatePayment();
+    expect(runtime.createPaymentRequest).toHaveBeenCalledTimes(3);
+    expect(runtime.createPaymentRequest.mock.calls[2]?.[0]).toMatchObject({
+      sourceType: "signed_settlement",
+      signedSettlementId: "signed-set-1",
+      amountCalculationExplanation: expect.stringContaining("票种：增值税专用发票")
+    });
 
     scope.stop();
   });

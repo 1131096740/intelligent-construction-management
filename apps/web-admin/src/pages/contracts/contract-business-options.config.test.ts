@@ -306,6 +306,97 @@ describe("contract business options configuration", () => {
       requestedAmountCents: "800000"
     });
   });
+
+  it("preserves invoice/calculation explanation across settlement, signed_settlement, affiliate_settlement_fact, and structured contract_due", () => {
+    const selectedContract = findContractOption([contract()], "version-1");
+    const selectedSettlement = findSettlementOption(selectedContract, "settlement-1");
+    const invoiceNote = "票种：增值税专用发票；发票号：24440001；税率 9%";
+
+    expect(
+      buildPaymentCreatePayload(selectedContract, selectedSettlement, {
+        sourceType: "settlement",
+        code: "FK-INV-1",
+        requestedAmountYuan: "1000",
+        amountCalculationExplanation: ` ${invoiceNote} `
+      })
+    ).toEqual({
+      sourceType: "settlement",
+      settlementId: "settlement-1",
+      code: "FK-INV-1",
+      requestedAmountCents: "100000",
+      amountCalculationExplanation: invoiceNote
+    });
+
+    expect(
+      buildPaymentCreatePayload(selectedContract, null, {
+        sourceType: "signed_settlement",
+        signedSettlementId: "signed-settlement-1",
+        code: "FK-INV-2",
+        requestedAmountYuan: "2000",
+        amountCalculationExplanation: invoiceNote
+      })
+    ).toEqual({
+      sourceType: "signed_settlement",
+      signedSettlementId: "signed-settlement-1",
+      code: "FK-INV-2",
+      requestedAmountCents: "200000",
+      amountCalculationExplanation: invoiceNote
+    });
+
+    expect(
+      buildPaymentCreatePayload(selectedContract, null, {
+        sourceType: "contract_due",
+        paymentTermsStageId: "stage-due-1",
+        code: "FK-INV-3",
+        requestedAmountYuan: "3000",
+        amountCalculationExplanation: invoiceNote
+      })
+    ).toEqual({
+      sourceType: "contract_due",
+      contractVersionId: "version-1",
+      paymentTermsStageId: "stage-due-1",
+      code: "FK-INV-3",
+      requestedAmountCents: "300000",
+      amountCalculationExplanation: invoiceNote
+    });
+
+    const affiliateFact: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractId: "aff-ledger-1",
+      contractVersionId: null,
+      contractSourceKind: "affiliate_contract_fact",
+      affiliateContractFactId: "aff-fact-1",
+      affiliateContractLedgerId: "aff-ledger-1",
+      paymentSubjectType: "affiliate"
+    };
+    expect(
+      buildPaymentCreatePayload(affiliateFact, null, {
+        sourceType: "affiliate_settlement_fact",
+        affiliateSettlementFactId: "aff-settle-1",
+        code: "FK-INV-4",
+        requestedAmountYuan: "4000",
+        amountCalculationExplanation: invoiceNote
+      })
+    ).toEqual({
+      sourceType: "affiliate_settlement_fact",
+      paymentSubjectType: "affiliate",
+      affiliateContractFactId: "aff-fact-1",
+      affiliateSettlementFactId: "aff-settle-1",
+      code: "FK-INV-4",
+      requestedAmountCents: "400000",
+      amountCalculationExplanation: invoiceNote
+    });
+
+    // Whitespace-only explanation is omitted
+    expect(
+      buildPaymentCreatePayload(selectedContract, selectedSettlement, {
+        sourceType: "settlement",
+        code: "FK-INV-EMPTY",
+        requestedAmountYuan: "500",
+        amountCalculationExplanation: "   "
+      })
+    ).not.toHaveProperty("amountCalculationExplanation");
+  });
 });
 
 function contract(): ContractBusinessOptionReadModel {
