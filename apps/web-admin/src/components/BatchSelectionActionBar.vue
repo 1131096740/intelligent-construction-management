@@ -125,7 +125,7 @@ const emit = defineEmits<{
     justify-content: flex-end;
   }
 
-  :global(html[data-keyboard="open"]) .jg-batch-selection-bar {
+  html[data-keyboard="open"] .jg-batch-selection-bar {
     bottom: var(--jg-space-xs);
   }
 }
