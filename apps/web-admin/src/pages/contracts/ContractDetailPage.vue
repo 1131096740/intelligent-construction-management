@@ -15,7 +15,7 @@
         <t-button
           variant="text"
           size="small"
-          @click="router.push('/合同工作台')"
+          @click="goBackToContractList"
         >
           ← 返回合同工作台
         </t-button>
@@ -163,6 +163,7 @@
 
     <t-dialog
       v-model:visible="archiveBundleDialog"
+      attach="body"
       header="打包电子归档"
       confirm-btn="确认打包下载"
       cancel-btn="取消"
@@ -333,24 +334,6 @@
         class="tab-content"
         aria-label="合同流程办理"
       >
-        <section
-          v-if="contractInlineGalleryItems.length"
-          class="content-panel"
-          aria-label="审批核对合同文件与附件"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>审批核对合同文件与附件（{{ contractInlineGalleryItems.length }} 份）</h2>
-              <p>合同正文、盖章扫描件、资质附件与归档件直接展示在此，方便核对后审批。</p>
-            </div>
-          </header>
-          <JgInlineFileGallery
-            :items="contractInlineGalleryItems"
-            preview-reason="合同审批资料在线预览"
-            download-reason="合同审批资料下载"
-          />
-        </section>
-
         <section class="content-panel">
           <header class="section-heading">
             <h2>待办操作</h2>
@@ -570,6 +553,23 @@
           domain="contracts"
           :business-id="contractDetail.contractVersionId"
         />
+        <section
+          v-if="contractInlineGalleryItems.length"
+          class="content-panel"
+          aria-label="审批核对合同文件与附件"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>审批核对合同文件与附件（{{ contractInlineGalleryItems.length }} 份）</h2>
+              <p>合同正文、盖章扫描件、资质附件与归档件直接展示在此，方便核对后审批。</p>
+            </div>
+          </header>
+          <JgInlineFileGallery
+            :items="contractInlineGalleryItems"
+            preview-reason="合同审批资料在线预览"
+            download-reason="合同审批资料下载"
+          />
+        </section>
       </section>
 
       <ContractDetailVersionsTab
@@ -1094,7 +1094,6 @@ import {
 } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import { centsTextToYuanText, formatYuanDisplay } from "../../lib/money";
-import { contractDetailChainLinks } from "../business-chain-links.config";
 import {
   buildContractDetailHeader,
   buildContractFundTimeline,
@@ -1864,7 +1863,7 @@ const contractFundTimelineView = computed(() => buildContractFundTimeline(
 ));
 const contractDetailChainLinksView = computed(() =>
   normalizeAndFilterContractChainLinks(
-    contractDetail.value?.chainLinks ?? contractDetailChainLinks,
+    contractDetail.value?.chainLinks ?? [],
     auth.user?.roleKeys,
     auth.user?.globalRoleKeys
   )
@@ -2231,6 +2230,15 @@ function buttonTheme(key: string) {
 
 function buttonVariant(key: string) {
   return contractDetail.value?.primaryAction === key ? "base" : "outline";
+}
+
+function goBackToContractList() {
+  const back = typeof window.history.state?.back === "string" ? window.history.state.back : "";
+  if (back && back.startsWith("/") && !back.startsWith("//")) {
+    router.back();
+    return;
+  }
+  void router.push("/合同工作台");
 }
 
 function openChainLink(to: string) {

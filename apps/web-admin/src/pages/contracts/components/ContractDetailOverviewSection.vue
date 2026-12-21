@@ -163,7 +163,7 @@
       <h2>合同文件与附件</h2>
     </header>
     <section
-      v-for="group in documentGroups"
+      v-for="group in visibleDocumentGroups"
       :key="group.label"
       class="contract-document-group"
     >
@@ -223,6 +223,12 @@
         download-reason="合同审批资料下载"
       />
     </div>
+    <p
+      v-if="!inlineGalleryItems.length && !visibleDocumentGroups.length"
+      class="contract-document-empty"
+    >
+      暂无文件
+    </p>
     <section
       v-if="documentPreview"
       class="contract-document-preview"
@@ -253,7 +259,7 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { formatNotionBillCell } from "@jiangkong/shared-domain";
 import JgCopyText from "../../../components/JgCopyText.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
@@ -337,6 +343,27 @@ const emit = defineEmits<{
 
 const activeDocumentKey = ref<string | null>(null);
 const isCompact = useCompactViewport();
+
+const visibleDocumentGroups = computed(() => {
+  if (!props.inlineGalleryItems.length) {
+    return props.documentGroups;
+  }
+  const galleryKeys = new Set<string>();
+  const galleryFileIds = new Set<string>();
+  for (const item of props.inlineGalleryItems) {
+    if (item.id) galleryKeys.add(item.id);
+    if (item.fileId) galleryFileIds.add(item.fileId);
+  }
+  return props.documentGroups
+    .map((group) => ({
+      ...group,
+      files: group.files.filter((file) => {
+        const key = `${file.source}:${file.id}`;
+        return !galleryKeys.has(key) && !galleryKeys.has(file.id) && !galleryFileIds.has(file.id);
+      })
+    }))
+    .filter((group) => group.files.length > 0);
+});
 
 function formatBillCellValue(
   column: ContractOverviewBillColumn,

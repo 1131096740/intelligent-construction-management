@@ -12,9 +12,9 @@
           <t-tag
             size="small"
             variant="light"
-            :theme="item.ready ? 'success' : 'warning'"
+            :theme="item.ready ? 'success' : item.optional ? 'default' : 'warning'"
           >
-            {{ item.ready ? "✓ 已就绪" : "待补充" }}
+            {{ item.ready ? "✓ 已就绪" : item.optional ? "选填" : "待补充" }}
           </t-tag>
           <span>{{ item.label }}</span>
           <t-button
@@ -31,7 +31,7 @@
     </t-card>
 
     <t-card
-      title="乙方盖章扫描件"
+      title="乙方盖章扫描件（选填，可审批后补传）"
       :bordered="true"
     >
       <SimpleContractAttachments
@@ -77,7 +77,9 @@
     <t-dialog
       v-model:visible="confirming"
       header="发起合同审批"
-      body="请核对已保存的合同正文和乙方盖章扫描件，确认后系统将在工作日 09:30 / 14:30 汇总短信提醒审批人；如紧急可在详情页点击【短信催办】。"
+      :body="scans.length > 0
+        ? '请核对已保存的合同正文和乙方盖章扫描件，确认后系统将在工作日 09:30 / 14:30 汇总短信提醒审批人；如紧急可在详情页点击【短信催办】。'
+        : '当前未上传乙方盖章扫描件，支持免乙方盖章件直接提审（可在审批后用章归档阶段补传）。请核对已保存的合同正文，确认后系统将在工作日 09:30 / 14:30 汇总短信提醒审批人；如紧急可在详情页点击【短信催办】。'"
       :confirm-btn="{ content: '确认发起审批', theme: 'primary', disabled: !ready || disabled }"
       @confirm="confirmSubmit"
     />
@@ -101,12 +103,12 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ "go-step": [step: number]; upload: [files: File[]]; remove: [id: string]; submit: [] }>();
 const confirming = ref(false);
-const checks = computed(() => [
+const checks = computed<Array<{ label: string; ready: boolean; step?: number; optional?: boolean }>>(() => [
   { label: "核心信息完整（项目、合同名称、甲乙方名称、合同金额）", ready: props.hasCore, step: 1 },
   { label: "合同正文已保存", ready: props.hasSavedBody, step: 2 },
-  { label: "乙方盖章扫描件已上传", ready: props.scans.length > 0 }
+  { label: "乙方盖章扫描件（选填；如暂无可先提审，归档时补传）", ready: props.scans.length > 0, optional: true }
 ]);
-const ready = computed(() => checks.value.every(item => item.ready));
+const ready = computed(() => checks.value.every(item => item.optional || item.ready));
 
 function confirmSubmit() {
   confirming.value = false;

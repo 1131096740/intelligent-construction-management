@@ -114,6 +114,11 @@ type PageBindings = {
   archiveBundleDialog: Ref<boolean>;
   documentPreview: Ref<{ name: string; type: string } | null>;
   closeDocumentPreview: () => void;
+  contractInlineGalleryItems: Ref<Array<{ fileId?: string; fileName: string; canDownload?: boolean; onDownload?: () => Promise<void> | void }>>;
+  openContractDocument: (
+    file: { id: string; name: string; source: "body" | "simple" | "scan" | "formal"; canDownload: boolean; previewType?: "pdf" | "image" },
+    download: boolean
+  ) => Promise<void>;
 };
 
 async function renderDetail(data: ContractDetailResponse) {
@@ -204,10 +209,16 @@ describe("streamlined contract detail", () => {
     ]);
     runtime.apiFetch.mockClear();
     runtime.apiFetch.mockResolvedValueOnce(new Response(image)).mockResolvedValueOnce(new Response(image));
-    buttons.get("预览 供应商资质.png")!();
+    expect(buttons.has("预览 供应商资质.png")).toBe(false);
+    expect(buttons.has("下载 供应商资质.png")).toBe(false);
+    const qualGalleryItem = bindings.contractInlineGalleryItems.value.find(
+      (item: { fileName: string }) => item.fileName === "供应商资质.png"
+    );
+    expect(qualGalleryItem?.onDownload).toBeTruthy();
+    await bindings.openContractDocument({ id: "qual-1", name: "供应商资质.png", source: "simple", canDownload: true, previewType: "image" }, false);
     await vi.waitFor(() => expect(bindings.documentPreview.value).toMatchObject({ name: "供应商资质.png", type: "image" }));
     bindings.closeDocumentPreview();
-    buttons.get("下载 供应商资质.png")!();
+    await qualGalleryItem!.onDownload!();
     await vi.waitFor(() => expect(runtime.save).toHaveBeenCalledWith(expect.any(Blob), "供应商资质.png"));
     expect(runtime.apiFetch.mock.calls).toEqual([
       [`/contract-drafts/${versionId}/simple/files/qual-1`],
@@ -248,7 +259,11 @@ describe("streamlined contract detail", () => {
     const zip = new Blob(["zip"], { type: "application/zip" });
     runtime.bundle.mockResolvedValue({ blob: zip, fileName: "钢材采购.zip" });
     const { buttons, dialogs, bindings } = await renderDetail(detail("effective"));
-    buttons.get("下载 《钢材采购》-合同正文.pdf")!();
+    const bodyGalleryItem = bindings.contractInlineGalleryItems.value.find(
+      (item: { fileName: string }) => item.fileName === "《钢材采购》-合同正文.pdf"
+    );
+    expect(bodyGalleryItem?.onDownload).toBeTruthy();
+    await bodyGalleryItem!.onDownload!();
     await vi.waitFor(() => expect(runtime.save).toHaveBeenCalledWith(pdf, "《钢材采购》-合同正文.pdf"));
     expect(runtime.bodyPdf).toHaveBeenCalledWith(versionId, true);
     buttons.get("一键打包电子归档 (ZIP)")!();
@@ -291,8 +306,12 @@ describe("streamlined contract detail", () => {
     expect(html).toContain("滨江工程");
     expect(html).toContain("双方盖章最终归档件");
     expect(html).not.toContain("含税合价合计");
-    expect(buttons.has("下载 旧合同归档.pdf")).toBe(true);
-    buttons.get("预览 旧合同归档.pdf")!();
+    expect(buttons.has("下载 旧合同归档.pdf")).toBe(false);
+    const legacyGalleryItem = bindings.contractInlineGalleryItems.value.find(
+      (item: { fileName: string }) => item.fileName === "旧合同归档.pdf"
+    );
+    expect(legacyGalleryItem).toMatchObject({ fileId: "legacy-file", canDownload: true });
+    await bindings.openContractDocument({ id: "legacy-file", name: "旧合同归档.pdf", source: "formal", canDownload: true, previewType: "pdf" }, false);
     await vi.waitFor(() =>
       expect(bindings.documentPreview.value).toMatchObject({
         name: "旧合同归档.pdf",
@@ -330,10 +349,14 @@ describe("streamlined contract detail", () => {
     }));
 
     const { buttons, bindings } = await renderDetail(data);
-    expect(buttons.has("预览 水稳料合同单价表.xlsx")).toBe(true);
-    expect(buttons.has("下载 水稳料合同单价表.xlsx")).toBe(true);
+    expect(buttons.has("预览 水稳料合同单价表.xlsx")).toBe(false);
+    expect(buttons.has("下载 水稳料合同单价表.xlsx")).toBe(false);
+    const xlsxGalleryItem = bindings.contractInlineGalleryItems.value.find(
+      (item: { fileName: string }) => item.fileName === "水稳料合同单价表.xlsx"
+    );
+    expect(xlsxGalleryItem?.onDownload).toBeTruthy();
 
-    buttons.get("预览 水稳料合同单价表.xlsx")!();
+    await bindings.openContractDocument({ id: "qual-xlsx-1", name: "水稳料合同单价表.xlsx", source: "simple", canDownload: true, previewType: "pdf" }, false);
     await vi.waitFor(() =>
       expect(bindings.documentPreview.value).toMatchObject({
         name: "水稳料合同单价表.xlsx",
@@ -345,7 +368,7 @@ describe("streamlined contract detail", () => {
       `/contract-drafts/${encodeURIComponent(versionId)}/simple/files/qual-xlsx-1`
     );
 
-    buttons.get("下载 水稳料合同单价表.xlsx")!();
+    await xlsxGalleryItem!.onDownload!();
     await vi.waitFor(() =>
       expect(runtime.save).toHaveBeenCalledWith(excelBlob, "水稳料合同单价表.xlsx")
     );

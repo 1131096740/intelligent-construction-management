@@ -624,14 +624,33 @@ function isIntermediateDecimalInput(rawValue: string): boolean {
   return /^-?(?:\.|\d+\.|\d*\.\d*0)$/u.test(trimmed);
 }
 
+function isIncompleteDecimalInput(rawValue: string): boolean {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return false;
+  return /^-?(?:\.|\d+\.)$/u.test(trimmed);
+}
+
+function clearMobileTextDraft(key: string) {
+  if (!Object.hasOwn(mobileTextDrafts.value, key)) return;
+  const next = { ...mobileTextDrafts.value };
+  delete next[key];
+  mobileTextDrafts.value = next;
+}
+
 function onMobileTextInput(row: NotionBillRow, column: NotionBillColumn, rawValue: string) {
   const key = mobileCellKey(row, column);
   const isDecimalField = column.type === "number" || column.systemKey === "taxRate";
   if (isDecimalField) {
-    mobileTextDrafts.value = { ...mobileTextDrafts.value, [key]: rawValue };
-    if (isIntermediateDecimalInput(rawValue)) {
+    if (isIncompleteDecimalInput(rawValue)) {
+      mobileTextDrafts.value = { ...mobileTextDrafts.value, [key]: rawValue };
       return;
     }
+    if (isIntermediateDecimalInput(rawValue)) {
+      mobileTextDrafts.value = { ...mobileTextDrafts.value, [key]: rawValue };
+      updateMobileTextCell(row, column, rawValue);
+      return;
+    }
+    clearMobileTextDraft(key);
   }
   updateMobileTextCell(row, column, rawValue);
 }
@@ -640,9 +659,7 @@ function commitMobileTextCell(row: NotionBillRow, column: NotionBillColumn) {
   const key = mobileCellKey(row, column);
   if (!Object.hasOwn(mobileTextDrafts.value, key)) return;
   const draft = mobileTextDrafts.value[key]!;
-  const next = { ...mobileTextDrafts.value };
-  delete next[key];
-  mobileTextDrafts.value = next;
+  clearMobileTextDraft(key);
   updateMobileTextCell(row, column, draft);
 }
 

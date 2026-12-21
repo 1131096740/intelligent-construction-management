@@ -259,6 +259,8 @@ const money = (value: string | null | undefined) =>
   value == null ? "预计金额待明确" : `${centsTextToYuanText(value)} 元`;
 const date = (value: string) =>
   new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+const actionLabel = (value: string) =>
+  ({ approve: "批准", return_to_applicant: "退回补充", withdraw: "撤回" } as Record<string, string>)[value] ?? "处理记录";
 const paymentStatus = (value: string) =>
   ({
     draft: "付款草稿",
@@ -857,6 +859,65 @@ onMounted(load);
             </div>
           </dl>
         </t-card>
+        <div
+          v-if="detail.canReview"
+          id="general-procurement-inline-approval"
+          ref="inlineApprovalSectionRef"
+          tabindex="-1"
+          class="procurement-inline-approval"
+        >
+          <JgInlineApprovalPanel
+            title="审批办理"
+            :node-label="inlineApprovalNodeLabel"
+            :next-step-hint="inlineApprovalHint"
+            :comment="review.comment"
+            :self-review-reason="review.selfReviewReason"
+            :confirmation-password="review.confirmationPassword"
+            :requires-self-review="Boolean(detail.requiresSelfReviewConfirmation)"
+            :busy="busy"
+            :error="reviewError"
+            :extra-validation-error="reviewExtraValidationError"
+            :show-approve="true"
+            approve-label="同意通过"
+            :approve-confirm-text="selectedReviewDuty ? `确认同意通过「${selectedReviewDuty.name}」职责审批？` : '确认同意通过本综合采购申请？'"
+            approve-confirm-btn="确认通过"
+            :approve-disabled="!canSubmitReview"
+            :approve-disabled-reason="reviewSubmitDisabledReason"
+            :show-return="true"
+            return-label="驳回（退回修改）"
+            :return-disabled="!canSubmitReview"
+            :return-disabled-reason="reviewSubmitDisabledReason"
+            comment-placeholder="审批意见；退回修改时必填"
+            @update:comment="(value: string) => { review.comment = value; reviewError = ''; }"
+            @update:self-review-reason="(value: string) => { review.selfReviewReason = value; reviewError = ''; }"
+            @update:confirmation-password="(value: string) => { review.confirmationPassword = value; reviewError = ''; }"
+            @approve="(payload) => decide('approve', payload)"
+            @return="(payload) => decide('return', payload)"
+          >
+            <template
+              v-if="detail.requestProtocolVersion === 2"
+              #extra
+            >
+              <div class="procurement-inline-approval__duty">
+                <label
+                  for="general-procurement-review-duty"
+                  class="procurement-inline-approval__duty-label"
+                >
+                  本次办理职责
+                </label>
+                <t-select
+                  id="general-procurement-review-duty"
+                  :model-value="reviewDutyIndex"
+                  :options="reviewDutyOptions"
+                  :disabled="busy"
+                  aria-label="本次办理职责"
+                  placeholder="请选择本次办理职责"
+                  @update:model-value="(value: unknown) => { reviewDutyIndex = typeof value === 'number' ? value : undefined; reviewError = ''; }"
+                />
+              </div>
+            </template>
+          </JgInlineApprovalPanel>
+        </div>
         <t-card
           v-if="detail.requestProtocolVersion === 2"
           class="procurement-panel"
@@ -935,71 +996,57 @@ onMounted(load);
             </t-button>
           </div>
         </t-card>
-        <div
-          v-if="detail.canReview"
-          id="general-procurement-inline-approval"
-          ref="inlineApprovalSectionRef"
-          tabindex="-1"
-          class="procurement-inline-approval"
-        >
-          <JgInlineApprovalPanel
-            title="审批办理"
-            :node-label="inlineApprovalNodeLabel"
-            :next-step-hint="inlineApprovalHint"
-            :comment="review.comment"
-            :self-review-reason="review.selfReviewReason"
-            :confirmation-password="review.confirmationPassword"
-            :requires-self-review="Boolean(detail.requiresSelfReviewConfirmation)"
-            :busy="busy"
-            :error="reviewError"
-            :extra-validation-error="reviewExtraValidationError"
-            :show-approve="true"
-            approve-label="同意通过"
-            :approve-confirm-text="selectedReviewDuty ? `确认同意通过「${selectedReviewDuty.name}」职责审批？` : '确认同意通过本综合采购申请？'"
-            approve-confirm-btn="确认通过"
-            :approve-disabled="!canSubmitReview"
-            :approve-disabled-reason="reviewSubmitDisabledReason"
-            :show-return="true"
-            return-label="驳回（退回修改）"
-            :return-disabled="!canSubmitReview"
-            :return-disabled-reason="reviewSubmitDisabledReason"
-            comment-placeholder="审批意见；退回修改时必填"
-            @update:comment="(value: string) => { review.comment = value; reviewError = ''; }"
-            @update:self-review-reason="(value: string) => { review.selfReviewReason = value; reviewError = ''; }"
-            @update:confirmation-password="(value: string) => { review.confirmationPassword = value; reviewError = ''; }"
-            @approve="(payload) => decide('approve', payload)"
-            @return="(payload) => decide('return', payload)"
-          >
-            <template
-              v-if="detail.requestProtocolVersion === 2"
-              #extra
-            >
-              <div class="procurement-inline-approval__duty">
-                <label
-                  for="general-procurement-review-duty"
-                  class="procurement-inline-approval__duty-label"
-                >
-                  本次办理职责
-                </label>
-                <t-select
-                  id="general-procurement-review-duty"
-                  :model-value="reviewDutyIndex"
-                  :options="reviewDutyOptions"
-                  :disabled="busy"
-                  aria-label="本次办理职责"
-                  placeholder="请选择本次办理职责"
-                  @update:model-value="(value: unknown) => { reviewDutyIndex = typeof value === 'number' ? value : undefined; reviewError = ''; }"
-                />
-              </div>
-            </template>
-          </JgInlineApprovalPanel>
-        </div>
         <ApprovalProgressPanel
           v-if="detail.approvals.length > 0 || detail.status !== 'draft'"
           business-type="general_procurement"
           :business-id="detail.id"
           :refresh-key="approvalProgressRefreshKey"
         />
+        <t-card class="procurement-panel">
+          <template #title>
+            <h2>审批与提交记录</h2>
+          </template>
+          <p v-if="!detail.approvals.length && !detail.submissions.length">
+            尚未提交审批。
+          </p>
+          <template v-else>
+            <section
+              v-for="(approval, index) in detail.approvals"
+              :key="approval.id"
+              class="procurement-round"
+            >
+              <template v-if="index === detail.approvals.length - 1">
+                <h3>第 {{ index + 1 }} 次提交（最新）</h3>
+                <p v-if="detail.submissions[index]">
+                  {{ detail.submissions[index]!.reason || "用途待明确" }} · {{ detail.submissions[index]!.requestProtocolVersion === 2 ? (detail.submissions[index]!.estimatedAmount == null ? "预计金额待明确" : `${detail.submissions[index]!.estimatedAmount} 元`) : money(detail.submissions[index]!.requestedAmountCents) }} · {{ detail.submissions[index]!.companyNameSnapshot ?? detail.submissions[index]!.companyName ?? "承担公司待明确" }}
+                </p>
+                <p>{{ approval.nodes.map(node => `${node.name}${node.approved ? '（已批准）' : ''}`).join(' → ') }}</p>
+                <p
+                  v-for="(action, actionIndex) in approval.actions"
+                  :key="actionIndex"
+                >
+                  {{ date(action.createdAt) }} {{ action.actorName }}：{{ actionLabel(action.action) }}{{ action.comment ? `；${action.comment}` : '' }}
+                </p>
+              </template>
+              <details
+                v-else
+                class="procurement-round__collapse"
+              >
+                <summary>第 {{ index + 1 }} 次提交（历史记录）</summary>
+                <p v-if="detail.submissions[index]">
+                  {{ detail.submissions[index]!.reason || "用途待明确" }} · {{ detail.submissions[index]!.requestProtocolVersion === 2 ? (detail.submissions[index]!.estimatedAmount == null ? "预计金额待明确" : `${detail.submissions[index]!.estimatedAmount} 元`) : money(detail.submissions[index]!.requestedAmountCents) }} · {{ detail.submissions[index]!.companyNameSnapshot ?? detail.submissions[index]!.companyName ?? "承担公司待明确" }}
+                </p>
+                <p>{{ approval.nodes.map(node => `${node.name}${node.approved ? '（已批准）' : ''}`).join(' → ') }}</p>
+                <p
+                  v-for="(action, actionIndex) in approval.actions"
+                  :key="actionIndex"
+                >
+                  {{ date(action.createdAt) }} {{ action.actorName }}：{{ actionLabel(action.action) }}{{ action.comment ? `；${action.comment}` : '' }}
+                </p>
+              </details>
+            </section>
+          </template>
+        </t-card>
         <ProcurementDraftDrawer
           v-model:visible="editing"
           :detail="detail"
@@ -1231,6 +1278,8 @@ onMounted(load);
 .procurement-round, .procurement-payment-row { padding-block: 10px; border-bottom: 1px solid var(--jg-color-border); overflow-wrap: anywhere; }
 .procurement-round:last-child, .procurement-payment-row:last-child { border-bottom: 0; }
 .procurement-round h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--jg-color-text-primary); }
+.procurement-round__collapse summary { cursor: pointer; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); color: var(--jg-color-text-secondary); padding-block: var(--jg-space-xs); }
+.procurement-round__collapse[open] summary { margin-bottom: var(--jg-space-xs); }
 .procurement-payment-row { display: flex; justify-content: space-between; gap: var(--jg-space-sm); flex-wrap: wrap; }
 .procurement-inline-approval { min-width: 0; outline: none; }
 .procurement-inline-approval__duty { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); min-width: 0; }

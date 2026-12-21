@@ -15,7 +15,7 @@
         <t-button
           variant="text"
           size="small"
-          @click="router.push('/结算工作台')"
+          @click="goBackToSettlementList"
         >
           ← 返回结算工作台
         </t-button>
@@ -219,6 +219,7 @@
             table-layout="fixed"
             :columns="settlementLineColumns"
             :data="settlementLinesView"
+            :foot-data="settlementLinesFootData"
           />
         </section>
 
@@ -325,20 +326,6 @@
         class="tab-content"
         aria-label="结算流程办理"
       >
-        <section
-          v-if="settlementArchiveFilesView.length"
-          class="content-panel"
-          aria-label="审批核对结算附件与凭证"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>审批核对结算附件与凭证（{{ settlementArchiveFilesView.length }} 份）</h2>
-              <p>上传的结算单据照片、PDF 与盖章件直接展示在此，方便核对后审批。</p>
-            </div>
-          </header>
-          <JgAttachmentPanel :files="settlementArchiveFilesView" />
-        </section>
-
         <section class="content-panel">
           <header class="section-heading">
             <div>
@@ -355,6 +342,20 @@
             title="当前不可办理原因"
             :message="settlementDetail.disabledReasons.join('；')"
           />
+        </section>
+
+        <section
+          v-if="settlementArchiveFilesView.length"
+          class="content-panel"
+          aria-label="审批核对结算附件与凭证"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>审批核对结算附件与凭证（{{ settlementArchiveFilesView.length }} 份）</h2>
+              <p>上传的结算单据照片、PDF 与盖章件直接展示在此，方便核对后审批。</p>
+            </div>
+          </header>
+          <JgAttachmentPanel :files="settlementArchiveFilesView" />
         </section>
       </section>
 
@@ -377,6 +378,7 @@
             table-layout="fixed"
             :columns="settlementLineColumns"
             :data="settlementLinesView"
+            :foot-data="settlementLinesFootData"
           />
           <JgResultState
             v-else
@@ -733,6 +735,7 @@ import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCar
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { formatCentsBigIntYuan, sumDisplayAmounts } from "../../lib/ledger-totals";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -928,6 +931,21 @@ const settlementNoPayableReason = computed(() =>
   settlementNoPayableMessage(settlementPayableCalculationView.value.items)
 );
 const settlementLinesView = computed(() => settlementDetail.value?.settlementLines ?? []);
+const settlementLinesFootData = computed(() => {
+  const lines = settlementLinesView.value;
+  if (!lines.length) return [];
+  const inclusive = sumDisplayAmounts(lines.map((line) => line.taxInclusiveAmount));
+  const exclusive = sumDisplayAmounts(lines.map((line) => line.taxExclusiveAmount));
+  const tax = sumDisplayAmounts(lines.map((line) => line.taxAmount));
+  return [
+    {
+      sourceLabel: `合计（${lines.length} 项）`,
+      taxInclusiveAmount: inclusive.count > 0 ? formatCentsBigIntYuan(inclusive.totalCents) : "—",
+      taxExclusiveAmount: exclusive.count > 0 ? formatCentsBigIntYuan(exclusive.totalCents) : "—",
+      taxAmount: tax.count > 0 ? formatCentsBigIntYuan(tax.totalCents) : "—"
+    }
+  ];
+});
 const settlementPaymentBlockMessageView = computed(() => {
   const rawMessage =
     settlementDetail.value?.paymentBlockMessage ?? "详情读取成功后显示付款申请规则。";
@@ -1505,6 +1523,15 @@ async function downloadSettlementAttachment(templateKey: string) {
   await runReadOnlyDownloadAction(`attachmentTemplate:${templateKey}`, () =>
     downloadSettlementAttachmentTemplate(currentSettlementId(), templateKey)
   );
+}
+
+function goBackToSettlementList() {
+  const back = typeof window.history.state?.back === "string" ? window.history.state.back : "";
+  if (back && back.startsWith("/") && !back.startsWith("//")) {
+    router.back();
+    return;
+  }
+  void router.push("/结算工作台");
 }
 
 function tagTheme(tone: SettlementDetailTone | CoreFlowTone) {

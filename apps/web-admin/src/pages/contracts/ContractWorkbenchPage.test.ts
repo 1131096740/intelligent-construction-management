@@ -235,23 +235,31 @@ describe("ContractWorkbenchPage state", () => {
     expect(page.form.value).toMatchObject({ amountYuan: 25, taxRatePercent: "9" });
   });
 
-  it("requires a saved body and persisted scans while qualifications are optional", async () => {
+  it("requires a saved body while counterparty scans and qualifications are optional for submission (#861)", async () => {
     route.params = { contractId: "v1" };
-    const saved = workbench();
+    const saved = workbench({
+      readiness: {
+        canSaveDraft: true,
+        hasCoreFields: true,
+        hasRichBody: true,
+        hasCounterpartyScan: false,
+        canSubmitApproval: true,
+        missingForApproval: []
+      }
+    });
     mocks.fetch.mockResolvedValue(saved);
     const page = await mount();
-    await page.submit();
-    expect(mocks.submit).not.toHaveBeenCalled();
-    page.counterpartyScans.value = [scan];
     page.wordDirty.value = true;
     await page.submit();
     expect(mocks.submit).not.toHaveBeenCalled();
     page.wordDirty.value = false;
-    mocks.fetch.mockResolvedValue({ ...saved, counterpartyScans: [scan],
-      readiness: { ...saved.readiness, canSubmitApproval: true, hasCounterpartyScan: true, missingForApproval: [] } });
+    expect(page.counterpartyScans.value).toEqual([]);
     expect(page.qualificationFiles.value).toEqual([]);
     await page.submit();
     expect(mocks.submit).toHaveBeenCalledTimes(1);
+    expect(mocks.submit).toHaveBeenCalledWith("v1", expect.objectContaining({
+      counterpartySignedFileIds: []
+    }));
   });
 
   it.each(["in_approval", "approved", "effective"])("provides a read-only detail link for %s versions", async status => {

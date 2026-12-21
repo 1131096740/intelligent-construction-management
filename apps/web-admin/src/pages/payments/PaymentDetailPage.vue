@@ -205,7 +205,20 @@
           <EvidenceFileCards
             class="payment-evidence-cards"
             :files="paymentEvidenceFilesView"
-          />
+          >
+            <template #actions="{ file }">
+              <t-button
+                v-if="file.fileId && file.canDownload && isPaymentActionEnabled('download_file')"
+                size="small"
+                variant="outline"
+                :loading="actionBusy === 'download' && paymentActionForm.downloadFileId === file.fileId"
+                :disabled="Boolean(actionBusy)"
+                @click="requestPaymentFileDownload(file.fileId)"
+              >
+                下载文件
+              </t-button>
+            </template>
+          </EvidenceFileCards>
         </section>
       </template>
 
@@ -323,23 +336,6 @@
             :key="snapshot.target?.entityId"
             :submitted-record="snapshot"
           />
-
-          <section
-            v-if="paymentEvidenceFilesView.length"
-            class="payment-review-evidence"
-            aria-label="审批核对凭证与附件"
-          >
-            <header class="section-heading">
-              <div>
-                <h3>审批核对凭证与附件（{{ paymentEvidenceFilesView.length }} 份）</h3>
-                <p>无需切换页签，核对上传照片与单据凭证后可直接下方办理审批。</p>
-              </div>
-            </header>
-            <EvidenceFileCards
-              class="payment-evidence-cards"
-              :files="paymentEvidenceFilesView"
-            />
-          </section>
 
           <div class="action-grid">
             <div
@@ -657,6 +653,36 @@
               </t-button>
             </div>
           </div>
+
+          <section
+            v-if="paymentEvidenceFilesView.length"
+            class="payment-review-evidence"
+            aria-label="审批核对凭证与附件"
+          >
+            <header class="section-heading">
+              <div>
+                <h3>审批核对凭证与附件（{{ paymentEvidenceFilesView.length }} 份）</h3>
+                <p>无需切换页签，核对上传照片与单据凭证后可直接上方办理审批。</p>
+              </div>
+            </header>
+            <EvidenceFileCards
+              class="payment-evidence-cards"
+              :files="paymentEvidenceFilesView"
+            >
+              <template #actions="{ file }">
+                <t-button
+                  v-if="file.fileId && file.canDownload && isPaymentActionEnabled('download_file')"
+                  size="small"
+                  variant="outline"
+                  :loading="actionBusy === 'download' && paymentActionForm.downloadFileId === file.fileId"
+                  :disabled="Boolean(actionBusy)"
+                  @click="requestPaymentFileDownload(file.fileId)"
+                >
+                  下载文件
+                </t-button>
+              </template>
+            </EvidenceFileCards>
+          </section>
         </section>
       </section>
 
@@ -675,7 +701,20 @@
           <EvidenceFileCards
             class="payment-evidence-cards"
             :files="paymentEvidenceFilesView"
-          />
+          >
+            <template #actions="{ file }">
+              <t-button
+                v-if="file.fileId && file.canDownload && isPaymentActionEnabled('download_file')"
+                size="small"
+                variant="outline"
+                :loading="actionBusy === 'download' && paymentActionForm.downloadFileId === file.fileId"
+                :disabled="Boolean(actionBusy)"
+                @click="requestPaymentFileDownload(file.fileId)"
+              >
+                下载文件
+              </t-button>
+            </template>
+          </EvidenceFileCards>
         </section>
       </section>
 
@@ -837,6 +876,7 @@
 
     <t-dialog
       v-model:visible="remainderConfirmationVisible"
+      attach="body"
       header="确认撤回原申请余款"
       :confirm-btn="{ content: '确认提交', loading: actionBusy === 'remainderWithdrawal' }"
       @confirm="submitRemainderWithdrawal"
@@ -1441,6 +1481,7 @@ const affiliatePaymentExecutionNotice = computed(() => {
 const paymentEvidenceFilesView = computed(() =>
   (paymentDetail.value?.evidenceFiles ?? []).map((file) => ({
     ...file,
+    canDownload: Boolean(file.canDownload) && isPaymentActionEnabled("download_file"),
     businessRef: paymentDetail.value?.id ?? "当前付款"
   }))
 );
@@ -3098,10 +3139,6 @@ onBeforeUnmount(() => {
   display: grid;
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
-}
-
-.payment-evidence-cards :deep(.jg-inline-gallery__doc-error .jg-inline-gallery__actions > .t-button--theme-primary) {
-  display: none;
 }
 
 </style>

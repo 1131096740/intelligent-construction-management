@@ -4,34 +4,71 @@
     aria-label="付款概览"
   >
     <section
-      v-if="latestSnapshotSummaryItems.length"
+      v-if="submissionRounds.length"
       class="content-panel"
       aria-label="付款申请提交记录"
     >
       <header class="section-heading">
         <div>
           <h2>提交冻结核心摘要</h2>
-          <p>按付款申请创建时冻结的关键业务字段精简展示（已自动过滤内部标识占位词）。</p>
+          <p>按付款申请每次提交时冻结的关键业务字段展示（共 {{ submissionRounds.length }} 次提交，默认展开最新一次）。</p>
         </div>
       </header>
-      <dl class="snapshot-summary-grid">
+      <div class="entry-rounds">
         <div
-          v-for="item in latestSnapshotSummaryItems"
-          :key="item.key"
-          :class="{ 'snapshot-summary-grid__wide': item.wide }"
+          v-for="entry in submissionRounds"
+          :key="entry.key"
+          class="entry-round"
         >
-          <dt>{{ item.label }}</dt>
-          <dd>
-            <JgCopyText
-              v-if="item.copyable"
-              :text="item.value"
-              :label="item.label"
-              :mono="item.mono"
-            />
-            <span v-else>{{ item.value }}</span>
-          </dd>
+          <template v-if="entry.isLatest">
+            <h3 class="entry-round__title">
+              {{ entry.title }}
+            </h3>
+            <dl class="entry-summary-grid">
+              <div
+                v-for="item in entry.items"
+                :key="item.key"
+                :class="item.wide ? 'entry-summary-grid__wide' : undefined"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>
+                  <JgCopyText
+                    v-if="item.copyable"
+                    :text="item.value"
+                    :label="item.label"
+                    :mono="item.mono"
+                  />
+                  <span v-else>{{ item.value }}</span>
+                </dd>
+              </div>
+            </dl>
+          </template>
+          <details
+            v-else
+            class="entry-round__collapse"
+          >
+            <summary>{{ entry.title }}</summary>
+            <dl class="entry-summary-grid">
+              <div
+                v-for="item in entry.items"
+                :key="item.key"
+                :class="item.wide ? 'entry-summary-grid__wide' : undefined"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>
+                  <JgCopyText
+                    v-if="item.copyable"
+                    :text="item.value"
+                    :label="item.label"
+                    :mono="item.mono"
+                  />
+                  <span v-else>{{ item.value }}</span>
+                </dd>
+              </div>
+            </dl>
+          </details>
         </div>
-      </dl>
+      </div>
     </section>
 
     <section class="content-panel content-panel--plain">
@@ -132,6 +169,7 @@ import { computed } from "vue";
 import type { BusinessEntryFrozenSnapshot } from "@jiangkong/shared-domain";
 import JgCopyText from "../../../components/JgCopyText.vue";
 import { resolveInvoiceRequirementLabel } from "../../../components/JgInvoiceSlotCard.vue";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 import { formatYuanDisplay } from "../../../lib/money";
 import type { PaymentDetailMetaItem } from "../payment-detail.config";
 
@@ -178,9 +216,7 @@ const normalizedBaseInfo = computed(() =>
   })
 );
 
-const latestSnapshotSummaryItems = computed(() => {
-  const snapshot = props.businessEntryHistory[props.businessEntryHistory.length - 1];
-  if (!snapshot) return [];
+function buildSnapshotSummaryItems(snapshot: BusinessEntryFrozenSnapshot) {
   const fields = [...(snapshot.definition?.fields ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const items: Array<{
     key: string;
@@ -218,6 +254,30 @@ const latestSnapshotSummaryItems = computed(() => {
     });
   }
   return items;
+}
+
+const submissionRounds = computed(() => {
+  const nonEmptyEntries = props.businessEntryHistory
+    .map((entry, originalIndex) => ({
+      entry,
+      originalIndex,
+      items: buildSnapshotSummaryItems(entry)
+    }))
+    .filter((item) => item.items.length > 0);
+  const lastIndex = nonEmptyEntries.length - 1;
+  return nonEmptyEntries
+    .map(({ entry, originalIndex, items }, visibleIndex) => {
+      const isLatest = visibleIndex === lastIndex;
+      const frozenLabel = entry.frozenAt ? formatBeijingDateTime(entry.frozenAt) : "";
+      const title = `${isLatest ? "最新提交" : "历史提交"} · 第 ${originalIndex + 1} 次${frozenLabel ? `（${frozenLabel}）` : ""}`;
+      return {
+        key: `${entry.sceneKey}:${entry.revision}:${entry.frozenAt}:${originalIndex}`,
+        title,
+        isLatest,
+        items
+      };
+    })
+    .reverse();
 });
 </script>
 
@@ -227,7 +287,37 @@ const latestSnapshotSummaryItems = computed(() => {
   overflow: hidden;
 }
 
-.snapshot-summary-grid {
+.entry-rounds {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.entry-round {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.entry-round__title {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.entry-round__collapse {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.entry-round__collapse > summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  padding: var(--jg-space-xs) 0;
+}
+
+.entry-summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--jg-space-sm) var(--jg-space-lg);
@@ -238,17 +328,17 @@ const latestSnapshotSummaryItems = computed(() => {
   background: var(--jg-color-bg-muted);
 }
 
-.snapshot-summary-grid__wide {
+.entry-summary-grid__wide {
   grid-column: 1 / -1;
 }
 
-.snapshot-summary-grid dt {
+.entry-summary-grid dt {
   margin: 0;
   color: var(--jg-color-text-muted);
   font-size: var(--jg-font-size-meta);
 }
 
-.snapshot-summary-grid dd {
+.entry-summary-grid dd {
   margin: var(--jg-space-xs) 0 0;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);

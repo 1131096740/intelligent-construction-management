@@ -57,6 +57,7 @@ interface ExpenseLedgerPosition {
   query: ExpenseClaimLedgerQuery;
   sort: PersonalTableSort | null;
   filtersExpanded: boolean;
+  scrollTop?: number;
 }
 
 interface UnifiedExpenseWorkbenchRow extends ExpenseClaimLedgerRow {
@@ -134,6 +135,10 @@ const mobileResults = ref<HTMLElement | null>(null);
 const isCompact = useCompactViewport();
 const searchField = ref<HTMLElement | null>(null);
 let pendingReturnFocus = returnPosition?.claimId;
+let pendingReturnScrollTop =
+  typeof returnPosition?.scrollTop === "number" && Number.isFinite(returnPosition.scrollTop)
+    ? returnPosition.scrollTop
+    : undefined;
 const loading = ref(false);
 const loadError = ref("");
 const rows = ref<ExpenseClaimLedgerRow[]>([]);
@@ -312,11 +317,30 @@ const summaryItems = computed(() => {
     { label: "已放弃", value: `${(summary.value.ended ?? 0) + offlineEnded} 条` }
   ];
 });
+function serializeSortQuery(sort: PersonalTableSort | null | undefined): string {
+  if (!sort?.key) return "";
+  const apiKey = sort.key === "requestedAmount" ? "requestedAmountCents" : sort.key;
+  return `${apiKey}:${sort.direction === "asc" ? "asc" : "desc"}`;
+}
+function parseSortQuery(raw: string | undefined): PersonalTableSort | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+  const [rawKey, rawDir] = trimmed.split(":");
+  if (!rawKey) return null;
+  const key = rawKey === "requestedAmountCents" ? "requestedAmount" : rawKey;
+  const direction = rawDir === "asc" ? "asc" : "desc";
+  return { key, direction };
+}
 const projectId = ref(returnQuery?.projectId ?? "");
 const dateFrom = ref(returnQuery?.dateFrom ?? "");
 const dateTo = ref(returnQuery?.dateTo ?? "");
 const keyword = ref(returnQuery?.keyword ?? "");
 const status = ref(returnQuery?.status ?? "");
+const sortQuery = ref(
+  typeof route.query.sort === "string"
+    ? route.query.sort
+    : (returnQuery?.sort ?? "")
+);
 function normalizeClaimTypeParam(value: unknown): "" | "reimbursement" | "incidental_expense" | "loan" {
   return value === "reimbursement" || value === "incidental_expense" || value === "loan" ? value : "";
 }
@@ -342,12 +366,19 @@ useUrlQuerySync({
       defaultValue: "",
       debounceMs: 0
     },
+    projectId: { type: "string", state: projectId, debounceMs: 0 },
+    dateFrom: { type: "string", state: dateFrom, debounceMs: 0 },
+    dateTo: { type: "string", state: dateTo, debounceMs: 0 },
     status: { type: "string", state: status, debounceMs: 0 },
+    sort: { type: "string", state: sortQuery, debounceMs: 0 },
     q: { type: "string", state: keyword },
     page: { type: "page", state: currentPage }
   },
   onExternalSync: () => {
     syncingExternalExpenseQuery = true;
+    const nextSort = parseSortQuery(sortQuery.value) ?? { ...DEFAULT_EXPENSE_SORT };
+    tablePrefs.setSort(nextSort);
+    lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_EXPENSE_SORT };
     void loadWorkbench(currentPage.value);
     queueMicrotask(() => {
       syncingExternalExpenseQuery = false;
@@ -439,7 +470,10 @@ const tablePrefs = useTablePreferences<UnifiedExpenseWorkbenchRow>({
   defaultSort: DEFAULT_EXPENSE_SORT
 });
 
-if (returnPosition?.sort) {
+const parsedInitialUrlSort = parseSortQuery(sortQuery.value);
+if (parsedInitialUrlSort) {
+  tablePrefs.setSort(parsedInitialUrlSort);
+} else if (returnPosition?.sort) {
   tablePrefs.setSort(returnPosition.sort);
 }
 if (!returnPosition && tablePrefs.query.value && !keyword.value) {
@@ -633,11 +667,33 @@ function rowDetailLocation(row: UnifiedExpenseWorkbenchRow) {
   return `/费用与报销/${encodeURIComponent(row.id)}`;
 }
 
+function saveExpenseLedgerPosition(claimId: string) {
+  const userId = auth.user?.id;
+  if (!userId || !claimId) return;
+  const expenseLedgerPosition: ExpenseLedgerPosition = {
+    userId,
+    claimId,
+    query: queryParams(currentPage.value),
+    sort: tableSort.value ? { ...tableSort.value } : null,
+    filtersExpanded: filtersExpanded.value,
+    scrollTop: window.scrollY
+  };
+  try {
+    window.history.replaceState(
+      { ...(window.history.state ?? {}), expenseLedgerPosition },
+      ""
+    );
+  } catch {
+    // 忽略受限 history 状态写入失败
+  }
+}
+
 function openRowById(id: string) {
   if (id.startsWith("offline:")) {
     openRouteInNewTab(router, `/线下已付补录/${encodeURIComponent(id.slice("offline:".length))}`);
     return;
   }
+  saveExpenseLedgerPosition(id);
   void router.push(`/费用与报销/${encodeURIComponent(id)}`);
 }
 
@@ -700,17 +756,25 @@ async function loadWorkbench(page = 1) {
   } finally {
     if (request === latestRequest) loading.value = false;
   }
-  if (request !== latestRequest || !pendingReturnFocus || loadError.value) return;
+  if (request !== latestRequest || (!pendingReturnFocus && pendingReturnScrollTop === undefined) || loadError.value) return;
   // The router focuses main content first after navigation.
   await new Promise<void>((ready) => window.setTimeout(ready, 0));
   if (request !== latestRequest) return;
-  const rowLink = Array.from(results.value?.querySelectorAll<HTMLElement>("[data-expense-claim-id]") ?? [])
-    .find(link => link.dataset.expenseClaimId === pendingReturnFocus && link.getClientRects().length);
-  const rowIndex = rows.value.findIndex(row => row.id === pendingReturnFocus);
-  const mobileAction = rowIndex === -1 ? undefined : mobileResults.value?.querySelectorAll("article button")[rowIndex];
+  const scrollTarget = pendingReturnScrollTop;
+  pendingReturnScrollTop = undefined;
+  const focusId = pendingReturnFocus;
   pendingReturnFocus = undefined;
-  (rowLink ?? (mobileAction instanceof HTMLElement && mobileAction.getClientRects().length ? mobileAction : undefined)
-    ?? searchField.value?.querySelector("input"))?.focus();
+  if (focusId) {
+    const rowLink = Array.from(results.value?.querySelectorAll<HTMLElement>("[data-expense-claim-id]") ?? [])
+      .find(link => link.dataset.expenseClaimId === focusId && link.getClientRects().length);
+    const rowIndex = rows.value.findIndex(row => row.id === focusId);
+    const mobileAction = rowIndex === -1 ? undefined : mobileResults.value?.querySelectorAll("article button")[rowIndex];
+    (rowLink ?? (mobileAction instanceof HTMLElement && mobileAction.getClientRects().length ? mobileAction : undefined)
+      ?? searchField.value?.querySelector("input"))?.focus({ preventScroll: scrollTarget !== undefined });
+  }
+  if (scrollTarget !== undefined) {
+    window.scrollTo({ top: scrollTarget, behavior: "auto" });
+  }
 }
 
 function resetFilters() {
@@ -720,6 +784,7 @@ function resetFilters() {
   keyword.value = "";
   status.value = "";
   claimType.value = "";
+  sortQuery.value = "";
   tablePrefs.setQuery("");
   tablePrefs.setSort({ ...DEFAULT_EXPENSE_SORT });
   lastEffectiveSort = { ...DEFAULT_EXPENSE_SORT };
@@ -730,11 +795,13 @@ function onSortChange(context?: TableSort | { sortBy?: string; descending?: bool
   const nextSort = resolveNextExpenseSort(parseSortContext(context), lastEffectiveSort);
   tablePrefs.setSort(nextSort);
   lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_EXPENSE_SORT };
+  sortQuery.value = serializeSortQuery(tableSort.value);
   void loadWorkbench(1);
 }
 
 function onResetPreferences() {
   lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_EXPENSE_SORT };
+  sortQuery.value = "";
   void loadWorkbench(1);
 }
 
@@ -1000,6 +1067,7 @@ onMounted(async () => {
                   :label="row.code"
                   :data-expense-claim-id="row.id"
                   mono
+                  @click="if (!row.isOfflineBackfill) saveExpenseLedgerPosition(row.id);"
                 />
                 <t-tag
                   v-if="row.isOfflineBackfill"
@@ -1099,6 +1167,7 @@ onMounted(async () => {
                   :new-tab="Boolean(row.isOfflineBackfill)"
                   :to="rowDetailLocation(row)"
                   label="查看详情"
+                  @click="if (!row.isOfflineBackfill) saveExpenseLedgerPosition(row.id);"
                 />
               </t-space>
             </template>

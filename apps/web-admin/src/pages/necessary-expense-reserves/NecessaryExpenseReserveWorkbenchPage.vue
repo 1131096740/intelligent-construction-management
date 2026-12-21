@@ -862,7 +862,22 @@ async function sha256File(file: File) {
       </template>
 
       <t-empty
-        v-if="!loading && sortedRows.length === 0"
+        v-if="!loading && sortedRows.length === 0 && hasActiveFilters"
+        title="当前筛选条件下无匹配记录"
+        description="未找到符合当前筛选条件的预留金分录，可清空筛选后查看全部记录。"
+      >
+        <template #action>
+          <t-button
+            variant="outline"
+            size="medium"
+            @click="resetFilters"
+          >
+            清空筛选
+          </t-button>
+        </template>
+      </t-empty>
+      <t-empty
+        v-else-if="!loading && sortedRows.length === 0"
         title="暂无收尾与质保预留金记录"
         :description="capabilities.prepare ? '可按项目建立收尾与质保预留金分录，用于锁定后续质保或收尾支出资金。' : '当前岗位为只读或核对视图，暂无可查阅的收尾与质保预留金记录。'"
       >
