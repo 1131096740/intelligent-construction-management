@@ -363,8 +363,8 @@ const nextStep = computed(() => {
   if (row.status === "approved_pending_archive") {
     return "综合部上传资料并归档";
   }
-  if (detail.value.status === "approval_pending") {
-    return `等待${detail.value.currentNodeName}审批`;
+  if (row.status === "approval_pending") {
+    return `等待${row.currentNodeName}审批`;
   }
   return "核对内容后提交审批";
 });

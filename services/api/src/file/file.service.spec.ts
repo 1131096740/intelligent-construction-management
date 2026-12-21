@@ -10231,7 +10231,7 @@ describe("FileService", () => {
         $queryRaw: jest.fn().mockResolvedValue([])
       });
 
-      const makeSvc = (tx: unknown) =>
+      const makeSvc = (tx: object) =>
         new FileService(
           { $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(legacyFileTransaction(tx))) } as unknown as PrismaService,
           audit as unknown as AuditService,

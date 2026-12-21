@@ -1170,19 +1170,14 @@ export class SpotProcurementPaymentService {
           select: { id: true, name: true, isActive: true }
         });
         if (!actor?.isActive) throw new ConflictException("当前经办人不存在或已停用");
-        const payeeName =
-          input.paymentType === "handler_reimbursement"
-            ? optionalText(input.payeeName) ?? actor.name
-            : requiredText(input.payeeName, "请填写收款对象");
+        const payeeName = requiredText(input.payeeName, "请填写收款对象");
         const merchantPayeeMismatchNote =
-          input.paymentType === "handler_reimbursement"
-            ? optionalText(input.merchantPayeeMismatchNote) ?? "经办人垫付后报回"
-            : merchantName === payeeName
-              ? null
-              : requiredText(
-                  input.merchantPayeeMismatchNote,
-                  "实际商家与收款对象不一致时必须填写说明"
-                );
+          merchantName === payeeName
+            ? null
+            : requiredText(
+                input.merchantPayeeMismatchNote,
+                "实际商家与收款对象不一致时必须填写说明"
+              );
         if (
           !input.paymentMethods?.length ||
           new Set(input.paymentMethods).size !== input.paymentMethods.length
@@ -1246,17 +1241,13 @@ export class SpotProcurementPaymentService {
             canceledAmountCents: 0n,
             canceledCompanyPaymentAmountCents: 0n,
             canceledSupplierBalanceAmountCents: 0n,
-            paymentPath:
-              input.paymentType === "company_direct"
-                ? "supplier_direct"
-                : "handler_reimbursement",
+            paymentPath: "supplier_direct",
             paymentMethod: primary.channelType,
             paymentType: input.paymentType,
             merchantNameSnapshot: merchantName,
             merchantPayeeMismatchNote,
             payeePartyId: null,
-            payeeUserId:
-              input.paymentType === "handler_reimbursement" ? actorUserId : null,
+            payeeUserId: null,
             payeeNameSnapshot: payeeName,
             payeeAccountNameSnapshot: primary.accountName,
             payeeBankNameSnapshot: primary.bankName,

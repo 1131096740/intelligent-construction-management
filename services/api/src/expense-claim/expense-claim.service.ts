@@ -6494,7 +6494,7 @@ export class ExpenseClaimService {
     tx: Prisma.TransactionClient,
     claimId: string
   ): Promise<{ allowGeneralLoanOffset: boolean; closeProcurementOnApprove: boolean }> {
-    const auditLogRepo = (tx as { auditLog?: { findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null> } }).auditLog;
+    const auditLogRepo = (tx as unknown as { auditLog?: { findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null> } }).auditLog;
     if (typeof auditLogRepo?.findFirst !== "function") {
       return { allowGeneralLoanOffset: false, closeProcurementOnApprove: false };
     }
@@ -6519,7 +6519,7 @@ export class ExpenseClaimService {
     tx: Prisma.TransactionClient,
     claimId: string
   ): Promise<boolean> {
-    const snapshotRepo = (tx as { expenseClaimEntrySnapshot?: { findFirst?: (args: Record<string, unknown>) => Promise<{ valuesSnapshot?: unknown } | null> } }).expenseClaimEntrySnapshot;
+    const snapshotRepo = (tx as unknown as { expenseClaimEntrySnapshot?: { findFirst?: (args: Record<string, unknown>) => Promise<{ valuesSnapshot?: unknown } | null> } }).expenseClaimEntrySnapshot;
     if (typeof snapshotRepo?.findFirst === "function") {
       const snapshot = await snapshotRepo.findFirst({
         where: { expenseClaimId: claimId },
@@ -6561,8 +6561,14 @@ export class ExpenseClaimService {
       ? [`project:${claim.projectId}`, ...(options?.allowGeneralLoanOffset ? ["general"] : [])]
       : ["general", ...(claim.companyEntityId ? [`company:${claim.companyEntityId}`] : [])];
     const projectScopeKey = claim.projectId ? `project:${claim.projectId}` : "";
-    const accounts = await tx.$queryRaw<Array<{ id: string; scopeKey: string; balanceAmountCents: bigint; reservedOffsetAmountCents: bigint }>>(Prisma.sql`SELECT "id", "scopeKey", "balanceAmountCents", "reservedOffsetAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" IN (${Prisma.join(scopeKeys)}) ORDER BY CASE WHEN ${claim.projectId !== null} AND "scopeKey" = ${projectScopeKey} THEN 0 WHEN "scopeKey" = 'general' THEN 1 ELSE 2 END, "id" ASC FOR UPDATE`);
+    const accounts = await tx.$queryRaw<Array<{ id: string; scopeKey: string; balanceAmountCents: bigint; reservedOffsetAmountCents: bigint }>>(Prisma.sql`SELECT "id", "scopeKey", "balanceAmountCents", "reservedOffsetAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" IN (${Prisma.join(scopeKeys)}) ORDER BY "id" ASC FOR UPDATE`);
     if (!accounts.length) return { amountCents: 0n };
+    accounts.sort((a, b) => {
+      const rank = (scopeKey: string) =>
+        projectScopeKey && scopeKey === projectScopeKey ? 0 : scopeKey === "general" ? 1 : 2;
+      const diff = rank(a.scopeKey) - rank(b.scopeKey);
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
 
     let remaining = claim.requestedAmountCents;
     const reservations: Array<{ expenseClaimId: string; loanAccountId: string; loanEntryId: string; amountCents: bigint; status: string; sequenceNo: number }> = [];

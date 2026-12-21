@@ -3984,7 +3984,7 @@ describe("SpotProcurementReadService advance-reimburse blocking alignment", () =
       }
     ]);
     fixture.access.accessiblePaymentIds.mockResolvedValue(new Set(["pay-active", "pay-withdrawn"]));
-    fixture.prisma.expenseClaimProcurementLink = {
+    (fixture.prisma as Record<string, unknown>).expenseClaimProcurementLink = {
       findMany: jest.fn().mockResolvedValue([
         {
           expenseClaimId: "claim-1",
@@ -4059,7 +4059,7 @@ describe("SpotProcurementReadService advance-reimburse blocking alignment", () =
       handlerUserId: "handler-1",
       createdAt: now,
       updatedAt: now
-    });
+    } as never);
     fixture.prisma.approvalInstance.findFirst.mockResolvedValue({
       id: "approval-pay-1",
       businessType: "spot_procurement_payment",
