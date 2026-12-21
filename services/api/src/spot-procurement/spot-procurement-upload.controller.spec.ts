@@ -170,7 +170,7 @@ describe("spot procurement business file upload controllers", () => {
     const routes = [
       [SpotProcurementController.prototype.uploadCreateDraftFile, "projects/:projectId/draft-file-uploads", "spot_procurement.create"],
       [SpotProcurementController.prototype.uploadDraftFile, ":procurementId/draft-file-uploads", "spot_procurement.create"],
-      [SpotProcurementPaymentController.prototype.uploadDraftFile, ":paymentId/draft-file-uploads", "spot_procurement.payment.submit"],
+      [SpotProcurementPaymentController.prototype.uploadDraftFile, ":paymentId/draft-file-uploads", undefined],
       [SpotProcurementPaymentController.prototype.uploadExecutionVoucherFile, ":paymentId/execution-voucher-file-uploads", "spot_procurement.payment.execute"],
       [SpotProcurementReceiptController.prototype.uploadRefundVoucherFile, ":procurementId/refund-voucher-file-uploads", "spot_procurement.refund.record"],
       [SpotProcurementReceiptController.prototype.uploadInvoiceFile, ":procurementId/invoice-file-uploads", "spot_procurement.invoice.append"]

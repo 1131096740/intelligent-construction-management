@@ -3924,4 +3924,160 @@ describe("SpotProcurementReadService advance-reimburse blocking alignment", () =
       advanceReimburseBlockedReason: null
     });
   });
+
+  it("allows mixing direct payment + reimbursement, restricts initiator role, computes settlementSummary & dynamic purchaseTask, and unlocks PDF while approval_pending", async () => {
+    const fixture = buildFixture();
+    fixture.prisma.spotProcurement.findUnique.mockResolvedValue(procurementRow());
+    fixture.prisma.spotProcurementVersion.findMany.mockResolvedValue([
+      versionRow({ requestProtocolVersion: 2, estimatedTotalAmount: "100.00" })
+    ]);
+    fixture.prisma.spotProcurementPayment.findMany.mockResolvedValue([
+      {
+        id: "pay-active",
+        projectId: "project-1",
+        procurementId: "procurement-1",
+        procurementVersionId: "version-1",
+        code: "LXCG-2026-001-V1-P001",
+        status: "approval_pending",
+        draftOrigin: "direct_v2",
+        paymentType: "company_direct",
+        paymentPath: "supplier_direct",
+        merchantNameSnapshot: "测试商行",
+        payeeNameSnapshot: "测试商行",
+        settlementAmountCents: 8_000n,
+        supplierBalanceAmountCents: 0n,
+        companyPaymentAmountCents: 8_000n,
+        approvalAmountCents: 8_000n,
+        paidAmountCents: 0n,
+        executedSupplierBalanceAmountCents: 0n,
+        canceledAmountCents: 0n,
+        canceledCompanyPaymentAmountCents: 0n,
+        canceledSupplierBalanceAmountCents: 0n,
+        handlerUserId: "handler-1",
+        createdAt: now,
+        updatedAt: now
+      },
+      {
+        id: "pay-withdrawn",
+        projectId: "project-1",
+        procurementId: "procurement-1",
+        procurementVersionId: "version-1",
+        code: "LXCG-2026-001-V1-P002",
+        status: "withdrawn",
+        draftOrigin: "direct_v2",
+        paymentType: "company_direct",
+        paymentPath: "supplier_direct",
+        merchantNameSnapshot: "撤回商行",
+        payeeNameSnapshot: "撤回商行",
+        settlementAmountCents: 5_000n,
+        supplierBalanceAmountCents: 0n,
+        companyPaymentAmountCents: 5_000n,
+        approvalAmountCents: 5_000n,
+        paidAmountCents: 0n,
+        executedSupplierBalanceAmountCents: 0n,
+        canceledAmountCents: 0n,
+        canceledCompanyPaymentAmountCents: 0n,
+        canceledSupplierBalanceAmountCents: 0n,
+        handlerUserId: "handler-1",
+        createdAt: now,
+        updatedAt: now
+      }
+    ]);
+    fixture.access.accessiblePaymentIds.mockResolvedValue(new Set(["pay-active", "pay-withdrawn"]));
+    fixture.prisma.expenseClaimProcurementLink = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          expenseClaimId: "claim-1",
+          spotProcurementId: "procurement-1",
+          generalProcurementId: null,
+          isActive: true,
+          expenseClaim: {
+            id: "claim-1",
+            code: "BX-2026-001",
+            status: "approval_pending",
+            applicantNameSnapshot: "经办人",
+            payeeNameSnapshot: "经办人",
+            requestedAmountCents: 4_000n,
+            fundedAmountCents: 0n,
+            createdAt: now
+          }
+        }
+      ])
+    };
+    const service = new SpotProcurementReadService(
+      fixture.prisma as never,
+      fixture.visibility as never,
+      fixture.access as never,
+      fixture.pilot as never
+    );
+
+    const detail = await service.getProcurement("procurement-1", "handler-1");
+    expect(detail.canAdvanceReimburse).toBe(true);
+    expect(detail.settlementSummary).toMatchObject({
+      estimatedAmountCents: "10000",
+      directPaymentCount: 1,
+      directPaymentRequestedAmountCents: "8000",
+      reimbursementCount: 1,
+      reimbursementAmountCents: "4000",
+      totalOccupiedAmountCents: "12000",
+      overEstimated: true,
+      inProgressCount: 2,
+      hasActiveDirectPayment: true,
+      hasActiveReimbursement: true
+    });
+    expect(detail.purchaseTask.label).toBe("采购结算中（进行中 2 笔）");
+    expect(detail.nextStepLabel).toBe("采购结算中（进行中 2 笔）");
+
+    // Non-owner, non-material, non-comprehensive role cannot advance reimburse
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["employee"]);
+    const outsiderDetail = await service.getProcurement("procurement-1", "random-employee");
+    expect(outsiderDetail.canAdvanceReimburse).toBe(false);
+    expect(outsiderDetail.advanceReimburseBlockedReason).toContain("只有原采购发起人");
+
+    // Payment PDF preview/download enabled during approval_pending
+    fixture.prisma.spotProcurementPayment.findUnique.mockResolvedValue({
+      id: "pay-active",
+      projectId: "project-1",
+      procurementId: "procurement-1",
+      procurementVersionId: "version-1",
+      code: "LXCG-2026-001-V1-P001",
+      status: "approval_pending",
+      draftOrigin: "direct_v2",
+      paymentType: "company_direct",
+      paymentPath: "supplier_direct",
+      merchantNameSnapshot: "测试商行",
+      payeeNameSnapshot: "测试商行",
+      settlementAmountCents: 8_000n,
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 8_000n,
+      approvalAmountCents: 8_000n,
+      paidAmountCents: 0n,
+      executedSupplierBalanceAmountCents: 0n,
+      canceledAmountCents: 0n,
+      canceledCompanyPaymentAmountCents: 0n,
+      canceledSupplierBalanceAmountCents: 0n,
+      handlerUserId: "handler-1",
+      createdAt: now,
+      updatedAt: now
+    });
+    fixture.prisma.approvalInstance.findFirst.mockResolvedValue({
+      id: "approval-pay-1",
+      businessType: "spot_procurement_payment",
+      businessId: "pay-active",
+      flowType: "spot_procurement.payment.approve",
+      status: "approval_pending",
+      currentNodeIndex: 0,
+      frozenNodes: [],
+      applicantUserId: "handler-1",
+      createdAt: now,
+      updatedAt: now
+    });
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["material_director"]);
+    const payDetail = await service.getPayment("pay-active", "handler-1");
+    expect(payDetail.paymentPdf.available).toBe(true);
+    expect(payDetail.paymentPdf.disabledReason).toBeNull();
+    expect(
+      payDetail.availableActions.find((a) => a.key === "download_payment_pdf")?.enabled
+    ).toBe(true);
+  });
 });

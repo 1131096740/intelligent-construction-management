@@ -594,7 +594,7 @@ export async function validateEligibleProcurementsForReimbursement(
       }
     }
 
-    const [activeBatch, activeLegacyClaim, activeLink] = await Promise.all([
+    const [activeBatch] = await Promise.all([
       typeof tx.actualPurchaseBatch?.findFirst === "function"
         ? tx.actualPurchaseBatch.findFirst({
             where: {
@@ -616,32 +616,6 @@ export async function validateEligibleProcurementsForReimbursement(
             },
             select: { procurementId: true }
           })
-        : Promise.resolve(null),
-      typeof tx.expenseClaim?.findFirst === "function"
-        ? tx.expenseClaim.findFirst({
-            where: {
-              ...(claimExclusionWhere ? { id: claimExclusionWhere } : {}),
-              generalProcurementId: { in: ids },
-              voidedAt: null,
-              status: { notIn: ["voided", "rejected", "withdrawn"] }
-            },
-            select: { code: true, generalProcurementId: true }
-          })
-        : Promise.resolve(null),
-      typeof tx.expenseClaimProcurementLink?.findFirst === "function"
-        ? tx.expenseClaimProcurementLink.findFirst({
-            where: {
-              ...(claimExclusionWhere
-                ? { expenseClaimId: claimExclusionWhere }
-                : {}),
-              generalProcurementId: { in: ids },
-              isActive: true
-            },
-            select: {
-              generalProcurementId: true,
-              expenseClaim: { select: { code: true } }
-            }
-          })
         : Promise.resolve(null)
     ]);
 
@@ -649,22 +623,6 @@ export async function validateEligibleProcurementsForReimbursement(
       const gp = rowById.get(activeBatch.procurementId);
       throw new ConflictException(
         `综合采购申请 ${gp?.code ?? activeBatch.procurementId} 已登记实际采购批次，不能重复报销`
-      );
-    }
-    if (activeLegacyClaim) {
-      const gp = activeLegacyClaim.generalProcurementId
-        ? rowById.get(activeLegacyClaim.generalProcurementId)
-        : null;
-      throw new ConflictException(
-        `综合采购申请 ${gp?.code ?? ""} 已关联费用单 ${activeLegacyClaim.code}，不能重复合并报销`
-      );
-    }
-    if (activeLink) {
-      const gp = activeLink.generalProcurementId
-        ? rowById.get(activeLink.generalProcurementId)
-        : null;
-      throw new ConflictException(
-        `综合采购申请 ${gp?.code ?? ""} 已被报销单 ${activeLink.expenseClaim.code} 占用，请勿重复选择`
       );
     }
 
@@ -786,9 +744,6 @@ export async function validateEligibleProcurementsForReimbursement(
 
   const [
     activeBatch,
-    activeLegacyClaim,
-    activeLink,
-    spPayments,
     pendingRevision,
     activeReceipt
   ] =
@@ -822,59 +777,6 @@ export async function validateEligibleProcurementsForReimbursement(
             select: { procurementId: true }
           })
         : Promise.resolve(null),
-      typeof tx.expenseClaim?.findFirst === "function"
-        ? tx.expenseClaim.findFirst({
-            where: {
-              ...(claimExclusionWhere ? { id: claimExclusionWhere } : {}),
-              spotProcurementId: { in: ids },
-              voidedAt: null,
-              status: { notIn: ["voided", "rejected", "withdrawn"] }
-            },
-            select: { code: true, spotProcurementId: true }
-          })
-        : Promise.resolve(null),
-      typeof tx.expenseClaimProcurementLink?.findFirst === "function"
-        ? tx.expenseClaimProcurementLink.findFirst({
-            where: {
-              ...(claimExclusionWhere
-                ? { expenseClaimId: claimExclusionWhere }
-                : {}),
-              spotProcurementId: { in: ids },
-              isActive: true
-            },
-            select: {
-              spotProcurementId: true,
-              expenseClaim: { select: { code: true } }
-            }
-          })
-        : Promise.resolve(null),
-      typeof tx.spotProcurementPayment?.findMany === "function"
-        ? tx.spotProcurementPayment.findMany({
-            where: {
-              procurementId: { in: ids },
-              status: { notIn: ["voided", "invalidated", "rejected", "withdrawn", "returned"] }
-            },
-            select: {
-              id: true,
-              procurementId: true,
-              code: true,
-              status: true,
-              draftOrigin: true,
-              paymentType: true,
-              merchantNameSnapshot: true,
-              payeeNameSnapshot: true,
-              settlementAmountCents: true,
-              companyPaymentAmountCents: true,
-              supplierBalanceAmountCents: true,
-              approvalAmountCents: true,
-              submittedAt: true,
-              actualPurchaseBatchId: true,
-              paidAmountCents: true,
-              executedSupplierBalanceAmountCents: true,
-              canceledAmountCents: true
-            }
-          })
-        : Promise.resolve([]),
       typeof tx.spotProcurementVersion?.findFirst === "function"
         ? tx.spotProcurementVersion.findFirst({
             where: {
@@ -917,31 +819,6 @@ export async function validateEligibleProcurementsForReimbursement(
     throw new ConflictException(
       `零星材料采购申请 ${sp?.code ?? activeBatch.procurementId} 已登记实际采购批次，不能重复报销`
     );
-  }
-  if (activeLegacyClaim) {
-    const sp = activeLegacyClaim.spotProcurementId
-      ? rowById.get(activeLegacyClaim.spotProcurementId)
-      : null;
-    throw new ConflictException(
-      `零星材料采购申请 ${sp?.code ?? ""} 已关联报销单 ${activeLegacyClaim.code}，不能重复合并报销`
-    );
-  }
-  if (activeLink) {
-    const sp = activeLink.spotProcurementId
-      ? rowById.get(activeLink.spotProcurementId)
-      : null;
-    throw new ConflictException(
-      `零星材料采购申请 ${sp?.code ?? ""} 已被报销单 ${activeLink.expenseClaim.code} 占用，请勿重复选择`
-    );
-  }
-  const spPaymentsChecked = await withSpotPlaceholderChildCounts(tx, spPayments);
-  for (const payment of spPaymentsChecked) {
-    if (!isUntouchedSpotPlaceholderPayment(payment)) {
-      const sp = rowById.get(payment.procurementId);
-      throw new ConflictException(
-        `零星材料采购申请 ${sp?.code ?? ""} 已存在有效付款单 ${payment.code}，不能再发起采购合并报销`
-      );
-    }
   }
 
   return {
@@ -1316,9 +1193,8 @@ export async function autoCloseLinkedProcurementsOnApproval(
     const activePayments = paymentsBySpId.get(sp.id) ?? [];
     for (const payment of activePayments) {
       if (!isUntouchedSpotPlaceholderPayment(payment)) {
-        throw new ConflictException(
-          `零星材料采购申请 ${sp.code} 存在有效付款单 ${payment.code}，不能同时通过合并报销办结`
-        );
+        // 拍板 C：采购办结不阻断或互斥已生成的有效直付单（出纳待办与实付仍可正常执行）
+        continue;
       }
       const invalidateReason = `已关联合并采购报销单 ${params.claimCode} 审批通过自动办结`;
       const invalidated = await tx.spotProcurementPayment.updateMany({

@@ -20,15 +20,17 @@ describe("spot procurement payment approval nodes", () => {
     expect(SPOT_PAYMENT_APPROVAL_SIGNATURE_SLOTS).toEqual([
       { key: "handler", label: "经办人" },
       { key: "material_director", label: "物资部主管" },
+      { key: "comprehensive_director", label: "综合部主管" },
       { key: "project_manager", label: "部门经理" },
       { key: "finance_director", label: "财务部" },
       { key: "final_approver", label: "董事长/总经理" }
     ]);
   });
 
-  it("keeps the ticket role table as parallel batch-payment duties", () => {
+  it("keeps material_director and comprehensive_director in parallel batch-payment duties", () => {
     const nodes = batchPaymentApprovalNodes();
     expect(nodes.map(node => node.roleKeys)).toEqual([
+      ["material_director"],
       ["comprehensive_director"],
       ["project_manager"],
       ["finance_director"],

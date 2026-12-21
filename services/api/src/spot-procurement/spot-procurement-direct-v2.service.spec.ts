@@ -1,5 +1,6 @@
-import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { currentSpotPaymentDuty } from "./spot-payment-execution-duty";
 import { SpotProcurementAccessService } from "./spot-procurement-access.service";
 import { SpotProcurementApplicationService } from "./spot-procurement-application.service";
 import { SpotProcurementInvoiceService } from "./spot-procurement-invoice.service";
@@ -923,6 +924,7 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
       handlerUserId: "applicant-1"
     };
     const configuredRoles = [
+      { userId: "material-dir-1", roleKey: "material_director" },
       { userId: "pm-1", roleKey: "project_manager" },
       { userId: "director-1", roleKey: "comprehensive_director" },
       { userId: "finance-1", roleKey: "finance_director" },
@@ -980,6 +982,7 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
         },
         userPosition: {
           findMany: jest.fn().mockResolvedValue([
+            { positionId: "pos-0", userId: "material-dir-1", projectId: null },
             { positionId: "pos-1", userId: "director-1", projectId: null },
             { positionId: "pos-2", userId: "finance-1", projectId: null },
             { positionId: "pos-3", userId: "boss-1", projectId: null }
@@ -987,6 +990,7 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
         },
         position: {
           findMany: jest.fn().mockResolvedValue([
+            { id: "pos-0", key: "material_director" },
             { id: "pos-1", key: "comprehensive_director" },
             { id: "pos-2", key: "finance_director" },
             { id: "pos-3", key: "chairman" }
@@ -1714,5 +1718,147 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
 
     const createdChannel = tx.spotProcurementPaymentChannel.create.mock.calls[0]?.[0]?.data as Record<string, unknown>;
     expect(createdChannel.accountNumberSnapshot).toBe("6227001122334455");
+  });
+
+  it("keeps cashier execution duty alive after spot procurement is marked closed and blocks closing draft/approval_pending", async () => {
+    const pilot = makePilot();
+    const dutyTx = {
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          projectId: "project-1",
+          currentVersionId: "ver-1",
+          status: "closed"
+        })
+      },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "ver-1",
+          procurementId: "proc-1",
+          status: "approved"
+        })
+      },
+      spotProcurementDiscrepancy: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      }
+    };
+    const remaining = await currentSpotPaymentDuty(dutyTx as never, pilot as never, {
+      id: "pay-1",
+      projectId: "project-1",
+      procurementId: "proc-1",
+      procurementVersionId: "ver-1",
+      code: "LXCG-2026-001-V1-P001",
+      status: "approved_pending_payment",
+      payerAccountKind: "company",
+      companyPaymentAmountCents: 100_000n,
+      canceledCompanyPaymentAmountCents: 0n,
+      paidAmountCents: 20_000n,
+      updatedAt: new Date("2026-12-21T00:00:00.000Z"),
+      handlerUserId: "material-1",
+      payeeNameSnapshot: "测试商行",
+      payerCompanyNameSnapshot: "测试公司"
+    });
+    expect(remaining).toBe(80_000n);
+
+    dutyTx.spotProcurement.findUnique.mockResolvedValue({
+      projectId: "project-1",
+      currentVersionId: "ver-1",
+      status: "voided"
+    });
+    const voidedRemaining = await currentSpotPaymentDuty(dutyTx as never, pilot as never, {
+      id: "pay-1",
+      projectId: "project-1",
+      procurementId: "proc-1",
+      procurementVersionId: "ver-1",
+      code: "LXCG-2026-001-V1-P001",
+      status: "approved_pending_payment",
+      payerAccountKind: "company",
+      companyPaymentAmountCents: 100_000n,
+      canceledCompanyPaymentAmountCents: 0n,
+      paidAmountCents: 0n,
+      updatedAt: new Date("2026-12-21T00:00:00.000Z"),
+      handlerUserId: "material-1",
+      payeeNameSnapshot: "测试商行",
+      payerCompanyNameSnapshot: "测试公司"
+    });
+    expect(voidedRemaining).toBeNull();
+
+    for (const blockedStatus of ["draft", "approval_pending"] as const) {
+      const appTx = {
+        $queryRaw: jest.fn().mockResolvedValue([
+          {
+            id: "proc-blocked",
+            projectId: "project-1",
+            status: blockedStatus,
+            applicantUserId: "applicant-1",
+            handlerUserId: "applicant-1",
+            currentVersionId: "ver-1",
+            closedAt: null
+          }
+        ])
+      };
+      const appService = new SpotProcurementApplicationService(
+        { $transaction: jest.fn((fn: (client: typeof appTx) => unknown) => fn(appTx)) } as never,
+        makeAudit() as never,
+        pilot as never,
+        {} as never
+      );
+      await expect(
+        appService.closeProcurement("proc-blocked", "applicant-1", "提前办结")
+      ).rejects.toThrow(ConflictException);
+    }
+  });
+
+  it("rejects creating a new direct spot payment with retired handler_reimbursement paymentType", async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValueOnce([
+        {
+          id: "ver-1",
+          procurementId: "proc-1",
+          projectId: "project-1",
+          procurementCode: "LXCG-2026-001",
+          currentVersionId: "ver-1",
+          rootStatus: "approved_in_progress",
+          versionStatus: "approved",
+          versionNo: 1,
+          requestProtocolVersion: 2,
+          supplierPartyId: null,
+          supplierKey: "pending",
+          supplierNameSnapshot: null,
+          handlerUserId: "applicant-1",
+          totalAmountCents: null
+        }
+      ]),
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proc-1",
+          projectId: "project-1",
+          applicantUserId: "applicant-1",
+          handlerUserId: "applicant-1",
+          status: "approved_in_progress",
+          code: "LXCG-2026-001"
+        })
+      }
+    };
+    const service = new SpotProcurementPaymentService(
+      { $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)) } as never,
+      makeAudit() as never,
+      makePilot() as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+      {} as never
+    );
+
+    await expect(
+      service.createDirectPayment("proc-1", "applicant-1", {
+        requestedAmountCents: "50000",
+        paymentType: "handler_reimbursement" as unknown as "company_direct",
+        merchantName: "五金店",
+        paymentMethods: ["wechat"],
+        channels: [{ channelType: "wechat", isPrimary: true }]
+      })
+    ).rejects.toThrow(BadRequestException);
   });
 });

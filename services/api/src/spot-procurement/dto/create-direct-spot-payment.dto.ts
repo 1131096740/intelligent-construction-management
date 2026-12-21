@@ -10,7 +10,6 @@ import {
 } from "class-validator";
 import {
   SPOT_PROCUREMENT_PAYMENT_METHODS,
-  SPOT_PROCUREMENT_PAYMENT_TYPES,
   type SpotProcurementPaymentMethod
 } from "@jiangkong/shared-domain";
 import {
@@ -55,8 +54,8 @@ export class CreateDirectSpotPaymentDto {
   })
   requestedAmountCents!: string;
 
-  @IsIn(SPOT_PROCUREMENT_PAYMENT_TYPES, { message: "付款类型不正确" })
-  paymentType!: "company_direct" | "handler_reimbursement";
+  @IsIn(["company_direct"], { message: "零采直接付款仅支持直接付款给商家；经办人垫付或使用备用金请走员工垫付报销" })
+  paymentType!: "company_direct";
 
   @IsOptionalNonBlankText({
     typeMessage: "实际商家名称必须是文字",

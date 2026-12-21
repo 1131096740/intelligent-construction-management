@@ -625,19 +625,19 @@ describe("SpotProcurementPaymentController", () => {
         "updateDraft",
         RequestMethod.PATCH,
         ":paymentId/draft",
-        "spot_procurement.payment.submit"
+        undefined
       ],
       [
         "submit",
         RequestMethod.POST,
         ":paymentId/submission",
-        "spot_procurement.payment.submit"
+        undefined
       ],
       [
         "abandonDraft",
         RequestMethod.POST,
         ":paymentId/abandonment",
-        "spot_procurement.payment.submit"
+        undefined
       ],
       [
         "review",
@@ -649,7 +649,7 @@ describe("SpotProcurementPaymentController", () => {
         "withdrawApproval",
         RequestMethod.POST,
         ":paymentId/approval-withdrawal",
-        "spot_procurement.payment.submit"
+        undefined
       ],
       [
         "recordExecution",
@@ -5324,7 +5324,7 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
 
     await current.service.review("payment-1", current.actorUserId, {
       decision: "approve",
-      expectedNodeIndex: 1
+      expectedNodeIndex: 2
     });
 
     expect(current.tx.approvalActionLog.create).toHaveBeenCalledWith({
@@ -5332,7 +5332,7 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
         approvedRoleKey: "project_manager",
         metadata: expect.objectContaining({
           parallel: true,
-          nodeIndex: 1,
+          nodeIndex: 2,
           nodeName: "项目经理审批"
         })
       })
@@ -5358,12 +5358,12 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
         data: { frozenNodes: Array<{ approvedRoleKeys?: string[] }> };
       }
     ).data.frozenNodes;
-    expect(savedNodes[0]?.approvedRoleKeys).toBeUndefined();
+    expect(savedNodes[1]?.approvedRoleKeys).toBeUndefined();
   });
 
   it("rejects stale or out-of-range expectedNodeIndex in parallel review without falling back to another owned node", async () => {
     const staleNodes = batchPaymentApprovalNodes().map((node, index) =>
-      index === 0 ? { ...node, approvedRoleKeys: ["comprehensive_director"] } : { ...node }
+      index === 1 ? { ...node, approvedRoleKeys: ["comprehensive_director"] } : { ...node }
     );
     const stale = batchParallelReviewHarness({
       frozenNodes: staleNodes,
@@ -5374,7 +5374,7 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
     await expect(
       stale.service.review("payment-1", stale.actorUserId, {
         decision: "approve",
-        expectedNodeIndex: 0
+        expectedNodeIndex: 1
       })
     ).rejects.toEqual(
       new ConflictException("该审批职责已处理或坐标已变化，请刷新页面后重试")
@@ -5406,7 +5406,7 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
     await expect(
       mismatch.service.review("payment-1", mismatch.actorUserId, {
         decision: "approve",
-        expectedNodeIndex: 2
+        expectedNodeIndex: 3
       })
     ).rejects.toEqual(
       new ForbiddenException("当前用户不是本付款并联审批节点的有效审批人")
@@ -5421,7 +5421,7 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
       mismatchReturn.service.review("payment-1", mismatchReturn.actorUserId, {
         decision: "return_to_applicant",
         comment: "请重填",
-        expectedNodeIndex: 2
+        expectedNodeIndex: 3
       })
     ).rejects.toEqual(
       new ForbiddenException("当前用户不是本付款并联审批节点的有效审批人")

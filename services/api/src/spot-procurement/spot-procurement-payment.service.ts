@@ -16,7 +16,6 @@ import {
 } from "../payment/payment-execution-authority";
 import { assertRegisteredPaymentActor } from "../payment/registered-payment-funding";
 import {
-  assertProcurementFreeOfActiveReimbursementLinks,
   lockProcurementsInCanonicalOrder
 } from "../expense-claim/expense-claim-procurement-links";
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
@@ -1102,13 +1101,6 @@ export class SpotProcurementPaymentService {
           procurementId
         );
         this.pilot.assertEnabled(version.projectId);
-        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
-          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
-            kind: "spot_material",
-            procurementId: version.procurementId,
-            actionLabel: "创建付款草稿"
-          });
-        }
         const payments = await this.lockProcurementPayments(tx, version.procurementId);
         const { payment, suggestion, amountCents } = await this.createLegacyNextDraft(
           tx,
@@ -1150,19 +1142,15 @@ export class SpotProcurementPaymentService {
           procurementId
         );
         this.pilot.assertEnabled(version.projectId);
-        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
-          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
-            kind: "spot_material",
-            procurementId: version.procurementId,
-            actionLabel: "发起零星材料付款"
-          });
-        }
         const procurement = await tx.spotProcurement.findUnique({
           where: { id: version.procurementId },
           select: { id: true, projectId: true, applicantUserId: true, handlerUserId: true, status: true, code: true }
         });
         if (!procurement || procurement.status !== "approved_in_progress") {
           throw new ConflictException("只有审批通过并办理中的零星材料采购可以发起付款");
+        }
+        if ((input.paymentType as string) !== "company_direct") {
+          throw new BadRequestException("零采直接付款仅支持直接付款给商家；经办人垫付或使用备用金请走员工垫付报销");
         }
         await this.requireActiveUser(tx, actorUserId, "付款发起人不存在或已停用");
         const roles = await this.loadActorRoleKeys(tx, actorUserId, version.projectId);
@@ -1390,13 +1378,6 @@ export class SpotProcurementPaymentService {
       this.runSerializable(async (tx) => {
         const version = await this.requireLockedCurrentApprovedVersion(tx, procurementId);
         this.pilot.assertEnabled(version.projectId);
-        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
-          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
-            kind: "spot_material",
-            procurementId: version.procurementId,
-            actionLabel: "重新创建付款草稿"
-          });
-        }
         const payments = await this.lockProcurementPayments(tx, version.procurementId);
         await this.requireHandler(tx, version, actorUserId);
         if (payments.some((payment) => payment.status === "draft" || ACTIVE_CAPACITY_STATUSES.has(payment.status))) {
@@ -1565,12 +1546,8 @@ export class SpotProcurementPaymentService {
           paymentId
         );
         this.pilot.assertEnabled(version.projectId);
-        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
-          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
-            kind: "spot_material",
-            procurementId: version.procurementId,
-            actionLabel: "编辑付款草稿"
-          });
+        if (version.rootStatus !== "approved_in_progress") {
+          throw new ConflictException("付款申请关联的采购单已办结，不能再编辑付款草稿");
         }
         const payments = await this.lockProcurementPayments(
           tx,
@@ -1982,12 +1959,8 @@ export class SpotProcurementPaymentService {
           paymentId
         );
         this.pilot.assertEnabled(version.projectId);
-        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
-          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
-            kind: "spot_material",
-            procurementId: version.procurementId,
-            actionLabel: "提交付款审批"
-          });
+        if (version.rootStatus !== "approved_in_progress") {
+          throw new ConflictException("付款申请关联的采购单已办结，不能再提交付款审批");
         }
         const payments = await this.lockProcurementPayments(
           tx,
@@ -3243,17 +3216,23 @@ export class SpotProcurementPaymentService {
       LIMIT 1
       FOR UPDATE OF p, v
     `);
-    return this.assertCurrentApprovedVersion(rows[0]);
+    return this.assertCurrentApprovedVersion(rows[0], { allowClosed: true });
   }
 
-  private assertCurrentApprovedVersion(version?: VersionLockRow) {
+  private assertCurrentApprovedVersion(
+    version?: VersionLockRow,
+    options?: { allowClosed?: boolean }
+  ) {
     if (!version) {
       throw new NotFoundException("零星采购付款申请不存在");
     }
+    const allowedRootStatus = options?.allowClosed
+      ? version.rootStatus === "approved_in_progress" || version.rootStatus === "closed"
+      : version.rootStatus === "approved_in_progress";
     if (
       version.currentVersionId !== version.id ||
       version.versionStatus !== "approved" ||
-      version.rootStatus !== "approved_in_progress"
+      !allowedRootStatus
     ) {
       throw new ConflictException(
         "付款申请关联的采购版本已失效或不再可用"
@@ -4458,13 +4437,6 @@ export class SpotProcurementPaymentService {
         if (prePayment && prePayment.procurementId !== payment.procurementId) {
           throw new ConflictException("付款单关联的零星采购申请已变化，请刷新后重试");
         }
-        if (hasLinkCheck) {
-          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
-            kind: "spot_material",
-            procurementId: payment.procurementId,
-            actionLabel: "编辑付款草稿"
-          });
-        }
         if (payment.status !== "draft") {
           throw new ConflictException("当前付款申请不是可编辑草稿");
         }
@@ -4509,6 +4481,9 @@ export class SpotProcurementPaymentService {
         }
         if (isFlexibleV2 && !input.paymentLines?.length) {
           const paymentType = input.paymentType ?? (payment.paymentType as "company_direct" | "handler_reimbursement" | null);
+          if (input.paymentType === "handler_reimbursement" && payment.paymentType !== "handler_reimbursement") {
+            throw new BadRequestException("零采直接付款仅支持直接付款给商家；经办人垫付或使用备用金请走员工垫付报销");
+          }
           if (!paymentType || !input.channels?.length || !input.paymentMethods?.length) {
             throw new BadRequestException("请完整填写付款类型、商家、收款渠道和拟付款方式");
           }
@@ -4818,12 +4793,8 @@ export class SpotProcurementPaymentService {
       const result = await this.runSerializable(async (tx) => {
         const version = await this.requireLockedVersionForPayment(tx, paymentId);
         this.pilot.assertEnabled(version.projectId);
-        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
-          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
-            kind: "spot_material",
-            procurementId: version.procurementId,
-            actionLabel: "提交付款审批"
-          });
+        if (version.rootStatus !== "approved_in_progress") {
+          throw new ConflictException("付款申请关联的采购单已办结，不能再提交付款审批");
         }
         const payment = await tx.spotProcurementPayment.findUnique({
           where: { id: paymentId }

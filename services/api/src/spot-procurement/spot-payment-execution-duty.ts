@@ -61,6 +61,6 @@ export async function currentSpotPaymentDuty(tx:Prisma.TransactionClient,pilot:S
     tx.spotProcurementDiscrepancy.findFirst({where:{procurementId:payment.procurementId,status:"pending_resolution",invalidatedAt:null},select:{id:true}})
   ]);
   if (discrepancy || root?.projectId!==payment.projectId || root.currentVersionId!==version?.id ||
-    root.status!=="approved_in_progress" || version?.status!=="approved" || version.procurementId!==payment.procurementId) return null;
+    !["approved_in_progress","closed"].includes(root.status) || version?.status!=="approved" || version.procurementId!==payment.procurementId) return null;
   return remaining;
 }
