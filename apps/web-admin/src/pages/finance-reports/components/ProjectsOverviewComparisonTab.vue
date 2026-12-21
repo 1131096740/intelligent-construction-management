@@ -110,7 +110,6 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
   if (!s) return [];
   const pid = drilldownProjectId.value;
   const projectQuery = buildReportDrilldownQuery({ projectId: pid });
-  const listQuery = buildReportDrilldownQuery({ projectId: pid, q: filters.keyword });
   const rawCards: Array<{
     label: string;
     value: string;
@@ -139,15 +138,17 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       label: "营业外收入合计",
       value: formatReportYuan(s.totalNonOperatingIncomeYuan),
       tone: "fr-amount--neutral",
-      hint: "查看日常费用表",
-      to: { path: "/财务报表中心", query: { tab: "overhead", ...projectQuery } }
+      hint: "查看营业外收入",
+      to: { path: "/资金账户", query: { tab: "non-operating-income" } },
+      fallbackTo: { path: "/项目经营", query: projectQuery },
+      fallbackHint: "进入项目经营"
     },
     {
       label: "已确认成本合计",
       value: formatReportYuan(s.totalConfirmedCostYuan),
       tone: "fr-amount--neutral",
       hint: "钻取结算台账",
-      to: { path: "/结算台账", query: listQuery }
+      to: { path: "/结算台账", query: projectQuery }
     },
     {
       label: "经营毛利合计",
@@ -175,14 +176,14 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       value: formatReportYuan(s.totalExternalPaidYuan),
       tone: "fr-amount--neutral",
       hint: "查看已付单据",
-      to: { path: "/付款管理", query: { ...listQuery, status: "paid" } }
+      to: { path: "/付款管理", query: { ...projectQuery, status: "paid" } }
     },
     {
       label: "应付未付合计",
       value: formatReportYuan(s.totalUnpaidPayableYuan),
       tone: reportAmountToneClass(s.totalUnpaidPayableYuan, { invert: true }),
       hint: "钻取付款台账",
-      to: { path: "/付款管理", query: listQuery }
+      to: { path: "/付款管理", query: projectQuery }
     },
     {
       label: "内部银行净头寸合计",

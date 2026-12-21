@@ -787,7 +787,7 @@ onMounted(() => {
                   :facts="mobileDetailContractFacts(row)"
                   primary-action-label="查看合同"
                   :primary-action-to="`/合同管理/${encodeURIComponent(row.contractId)}`"
-                  :primary-action-new-tab="true"
+                  :primary-action-new-tab="false"
                 />
               </template>
               <JgResultState
@@ -871,7 +871,7 @@ onMounted(() => {
                 :facts="mobileDetailLegacyOffsetFacts(row)"
                 primary-action-label="查看核销单"
                 :primary-action-to="`/合同管理/老项目旧欠抵扣/${encodeURIComponent(row.id)}`"
-                :primary-action-new-tab="true"
+                :primary-action-new-tab="false"
               />
             </div>
             <JgLedgerTable
@@ -956,7 +956,7 @@ onMounted(() => {
                     :facts="mobileDetailLoanFacts(row)"
                     primary-action-label="查看出借"
                     :primary-action-to="`/借款总台账/对外出借/${encodeURIComponent(row.id)}`"
-                    :primary-action-new-tab="true"
+                    :primary-action-new-tab="false"
                   />
                 </template>
                 <JgResultState
@@ -1006,7 +1006,7 @@ onMounted(() => {
                     :facts="mobileDetailLoanFacts(row)"
                     primary-action-label="查看借入"
                     :primary-action-to="`/资金账户/垫资借款/${encodeURIComponent(row.id)}`"
-                    :primary-action-new-tab="true"
+                    :primary-action-new-tab="false"
                   />
                 </template>
                 <JgResultState

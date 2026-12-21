@@ -35,8 +35,10 @@ describe("finance-reports-excel", () => {
         counterpartyCount: 1,
         totalContractAmountYuan: "120000.00",
         totalSettledYuan: "80000.50",
+        totalRetentionWithheldYuan: "4000.00",
+        totalPayableYuan: "76000.50",
         totalPaidYuan: "50000.25",
-        totalUnpaidPayableYuan: "30000.25",
+        totalUnpaidPayableYuan: "26000.25",
         totalLegacyDebtOffsetYuan: "5000.00",
         totalSpotBalanceYuan: "1200.00",
         totalOutboundLoanReceivableYuan: "10000.00",
@@ -51,10 +53,12 @@ describe("finance-reports-excel", () => {
           contractCount: 3,
           contractAmountYuan: "120000.00",
           settledYuan: "80000.50",
+          retentionWithheldYuan: "4000.00",
+          payableYuan: "76000.50",
           paidCashYuan: "40000.25",
           paidLoanOffsetYuan: "10000.00",
           paidTotalYuan: "50000.25",
-          unpaidPayableYuan: "30000.25",
+          unpaidPayableYuan: "26000.25",
           legacyDebtOffsetYuan: "5000.00",
           spotSupplierBalanceYuan: "1200.00",
           outboundLoanReceivableYuan: "10000.00",
@@ -79,15 +83,100 @@ describe("finance-reports-excel", () => {
     const nameCell = sheet!.getRow(2).getCell(1);
     expect(nameCell.value).toBe("'=HYPERLINK(\"http://evil\",\"华新水泥\")");
 
-    // Money cell stored as real numeric with #,##0.00
+    // Headers align with web columns and keep retention/payable reconciliation intact
+    expect(sheet!.getRow(1).getCell(5).value).toBe("累计已结算（元）");
+    expect(sheet!.getRow(1).getCell(6).value).toBe("质保金扣留（元）");
+    expect(sheet!.getRow(1).getCell(7).value).toBe("应付款总额（元）");
+    expect(sheet!.getRow(1).getCell(10).value).toBe("累计已付合计（元）");
+    expect(sheet!.getRow(1).getCell(11).value).toBe("应付未付（元）");
+
+    // Money cells stored as real numeric with #,##0.00
     const settledCell = sheet!.getRow(2).getCell(5);
     expect(settledCell.value).toBe(80000.5);
     expect(settledCell.numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+    expect(sheet!.getRow(2).getCell(6).value).toBe(4000);
+    expect(sheet!.getRow(2).getCell(7).value).toBe(76000.5);
+    expect(sheet!.getRow(2).getCell(10).value).toBe(50000.25);
+    expect(sheet!.getRow(2).getCell(11).value).toBe(26000.25);
 
-    // Summary row
+    // Summary row reconciles: settled - retention = payable; payable - paid = unpaid
     const totalRow = sheet!.getRow(3);
     expect(totalRow.getCell(1).value).toBe("合计（共 1 家单位）");
-    expect(totalRow.getCell(9).value).toBe(30000.25);
+    expect(totalRow.getCell(5).value).toBe(80000.5);
+    expect(totalRow.getCell(6).value).toBe(4000);
+    expect(totalRow.getCell(7).value).toBe(76000.5);
+    expect(totalRow.getCell(10).value).toBe(50000.25);
+    expect(totalRow.getCell(11).value).toBe(26000.25);
+  });
+
+  it("derives retention and payable columns accurately when optional fields are omitted", async () => {
+    const report: CounterpartiesReportResponse = {
+      generatedAt: fixedNow.toISOString(),
+      summary: {
+        counterpartyCount: 2,
+        totalContractAmountYuan: "200000.00",
+        totalSettledYuan: "150000.00",
+        totalPaidYuan: "100000.00",
+        totalUnpaidPayableYuan: "42000.00",
+        totalLegacyDebtOffsetYuan: "0.00",
+        totalSpotBalanceYuan: "0.00",
+        totalOutboundLoanReceivableYuan: "0.00",
+        totalInboundAdvancePayableYuan: "0.00",
+        totalUninvoicedYuan: "0.00"
+      },
+      rows: [
+        {
+          counterpartyKey: "party:bp-a",
+          counterpartyName: "甲公司",
+          projectCount: 1,
+          contractCount: 1,
+          contractAmountYuan: "100000.00",
+          settledYuan: "100000.00",
+          payableYuan: "92000.00",
+          paidCashYuan: "60000.00",
+          paidLoanOffsetYuan: "0.00",
+          paidTotalYuan: "60000.00",
+          unpaidPayableYuan: "32000.00",
+          legacyDebtOffsetYuan: "0.00",
+          spotSupplierBalanceYuan: "0.00",
+          outboundLoanReceivableYuan: "0.00",
+          inboundAdvancePayableYuan: "0.00",
+          invoicedYuan: "60000.00",
+          uninvoicedYuan: "0.00",
+          hasBilateralActivity: false
+        },
+        {
+          counterpartyKey: "party:bp-b",
+          counterpartyName: "乙公司",
+          projectCount: 1,
+          contractCount: 1,
+          contractAmountYuan: "100000.00",
+          settledYuan: "50000.00",
+          paidCashYuan: "40000.00",
+          paidLoanOffsetYuan: "0.00",
+          paidTotalYuan: "40000.00",
+          unpaidPayableYuan: "10000.00",
+          legacyDebtOffsetYuan: "0.00",
+          spotSupplierBalanceYuan: "0.00",
+          outboundLoanReceivableYuan: "0.00",
+          inboundAdvancePayableYuan: "0.00",
+          invoicedYuan: "40000.00",
+          uninvoicedYuan: "0.00",
+          hasBilateralActivity: false
+        }
+      ]
+    };
+
+    const built = await buildCounterpartiesWorkbookBuffer(report, fixedNow);
+    const wb = await loadWorkbook(built.buffer);
+    const sheet = wb.getWorksheet(COUNTERPARTIES_SHEET_NAME)!;
+
+    expect(sheet.getRow(2).getCell(6).value).toBe(8000);
+    expect(sheet.getRow(2).getCell(7).value).toBe(92000);
+    expect(sheet.getRow(3).getCell(6).value).toBe(0);
+    expect(sheet.getRow(3).getCell(7).value).toBe(50000);
+    expect(sheet.getRow(4).getCell(6).value).toBe(8000);
+    expect(sheet.getRow(4).getCell(7).value).toBe(142000);
   });
 
   it("builds projects-overview workbook with frozen header and numeric amounts", async () => {
