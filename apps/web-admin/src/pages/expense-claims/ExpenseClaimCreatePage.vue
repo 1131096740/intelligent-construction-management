@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
-import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
+import { businessAmountToPaymentCents, chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -175,7 +175,9 @@ const form = reactive({
   payeeBankName: "",
   payeeBankAccount: "",
   lines: [emptyLine()] as ExpenseClaimLineDraft[],
-  attachments: [] as ExpenseClaimCreateAttachmentDraft[]
+  attachments: [] as ExpenseClaimCreateAttachmentDraft[],
+  allowGeneralLoanOffset: false,
+  closeProcurementOnApprove: false
 });
 
 const attachmentCategory = ref<ExpenseClaimAttachmentCategory>("invoice");
@@ -525,6 +527,53 @@ const externalLoanOffsetPreviewMessage = computed(() => {
   const payableText = `¥${centsTextToYuanText(preview.estimatedPayableAmountCents)}`;
   return `「${preview.borrowerName}」当前范围未清可冲抵备用金余额 ${availableText}；本次提交后预计自动冲抵 ${offsetText}，预计剩余应付 ${payableText}。`;
 });
+function parseLoanCents(value?: string | null): bigint {
+  if (!value) return 0n;
+  try {
+    return BigInt(value);
+  } catch {
+    return 0n;
+  }
+}
+const selfLoanBalancePreview = computed(() => {
+  if (form.claimType !== "reimbursement" || !isSelfApplicant.value) return null;
+  const balances = options.value?.selfLoanBalances;
+  if (!balances) return null;
+  const projectScope = form.projectId
+    ? balances.projects.find((item) => item.projectId === form.projectId) ?? null
+    : null;
+  const projectAvailableCents = parseLoanCents(projectScope?.availableOffsetAmountCents);
+  const generalAvailableCents = parseLoanCents(balances.general?.availableOffsetAmountCents);
+  const useGeneralOffset = form.projectId ? form.allowGeneralLoanOffset : true;
+  const effectiveAvailableCents = form.projectId
+    ? projectAvailableCents + (useGeneralOffset ? generalAvailableCents : 0n)
+    : generalAvailableCents;
+  let requestedCents: bigint | null = null;
+  if (lineTotalYuan.value) {
+    try {
+      const cents = businessAmountToPaymentCents(lineTotalYuan.value);
+      requestedCents = cents !== null ? BigInt(cents) : null;
+    } catch {
+      requestedCents = null;
+    }
+  }
+  const estimatedOffsetCents = requestedCents !== null
+    ? (requestedCents < effectiveAvailableCents ? requestedCents : effectiveAvailableCents)
+    : 0n;
+  const estimatedPayableCents = requestedCents !== null
+    ? requestedCents - estimatedOffsetCents
+    : null;
+  return {
+    totalAvailableCents: parseLoanCents(balances.totalAvailableOffsetAmountCents),
+    projectAvailableCents,
+    generalAvailableCents,
+    effectiveAvailableCents,
+    requestedCents,
+    estimatedOffsetCents,
+    estimatedPayableCents,
+    hasAnyBalance: projectAvailableCents > 0n || generalAvailableCents > 0n || parseLoanCents(balances.totalAvailableOffsetAmountCents) > 0n
+  };
+});
 function handleSelectExternalLoanBorrower(selectedValue: string) {
   const matched = findExternalLoanBorrowerByName(options.value?.externalLoanBorrowers, selectedValue);
   form.applicantName = matched ? matched.name : selectedValue;
@@ -838,6 +887,8 @@ watch(() => form.claimType, (claimType) => {
   if (claimType !== "reimbursement") {
     form.actualPurchaseBatchId = "";
     form.linkedProcurementKeys = [];
+    form.allowGeneralLoanOffset = false;
+    form.closeProcurementOnApprove = false;
   }
   if (claimType === "loan") {
     form.paymentMethod = form.loanFundingChannel === "public_cash" ? "cash" : "bank_transfer";
@@ -1136,6 +1187,12 @@ function payload(): CreateExpenseClaimPayload {
   const totalYuan = lineTotalYuan.value ?? form.requestedAmountYuan;
   return {
     ...base,
+    ...(form.claimType === "reimbursement" && form.projectId && form.allowGeneralLoanOffset
+      ? { allowGeneralLoanOffset: true }
+      : {}),
+    ...(form.claimType === "reimbursement" && selectedProcurements.value.length > 0 && form.closeProcurementOnApprove
+      ? { closeProcurementOnApprove: true }
+      : {}),
     requestedAmountYuan: parseExpenseAmountYuan(totalYuan, "申请金额"),
     lines: form.lines.map((line, index) => ({
       expenseCategory: line.expenseCategory.trim(),
@@ -1655,6 +1712,50 @@ onBeforeUnmount(() => {
                 theme="info"
                 :message="externalLoanOffsetPreviewMessage"
               />
+
+              <div
+                v-if="selfLoanBalancePreview"
+                class="expense-claim-create__loan-preview"
+                aria-label="本人未清备用金余额与预计冲抵"
+              >
+                <div class="expense-claim-create__loan-preview-head">
+                  <strong>本人未清备用金余额</strong>
+                  <span v-if="!selfLoanBalancePreview.hasAnyBalance">当前暂无未清备用金余额</span>
+                </div>
+                <div
+                  v-if="selfLoanBalancePreview.hasAnyBalance || form.projectId"
+                  class="expense-claim-create__loan-preview-grid"
+                >
+                  <div v-if="form.projectId">
+                    <span>本项目可用备用金</span>
+                    <strong class="jg-money">¥{{ centsTextToYuanText(selfLoanBalancePreview.projectAvailableCents.toString()) }}</strong>
+                  </div>
+                  <div>
+                    <span>个人通用可用备用金</span>
+                    <strong class="jg-money">¥{{ centsTextToYuanText(selfLoanBalancePreview.generalAvailableCents.toString()) }}</strong>
+                  </div>
+                  <div v-if="selfLoanBalancePreview.requestedCents !== null">
+                    <span>预计自动冲抵</span>
+                    <strong class="jg-money">¥{{ centsTextToYuanText(selfLoanBalancePreview.estimatedOffsetCents.toString()) }}</strong>
+                  </div>
+                  <div v-if="selfLoanBalancePreview.estimatedPayableCents !== null">
+                    <span>预计公司应补付</span>
+                    <strong class="jg-money">¥{{ centsTextToYuanText(selfLoanBalancePreview.estimatedPayableCents.toString()) }}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <t-form-item
+                v-if="form.claimType === 'reimbursement' && Boolean(form.projectId)"
+                label="备用金冲抵选项"
+              >
+                <t-checkbox v-model="form.allowGeneralLoanOffset">
+                  顺延冲抵个人通用备用金
+                </t-checkbox>
+                <span class="expense-claim-create__option-hint">
+                  默认仅冲抵本项目备用金；勾选后本项目不足部分自动顺延冲抵个人通用备用金。
+                </span>
+              </t-form-item>
             </t-form>
           </section>
 
@@ -1722,6 +1823,14 @@ onBeforeUnmount(() => {
                     </span>
                   </li>
                 </ul>
+                <div class="expense-claim-create__procurement-close-option">
+                  <t-checkbox v-model="form.closeProcurementOnApprove">
+                    已买完，审批通过后自动标记采购办结
+                  </t-checkbox>
+                  <span class="expense-claim-create__option-hint">
+                    默认不自动办结（可继续混用直付或分批报销）；勾选后不影响已发起付款单的出纳实付。
+                  </span>
+                </div>
               </section>
 
               <ExpenseClaimLineEditor
@@ -2103,6 +2212,65 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+
+.expense-claim-create__loan-preview {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.expense-claim-create__loan-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.expense-claim-create__loan-preview-head span {
+  color: var(--jg-color-text-tertiary);
+}
+
+.expense-claim-create__loan-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.expense-claim-create__loan-preview-grid > div {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.expense-claim-create__loan-preview-grid span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.expense-claim-create__loan-preview-grid strong {
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-claim-create__option-hint {
+  margin-left: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.expense-claim-create__procurement-close-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  padding-top: var(--jg-space-xs);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .expense-claim-create__card-head {

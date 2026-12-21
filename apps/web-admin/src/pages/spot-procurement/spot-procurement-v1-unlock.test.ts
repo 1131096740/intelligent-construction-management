@@ -747,4 +747,37 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
       scope.stop();
     }
   });
+
+  it("Wave D: 零采/零采付款顶部统一挂载 ApprovalDocumentDownload、直付弹窗下线 handler_reimbursement、清理重复材料表并展示占用汇总", () => {
+    const spotDetailSource = readFileSync(
+      new URL("./SpotProcurementDetailPage.vue", import.meta.url),
+      "utf8"
+    );
+    const paymentDetailSource = readFileSync(
+      new URL("./SpotProcurementPaymentDetailPage.vue", import.meta.url),
+      "utf8"
+    );
+    const directDialogSource = readFileSync(
+      new URL("./components/DirectSpotPaymentDialog.vue", import.meta.url),
+      "utf8"
+    );
+
+    // 顶部头栏统一挂出审批单预览与下载
+    expect(spotDetailSource).toMatch(/<template #actions>[\s\S]*?<ApprovalDocumentDownload[\s\S]*?business-type="spot_procurement_version"/u);
+    expect(paymentDetailSource).toMatch(/<template #actions>[\s\S]*?<ApprovalDocumentDownload[\s\S]*?business-type="spot_procurement_payment"/u);
+
+    // 直付弹窗下线经办人垫付报回选项并提示 5 岗多人审批
+    expect(directDialogSource).not.toContain('<t-radio value="handler_reimbursement">');
+    expect(directDialogSource).toContain("自己垫钱或用备用金采购请走员工垫付报销");
+    expect(directDialogSource).toContain("5 岗多人审批");
+
+    // 零采详情页: 项目名称跨列、无空 action-buttons 行、已通过不显示草稿提示、占用汇总与 .jg-table-region
+    expect(spotDetailSource).toContain('v-if="hasOverviewPostApprovalActions"');
+    expect(spotDetailSource).toContain("采购结算占用汇总");
+    expect(spotDetailSource).toContain("总占用已超预估");
+    expect(spotDetailSource).toContain("采购申请单只读留档；预计数量与金额供核对参考");
+    expect(spotDetailSource).toContain('<div class="detail-grid__wide">\n            <dt>项目名称</dt>');
+    expect(spotDetailSource).toContain("完整材料明细表已在「采购申请」页签展示，避免重复渲染。");
+    expect((spotDetailSource.match(/class="jg-table-region jg-table-region--standard/gu) ?? []).length).toBeGreaterThanOrEqual(4);
+  });
 });

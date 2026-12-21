@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useAuthStore } from "../../auth/auth.store";
-import { calculateBusinessLineAmount } from "@jiangkong/shared-domain";
+import { businessAmountToPaymentCents, calculateBusinessLineAmount } from "@jiangkong/shared-domain";
 import { formatCentsDisplay, formatYuanDisplay, sumDecimalYuanTexts } from "../../lib/money";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import JgInlineApprovalPanel, {
@@ -467,6 +468,147 @@ const spotEffectiveEstimatedTotalDisplay = computed(() => {
     return formatYuanDisplay(spotLinesEstimatedSummary.value.totalYuan);
   }
   return "待采购核价";
+});
+
+function parseSafeCents(value?: string | null): bigint {
+  if (!value) return 0n;
+  try {
+    return BigInt(value);
+  } catch {
+    return 0n;
+  }
+}
+
+const spotLinkedClaimStatusMap: Record<string, string> = {
+  draft: "草稿",
+  approval_pending: "审批中",
+  approved_pending_payment: "待公司付款",
+  partially_paid: "部分公司付款",
+  paid: "公司补付完成",
+  approved_pending_disbursement: "待放款",
+  partially_disbursed: "部分放款",
+  disbursed: "已放款",
+  offset_completed: "借款冲销完成",
+  rejected: "已驳回",
+  voided: "已放弃",
+  withdrawn: "已放弃",
+  returned: "已退回"
+};
+
+function spotLinkedClaimStatusLabel(status: string): string {
+  return spotLinkedClaimStatusMap[status] ?? formatLedgerStatusToken(status, "处理中");
+}
+
+const spotSettlementSummary = computed(() => {
+  const current = detail.value;
+  if (!current) return null;
+  if (current.settlementSummary) return current.settlementSummary;
+  const activePayments = (current.payments ?? []).filter(
+    (p) => !["voided", "invalidated", "rejected", "withdrawn", "returned"].includes(p.status)
+  );
+  const activeClaims = (current.advanceReimbursements ?? []).filter(
+    (c) => !["rejected", "voided", "withdrawn", "returned"].includes(c.status)
+  );
+  let directRequested = 0n;
+  let directPaid = 0n;
+  let inProgress = 0;
+  for (const p of activePayments) {
+    const req = parseSafeCents(p.approvalAmountCents ?? p.companyPaymentAmountCents ?? p.settlementAmountCents);
+    const paid = parseSafeCents(p.actualPaidAmountCents ?? p.paidAmountCents);
+    directRequested += req;
+    directPaid += paid;
+    if (["draft", "approval_pending", "approved_pending_payment", "partially_paid"].includes(p.status)) {
+      inProgress += 1;
+    }
+  }
+  let reimbAmount = 0n;
+  for (const c of activeClaims) {
+    reimbAmount += parseSafeCents(c.requestedAmountCents);
+    if (["draft", "approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(c.status)) {
+      inProgress += 1;
+    }
+  }
+  let estimatedAmountCents: string | null = null;
+  const rawEstimated = current.currentVersion.estimatedTotalAmount?.trim() || spotLinesEstimatedSummary.value.totalYuan;
+  if (rawEstimated) {
+    try {
+      estimatedAmountCents = businessAmountToPaymentCents(rawEstimated);
+    } catch {
+      estimatedAmountCents = null;
+    }
+  }
+  const totalOccupied = directRequested + reimbAmount;
+  const overEstimated = estimatedAmountCents !== null && totalOccupied > parseSafeCents(estimatedAmountCents);
+  return {
+    estimatedAmountCents,
+    directPaymentCount: activePayments.length,
+    directPaymentRequestedAmountCents: directRequested.toString(),
+    directPaymentPaidAmountCents: directPaid.toString(),
+    reimbursementCount: activeClaims.length,
+    reimbursementAmountCents: reimbAmount.toString(),
+    totalOccupiedAmountCents: totalOccupied.toString(),
+    overEstimated,
+    inProgressCount: inProgress,
+    hasActiveDirectPayment: activePayments.length > 0,
+    hasActiveReimbursement: activeClaims.length > 0
+  };
+});
+
+const showSpotSettlementSummaryCard = computed(() => {
+  const current = detail.value;
+  if (!current) return false;
+  return (
+    ["approved_in_progress", "closed", "abnormally_terminated"].includes(current.procurement.status) ||
+    current.payments.length > 0 ||
+    (current.advanceReimbursements?.length ?? 0) > 0
+  );
+});
+
+const spotNextStepLabel = computed(() => {
+  const current = detail.value;
+  if (!current) return "";
+  if (current.nextStepLabel?.trim()) return current.nextStepLabel.trim();
+  const summary = spotSettlementSummary.value;
+  if (current.procurement.status === "approved_in_progress" && summary && summary.inProgressCount > 0) {
+    return `采购结算中（进行中 ${summary.inProgressCount} 笔）`;
+  }
+  if (current.purchaseTask?.pending) {
+    if (current.purchaseTask.label && current.purchaseTask.label !== "待采购") {
+      return current.purchaseTask.label;
+    }
+    return current.purchaseTask.canHandle ? "按需求采购" : "等待本项目物资员采购";
+  }
+  return primaryAction.value?.label ?? "等待既定条件满足";
+});
+
+const hasOverviewPostApprovalActions = computed(() => {
+  const current = detail.value;
+  if (!current || current.procurement.status !== "approved_in_progress") return false;
+  return (
+    actionEnabled("create_direct_payment") ||
+    current.canAdvanceReimburse !== false ||
+    actionEnabled("close_procurement")
+  );
+});
+
+const spotPostApprovalGuidance = computed(() => {
+  const current = detail.value;
+  if (!current || current.procurement.status !== "approved_in_progress") return null;
+  const canDirect = actionEnabled("create_direct_payment");
+  const canReimburse = current.canAdvanceReimburse !== false;
+  const blockedReason = !canReimburse && current.advanceReimburseBlockedReason && !current.mergedReimbursement
+    ? current.advanceReimburseBlockedReason
+    : "";
+  if (blockedReason && !canDirect) {
+    return { title: "当前暂不可新增报销", message: blockedReason };
+  }
+  const baseText = current.currentVersion.requestProtocolVersion === 2
+    ? "支持同一采购单自由混用、分批结算（不限 3000 元）：①「直接付款给商家」由公司直付，不经过员工个人账户；②「员工垫付报销」适用于自己垫钱或用备用金采购（自动冲抵备用金、支持多单合并）。"
+    : "支持同一采购单自由混用、分批结算（不限原申请金额/数量，未提交旧付款草稿不影响新发起）：①「直接付款给商家」由公司直付；②「员工垫付报销」适用于自己垫钱或用备用金采购（自动冲抵备用金）。";
+  return {
+    title: "审批已通过，请选择采后付款或报销方式",
+    message: blockedReason ? `${baseText} 提示：${blockedReason}` : `${baseText} 全部买完后可点击「标记采购办结」（不阻断已发起付款单的出纳实付）。`
+  };
 });
 
 const spotHeaderAmountDisplay = computed(() => {
@@ -1880,6 +2022,17 @@ function openEmployeeAdvanceReimbursement() {
   });
 }
 
+function openBorrowPettyCash() {
+  if (!detail.value) return;
+  openRouteInNewTab(router, {
+    path: "/费用与报销工作台/新建",
+    query: {
+      claimType: "loan",
+      projectId: detail.value.procurement.project.id
+    }
+  });
+}
+
 async function onDirectPaymentCreated(created: { id: string; code: string; status: string }) {
   showSuccess(
     created.status === "approval_pending"
@@ -1998,7 +2151,7 @@ onBeforeUnmount(() => {
         :status-tone="statusTone(detail.procurement.status)"
         :owner="detail.currentVersion.purchaserName ?? detail.procurement.handler.name"
         :current-node="detail.approval.currentNodeName"
-        :next-step="detail.purchaseTask?.pending ? (detail.purchaseTask.canHandle ? '按需求采购' : '等待本项目物资员采购') : primaryAction?.label ?? '等待既定条件满足'"
+        :next-step="spotNextStepLabel"
         :requested-amount="spotHeaderAmountDisplay"
         :amount-label="detail.currentVersion.requestProtocolVersion === 2 ? '申请预计金额' : '申请/关联金额'"
         :primary-action-label="primaryAction?.label ?? ''"
@@ -2006,6 +2159,11 @@ onBeforeUnmount(() => {
         @primary-action="runPrimaryAction"
       >
         <template #actions>
+          <ApprovalDocumentDownload
+            business-type="spot_procurement_version"
+            :business-id="detail.currentVersion.id"
+            :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}:${detail.procurement.updatedAt}`"
+          />
           <t-button
             v-if="detail.procurement.status === 'draft' && submitApprovalAction?.enabled && primaryAction?.key !== 'submit_approval'"
             theme="primary"
@@ -2081,17 +2239,13 @@ onBeforeUnmount(() => {
         class="detail-panel"
       >
         <t-alert
-          v-if="detail.procurement.status === 'approved_in_progress'"
+          v-if="spotPostApprovalGuidance"
           theme="info"
-          title="审批已通过，可直接发起付款或报销"
-          :message="
-            detail.currentVersion.requestProtocolVersion === 2
-              ? '采购完成后可直接发起 1 笔或多笔零星材料付款审批（不限 3000 元），或由垫付员工直接关联本采购单发起报销；全部买完后可点击「标记采购办结」。'
-              : '审批已通过：可直接发起 1 笔或多笔零星材料付款审批（不限原申请金额/数量，未提交旧付款草稿不影响新发起），或由垫付员工直接关联本采购单发起报销；历史付款单仍可在「关联付款」页签查阅，全部买完后可点击「标记采购办结」。'
-          "
+          :title="spotPostApprovalGuidance.title"
+          :message="spotPostApprovalGuidance.message"
         />
         <div
-          v-if="detail.procurement.status === 'approved_in_progress'"
+          v-if="hasOverviewPostApprovalActions"
           class="action-buttons"
         >
           <t-button
@@ -2109,6 +2263,13 @@ onBeforeUnmount(() => {
             员工垫付报销
           </t-button>
           <t-button
+            v-if="detail.canAdvanceReimburse !== false || actionEnabled('create_direct_payment')"
+            variant="outline"
+            @click="openBorrowPettyCash"
+          >
+            先借备用金
+          </t-button>
+          <t-button
             v-if="actionEnabled('close_procurement')"
             variant="outline"
             @click="openConfirmation('close')"
@@ -2116,11 +2277,119 @@ onBeforeUnmount(() => {
             标记采购办结
           </t-button>
         </div>
-        <t-alert
-          v-if="detail.procurement.status === 'approved_in_progress' && detail.canAdvanceReimburse === false && detail.advanceReimburseBlockedReason && !detail.mergedReimbursement"
-          theme="info"
-          :message="detail.advanceReimburseBlockedReason"
-        />
+        <section
+          v-if="showSpotSettlementSummaryCard && spotSettlementSummary"
+          class="spot-settlement-summary-card"
+          aria-label="采购结算占用与关联单据"
+        >
+          <div class="spot-settlement-summary-card__head">
+            <h3>采购结算占用汇总</h3>
+            <t-tag
+              v-if="spotSettlementSummary.overEstimated"
+              size="small"
+              theme="warning"
+              variant="light"
+            >
+              总占用已超预估
+            </t-tag>
+            <t-tag
+              v-else-if="spotSettlementSummary.inProgressCount > 0"
+              size="small"
+              theme="primary"
+              variant="light"
+            >
+              进行中 {{ spotSettlementSummary.inProgressCount }} 笔
+            </t-tag>
+          </div>
+          <div class="spot-settlement-kpi-grid">
+            <div class="spot-settlement-kpi">
+              <span class="spot-settlement-kpi__label">申请预估额</span>
+              <strong class="spot-settlement-kpi__value jg-money">
+                {{ spotSettlementSummary.estimatedAmountCents !== null ? formatCentsDisplay(spotSettlementSummary.estimatedAmountCents) : "待明确" }}
+              </strong>
+            </div>
+            <div class="spot-settlement-kpi">
+              <span class="spot-settlement-kpi__label">累计直付（{{ spotSettlementSummary.directPaymentCount }} 笔）</span>
+              <strong class="spot-settlement-kpi__value jg-money">
+                {{ formatCentsDisplay(spotSettlementSummary.directPaymentRequestedAmountCents) }}
+              </strong>
+              <span class="spot-settlement-kpi__meta">
+                已实付 {{ formatCentsDisplay(spotSettlementSummary.directPaymentPaidAmountCents) }}
+              </span>
+            </div>
+            <div class="spot-settlement-kpi">
+              <span class="spot-settlement-kpi__label">累计报销（{{ spotSettlementSummary.reimbursementCount }} 笔）</span>
+              <strong class="spot-settlement-kpi__value jg-money">
+                {{ formatCentsDisplay(spotSettlementSummary.reimbursementAmountCents) }}
+              </strong>
+            </div>
+            <div
+              class="spot-settlement-kpi"
+              :class="{ 'spot-settlement-kpi--warning': spotSettlementSummary.overEstimated }"
+            >
+              <span class="spot-settlement-kpi__label">总占用额（直付 + 报销）</span>
+              <strong class="spot-settlement-kpi__value jg-money">
+                {{ formatCentsDisplay(spotSettlementSummary.totalOccupiedAmountCents) }}
+              </strong>
+            </div>
+          </div>
+          <div
+            v-if="detail.payments.length || (detail.advanceReimbursements?.length ?? 0) > 0"
+            class="spot-settlement-links"
+          >
+            <div
+              v-if="detail.payments.length"
+              class="spot-settlement-links__group"
+            >
+              <span class="spot-settlement-links__label">关联付款单：</span>
+              <div class="spot-settlement-links__items">
+                <span
+                  v-for="payment in detail.payments"
+                  :key="payment.id"
+                  class="spot-settlement-link-pill"
+                >
+                  <JgBusinessRecordLink
+                    :new-tab="true"
+                    :to="paymentDetailUrl(payment.id)"
+                    :label="payment.code"
+                  />
+                  <t-tag
+                    size="small"
+                    variant="light"
+                  >
+                    {{ payment.statusLabel }}
+                  </t-tag>
+                </span>
+              </div>
+            </div>
+            <div
+              v-if="detail.advanceReimbursements?.length"
+              class="spot-settlement-links__group"
+            >
+              <span class="spot-settlement-links__label">关联报销单：</span>
+              <div class="spot-settlement-links__items">
+                <span
+                  v-for="claim in detail.advanceReimbursements"
+                  :key="claim.id"
+                  class="spot-settlement-link-pill"
+                >
+                  <JgBusinessRecordLink
+                    :new-tab="true"
+                    business-type="expense_claim"
+                    :record-id="claim.id"
+                    :label="claim.code"
+                  />
+                  <t-tag
+                    size="small"
+                    variant="light"
+                  >
+                    {{ spotLinkedClaimStatusLabel(claim.status) }}
+                  </t-tag>
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
         <MergedReimbursementNoticeCard
           v-if="detail.mergedReimbursement || (detail.invoiceAttachments?.length ?? 0) > 0"
           :merged-reimbursement="detail.mergedReimbursement"
@@ -2131,7 +2400,7 @@ onBeforeUnmount(() => {
           v-if="detail.procurement.status === 'closed'"
           theme="success"
           title="采购已办结"
-          message="本零星采购申请已办结；已生成的付款记录仍可查阅，发票资料可在付款详情页继续补传。"
+          message="本零星采购申请已办结，不再新增直付或报销；已生成的付款单仍可由出纳继续实付，发票资料可在付款详情页继续补传。"
         />
         <header class="spot-detail-section-head">
           <h2>
@@ -2141,10 +2410,17 @@ onBeforeUnmount(() => {
               text="预计数量与价格供采购核对，不限制实际采购与实际付款金额；审批通过后可直接发起付款审批或员工垫付报销。"
             />
           </h2>
-          <p>填写生产零星材料需求，未知数量、单位、到位日和预计金额可留空。</p>
+          <p v-if="detail.procurement.status === 'draft'">
+            填写生产零星材料需求，未知数量、单位、到位日和预计金额可留空。
+          </p>
+          <p v-else>
+            采购申请单只读留档；预计数量与金额供核对参考，实际付款与报销以关联单据为准。
+          </p>
         </header>
         <dl class="detail-grid">
-          <div><dt>项目名称</dt><dd>{{ detail.procurement.project.code }} · {{ detail.procurement.project.name }}</dd></div>
+          <div class="detail-grid__wide">
+            <dt>项目名称</dt><dd>{{ detail.procurement.project.code }} · {{ detail.procurement.project.name }}</dd>
+          </div>
           <div><dt>系统申请单编号</dt><dd>{{ detail.procurement.code }}</dd></div>
           <div><dt>申请部门</dt><dd>{{ cleanDepartmentDisplay(detail.currentVersion.applicationDepartment) }}</dd></div>
           <div><dt>申请人</dt><dd>{{ detail.currentVersion.applicationName ?? detail.procurement.applicant.name }}</dd></div>
@@ -2317,70 +2593,23 @@ onBeforeUnmount(() => {
         class="detail-panel"
       >
         <header>
-          <h2>材料明细（共 {{ detail.lines.length }} 项）</h2>
-          <p v-if="detail.currentVersion.requestProtocolVersion === 2">
-            需求数量、预计单价和预计金额供实际采购核对；{{ spotLinesEstimatedSummary.label }}：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>。
+          <h2>材料摘要与附件资料</h2>
+          <p>
+            本单共 <strong>{{ detail.lines.length }}</strong> 项采购材料，{{ spotLinesEstimatedSummary.label }}：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>。完整材料明细表已在「采购申请」页签展示，避免重复渲染。
           </p>
         </header>
-        <div
-          v-if="!isMobile && detail.lines.length"
-          class="jg-table-region jg-table-region--standard jg-desktop-record-list"
-        >
-          <t-table
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :columns="materialColumns"
-            :data="detail.lines"
-            :scroll="{ x: detail.currentVersion.requestProtocolVersion === 2 ? 1080 : 800 }"
+        <div class="action-buttons">
+          <t-button
+            variant="outline"
+            @click="activeTab = 'overview'"
           >
-            <template
-              v-for="field in materialFields"
-              :key="field.colKey"
-              #[field.colKey]="{ row }"
-            >
-              {{ formatSpotLineFieldCell(row, field.colKey) }}
-            </template>
-            <template #footerSummary>
-              <div class="spot-table-summary">
-                <span>共 {{ detail.lines.length }} 项材料</span>
-                <strong>{{ spotLinesEstimatedSummary.label }}：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
-              </div>
-            </template>
-          </t-table>
+            前往「采购申请」查看完整材料明细
+          </t-button>
         </div>
-        <div
-          v-else-if="isMobile && detail.lines.length"
-          class="material-cards jg-mobile-record-list"
-        >
-          <article
-            v-for="line in detail.lines"
-            :key="line.id"
-            class="material-card"
-          >
-            <div class="version-card__head">
-              <h3>{{ line.sortOrder }}. {{ line.materialName }}</h3>
-              <strong>{{ formatSpotLineFieldCell(line, 'estimatedAmount') }}</strong>
-            </div>
-            <dl>
-              <div
-                v-for="field in materialFields"
-                :key="field.colKey"
-              >
-                <dt>{{ field.title }}</dt><dd>{{ formatSpotLineFieldCell(line, field.colKey) }}</dd>
-              </div>
-            </dl>
-          </article>
-          <div class="spot-table-summary spot-table-summary--mobile">
-            <span>共 {{ detail.lines.length }} 项材料</span>
-            <strong>{{ spotLinesEstimatedSummary.label }}：{{ spotLinesEstimatedSummary.totalDisplay }}</strong>
-          </div>
-        </div>
-        <t-empty
-          v-else
-          description="暂无采购材料明细"
-        />
-        <section><h3>申请附件</h3><EvidenceFileCards :files="detail.attachments" /></section>
+        <section>
+          <h3>申请附件与现场照片（{{ detail.attachments.length }} 份）</h3>
+          <EvidenceFileCards :files="detail.attachments" />
+        </section>
       </section>
 
       <section
@@ -2513,49 +2742,53 @@ onBeforeUnmount(() => {
         </t-button>
         <section>
           <h3>{{ detail.currentVersion.requestProtocolVersion === 2 ? "直接付款审批记录" : "关联付款审批记录" }}（{{ detail.payments.length }} 笔）</h3>
-          <t-table
+          <div
             v-if="detail.payments.length"
-            row-key="id"
-            size="small"
-            :columns="[
-              { colKey: 'code', title: '付款申请编号' },
-              { colKey: 'merchantName', title: '商家 / 收款对象' },
-              { colKey: 'statusLabel', title: '状态' },
-              { colKey: 'handler', title: '经办人' },
-              { colKey: 'updatedAt', title: '更新时间' },
-              { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
-            ]"
-            :data="detail.payments.map((payment) => {
-              const merchantPayee = resolveSpotPaymentMerchantPayeeDisplay(payment, '—');
-              return {
-                ...payment,
-                merchantName: merchantPayee.combinedText,
-                merchantPayeePrimary: merchantPayee.primary,
-                merchantPayeeSubtext: merchantPayee.merchantSubtext,
-                handler: payment.handler.name,
-                updatedAt: dateTime(payment.updatedAt)
-              };
-            })"
+            class="jg-table-region jg-table-region--standard"
           >
-            <template #merchantName="{ row }">
-              <div class="payment-merchant-payee-cell">
-                <span>{{ row.merchantPayeePrimary }}</span>
-                <span
-                  v-if="row.merchantPayeeSubtext"
-                  class="payment-merchant-payee-cell__sub"
-                >
-                  商户：{{ row.merchantPayeeSubtext }}
-                </span>
-              </div>
-            </template>
-            <template #operation="{ row }">
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="paymentDetailUrl(row.id)"
-                :label="paymentActionLabel(row)"
-              />
-            </template>
-          </t-table>
+            <t-table
+              row-key="id"
+              size="small"
+              :columns="[
+                { colKey: 'code', title: '付款申请编号' },
+                { colKey: 'merchantName', title: '商家 / 收款对象' },
+                { colKey: 'statusLabel', title: '状态' },
+                { colKey: 'handler', title: '经办人' },
+                { colKey: 'updatedAt', title: '更新时间' },
+                { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
+              ]"
+              :data="detail.payments.map((payment) => {
+                const merchantPayee = resolveSpotPaymentMerchantPayeeDisplay(payment, '—');
+                return {
+                  ...payment,
+                  merchantName: merchantPayee.combinedText,
+                  merchantPayeePrimary: merchantPayee.primary,
+                  merchantPayeeSubtext: merchantPayee.merchantSubtext,
+                  handler: payment.handler.name,
+                  updatedAt: dateTime(payment.updatedAt)
+                };
+              })"
+            >
+              <template #merchantName="{ row }">
+                <div class="payment-merchant-payee-cell">
+                  <span>{{ row.merchantPayeePrimary }}</span>
+                  <span
+                    v-if="row.merchantPayeeSubtext"
+                    class="payment-merchant-payee-cell__sub"
+                  >
+                    商户：{{ row.merchantPayeeSubtext }}
+                  </span>
+                </div>
+              </template>
+              <template #operation="{ row }">
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  :to="paymentDetailUrl(row.id)"
+                  :label="paymentActionLabel(row)"
+                />
+              </template>
+            </t-table>
+          </div>
           <t-empty
             v-else
             description="暂无零星材料直接付款申请；采购审批通过后可点击上方「发起零星材料付款审批」直接创建。"
@@ -2569,45 +2802,34 @@ onBeforeUnmount(() => {
         />
         <section v-if="detail.advanceReimbursements?.length">
           <h3>关联的员工垫付报销（{{ detail.advanceReimbursements.length }} 笔）</h3>
-          <t-table
-            row-key="id"
-            size="small"
-            :columns="[
-              { colKey: 'code', title: '报销单号' },
-              { colKey: 'applicantName', title: '垫付报销人' },
-              { colKey: 'status', title: '状态' },
-              { colKey: 'createdAt', title: '创建时间' },
-              { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
-            ]"
-            :data="detail.advanceReimbursements.map((claim) => ({
-              ...claim,
-              code: claim.isMergedReimbursement ? `${claim.code}（合并 ${claim.linkedProcurementCount} 单）` : claim.code,
-              status: ({
-                draft: '草稿',
-                approval_pending: '审批中',
-                approved_pending_payment: '待公司付款',
-                partially_paid: '部分公司付款',
-                paid: '公司补付完成',
-                approved_pending_disbursement: '待放款',
-                partially_disbursed: '部分放款',
-                disbursed: '已放款',
-                offset_completed: '借款冲销完成',
-                rejected: '已驳回',
-                voided: '已放弃',
-                withdrawn: '已放弃'
-              } as Record<string, string>)[claim.status] ?? formatLedgerStatusToken(claim.status, '处理中'),
-              createdAt: dateTime(claim.createdAt)
-            }))"
-          >
-            <template #operation="{ row }">
-              <JgBusinessRecordLink
-                :new-tab="true"
-                business-type="expense_claim"
-                :record-id="row.id"
-                label="查看报销"
-              />
-            </template>
-          </t-table>
+          <div class="jg-table-region jg-table-region--standard">
+            <t-table
+              row-key="id"
+              size="small"
+              :columns="[
+                { colKey: 'code', title: '报销单号' },
+                { colKey: 'applicantName', title: '垫付报销人' },
+                { colKey: 'status', title: '状态' },
+                { colKey: 'createdAt', title: '创建时间' },
+                { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
+              ]"
+              :data="detail.advanceReimbursements.map((claim) => ({
+                ...claim,
+                code: claim.isMergedReimbursement ? `${claim.code}（合并 ${claim.linkedProcurementCount} 单）` : claim.code,
+                status: spotLinkedClaimStatusLabel(claim.status),
+                createdAt: dateTime(claim.createdAt)
+              }))"
+            >
+              <template #operation="{ row }">
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  business-type="expense_claim"
+                  :record-id="row.id"
+                  label="查看报销"
+                />
+              </template>
+            </t-table>
+          </div>
         </section>
       </section>
 
@@ -2928,6 +3150,87 @@ onBeforeUnmount(() => {
 .existing-attachment-options { display: grid; gap: var(--jg-space-xs); }
 .payment-merchant-payee-cell { display: grid; gap: var(--jg-space-xs); min-width: 0; }
 .payment-merchant-payee-cell__sub { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
+
+.spot-settlement-summary-card {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+.spot-settlement-summary-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+.spot-settlement-summary-card__head h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+}
+.spot-settlement-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--jg-space-sm);
+}
+.spot-settlement-kpi {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+.spot-settlement-kpi--warning {
+  border-color: var(--jg-color-warning);
+}
+.spot-settlement-kpi__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.spot-settlement-kpi__value {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-subtitle);
+  font-variant-numeric: tabular-nums;
+}
+.spot-settlement-kpi--warning .spot-settlement-kpi__value {
+  color: var(--jg-color-warning);
+}
+.spot-settlement-kpi__meta {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.spot-settlement-links {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding-top: var(--jg-space-xs);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.spot-settlement-links__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+.spot-settlement-links__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.spot-settlement-links__items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+}
+.spot-settlement-link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
 
 @media (max-width: 767px) {
   .material-cards,

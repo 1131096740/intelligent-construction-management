@@ -6,6 +6,7 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
@@ -2615,6 +2616,11 @@ function canInvalidateInvoiceRow(row: {
           amount-label="审批金额"
         >
           <template #actions>
+            <ApprovalDocumentDownload
+              business-type="spot_procurement_payment"
+              :business-id="payment.id"
+              :refresh-key="`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}`"
+            />
             <JgBusinessRecordLink
               :new-tab="true"
               :to="{ path: `/零星材料付款/${encodeURIComponent(payment.id)}`, query: { tab: 'executions' } }"
@@ -2783,6 +2789,11 @@ function canInvalidateInvoiceRow(row: {
         amount-label="审批金额"
       >
         <template #actions>
+          <ApprovalDocumentDownload
+            business-type="spot_procurement_payment"
+            :business-id="payment.id"
+            :refresh-key="`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}`"
+          />
           <t-button
             v-if="actionEnabled('record_execution')"
             theme="primary"

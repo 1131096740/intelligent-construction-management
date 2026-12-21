@@ -331,6 +331,20 @@ export interface SpotProcurementReceiptWorkbenchReadModel {
 
 export interface SpotProcurementPurchaseTask {pending: boolean; canHandle: boolean; label: string; requiresReceipt: false; note: string | null}
 
+export interface SpotProcurementSettlementSummary {
+  estimatedAmountCents: string | null;
+  directPaymentCount: number;
+  directPaymentRequestedAmountCents: string;
+  directPaymentPaidAmountCents: string;
+  reimbursementCount: number;
+  reimbursementAmountCents: string;
+  totalOccupiedAmountCents: string;
+  overEstimated: boolean;
+  inProgressCount: number;
+  hasActiveDirectPayment: boolean;
+  hasActiveReimbursement: boolean;
+}
+
 export interface SpotProcurementLinkedInvoiceAttachment {
   attachmentId: string;
   fileId: string;
@@ -589,6 +603,9 @@ export interface SpotProcurementPaymentInvoiceReadModel {
 
 export interface SpotProcurementDetailReadModel {
   purchaseTask?: SpotProcurementPurchaseTask;
+  settlementSummary?: SpotProcurementSettlementSummary;
+  nextStepLabel?: string | null;
+  nextStepNote?: string | null;
   procurement: {
     id: string;
     code: string;

@@ -11,8 +11,8 @@ import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelPro
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { calculateBusinessLineAmount } from "@jiangkong/shared-domain";
-import { centsTextToYuanText, formatYuanDisplay, sumDecimalYuanTexts } from "../../lib/money";
+import { businessAmountToPaymentCents, calculateBusinessLineAmount } from "@jiangkong/shared-domain";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, sumDecimalYuanTexts } from "../../lib/money";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
@@ -231,21 +231,136 @@ const statusTone = computed<"default" | "primary" | "warning" | "danger" | "succ
   return "default";
 });
 
+interface GeneralProcurementSettlementSummary {
+  estimatedAmountCents: string | null;
+  directPaymentCount: number;
+  directPaymentRequestedAmountCents: string;
+  directPaymentPaidAmountCents: string;
+  reimbursementCount: number;
+  reimbursementAmountCents: string;
+  totalOccupiedAmountCents: string;
+  overEstimated: boolean;
+  inProgressCount: number;
+  hasActiveDirectPayment: boolean;
+  hasActiveReimbursement: boolean;
+}
+
+type GeneralProcurementDetailWithSettlement = ProcurementDetail & {
+  settlementSummary?: GeneralProcurementSettlementSummary;
+  nextStepLabel?: string | null;
+  nextStepNote?: string | null;
+};
+
+function parseGeneralSafeCents(value?: string | null): bigint {
+  if (!value) return 0n;
+  try {
+    return BigInt(value);
+  } catch {
+    return 0n;
+  }
+}
+
+const detailWithSettlement = computed<GeneralProcurementDetailWithSettlement | undefined>(() =>
+  detail.value as GeneralProcurementDetailWithSettlement | undefined
+);
+
+const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | null>(() => {
+  const row = detailWithSettlement.value;
+  if (!row) return null;
+  if (row.settlementSummary) return row.settlementSummary;
+  const activePayments = (row.payments ?? []).filter(
+    (item) => !["rejected", "voided", "withdrawn", "returned"].includes(item.status)
+  );
+  let directCount = 0;
+  let directReq = 0n;
+  let directPaid = 0n;
+  let reimbCount = 0;
+  let reimbAmount = 0n;
+  let inProgress = 0;
+  for (const item of activePayments) {
+    const req = parseGeneralSafeCents(item.requestedAmountCents);
+    const paid = parseGeneralSafeCents(item.fundedAmountCents);
+    if (item.claimType === "reimbursement") {
+      reimbCount += 1;
+      reimbAmount += req;
+    } else {
+      directCount += 1;
+      directReq += req;
+      directPaid += paid;
+    }
+    if (["draft", "approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(item.status)) {
+      inProgress += 1;
+    }
+  }
+  let estimatedAmountCents: string | null = null;
+  const rawEstimated = row.estimatedAmount != null ? String(row.estimatedAmount).trim() : "";
+  if (rawEstimated) {
+    try {
+      estimatedAmountCents = businessAmountToPaymentCents(rawEstimated);
+    } catch {
+      estimatedAmountCents = null;
+    }
+  } else if (row.lineSummary?.knownLineEstimatedSubtotal != null) {
+    try {
+      estimatedAmountCents = businessAmountToPaymentCents(String(row.lineSummary.knownLineEstimatedSubtotal).trim());
+    } catch {
+      estimatedAmountCents = null;
+    }
+  } else if (row.requestProtocolVersion !== 2 && row.requestedAmountCents) {
+    estimatedAmountCents = row.requestedAmountCents;
+  }
+  const totalOccupied = directReq + reimbAmount;
+  const overEstimated = estimatedAmountCents !== null && totalOccupied > parseGeneralSafeCents(estimatedAmountCents);
+  return {
+    estimatedAmountCents,
+    directPaymentCount: directCount,
+    directPaymentRequestedAmountCents: directReq.toString(),
+    directPaymentPaidAmountCents: directPaid.toString(),
+    reimbursementCount: reimbCount,
+    reimbursementAmountCents: reimbAmount.toString(),
+    totalOccupiedAmountCents: totalOccupied.toString(),
+    overEstimated,
+    inProgressCount: inProgress,
+    hasActiveDirectPayment: directCount > 0,
+    hasActiveReimbursement: reimbCount > 0
+  };
+});
+
+function openBorrowPettyCash() {
+  if (!detail.value) return;
+  openRouteInNewTab(router, {
+    path: "/费用与报销工作台/新建",
+    query: {
+      claimType: "loan",
+      ...(detail.value.projectId ? { projectId: detail.value.projectId } : {})
+    }
+  });
+}
+
 const nextStep = computed(() => {
-  if (!detail.value) return "";
-  if (detail.value.status === "abandoned") {
+  const row = detailWithSettlement.value;
+  if (!row) return "";
+  if (row.nextStepLabel?.trim()) return row.nextStepLabel.trim();
+  if (row.status === "abandoned") {
     return "本采购申请已放弃并移出主台账，历史记录保留在「已结束」视图中仅供查阅";
   }
-  if (detail.value.status === "closed") {
-    return "本综合采购已办结，关联付款与报销记录仍可查阅";
+  if (row.status === "closed") {
+    const inProgress = generalSettlementSummary.value?.inProgressCount ?? 0;
+    return inProgress > 0
+      ? `已办结（待实付/结算中 ${inProgress} 笔）`
+      : "本综合采购已办结，关联付款与报销记录仍可查阅";
   }
-  if (detail.value.status === "approved_pending_procurement") {
+  if (row.status === "approved_pending_procurement") {
+    const inProgress = generalSettlementSummary.value?.inProgressCount ?? 0;
+    if (inProgress > 0) return `采购结算中（进行中 ${inProgress} 笔）`;
     return "已通过申请审批，可直接发起付款审批或由垫付员工关联报销；采购全部完成后可标记办结";
   }
-  if (detail.value.status === "archived") {
+  if (row.status === "archived") {
+    const inProgress = generalSettlementSummary.value?.inProgressCount ?? 0;
+    if (inProgress > 0) return `采购结算中（进行中 ${inProgress} 笔）`;
     return "已完成审批并归档，可直接发起付款审批或由垫付员工关联报销；采购全部完成后可标记办结";
   }
-  if (detail.value.status === "approved_pending_archive") {
+  if (row.status === "approved_pending_archive") {
     return "综合部上传资料并归档";
   }
   if (detail.value.status === "approval_pending") {
@@ -689,7 +804,7 @@ onMounted(load);
             <ApprovalDocumentDownload
               business-type="general_procurement"
               :business-id="detail.id"
-              :refresh-key="detail.status"
+              :refresh-key="`${detail.id}:${detail.status}:${detail.revision}`"
             />
             <t-space size="small" break-line>
               <t-popconfirm
@@ -780,6 +895,14 @@ onMounted(load);
               >
                 员工垫付报销
               </t-button><t-button
+                v-if="detail.canAdvanceReimburse || canShowRequestPaymentButton"
+                size="small"
+                variant="outline"
+                :disabled="busy"
+                @click="openBorrowPettyCash"
+              >
+                先借备用金
+              </t-button><t-button
                 v-if="detail.canClose"
                 size="small"
                 variant="outline"
@@ -823,12 +946,12 @@ onMounted(load);
         <t-alert
           v-else-if="detail.status === 'approved_pending_procurement' || detail.status === 'archived'"
           theme="info"
-          message="审批已通过，可发起付款审批、员工垫付报销或标记采购办结。"
+          :message="detailWithSettlement?.nextStepNote || '审批已通过，支持同一采购单自由混用分批结算：可发起对公付款审批、员工垫付或备用金报销，全部买完后可标记采购办结（不阻断已发起付款单的出纳实付）。'"
         />
         <t-alert
           v-else-if="detail.status === 'closed'"
           theme="success"
-          :message="`本综合采购已办结${detail.closedByName ? `（办理人：${detail.closedByName}）` : ''}；历史关联付款和发票资料仍可查阅。`"
+          :message="`本综合采购已办结${detail.closedByName ? `（办理人：${detail.closedByName}）` : ''}；已生成的付款单仍可继续实付，历史关联付款和发票资料仍可查阅。`"
         />
         <t-alert
           v-if="error"
@@ -961,11 +1084,24 @@ onMounted(load);
           class="procurement-panel"
         >
           <template #title>
-            <h2>关联付款与报销（{{ (detail.payments ?? []).length }} 笔）</h2>
+            <div class="procurement-settlement-head">
+              <h2>关联付款与报销（{{ (detail.payments ?? []).length }} 笔）</h2>
+              <t-tag
+                v-if="generalSettlementSummary?.overEstimated"
+                size="small"
+                theme="warning"
+                variant="light"
+              >
+                总占用已超预估
+              </t-tag>
+            </div>
           </template>
           <dl class="procurement-facts procurement-facts--summary">
-            <div><dt>已发起申请合计</dt><dd>{{ money(detail.paymentSummary?.totalRequestedAmountCents ?? detail.paymentSummary?.reservedAmountCents ?? "0") }}</dd></div>
-            <div><dt>累计已实付</dt><dd>{{ money(detail.paymentSummary?.totalPaidAmountCents ?? "0") }}</dd></div>
+            <div><dt>预估金额</dt><dd class="jg-money">{{ generalSettlementSummary?.estimatedAmountCents != null ? formatCentsDisplay(generalSettlementSummary.estimatedAmountCents) : "待明确" }}</dd></div>
+            <div><dt>累计直付（{{ generalSettlementSummary?.directPaymentCount ?? 0 }} 笔）</dt><dd class="jg-money">{{ formatCentsDisplay(generalSettlementSummary?.directPaymentRequestedAmountCents ?? "0") }}</dd></div>
+            <div><dt>累计报销（{{ generalSettlementSummary?.reimbursementCount ?? 0 }} 笔）</dt><dd class="jg-money">{{ formatCentsDisplay(generalSettlementSummary?.reimbursementAmountCents ?? "0") }}</dd></div>
+            <div :class="{ 'procurement-facts__warning': generalSettlementSummary?.overEstimated }"><dt>总占用额（直付 + 报销）</dt><dd class="jg-money">{{ formatCentsDisplay(generalSettlementSummary?.totalOccupiedAmountCents ?? detail.paymentSummary?.totalRequestedAmountCents ?? detail.paymentSummary?.reservedAmountCents ?? "0") }}</dd></div>
+            <div><dt>累计已实付</dt><dd class="jg-money">{{ money(detail.paymentSummary?.totalPaidAmountCents ?? generalSettlementSummary?.directPaymentPaidAmountCents ?? "0") }}</dd></div>
           </dl>
           <p>付款或报销审批通过后（含副总经理节点），由财务登记实付与凭证，后续可在对应单据页补传发票。</p>
           <p v-if="!(detail.payments ?? []).length">
@@ -1257,6 +1393,9 @@ onMounted(load);
   margin: 0;
 }
 .procurement-facts--summary { margin-bottom: 16px; }
+.procurement-settlement-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.procurement-settlement-head h2 { margin: 0; }
+.procurement-facts__warning dd { color: var(--jg-color-warning); }
 .procurement-facts > div {
   display: grid;
   align-content: start;
