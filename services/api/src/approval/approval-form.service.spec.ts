@@ -3605,18 +3605,22 @@ it("并联费用办理中按原职责留空、保留已签证据并只对当前�
   expect(audit.record).toHaveBeenCalledTimes(1);
 });
 
-it("旧串联费用办理中保持正式审批单下载边界", async () => {
+it("串联费用办理中放开带水印预览/下载并校验进度读权", async () => {
   const instance = { id: "expense-round-1", businessType: "expense_claim", businessId: "claim-1", status: "in_progress",
     frozenNodes: [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"] }] };
-  const prisma = buildPrisma({ approvalInstance: { findFirst: jest.fn(async () => instance) } });
+  const prisma = buildPrisma({
+    approvalInstance: { findFirst: jest.fn(async () => instance) },
+    expenseClaim: { findUnique: jest.fn(async () => ({ status: "approval_pending", voidedAt: null, approvalInstanceId: instance.id })) },
+    approvalActionLog: { findMany: jest.fn(async () => []) }
+  });
   const files = {
     assertCanDownloadApprovalFormByBusiness: jest.fn(async () => { throw new BadRequestException("当前业务尚未完成审批，暂不能下载审批单"); })
   };
-  const progress = { detail: jest.fn() };
+  const progress = { detail: jest.fn().mockResolvedValue({ id: instance.id }) };
   const service = new ApprovalFormService(prisma as never, files as never, undefined, undefined, undefined, progress as never);
 
-  await expect(service.downloadAvailability("expense_claim", "claim-1", "user-applicant")).resolves.toEqual({ available: false });
-  expect(progress.detail).not.toHaveBeenCalled();
+  await expect(service.downloadAvailability("expense_claim", "claim-1", "user-applicant")).resolves.toEqual({ available: true, incomplete: true });
+  expect(progress.detail).toHaveBeenCalledWith(instance.id, "user-applicant", true);
 });
 
 it("并联最终审批单按职责冻结逆序签字，个人签名后来变化不改已有签字", async () => {
@@ -4279,4 +4283,106 @@ it("P0-10: 旧合同并联待审路径下表外合同对方单位取乙方而非
   expect(compact).toContain("甲方中铁总包施工企业");
   expect(compact).toContain("乙方川西钢筋劳务公司");
   expect(compact).not.toContain("乙方中铁总包施工企业");
+});
+
+describe("Wave D: parallel purchase notification whitelist, pending spot payment & 5 extra doc types", () => {
+  it("allows legacy spot_parallel_duty_notification_v1 purchase events (without nodeIndex) only when approved", async () => {
+    const { finalApprovalEvidence } = await import("./approval-evidence");
+    const parallelNodes = [
+      { name: "物资主管", mode: "any", roleKeys: ["material_director"], approvedRoleKeys: ["material_director"], protocolVersion: 1, executionMode: "parallel" }
+    ];
+    const sigHash = createHash("sha256").update(PNG_1X1).digest("hex");
+    const logs = [
+      {
+        id: "approve-1",
+        action: "approve",
+        actorUserId: "user-mat",
+        approvedRoleKey: "material_director",
+        signatureFileIdSnapshot: "sig-1",
+        signatureVersionIdSnapshot: "sv-1",
+        signatureSha256Snapshot: sigHash,
+        metadata: { approverName: "张主管" }
+      },
+      {
+        id: "legacy-purchase-notice",
+        action: "system_notification",
+        actorUserId: "user-app",
+        metadata: {
+          kind: "spot_parallel_duty_notification_v1",
+          event: "queued",
+          phase: "purchase",
+          recipientId: "staff-1"
+        }
+      }
+    ];
+    const approved = finalApprovalEvidence("approved", parallelNodes, logs);
+    expect(approved).toHaveLength(1);
+    expect(() => finalApprovalEvidence("approval_pending", parallelNodes, logs)).toThrow("并联审批存在无法识别的签批或系统通知记录");
+  });
+
+  it("allows pending spot_procurement_payment downloadAvailability with incomplete flag", async () => {
+    const instance = {
+      id: "spot-pay-inst-1",
+      businessType: "spot_procurement_payment",
+      businessId: "spot-pay-1",
+      status: "approval_pending",
+      applicantUserId: "applicant-1",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
+        { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] }
+      ]
+    };
+    const prisma = buildPrisma({
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue(instance) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) }
+    });
+    const spotAccess = { resolveBusinessDownloadAccess: jest.fn().mockResolvedValue("allowed") };
+    const service = new ApprovalFormService(prisma as never, {} as never, undefined, undefined, spotAccess as never);
+    await expect(service.downloadAvailability("spot_procurement_payment", "spot-pay-1", "chairman-1"))
+      .resolves.toEqual({ available: true, incomplete: true });
+    expect(spotAccess.resolveBusinessDownloadAccess).toHaveBeenCalledWith("spot_procurement_payment", "spot-pay-1", "chairman-1");
+  });
+
+  it.each([
+    ["necessary_expense_reserve", { projectNecessaryExpenseReserveEntry: { findUnique: jest.fn().mockResolvedValue({ id: "ner-1", reserveId: "r-1", amountCents: 10000n, reason: "预留", status: "confirmed", preparedByUserId: "u-1" }) }, projectNecessaryExpenseReserve: { findUnique: jest.fn().mockResolvedValue({ id: "r-1", projectId: "p-1", businessCode: "NER-001", title: "测试预留", affiliateNameSnapshot: "某公司" }) } }],
+    ["project_fund_dispute", { projectFundDisputeEntry: { findUnique: jest.fn().mockResolvedValue({ id: "pfd-1", disputeId: "d-1", amountCents: 20000n, status: "confirmed", preparedByUserId: "u-1" }) }, projectFundDispute: { findUnique: jest.fn().mockResolvedValue({ id: "d-1", projectId: "p-1", businessCode: "PFD-001", referenceCode: "REF-1", counterpartyNameSnapshot: "对方", affiliateNameSnapshot: "某公司" }) } }],
+    ["fund_account_balance_registration", { fundAccountBalanceRegistration: { findUnique: jest.fn().mockResolvedValue({ id: "fab-1", version: 2, asOfDate: "2026-12-21", balanceYuan: "1000.0000", evidenceReference: "EV-1", reconciliationNote: "核对", reason: "更正", status: "confirmed", createdByUserId: "u-1" }) } }],
+    ["registered_principal_return", { registeredPrincipalReturnApplication: { findUnique: jest.fn().mockResolvedValue({ id: "rpr-1", projectId: "p-1", contributorName: "出资人甲", requestedYuan: "5000.0000", approvedYuan: "5000.0000", reason: "归还", status: "approved", createdByUserId: "u-1" }) } }],
+    ["actual_purchase_batch_correction", { actualPurchaseBatchCorrection: { findUnique: jest.fn().mockResolvedValue({ id: "apbc-1", batchId: "b-1", originalTotalAmountCents: 30000n, correctedTotalAmountCents: 25000n, reason: "更正总额", status: "confirmed", requestedByUserId: "u-1" }) }, actualPurchaseBatch: { findUnique: jest.fn().mockResolvedValue({ id: "b-1", projectId: "p-1", supplierName: "供应商甲" }) } }]
+  ])("exposes %s in approval form downloadAvailability", async (businessType, modelOverrides) => {
+    const sigHash = createHash("sha256").update(PNG_1X1).digest("hex");
+    const instance = {
+      id: `inst-${businessType}`,
+      businessType,
+      businessId: "biz-1",
+      status: "approved",
+      applicantUserId: "u-1",
+      frozenNodes: [
+        businessType === "actual_purchase_batch_correction"
+          ? { name: "财务主管确认", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], protocolVersion: 1 }
+          : { name: "财务主管确认", mode: "any", roleKeys: ["finance_director"] }
+      ]
+    };
+    const prisma = buildPrisma({
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue(instance) },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: "log-1",
+          action: "approve",
+          actorUserId: "u-fin",
+          approvedRoleKey: "finance_director",
+          signatureFileIdSnapshot: "sig-1",
+          signatureVersionIdSnapshot: "sv-1",
+          signatureSha256Snapshot: sigHash,
+          metadata: { approverName: "王财务" }
+        }])
+      },
+      ...modelOverrides
+    });
+    const files = { assertCanDownloadApprovalFormByBusiness: jest.fn().mockResolvedValue(undefined) };
+    const service = new ApprovalFormService(prisma as never, files as never);
+    await expect(service.downloadAvailability(businessType, "biz-1", "u-fin"))
+      .resolves.toEqual({ available: true });
+  });
 });

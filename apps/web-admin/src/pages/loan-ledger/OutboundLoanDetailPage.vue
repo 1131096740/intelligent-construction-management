@@ -23,6 +23,7 @@ import {
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import { useAuthStore } from "../../auth/auth.store";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -540,6 +541,17 @@ onMounted(load);
     back-to="/借款总台账"
     back-label="返回借款总台账"
   >
+    <template
+      v-if="detail"
+      #header-actions
+    >
+      <ApprovalDocumentDownload
+        business-type="outbound_loan"
+        :business-id="detail.id"
+        :approval-instance-id="detail.approvalInstanceId"
+        :refresh-key="approvalRefreshKey"
+      />
+    </template>
     <t-alert
       v-if="loadError"
       theme="error"

@@ -31,8 +31,15 @@
       @primary-action="openPrimaryAction"
     >
       <template #actions>
+        <ApprovalDocumentDownload
+          v-if="paymentDetail"
+          business-type="payment_request"
+          :business-id="paymentDetail.id"
+          :refresh-key="`${paymentDetail.id}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length ?? 0}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${continuousApprovalSignal}`"
+          @availability-change="headerApprovalDocAvailable = $event.available"
+        />
         <t-button
-          v-if="isPaymentActionEnabled('download_approval_form')"
+          v-if="!headerApprovalDocAvailable && isPaymentActionEnabled('download_approval_form')"
           variant="outline"
           :loading="actionBusy === 'approvalForm'"
           @click="requestApprovalFormDownload"
@@ -944,6 +951,7 @@ import {
   requiredPastChinaDate
 } from "@jiangkong/shared-domain";
 import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -1223,6 +1231,7 @@ function handleAssignmentUsersPopup(visible: boolean) {
   if (visible) void ensureAssignmentUsersLoaded();
 }
 const actionBusy = ref("");
+const headerApprovalDocAvailable = ref(false);
 const actionMessage = ref("");
 const registeredDetailRefreshWarning = ref("");
 const actionMessageTone = ref<"success" | "danger">("success");

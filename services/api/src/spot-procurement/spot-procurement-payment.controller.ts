@@ -71,7 +71,7 @@ export class SpotProcurementPaymentController {
   }
 
   @Patch(":paymentId/draft")
-  @RequireProjectRole("spot_procurement.payment.submit")
+  @ServiceScopedAuth("服务层按付款经办人、原采购发起人/经办人或项目物资岗校验零采付款草稿编辑权限")
   updateDraft(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -81,7 +81,7 @@ export class SpotProcurementPaymentController {
   }
 
   @Post(":paymentId/draft-file-uploads")
-  @RequireProjectRole("spot_procurement.payment.submit")
+  @ServiceScopedAuth("服务层按付款经办人、原采购发起人/经办人或项目物资岗校验零采付款草稿附件上传权限")
   @UseInterceptors(
     FileInterceptor("file", {
       limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
@@ -164,7 +164,7 @@ export class SpotProcurementPaymentController {
   }
 
   @Post(":paymentId/submission")
-  @RequireProjectRole("spot_procurement.payment.submit")
+  @ServiceScopedAuth("服务层按付款经办人、原采购发起人/经办人或项目物资岗校验零采付款提交权限")
   submit(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -173,7 +173,7 @@ export class SpotProcurementPaymentController {
   }
 
   @Post(":paymentId/abandonment")
-  @RequireProjectRole("spot_procurement.payment.submit")
+  @ServiceScopedAuth("服务层按付款经办人及项目物资岗校验零采付款草稿放弃权限")
   abandonDraft(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -193,7 +193,7 @@ export class SpotProcurementPaymentController {
   }
 
   @Post(":paymentId/approval-withdrawal")
-  @RequireProjectRole("spot_procurement.payment.submit")
+  @ServiceScopedAuth("服务层按付款经办人校验零采付款审批撤回权限")
   withdrawApproval(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser

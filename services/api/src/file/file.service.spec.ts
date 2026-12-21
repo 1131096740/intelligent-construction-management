@@ -10170,4 +10170,136 @@ describe("FileService", () => {
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
   });
+
+  describe("Wave D: unified approval form PDF ACL", () => {
+    it("checks representedUserId and participant BEFORE company_transfer guard, and widens project approval form readers without employee/super_admin", async () => {
+      const makeTx = (opts: {
+        businessType: string;
+        representedMatch?: boolean;
+        globalRoles?: string[];
+        projectRoles?: string[];
+      }) => ({
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-1",
+            businessType: opts.businessType,
+            businessId: "biz-1",
+            status: "approved",
+            applicantUserId: "someone-else",
+            frozenNodes: []
+          })
+        },
+        approvalActionLog: {
+          findFirst: jest.fn().mockResolvedValue(opts.representedMatch ? { id: "log-rep" } : null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        companyTransfer: {
+          findUnique: jest.fn().mockResolvedValue({ applicantUserId: "someone-else", approvedByUserId: null }),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ status: "approved", sourceProjectId: "p-1", destinationProjectId: "p-2" })
+        },
+        paymentRequest: { findUnique: jest.fn().mockResolvedValue({ projectId: "p-1" }) },
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "biz-1",
+            status: "approved",
+            linkedProcurementKind: null,
+            projectId: "p-1",
+            applicantUserId: "someone-else",
+            handledByUserId: "someone-else",
+            approvalInstanceId: "inst-1"
+          })
+        },
+        userPosition: {
+          findMany: jest.fn(({ where }: { where: { projectId: string | null } }) =>
+            Promise.resolve(
+              (where.projectId === null ? opts.globalRoles ?? [] : opts.projectRoles ?? []).map((key) => ({ positionId: `pos-${key}` }))
+            )
+          )
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "pos-project_manager", key: "project_manager" },
+            { id: "pos-comprehensive_staff", key: "comprehensive_staff" },
+            { id: "pos-material_director", key: "material_director" },
+            { id: "pos-material_staff", key: "material_staff" },
+            { id: "pos-budget_staff", key: "budget_staff" },
+            { id: "pos-employee", key: "employee" },
+            { id: "pos-super_admin", key: "super_admin" }
+          ])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      });
+
+      const makeSvc = (tx: object) =>
+        new FileService(
+          { $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(legacyFileTransaction(tx))) } as unknown as PrismaService,
+          audit as unknown as AuditService,
+          storage as unknown as PrivateFileStorage
+        );
+
+      // Represented principal allowed on company_transfer before company_transfer role guard
+      await expect(
+        makeSvc(makeTx({ businessType: "company_transfer", representedMatch: true })).assertCanDownloadApprovalFormByBusiness("company_transfer", "biz-1", "principal-1")
+      ).resolves.toBeUndefined();
+
+      // Widened roles allowed on payment_request approval form PDF
+      for (const role of ["project_manager", "comprehensive_staff", "material_director", "budget_staff"]) {
+        await expect(
+          makeSvc(makeTx({ businessType: "payment_request", projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("payment_request", "biz-1", `u-${role}`)
+        ).resolves.toBeUndefined();
+      }
+
+      // comprehensive_staff, material_director & material_staff allowed on expense_claim approval form PDF
+      for (const role of ["comprehensive_staff", "material_director", "material_staff"]) {
+        await expect(
+          makeSvc(makeTx({ businessType: "expense_claim", projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("expense_claim", "biz-1", `u-${role}`)
+        ).resolves.toBeUndefined();
+      }
+
+      // material_staff & comprehensive_staff MUST remain denied on expenseClaimPaymentExecution vouchers
+      for (const role of ["material_staff", "comprehensive_staff"]) {
+        const voucherTx = {
+          ...makeTx({ businessType: "expense_claim", projectRoles: [role] }),
+          fileObject: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "voucher-1",
+              uploadedByUserId: "cashier-1",
+              storageStatus: "active",
+              mimeType: "application/pdf"
+            })
+          },
+          expenseClaimPaymentExecution: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "exec-1",
+              expenseClaimId: "biz-1",
+              recordedByUserId: "cashier-1",
+              voucherFileId: "voucher-1"
+            })
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue([
+              { id: "pos-material_staff", key: "material_staff" },
+              { id: "pos-comprehensive_staff", key: "comprehensive_staff" }
+            ])
+          },
+          approvalInstance: {
+            findFirst: jest.fn().mockResolvedValue(null),
+            findUnique: jest.fn().mockResolvedValue(null)
+          },
+          contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) }
+        };
+        await expect(
+          makeSvc(voucherTx).assertCanDownloadFile(legacyFileTransaction(voucherTx) as never, "voucher-1", `u-${role}`)
+        ).rejects.toThrow("无权下载");
+      }
+
+      // Ordinary employee and super_admin without participation stay denied
+      for (const role of ["employee", "super_admin"]) {
+        await expect(
+          makeSvc(makeTx({ businessType: "payment_request", globalRoles: [role], projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("payment_request", "biz-1", `u-${role}`)
+        ).rejects.toThrow("当前账号无权下载该审批单");
+      }
+    });
+  });
 });

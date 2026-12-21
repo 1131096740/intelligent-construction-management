@@ -304,6 +304,21 @@ export interface ExternalLoanBorrowerOption {
   scopes: ExternalLoanBorrowerScopeBalance[];
 }
 
+export interface SelfLoanBalanceScope {
+  scopeKey: string;
+  projectId: string | null;
+  companyEntityId: string | null;
+  balanceAmountCents: string;
+  reservedOffsetAmountCents: string;
+  availableOffsetAmountCents: string;
+}
+
+export interface SelfLoanBalancesSummary {
+  totalAvailableOffsetAmountCents: string;
+  general: SelfLoanBalanceScope | null;
+  projects: Array<SelfLoanBalanceScope & { projectId: string }>;
+}
+
 export interface ExpenseClaimCreateOptions {
   entryDefinition: BusinessEntrySceneDefinition;
   reimbursementEntryDefinition?: BusinessEntrySceneDefinition;
@@ -316,6 +331,7 @@ export interface ExpenseClaimCreateOptions {
   canProxyProcurementReimbursement?: boolean;
   applicantUsers: Array<{ id: string; name: string }>;
   externalLoanBorrowers?: ExternalLoanBorrowerOption[];
+  selfLoanBalances?: SelfLoanBalancesSummary;
   factWitnessUsers: Array<{ id: string; name: string }>;
   expenseCategories: ExpenseCategoryOption[];
   availableActions: string[];
@@ -382,6 +398,8 @@ export type CreateExpenseClaimPayload = {
   payeeBankName?: string;
   payeeBankAccount?: string;
   loanExpectedClearanceOn?: string;
+  allowGeneralLoanOffset?: boolean;
+  closeProcurementOnApprove?: boolean;
   attachments?: CreateExpenseClaimAttachmentInput[];
   lines?: Array<{
     expenseCategory: string;

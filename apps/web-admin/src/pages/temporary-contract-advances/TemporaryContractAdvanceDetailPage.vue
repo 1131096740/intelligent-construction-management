@@ -29,6 +29,7 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useAuthStore } from "../../auth/auth.store";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -1162,6 +1163,11 @@ onMounted(() => {
         v-if="item"
         #actions
       >
+        <ApprovalDocumentDownload
+          business-type="temporary_contract_advance"
+          :business-id="item.id"
+          :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
+        />
         <t-tag
           :theme="item.isOverdue ? 'danger' : statusTagTheme(item.status)"
           variant="light"

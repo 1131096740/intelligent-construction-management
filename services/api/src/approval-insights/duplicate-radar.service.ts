@@ -83,6 +83,59 @@ export interface DuplicateRadarQueryInput {
   referenceDate?: Date;
 }
 
+interface ProcurementLinkRef {
+  isActive?: boolean;
+  generalProcurementId?: string | null;
+  spotProcurementId?: string | null;
+}
+
+interface DuplicateExclusionContext {
+  spotProcurementCode: string | null;
+  spotPaymentIds: Set<string>;
+  spotProcurementIds: Set<string>;
+  generalProcurementIds: Set<string>;
+  expenseClaimIds: Set<string>;
+}
+
+interface PeerLinkMetadata {
+  code?: string | null;
+  spotProcurementId?: string | null;
+  generalProcurementId?: string | null;
+  procurementLinks?: readonly ProcurementLinkRef[] | null;
+}
+
+function createEmptyExclusionContext(): DuplicateExclusionContext {
+  return {
+    spotProcurementCode: null,
+    spotPaymentIds: new Set<string>(),
+    spotProcurementIds: new Set<string>(),
+    generalProcurementIds: new Set<string>(),
+    expenseClaimIds: new Set<string>()
+  };
+}
+
+function collectActiveLinkIds(
+  links: readonly ProcurementLinkRef[] | null | undefined,
+  field: "generalProcurementId" | "spotProcurementId"
+): string[] {
+  if (!links?.length) return [];
+  const ids: string[] = [];
+  for (const link of links) {
+    if (link.isActive === false) continue;
+    const id = link[field];
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+
+function isSpotPaymentCodeOfProcurement(
+  procurementCode: string | null,
+  paymentCode: string | null | undefined
+): boolean {
+  if (!procurementCode || !paymentCode) return false;
+  return paymentCode === procurementCode || paymentCode.startsWith(`${procurementCode}-V`);
+}
+
 type HydrateContextOutcome =
   | { status: "not_found" }
   | { status: "forbidden" }
@@ -93,6 +146,7 @@ type HydrateContextOutcome =
         counterpartyName: string | null;
         amountCents: bigint | null;
         fileIds: string[];
+        exclusions: DuplicateExclusionContext;
       };
     };
 
@@ -147,6 +201,7 @@ export class DuplicateRadarService {
       (input.fileIds ?? []).map((id) => id.trim()).filter(Boolean)
     );
     const hydratedFileIdSet = new Set<string>();
+    let exclusions = createEmptyExclusionContext();
 
     if (normalizedType && currentId) {
       const hydrated = await this.hydrateRecordContext(
@@ -163,6 +218,7 @@ export class DuplicateRadarService {
         projectId = projectId ?? hydrated.data.projectId;
         counterpartyName = counterpartyName ?? hydrated.data.counterpartyName;
         amountCents = amountCents ?? hydrated.data.amountCents;
+        exclusions = hydrated.data.exclusions;
         for (const fid of hydrated.data.fileIds) {
           hydratedFileIdSet.add(fid);
         }
@@ -175,6 +231,7 @@ export class DuplicateRadarService {
         clientFileIds: [...clientFileIdSet].filter((id) => !hydratedFileIdSet.has(id)),
         currentType: normalizedType,
         currentId,
+        exclusions,
         actorUserId,
         visibleProjectSet,
         scopeCache
@@ -185,6 +242,7 @@ export class DuplicateRadarService {
         amountCents,
         currentType: normalizedType,
         currentId,
+        exclusions,
         referenceDate,
         actorUserId,
         visibleProjectSet,
@@ -256,7 +314,8 @@ export class DuplicateRadarService {
           projectId: payment.projectId,
           counterpartyName: contract?.counterparty ?? null,
           amountCents: payment.approvedAmountCents ?? payment.requestedAmountCents,
-          fileIds
+          fileIds,
+          exclusions: createEmptyExclusionContext()
         }
       };
     }
@@ -269,7 +328,16 @@ export class DuplicateRadarService {
           projectId: true,
           status: true,
           generalProcurementId: true,
+          spotProcurementId: true,
           linkedProcurementKind: true,
+          procurementLinks: {
+            where: { isActive: true },
+            select: {
+              isActive: true,
+              generalProcurementId: true,
+              spotProcurementId: true
+            }
+          },
           applicantUserId: true,
           handledByUserId: true,
           payeeNameSnapshot: true,
@@ -301,6 +369,16 @@ export class DuplicateRadarService {
           }
         })
       ]);
+      const exclusions = createEmptyExclusionContext();
+      exclusions.expenseClaimIds.add(claim.id);
+      if (claim.generalProcurementId) exclusions.generalProcurementIds.add(claim.generalProcurementId);
+      for (const id of collectActiveLinkIds(claim.procurementLinks, "generalProcurementId")) {
+        exclusions.generalProcurementIds.add(id);
+      }
+      if (claim.spotProcurementId) exclusions.spotProcurementIds.add(claim.spotProcurementId);
+      for (const id of collectActiveLinkIds(claim.procurementLinks, "spotProcurementId")) {
+        exclusions.spotProcurementIds.add(id);
+      }
       return {
         status: "ok",
         data: {
@@ -312,7 +390,8 @@ export class DuplicateRadarService {
             ...executions
               .map((e) => e.voucherFileId ?? e.paymentBatch?.voucherFileId ?? null)
               .filter((id): id is string => Boolean(id))
-          ]
+          ],
+          exclusions
         }
       };
     }
@@ -322,6 +401,7 @@ export class DuplicateRadarService {
         where: { id: businessId },
         select: {
           id: true,
+          code: true,
           projectId: true,
           status: true,
           applicantUserId: true,
@@ -355,13 +435,18 @@ export class DuplicateRadarService {
           })
         : [];
       const firstPayment = payments[0];
+      const exclusions = createEmptyExclusionContext();
+      exclusions.spotProcurementIds.add(procurement.id);
+      exclusions.spotProcurementCode = procurement.code ?? null;
+      for (const pid of paymentIds) exclusions.spotPaymentIds.add(pid);
       return {
         status: "ok",
         data: {
           projectId: procurement.projectId,
           counterpartyName: firstPayment?.payeeNameSnapshot ?? firstPayment?.merchantNameSnapshot ?? procurement.supplierNameSnapshot ?? null,
           amountCents: firstPayment?.settlementAmountCents ?? firstPayment?.companyPaymentAmountCents ?? procurement.approvedAmountCents ?? null,
-          fileIds: invoices.map((inv) => inv.fileId)
+          fileIds: invoices.map((inv) => inv.fileId),
+          exclusions
         }
       };
     }
@@ -371,6 +456,8 @@ export class DuplicateRadarService {
         where: { id: businessId },
         select: {
           id: true,
+          code: true,
+          procurementId: true,
           projectId: true,
           status: true,
           handlerUserId: true,
@@ -408,13 +495,17 @@ export class DuplicateRadarService {
             select: { fileId: true }
           })
         : [];
+      const exclusions = createEmptyExclusionContext();
+      exclusions.spotPaymentIds.add(payment.id);
+      if (payment.procurementId) exclusions.spotProcurementIds.add(payment.procurementId);
       return {
         status: "ok",
         data: {
           projectId: payment.projectId,
           counterpartyName: payment.payeeNameSnapshot ?? payment.merchantNameSnapshot ?? null,
           amountCents: payment.settlementAmountCents > 0n ? payment.settlementAmountCents : payment.companyPaymentAmountCents,
-          fileIds: [...invoices.map((i) => i.fileId), ...vouchers.map((v) => v.fileId)]
+          fileIds: [...invoices.map((i) => i.fileId), ...vouchers.map((v) => v.fileId)],
+          exclusions
         }
       };
     }
@@ -444,18 +535,87 @@ export class DuplicateRadarService {
       );
       if (!canRead) return { status: "forbidden" };
 
+      const exclusions = createEmptyExclusionContext();
+      exclusions.generalProcurementIds.add(proc.id);
       return {
         status: "ok",
         data: {
           projectId: proc.projectId,
           counterpartyName: proc.applicantNameSnapshot,
           amountCents: proc.requestedAmountCents,
-          fileIds: proc.archiveFileId ? [proc.archiveFileId] : []
+          fileIds: proc.archiveFileId ? [proc.archiveFileId] : [],
+          exclusions
         }
       };
     }
 
     return { status: "not_found" };
+  }
+
+  private isExcludedParentChildPeer(params: {
+    currentType: string;
+    currentId: string | undefined;
+    exclusions: DuplicateExclusionContext;
+    peerType: string;
+    peerId: string;
+    peer?: PeerLinkMetadata;
+  }): boolean {
+    const { currentType, currentId, exclusions, peerType, peerId, peer } = params;
+    if (
+      currentId &&
+      peerId === currentId &&
+      (peerType === currentType || (currentType === "payment" && peerType === "payment_request"))
+    ) {
+      return true;
+    }
+
+    if (currentType === "spot_procurement" && currentId) {
+      if (peerType === "spot_procurement_payment") {
+        if (
+          exclusions.spotPaymentIds.has(peerId) ||
+          peer?.spotProcurementId === currentId ||
+          isSpotPaymentCodeOfProcurement(exclusions.spotProcurementCode, peer?.code)
+        ) {
+          return true;
+        }
+      }
+      if (peerType === "expense_claim") {
+        if (
+          exclusions.expenseClaimIds.has(peerId) ||
+          peer?.spotProcurementId === currentId ||
+          collectActiveLinkIds(peer?.procurementLinks, "spotProcurementId").includes(currentId)
+        ) {
+          return true;
+        }
+      }
+    }
+
+    if (currentType === "spot_procurement_payment" && peerType === "spot_procurement") {
+      if (exclusions.spotProcurementIds.has(peerId)) {
+        return true;
+      }
+    }
+
+    if (currentType === "general_procurement" && currentId && peerType === "expense_claim") {
+      if (
+        exclusions.expenseClaimIds.has(peerId) ||
+        peer?.generalProcurementId === currentId ||
+        collectActiveLinkIds(peer?.procurementLinks, "generalProcurementId").includes(currentId)
+      ) {
+        return true;
+      }
+    }
+
+    if (currentType === "expense_claim") {
+      if (peerType === "spot_procurement" && exclusions.spotProcurementIds.has(peerId)) {
+        return true;
+      }
+      if (peerType === "general_procurement" && exclusions.generalProcurementIds.has(peerId)) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   /**
@@ -645,6 +805,7 @@ export class DuplicateRadarService {
     clientFileIds: string[];
     currentType: string;
     currentId: string | undefined;
+    exclusions: DuplicateExclusionContext;
     actorUserId: string;
     visibleProjectSet: Set<string>;
     scopeCache: Map<string, ActorRoleScopes>;
@@ -654,6 +815,7 @@ export class DuplicateRadarService {
       clientFileIds,
       currentType,
       currentId,
+      exclusions,
       actorUserId,
       visibleProjectSet,
       scopeCache
@@ -820,7 +982,16 @@ export class DuplicateRadarService {
               applicantUserId: true,
               handledByUserId: true,
               generalProcurementId: true,
-              linkedProcurementKind: true
+              spotProcurementId: true,
+              linkedProcurementKind: true,
+              procurementLinks: {
+                where: { isActive: true },
+                select: {
+                  isActive: true,
+                  generalProcurementId: true,
+                  spotProcurementId: true
+                }
+              }
             }
           })
         : [],
@@ -830,6 +1001,7 @@ export class DuplicateRadarService {
             select: {
               id: true,
               code: true,
+              procurementId: true,
               projectId: true,
               status: true,
               invalidatedAt: true,
@@ -891,9 +1063,19 @@ export class DuplicateRadarService {
       businessCode: string,
       status: string,
       occurredAt: Date,
-      kindLabel: string
+      kindLabel: string,
+      peer?: PeerLinkMetadata
     ) => {
-      if (currentId && businessId === currentId && (businessType === currentType || (currentType === "payment" && businessType === "payment_request"))) {
+      if (
+        this.isExcludedParentChildPeer({
+          currentType,
+          currentId,
+          exclusions,
+          peerType: businessType,
+          peerId: businessId,
+          peer
+        })
+      ) {
         return;
       }
       if (INACTIVE_RECORD_STATUSES.has(status)) return;
@@ -956,13 +1138,36 @@ export class DuplicateRadarService {
     for (const spotInv of spotInvoices) {
       const parent = spotPaymentById.get(spotInv.paymentId);
       if (!parent || parent.invalidatedAt || !allowedSpotPaymentIds.has(parent.id)) continue;
-      pushMatch(spotInv.fileId, "spot_procurement_payment", parent.id, parent.code, parent.status, spotInv.createdAt, "零采发票");
+      pushMatch(
+        spotInv.fileId,
+        "spot_procurement_payment",
+        parent.id,
+        parent.code,
+        parent.status,
+        spotInv.createdAt,
+        "零采发票",
+        { code: parent.code, spotProcurementId: parent.procurementId }
+      );
     }
 
     for (const att of expenseAttachments) {
       const parent = claimById.get(att.expenseClaimId);
       if (!parent || parent.voidedAt || !allowedClaimIds.has(parent.id)) continue;
-      pushMatch(att.fileId, "expense_claim", parent.id, parent.code, parent.status, att.createdAt, "报销票据");
+      pushMatch(
+        att.fileId,
+        "expense_claim",
+        parent.id,
+        parent.code,
+        parent.status,
+        att.createdAt,
+        "报销票据",
+        {
+          code: parent.code,
+          spotProcurementId: parent.spotProcurementId,
+          generalProcurementId: parent.generalProcurementId,
+          procurementLinks: parent.procurementLinks
+        }
+      );
     }
 
     for (const exec of expenseExecutions) {
@@ -970,7 +1175,21 @@ export class DuplicateRadarService {
       if (!effectiveFileId) continue;
       const parent = claimById.get(exec.expenseClaimId);
       if (!parent || parent.voidedAt || !allowedClaimIds.has(parent.id)) continue;
-      pushMatch(effectiveFileId, "expense_claim", parent.id, parent.code, parent.status, exec.createdAt, "报销付款凭证");
+      pushMatch(
+        effectiveFileId,
+        "expense_claim",
+        parent.id,
+        parent.code,
+        parent.status,
+        exec.createdAt,
+        "报销付款凭证",
+        {
+          code: parent.code,
+          spotProcurementId: parent.spotProcurementId,
+          generalProcurementId: parent.generalProcurementId,
+          procurementLinks: parent.procurementLinks
+        }
+      );
     }
 
     return matches.slice(0, 10);
@@ -982,6 +1201,7 @@ export class DuplicateRadarService {
     amountCents: bigint | null;
     currentType: string;
     currentId: string | undefined;
+    exclusions: DuplicateExclusionContext;
     referenceDate: Date;
     actorUserId: string;
     visibleProjectSet: Set<string>;
@@ -993,6 +1213,7 @@ export class DuplicateRadarService {
       amountCents,
       currentType,
       currentId,
+      exclusions,
       referenceDate,
       actorUserId,
       visibleProjectSet,
@@ -1046,7 +1267,16 @@ export class DuplicateRadarService {
           applicantUserId: true,
           handledByUserId: true,
           generalProcurementId: true,
+          spotProcurementId: true,
           linkedProcurementKind: true,
+          procurementLinks: {
+            where: { isActive: true },
+            select: {
+              isActive: true,
+              generalProcurementId: true,
+              spotProcurementId: true
+            }
+          },
           payeeNameSnapshot: true,
           applicantNameSnapshot: true,
           requestedAmountCents: true,
@@ -1068,6 +1298,7 @@ export class DuplicateRadarService {
         select: {
           id: true,
           code: true,
+          procurementId: true,
           projectId: true,
           status: true,
           handlerUserId: true,
@@ -1158,7 +1389,23 @@ export class DuplicateRadarService {
     }
 
     for (const claim of expenseClaims) {
-      if (currentId && claim.id === currentId && currentType === "expense_claim") continue;
+      if (
+        this.isExcludedParentChildPeer({
+          currentType,
+          currentId,
+          exclusions,
+          peerType: "expense_claim",
+          peerId: claim.id,
+          peer: {
+            code: claim.code,
+            spotProcurementId: claim.spotProcurementId,
+            generalProcurementId: claim.generalProcurementId,
+            procurementLinks: claim.procurementLinks
+          }
+        })
+      ) {
+        continue;
+      }
       const canReadClaim = await canReadExpenseClaimRecord(
         this.prisma,
         this.visibility,
@@ -1186,7 +1433,21 @@ export class DuplicateRadarService {
     }
 
     for (const sp of spotPayments) {
-      if (currentId && sp.id === currentId && currentType === "spot_procurement_payment") continue;
+      if (
+        this.isExcludedParentChildPeer({
+          currentType,
+          currentId,
+          exclusions,
+          peerType: "spot_procurement_payment",
+          peerId: sp.id,
+          peer: {
+            code: sp.code,
+            spotProcurementId: sp.procurementId
+          }
+        })
+      ) {
+        continue;
+      }
       if (!allowedSpotPaymentIds.has(sp.id)) continue;
       const peerParty = sp.payeeNameSnapshot ?? sp.merchantNameSnapshot ?? "";
       if (normalizeCounterpartyName(peerParty) !== normalizedCounterparty) continue;
@@ -1206,7 +1467,18 @@ export class DuplicateRadarService {
     }
 
     for (const gp of generalProcurements) {
-      if (currentId && gp.id === currentId && currentType === "general_procurement") continue;
+      if (
+        this.isExcludedParentChildPeer({
+          currentType,
+          currentId,
+          exclusions,
+          peerType: "general_procurement",
+          peerId: gp.id,
+          peer: { code: gp.code }
+        })
+      ) {
+        continue;
+      }
       const canReadGp = await canReadGeneralProcurementRecord(
         this.prisma,
         this.visibility,

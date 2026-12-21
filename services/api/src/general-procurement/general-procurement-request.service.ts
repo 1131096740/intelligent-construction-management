@@ -378,16 +378,63 @@ export class GeneralProcurementRequestService {
         actor.projectRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role));
       const canRequestPayment =
         row.status === "approved_pending_procurement" &&
-        !mergedReimbursementClaim &&
         (row.applicantUserId === actorUserId || isComprehensiveActor);
       const advanceReimburseBlockedReason = row.status !== "approved_pending_procurement"
         ? "当前采购申请状态不可发起垫付报销"
         : activeBatch
           ? "已登记实际采购批次，请走对应批次报销"
-          : activeLinkedClaims.length > 0
-            ? `已关联费用单 ${activeLinkedClaims[0].code}，不可重复发起垫付报销`
-            : null;
+          : null;
       const canAdvanceReimburse = advanceReimburseBlockedReason === null;
+      const directClaims = activeLinkedClaims.filter(claim => claim.claimType === "incidental_expense");
+      const reimbursementClaims = activeLinkedClaims.filter(claim => claim.claimType === "reimbursement");
+      const singleDirectClaims = directClaims.filter(claim => claim.linkedProcurementCount <= 1);
+      const singleReimbursementClaims = reimbursementClaims.filter(claim => claim.linkedProcurementCount <= 1);
+      const directPaymentRequestedAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
+      const directPaymentPaidAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.fundedAmountCents, 0n);
+      const reimbursementAmountCents = singleReimbursementClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
+      const totalOccupiedAmountCents = directPaymentRequestedAmountCents + reimbursementAmountCents;
+      const estimatedText = generalRequestEstimateText(row.estimatedAmount);
+      let estimatedAmountCents: bigint | null = null;
+      if (estimatedText && /^\d+(?:\.\d{1,2})?$/u.test(estimatedText.trim())) {
+        const [yuanPart, fracPart = ""] = estimatedText.trim().split(".");
+        estimatedAmountCents = BigInt(yuanPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
+      }
+      const inProgressCount = activeLinkedClaims.filter(claim =>
+        ["approval_pending", "approved_pending_payment", "partially_paid"].includes(claim.status)
+      ).length;
+      const settlementSummary = {
+        estimatedAmountCents: estimatedAmountCents !== null ? estimatedAmountCents.toString() : null,
+        directPaymentCount: directClaims.length,
+        directPaymentRequestedAmountCents: directPaymentRequestedAmountCents.toString(),
+        directPaymentPaidAmountCents: directPaymentPaidAmountCents.toString(),
+        reimbursementCount: reimbursementClaims.length,
+        reimbursementAmountCents: reimbursementAmountCents.toString(),
+        totalOccupiedAmountCents: totalOccupiedAmountCents.toString(),
+        overEstimated: estimatedAmountCents !== null && totalOccupiedAmountCents > estimatedAmountCents,
+        inProgressCount,
+        hasActiveDirectPayment: directClaims.length > 0,
+        hasActiveReimbursement: reimbursementClaims.length > 0
+      };
+      const nextStepLabel =
+        row.status === "approved_pending_procurement"
+          ? inProgressCount > 0
+            ? `采购结算中（进行中 ${inProgressCount} 笔）`
+            : activeLinkedClaims.length > 0
+              ? "已申付待办结"
+              : "待采购"
+          : row.status === "closed"
+            ? inProgressCount > 0
+              ? `已办结（待实付 ${inProgressCount} 笔）`
+              : "已办结"
+            : null;
+      const nextStepNote =
+        row.status === "approved_pending_procurement" && inProgressCount > 0
+          ? "已有在途付款或报销办理中，可继续分批发起直接付款或垫付报销；买完后可标记采购办结（不影响已生成单据实付）。"
+          : row.status === "approved_pending_procurement" && activeLinkedClaims.length > 0
+            ? "当前关联付款/报销已完成办理，如无后续采购可标记采购办结。"
+            : row.status === "closed" && inProgressCount > 0
+              ? "采购已办结（不再新增付款或报销）；已生成的待付款单仍由出纳正常实付。"
+              : null;
       const canClose =
         row.status === "approved_pending_procurement" &&
         !hasPendingApprovalPayments &&
@@ -479,6 +526,9 @@ export class GeneralProcurementRequestService {
           reservedAmountCents: totalRequestedAmountCents.toString(),
           availableAmountCents: null
         },
+        settlementSummary,
+        nextStepLabel,
+        nextStepNote,
         currentNodeName: row.status === "approval_pending" ? "多人审批" : null, requiresSelfReviewConfirmation: reviewDuties.length > 0 && row.applicantUserId === actorUserId,
         submissions: row.submissions,
         approvals: rounds.map(item => ({

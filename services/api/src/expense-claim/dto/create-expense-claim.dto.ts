@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -208,6 +209,14 @@ export class CreateExpenseClaimDto {
   @ValidateNested({ each: true, message: "每条费用明细必须是对象" })
   @Type(() => ExpenseClaimLineDto)
   lines?: ExpenseClaimLineDto[];
+
+  @IsOptional()
+  @IsBoolean({ message: "是否顺延冲抵个人通用备用金必须是布尔值" })
+  allowGeneralLoanOffset?: boolean;
+
+  @IsOptional()
+  @IsBoolean({ message: "是否审批通过后自动办结采购单必须是布尔值" })
+  closeProcurementOnApprove?: boolean;
 
   @IsOptional()
   @IsArray({ message: "费用附件列表格式不正确" })

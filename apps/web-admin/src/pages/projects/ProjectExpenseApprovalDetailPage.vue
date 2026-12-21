@@ -26,6 +26,12 @@
         >
           办理审批
         </t-button>
+        <ApprovalDocumentDownload
+          v-if="detail"
+          business-type="project_expense_request"
+          :business-id="String(route.params.expenseRequestId ?? detail.id)"
+          :refresh-key="`${detail.id}:${detail.lifecycleUpdatedAt ?? ''}:${detail.status ?? ''}:${detail.approvalTimeline.length ?? 0}`"
+        />
         <t-button
           v-if="detail"
           href="#project-expense-progress"
@@ -484,6 +490,7 @@ import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-dom
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionButton from "../../components/JgActionButton.vue";

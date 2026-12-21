@@ -591,16 +591,26 @@ function buildPrisma(fixture: AccessFixture = {}) {
         ({ where }: {
           where: {
             approvalInstanceId: { in: string[] };
-            actorUserId: string;
+            actorUserId?: string;
+            OR?: Array<{ actorUserId?: string; representedUserId?: string }>;
             action?: { in: string[] };
           };
         }) =>
           Promise.resolve(
             (fixture.actions ?? []).filter(
-              (row) =>
-                where.approvalInstanceId.in.includes(row.approvalInstanceId) &&
-                row.actorUserId === where.actorUserId &&
-                (!where.action || where.action.in.includes(row.action))
+              (row) => {
+                const matchesActor = where.OR
+                  ? where.OR.some((clause) =>
+                      (clause.actorUserId !== undefined && row.actorUserId === clause.actorUserId) ||
+                      (clause.representedUserId !== undefined && (row as { representedUserId?: string | null }).representedUserId === clause.representedUserId)
+                    )
+                  : row.actorUserId === where.actorUserId;
+                return (
+                  where.approvalInstanceId.in.includes(row.approvalInstanceId) &&
+                  matchesActor &&
+                  (!where.action || where.action.in.includes(row.action))
+                );
+              }
             )
           )
       )
@@ -2176,6 +2186,74 @@ describe("SpotProcurementAccessService", () => {
     ).resolves.toBe("denied");
   });
 
+  it("allows global material_staff, non-executor finance_staff, represented principals, and pending payment approval forms", async () => {
+    const base: AccessFixture = {
+      payments: [
+        {
+          id: "payment-1",
+          procurementId: "procurement-1",
+          projectId: "project-1",
+          handlerUserId: "handler-1",
+          status: "approval_pending"
+        }
+      ],
+      procurements: [
+        {
+          id: "procurement-1",
+          projectId: "project-1",
+          applicantUserId: "applicant-1",
+          handlerUserId: "handler-1",
+          status: "approved_in_progress"
+        }
+      ],
+      approvals: [
+        {
+          id: "approval-1",
+          businessType: "spot_procurement_payment",
+          businessId: "payment-1",
+          status: "approval_pending",
+          currentNodeIndex: 0,
+          frozenNodes: [{ roleKeys: ["material_director"] }],
+          applicantUserId: "handler-1"
+        }
+      ]
+    };
+
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({ ...base, globalRoleKeys: ["material_staff"] }) as never
+      ).resolveBusinessDownloadAccess("spot_procurement_payment", "payment-1", "global-mat-staff")
+    ).resolves.toBe("allowed");
+
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({ ...base, projectRoleKeys: ["finance_staff"] }) as never
+      ).resolveBusinessDownloadAccess("spot_procurement_payment", "payment-1", "project-cashier")
+    ).resolves.toBe("allowed");
+
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({
+          ...base,
+          actions: [
+            {
+              approvalInstanceId: "approval-1",
+              actorUserId: "delegate-user",
+              representedUserId: "principal-user",
+              action: "approve"
+            } as never
+          ]
+        }) as never
+      ).resolveBusinessDownloadAccess("spot_procurement_payment", "payment-1", "principal-user")
+    ).resolves.toBe("allowed");
+
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma(base) as never
+      ).resolveBusinessDownloadAccess("spot_procurement_payment", "payment-1", "stranger")
+    ).resolves.toBe("denied");
+  });
+
   it("allows only finance users who actually executed or released a supplier balance fact", async () => {
     const base: AccessFixture = {
       procurements: [
@@ -2218,8 +2296,8 @@ describe("SpotProcurementAccessService", () => {
     ["当前并联轮申请人", "version-1", "applicant-1", true, "allowed"],
     ["当前并联轮无关人员", "version-1", "unrelated", true, "denied"],
     ["旧轮申请人", "version-old", "applicant-1", true, "denied"],
-    ["旧串联办理中", "version-1", "applicant-1", false, "denied"]
-  ] as const)("办理中PDF只放行当前并联轮授权主体：%s", async (_label, currentVersionId, actor, parallel, expected) => {
+    ["旧串联办理中（放开审批中带水印预览/下载）", "version-1", "applicant-1", false, "allowed"]
+  ] as const)("办理中PDF只放行当前轮授权主体：%s", async (_label, currentVersionId, actor, parallel, expected) => {
     const fixture: AccessFixture = {
       versions: [{ id: "version-1", procurementId: "procurement-1", handlerUserId: "handler-1" }],
       procurements: [{ id: "procurement-1", projectId: "project-1", applicantUserId: "applicant-1", handlerUserId: "handler-1", currentVersionId, status: "approval_pending" }],

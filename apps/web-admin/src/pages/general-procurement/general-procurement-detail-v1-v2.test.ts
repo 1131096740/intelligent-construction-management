@@ -395,4 +395,37 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
 
     expect(afterKey).not.toBe(beforeKey);
   });
+
+  it("Wave D: 综采详情支持展示动态下一步文案与结算占用超预估高亮预警", async () => {
+    const { html } = await renderDetailPageWith(
+      buildLegacyV1Detail({
+        id: "gp-wd-1",
+        requestProtocolVersion: 2,
+        status: "approved_pending_procurement",
+        statusLabel: "待综合部采购",
+        requestedAmountCents: null,
+        estimatedAmount: "500.00",
+        nextStepLabel: "采购结算中（进行中 2 笔）",
+        nextStepNote: "已有 1 笔直付和 1 笔报销正在处理中",
+        settlementSummary: {
+          estimatedAmountCents: "50000",
+          directPaymentCount: 1,
+          directPaymentRequestedAmountCents: "40000",
+          directPaymentPaidAmountCents: "10000",
+          reimbursementCount: 1,
+          reimbursementAmountCents: "25000",
+          totalOccupiedAmountCents: "65000",
+          overEstimated: true,
+          inProgressCount: 2,
+          hasActiveDirectPayment: true,
+          hasActiveReimbursement: true
+        }
+      } as unknown as Partial<ProcurementDetail>)
+    );
+
+    expect(html).toContain("采购结算中（进行中 2 笔）");
+    expect(html).toContain("总占用已超预估");
+    expect(html).toContain("¥650.00");
+    expect(html).toContain("先借备用金");
+  });
 });

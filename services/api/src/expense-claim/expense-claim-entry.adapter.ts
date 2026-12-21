@@ -4,7 +4,18 @@ import { EXPENSE_CLAIM_ENTRY_DEFINITION, REIMBURSEMENT_ENTRY_DEFINITION } from "
 import { assertExpenseClaimEntrySubmission } from "./expense-claim-entry.policy";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 
-export async function freezeExpenseClaimEntryInTransaction(tx: Prisma.TransactionClient, claimId: string, actorUserId: string, approvalInstanceId: string) {
+export interface ExpenseClaimDraftOptionsSnapshot {
+  allowGeneralLoanOffset?: boolean;
+  closeProcurementOnApprove?: boolean;
+}
+
+export async function freezeExpenseClaimEntryInTransaction(
+  tx: Prisma.TransactionClient,
+  claimId: string,
+  actorUserId: string,
+  approvalInstanceId: string,
+  draftOptions?: ExpenseClaimDraftOptionsSnapshot
+) {
   const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
   if (!claim) throw new ConflictException("费用申请不存在，请刷新后重试");
   assertExpenseClaimEntrySubmission(claim, actorUserId, approvalInstanceId);
@@ -47,6 +58,8 @@ export async function freezeExpenseClaimEntryInTransaction(tx: Prisma.Transactio
       requestedAmountYuan: claim.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsYuan(claim.requestedAmountCents).replace(/,/g, ""),
       ...(claim.requestedAmountYuan == null ? {} : { numericProtocolVersion: 2 }),
       paymentMethod: claim.paymentMethod, payeeName: claim.payeeNameSnapshot, payeeAccountName: claim.payeeAccountNameSnapshot, payeeBankName: claim.payeeBankNameSnapshot, payeeBankAccount: claim.payeeBankAccountSnapshot, loanExpectedClearanceOn: claim.loanExpectedClearanceAt?.toISOString().slice(0, 10) ?? null, incidentalExpenseCategory: claim.incidentalExpenseCategory,
+      ...(draftOptions?.allowGeneralLoanOffset ? { allowGeneralLoanOffset: true } : {}),
+      ...(draftOptions?.closeProcurementOnApprove ? { closeProcurementOnApprove: true } : {}),
       lines: lines.map((line) => ({ expenseCategory: line.expenseCategory, occurredOn: line.occurredOn.toISOString().slice(0, 10), purpose: line.purpose, quantity: line.quantity?.toFixed() ?? null, receiptCount: line.receiptCount, amountCents: line.amountCents.toString(), amountYuan: line.amountYuan?.toFixed(4) ?? formatMoneyCentsAsYuan(line.amountCents).replace(/,/g, ""), evidenceType: line.evidenceType, noEvidenceReason: line.noEvidenceReason, remark: line.remark })),
       attachments
     }

@@ -877,11 +877,6 @@ export class SpotProcurementReadService {
     const activeAdvanceClaims = linkedAdvanceClaims.filter(
       (claim) => !["rejected", "voided", "withdrawn"].includes(claim.status)
     );
-    const blockingSpotPayment = allPayments.find(
-      (payment) =>
-        !["voided", "invalidated", "rejected"].includes(payment.status) &&
-        !isUntouchedSpotPlaceholderPayment(payment)
-    );
     const hasPendingRevisionVersion = versions.some(
       (version) => version.status === "approval_pending"
     );
@@ -890,6 +885,17 @@ export class SpotProcurementReadService {
       (receipt.invalidatedAt ?? null) === null &&
       (["submitted", "reviewed", "locked"].includes(receipt.status) ||
         (receipt.actualCostCents ?? 0n) > 0n);
+    const roleKeys = await this.projectVisibility.effectiveRoleKeys(
+      actorUserId,
+      procurement.projectId
+    );
+    const canInitiateAdvanceReimburse =
+      actorUserId === procurement.applicantUserId ||
+      actorUserId === procurement.handlerUserId ||
+      roleKeys.includes("material_director") ||
+      roleKeys.includes("material_staff") ||
+      roleKeys.includes("comprehensive_director") ||
+      roleKeys.includes("comprehensive_staff");
     const advanceReimburseBlockedReason =
       procurement.status !== "approved_in_progress" ||
       procurement.closedAt != null ||
@@ -904,11 +910,9 @@ export class SpotProcurementReadService {
             ? "已确认收货成本，不能发起垫付报销"
             : activeBatch
               ? "已登记实际采购批次，请走对应批次报销"
-              : activeAdvanceClaims.length > 0
-                ? `已关联合并报销单 ${activeAdvanceClaims[0].code}，不可重复发起`
-                : blockingSpotPayment
-                  ? `已存在有效付款单 ${blockingSpotPayment.code}，不能同时发起垫付报销`
-                  : null;
+              : !canInitiateAdvanceReimburse
+                ? "只有原采购发起人、经办人、物资岗或综合部可以发起关联垫付报销"
+                : null;
     const canAdvanceReimburse = advanceReimburseBlockedReason === null;
     const mergedReimbursementClaim =
       activeAdvanceClaims.find((claim) => claim.viaProcurementLink) ??
@@ -975,10 +979,6 @@ export class SpotProcurementReadService {
       currentPendingApprovals.length === 1
         ? currentPendingApprovals[0]
         : approvalByBusinessId.get(currentVersion.id) ?? null;
-    const roleKeys = await this.projectVisibility.effectiveRoleKeys(
-      actorUserId,
-      procurement.projectId
-    );
     const paymentRows = (
       await this.paymentListItems(
         accessiblePayments,
@@ -1095,6 +1095,19 @@ export class SpotProcurementReadService {
           executions.some((execution) => execution.voidedAt === null)
         )
       : futureUnavailable();
+
+    const settlementSummary = summarizeProcurementSettlement({
+      estimatedTotalAmount: currentVersion.estimatedTotalAmount,
+      payments: allPayments,
+      actualPaidByPaymentId,
+      linkedClaims: linkedAdvanceClaims
+    });
+    const detailPurchaseTask = this.purchaseTask(
+      procurement.status,
+      currentVersion,
+      await currentSpotMaterialRoleKeys(this.prisma, actorUserId, roleKeys),
+      settlementSummary
+    );
 
     return {
       procurement: {
@@ -1233,6 +1246,9 @@ export class SpotProcurementReadService {
             visibilityRestricted:
               accessiblePayments.length !== allPayments.length
           },
+      settlementSummary,
+      nextStepLabel: detailPurchaseTask.label,
+      nextStepNote: detailPurchaseTask.note,
       receipt: realReceipt,
       abnormalTermination: abnormalTermination
         ? {
@@ -1267,7 +1283,7 @@ export class SpotProcurementReadService {
             ? null
             : "采购审批完成后才可下载正式审批单"
       },
-      purchaseTask: this.purchaseTask(procurement.status, currentVersion, await currentSpotMaterialRoleKeys(this.prisma, actorUserId, roleKeys)),
+      purchaseTask: detailPurchaseTask,
       availableActions,
       primaryAction: primaryActionKey(availableActions),
       disabledReasons: [
@@ -2108,13 +2124,16 @@ export class SpotProcurementReadService {
             receipt: futureUnavailable()
           }),
       paymentPdf: {
-        available: approval?.status === "approved",
+        available:
+          approval?.status === "approved" ||
+          approval?.status === "approval_pending",
         businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
         businessId: payment.id,
         disabledReason:
-          approval?.status === "approved"
+          approval?.status === "approved" ||
+          approval?.status === "approval_pending"
             ? null
-            : "付款审批完成后才可下载正式审批单"
+            : "付款审批发起后才可预览或下载审批单"
       },
       currentTask,
       availableActions,
@@ -2287,11 +2306,67 @@ export class SpotProcurementReadService {
     };
   }
 
-  private purchaseTask(status: string, version: {requestProtocolVersion?: number}, roles: RoleKey[]) {
-    const pending = version.requestProtocolVersion === 2 && status === "approved_in_progress";
-    return { pending, canHandle: pending && roles.some(role => role === "material_staff" || role === "material_director"),
-      label: pending ? "待采购" : "暂无采购待办", requiresReceipt: false,
-      note: pending ? "按审批需求线下采购；预计与实际差异供经办人核对，无收货登记。实际采购批次及付款在对应办理入口记录。" : null };
+  private purchaseTask(
+    status: string,
+    version: { requestProtocolVersion?: number },
+    roles: RoleKey[],
+    settlementSummary?: ReturnType<typeof summarizeProcurementSettlement>
+  ) {
+    const canHandleRole = roles.some(
+      (role) => role === "material_staff" || role === "material_director"
+    );
+    const inProgressCount = settlementSummary?.inProgressCount ?? 0;
+    const hasSettledRecords =
+      (settlementSummary?.directPaymentCount ?? 0) > 0 ||
+      (settlementSummary?.reimbursementCount ?? 0) > 0;
+    if (status === "closed") {
+      return {
+        pending: false,
+        canHandle: false,
+        label: inProgressCount > 0 ? `已办结（待实付 ${inProgressCount} 笔）` : "已办结",
+        requiresReceipt: false,
+        note:
+          inProgressCount > 0
+            ? "采购已办结（不再新增付款或报销）；已生成的待付款单仍由出纳正常实付。"
+            : null
+      };
+    }
+    const pending =
+      version.requestProtocolVersion === 2 && status === "approved_in_progress";
+    if (!pending) {
+      return {
+        pending: false,
+        canHandle: false,
+        label: "暂无采购待办",
+        requiresReceipt: false,
+        note: null
+      };
+    }
+    if (inProgressCount > 0) {
+      return {
+        pending: true,
+        canHandle: canHandleRole,
+        label: `采购结算中（进行中 ${inProgressCount} 笔）`,
+        requiresReceipt: false,
+        note: "已有在途直付或报销单办理中，可继续分批发起直接付款或垫付报销；买完后可标记采购办结（不影响已生成付款单的出纳实付）。"
+      };
+    }
+    if (hasSettledRecords) {
+      return {
+        pending: true,
+        canHandle: canHandleRole,
+        label: "已申付待办结",
+        requiresReceipt: false,
+        note: "当前关联付款/报销已完成办理，如无后续采购可标记采购办结。"
+      };
+    }
+    return {
+      pending: true,
+      canHandle: canHandleRole,
+      label: "待采购",
+      requiresReceipt: false,
+      note: "按审批需求线下采购；预计与实际差异供经办人核对，无收货登记。实际采购批次及付款在对应办理入口记录。"
+    };
   }
 
   private async procurementListItems(
@@ -2455,11 +2530,48 @@ export class SpotProcurementReadService {
         .filter((l): l is typeof l & { spotProcurementId: string } => Boolean(l.spotProcurementId))
         .map((l) => [l.spotProcurementId, l])
     );
-    const activeLegacyBySpotId = new Map(
-      activeLegacyClaims
-        .filter((c): c is typeof c & { spotProcurementId: string } => Boolean(c.spotProcurementId))
-        .map((c) => [c.spotProcurementId, c])
-    );
+    const activeClaimsBySpotId = new Map<
+      string,
+      Array<{
+        id: string;
+        status: string;
+        requestedAmountCents: bigint;
+        linkedProcurementCount: number;
+      }>
+    >();
+    const addSpotListClaim = (
+      spotId: string,
+      claim: {
+        id: string;
+        status: string;
+        requestedAmountCents: bigint;
+        linkedProcurementCount: number;
+      }
+    ) => {
+      const bucket = activeClaimsBySpotId.get(spotId) ?? [];
+      if (!bucket.some((item) => item.id === claim.id)) {
+        bucket.push(claim);
+        activeClaimsBySpotId.set(spotId, bucket);
+      }
+    };
+    for (const link of activeProcurementLinks) {
+      if (!link.spotProcurementId) continue;
+      addSpotListClaim(link.spotProcurementId, {
+        id: link.expenseClaim.id,
+        status: link.expenseClaim.status,
+        requestedAmountCents: link.expenseClaim.requestedAmountCents,
+        linkedProcurementCount: listLinkedCountByClaimId.get(link.expenseClaim.id) ?? 1
+      });
+    }
+    for (const claim of activeLegacyClaims) {
+      if (!claim.spotProcurementId) continue;
+      addSpotListClaim(claim.spotProcurementId, {
+        id: claim.id,
+        status: claim.status,
+        requestedAmountCents: claim.requestedAmountCents,
+        linkedProcurementCount: 1
+      });
+    }
     const activeBatchSpotIds = new Set(activeBatches.map((b) => b.procurementId));
     const delegations = receipts.length
       ? await this.prisma.spotProcurementReceiptDelegation.findMany({
@@ -2590,13 +2702,22 @@ export class SpotProcurementReadService {
       const receiptResponsibleUserId =
         receipt?.handlerUserId ?? row.handlerUserId;
       const activeLink = activeLinkBySpotId.get(row.id);
-      const activeLegacy = activeLegacyBySpotId.get(row.id);
       const hasActiveBatch = activeBatchSpotIds.has(row.id);
-      const blockingPayment = allRowPayments.find(
-        (payment) =>
-          !["voided", "invalidated", "rejected"].includes(payment.status) &&
-          !isUntouchedSpotPlaceholderPayment(payment)
-      );
+      const rowClaims = activeClaimsBySpotId.get(row.id) ?? [];
+      const rowSettlementSummary = summarizeProcurementSettlement({
+        estimatedTotalAmount: version.estimatedTotalAmount,
+        payments: allRowPayments,
+        actualPaidByPaymentId,
+        linkedClaims: rowClaims
+      });
+      const rowRoleKeys = purchaseRoles.get(row.projectId) ?? [];
+      const rowCanInitiateAdvanceReimburse =
+        actorUserId === row.applicantUserId ||
+        actorUserId === row.handlerUserId ||
+        rowRoleKeys.includes("material_director") ||
+        rowRoleKeys.includes("material_staff") ||
+        rowRoleKeys.includes("comprehensive_director") ||
+        rowRoleKeys.includes("comprehensive_staff");
       const hasPendingRevision =
         pendingRevisionSpotIds.has(row.id) ||
         (version.status !== undefined && version.status !== "approved");
@@ -2617,13 +2738,15 @@ export class SpotProcurementReadService {
               ? "已确认收货成本，不能发起垫付报销"
               : hasActiveBatch
                 ? "已登记实际采购批次，请走对应批次报销"
-                : activeLink
-                  ? `已关联合并报销单 ${activeLink.expenseClaim.code}，不可重复发起`
-                  : activeLegacy
-                    ? `已关联报销单 ${activeLegacy.code}，不可重复发起`
-                    : blockingPayment
-                      ? `已存在有效付款单 ${blockingPayment.code}，不能同时发起垫付报销`
-                      : null;
+                : !rowCanInitiateAdvanceReimburse
+                  ? "只有原采购发起人、经办人、物资岗或综合部可以发起关联垫付报销"
+                  : null;
+      const rowPurchaseTask = this.purchaseTask(
+        row.status,
+        version,
+        rowRoleKeys,
+        rowSettlementSummary
+      );
       const mergedLinkCount = activeLink
         ? listLinkedCountByClaimId.get(activeLink.expenseClaim.id) ?? 1
         : null;
@@ -2689,7 +2812,9 @@ export class SpotProcurementReadService {
             userById,
             "采购经办人未读取"
           ),
-          purchaseTask: this.purchaseTask(row.status, version, purchaseRoles.get(row.projectId) ?? []),
+          purchaseTask: rowPurchaseTask,
+          settlementSummary: rowSettlementSummary,
+          nextStepLabel: rowPurchaseTask.label,
           status: row.status,
           statusLabel: procurementStatusLabel(row.status),
           ...procHandlerFields,
@@ -3835,8 +3960,10 @@ export class SpotProcurementReadService {
         label: "下载付款审批单",
         kind: "normal",
         roleKeys: input.roleKeys,
-        enabled: input.approval?.status === "approved",
-        disabledReason: "付款审批完成后才可下载正式审批单",
+        enabled:
+          input.approval?.status === "approved" ||
+          input.approval?.status === "approval_pending",
+        disabledReason: "付款审批发起后才可预览或下载审批单",
         requiresPassword: true
       })
     ];
@@ -5414,6 +5541,90 @@ function paymentMethodLabel(value: string | null) {
 function bankAccountLast4(value: string | null) {
   const normalized = value?.replace(/\s+/gu, "") ?? "";
   return normalized ? normalized.slice(-4) : null;
+}
+
+function decimalYuanToCents(
+  value: Prisma.Decimal | string | null | undefined
+): bigint | null {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!/^\d+(?:\.\d{1,4})?$/u.test(text)) return null;
+  const [yuanPart, rawFrac = ""] = text.split(".");
+  return BigInt(yuanPart) * 100n + BigInt(rawFrac.slice(0, 2).padEnd(2, "0"));
+}
+
+function summarizeProcurementSettlement(input: {
+  estimatedTotalAmount: Prisma.Decimal | string | null | undefined;
+  payments: SpotProcurementPayment[];
+  actualPaidByPaymentId: Map<string, bigint>;
+  linkedClaims: Array<{
+    status: string;
+    requestedAmountCents: bigint;
+    linkedProcurementCount?: number;
+  }>;
+}) {
+  const estimatedAmountCents = decimalYuanToCents(input.estimatedTotalAmount);
+  const activeDirectPayments = input.payments.filter(
+    (payment) =>
+      !TERMINAL_PAYMENT_STATUSES.has(payment.status) &&
+      !isUntouchedSpotPlaceholderPayment(payment)
+  );
+  const directPaymentRequestedAmountCents = activeDirectPayments.reduce(
+    (sum, payment) =>
+      sum +
+      (payment.approvalAmountCents > 0n
+        ? payment.approvalAmountCents
+        : payment.settlementAmountCents),
+    0n
+  );
+  const directPaymentPaidAmountCents = activeDirectPayments.reduce(
+    (sum, payment) =>
+      sum +
+      (input.actualPaidByPaymentId.get(payment.id) ??
+        payment.paidAmountCents ??
+        0n),
+    0n
+  );
+  const activeClaims = input.linkedClaims.filter(
+    (claim) => !["rejected", "voided", "withdrawn"].includes(claim.status)
+  );
+  const singleLinkedClaims = activeClaims.filter(
+    (claim) => (claim.linkedProcurementCount ?? 1) <= 1
+  );
+  const reimbursementAmountCents = singleLinkedClaims.reduce(
+    (sum, claim) => sum + claim.requestedAmountCents,
+    0n
+  );
+  const totalOccupiedAmountCents =
+    directPaymentRequestedAmountCents + reimbursementAmountCents;
+  const inProgressDirectCount = activeDirectPayments.filter((payment) =>
+    ["approval_pending", "approved_pending_payment", "partially_paid"].includes(
+      payment.status
+    )
+  ).length;
+  const inProgressClaimCount = activeClaims.filter((claim) =>
+    ["approval_pending", "approved_pending_payment", "partially_paid"].includes(
+      claim.status
+    )
+  ).length;
+  const inProgressCount = inProgressDirectCount + inProgressClaimCount;
+  return {
+    estimatedAmountCents:
+      estimatedAmountCents !== null ? estimatedAmountCents.toString() : null,
+    directPaymentCount: activeDirectPayments.length,
+    directPaymentRequestedAmountCents:
+      directPaymentRequestedAmountCents.toString(),
+    directPaymentPaidAmountCents: directPaymentPaidAmountCents.toString(),
+    reimbursementCount: activeClaims.length,
+    reimbursementAmountCents: reimbursementAmountCents.toString(),
+    totalOccupiedAmountCents: totalOccupiedAmountCents.toString(),
+    overEstimated:
+      estimatedAmountCents !== null &&
+      totalOccupiedAmountCents > estimatedAmountCents,
+    inProgressCount,
+    hasActiveDirectPayment: activeDirectPayments.length > 0,
+    hasActiveReimbursement: activeClaims.length > 0
+  };
 }
 
 function moneyText(value: bigint | null) {

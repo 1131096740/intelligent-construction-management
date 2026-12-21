@@ -320,18 +320,22 @@ describe("expense-claim merged procurement rules (M1)", () => {
       );
       expect(spUpdateMany).toHaveBeenCalledTimes(1);
 
-      // Active touched payment blocks closure with ConflictException
+      // Active touched payment no longer blocks closure (closing never locks cashier payment execution)
       tx.spotProcurementPayment.findMany.mockResolvedValue([
         { ...placeholder, settlementAmountCents: 1000n }
       ]);
-      await expect(
-        autoCloseLinkedProcurementsOnApproval(tx as never, audit as never, {
+      const resWithActivePayment = await autoCloseLinkedProcurementsOnApproval(
+        tx as never,
+        audit as never,
+        {
           claimId: "claim-sp-1",
           claimCode: "BX-20261211-002",
           actorUserId: "leader-1",
           linkedProcurementKind: "spot_material"
-        })
-      ).rejects.toThrow(ConflictException);
+        }
+      );
+      expect(resWithActivePayment.closedIds).toEqual(["sp-v1"]);
+      expect(resWithActivePayment.invalidatedPlaceholderIds).toEqual([]);
     });
 
     it("rejects auto-closure when linked GP or SP is abandoned/voided/abnormally_terminated, and locks reviewed SP receipt", async () => {
@@ -501,7 +505,7 @@ describe("expense-claim merged procurement rules (M1)", () => {
         })
       ).rejects.toThrow(BadRequestException);
 
-      // Active direct payment (incidental_expense) blocks reimbursement
+      // Owner Decision C: active direct payment (incidental_expense) no longer mutually excludes reimbursement
       gpTx.generalProcurement.findMany.mockResolvedValue([
         {
           id: "gp-1",
@@ -524,7 +528,7 @@ describe("expense-claim merged procurement rules (M1)", () => {
           expectedProjectId: "p-1",
           allowSameScopeCompanyDaily: true
         })
-      ).rejects.toThrow(ConflictException);
+      ).resolves.toEqual({ resolvedProjectId: "p-1", resolvedCompanyEntityId: "c-1" });
 
       // SP direct payment (non-placeholder) blocks reimbursement while untouched placeholder is exempt
       const spTx = {
@@ -604,7 +608,7 @@ describe("expense-claim merged procurement rules (M1)", () => {
           procurementIds: ["sp-1"],
           expectedProjectId: "p-1"
         })
-      ).rejects.toThrow(ConflictException);
+      ).resolves.toEqual({ resolvedProjectId: "p-1", resolvedCompanyEntityId: null });
 
       // Pending revision on SpotProcurementVersion blocks reimbursement with 409 ConflictException
       const spRevisionTx = {

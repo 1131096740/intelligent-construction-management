@@ -56,7 +56,7 @@ describe("PR-P1-2 navigation debt & procurement/admin governance invariants", ()
     expect(paymentDetail).toContain("executionVoucherGalleryItems");
     expect(paymentDetail).not.toContain(":refresh-key=\"JSON.stringify(detail)\"");
     expect(procurementDetail).not.toContain(":refresh-key=\"JSON.stringify(detail)\"");
-    expect(procurementDetail).toContain("approved_pending_payment: '待公司付款'");
+    expect(procurementDetail).toContain('approved_pending_payment: "待公司付款"');
     for (const source of [paymentDetail, executionDrawer, roleAddDrawer, roleRemoveDrawer, partyCreate]) {
       expect(source).not.toContain("服务端判定");
       expect(source).not.toContain("服务端事实");

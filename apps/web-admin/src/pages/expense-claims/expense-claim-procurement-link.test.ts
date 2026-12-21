@@ -261,4 +261,128 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
     expect(setupResult.form.payeeBankAccount).toBe("622202000011112222");
     scope.stop();
   });
+
+  it("Wave D: 在职员工实时预览备用金余额，并按勾选透传 allowGeneralLoanOffset 与 closeProcurementOnApprove", async () => {
+    runtime.query = { spotProcurementId: "sp-wd-1", projectId: "proj-1" };
+    runtime.fetchCreateOptions.mockResolvedValueOnce({
+      entryDefinition: { sceneKey: "expense_claim.create", fields: [] },
+      companyEntities: [{ id: "comp-1", name: "测试公司" }],
+      projects: [{ id: "proj-1", code: "XM-001", name: "测试项目" }],
+      selfProjectIds: ["proj-1"],
+      selfApplicantUserId: "user-1",
+      canProxy: false,
+      applicantUsers: [{ id: "user-1", name: "测试员工" }],
+      factWitnessUsers: [],
+      expenseCategories: [{ name: "零星材料", isDefault: true, usageCount: 1 }],
+      availableActions: ["create"],
+      incidentalExpenseCategories: [],
+      selfLoanBalances: {
+        totalAvailableOffsetAmountCents: "35000",
+        general: {
+          scopeKey: "general",
+          projectId: null,
+          companyEntityId: null,
+          balanceAmountCents: "20000",
+          reservedOffsetAmountCents: "0",
+          availableOffsetAmountCents: "20000"
+        },
+        projects: [
+          {
+            scopeKey: "project:proj-1",
+            projectId: "proj-1",
+            companyEntityId: null,
+            balanceAmountCents: "15000",
+            reservedOffsetAmountCents: "0",
+            availableOffsetAmountCents: "15000"
+          }
+        ]
+      }
+    });
+    runtime.fetchSelectableProcurements.mockResolvedValueOnce({
+      items: [
+        {
+          id: "sp-wd-1",
+          kind: "spot_material",
+          code: "LXCG-WD-001",
+          scope: "project",
+          projectId: "proj-1",
+          companyEntityId: null,
+          companyName: null,
+          category: "material",
+          categoryLabel: "零星材料",
+          reason: "水泥砂浆",
+          estimatedAmount: "300.00",
+          applicantUserId: "user-1",
+          applicantName: "测试员工",
+          handlerUserId: "user-1",
+          handlerName: "测试员工",
+          status: "approved_in_progress",
+          requestProtocolVersion: 2
+        }
+      ]
+    });
+
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      form: {
+        projectId: string;
+        allowGeneralLoanOffset: boolean;
+        closeProcurementOnApprove: boolean;
+        lines: Array<{
+          expenseCategory: string;
+          occurredOn: string;
+          purpose: string;
+          quantity: string;
+          receiptCount: number;
+          amountYuan: string;
+          evidenceType: string;
+          noEvidenceReason: string;
+          remark: string;
+        }>;
+      };
+      selfLoanBalancePreview: {
+        value: {
+          projectAvailableCents: bigint;
+          generalAvailableCents: bigint;
+          estimatedOffsetCents: bigint;
+          estimatedPayableCents: bigint | null;
+        } | null;
+      };
+      payload: () => Record<string, unknown>;
+      loadOptions: () => Promise<void>;
+    };
+
+    await setupResult.loadOptions();
+    await flushAll();
+
+    setupResult.form.lines[0]!.occurredOn = "2026-12-21";
+    setupResult.form.lines[0]!.purpose = "水泥砂浆";
+    setupResult.form.lines[0]!.amountYuan = "300.00";
+    await flushAll();
+
+    // 未勾选通用备用金顺延冲抵：仅冲本项目 150.00 元，公司补付 150.00 元
+    expect(setupResult.selfLoanBalancePreview.value?.projectAvailableCents).toBe(15000n);
+    expect(setupResult.selfLoanBalancePreview.value?.generalAvailableCents).toBe(20000n);
+    expect(setupResult.selfLoanBalancePreview.value?.estimatedOffsetCents).toBe(15000n);
+    expect(setupResult.selfLoanBalancePreview.value?.estimatedPayableCents).toBe(15000n);
+    const uncheckedPayload = setupResult.payload();
+    expect(uncheckedPayload.allowGeneralLoanOffset).toBeUndefined();
+    expect(uncheckedPayload.closeProcurementOnApprove).toBeUndefined();
+
+    // 勾选两项后：冲抵 300.00 元（项目 150 + 通用 150），公司补付 0.00 元，载荷透传 true
+    setupResult.form.allowGeneralLoanOffset = true;
+    setupResult.form.closeProcurementOnApprove = true;
+    await flushAll();
+    expect(setupResult.selfLoanBalancePreview.value?.estimatedOffsetCents).toBe(30000n);
+    expect(setupResult.selfLoanBalancePreview.value?.estimatedPayableCents).toBe(0n);
+    const checkedPayload = setupResult.payload();
+    expect(checkedPayload.allowGeneralLoanOffset).toBe(true);
+    expect(checkedPayload.closeProcurementOnApprove).toBe(true);
+    scope.stop();
+  });
 });

@@ -355,4 +355,549 @@ describe("DuplicateRadarService", () => {
       "FK-2026-091"
     ]);
   });
+
+  it("excludes spot_procurement <-> child spot_procurement_payment self-matches while warning on independent and sibling payments", async () => {
+    const refDate = new Date("2026-12-21T08:00:00.000Z");
+    const prisma = {
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "sp-proc-1",
+          code: "LXCG-20261221-002",
+          projectId: "proj-1",
+          status: "approved_in_progress",
+          applicantUserId: "u-mat",
+          handlerUserId: "u-mat",
+          currentVersionId: "spv-1",
+          supplierNameSnapshot: "昆明五金商行",
+          approvedAmountCents: 380000n
+        })
+      },
+      spotProcurementPayment: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "spp-child-1",
+          code: "LXCG-20261221-002-V1-P001",
+          procurementId: "sp-proc-1",
+          projectId: "proj-1",
+          status: "approval_pending",
+          handlerUserId: "u-mat",
+          merchantNameSnapshot: "昆明五金商行",
+          payeeNameSnapshot: "昆明五金商行",
+          settlementAmountCents: 380000n,
+          companyPaymentAmountCents: 380000n
+        }),
+        findMany: jest
+          .fn()
+          // hydration call for spot_procurement
+          .mockResolvedValueOnce([
+            {
+              id: "spp-child-1",
+              merchantNameSnapshot: "昆明五金商行",
+              payeeNameSnapshot: "昆明五金商行",
+              companyPaymentAmountCents: 380000n,
+              settlementAmountCents: 380000n
+            }
+          ])
+          // findNearDuplicates30d call for spot_procurement
+          .mockResolvedValueOnce([
+            {
+              id: "spp-child-1",
+              code: "LXCG-20261221-002-V1-P001",
+              procurementId: "sp-proc-1",
+              projectId: "proj-1",
+              status: "approval_pending",
+              handlerUserId: "u-mat",
+              merchantNameSnapshot: "昆明五金商行",
+              payeeNameSnapshot: "昆明五金商行",
+              settlementAmountCents: 380000n,
+              companyPaymentAmountCents: 380000n,
+              createdAt: new Date("2026-12-21T07:00:00.000Z")
+            },
+            {
+              id: "spp-code-only-child",
+              code: "LXCG-20261221-002-V1-P002",
+              procurementId: undefined,
+              projectId: "proj-1",
+              status: "approval_pending",
+              handlerUserId: "u-mat",
+              merchantNameSnapshot: "昆明五金商行",
+              payeeNameSnapshot: "昆明五金商行",
+              settlementAmountCents: 380000n,
+              companyPaymentAmountCents: 380000n,
+              createdAt: new Date("2026-12-21T07:30:00.000Z")
+            },
+            {
+              id: "spp-independent",
+              code: "LXCG-20261221-009-V1-P001",
+              procurementId: "sp-proc-other",
+              projectId: "proj-1",
+              status: "approval_pending",
+              handlerUserId: "u-mat",
+              merchantNameSnapshot: "昆明五金商行",
+              payeeNameSnapshot: "昆明五金商行",
+              settlementAmountCents: 380000n,
+              companyPaymentAmountCents: 380000n,
+              createdAt: new Date("2026-12-20T08:00:00.000Z")
+            }
+          ])
+          // findNearDuplicates30d call for spot_procurement_payment (sibling check)
+          .mockResolvedValueOnce([
+            {
+              id: "spp-child-1",
+              code: "LXCG-20261221-002-V1-P001",
+              procurementId: "sp-proc-1",
+              projectId: "proj-1",
+              status: "approval_pending",
+              handlerUserId: "u-mat",
+              merchantNameSnapshot: "昆明五金商行",
+              payeeNameSnapshot: "昆明五金商行",
+              settlementAmountCents: 380000n,
+              companyPaymentAmountCents: 380000n,
+              createdAt: new Date("2026-12-21T07:00:00.000Z")
+            },
+            {
+              id: "spp-sibling-2",
+              code: "LXCG-20261221-002-V1-P002",
+              procurementId: "sp-proc-1",
+              projectId: "proj-1",
+              status: "approval_pending",
+              handlerUserId: "u-mat",
+              merchantNameSnapshot: "昆明五金商行",
+              payeeNameSnapshot: "昆明五金商行",
+              settlementAmountCents: 380000n,
+              companyPaymentAmountCents: 380000n,
+              createdAt: new Date("2026-12-21T07:30:00.000Z")
+            }
+          ])
+      },
+      spotProcurementPaymentInvoice: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecutionVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["chairman"], projectRoleKeys: [] })
+    };
+
+    const service = new DuplicateRadarService(prisma as never, visibility as never);
+    const parentResult = await service.check("u-chair", {
+      businessType: "spot_procurement",
+      businessId: "sp-proc-1",
+      referenceDate: refDate
+    });
+
+    expect(parentResult.hasDuplicates).toBe(true);
+    expect(parentResult.nearDuplicateMatches.map((m) => m.businessCode)).toEqual([
+      "LXCG-20261221-009-V1-P001"
+    ]);
+    expect(JSON.stringify(parentResult)).not.toContain("LXCG-20261221-002-V1-P001");
+    expect(JSON.stringify(parentResult)).not.toContain("LXCG-20261221-002-V1-P002");
+
+    // Checking a child payment itself must still warn on a sibling payment of the same procurement
+    const childResult = await service.check("u-chair", {
+      businessType: "spot_procurement_payment",
+      businessId: "spp-child-1",
+      referenceDate: refDate
+    });
+    expect(childResult.hasDuplicates).toBe(true);
+    expect(childResult.nearDuplicateMatches.map((m) => m.businessCode)).toEqual([
+      "LXCG-20261221-002-V1-P002"
+    ]);
+  });
+
+  it("excludes spot_procurement <-> linked advance expense_claim (legacy FK and active M:N link) while keeping released and unlinked claims", async () => {
+    const refDate = new Date("2026-12-21T08:00:00.000Z");
+    const prisma = {
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "sp-proc-2",
+          code: "LXCG-20261221-005",
+          projectId: "proj-1",
+          status: "approved_in_progress",
+          applicantUserId: "u-mat",
+          handlerUserId: "u-mat",
+          currentVersionId: "spv-2",
+          supplierNameSnapshot: "张师傅",
+          approvedAmountCents: 150000n
+        })
+      },
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bx-legacy-linked",
+            code: "BX-SPOT-LEGACY",
+            projectId: "proj-1",
+            status: "approval_pending",
+            applicantUserId: "u-mat",
+            handledByUserId: "u-mat",
+            generalProcurementId: null,
+            spotProcurementId: "sp-proc-2",
+            procurementLinks: [],
+            payeeNameSnapshot: "张师傅",
+            applicantNameSnapshot: "张师傅",
+            requestedAmountCents: 150000n,
+            createdAt: new Date("2026-12-21T06:00:00.000Z")
+          },
+          {
+            id: "bx-mn-linked",
+            code: "BX-SPOT-MN",
+            projectId: "proj-1",
+            status: "approval_pending",
+            applicantUserId: "u-mat",
+            handledByUserId: "u-mat",
+            generalProcurementId: null,
+            spotProcurementId: null,
+            procurementLinks: [{ isActive: true, spotProcurementId: "sp-proc-2", generalProcurementId: null }],
+            payeeNameSnapshot: "张师傅",
+            applicantNameSnapshot: "张师傅",
+            requestedAmountCents: 150000n,
+            createdAt: new Date("2026-12-21T06:30:00.000Z")
+          },
+          {
+            id: "bx-released-link",
+            code: "BX-SPOT-RELEASED",
+            projectId: "proj-1",
+            status: "approval_pending",
+            applicantUserId: "u-mat",
+            handledByUserId: "u-mat",
+            generalProcurementId: null,
+            spotProcurementId: null,
+            procurementLinks: [{ isActive: false, spotProcurementId: "sp-proc-2", generalProcurementId: null }],
+            payeeNameSnapshot: "张师傅",
+            applicantNameSnapshot: "张师傅",
+            requestedAmountCents: 150000n,
+            createdAt: new Date("2026-12-20T08:00:00.000Z")
+          },
+          {
+            id: "bx-unrelated",
+            code: "BX-SPOT-OTHER",
+            projectId: "proj-1",
+            status: "approval_pending",
+            applicantUserId: "u-mat",
+            handledByUserId: "u-mat",
+            generalProcurementId: null,
+            spotProcurementId: "sp-proc-other",
+            procurementLinks: [],
+            payeeNameSnapshot: "张师傅",
+            applicantNameSnapshot: "张师傅",
+            requestedAmountCents: 150000n,
+            createdAt: new Date("2026-12-19T08:00:00.000Z")
+          }
+        ])
+      },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] })
+    };
+
+    const service = new DuplicateRadarService(prisma as never, visibility as never);
+    const result = await service.check("u-fin", {
+      businessType: "spot_procurement",
+      businessId: "sp-proc-2",
+      referenceDate: refDate
+    });
+
+    expect(result.nearDuplicateMatches.map((m) => m.businessCode)).toEqual([
+      "BX-SPOT-RELEASED",
+      "BX-SPOT-OTHER"
+    ]);
+  });
+
+  it("excludes general_procurement <-> linked expense_claim bidirectionally while keeping independent matches", async () => {
+    const refDate = new Date("2026-12-21T08:00:00.000Z");
+    const prisma = {
+      generalProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "gp-1",
+          projectId: "proj-1",
+          status: "approved_pending_procurement",
+          applicantUserId: "u-staff",
+          requestProtocolVersion: 2,
+          applicantNameSnapshot: "李四",
+          requestedAmountCents: 200000n,
+          archiveFileId: null
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "gp-1",
+            code: "ZHCG-20261221-001",
+            projectId: "proj-1",
+            status: "approved_pending_procurement",
+            applicantUserId: "u-staff",
+            requestProtocolVersion: 2,
+            applicantNameSnapshot: "李四",
+            requestedAmountCents: 200000n,
+            createdAt: new Date("2026-12-20T08:00:00.000Z")
+          },
+          {
+            id: "gp-mn-parent",
+            code: "ZHCG-20261221-002",
+            projectId: "proj-1",
+            status: "approved_pending_procurement",
+            applicantUserId: "u-staff",
+            requestProtocolVersion: 2,
+            applicantNameSnapshot: "李四",
+            requestedAmountCents: 200000n,
+            createdAt: new Date("2026-12-20T09:00:00.000Z")
+          },
+          {
+            id: "gp-other",
+            code: "ZHCG-20261221-009",
+            projectId: "proj-1",
+            status: "approved_pending_procurement",
+            applicantUserId: "u-staff",
+            requestProtocolVersion: 2,
+            applicantNameSnapshot: "李四",
+            requestedAmountCents: 200000n,
+            createdAt: new Date("2026-12-19T08:00:00.000Z")
+          }
+        ])
+      },
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "bx-gp-linked",
+          projectId: "proj-1",
+          status: "approval_pending",
+          generalProcurementId: "gp-1",
+          spotProcurementId: null,
+          linkedProcurementKind: "general_procurement",
+          procurementLinks: [{ isActive: true, generalProcurementId: "gp-mn-parent", spotProcurementId: null }],
+          applicantUserId: "u-staff",
+          handledByUserId: "u-staff",
+          payeeNameSnapshot: "李四",
+          applicantNameSnapshot: "李四",
+          requestedAmountCents: 200000n
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bx-gp-legacy",
+            code: "BX-GP-LEGACY",
+            projectId: "proj-1",
+            status: "approval_pending",
+            applicantUserId: "u-staff",
+            handledByUserId: "u-staff",
+            generalProcurementId: "gp-1",
+            spotProcurementId: null,
+            procurementLinks: [],
+            payeeNameSnapshot: "李四",
+            applicantNameSnapshot: "李四",
+            requestedAmountCents: 200000n,
+            createdAt: new Date("2026-12-21T06:00:00.000Z")
+          },
+          {
+            id: "bx-gp-mn",
+            code: "BX-GP-MN",
+            projectId: "proj-1",
+            status: "approval_pending",
+            applicantUserId: "u-staff",
+            handledByUserId: "u-staff",
+            generalProcurementId: null,
+            spotProcurementId: null,
+            procurementLinks: [{ isActive: true, generalProcurementId: "gp-1", spotProcurementId: null }],
+            payeeNameSnapshot: "李四",
+            applicantNameSnapshot: "李四",
+            requestedAmountCents: 200000n,
+            createdAt: new Date("2026-12-21T07:00:00.000Z")
+          },
+          {
+            id: "bx-gp-other",
+            code: "BX-GP-OTHER",
+            projectId: "proj-1",
+            status: "approval_pending",
+            applicantUserId: "u-staff",
+            handledByUserId: "u-staff",
+            generalProcurementId: "gp-other",
+            spotProcurementId: null,
+            procurementLinks: [],
+            payeeNameSnapshot: "李四",
+            applicantNameSnapshot: "李四",
+            requestedAmountCents: 200000n,
+            createdAt: new Date("2026-12-18T08:00:00.000Z")
+          }
+        ])
+      },
+      expenseClaimAttachment: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaimPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] })
+    };
+
+    const service = new DuplicateRadarService(prisma as never, visibility as never);
+
+    // Direction 1: general_procurement -> excludes linked expense claims, keeps independent claim
+    const gpResult = await service.check("u-fin", {
+      businessType: "general_procurement",
+      businessId: "gp-1",
+      referenceDate: refDate
+    });
+    expect(gpResult.nearDuplicateMatches.map((m) => m.businessCode)).toEqual([
+      "ZHCG-20261221-002",
+      "ZHCG-20261221-009",
+      "BX-GP-OTHER"
+    ]);
+    expect(JSON.stringify(gpResult)).not.toContain("BX-GP-LEGACY");
+    expect(JSON.stringify(gpResult)).not.toContain("BX-GP-MN");
+
+    // Direction 2: expense_claim -> excludes both legacy FK and active M:N parent general procurements, keeps independent ones
+    const claimResult = await service.check("u-fin", {
+      businessType: "expense_claim",
+      businessId: "bx-gp-linked",
+      referenceDate: refDate
+    });
+    expect(claimResult.nearDuplicateMatches.map((m) => m.businessCode)).toEqual([
+      "BX-GP-LEGACY",
+      "BX-GP-MN",
+      "ZHCG-20261221-009",
+      "BX-GP-OTHER"
+    ]);
+    expect(JSON.stringify(claimResult)).not.toContain("ZHCG-20261221-001");
+    expect(JSON.stringify(claimResult)).not.toContain("ZHCG-20261221-002");
+  });
+
+  it("excludes parent-child duplicate SHA-256 file hash matches while retaining independent file hash matches", async () => {
+    const sha = "d".repeat(64);
+    const prisma = {
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "sp-hash-1",
+          code: "LXCG-20261221-010",
+          projectId: "proj-1",
+          status: "approved_in_progress",
+          applicantUserId: "u-mat",
+          handlerUserId: "u-mat",
+          currentVersionId: "spv-10",
+          supplierNameSnapshot: null,
+          approvedAmountCents: null
+        })
+      },
+      spotProcurementPayment: {
+        findMany: jest.fn().mockImplementation((args?: { where?: { procurementId?: string; id?: { in?: string[] } } }) => {
+          if (args?.where?.procurementId === "sp-hash-1") {
+            return Promise.resolve([
+              {
+                id: "spp-own",
+                merchantNameSnapshot: "五金店",
+                payeeNameSnapshot: "五金店",
+                companyPaymentAmountCents: 10000n,
+                settlementAmountCents: 10000n
+              }
+            ]);
+          }
+          if (args?.where?.id?.in) {
+            return Promise.resolve([
+              {
+                id: "spp-own",
+                code: "LXCG-20261221-010-V1-P001",
+                procurementId: "sp-hash-1",
+                projectId: "proj-1",
+                status: "approval_pending",
+                invalidatedAt: null,
+                handlerUserId: "u-mat"
+              },
+              {
+                id: "spp-other",
+                code: "LXCG-20261221-099-V1-P001",
+                procurementId: "sp-hash-other",
+                projectId: "proj-1",
+                status: "approval_pending",
+                invalidatedAt: null,
+                handlerUserId: "u-mat"
+              }
+            ]);
+          }
+          return Promise.resolve([]);
+        })
+      },
+      spotProcurementPaymentInvoice: {
+        findMany: jest
+          .fn()
+          // hydration invoice call
+          .mockResolvedValueOnce([{ fileId: "file-src" }])
+          // findDuplicateFileHashes peer invoice call
+          .mockResolvedValueOnce([
+            { id: "si-own", paymentId: "spp-own", fileId: "file-peer-own", createdAt: new Date("2026-12-21T07:00:00Z") },
+            { id: "si-other", paymentId: "spp-other", fileId: "file-peer-other", createdAt: new Date("2026-12-20T07:00:00Z") }
+          ])
+      },
+      fileObject: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([
+            { id: "file-src", originalName: "收据.pdf", contentSha256: sha, uploadedByUserId: "u-mat" }
+          ])
+          .mockResolvedValueOnce([
+            { id: "file-peer-own", originalName: "收据副本.pdf", contentSha256: sha, createdAt: new Date("2026-12-21T07:00:00Z") },
+            { id: "file-peer-linked-bx", originalName: "垫付报销收据.pdf", contentSha256: sha, createdAt: new Date("2026-12-21T07:10:00Z") },
+            { id: "file-peer-other", originalName: "别单收据.pdf", contentSha256: sha, createdAt: new Date("2026-12-20T07:00:00Z") }
+          ])
+      },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      invoiceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaimAttachment: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "att-linked", expenseClaimId: "bx-linked-spot", fileId: "file-peer-linked-bx", createdAt: new Date("2026-12-21T07:10:00Z") }
+        ])
+      },
+      expenseClaimPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: {
+        findMany: jest.fn().mockImplementation((args?: { where?: { id?: { in?: string[] } } }) => {
+          if (args?.where?.id?.in) {
+            return Promise.resolve([
+              {
+                id: "bx-linked-spot",
+                code: "BX-LINKED-SPOT",
+                projectId: "proj-1",
+                status: "approval_pending",
+                voidedAt: null,
+                applicantUserId: "u-mat",
+                handledByUserId: "u-mat",
+                generalProcurementId: null,
+                spotProcurementId: "sp-hash-1",
+                procurementLinks: []
+              }
+            ]);
+          }
+          return Promise.resolve([]);
+        })
+      },
+      generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] })
+    };
+
+    const service = new DuplicateRadarService(prisma as never, visibility as never);
+    const result = await service.check("u-fin", {
+      businessType: "spot_procurement",
+      businessId: "sp-hash-1"
+    });
+
+    expect(result.hasDuplicates).toBe(true);
+    expect(result.fileHashMatches.map((m) => m.businessCode)).toEqual(["LXCG-20261221-099-V1-P001"]);
+    expect(JSON.stringify(result)).not.toContain("LXCG-20261221-010-V1-P001");
+    expect(JSON.stringify(result)).not.toContain("BX-LINKED-SPOT");
+  });
 });

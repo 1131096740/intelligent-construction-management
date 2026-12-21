@@ -640,7 +640,7 @@ async function submit(submitImmediately: boolean) {
       }
       unsavedGuard.markSubmitted();
       toastSuccess(
-        submitImmediately ? "零星材料付款草稿已更新并提交 4 岗多人审批" : "零星材料付款草稿已保存"
+        submitImmediately ? "零星材料付款草稿已更新并提交 5 岗多人审批" : "零星材料付款草稿已保存"
       );
       emit("update:visible", false);
       emit("updated", {
@@ -670,7 +670,7 @@ async function submit(submitImmediately: boolean) {
     });
     unsavedGuard.markSubmitted();
     toastSuccess(
-      submitImmediately ? "零星材料付款已直接提交 4 岗多人审批" : "零星材料付款草稿已保存"
+      submitImmediately ? "零星材料付款已直接提交 5 岗多人审批" : "零星材料付款草稿已保存"
     );
     emit("update:visible", false);
     emit("created", { id: created.id, code: created.code, status: created.status });
@@ -700,7 +700,12 @@ async function submit(submitImmediately: boolean) {
     <div class="direct-payment-form">
       <t-alert
         theme="info"
-        :message="`关联采购：${procurementCode}（${projectName}）。支持分多次发起付款，不限原申请金额/数量及 3000 元上限，提交后由综合部主管、项目经理、财务主管、董事长/总经理 4 岗多人审批。`"
+        :message="`关联采购：${procurementCode}（${projectName}）。本入口仅用于公司直接付款给商家；自己垫钱或用备用金采购请走「员工垫付报销」（支持自动冲抵备用金与多单合并）。支持分多次发起付款，不限原申请金额/数量及 3000 元上限，提交后由物资部主管、综合部主管、项目经理、财务主管、董事长/总经理 5 岗多人审批。`"
+      />
+      <t-alert
+        v-if="form.paymentType === 'handler_reimbursement'"
+        theme="warning"
+        message="该历史草稿原为「经办人垫付报回」，新版已下线该付款类型；如需垫付或用备用金采购，请放弃本草稿并改走「员工垫付报销」。"
       />
       <t-alert
         v-if="errorMessage"
@@ -710,11 +715,11 @@ async function submit(submitImmediately: boolean) {
 
       <div class="form-grid">
         <div class="field">
-          <span>付款方式类型 *</span>
-          <t-radio-group v-model="form.paymentType">
-            <t-radio value="company_direct">公司直付商家</t-radio>
-            <t-radio value="handler_reimbursement">经办人垫付报回</t-radio>
-          </t-radio-group>
+          <span>付款方式类型</span>
+          <div class="direct-payment-type-static">
+            <strong>公司直付商家</strong>
+            <span class="direct-payment-type-hint">自己垫钱或用备用金采购请走员工垫付报销</span>
+          </div>
         </div>
 
         <label class="field">
@@ -741,7 +746,7 @@ async function submit(submitImmediately: boolean) {
           <t-input
             v-model="form.payeeName"
             :readonly="form.paymentType === 'handler_reimbursement'"
-            placeholder="公司直付填商家/收款方，垫付报回默认本人"
+            placeholder="填写商家/收款方名称"
           />
         </label>
 
@@ -1073,6 +1078,21 @@ async function submit(submitImmediately: boolean) {
   gap: var(--jg-space-sm);
   padding-top: var(--jg-space-sm);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.direct-payment-type-static {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  min-height: 32px;
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+.direct-payment-type-hint {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 @media (max-width: 767px) {
   .form-grid {

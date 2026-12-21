@@ -76,8 +76,11 @@ const REVIEW_ACTIONS = [
   "approve",
   "reject",
   "reject_previous",
-  "return_to_applicant"
+  "return_to_applicant",
+  "transfer",
+  "delegate"
 ] as const;
+const APPROVAL_ACTIVE_STATUSES = new Set(["approval_pending", "in_progress"]);
 const RESOURCE_FORBIDDEN_MESSAGE = "零星采购资源不存在或当前账号无权访问";
 
 function currentNodeRoleKeys(frozenNodes: Prisma.JsonValue, currentNodeIndex: number) {
@@ -844,7 +847,9 @@ export class SpotProcurementAccessService {
       actorUserId,
       versionIds,
       paymentIds,
-      new Set([`${businessType}:${businessId}`])
+      new Set([`${businessType}:${businessId}`]),
+      new Set(),
+      true
     );
   }
 
@@ -1404,7 +1409,8 @@ export class SpotProcurementAccessService {
     versionIds: ReadonlySet<string>,
     paymentIds: ReadonlySet<string>,
     formalPdfBusinessKeys: ReadonlySet<string>,
-    directlyAssociatedActorUserIds: ReadonlySet<string> = new Set()
+    directlyAssociatedActorUserIds: ReadonlySet<string> = new Set(),
+    forApprovalForm = false
   ): Promise<SpotProcurementBusinessAccessDecision> {
     const [versions, payments] = await Promise.all([
       versionIds.size
@@ -1478,8 +1484,9 @@ export class SpotProcurementAccessService {
         })
       : [];
 
-    // Stored Spot approval forms are formal archive downloads. A pending or
-    // orphaned form must not become downloadable through any actor shortcut.
+    // Stored Spot approval forms are formal archive downloads. Dynamic approval-form
+    // preview/download explicitly passes `forApprovalForm = true` to allow active
+    // rounds (with watermark) for current versions and active payments.
     for (const businessKey of formalPdfBusinessKeys) {
       const separatorIndex = businessKey.indexOf(":");
       const businessType = businessKey.slice(0, separatorIndex);
@@ -1489,9 +1496,30 @@ export class SpotProcurementAccessService {
           approval.businessType === businessType &&
           approval.businessId === businessId
       );
-      if (latest?.status !== "approved" && !(businessType === SPOT_PROCUREMENT_BUSINESS_TYPES.application &&
-        latest?.status === "approval_pending" && isParallelApprovalRound(latest.frozenNodes) &&
-        procurements.some(row => row.currentVersionId === businessId && row.status === "approval_pending"))) return "denied";
+      const isCurrentPendingApplication =
+        businessType === SPOT_PROCUREMENT_BUSINESS_TYPES.application &&
+        Boolean(latest && APPROVAL_ACTIVE_STATUSES.has(latest.status)) &&
+        procurements.some(
+          (row) => row.currentVersionId === businessId && row.status === "approval_pending"
+        );
+      const isActivePendingPayment =
+        forApprovalForm &&
+        businessType === SPOT_PROCUREMENT_BUSINESS_TYPES.payment &&
+        Boolean(latest && APPROVAL_ACTIVE_STATUSES.has(latest.status)) &&
+        payments.some(
+          (row) => row.id === businessId && APPROVAL_ACTIVE_STATUSES.has(row.status)
+        );
+      const isLegacyArchivePendingAllowed =
+        isCurrentPendingApplication &&
+        latest?.status === "approval_pending" &&
+        isParallelApprovalRound(latest.frozenNodes);
+      if (
+        latest?.status !== "approved" &&
+        !isLegacyArchivePendingAllowed &&
+        !(forApprovalForm && (isCurrentPendingApplication || isActivePendingPayment))
+      ) {
+        return "denied";
+      }
     }
 
     if (
@@ -1556,19 +1584,88 @@ export class SpotProcurementAccessService {
       const actions = await client.approvalActionLog.findMany({
         where: {
           approvalInstanceId: { in: approvals.map((approval) => approval.id) },
-          actorUserId,
+          OR: [{ actorUserId }, { representedUserId: actorUserId }],
           action: { in: [...REVIEW_ACTIONS] }
         },
-        select: { approvalInstanceId: true, actorUserId: true, action: true }
+        select: { approvalInstanceId: true, actorUserId: true, representedUserId: true, action: true }
       });
       if (
         actions.some(
           (action) =>
-            action.actorUserId === actorUserId &&
+            (action.actorUserId === actorUserId || action.representedUserId === actorUserId) &&
             REVIEW_ACTIONS.includes(action.action as (typeof REVIEW_ACTIONS)[number])
         )
       ) {
         return "allowed";
+      }
+      const activeApprovals = approvals.filter((approval) =>
+        APPROVAL_ACTIVE_STATUSES.has(approval.status)
+      );
+      if (activeApprovals.length && forApprovalForm) {
+        const now = new Date();
+        const delegationClient = (client as unknown as {
+          approvalDelegation?: {
+            findMany?: (args: {
+              where: {
+                toUserId: string;
+                enabled: boolean;
+                startsAt: { lte: Date };
+                endsAt: { gte: Date };
+              };
+              select: { fromUserId: true };
+            }) => Promise<Array<{ fromUserId: string }>>;
+          };
+        }).approvalDelegation;
+        const delegations = typeof delegationClient?.findMany === "function"
+          ? await delegationClient.findMany({
+              where: {
+                toUserId: actorUserId,
+                enabled: true,
+                startsAt: { lte: now },
+                endsAt: { gte: now }
+              },
+              select: { fromUserId: true }
+            })
+          : [];
+        const delegatedFromIds = new Set(delegations.map((d) => d.fromUserId));
+        const candidateUserSet = new Set([actorUserId, ...delegatedFromIds]);
+        for (const approval of activeApprovals) {
+          const nodes = Array.isArray(approval.frozenNodes) ? approval.frozenNodes : [];
+          const indexes = isParallelApprovalRound(nodes)
+            ? activeApprovalNodeIndexes(nodes, approval.currentNodeIndex)
+            : [approval.currentNodeIndex];
+          const isCandidateOrDelegated = indexes.some((index) => {
+            const node = nodes[index];
+            if (!node || typeof node !== "object" || Array.isArray(node)) return false;
+            const rec = node as Record<string, unknown>;
+            const ids = Array.isArray(rec.candidateUserIds)
+              ? rec.candidateUserIds.filter((id): id is string => typeof id === "string")
+              : [];
+            return ids.some((id) => candidateUserSet.has(id));
+          });
+          if (isCandidateOrDelegated) return "allowed";
+        }
+        if (delegatedFromIds.size > 0) {
+          const delegatorIds = [...delegatedFromIds];
+          for (const approval of activeApprovals) {
+            const activeRoleKeys = currentNodeRoleKeys(approval.frozenNodes, approval.currentNodeIndex);
+            if (!activeRoleKeys.length) continue;
+            const version = versions.find((row) => row.id === approval.businessId);
+            const payment = payments.find((row) => row.id === approval.businessId);
+            const projectId = version
+              ? procurements.find((p) => p.id === version.procurementId)?.projectId
+              : payment?.projectId;
+            for (const fromUserId of delegatorIds) {
+              const fromRoles = [
+                ...(await this.loadPositionRoleKeys(client, fromUserId, null)),
+                ...(projectId ? await this.loadPositionRoleKeys(client, fromUserId, projectId) : [])
+              ];
+              if (fromRoles.some((role) => activeRoleKeys.includes(role))) {
+                return "allowed";
+              }
+            }
+          }
+        }
       }
     }
 
@@ -1618,14 +1715,16 @@ export class SpotProcurementAccessService {
     if (
       payments.length === 0 &&
       allProcurementsNonDraft &&
-      globalRoleKeys.some((role) => PROCUREMENT_GLOBAL_OVERSIGHT_ROLES.has(role))
+      (globalRoleKeys.some((role) => PROCUREMENT_GLOBAL_OVERSIGHT_ROLES.has(role)) ||
+        (forApprovalForm && globalRoleKeys.includes("material_staff")))
     ) {
       return "allowed";
     }
     if (
       payments.length > 0 &&
       allPaymentsNonDraft &&
-      globalRoleKeys.some((role) => PAYMENT_GLOBAL_OVERSIGHT_ROLES.has(role))
+      (globalRoleKeys.some((role) => PAYMENT_GLOBAL_OVERSIGHT_ROLES.has(role)) ||
+        (forApprovalForm && (globalRoleKeys.includes("material_staff") || globalRoleKeys.includes("finance_staff"))))
     ) {
       return "allowed";
     }
@@ -1650,7 +1749,7 @@ export class SpotProcurementAccessService {
       );
       if (
         payments.length > 0 &&
-        allPaymentsExecutorVisible &&
+        (allPaymentsExecutorVisible || (forApprovalForm && allPaymentsNonDraft)) &&
         projectRoleKeys.includes("finance_staff")
       ) {
         return "allowed";
@@ -1669,7 +1768,8 @@ export class SpotProcurementAccessService {
         payments.length > 0 &&
         allPaymentsNonDraft &&
         (projectRoleKeys.includes("material_staff") ||
-          projectRoleKeys.includes("project_manager"))
+          projectRoleKeys.includes("project_manager") ||
+          (forApprovalForm && (projectRoleKeys.includes("comprehensive_staff") || projectRoleKeys.includes("comprehensive_director"))))
       ) {
         return "allowed";
       }

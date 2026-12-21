@@ -3192,4 +3192,144 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
       expect(exportedPayees).toEqual(["丁文锦户名", "周师傅"]);
     }
   });
+
+  it("returns selfLoanBalances in createOptions and cascades project->general offset only when allowGeneralLoanOffset is true", async () => {
+    const harness = createHarness({ roles: ["material_staff"] });
+    harness.prisma.companyEntity.findMany.mockResolvedValue([]);
+    harness.prisma.project.findMany.mockResolvedValue([{ id: "project-1", code: "XM-001", name: "测试项目" }]);
+    harness.prisma.employeeProjectLoanAccount.findMany
+      .mockResolvedValueOnce([]) // externalLoanAccounts
+      .mockResolvedValueOnce([
+        {
+          scopeKey: "project:project-1",
+          projectId: "project-1",
+          companyEntityId: null,
+          balanceAmountCents: 30_000n,
+          reservedOffsetAmountCents: 5_000n
+        },
+        {
+          scopeKey: "general",
+          projectId: null,
+          companyEntityId: null,
+          balanceAmountCents: 20_000n,
+          reservedOffsetAmountCents: 0n
+        },
+        {
+          scopeKey: "project:project-hidden",
+          projectId: "project-hidden",
+          companyEntityId: null,
+          balanceAmountCents: 99_000n,
+          reservedOffsetAmountCents: 0n
+        }
+      ]);
+
+    const options = await harness.service.createOptions("user-a");
+    expect(options.selfLoanBalances).toEqual({
+      totalAvailableOffsetAmountCents: "45000",
+      general: {
+        scopeKey: "general",
+        projectId: null,
+        companyEntityId: null,
+        balanceAmountCents: "20000",
+        reservedOffsetAmountCents: "0",
+        availableOffsetAmountCents: "20000"
+      },
+      projects: [
+        {
+          scopeKey: "project:project-1",
+          projectId: "project-1",
+          companyEntityId: null,
+          balanceAmountCents: "30000",
+          reservedOffsetAmountCents: "5000",
+          availableOffsetAmountCents: "25000"
+        }
+      ]
+    });
+
+    const reserveTx = {
+      $queryRaw: jest.fn().mockResolvedValue([
+        { id: "acc-proj", scopeKey: "project:project-1", balanceAmountCents: 30_000n, reservedOffsetAmountCents: 5_000n },
+        { id: "acc-gen", scopeKey: "general", balanceAmountCents: 20_000n, reservedOffsetAmountCents: 0n }
+      ]),
+      employeeProjectLoanEntry: {
+        findMany: jest.fn(({ where }: { where: { loanAccountId: string } }) =>
+          Promise.resolve(
+            where.loanAccountId === "acc-proj"
+              ? [{ id: "e-proj", amountCents: 25_000n }]
+              : [{ id: "e-gen", amountCents: 20_000n }]
+          )
+        )
+      },
+      expenseLoanOffsetReservation: {
+        findMany: jest.fn().mockResolvedValue([]),
+        aggregate: jest.fn().mockResolvedValue({ _max: { sequenceNo: null } }),
+        createMany: jest.fn().mockResolvedValue({ count: 2 })
+      },
+      employeeProjectLoanAccount: {
+        update: jest.fn().mockResolvedValue({})
+      }
+    };
+    const internal = harness.service as unknown as {
+      reserveLoanOffsets: (
+        tx: typeof reserveTx,
+        claim: Record<string, unknown>,
+        actorUserId: string,
+        opts?: { allowGeneralLoanOffset?: boolean }
+      ) => Promise<{ amountCents: bigint }>;
+    };
+
+    const claimInput = {
+      id: "claim-offset-1",
+      claimType: "reimbursement",
+      projectId: "project-1",
+      applicantUserId: "user-a",
+      companyEntityId: null,
+      requestedAmountCents: 40_000n
+    };
+    const cascaded = await internal.reserveLoanOffsets(reserveTx, claimInput, "user-a", {
+      allowGeneralLoanOffset: true
+    });
+    expect(cascaded.amountCents).toBe(40_000n);
+    const createdReservations = reserveTx.expenseLoanOffsetReservation.createMany.mock.calls[0]?.[0]?.data as Array<{ loanAccountId: string; amountCents: bigint }>;
+    expect(createdReservations.map((r) => [r.loanAccountId, r.amountCents])).toEqual([
+      ["acc-proj", 25_000n],
+      ["acc-gen", 15_000n]
+    ]);
+    // Verify SQL query includes 'general' when allowGeneralLoanOffset=true and omits it when false
+    const sqlWithGeneral = reserveTx.$queryRaw.mock.calls[0]?.[0] as { values?: unknown[] };
+    expect(sqlWithGeneral.values).toContain("general");
+
+    reserveTx.$queryRaw.mockClear();
+    reserveTx.$queryRaw.mockResolvedValueOnce([]);
+    await internal.reserveLoanOffsets(reserveTx, claimInput, "user-a", {
+      allowGeneralLoanOffset: false
+    });
+    const sqlWithoutGeneral = reserveTx.$queryRaw.mock.calls[0]?.[0] as { values?: unknown[] };
+    expect(sqlWithoutGeneral.values).not.toContain("general");
+  });
+
+  it("defaults closeProcurementOnApprove to false and honors explicit true snapshot", async () => {
+    const harness = createHarness({ roles: ["material_staff"] });
+    const internal = harness.service as unknown as {
+      shouldCloseProcurementOnApprove: (tx: Record<string, unknown>, claimId: string) => Promise<boolean>;
+    };
+    expect(
+      await internal.shouldCloseProcurementOnApprove(
+        { expenseClaimEntrySnapshot: { findFirst: jest.fn().mockResolvedValue(null) } },
+        "claim-1"
+      )
+    ).toBe(false);
+    expect(
+      await internal.shouldCloseProcurementOnApprove(
+        {
+          expenseClaimEntrySnapshot: {
+            findFirst: jest.fn().mockResolvedValue({
+              valuesSnapshot: { closeProcurementOnApprove: true }
+            })
+          }
+        },
+        "claim-2"
+      )
+    ).toBe(true);
+  });
 });

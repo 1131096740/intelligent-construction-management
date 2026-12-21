@@ -3,7 +3,8 @@ import {
   isParallelApprovalRound,
   isApprovalDutyComplete,
   isParallelDutyNotificationEvent,
-  isRegisteredPaymentExecutionNotificationEvent
+  isRegisteredPaymentExecutionNotificationEvent,
+  isSpotParallelPurchaseNotificationEvent
 } from "./parallel-approval-protocol";
 import { BadRequestException } from "@nestjs/common";
 import { createHash } from "node:crypto";
@@ -48,6 +49,7 @@ export function finalApprovalEvidence<T extends ApprovalEvidenceAction>(
     if (!["approved", "approval_pending"].includes(status)) throw new BadRequestException("当前审批轮已结束，不能下载审批单");
     if (logs.some(log => (log.action === "system_notification" &&
       !isParallelDutyNotificationEvent(log) &&
+      !(status === "approved" && isSpotParallelPurchaseNotificationEvent(log)) &&
       !(status === "approved" && isRegisteredPaymentExecutionNotificationEvent(log))) ||
       (log.action !== "approve" && Boolean(log.signatureFileIdSnapshot || log.signatureSha256Snapshot || log.signatureVersionIdSnapshot)))) {
       throw new BadRequestException("并联审批存在无法识别的签批或系统通知记录");

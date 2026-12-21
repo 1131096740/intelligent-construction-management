@@ -2568,7 +2568,7 @@ export class PaymentPlanService {
       actorUserId;
 
     const canPreviewPdf = plan.status === "in_approval" || plan.status === "approved";
-    const canDownloadPdf = plan.status === "approved";
+    const canDownloadPdf = plan.status === "in_approval" || plan.status === "approved";
 
     const availableActions: PaymentPlanAvailableActions = {
       canEdit: isEditable && hasCreateRight,

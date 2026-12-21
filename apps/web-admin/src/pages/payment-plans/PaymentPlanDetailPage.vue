@@ -18,6 +18,7 @@ import {
 } from "../../api/payment-plan.api";
 import { downloadApprovalForm } from "../../api/private-file.api";
 import { useAuthStore } from "../../auth/auth.store";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner, {
   type ApprovalRejectionNotice
@@ -68,6 +69,7 @@ const loading = ref(false);
 const loadError = ref("");
 const detail = ref<PaymentPlanDetailResponse | null>(null);
 const actionBusy = ref<"" | "submit" | "withdraw" | "delete" | "approve" | "reject" | "pdf">("");
+const headerApprovalDocAvailable = ref(false);
 const approvalError = ref("");
 const continuousApprovalSignal = ref(0);
 const refreshCounter = ref(0);
@@ -576,8 +578,16 @@ onBeforeUnmount(() => {
             </t-button>
           </t-popconfirm>
 
+          <ApprovalDocumentDownload
+            :business-type="PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE"
+            :business-id="plan.id"
+            :approval-instance-id="plan.currentApprovalInstanceId ?? undefined"
+            :refresh-key="`${plan.status}:${refreshCounter}`"
+            @availability-change="headerApprovalDocAvailable = $event.available"
+          />
+
           <t-button
-            v-if="actions?.canPreviewPdf"
+            v-if="!headerApprovalDocAvailable && actions?.canPreviewPdf"
             variant="outline"
             data-testid="plan-detail-preview-pdf-btn"
             @click="openPdfPreview"
@@ -586,7 +596,7 @@ onBeforeUnmount(() => {
           </t-button>
 
           <t-button
-            v-if="actions?.canDownloadPdf"
+            v-if="!headerApprovalDocAvailable && actions?.canDownloadPdf"
             theme="primary"
             variant="outline"
             :loading="actionBusy === 'pdf'"

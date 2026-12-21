@@ -32,6 +32,7 @@ import { contractTypeLabel } from "./contract-labels";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgInlineApprovalPanel, {
@@ -201,6 +202,7 @@ async function loadDetail() {
 }
 
 const downloadingApprovalPdf = ref(false);
+const headerApprovalDocAvailable = ref(false);
 
 async function handleDownloadFile(fileId: string, originalName: string) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
@@ -585,8 +587,15 @@ onMounted(() => {
           >
             放弃申请
           </t-button>
+          <ApprovalDocumentDownload
+            business-type="external_contract_application"
+            :business-id="detail.id"
+            :approval-instance-id="detail.approvalInstance?.id"
+            :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
+            @availability-change="headerApprovalDocAvailable = $event.available"
+          />
           <t-button
-            v-if="detail.approvalInstance?.status === 'approved'"
+            v-if="!headerApprovalDocAvailable && detail.approvalInstance && ['approved', 'in_progress', 'approval_pending'].includes(detail.approvalInstance.status)"
             variant="outline"
             :loading="downloadingApprovalPdf"
             :disabled="busy"

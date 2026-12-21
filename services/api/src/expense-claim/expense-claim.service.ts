@@ -446,12 +446,14 @@ export class ExpenseClaimService {
           return a.scopeKey.localeCompare(b.scopeKey);
         })
       }));
+    const selfLoanBalances = await this.loadSelfLoanBalances(actorUserId, accessibleProjectIdSet);
     return {
       companyEntities,
       projects,
       bearingCompanyOptions: await expenseBearingCompanyOptions(this.prisma, projects.map(project => project.id)),
       selfProjectIds: selfProjectIds.filter((id) => projects.some((project) => project.id === id)),
       selfApplicantUserId: actorUserId,
+      selfLoanBalances,
       canProxy,
       canProxyProcurementReimbursement,
       entryDefinition: EXPENSE_CLAIM_ENTRY_DEFINITION,
@@ -1320,6 +1322,8 @@ export class ExpenseClaimService {
           spotProcurementId: null,
           linkedProcurementKind: normalizedLinks?.kind ?? null,
           linkedProcurementIds: normalizedLinks?.ids ?? [],
+          allowGeneralLoanOffset: Boolean(input.allowGeneralLoanOffset),
+          closeProcurementOnApprove: Boolean(input.closeProcurementOnApprove),
           attachmentCount: createdAttachmentIds.length,
           requestedAmountCents: requestedAmountCents.toString(),
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan, numericProtocolVersion: 2 })
@@ -3340,7 +3344,10 @@ export class ExpenseClaimService {
           excludeClaimId: claim.id
         });
       }
-      const offset = await this.reserveLoanOffsets(tx, claim, actorUserId);
+      const draftOptions = await this.readClaimDraftOptions(tx, claim.id);
+      const offset = await this.reserveLoanOffsets(tx, claim, actorUserId, {
+        allowGeneralLoanOffset: draftOptions.allowGeneralLoanOffset
+      });
       const claimWithSource = {
         ...claim,
         generalProcurementId: source?.generalProcurementId ?? null,
@@ -3392,7 +3399,7 @@ export class ExpenseClaimService {
         businessId: claim.id,
         metadata: { claimType: claim.claimType, approvalInstanceId: instance.id }
       });
-      await freezeExpenseClaimEntryInTransaction(tx, claim.id, actorUserId, instance.id);
+      await freezeExpenseClaimEntryInTransaction(tx, claim.id, actorUserId, instance.id, draftOptions);
       if (parallel && this.fundingNotifications) {
         approvalNoticesQueued = await this.fundingNotifications.queueApprovalDuties(tx, {
           id: claim.id, projectId: claim.projectId, status: updated.status, approvalInstanceId: instance.id
@@ -3588,12 +3595,15 @@ export class ExpenseClaimService {
         }, signature)
       });
       if (completed && claim.claimType === "reimbursement" && claim.linkedProcurementKind) {
-        await autoCloseLinkedProcurementsOnApproval(tx, this.audit, {
-          claimId: claim.id,
-          claimCode: claim.code ?? updated.code,
-          actorUserId,
-          linkedProcurementKind: claim.linkedProcurementKind as ProcurementLinkKind
-        });
+        const closeOnApprove = await this.shouldCloseProcurementOnApprove(tx, claim.id);
+        if (closeOnApprove) {
+          await autoCloseLinkedProcurementsOnApproval(tx, this.audit, {
+            claimId: claim.id,
+            claimCode: claim.code ?? updated.code,
+            actorUserId,
+            linkedProcurementKind: claim.linkedProcurementKind as ProcurementLinkKind
+          });
+        }
       }
       if (completed && claim.actualPurchaseBatchId) {
         await this.actualBatches?.assertClaimCommitInTransaction(tx, {
@@ -6408,6 +6418,124 @@ export class ExpenseClaimService {
     ];
   }
 
+  private async loadSelfLoanBalances(actorUserId: string, accessibleProjectIdSet: Set<string>) {
+    const borrower = tryBuildEmployeeLoanBorrowerKey({ userId: actorUserId });
+    if (!borrower || typeof this.prisma.employeeProjectLoanAccount?.findMany !== "function") {
+      return { totalAvailableOffsetAmountCents: moneyCentsToApi(0n), general: null, projects: [] };
+    }
+    const rows = await this.prisma.employeeProjectLoanAccount.findMany({
+      where: { borrowerKey: borrower.borrowerKey },
+      select: {
+        scopeKey: true,
+        projectId: true,
+        companyEntityId: true,
+        balanceAmountCents: true,
+        reservedOffsetAmountCents: true
+      },
+      orderBy: [{ scopeKey: "asc" }, { id: "asc" }]
+    });
+    const safeRows = Array.isArray(rows) ? rows : [];
+    let general: {
+      scopeKey: "general";
+      projectId: null;
+      companyEntityId: string | null;
+      balanceAmountCents: string;
+      reservedOffsetAmountCents: string;
+      availableOffsetAmountCents: string;
+    } | null = null;
+    const projects: Array<{
+      scopeKey: string;
+      projectId: string;
+      companyEntityId: string | null;
+      balanceAmountCents: string;
+      reservedOffsetAmountCents: string;
+      availableOffsetAmountCents: string;
+    }> = [];
+    let totalAvailable = 0n;
+    for (const row of safeRows) {
+      if (typeof row?.balanceAmountCents !== "bigint" || typeof row?.reservedOffsetAmountCents !== "bigint") {
+        continue;
+      }
+      const available = row.balanceAmountCents > row.reservedOffsetAmountCents
+        ? row.balanceAmountCents - row.reservedOffsetAmountCents
+        : 0n;
+      if (row.scopeKey === "general") {
+        general = {
+          scopeKey: "general",
+          projectId: null,
+          companyEntityId: row.companyEntityId ?? null,
+          balanceAmountCents: moneyCentsToApi(row.balanceAmountCents),
+          reservedOffsetAmountCents: moneyCentsToApi(row.reservedOffsetAmountCents),
+          availableOffsetAmountCents: moneyCentsToApi(available)
+        };
+        totalAvailable += available;
+      } else if (row.projectId !== null || row.scopeKey.startsWith("project:")) {
+        const scopedProjectId = row.projectId ?? row.scopeKey.slice("project:".length);
+        if (!accessibleProjectIdSet.has(scopedProjectId)) continue;
+        projects.push({
+          scopeKey: row.scopeKey,
+          projectId: scopedProjectId,
+          companyEntityId: row.companyEntityId ?? null,
+          balanceAmountCents: moneyCentsToApi(row.balanceAmountCents),
+          reservedOffsetAmountCents: moneyCentsToApi(row.reservedOffsetAmountCents),
+          availableOffsetAmountCents: moneyCentsToApi(available)
+        });
+        totalAvailable += available;
+      }
+    }
+    return {
+      totalAvailableOffsetAmountCents: moneyCentsToApi(totalAvailable),
+      general,
+      projects
+    };
+  }
+
+  private async readClaimDraftOptions(
+    tx: Prisma.TransactionClient,
+    claimId: string
+  ): Promise<{ allowGeneralLoanOffset: boolean; closeProcurementOnApprove: boolean }> {
+    const auditLogRepo = (tx as unknown as { auditLog?: { findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null> } }).auditLog;
+    if (typeof auditLogRepo?.findFirst !== "function") {
+      return { allowGeneralLoanOffset: false, closeProcurementOnApprove: false };
+    }
+    const created = await auditLogRepo.findFirst({
+      where: {
+        businessId: claimId,
+        action: { in: ["expense_claim.draft.create", "incidental_expense.draft.create"] }
+      },
+      orderBy: [{ createdAt: "desc" }],
+      select: { metadata: true }
+    });
+    const metadata = created?.metadata && typeof created.metadata === "object" && !Array.isArray(created.metadata)
+      ? (created.metadata as Record<string, unknown>)
+      : {};
+    return {
+      allowGeneralLoanOffset: metadata.allowGeneralLoanOffset === true,
+      closeProcurementOnApprove: metadata.closeProcurementOnApprove === true
+    };
+  }
+
+  private async shouldCloseProcurementOnApprove(
+    tx: Prisma.TransactionClient,
+    claimId: string
+  ): Promise<boolean> {
+    const snapshotRepo = (tx as unknown as { expenseClaimEntrySnapshot?: { findFirst?: (args: Record<string, unknown>) => Promise<{ valuesSnapshot?: unknown } | null> } }).expenseClaimEntrySnapshot;
+    if (typeof snapshotRepo?.findFirst === "function") {
+      const snapshot = await snapshotRepo.findFirst({
+        where: { expenseClaimId: claimId },
+        orderBy: [{ frozenAt: "desc" }],
+        select: { valuesSnapshot: true }
+      });
+      if (snapshot?.valuesSnapshot && typeof snapshot.valuesSnapshot === "object" && !Array.isArray(snapshot.valuesSnapshot)) {
+        const values = snapshot.valuesSnapshot as Record<string, unknown>;
+        if (typeof values.closeProcurementOnApprove === "boolean") {
+          return values.closeProcurementOnApprove;
+        }
+      }
+    }
+    return (await this.readClaimDraftOptions(tx, claimId)).closeProcurementOnApprove;
+  }
+
   private async reserveLoanOffsets(
     tx: Prisma.TransactionClient,
     claim: {
@@ -6420,7 +6548,8 @@ export class ExpenseClaimService {
       companyEntityId: string | null;
       requestedAmountCents: bigint;
     },
-    actorUserId: string
+    actorUserId: string,
+    options?: { allowGeneralLoanOffset?: boolean }
   ) {
     if (claim.claimType !== "reimbursement") return { amountCents: 0n };
     const borrower = tryBuildEmployeeLoanBorrowerKey({
@@ -6429,10 +6558,17 @@ export class ExpenseClaimService {
     });
     if (!borrower) return { amountCents: 0n };
     const scopeKeys = claim.projectId
-      ? [`project:${claim.projectId}`]
+      ? [`project:${claim.projectId}`, ...(options?.allowGeneralLoanOffset ? ["general"] : [])]
       : ["general", ...(claim.companyEntityId ? [`company:${claim.companyEntityId}`] : [])];
-    const accounts = await tx.$queryRaw<Array<{ id: string; scopeKey: string; balanceAmountCents: bigint; reservedOffsetAmountCents: bigint }>>(Prisma.sql`SELECT "id", "scopeKey", "balanceAmountCents", "reservedOffsetAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" IN (${Prisma.join(scopeKeys)}) ORDER BY CASE WHEN "scopeKey" = 'general' THEN 0 ELSE 1 END, "id" ASC FOR UPDATE`);
+    const projectScopeKey = claim.projectId ? `project:${claim.projectId}` : "";
+    const accounts = await tx.$queryRaw<Array<{ id: string; scopeKey: string; balanceAmountCents: bigint; reservedOffsetAmountCents: bigint }>>(Prisma.sql`SELECT "id", "scopeKey", "balanceAmountCents", "reservedOffsetAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "borrowerKey" = ${borrower.borrowerKey} AND "scopeKey" IN (${Prisma.join(scopeKeys)}) ORDER BY "id" ASC FOR UPDATE`);
     if (!accounts.length) return { amountCents: 0n };
+    accounts.sort((a, b) => {
+      const rank = (scopeKey: string) =>
+        projectScopeKey && scopeKey === projectScopeKey ? 0 : scopeKey === "general" ? 1 : 2;
+      const diff = rank(a.scopeKey) - rank(b.scopeKey);
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
 
     let remaining = claim.requestedAmountCents;
     const reservations: Array<{ expenseClaimId: string; loanAccountId: string; loanEntryId: string; amountCents: bigint; status: string; sequenceNo: number }> = [];

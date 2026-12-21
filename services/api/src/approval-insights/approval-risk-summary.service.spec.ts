@@ -101,8 +101,11 @@ describe("ApprovalRiskSummaryService", () => {
     expect(result.counterparty?.bankNameMismatch).toBe(true);
     expect(result.completeness.invoiceStatus).toBe("missing");
     expect(result.riskFlags.map((f) => f.code)).toEqual(
-      expect.arrayContaining(["over_budget", "missing_invoice", "bank_account_mismatch", "duplicate_warning"])
+      expect.arrayContaining(["over_budget", "missing_invoice", "bank_account_mismatch"])
     );
+    expect(result.riskFlags.map((f) => f.code)).not.toContain("duplicate_warning");
+    expect(result.duplicateRadar.hasDuplicates).toBe(true);
+    expect(result.duplicateRadar.nearDuplicateMatches).toHaveLength(1);
     expect(result.progress?.percent).toBe(110);
   });
 
@@ -799,5 +802,145 @@ describe("ApprovalRiskSummaryService", () => {
       totalCents: "32000000",
       percent: 80
     });
+  });
+
+  it("omits duplicate_warning riskFlag across spot_procurement, general_procurement, expense_claim, and restricted payment_request while preserving duplicateRadar and warning level", async () => {
+    const dupRadarResult = {
+      hasDuplicates: true,
+      fileHashMatches: [],
+      nearDuplicateMatches: [
+        {
+          matchKind: "near_duplicate_30d",
+          businessType: "spot_procurement_payment",
+          businessId: "spp-real-dup",
+          businessCode: "LXCG-20261221-099-V1-P001",
+          counterpartyName: "五金商行",
+          amountCents: "100000",
+          statusLabel: "审批中",
+          occurredAt: "2026-12-20T00:00:00.000Z",
+          daysApart: 1,
+          reason: "近 30 天内存在同金额相似单据"
+        }
+      ]
+    };
+    const duplicateRadar = { check: jest.fn().mockResolvedValue(dupRadarResult) };
+    const prisma = {
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "示范项目" }) },
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "sp-1",
+          projectId: "proj-1",
+          code: "LXCG-20261221-002",
+          status: "approved_in_progress",
+          applicantUserId: "u-mat",
+          handlerUserId: "u-mat",
+          supplierNameSnapshot: "五金商行",
+          approvedAmountCents: 100000n,
+          currentVersionId: "spv-1"
+        })
+      },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "spv-1",
+          applicationNameSnapshot: "零采申请",
+          estimatedTotalAmount: null,
+          reason: "零采"
+        })
+      },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementAttachment: { findMany: jest.fn().mockResolvedValue([{ id: "att-1" }]) },
+      spotProcurementPaymentInvoice: { findMany: jest.fn().mockResolvedValue([]) },
+      generalProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "gp-1",
+          code: "ZHCG-20261221-001",
+          projectId: "proj-1",
+          applicantUserId: "u-mat",
+          applicantNameSnapshot: "张三",
+          companyNameSnapshot: "建工",
+          category: "office",
+          reason: "综合采购",
+          requestedAmountCents: 100000n,
+          estimatedAmount: null,
+          requestProtocolVersion: 2,
+          status: "approval_pending",
+          archiveFileId: "file-arch-1"
+        })
+      },
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "bx-1",
+          code: "BX-20261221-001",
+          claimType: "reimbursement",
+          status: "approval_pending",
+          projectId: "proj-1",
+          generalProcurementId: null,
+          linkedProcurementKind: null,
+          applicantUserId: "u-mat",
+          handledByUserId: "u-mat",
+          applicantNameSnapshot: "张三",
+          companyEntityNameSnapshot: "建工",
+          reason: "报销",
+          requestedAmountCents: 100000n,
+          loanOffsetAmountCents: 0n,
+          companyPayableAmountCents: 100000n,
+          fundedAmountCents: 0n,
+          payeeNameSnapshot: "张三",
+          payeeAccountNameSnapshot: "张三",
+          payeeBankNameSnapshot: "建行",
+          payeeBankAccountSnapshot: "62170001"
+        }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      expenseClaimLine: {
+        findMany: jest.fn().mockResolvedValue([{ evidenceType: "invoice", receiptCount: 1, noEvidenceReason: null }])
+      },
+      expenseClaimAttachment: {
+        findMany: jest.fn().mockResolvedValue([{ id: "att-bx-1", category: "invoice" }])
+      },
+      paymentRequest: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pr-restricted",
+          projectId: "proj-1",
+          contractId: null,
+          contractVersionId: null,
+          settlementId: null,
+          signedSettlementId: null,
+          code: "FK-20261221-001",
+          status: "paid",
+          sourceType: "settlement",
+          requestedAmountCents: 100000n,
+          approvedAmountCents: 100000n,
+          paidAmountCents: 100000n,
+          paymentMatter: "受限付款单"
+        })
+      },
+      invoiceRecord: { findMany: jest.fn().mockResolvedValue([{ id: "inv-1", totalAmountCents: 100000n }]) },
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue({ id: "ai-hist" }), findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "ai-hist", businessId: "pr-restricted" }])
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] })
+    };
+
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+
+    for (const [type, id] of [
+      ["spot_procurement", "sp-1"],
+      ["general_procurement", "gp-1"],
+      ["expense_claim", "bx-1"]
+    ] as const) {
+      const res = await service.getRiskSummary("u-fin", type, id);
+      expect(res.riskFlags.map((f) => f.code)).not.toContain("duplicate_warning");
+      expect(res.overallRiskLevel).toBe("warning");
+      expect(res.duplicateRadar).toEqual(dupRadarResult);
+    }
+
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["employee"] });
+    const restrictedRes = await service.getRiskSummary("u-hist-emp", "payment_request", "pr-restricted");
+    expect(restrictedRes.riskFlags.map((f) => f.code)).not.toContain("duplicate_warning");
+    expect(restrictedRes.overallRiskLevel).toBe("warning");
+    expect(restrictedRes.duplicateRadar).toEqual(dupRadarResult);
   });
 });

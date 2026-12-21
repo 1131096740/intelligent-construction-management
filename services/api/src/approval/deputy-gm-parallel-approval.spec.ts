@@ -218,6 +218,7 @@ describe("Issue #452 — deputy_general_manager independent parallel approval no
 
     const batchNodes = batchPaymentApprovalNodes();
     expect(batchNodes.map((node) => node.roleKeys)).toEqual([
+      ["material_director"],
       ["comprehensive_director"],
       ["project_manager"],
       ["finance_director"],
