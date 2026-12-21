@@ -144,10 +144,9 @@ onBeforeUnmount(() => {
 
 @media (max-width: 767px), (pointer: coarse) {
   .jg-copy-text__trigger {
-    min-width: 36px;
-    min-height: 36px;
-    padding: var(--jg-space-xs);
-    margin-block: calc(var(--jg-space-xs) * -1);
+    min-width: 24px;
+    min-height: 24px;
+    overflow: visible;
   }
 
   .jg-copy-text__trigger::before {
@@ -157,6 +156,7 @@ onBeforeUnmount(() => {
     width: 44px;
     height: 44px;
     transform: translate(-50%, -50%);
+    pointer-events: auto;
   }
 }
 </style>

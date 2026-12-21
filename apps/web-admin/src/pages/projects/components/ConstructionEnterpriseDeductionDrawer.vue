@@ -404,7 +404,7 @@ async function submitCorrectionConfirmation() {
   <JgSlideDrawer
     v-model:visible="visible"
     title="施工企业扣费"
-    size="large"
+    size="xl"
     :dirty="isDirty"
     :busy="registrationSubmitting"
   >

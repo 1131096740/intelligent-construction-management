@@ -95,6 +95,10 @@
   .t-pagination,
   .t-drawer,
   .t-popup,
+  .t-affix,
+  .t-table__scrollbar--obvious,
+  .t-table__scroll-bar-divider,
+  .t-table__resize-line,
   .t-back-top {
     display: none !important;
   }
@@ -159,10 +163,22 @@
   /* Strip sticky positioning & fixed action/select columns so nothing slices across printed text */
   .t-table th,
   .t-table td,
+  .t-table__footer,
+  .t-table__footer--fixed,
+  .t-table__header--fixed,
+  .t-table__row--fixed-top,
+  .t-table__row--fixed-bottom,
+  .t-table__virtual-scroll-header,
   .t-table__cell--fixed-left,
   .t-table__cell--fixed-right,
+  .t-table__affixed-header-elm-wrap,
   .t-table__affixed-header-elm,
   .t-table__affixed-footer-elm,
+  .jg-detail-tabs,
+  .workbench-header,
+  .takeover-header--sticky,
+  .jg-batch-selection-bar,
+  .jg-modal-dialog__footer,
   [style*="position: sticky"],
   [style*="position:sticky"] {
     position: static !important;
@@ -242,5 +258,36 @@
     white-space: normal !important;
     overflow-wrap: anywhere !important;
     word-break: break-word !important;
+  }
+
+  /* When printing the counterparty statement dialog, hide underlying page and unclip the dialog across A4 pages */
+  body:has(.jg-statement-dialog--visible) > :not(.jg-statement-dialog--visible) {
+    display: none !important;
+  }
+
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible,
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible .t-dialog__wrap,
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible .t-dialog__position,
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible .t-dialog,
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible .t-dialog__body {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    background: var(--jg-color-bg-surface) !important;
+  }
+
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible .t-dialog__mask,
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible .t-dialog__header,
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible .t-dialog__close,
+  body:has(.jg-statement-dialog--visible) .jg-statement-dialog--visible .t-dialog__footer {
+    display: none !important;
   }
 }

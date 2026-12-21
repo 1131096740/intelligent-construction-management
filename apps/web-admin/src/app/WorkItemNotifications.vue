@@ -22,13 +22,9 @@ const latestOutsidePage = computed(() => {
     ? latest
     : undefined;
 });
-const noticeRegion = ref<HTMLElement | null>(null);
 const popupPanelRef = ref<HTMLElement | null>(null);
 const toggle = ref<{ $el: HTMLElement }>();
 const toggleEl = computed(() => toggle.value?.$el ?? null);
-function resolvePopupAttach(triggerNode?: HTMLElement) {
-  return noticeRegion.value ?? triggerNode?.closest<HTMLElement>(".work-notices") ?? document.body;
-}
 const popupPopperOptions = {
   modifiers: [
     {
@@ -57,7 +53,6 @@ function handleNoticeLinkClick() {
 
 <template>
   <section
-    ref="noticeRegion"
     class="work-notices"
     :class="{ 'work-notices--header': header }"
     aria-label="待办通知"
@@ -98,7 +93,7 @@ function handleNoticeLinkClick() {
       v-model:visible="open"
       trigger="click"
       placement="bottom-right"
-      :attach="resolvePopupAttach"
+      attach="body"
       :overlay-class-name="header ? 'work-notices__popup work-notices__popup--header' : 'work-notices__popup'"
       :overlay-inner-style="{ padding: 0 }"
       :popper-options="popupPopperOptions"
@@ -348,9 +343,10 @@ function handleNoticeLinkClick() {
     max-width: calc(100vw - 24px);
     transform: none !important;
   }
-  .work-notices--header .work-notices__list {
+  :global(.work-notices__popup--header .work-notices__list) {
     width: calc(100vw - 24px);
     max-width: 100%;
+    max-height: min(55dvh, calc(var(--jg-visible-height, 100dvh) - var(--jg-layout-header-height) - var(--jg-space-xl)));
   }
 }
 </style>

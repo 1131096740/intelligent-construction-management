@@ -340,7 +340,7 @@ function setInnerInputLabel(
     v-model:visible="drawerVisible"
     title="实际付款与凭证"
     subtitle="每笔实付独立冻结金额、时间、方式、渠道和凭证"
-    size="medium"
+    size="wide"
     :dirty="isDirty"
     :busy="busy"
     drawer-class="payment-execution-drawer"

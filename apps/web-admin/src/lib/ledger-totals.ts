@@ -1,4 +1,4 @@
-import { centsTextToYuanText } from "./money";
+import { centsTextToYuanText, formatYuanDisplay } from "./money";
 
 /** 独立全页台账视口内统一滚动默认最大高度（单滚动容器 + 原生 CSS sticky 表头） */
 export const LEDGER_VIEWPORT_MAX_HEIGHT = "clamp(380px, calc(100vh - 280px), 760px)" as const;
@@ -41,10 +41,12 @@ export function parseCentsString(value: string | number | bigint | null | undefi
 }
 
 /**
- * 将展示金额文本（如 "¥12,345.67"、"12,345.67 元"、"-¥500.00"）精确解析为整数分 BigInt。
- * 非法、待定、无固定总价或占位文本返回 null。
+ * 将展示金额文本（如 "¥12,345.67"、"12,345.6789 元"、"-¥500.00"）精确解析为万分之一元整数 BigInt。
+ * 支持最多 4 位小数，严禁经过浮点数；非法、待定、无固定总价或占位文本返回 null。
  */
-export function parseDisplayAmountToCents(text: string | null | undefined): bigint | null {
+export function parseDisplayAmountToTenThousandths(
+  text: string | null | undefined
+): bigint | null {
   if (typeof text !== "string") return null;
   const cleaned = text
     .trim()
@@ -52,12 +54,22 @@ export function parseDisplayAmountToCents(text: string | null | undefined): bigi
     .replace(/([+-]?)[¥￥]/u, "$1")
     .replace(/元$/u, "");
   if (!cleaned) return null;
-  const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/u.exec(cleaned);
+  const match = /^([+-]?)(\d+)(?:\.(\d{1,4}))?$/u.exec(cleaned);
   if (!match) return null;
   const sign = match[1] === "-" ? -1n : 1n;
   const yuan = BigInt(match[2]);
-  const fen = BigInt((match[3] ?? "").padEnd(2, "0"));
-  return sign * (yuan * 100n + fen);
+  const frac4 = BigInt((match[3] ?? "").padEnd(4, "0"));
+  return sign * (yuan * 10000n + frac4);
+}
+
+/**
+ * 将展示金额文本（如 "¥12,345.67"、"12,345.67 元"、"-¥500.00"）精确解析为整数分 BigInt。
+ * 若包含非零第 3~4 位小数无法精确表示为整数分时返回 null；非法、待定、无固定总价或占位文本返回 null。
+ */
+export function parseDisplayAmountToCents(text: string | null | undefined): bigint | null {
+  const scaled = parseDisplayAmountToTenThousandths(text);
+  if (scaled === null || scaled % 100n !== 0n) return null;
+  return scaled / 100n;
 }
 
 /**
@@ -76,6 +88,24 @@ export function sumCentsValues(
     }
   }
   return { totalCents, count };
+}
+
+/**
+ * 汇总一组展示金额文本（最多支持 4 位小数），返回精确 BigInt 万分之一元与已计入条数。
+ */
+export function sumDisplayAmountsScaled(
+  values: ReadonlyArray<string | null | undefined>
+): { totalTenThousandths: bigint; count: number } {
+  let totalTenThousandths = 0n;
+  let count = 0;
+  for (const value of values) {
+    const parsed = parseDisplayAmountToTenThousandths(value);
+    if (parsed !== null) {
+      totalTenThousandths += parsed;
+      count += 1;
+    }
+  }
+  return { totalTenThousandths, count };
 }
 
 /**
@@ -104,4 +134,17 @@ export function formatCentsBigIntYuan(cents: bigint, prefix = "¥"): string {
   const absText = (negative ? -cents : cents).toString();
   const formatted = centsTextToYuanText(absText);
   return negative ? `-${prefix}${formatted}` : `${prefix}${formatted}`;
+}
+
+/**
+ * 格式化万分之一元 BigInt 为人民币展示文本。
+ * 复用 `formatYuanDisplay` 的 summary 规则：仅当第 3~4 位全为 0 时收口为 2 位，否则完整保留 4 位。
+ */
+export function formatTenThousandthsBigIntYuan(units: bigint, prefix = "¥"): string {
+  const negative = units < 0n;
+  const absDigits = (negative ? -units : units).toString().padStart(5, "0");
+  const integerPart = absDigits.slice(0, -4);
+  const fracPart = absDigits.slice(-4);
+  const decimalText = `${negative && units !== 0n ? "-" : ""}${integerPart}.${fracPart}`;
+  return formatYuanDisplay(decimalText, { mode: "summary", currencyPrefix: prefix });
 }

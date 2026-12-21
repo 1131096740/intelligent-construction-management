@@ -211,6 +211,24 @@ describe("JgModalDialog & JgSlideDrawer (zero business drawers)", () => {
     expect(largeDialog.props.width).toBe("min(var(--jg-dialog-width-lg), 94vw)");
     expect(largeDialog.props.footer).toBe(false);
     large.unmount();
+
+    const wide = mountComponent(compileDrawer(), { visible: true, title: "历史综合采购", size: "wide" });
+    await nextTick();
+    const wideDialog = walk(wide.root).find((node) => node.tag === "t-dialog")!;
+    expect(String(wideDialog.props.class ?? "")).toContain("jg-slide-drawer--wide");
+    expect(wideDialog.props.width).toBe("min(var(--jg-dialog-width-lg), 94vw)");
+    wide.unmount();
+
+    const xl = mountComponent(compileDrawer(), { visible: true, title: "综合采购申请", size: "xl" });
+    await nextTick();
+    const xlDialog = walk(xl.root).find((node) => node.tag === "t-dialog")!;
+    expect(String(xlDialog.props.class ?? "")).toContain("jg-slide-drawer--xl");
+    expect(xlDialog.props.width).toBe("min(var(--jg-dialog-width-lg), 94vw)");
+    xl.unmount();
+
+    expect(drawerSource).toContain("width: min(1280px, 96vw) !important;");
+    expect(drawerSource).toContain("width: min(1440px, 96vw) !important;");
+    expect(drawerSource).toContain("@media (min-width: 768px)");
   });
 
   it("closes immediately when clean and guards dirty close with canonical discard button order", async () => {

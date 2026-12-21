@@ -64,7 +64,7 @@ describe("第二批：费用报销单屏新建、台账修正、完整卡号复�
 
     expect(detailPage).toContain("保存并重新提交审批");
     expect(detailPage).toContain("isSameExpensePerson");
-    expect(detailPage).toContain("工长");
+    expect(detailPage).not.toContain("PERSON_ROLE_PREFIX_RE");
     expect(detailPage).toContain("submitExpenseClaimWithCapability");
 
     expect(spotWorkbench).toContain("createPinyinSelectFilter");

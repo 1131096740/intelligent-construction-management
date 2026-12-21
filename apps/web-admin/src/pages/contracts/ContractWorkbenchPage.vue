@@ -351,13 +351,13 @@ const writeBusy = computed(() => Boolean(operation.value) || draftActionBusy.val
 const pendingImport = ref<File>();
 const pendingQualifications = computed(() => pendingFiles.value.filter(file => file.purpose === "qualification"));
 const pendingScans = computed(() => pendingFiles.value.filter(file => file.purpose === "counterparty_scan"));
-const submitReady = computed(() => hasCore.value && hasSavedBody.value && counterpartyScans.value.length > 0);
+const submitReady = computed(() => hasCore.value && hasSavedBody.value);
 const mobileStickySummary = computed(() =>
   savedAt.value ? `保存于 ${dateFormat.format(new Date(savedAt.value))}` : `第 ${step.value} / 3 步 · ${statusLabel.value}`
 );
 const mobilePrimaryActionLabel = computed(() => {
   if (step.value === 1) return "保存并生成正文";
-  if (step.value === 2) return "上传乙方盖章件";
+  if (step.value === 2) return "前往提交审批";
   return "发起合同审批";
 });
 const mobilePrimaryActionDisabled = computed(() => {
@@ -411,7 +411,7 @@ function confirmImport() {
 
 <style scoped>
 .contract-workbench { display: grid; gap: var(--jg-space-md); max-width: var(--jg-layout-detail-max-width); margin-inline: auto; min-width: 0; }
-.workbench-header { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center;
+.workbench-header { position: sticky; top: var(--jg-layout-header-height); z-index: var(--jg-z-summary-bar); display: flex; flex-wrap: wrap; align-items: center;
   justify-content: space-between; gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .workbench-title, .workbench-actions, .workbench-actions__desktop-btns, .bottom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }

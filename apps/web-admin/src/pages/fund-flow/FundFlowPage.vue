@@ -86,7 +86,7 @@ const dateTo = ref("");
 const type = ref<FundFlowType | "">("");
 const keyword = ref("");
 const page = ref(1);
-const pageSize = ref(30);
+const pageSize = ref(100);
 let syncingExternalFundFlowQuery = false;
 useUrlQuerySync({
   route,

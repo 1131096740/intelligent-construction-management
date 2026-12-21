@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   PERSONAL_TABLE_MAX_COLUMN_WIDTH,
   PERSONAL_TABLE_MIN_COLUMN_WIDTH
@@ -43,6 +43,8 @@ const emit = defineEmits<{
 }>();
 
 const popupVisible = ref(false);
+const focusTrapActive = ref(false);
+let restoreFocusOnNextClose = false;
 const triggerRef = ref<{ $el?: HTMLElement } | null>(null);
 const popoverPanelRef = ref<HTMLElement | null>(null);
 const triggerEl = computed(() => triggerRef.value?.$el ?? null);
@@ -69,15 +71,39 @@ const popoverPopperOptions = {
 };
 
 function closePopup() {
+  restoreFocusOnNextClose = true;
   popupVisible.value = false;
 }
 
-useFocusTrap({
-  active: popupVisible,
+const focusTrap = useFocusTrap({
+  active: focusTrapActive,
   containerRef: popoverPanelRef,
-  returnFocusRef: triggerEl,
   onEscape: closePopup
 });
+
+watch(
+  popupVisible,
+  (open, wasOpen) => {
+    if (open) {
+      restoreFocusOnNextClose = false;
+      focusTrapActive.value = true;
+      return;
+    }
+    if (!wasOpen) return;
+    const shouldRestore = restoreFocusOnNextClose;
+    restoreFocusOnNextClose = false;
+    focusTrap.deactivate(false);
+    focusTrapActive.value = false;
+    if (shouldRestore) {
+      void nextTick(() => {
+        if (!popupVisible.value && triggerEl.value?.isConnected) {
+          triggerEl.value.focus({ preventScroll: true });
+        }
+      });
+    }
+  },
+  { flush: "sync" }
+);
 
 const effectiveShowReset = computed(() =>
   props.showReset !== undefined ? props.showReset : props.triggerMode === "popover"
@@ -200,7 +226,6 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
         ref="popoverPanelRef"
         class="ledger-column-settings ledger-column-settings--popover"
         role="dialog"
-        aria-modal="true"
         aria-label="个人列视图设置"
         tabindex="-1"
         @keydown.esc="closePopup"

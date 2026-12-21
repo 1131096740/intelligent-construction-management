@@ -134,7 +134,7 @@
     />
 
     <t-tabs
-      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
+      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
       v-model="activeTab"
       scroll-position="center"
       class="project-operating-tabs"
@@ -480,7 +480,7 @@
       </t-tab-panel>
 
       <t-tab-panel
-        v-if="canRecordUpstreamFunds || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRequestCostAttribution || canReviewCostAttribution) && (overview || selectedProjectId))"
+        v-if="canRecordUpstreamFunds || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && (overview || selectedProjectId))"
         value="operations"
         label="资金办理"
       >
@@ -578,7 +578,7 @@
 
           <template #cost-attribution>
             <ProjectPublicCashCostAttributionPanel
-              v-if="canRequestCostAttribution || canReviewCostAttribution"
+              v-if="canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution"
               :project-id="selectedProjectId"
               :cost-attribution="costAttribution"
               :needs-review="Boolean(overview?.operatingProjection.costAttribution?.needsReview)"
@@ -1183,14 +1183,13 @@
 </template>
 
 <script setup lang="ts">
-import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
+import { canPerform, normalizeBusinessAmount, type RoleKey } from "@jiangkong/shared-domain";
 import type { DropdownOption, UploadFile } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import {
   OPERATING_PROJECTION_ROW_STATUSES,
   OPERATING_PROJECTION_ROW_STATUS_LABELS,
-  canPerform,
   hasNavigationEntryAccess,
   type BusinessEntryDraftPayload,
   type BusinessEntrySceneDefinition,
@@ -2610,6 +2609,9 @@ const canReadProjectExpenseLedger = computed(
     ) ?? false
 );
 const canCreateProjectExpense = computed(() => false);
+const canReadCostAttribution = computed(() =>
+  canPerform("operating_cost_attribution.read", [...actorRoleSet.value] as RoleKey[])
+);
 const canRequestCostAttribution = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
@@ -3300,7 +3302,9 @@ async function loadOverview() {
   loadingOverview.value = true;
   message.value = "";
   const costAttributionTask =
-    canRequestCostAttribution.value || canReviewCostAttribution.value
+    canReadCostAttribution.value ||
+    canRequestCostAttribution.value ||
+    canReviewCostAttribution.value
       ? loadCostAttributions(projectId)
       : Promise.resolve();
   try {

@@ -62,6 +62,14 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(employeeItems.some((item) => item.path === "/资金账户")).toBe(false);
     expect(employeeItems.some((item) => item.path === "/审计日志")).toBe(false);
     expect(employeeItems.some((item) => item.path === "/首页")).toBe(true);
+    expect(employeeItems.some((item) => item.path === "/全局搜索")).toBe(true);
+    expect(employeeItems.filter((item) => item.path === "/系统配置")).toHaveLength(1);
+
+    const chairmanItems = buildAuthorizedCommandItems({
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"]
+    });
+    expect(chairmanItems.filter((item) => item.path === "/系统配置")).toHaveLength(1);
 
     const contractDirectorItems = buildAuthorizedCommandItems({
       roleKeys: ["contract_director"],
@@ -263,8 +271,13 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(paletteSource).toContain('setAttribute("role", "combobox")');
     expect(paletteSource).toContain('setAttribute("aria-controls", "jg-cmd-listbox")');
     expect(paletteSource).not.toContain(":input-props");
-    expect(paletteSource).toContain("/ 聚焦搜索");
-    expect(paletteSource).toContain("? 快捷键提示");
+    expect(paletteSource).not.toContain("/ 聚焦搜索");
+    expect(paletteSource).not.toContain("? 快捷键提示");
+    expect(paletteSource).toContain("⌘/Ctrl+K 唤起");
+    expect(paletteSource).toContain('hasNavigationEntryAccess("ledger_contract"');
+    expect(paletteSource).toContain('hasNavigationEntryAccess("ledger_settlement"');
+    expect(paletteSource).toContain('hasNavigationEntryAccess("ledger_payment"');
+    expect(paletteSource).toContain("if (allSucceeded) {\n      businessRecordsLoaded = true;\n    }");
   });
 
   it("matches routes by zero-dependency pinyin initials (ht / fk) and ranks live business records for direct detail jump", () => {

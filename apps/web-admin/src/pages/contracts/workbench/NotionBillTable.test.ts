@@ -27,6 +27,10 @@ interface BillEditor {
   toggleTag: (row: NotionBillRow, column: NotionBillColumn, tag: string) => void;
   createTag: (row: NotionBillRow, column: NotionBillColumn) => void;
   paste: (event: ClipboardEvent) => void;
+  mobileTextDrafts: Ref<Record<string, string>>;
+  mobileTextValue: (row: NotionBillRow, column: NotionBillColumn) => string;
+  onMobileTextInput: (row: NotionBillRow, column: NotionBillColumn, rawValue: string) => void;
+  commitMobileTextCell: (row: NotionBillRow, column: NotionBillColumn) => void;
 }
 let stop: (() => void) | undefined;
 afterEach(() => stop?.());
@@ -167,5 +171,40 @@ describe("NotionBillTable", () => {
     const exported = await exportBillCsv(imported).text();
     expect(exported).toContain('"钢材,\n辅材"');
     expect(importBillCsv(exported).rows[0].cells.name).toBe("钢材,\n辅材");
+  });
+
+  it("commits trailing-zero mobile decimals immediately and clears stale drafts on non-intermediate edits", async () => {
+    const { state, props } = await mount();
+    await state.addRow();
+    const row = props.modelValue.rows[0];
+    const qtyColumn = props.modelValue.columns.find((col) => col.systemKey === "quantity")!;
+    const key = `${row.id}:${qtyColumn.id}`;
+
+    state.onMobileTextInput(props.modelValue.rows[0], qtyColumn, "10.");
+    expect(state.mobileTextValue(props.modelValue.rows[0], qtyColumn)).toBe("10.");
+    expect(props.modelValue.rows[0].cells.quantity).toBeUndefined();
+
+    state.onMobileTextInput(props.modelValue.rows[0], qtyColumn, "10.0");
+    expect(state.mobileTextValue(props.modelValue.rows[0], qtyColumn)).toBe("10.0");
+    expect(props.modelValue.rows[0].cells.quantity).toBe(10);
+
+    state.onMobileTextInput(props.modelValue.rows[0], qtyColumn, "10.50");
+    expect(state.mobileTextValue(props.modelValue.rows[0], qtyColumn)).toBe("10.50");
+    expect(props.modelValue.rows[0].cells.quantity).toBe(10.5);
+
+    state.onMobileTextInput(props.modelValue.rows[0], qtyColumn, "0.00");
+    expect(state.mobileTextValue(props.modelValue.rows[0], qtyColumn)).toBe("0.00");
+    expect(props.modelValue.rows[0].cells.quantity).toBe(0);
+
+    state.onMobileTextInput(props.modelValue.rows[0], qtyColumn, "12.5");
+    expect(Object.hasOwn(state.mobileTextDrafts.value, key)).toBe(false);
+    expect(props.modelValue.rows[0].cells.quantity).toBe(12.5);
+
+    // 外部更新后，不应被旧草稿遮蔽
+    const nextRows = props.modelValue.rows.map((item, idx) =>
+      idx === 0 ? { ...item, cells: { ...item.cells, [qtyColumn.id]: 99 } } : item
+    );
+    props.modelValue = { ...props.modelValue, rows: nextRows };
+    expect(state.mobileTextValue(props.modelValue.rows[0], qtyColumn)).toBe("99");
   });
 });

@@ -122,7 +122,7 @@ const PATH_KEYWORDS: Record<string, string> = {
   "/委托台账": "spwt weituo daili shenpi delegation 审批 委托 代理",
   "/员工管理": "yggl yuangong employee 员工",
   "/组织权限": "zzqx zuzhi quanxian bumen org 组织 权限 部门",
-  "/系统配置": "xtpz xitong peizhi anquan settings 配置 安全"
+  "/系统配置": "xtpz xitong peizhi anquan zhanghao settings 配置 安全 账号"
 };
 
 export function iconForCommandPath(path: string): JgNavIconName {
@@ -537,6 +537,20 @@ export function buildAuthorizedCommandItems(options: {
         navigationItem: item
       });
     }
+  }
+
+  if (!seenNavPaths.has("/系统配置") && Boolean(options.roleKeys?.length || globalRoles.length)) {
+    seenNavPaths.add("/系统配置");
+    navItems.push({
+      id: "nav:/系统配置",
+      kind: "navigation",
+      title: "系统配置",
+      subtitle: "账号与安全",
+      path: "/系统配置",
+      icon: iconForCommandPath("/系统配置"),
+      keywords: `系统配置 账号与安全 /系统配置 ${PATH_KEYWORDS["/系统配置"] ?? ""}`,
+      openInNewTab: false
+    });
   }
 
   const quickCreateItems: CommandPaletteItem[] = QUICK_CREATE_SPECS

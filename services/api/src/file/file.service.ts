@@ -1577,11 +1577,26 @@ export class FileService {
       canonicalMimeType: detectedMimeType,
       sizeBytes: input.sizeBytes
     });
-    const effectiveOriginalName = optimizedImage.originalName;
-    const canonicalMimeType = optimizedImage.canonicalMimeType;
-    const effectiveSizeBytes = optimizedImage.sizeBytes;
-    const effectiveTempFilePath = optimizedImage.optimized ? undefined : tempFilePath;
-    const effectiveBuffer = optimizedImage.optimized ? optimizedImage.buffer! : input.buffer;
+    const shouldUseOptimizedImage = Boolean(
+      optimizedImage.optimized &&
+        optimizedImage.buffer &&
+        optimizedImage.buffer.length > 0 &&
+        optimizedImage.sizeBytes === optimizedImage.buffer.length &&
+        optimizedImage.sizeBytes < input.sizeBytes
+    );
+    const effectiveOriginalName = shouldUseOptimizedImage
+      ? optimizedImage.originalName
+      : input.originalName;
+    const canonicalMimeType = shouldUseOptimizedImage
+      ? optimizedImage.canonicalMimeType
+      : detectedMimeType;
+    const effectiveSizeBytes = shouldUseOptimizedImage
+      ? optimizedImage.sizeBytes
+      : input.sizeBytes;
+    const effectiveTempFilePath = shouldUseOptimizedImage ? undefined : tempFilePath;
+    let effectiveBuffer: Buffer | undefined = shouldUseOptimizedImage
+      ? optimizedImage.buffer
+      : input.buffer;
 
     const idempotencyKey = input.idempotencyKey;
     if (
@@ -1693,6 +1708,10 @@ export class FileService {
         await this.storage.writeFromFile(objectKey, effectiveTempFilePath, effectiveSizeBytes);
       } else {
         await this.storage.write(objectKey, effectiveBuffer!);
+      }
+      if (shouldUseOptimizedImage) {
+        effectiveBuffer = undefined;
+        optimizedImage.buffer = undefined;
       }
     } catch (storageError) {
       if (storageError instanceof RejectedPrivateFileUploadException) throw storageError;

@@ -39,7 +39,7 @@
     loading-text="正在生成审批单预览…"
     :error="previewError"
     :show-retry="true"
-    :show-open-new-tab="true"
+    :show-open-in-new-tab="true"
     open-in-new-tab-label="新标签页阅读"
     :show-print="true"
     :show-download="true"

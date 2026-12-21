@@ -217,13 +217,14 @@ describe("JgInlineFileGallery", () => {
       }
     }));
     app.component("t-image-viewer", defineComponent({
-      props: ["visible", "index", "images"],
+      props: ["visible", "index", "images", "zIndex"],
       render() {
         return h("div", {
           class: "t-image-viewer-stub",
           "data-visible": String(Boolean(this.visible)),
           "data-index": String(this.index ?? 0),
-          "data-count": String(Array.isArray(this.images) ? this.images.length : 0)
+          "data-count": String(Array.isArray(this.images) ? this.images.length : 0),
+          "data-z-index": String(this.zIndex ?? "")
         });
       }
     }));
@@ -304,6 +305,7 @@ describe("JgInlineFileGallery", () => {
     const viewer = walk(root).find((node) => node.props.class === "t-image-viewer-stub");
     expect(viewer?.props["data-visible"]).toBe("true");
     expect(viewer?.props["data-index"]).toBe("1");
+    expect(viewer?.props["data-z-index"]).toBe("2550");
 
     // Removing the second image clamps viewerIndex 1 -> 0 and revokes its URL
     items.value = items.value.filter((item) => item.id !== "local-img-2");

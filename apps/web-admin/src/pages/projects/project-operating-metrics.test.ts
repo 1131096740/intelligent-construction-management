@@ -466,6 +466,11 @@ describe("project-operating-metrics pure calculations", () => {
   it("identifies and filters zero-yuan operating metric rows while keeping non-zero and text metadata visible", () => {
     expect(isZeroOperatingMetricValue("¥0.00")).toBe(true);
     expect(isZeroOperatingMetricValue("-¥0.00")).toBe(true);
+    expect(isZeroOperatingMetricValue("¥0.0000")).toBe(true);
+    expect(isZeroOperatingMetricValue("-¥0.0000")).toBe(true);
+    expect(isZeroOperatingMetricValue("+¥0.0000")).toBe(true);
+    expect(isZeroOperatingMetricValue("¥0.0000（已知数，不作为最终利润）")).toBe(true);
+    expect(isZeroOperatingMetricValue("¥0.0001")).toBe(false);
     expect(isZeroOperatingMetricValue("¥0.00（已知数，不作为最终利润）")).toBe(true);
     expect(isZeroOperatingMetricValue("¥1,200.00")).toBe(false);
     expect(isZeroOperatingMetricValue("暂不可确认（资料待补充）")).toBe(false);

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { RoleKey } from "@jiangkong/shared-domain";
+import { hasNavigationEntryAccess, type RoleKey } from "@jiangkong/shared-domain";
 import { useRouter } from "vue-router";
 import {
   fetchContractLedger,
@@ -46,6 +46,18 @@ const paletteRef = ref<HTMLElement | null>(null);
 const inputWrapRef = ref<HTMLElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
 const isPaletteOpen = computed(() => props.visible && !props.disabled);
+const canReadContractLedger = computed(() =>
+  hasNavigationEntryAccess("ledger_contract", props.roleKeys, props.globalRoleKeys ?? [])
+);
+const canReadSettlementLedger = computed(() =>
+  hasNavigationEntryAccess("ledger_settlement", props.roleKeys, props.globalRoleKeys ?? [])
+);
+const canReadPaymentLedger = computed(() =>
+  hasNavigationEntryAccess("ledger_payment", props.roleKeys, props.globalRoleKeys ?? [])
+);
+const canReadAnyBusinessLedger = computed(
+  () => canReadContractLedger.value || canReadSettlementLedger.value || canReadPaymentLedger.value
+);
 
 useFocusTrap({
   active: isPaletteOpen,
@@ -85,23 +97,29 @@ function clearBusinessSearchTimer() {
 }
 
 async function ensureBusinessRecordsLoaded(requestId: number) {
-  if (businessRecordsLoaded || !isPaletteOpen.value) return;
+  if (businessRecordsLoaded || !isPaletteOpen.value || !canReadAnyBusinessLedger.value) return;
   businessSearchLoading.value = true;
   try {
     const [contractsRes, settlementsRes, paymentsRes] = await Promise.allSettled([
-      fetchContractLedger(),
-      fetchSettlementLedger(),
-      fetchPaymentLedger()
+      canReadContractLedger.value ? fetchContractLedger() : Promise.resolve(null),
+      canReadSettlementLedger.value ? fetchSettlementLedger() : Promise.resolve(null),
+      canReadPaymentLedger.value ? fetchPaymentLedger() : Promise.resolve(null)
     ]);
     if (requestId !== businessSearchRequestId || !isPaletteOpen.value) return;
+    const allSucceeded =
+      contractsRes.status === "fulfilled" &&
+      settlementsRes.status === "fulfilled" &&
+      paymentsRes.status === "fulfilled";
     businessRecords.value = buildBusinessRecordCommandItems({
-      contracts: contractsRes.status === "fulfilled" ? contractsRes.value.rows : [],
-      settlements: settlementsRes.status === "fulfilled" ? settlementsRes.value.rows : [],
-      payments: paymentsRes.status === "fulfilled" ? paymentsRes.value.rows : []
+      contracts: contractsRes.status === "fulfilled" && contractsRes.value ? contractsRes.value.rows : [],
+      settlements: settlementsRes.status === "fulfilled" && settlementsRes.value ? settlementsRes.value.rows : [],
+      payments: paymentsRes.status === "fulfilled" && paymentsRes.value ? paymentsRes.value.rows : []
     });
-    businessRecordsLoaded = true;
+    if (allSucceeded) {
+      businessRecordsLoaded = true;
+    }
   } catch {
-    // 无权或网络异常时静默降级，保证路由导航搜索始终瞬时可用。
+    // 无权或网络异常时静默降级并允许下次重试，保证路由导航搜索始终瞬时可用。
     if (requestId === businessSearchRequestId) {
       businessRecords.value = [];
     }
@@ -159,7 +177,12 @@ watch(visualItems, (nextItems) => {
 watch(searchQuery, (nextQuery) => {
   activeIndex.value = 0;
   clearBusinessSearchTimer();
-  if (!isPaletteOpen.value || businessRecordsLoaded || !shouldTriggerBusinessSearch(nextQuery)) {
+  if (
+    !isPaletteOpen.value ||
+    businessRecordsLoaded ||
+    !canReadAnyBusinessLedger.value ||
+    !shouldTriggerBusinessSearch(nextQuery)
+  ) {
     return;
   }
   const requestId = ++businessSearchRequestId;
@@ -183,14 +206,15 @@ watch(
 );
 
 watch(
-  () => props.userId,
+  [() => props.userId, () => props.roleKeys, () => props.globalRoleKeys],
   () => {
     clearBusinessSearchTimer();
     businessSearchRequestId += 1;
     businessRecordsLoaded = false;
     businessRecords.value = [];
     businessSearchLoading.value = false;
-  }
+  },
+  { deep: true }
 );
 
 watch(
@@ -400,8 +424,7 @@ onBeforeUnmount(() => {
         <span>↑↓ 选择</span>
         <span>Enter 打开</span>
         <span>Esc 关闭</span>
-        <span>/ 聚焦搜索</span>
-        <span>? 快捷键提示</span>
+        <span>⌘/Ctrl+K 唤起</span>
       </footer>
     </div>
   </t-dialog>

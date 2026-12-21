@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
@@ -41,6 +42,12 @@ describe("MobileQuickActionSheet", () => {
 
     const superAdminKeys = resolveMobileQuickActions(["super_admin"], ["super_admin"]).map((item) => item.key);
     expect(superAdminKeys).toEqual([]);
+
+    const projectManagerWithGlobalContractDirector = resolveMobileQuickActions(
+      ["project_manager"],
+      ["contract_director"]
+    ).map((item) => item.key);
+    expect(projectManagerWithGlobalContractDirector).toContain("signed-settlement");
   });
 
   it("renders accessible dialog tiles only for allowed role actions without using t-drawer", async () => {
@@ -73,5 +80,10 @@ describe("MobileQuickActionSheet", () => {
     expect(html).not.toContain("新建合同");
     expect(html).not.toContain("发起付款");
     expect(html).not.toContain("t-drawer");
+
+    const source = fs.readFileSync(new URL("./MobileQuickActionSheet.vue", import.meta.url), "utf8");
+    expect(source).toContain(":global(.t-dialog__ctx.mobile-quick-action-sheet .t-dialog__position)");
+    expect(source).toMatch(/\.t-dialog__position\)\s*\{[^}]*align-items:\s*flex-end;[^}]*padding:\s*0;/);
+    expect(source).toMatch(/\.t-dialog\)\s*\{[^}]*margin:\s*0;/);
   });
 });

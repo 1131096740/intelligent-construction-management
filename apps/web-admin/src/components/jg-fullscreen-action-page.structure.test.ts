@@ -15,6 +15,11 @@ describe("Issue #487 P1 full-screen action pages replace core business drawers",
     expect(shell).toContain("<JgActionPageShell");
     expect(shell).toContain("var(--jg-visible-top, 0px)");
     expect(shell).toContain("var(--jg-visible-height, 100dvh)");
+    expect(shell).toContain("handleDocumentKeydown");
+    expect(shell).toContain("hasVisibleHigherOverlay");
+    expect(shell).toContain("dirty?: boolean");
+    expect(shell).toContain("confirmDiscardVisible");
+    expect(shell).toContain("attach=\"body\"");
     expect(shell).not.toMatch(/<t-drawer\b/i);
   });
 

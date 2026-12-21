@@ -590,17 +590,11 @@ usePageTitle(
 function formatPaymentMethodLabel(value: string | null | undefined) {
   return formatExpensePaymentMethodLabel(value);
 }
-const PERSON_ROLE_PREFIX_RE =
-  /^(?:董事长|总经理|副总经理|副总|项目经理|财务主管|财务总监|综合部主管|综合主管|合同主管|预算主管|材料主管|工程部主管|工程主管|部门主管|技术负责人|安全员|施工员|材料员|预算员|合同员|资料员|质检员|会计|出纳|工长|主管|总监|经理|经办人|申请人)[\s·/\-—]+/u;
-
 function normalizeExpensePersonName(value: string | null | undefined): string {
-  const base = (value ?? "")
+  return (value ?? "")
     .normalize("NFKC")
     .trim()
     .replace(/\s+/gu, " ");
-  if (!base) return "";
-  const stripped = base.replace(PERSON_ROLE_PREFIX_RE, "").trim();
-  return stripped || base;
 }
 
 function isSameExpensePerson(
@@ -616,7 +610,6 @@ const resolvedPayeeDisplay = computed(() => resolveExpensePayeeDisplay(detail.va
 const detailHeaderOwner = computed(() => {
   const applicant = detail.value?.applicantNameSnapshot;
   const handler = detail.value?.handledByNameSnapshot;
-  // 规范化岗位前缀（如「工长 蒋工」与「蒋工」）后视为同一人，避免误标代办。
   if (isSameExpensePerson(applicant, handler)) {
     return (applicant ?? handler ?? "").trim();
   }
@@ -702,6 +695,7 @@ function matchesRecordedCashPayment(
     execution.note === (payment.note?.trim() || null)
   );
 }
+const approvalProgressRefreshCount = ref(0);
 async function loadDetail() {
   loading.value = true; loadError.value = "";
   const scope = paymentScope.value;
@@ -711,6 +705,7 @@ async function loadDetail() {
     const current = await fetchExpenseClaimDetail(claimId);
     if (scope !== paymentScope.value || (props.workbenchAction && !currentWorkbenchRequest())) return;
     detail.value = current;
+    approvalProgressRefreshCount.value += 1;
     syncInlineReviewState();
     const pending = frozenPayment.value;
     const recorded = pending && (pending.registeredFunding?.scopeKey === "public_cash"
@@ -1876,6 +1871,7 @@ async function review() {
         throw new Error("费用申请或当前用户已变化，请重新打开审批");
       }
       detail.value = current;
+      approvalProgressRefreshCount.value += 1;
       approval = current.approval;
       if (!approval?.canReview || approval.approvalInstanceId !== target.approvalInstanceId) {
         selectedApprovalDutyIndex.value = undefined;
@@ -3279,7 +3275,7 @@ watch(
       id="expense-claim-progress"
       business-type="expense_claim"
       :business-id="detail?.id"
-      :refresh-key="`${detail?.id ?? ''}:${detail?.updatedAt ?? ''}:${detail?.status ?? ''}`"
+      :refresh-key="`${detail?.id ?? ''}:${detail?.updatedAt ?? ''}:${detail?.status ?? ''}:${detail?.approval?.approvalInstanceId ?? ''}:${detail?.approval?.currentNodeName ?? ''}:${approvalProgressRefreshCount}`"
     />
     <t-dialog
       v-model:visible="leaveActionConfirmVisible"

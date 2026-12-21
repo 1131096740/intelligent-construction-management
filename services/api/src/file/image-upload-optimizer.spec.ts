@@ -4,7 +4,9 @@ import { join } from "node:path";
 import sharpModule = require("sharp");
 import {
   BACKEND_IMAGE_COMPRESS_MIN_BYTES,
+  BACKEND_IMAGE_MAX_INPUT_PIXELS,
   BACKEND_IMAGE_MAX_LONG_EDGE,
+  imageOptimizationConcurrencyGate,
   optimizeUploadedImageFallback
 } from "./image-upload-optimizer";
 
@@ -166,5 +168,56 @@ describe("optimizeUploadedImageFallback (backend sharp high-fidelity guard)", ()
     });
     expect(result.optimized).toBe(false);
     expect(result.sizeBytes).toBe(fakeJpg.length);
+  });
+
+  it("enforces 40MP pixel limit and fails open safely when concurrency gate is saturated", async () => {
+    expect(BACKEND_IMAGE_MAX_INPUT_PIXELS).toBe(40_000_000);
+
+    // 1. Pixel bomb PNG (10000x10000 = 100MP > 40MP) MUST fail open without decoding full raster.
+    const png1px = await sharp({
+      create: { width: 1, height: 1, channels: 3, background: { r: 255, g: 255, b: 255 } }
+    })
+      .png()
+      .toBuffer();
+    const paddedBomb = Buffer.concat([png1px, Buffer.alloc(600 * 1024, 0x00)]);
+    paddedBomb.writeUInt32BE(10_000, 16);
+    paddedBomb.writeUInt32BE(10_000, 20);
+    const bombResult = await optimizeUploadedImageFallback({
+      source: paddedBomb,
+      originalName: "超大像素炸弹.png",
+      canonicalMimeType: "image/png",
+      sizeBytes: paddedBomb.length
+    });
+    expect(bombResult.optimized).toBe(false);
+    expect(bombResult.sizeBytes).toBe(paddedBomb.length);
+
+    // 2. When concurrency gate is saturated, optimizer MUST fail open instead of rejecting uploads.
+    const raw = createNoisyRgbRaw(1000, 800);
+    const opaquePng = await sharp(raw, { raw: { width: 1000, height: 800, channels: 3 } })
+      .png({ compressionLevel: 1 })
+      .toBuffer();
+    const prevStats = imageOptimizationConcurrencyGate.stats();
+    imageOptimizationConcurrencyGate.configure({ maxConcurrency: 1, maxQueueSize: 0 });
+    let releaseHold!: () => void;
+    const hold = imageOptimizationConcurrencyGate.run(
+      () => new Promise<void>((resolve) => { releaseHold = resolve; })
+    );
+    try {
+      const busyResult = await optimizeUploadedImageFallback({
+        source: opaquePng,
+        originalName: "并发高峰截图.png",
+        canonicalMimeType: "image/png",
+        sizeBytes: opaquePng.length
+      });
+      expect(busyResult.optimized).toBe(false);
+      expect(busyResult.sizeBytes).toBe(opaquePng.length);
+    } finally {
+      releaseHold();
+      await hold;
+      imageOptimizationConcurrencyGate.configure({
+        maxConcurrency: prevStats.maxConcurrency,
+        maxQueueSize: prevStats.maxQueueSize
+      });
+    }
   });
 });

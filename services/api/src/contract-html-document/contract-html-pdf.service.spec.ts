@@ -189,7 +189,10 @@ describe("合同正文 A4 PDF", () => {
     const validBodyBytes = Buffer.from(await validBodyPdf.save());
 
     const convertedExcelPdf = await PDFDocument.create();
-    convertedExcelPdf.addPage([841.89, 595.28]);
+    const excelPage1 = convertedExcelPdf.addPage([841.89, 595.28]);
+    // Page 1 has real content stream (tests embedPages + scale-below-header path);
+    // Page 2 is intentionally blank without /Contents (tests copyPages + overlay fallback).
+    excelPage1.drawRectangle({ x: 20, y: 20, width: 100, height: 40 });
     convertedExcelPdf.addPage([841.89, 595.28]);
     const convertedExcelBytes = Buffer.from(await convertedExcelPdf.save());
 
@@ -221,6 +224,24 @@ describe("合同正文 A4 PDF", () => {
     expect(converter).toHaveBeenCalledWith(xlsxBuffer, "xlsx");
     const mergedPdf = await PDFDocument.load(mergedBytes);
     expect(mergedPdf.getPageCount()).toBe(3);
+    // Every merged Excel page carries a Chinese title overlay header (embedded font/XObject resources).
+    expect(mergedPdf.getPage(1).node.Resources()?.toString()).toContain("/XObject");
+    expect(mergedPdf.getPage(2).node.Resources()?.toString()).toContain("/XObject");
+
+    // Pre-converted preview cache PDF MUST skip invoking LibreOffice converter while preserving header overlay.
+    converter.mockClear();
+    const cachedMergedBytes = await service.render("<p>合同正文</p>", [
+      {
+        originalName: "合同单价表.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: convertedExcelBytes,
+        preConvertedPdf: true
+      }
+    ]);
+    expect(converter).not.toHaveBeenCalled();
+    const cachedMergedPdf = await PDFDocument.load(cachedMergedBytes);
+    expect(cachedMergedPdf.getPageCount()).toBe(3);
+    expect(cachedMergedPdf.getPage(1).node.Resources()?.toString()).toContain("/XObject");
 
     const failingConverter = jest.fn(async () => {
       throw new OfficeAttachmentValidationError("表格文件损坏");

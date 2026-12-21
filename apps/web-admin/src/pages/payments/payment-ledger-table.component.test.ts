@@ -369,10 +369,15 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
       "paymentNo",
       "project",
       "contractName",
+      "paymentMatter",
       "counterparty",
+      "initiatorName",
       "requestedAmount",
+      "paidAmountCents",
       "approvalStatus",
       "paymentStatus",
+      "pendingOwner",
+      "createdAt",
       "operation"
     ]);
 
@@ -446,6 +451,84 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
 
     const contractView = await renderComponent(PaymentListPage, ["contract_staff"]);
     expect(contractView.html).toContain("新建付款申请");
+  });
+
+  it("does not fabricate 部分付款 KPI from formal_ledger subtraction when paginated or on non-formal views", async () => {
+    mocks.fetchPaymentLifecycleLedger.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "pay-draft-1",
+          paymentNo: "FK-2026-201",
+          contractId: "con-1",
+          contractNo: "HT-2026-001",
+          contractName: "材料采购合同",
+          settlementNo: "JS-2026-001",
+          projectId: "proj-1",
+          project: "西山区示范项目",
+          signingParty: "建工总公司",
+          counterparty: "云南钢材供应有限公司",
+          paymentMatter: "未付款草稿或已撤回余款",
+          initiatorName: "王经办",
+          requestedAmount: "¥50,000.00",
+          requestedAmountCents: "5000000",
+          paidAmountCents: "0",
+          approvalStatus: "草稿",
+          approvalTone: "default",
+          paymentStatus: "未付款",
+          paymentTone: "default",
+          currentNode: "草稿",
+          ownerDepartment: "财务部",
+          pendingOwner: "—",
+          stalledFor: "—",
+          returnReason: "—",
+          nextAction: "查看",
+          createdAt: "2026-12-10T02:00:00.000Z",
+          updatedAt: "2026-12-11T04:00:00.000Z",
+          lifecycleKind: "formal_record",
+          ledgerView: "formal_ledger",
+          lifecycleUpdatedAt: "2026-12-11T04:00:00.000Z",
+          availableActions: [],
+          blockedReasons: []
+        }
+      ],
+      view: "formal_ledger",
+      hasPersistentDraft: false,
+      pagination: { page: 1, pageSize: 20, total: 25, totalPages: 2 },
+      viewCounts: { formal_ledger: 25, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+      statistics: {
+        formalRequestedAmountCents: "5000000",
+        formalPaidAmountCents: "0",
+        pendingApproval: 1,
+        pendingPayment: 1,
+        paid: 1
+      },
+      columns: []
+    });
+
+    const { html } = await renderComponent(PaymentListPage);
+    expect(html).toMatch(/<span[^>]*>部分付款<\/span>[\s\S]{0,180}business-status-summary__value[^>]*>—</u);
+  });
+
+  it("uses server-provided partiallyPaid count when present in ledger statistics", async () => {
+    mocks.fetchPaymentLifecycleLedger.mockResolvedValueOnce({
+      rows: [],
+      view: "ended",
+      hasPersistentDraft: false,
+      pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+      viewCounts: { formal_ledger: 25, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+      statistics: {
+        formalRequestedAmountCents: "5000000",
+        formalPaidAmountCents: "1000000",
+        pendingApproval: 1,
+        pendingPayment: 2,
+        partiallyPaid: 3,
+        paid: 4
+      },
+      columns: []
+    });
+
+    const { html } = await renderComponent(PaymentListPage, ["finance_staff"], "/付款管理?view=ended");
+    expect(html).toMatch(/<span[^>]*>部分付款<\/span>[\s\S]{0,180}business-status-summary__value[^>]*>3</u);
   });
 
   it("preserves canonical ?projectId= query filter and still resolves legacy ?project= name on initial load", async () => {

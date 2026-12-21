@@ -304,6 +304,7 @@
 
 @media (max-width: 767px) {
   :root {
+    --jg-layout-header-height: 56px;
     --jg-font-size-page-title: 19px;
     --jg-font-size-hero-amount: 20px;
   }
@@ -349,7 +350,7 @@
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   box-shadow: var(--jg-shadow-card);
-  overflow: hidden;
+  overflow: clip;
 }
 
 .jg-ledger-card__tabs {

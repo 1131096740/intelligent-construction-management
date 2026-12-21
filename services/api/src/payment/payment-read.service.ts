@@ -1412,10 +1412,8 @@ export class PaymentReadService {
         total: visibleRows.length,
         pendingApproval: payments.filter((payment) => payment.status === "approval_pending").length,
         orSign: payments.filter((payment) => payment.status === "approval_pending").length,
-        pendingPayment: payments.filter(
-          (payment) =>
-            ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
-            payment.remainingWithdrawnCents == null
+        pendingPayment: visibleRows.filter(
+          (row) => row.ledgerView === "formal_ledger" && row.paymentStatus === "已批待付"
         ).length,
         paid: visibleRows.filter((row) => row.paymentStatus === "已付款").length
       }

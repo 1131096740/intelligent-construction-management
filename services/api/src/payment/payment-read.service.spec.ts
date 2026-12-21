@@ -161,7 +161,7 @@ describe("PaymentReadService", () => {
     });
   });
 
-  it("includes partially_paid payments in summary.pendingPayment", async () => {
+  it("aligns listRecent summary.pendingPayment with listLedger statistics.pendingPayment (excludes partially_paid)", async () => {
     const prisma = {
       paymentRequest: {
         findMany: jest.fn().mockResolvedValue([
@@ -177,6 +177,32 @@ describe("PaymentReadService", () => {
             paidAmountCents: 12800000n,
             remainingWithdrawnCents: null,
             updatedAt: new Date("2026-07-01T10:00:00.000Z")
+          },
+          {
+            id: "payment-approved",
+            projectId: "project-1",
+            contractId: "contract-1",
+            settlementId: "settlement-1",
+            code: "FK-2026-007",
+            status: "approved_pending_payment",
+            requestedAmountCents: 10000000n,
+            approvedAmountCents: 10000000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null,
+            updatedAt: new Date("2026-07-01T11:00:00.000Z")
+          },
+          {
+            id: "payment-withdrawn-rem",
+            projectId: "project-1",
+            contractId: "contract-1",
+            settlementId: "settlement-1",
+            code: "FK-2026-008",
+            status: "approved_pending_payment",
+            requestedAmountCents: 10000000n,
+            approvedAmountCents: 10000000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: 10000000n,
+            updatedAt: new Date("2026-07-01T12:00:00.000Z")
           }
         ])
       },
@@ -185,9 +211,15 @@ describe("PaymentReadService", () => {
       contract: { findMany: jest.fn().mockResolvedValue([{ id: "contract-1", code: "HT-2026-001", name: "钢材采购合同" }]) },
       paymentExecution: { findMany: jest.fn().mockResolvedValue([{ paymentRequestId: "payment-part", amountCents: 12800000n }]) }
     };
-    const service = new PaymentReadService(withSignedAgreementLookup(prisma));
-    const ledger = await service.listRecent(20);
-    expect(ledger.summary.pendingPayment).toBe(1);
+    const service = new PaymentReadService(
+      withSignedAgreementLookup(prisma),
+      { effectiveRoleKeys: async () => ["finance_staff"] } as never
+    );
+    const recent = await service.listRecent(20);
+    const ledger = await service.listLedger({ view: "formal_ledger" }, undefined, "actor-1");
+    expect(recent.summary.pendingPayment).toBe(1);
+    expect(ledger.statistics.pendingPayment).toBe(1);
+    expect(recent.summary.pendingPayment).toBe(ledger.statistics.pendingPayment);
   });
 
   it("unions activated historical takeover payments into the formal payment ledger", async () => {

@@ -75,10 +75,15 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
       "paymentNo",
       "project",
       "contractName",
+      "paymentMatter",
       "counterparty",
+      "initiatorName",
       "requestedAmount",
+      "paidAmountCents",
       "approvalStatus",
-      "paymentStatus"
+      "paymentStatus",
+      "pendingOwner",
+      "createdAt"
     ]);
     expect(paymentLedgerColumns.every((col) => col.ellipsis !== true)).toBe(true);
     const paymentNoCol = paymentLedgerColumns.find((col) => col.colKey === "paymentNo");

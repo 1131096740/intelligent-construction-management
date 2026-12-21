@@ -346,7 +346,11 @@ function handleDiscardDialogClose() {
     position: sticky;
     bottom: 0;
     background: var(--jg-color-bg-surface);
-    padding-bottom: max(var(--jg-space-sm), env(safe-area-inset-bottom));
+    padding-bottom: 0;
+  }
+
+  :global(html[data-keyboard="open"] .t-dialog__ctx.jg-modal-dialog-ctx .t-dialog.jg-modal-dialog) {
+    padding-bottom: var(--jg-space-md);
   }
 }
 </style>

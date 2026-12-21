@@ -29,4 +29,13 @@ describe("global search workbench canary", () => {
     expect(page).toContain("重试失败分类");
     expect(page).not.toContain("await Promise.all(tasks)");
   });
+
+  it("shows explicit truncation warning when pageSize 100 results have loaded < total", () => {
+    expect(page).toContain("truncatedSections");
+    expect(page).toContain("truncationWarning");
+    expect(page).toContain('setSectionTruncation("费用报销", res.rows.length, res.pagination?.total)');
+    expect(page).toContain('setSectionTruncation("零星采购", res.items.length, res.pagination?.total)');
+    expect(page).toContain('setSectionTruncation("综合采购", res.items.length, res.total)');
+    expect(page).toContain("部分分类超过 100 条上限");
+  });
 });

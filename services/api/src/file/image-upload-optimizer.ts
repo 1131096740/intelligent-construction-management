@@ -1,5 +1,9 @@
 import { extname } from "node:path";
 import sharpModule = require("sharp");
+import {
+  ConcurrencyGate,
+  parsePositiveIntEnv
+} from "../common/concurrency-gate";
 
 const sharp = sharpModule as unknown as typeof import("sharp").default;
 
@@ -13,7 +17,25 @@ export const BACKEND_IMAGE_QUALITY = 85;
  * - 已符合长边 <= 2400px 且体积 <= 1.5 MiB 的 JPEG/WebP 直接放行，兼顾画质与省空间。
  */
 export const BACKEND_LOSSY_RECOMPRESS_MIN_BYTES = Math.round(1.5 * 1024 * 1024);
-export const BACKEND_IMAGE_MAX_INPUT_PIXELS = 100_000_000;
+/** 与合同 PDF 图片上限对齐（40MP），避免 3.6GiB 单机并发解压超大图吃满堆内存。 */
+export const BACKEND_IMAGE_MAX_INPUT_PIXELS = 40_000_000;
+
+export const imageOptimizationConcurrencyGate = new ConcurrencyGate({
+  name: "image-upload-optimizer",
+  maxConcurrency: parsePositiveIntEnv(process.env.IMAGE_UPLOAD_OPTIMIZER_MAX_CONCURRENCY, 2, {
+    min: 1,
+    max: 4
+  }),
+  maxQueueSize: parsePositiveIntEnv(process.env.IMAGE_UPLOAD_OPTIMIZER_MAX_QUEUE, 8, {
+    min: 0,
+    max: 32
+  }),
+  queueTimeoutMs: parsePositiveIntEnv(process.env.IMAGE_UPLOAD_OPTIMIZER_QUEUE_TIMEOUT_MS, 5_000, {
+    min: 100,
+    max: 60_000
+  }),
+  busyMessage: "图片优化并发繁忙，安全回退原图"
+});
 
 const OPTIMIZABLE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -91,72 +113,75 @@ export async function optimizeUploadedImageFallback(
   }
 
   try {
-    const metadata = await sharp(input.source, {
-      limitInputPixels: BACKEND_IMAGE_MAX_INPUT_PIXELS
-    }).metadata();
+    return await imageOptimizationConcurrencyGate.run(async () => {
+      const sharpOptions = {
+        limitInputPixels: BACKEND_IMAGE_MAX_INPUT_PIXELS,
+        sequentialRead: true
+      };
+      const metadata = await sharp(input.source, sharpOptions).metadata();
 
-    const width = metadata.width ?? 0;
-    const height = metadata.height ?? 0;
-    const longEdge = resolveOrientedLongEdge(width, height, metadata.orientation);
-    const needsResize = longEdge > BACKEND_IMAGE_MAX_LONG_EDGE;
-    const isLargePng = input.canonicalMimeType === "image/png";
-    const isOversizedLossy =
-      (input.canonicalMimeType === "image/jpeg" || input.canonicalMimeType === "image/webp") &&
-      input.sizeBytes > BACKEND_LOSSY_RECOMPRESS_MIN_BYTES;
+      const width = metadata.width ?? 0;
+      const height = metadata.height ?? 0;
+      if (width <= 0 || height <= 0 || width * height > BACKEND_IMAGE_MAX_INPUT_PIXELS) {
+        return passthrough(input);
+      }
+      const longEdge = resolveOrientedLongEdge(width, height, metadata.orientation);
+      const needsResize = longEdge > BACKEND_IMAGE_MAX_LONG_EDGE;
+      const isLargePng = input.canonicalMimeType === "image/png";
+      const isOversizedLossy =
+        (input.canonicalMimeType === "image/jpeg" || input.canonicalMimeType === "image/webp") &&
+        input.sizeBytes > BACKEND_LOSSY_RECOMPRESS_MIN_BYTES;
 
-    if (!needsResize && !isLargePng && !isOversizedLossy) {
-      return passthrough(input);
-    }
+      if (!needsResize && !isLargePng && !isOversizedLossy) {
+        return passthrough(input);
+      }
 
-    let outputMime = input.canonicalMimeType;
-    if (input.canonicalMimeType === "image/png") {
-      if (!metadata.hasAlpha) {
-        outputMime = "image/jpeg";
-      } else {
-        const stats = await sharp(input.source, {
-          limitInputPixels: BACKEND_IMAGE_MAX_INPUT_PIXELS
-        }).stats();
-        if (stats.isOpaque) {
+      let outputMime = input.canonicalMimeType;
+      if (input.canonicalMimeType === "image/png") {
+        if (!metadata.hasAlpha) {
           outputMime = "image/jpeg";
+        } else {
+          const stats = await sharp(input.source, sharpOptions).stats();
+          if (stats.isOpaque) {
+            outputMime = "image/jpeg";
+          }
         }
       }
-    }
 
-    let pipeline = sharp(input.source, {
-      limitInputPixels: BACKEND_IMAGE_MAX_INPUT_PIXELS
-    }).rotate();
+      let pipeline = sharp(input.source, sharpOptions).rotate();
 
-    if (needsResize) {
-      pipeline = pipeline.resize({
-        width: BACKEND_IMAGE_MAX_LONG_EDGE,
-        height: BACKEND_IMAGE_MAX_LONG_EDGE,
-        fit: "inside",
-        withoutEnlargement: true
-      });
-    }
+      if (needsResize) {
+        pipeline = pipeline.resize({
+          width: BACKEND_IMAGE_MAX_LONG_EDGE,
+          height: BACKEND_IMAGE_MAX_LONG_EDGE,
+          fit: "inside",
+          withoutEnlargement: true
+        });
+      }
 
-    if (outputMime === "image/jpeg") {
-      pipeline = pipeline
-        .flatten({ background: "#ffffff" })
-        .jpeg({ quality: BACKEND_IMAGE_QUALITY, mozjpeg: false });
-    } else if (outputMime === "image/png") {
-      pipeline = pipeline.png({ compressionLevel: 9, adaptiveFiltering: true });
-    } else if (outputMime === "image/webp") {
-      pipeline = pipeline.webp({ quality: BACKEND_IMAGE_QUALITY });
-    }
+      if (outputMime === "image/jpeg") {
+        pipeline = pipeline
+          .flatten({ background: "#ffffff" })
+          .jpeg({ quality: BACKEND_IMAGE_QUALITY, mozjpeg: false });
+      } else if (outputMime === "image/png") {
+        pipeline = pipeline.png({ compressionLevel: 9, adaptiveFiltering: true });
+      } else if (outputMime === "image/webp") {
+        pipeline = pipeline.webp({ quality: BACKEND_IMAGE_QUALITY });
+      }
 
-    const outputBuffer = await pipeline.toBuffer();
-    if (!outputBuffer.length || outputBuffer.length >= input.sizeBytes) {
-      return passthrough(input);
-    }
+      const outputBuffer = await pipeline.toBuffer();
+      if (!outputBuffer.length || outputBuffer.length >= input.sizeBytes) {
+        return passthrough(input);
+      }
 
-    return {
-      buffer: outputBuffer,
-      originalName: replaceExtensionForMime(input.originalName, outputMime),
-      canonicalMimeType: outputMime,
-      sizeBytes: outputBuffer.length,
-      optimized: true
-    };
+      return {
+        buffer: outputBuffer,
+        originalName: replaceExtensionForMime(input.originalName, outputMime),
+        canonicalMimeType: outputMime,
+        sizeBytes: outputBuffer.length,
+        optimized: true
+      };
+    });
   } catch {
     return passthrough(input);
   }

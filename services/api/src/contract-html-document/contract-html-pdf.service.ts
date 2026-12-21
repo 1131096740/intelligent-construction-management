@@ -42,6 +42,8 @@ export interface ContractPdfAttachment {
   originalName: string;
   mimeType: string;
   buffer: Buffer;
+  /** When true, `buffer` is already a converted PDF (e.g. reused from Office preview cache). */
+  preConvertedPdf?: boolean;
 }
 
 export interface ContractHtmlPdfRenderOptions {
@@ -197,8 +199,11 @@ export function buildContractHtmlPrintDocument(html: string, options: ContractHt
 async function renderAppendixTitleOverlayPdf(
   title: string,
   pageWidth: number,
-  pageHeight: number
+  pageHeight: number,
+  options: { fontSize?: number; topMarginPt?: number } = {}
 ): Promise<Buffer> {
+  const fontSize = options.fontSize ?? 14;
+  const topMarginPt = options.topMarginPt ?? APPENDIX_MARGIN_PT;
   const doc = new PDFKitDocument({
     autoFirstPage: false,
     compress: true,
@@ -217,9 +222,9 @@ async function renderAppendixTitleOverlayPdf(
   doc.addPage({ size: [pageWidth, pageHeight], margin: 0 });
   doc
     .font("cn")
-    .fontSize(14)
+    .fontSize(fontSize)
     .fillColor("#000000")
-    .text(title, APPENDIX_MARGIN_PT, APPENDIX_MARGIN_PT, {
+    .text(title, APPENDIX_MARGIN_PT, topMarginPt, {
       width: pageWidth - APPENDIX_MARGIN_PT * 2,
       align: "center",
       lineBreak: false,
@@ -304,32 +309,74 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
     index: number
   ): Promise<void> {
     try {
-      const normalizedMime = attachment.mimeType.trim().toLowerCase();
+      const normalizedMime = attachment.mimeType.split(";", 1)[0].trim().toLowerCase();
       if (
         normalizedMime === "application/vnd.ms-excel" ||
         normalizedMime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       ) {
         const extension = normalizedMime === "application/vnd.ms-excel" ? "xls" : "xlsx";
         let convertedPdfBytes: Buffer;
-        try {
-          convertedPdfBytes = await this.officeToPdfConverter(attachment.buffer, extension);
-        } catch (error) {
-          if (error instanceof OoxmlSecurityError || error instanceof OfficeAttachmentValidationError) {
-            throw new BadRequestException(error.message);
+        if (attachment.preConvertedPdf) {
+          convertedPdfBytes = attachment.buffer;
+        } else {
+          try {
+            convertedPdfBytes = await this.officeToPdfConverter(attachment.buffer, extension);
+          } catch (error) {
+            if (error instanceof OoxmlSecurityError || error instanceof OfficeAttachmentValidationError) {
+              throw new BadRequestException(error.message);
+            }
+            if (error instanceof BadRequestException || error instanceof ServiceUnavailableException) {
+              throw error;
+            }
+            this.logger.error("合同 Excel 附件转换为 PDF 失败");
+            throw new ServiceUnavailableException("Excel 附件转换为 PDF 失败，请稍后重试或检查表格内容");
           }
-          if (error instanceof BadRequestException || error instanceof ServiceUnavailableException) {
-            throw error;
-          }
-          this.logger.error("合同 Excel 附件转换为 PDF 失败");
-          throw new ServiceUnavailableException("Excel 附件转换为 PDF 失败，请稍后重试或检查表格内容");
         }
         const source = await PDFDocument.load(convertedPdfBytes, { ignoreEncryption: true, updateMetadata: false });
-        const pageIndices = source.getPageIndices();
-        if (pdf.getPageCount() + pageIndices.length > MAX_CONTRACT_HTML_PDF_PAGES) {
+        const sourcePages = source.getPages();
+        if (pdf.getPageCount() + sourcePages.length > MAX_CONTRACT_HTML_PDF_PAGES) {
           throw new BadRequestException(`合同正文与附件总页数超过系统限制（最多 ${MAX_CONTRACT_HTML_PDF_PAGES} 页）`);
         }
-        const pages = await pdf.copyPages(source, pageIndices);
-        for (const page of pages) pdf.addPage(page);
+        const baseLabel = `附件${index}：${attachment.originalName.replace(/\.[^.]+$/u, "")}`;
+        const headerTopMarginPt = 14;
+        const headerHeightPt = 18;
+        const headerGapPt = 8;
+        const sideMarginPt = 16;
+        const bottomMarginPt = 16;
+        for (let pageIndex = 0; pageIndex < sourcePages.length; pageIndex += 1) {
+          const srcPage = sourcePages[pageIndex];
+          const { width: rawWidth, height: rawHeight } = srcPage.getSize();
+          const pageWidth = rawWidth > 0 ? rawWidth : A4_PORTRAIT_WIDTH_PT;
+          const pageHeight = rawHeight > 0 ? rawHeight : A4_PORTRAIT_HEIGHT_PT;
+          const label = sourcePages.length > 1
+            ? `${baseLabel}（${pageIndex + 1}/${sourcePages.length}）`
+            : baseLabel;
+          const titlePdfBytes = await renderAppendixTitleOverlayPdf(label, pageWidth, pageHeight, {
+            fontSize: 11,
+            topMarginPt: headerTopMarginPt
+          });
+          const [titleOverlay] = await pdf.embedPdf(titlePdfBytes, [0]);
+          if (!srcPage.node.Contents()) {
+            const [copiedPage] = await pdf.copyPages(source, [pageIndex]);
+            copiedPage.drawPage(titleOverlay, { x: 0, y: 0 });
+            pdf.addPage(copiedPage);
+            continue;
+          }
+          const [embeddedPage] = await pdf.embedPages([srcPage]);
+          const page = pdf.addPage([pageWidth, pageHeight]);
+          page.drawPage(titleOverlay, { x: 0, y: 0 });
+          const maxFrameWidth = Math.max(72, pageWidth - sideMarginPt * 2);
+          const maxFrameHeight = Math.max(
+            72,
+            pageHeight - headerTopMarginPt - headerHeightPt - headerGapPt - bottomMarginPt
+          );
+          const scale = Math.min(maxFrameWidth / embeddedPage.width, maxFrameHeight / embeddedPage.height);
+          const drawWidth = embeddedPage.width * scale;
+          const drawHeight = embeddedPage.height * scale;
+          const x = sideMarginPt + (maxFrameWidth - drawWidth) / 2;
+          const y = bottomMarginPt + (maxFrameHeight - drawHeight) / 2;
+          page.drawPage(embeddedPage, { x, y, width: drawWidth, height: drawHeight });
+        }
         return;
       }
       if (normalizedMime === "application/pdf") {

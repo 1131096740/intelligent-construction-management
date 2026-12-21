@@ -591,7 +591,7 @@ export function useSimpleContractWorkbench() {
   }
 
   async function submit() {
-    if (!hasCore.value || !hasSavedBody.value || !counterpartyScans.value.length) return;
+    if (!hasCore.value || !hasSavedBody.value) return;
     await run("submit", async () => {
       await persist();
       await uploadPending();

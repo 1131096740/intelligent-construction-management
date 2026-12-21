@@ -35,6 +35,7 @@ describe("FND-23 fund flow page", () => {
     expect(source).toContain("收付款对手方");
     expect(source).toContain("经办人");
     expect(source).toContain("JgLedgerSummaryCell");
+    expect(source).toContain("const pageSize = ref(100);");
   });
 
   it("is registered as a dedicated route and navigation entry", () => {

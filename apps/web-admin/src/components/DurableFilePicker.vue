@@ -52,7 +52,7 @@ const stagedGalleryItems = computed<InlineFileGalleryItem[]>(() =>
       sizeBytes: file.size,
       localFile,
       uploadState: file.bytes ? "pending" : "uploading",
-      uploadProgressText: file.bytes ? "待上传" : "原文件已保留，待处理",
+      uploadProgressText: file.bytes ? "待上传" : "已暂存本机，待处理",
       canDownload: Boolean(file.bytes),
       canRemove: !props.disabled && !busy.value
     };
@@ -102,23 +102,31 @@ async function selectFiles(event: Event) {
   const selected = Array.from(element.files ?? []);
   element.value = "";
   if (!selected.length || unavailable.value) return;
-  const extensions = props.accept.split(",").map((part) => part.trim().toLowerCase());
+  const extensions = props.accept.split(",").map((part) => part.trim().toLowerCase()).filter(Boolean);
+  const unsupported = selected.find((file) => !extensions.some((extension) => file.name.toLowerCase().endsWith(extension)));
+  if (unsupported) {
+    error.value = `${unsupported.name}：请使用支持的格式（${extensions.join(" / ")}）。本批未添加。`;
+    return;
+  }
   const owner = props.owner, scope = props.scope, request = generation;
-  busy.value = true; error.value = ""; compressionFeedback.value = ""; message.value = "正在处理并保留原文件，请稍候再关闭页面。"; publish();
+  busy.value = true; error.value = ""; compressionFeedback.value = "";
+  message.value = keepOriginal.value ? "正在处理并保留原文件，请稍候再关闭页面。" : "正在处理附件，请稍候再关闭页面。";
+  publish();
   try {
     const compressedResults = await smartCompressFiles(selected, {
       keepOriginal: keepOriginal.value
     });
     if (request !== generation) return;
     compressionFeedback.value = formatCompressionFeedback(compressedResults);
+    const hasCompressed = compressedResults.some((item) => item.compressed);
     const prepared = compressedResults.map((item) => item.file);
-    const invalid = prepared.find((file) => file.size > props.limitBytes || !extensions.some((extension) => file.name.toLowerCase().endsWith(extension)));
-    if (invalid) { error.value = `${invalid.name}：请使用支持的格式，单份不超过 ${formatFileSize(props.limitBytes)}。本批未添加。`; return; }
+    const oversized = prepared.find((file) => file.size > props.limitBytes);
+    if (oversized) { error.value = `${oversized.name}：单份不超过 ${formatFileSize(props.limitBytes)}。本批未添加。`; return; }
     await props.runMutation(() => store.stage(owner, scope, prepared));
     await refresh(owner, scope, request);
-    if (request === generation) message.value = "原文件已保留，正在检查重复附件。";
+    if (request === generation) message.value = hasCompressed ? "已暂存处理后的附件，正在检查重复附件。" : "原文件已保留，正在检查重复附件。";
   } catch (cause) {
-    if (request === generation) { error.value = formatUnknownApiError(cause, "原文件读取或保留失败，请检查文件仍可访问后重新选择。"); message.value = "本批附件尚未添加，请保留原文件并重试。"; }
+    if (request === generation) { error.value = formatUnknownApiError(cause, "附件读取或暂存失败，请检查文件仍可访问后重新选择。"); message.value = "本批附件尚未添加，请重新选择并重试。"; }
     return;
   }
   finally { busy.value = false; publish(); }
@@ -137,8 +145,13 @@ async function processFiles() {
         await refresh(owner, scope, request);
       }
     });
-    if (request === generation) message.value = pending.value ? "原文件已保留，返回后点“继续添加”。" : `已在本机保留 ${files.value.length} 份附件，保存草稿时上传。${duplicates ? `已跳过 ${duplicates} 份重复文件。` : ""}`;
-  } catch (cause) { if (request === generation) error.value = formatUnknownApiError(cause, "附件检查未完成，原文件已保留，请稍后继续添加。"); }
+    if (request === generation) {
+      const stagedLabel = compressionFeedback.value ? "已在本机暂存" : "已在本机保留";
+      message.value = pending.value
+        ? `${stagedLabel}待处理附件，返回后点“继续添加”。`
+        : `${stagedLabel} ${files.value.length} 份附件，保存草稿时上传。${duplicates ? `已跳过 ${duplicates} 份重复文件。` : ""}`;
+    }
+  } catch (cause) { if (request === generation) error.value = formatUnknownApiError(cause, "附件检查未完成，请稍后继续添加。"); }
   finally { busy.value = false; publish(); }
 }
 async function remove(file: PendingAttachment) {
@@ -213,7 +226,7 @@ onBeforeUnmount(() => { disposed = true; localBlobCache.clear(); });
       重新读取本机附件
     </t-button>
     <p role="status">
-      {{ message || (files.length ? `已恢复 ${files.length} 份本机附件，保存前请核对。` : '支持批量选择；请等原文件保留完成后再退出。') }}
+      {{ message || (files.length ? `已恢复 ${files.length} 份本机附件，保存前请核对。` : '支持批量选择；请等附件暂存完成后再退出。') }}
     </p>
     <t-alert
       v-if="error"

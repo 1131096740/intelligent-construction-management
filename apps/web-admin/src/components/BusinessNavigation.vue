@@ -69,6 +69,21 @@ function lowFrequencyCount(group: AdminNavigationGroup): number {
   return group.items.filter((item) => item.lowFrequency).length;
 }
 
+function groupBadgeCount(group: AdminNavigationGroup): number {
+  return group.items.reduce((sum, item) => {
+    const count = props.counts[item.path] ?? 0;
+    return count > 0 ? sum + count : sum;
+  }, 0);
+}
+
+function lowFrequencyBadgeCount(group: AdminNavigationGroup): number {
+  return group.items.reduce((sum, item) => {
+    if (!item.lowFrequency || item.path === props.activePath) return sum;
+    const count = props.counts[item.path] ?? 0;
+    return count > 0 ? sum + count : sum;
+  }, 0);
+}
+
 function isItemVisible(group: AdminNavigationGroup, item: AdminNavigationItem): boolean {
   if (!item.lowFrequency || props.collapsed) return true;
   if (expandedLowFrequencyGroups.value[group.label]) return true;
@@ -167,17 +182,29 @@ function iconForPath(path: string): JgNavIconName {
             class="business-navigation__group-toggle"
             variant="text"
             :aria-expanded="!collapsedGroups[group.label]"
-            :aria-label="`${collapsedGroups[group.label] ? '展开' : '收起'}${group.label}`"
+            :aria-label="
+              collapsedGroups[group.label]
+                ? `展开${group.label}${groupBadgeCount(group) > 0 ? `（${groupBadgeCount(group) > 99 ? '99+' : groupBadgeCount(group)}项待办）` : ''}`
+                : `收起${group.label}`
+            "
             @click="toggleGroup(group.label)"
           >
             <span class="business-navigation__group-toggle-inner">
               <span>{{ group.label }}</span>
-              <JgNavIcon
-                :class="{ 'is-open': !collapsedGroups[group.label] }"
-                class="business-navigation__chevron"
-                name="chevron-right"
-                :size="13"
-              />
+              <span class="business-navigation__toggle-meta">
+                <t-badge
+                  v-if="collapsedGroups[group.label] && groupBadgeCount(group) > 0"
+                  class="business-navigation__badge"
+                  :count="groupBadgeCount(group)"
+                  :max-count="99"
+                />
+                <JgNavIcon
+                  :class="{ 'is-open': !collapsedGroups[group.label] }"
+                  class="business-navigation__chevron"
+                  name="chevron-right"
+                  :size="13"
+                />
+              </span>
             </span>
           </t-button>
         </h2>
@@ -238,7 +265,7 @@ function iconForPath(path: string): JgNavIconName {
           :aria-label="
             expandedLowFrequencyGroups[group.label]
               ? `收起${group.label}的更多专项与历史`
-              : `展开${group.label}的更多专项与历史（${lowFrequencyCount(group)}）`
+              : `展开${group.label}的更多专项与历史（${lowFrequencyCount(group)}）${lowFrequencyBadgeCount(group) > 0 ? `，含${lowFrequencyBadgeCount(group) > 99 ? '99+' : lowFrequencyBadgeCount(group)}项待办` : ''}`
           "
           @click="toggleLowFrequency(group.label)"
         >
@@ -249,12 +276,20 @@ function iconForPath(path: string): JgNavIconName {
                 : `更多专项与历史（${lowFrequencyCount(group)}）`
             }}
           </span>
-          <JgNavIcon
-            :class="{ 'is-open': Boolean(expandedLowFrequencyGroups[group.label]) }"
-            class="business-navigation__chevron"
-            name="chevron-right"
-            :size="12"
-          />
+          <span class="business-navigation__toggle-meta">
+            <t-badge
+              v-if="!expandedLowFrequencyGroups[group.label] && lowFrequencyBadgeCount(group) > 0"
+              class="business-navigation__badge"
+              :count="lowFrequencyBadgeCount(group)"
+              :max-count="99"
+            />
+            <JgNavIcon
+              :class="{ 'is-open': Boolean(expandedLowFrequencyGroups[group.label]) }"
+              class="business-navigation__chevron"
+              name="chevron-right"
+              :size="12"
+            />
+          </span>
         </t-button>
       </div>
     </section>
@@ -343,6 +378,12 @@ function iconForPath(path: string): JgNavIconName {
   min-width: 0;
 }
 .business-navigation__badge {
+  flex: 0 0 auto;
+}
+.business-navigation__toggle-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
   flex: 0 0 auto;
 }
 .business-navigation__more-toggle {

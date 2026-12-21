@@ -278,7 +278,9 @@ describe("LedgerColumnSettings", () => {
     );
     expect(sfcSource).toContain("useFocusTrap");
     expect(sfcSource).toContain('role="dialog"');
-    expect(sfcSource).toContain('aria-modal="true"');
+    expect(sfcSource).not.toContain('aria-modal="true"');
+    expect(sfcSource).not.toContain("returnFocusRef");
+    expect(sfcSource).toContain("focusTrap.deactivate(false)");
     expect(sfcSource).toContain('placement="bottom-right"');
     expect(sfcSource).toMatch(/name:\s*"flip",\s*enabled:\s*true/);
     expect(sfcSource).toContain("top: 64");

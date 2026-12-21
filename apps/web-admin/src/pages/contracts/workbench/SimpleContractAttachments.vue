@@ -190,7 +190,7 @@ const props = defineProps<{
   disabled?: boolean;
   readonly?: boolean;
   allowExcel?: boolean;
-  fetchBlob?: (fileId: string) => Promise<Blob>;
+  fetchBlob?: (fileId: string, download?: boolean) => Promise<Blob>;
   emptyText?: string;
 }>();
 const emit = defineEmits<{ upload: [files: File[]]; remove: [id: string] }>();
@@ -268,8 +268,9 @@ async function preview(file: Item) {
     const blob = file.local
       ?? await (props.fetchBlob ? props.fetchBlob(file.id) : fetchSimpleContractFileBlob(props.versionId, file.id));
     if (current.value?.id !== file.id) return;
-    previewImage.value = /^image\/(jpeg|png|webp)$/iu.test(blob.type);
-    if (!previewImage.value && blob.type !== "application/pdf") throw new Error("附件格式不支持预览");
+    const normalizedType = blob.type.split(";", 1)[0].trim().toLowerCase();
+    previewImage.value = /^image\/(jpeg|png|webp)$/iu.test(normalizedType);
+    if (!previewImage.value && normalizedType !== "application/pdf") throw new Error("附件格式不支持预览");
     previewBlob.value = blob;
     previewUrl.value = URL.createObjectURL(blob);
   } catch (failure) {
@@ -287,7 +288,7 @@ async function downloadFile(file: Item) {
   downloadingFileId.value = file.id;
   try {
     const blob = props.fetchBlob
-      ? await props.fetchBlob(file.id)
+      ? await props.fetchBlob(file.id, true)
       : await fetchSimpleContractFileBlob(props.versionId, file.id, true);
     saveBlob(blob, file.originalName || "附件原件");
     toastSuccess("文件已开始下载");

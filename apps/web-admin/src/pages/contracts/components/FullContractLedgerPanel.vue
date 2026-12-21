@@ -312,6 +312,8 @@
 import {
   hasNavigationEntryAccess,
   type ContractRelationship,
+  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
+  PROJECT_OVERVIEW_READ_ROLE_KEYS,
   type ContractRelationshipLedger,
   type ContractRelationshipLedgerRow
 } from "@jiangkong/shared-domain";
@@ -351,6 +353,15 @@ defineProps<{
 }>();
 
 const auth = useAuthStore();
+const OPERATING_PROFILE_READ_ROLES = new Set<string>([
+  ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
+  ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
+  "contract_staff"
+]);
+const canReadOperatingProfile = computed(() => {
+  const roles = [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])];
+  return roles.some((role) => OPERATING_PROFILE_READ_ROLES.has(role));
+});
 const canAccessSignedContractRecord = computed(() =>
   hasNavigationEntryAccess("signed_contract_record", auth.user?.roleKeys, auth.user?.globalRoleKeys)
 );
@@ -670,7 +681,7 @@ watch(
   () => filters.projectId,
   async (nextProjectId) => {
     const seq = ++projectProfileSeq;
-    if (!nextProjectId) {
+    if (!nextProjectId || !canReadOperatingProfile.value) {
       isSelectedProjectSelfOperated.value = false;
       return;
     }
@@ -745,24 +756,29 @@ async function loadLedger() {
           .map((row) => row.projectId)
       )
     );
-    if (missingOwnerProjectIds.length) {
-      const profiles = await Promise.allSettled(
-        missingOwnerProjectIds.map(async (projectId) => {
-          const profile = await fetchProjectOperatingProfile(projectId);
-          const name =
-            profile.generalContractorCompany?.name?.trim() ||
-            profile.constructionEnterprise?.name?.trim() ||
-            "";
-          return [projectId, name] as const;
-        })
+    if (canReadOperatingProfile.value && missingOwnerProjectIds.length) {
+      const uncachedProjectIds = missingOwnerProjectIds.filter(
+        (projectId) => !(projectId in projectContractorNameByProjectId.value)
       );
-      const nextMap = { ...projectContractorNameByProjectId.value };
-      for (const entry of profiles) {
-        if (entry.status === "fulfilled" && entry.value[1]) {
-          nextMap[entry.value[0]] = entry.value[1];
+      if (uncachedProjectIds.length) {
+        const profiles = await Promise.allSettled(
+          uncachedProjectIds.map(async (projectId) => {
+            const profile = await fetchProjectOperatingProfile(projectId);
+            const name =
+              profile.generalContractorCompany?.name?.trim() ||
+              profile.constructionEnterprise?.name?.trim() ||
+              "";
+            return [projectId, name] as const;
+          })
+        );
+        const nextMap = { ...projectContractorNameByProjectId.value };
+        for (const entry of profiles) {
+          if (entry.status === "fulfilled" && entry.value[1]) {
+            nextMap[entry.value[0]] = entry.value[1];
+          }
         }
+        projectContractorNameByProjectId.value = nextMap;
       }
-      projectContractorNameByProjectId.value = nextMap;
     }
   } catch (failure) {
     loadError.value = formatUnknownApiError(failure, "读取全口径合同总台账失败，请稍后重试");

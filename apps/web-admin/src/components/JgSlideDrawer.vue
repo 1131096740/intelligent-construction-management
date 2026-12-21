@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import JgModalDialog from "./JgModalDialog.vue";
 
-export type JgSlideDrawerSize = "medium" | "large";
+export type JgSlideDrawerSize = "medium" | "large" | "wide" | "xl";
 
 const props = withDefaults(
   defineProps<{
@@ -42,8 +42,16 @@ const emit = defineEmits<{
 }>();
 
 const modalRef = ref<{ requestClose?: () => void }>();
+const modalSize = computed(() =>
+  props.size === "wide" || props.size === "xl" ? "large" : props.size
+);
+const sizeClass = computed(() => {
+  if (props.size === "wide") return "jg-slide-drawer--wide";
+  if (props.size === "xl") return "jg-slide-drawer--xl";
+  return "";
+});
 const mergedDialogClass = computed(() =>
-  ["jg-slide-drawer", props.drawerClass].filter(Boolean).join(" ")
+  ["jg-slide-drawer", sizeClass.value, props.drawerClass].filter(Boolean).join(" ")
 );
 defineExpose({
   requestClose: () => modalRef.value?.requestClose?.()
@@ -56,7 +64,7 @@ defineExpose({
     :visible="visible"
     :title="title"
     :subtitle="subtitle"
-    :size="size"
+    :size="modalSize"
     :dirty="dirty"
     :busy="busy"
     :close-on-overlay-click="closeOnOverlayClick"
@@ -119,5 +127,17 @@ defineExpose({
   justify-content: flex-end;
   gap: var(--jg-space-sm);
   width: 100%;
+}
+
+@media (min-width: 768px) {
+  :global(.t-dialog__ctx.jg-modal-dialog-ctx.jg-slide-drawer--wide .t-dialog.jg-modal-dialog) {
+    width: min(1280px, 96vw) !important;
+    max-width: 96vw;
+  }
+
+  :global(.t-dialog__ctx.jg-modal-dialog-ctx.jg-slide-drawer--xl .t-dialog.jg-modal-dialog) {
+    width: min(1440px, 96vw) !important;
+    max-width: 96vw;
+  }
 }
 </style>

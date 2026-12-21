@@ -12,6 +12,7 @@ import { ContractReadService } from "../contract/contract-read.service";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { contractRichBodyObjectPrefix } from "../file/contract-rich-body-file";
+import { resolveOfficePreviewExtension } from "../file/office-preview-pdf";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import {
   readRichBodyDocument, recordValue, RICH_BODY_KEY, RICH_BODY_MAX_LENGTH,
@@ -234,6 +235,20 @@ export class ContractHtmlDocumentService {
 
     const attachments: ContractPdfAttachment[] = [];
     for (const file of snapshot.qualificationFiles) {
+      const officeExtension = resolveOfficePreviewExtension(file);
+      if (
+        (officeExtension === "xls" || officeExtension === "xlsx") &&
+        typeof this.files.getOfficePreviewPdfBuffer === "function"
+      ) {
+        const previewPdf = await this.files.getOfficePreviewPdfBuffer(file.id);
+        attachments.push({
+          originalName: file.originalName,
+          mimeType: file.mimeType,
+          buffer: previewPdf,
+          preConvertedPdf: true
+        });
+        continue;
+      }
       const stored = await this.files.getFileBuffer(file.id);
       attachments.push({ originalName: file.originalName, mimeType: file.mimeType, buffer: stored.buffer });
     }

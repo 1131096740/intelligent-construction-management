@@ -74,30 +74,26 @@ describe("temporary-contract-advance-list.config", () => {
     );
     expect(prefs.sort.value).toEqual({ key: "createdAt", direction: "desc" });
 
-    // 首屏精简展示核心决策列（1280px 屏内直读关键金额/预计补签日/状态），次要列默认收入列设置可按需勾选
+    // 恢复已实付、当前待办人、经办人、提交时间等高频决策列为默认可见
     expect(prefs.visibleColumnKeys.value).toEqual([
       "code",
       "projectName",
       "payeeNameSnapshot",
       "expectedSignDate",
       "approvedOrRequested",
+      "paidAmountCents",
       "openBalanceCents",
       "statusLabel",
+      "currentHandler",
+      "applicantName",
+      "createdAt",
       "actions"
     ]);
-    const defaultTotalWidth = TEMPORARY_CONTRACT_ADVANCE_COLUMNS
-      .filter((col) => col.required || col.defaultVisible !== false)
-      .reduce((sum, col) => sum + Number(col.defaultWidth ?? 0), 0);
-    expect(defaultTotalWidth).toBeLessThanOrEqual(1120);
     // 次要列在列设置中随时可勾选
     for (const optionalKey of [
       "payerCompanyNameSnapshot",
       "expectedContractSummary",
       "urgencyReason",
-      "paidAmountCents",
-      "currentHandler",
-      "applicantName",
-      "createdAt",
       "updatedAt"
     ]) {
       expect(prefs.visibleColumnKeys.value).not.toContain(optionalKey);

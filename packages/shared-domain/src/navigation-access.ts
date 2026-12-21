@@ -210,10 +210,8 @@ const BUSINESS_PARTY_SIDEBAR_ROLE_KEYS = BUSINESS_SIDEBAR_ROLE_KEYS.filter(
     role !== "engineering_department_member"
 ) as readonly RoleKey[];
 
-/** 具备全局搜索侧栏入口的岗位（普通员工可直接使用顶栏 ⌘K 搜索）。 */
-const GLOBAL_SEARCH_SIDEBAR_ROLE_KEYS = ROLE_KEYS.filter(
-  (role) => role !== "employee"
-) as readonly RoleKey[];
+/** 具备全局搜索侧栏入口的岗位（全角色含普通员工均可按自身数据范围检索）。 */
+const GLOBAL_SEARCH_SIDEBAR_ROLE_KEYS = ROLE_KEYS;
 
 /**
  * 固定业务入口 → 所需岗位/能力。

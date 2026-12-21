@@ -587,8 +587,8 @@ import { formatBeijingDateTime } from "../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { formatYuanDisplay } from "../../lib/money";
 import {
-  formatCentsBigIntYuan,
-  sumDisplayAmounts
+  formatTenThousandthsBigIntYuan,
+  sumDisplayAmountsScaled
 } from "../../lib/ledger-totals";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
@@ -765,7 +765,7 @@ const activeContractColumns = computed(() =>
 );
 const contractTablePrefs = useTablePreferences<ContractLedgerRow & ContractLifecycleLedgerRow>({
   pageId: "contract-ledger",
-  schemaVersion: 3,
+  schemaVersion: 4,
   userId: () => auth.user?.id,
   columns: activeContractColumns,
   defaultSort: CONTRACT_LEDGER_DEFAULT_SORT
@@ -814,14 +814,14 @@ function resolveContractRowRelationshipLabel(row: ContractLedgerRow & ContractLi
 
 const contractPageFootData = computed(() => {
   if (!displayedRows.value.length) return [];
-  const { totalCents, count } = sumDisplayAmounts(
+  const { totalTenThousandths, count } = sumDisplayAmountsScaled(
     displayedRows.value.map((row) => formatContractRowAmount(row.amount))
   );
   const firstColKey = String(contractTablePrefs.resolvedColumns.value[0]?.colKey ?? "contractNo");
   return [
     {
       [firstColKey]: `本页合计（${displayedRows.value.length} 笔）`,
-      amount: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
+      amount: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
     }
   ];
 });
@@ -1041,13 +1041,13 @@ function mobileContractFacts(row: ContractLedgerRow & ContractLifecycleLedgerRow
   if (relationship && relationship !== "—") {
     facts.push({ key: "contractRelationshipLabel", label: "合同分类", value: relationship });
   }
-  if (visibleContractColumnKeys.value.includes("partyA") && (row.partyA || row.signingParty)) {
+  if (row.partyA || row.signingParty) {
     facts.push({ key: "partyA", label: "甲方", value: row.partyA || row.signingParty });
   }
-  if (visibleContractColumnKeys.value.includes("partyB") && (row.partyB || row.counterparty)) {
+  if (row.partyB || row.counterparty) {
     facts.push({ key: "partyB", label: "乙方", value: row.partyB || row.counterparty });
   }
-  if (visibleContractColumnKeys.value.includes("initiatorName") && row.initiatorName) {
+  if (row.initiatorName) {
     facts.push({ key: "initiatorName", label: "经办人", value: row.initiatorName });
   }
   if (row.updatedAt) {

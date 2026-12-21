@@ -80,6 +80,9 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     expect(source).toContain('role="dialog"');
     expect(source).toContain('aria-modal="true"');
     expect(source).toContain("work-notices__popup--header");
+    expect(source).toContain('attach="body"');
+    expect(source).toContain(":global(.work-notices__popup--header .work-notices__list)");
+    expect(source).toContain("var(--jg-visible-height, 100dvh)");
     expect(source).toContain("width: calc(100vw - 24px);");
     expect(source).toContain("padding: 12");
   });

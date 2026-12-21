@@ -56,7 +56,16 @@ const OWNER_CONTRACT_FILE_READ_ROLES = new Set([
   "finance_staff",
   "finance_accountant",
   "finance_director",
-  "chairman"
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "project_manager",
+  "budget_director",
+  "budget_staff",
+  "material_director",
+  "material_staff",
+  "comprehensive_director",
+  "comprehensive_staff"
 ]);
 const canReadOwnerContractFiles = computed(() => {
   const activeUser = getActivePinia() ? useAuthStore().user : null;

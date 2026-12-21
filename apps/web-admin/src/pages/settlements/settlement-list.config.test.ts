@@ -112,10 +112,13 @@ describe("settlement ledger page configuration", () => {
     expect(defaultDefs[defaultDefs.length - 1]?.fixed).toBe("right");
     const statusCol = defaultDefs.find((col) => col.key === "currentNode");
     expect(Number(statusCol?.defaultWidth)).toBeGreaterThanOrEqual(156);
-    const widthUpToAmount = defaultDefs
-      .slice(0, defaultDefs.findIndex((col) => col.key === "amount") + 1)
-      .reduce((sum, col) => sum + Number(col.defaultWidth ?? 0), 0);
-    expect(widthUpToAmount).toBeLessThanOrEqual(820);
+    expect(Number(defaultDefs.find((col) => col.key === "settlementNo")?.defaultWidth)).toBeGreaterThanOrEqual(184);
+    expect(Number(defaultDefs.find((col) => col.key === "project")?.defaultWidth)).toBeGreaterThanOrEqual(220);
+    expect(Number(defaultDefs.find((col) => col.key === "contractName")?.defaultWidth)).toBeGreaterThanOrEqual(220);
+    expect(Number(defaultDefs.find((col) => col.key === "counterparty")?.defaultWidth)).toBeGreaterThanOrEqual(196);
+    expect(Number(defaultDefs.find((col) => col.key === "period")?.defaultWidth)).toBeGreaterThanOrEqual(120);
+    expect(Number(defaultDefs.find((col) => col.key === "pendingOwner")?.defaultWidth)).toBeGreaterThanOrEqual(168);
+    expect(Number(defaultDefs.find((col) => col.key === "initiatorName")?.defaultWidth)).toBeGreaterThanOrEqual(112);
 
     expect(DEFAULT_SETTLEMENT_LEDGER_SORT).toEqual({
       key: "createdAt",

@@ -11,12 +11,6 @@ html {
   scroll-padding-top: calc(var(--jg-layout-header-height) + var(--jg-space-md));
 }
 
-@media (max-width: 767px) {
-  html {
-    scroll-padding-bottom: 80px;
-  }
-}
-
 body {
   margin: 0;
   overflow-x: clip;
@@ -214,6 +208,34 @@ body {
   background: var(--jg-color-bg-muted);
 }
 
+/* 全局收口 TDesign 表格、局部加载、分隔线、拖拽线与吸底滚动条层级至 <= 36（严格低于汇总栏 37 / 批量栏 38 / 手机悬浮条 39 / 顶栏 40） */
+.t-table .t-table__footer:not(.t-table__footer--fixed) {
+  position: static;
+  z-index: auto;
+}
+
+.t-table .t-table__footer.t-table__footer--fixed,
+.t-table .t-table__header.t-table__header--fixed,
+.t-table .t-table__affixed-footer-elm {
+  z-index: var(--jg-z-table-sticky);
+}
+
+.t-table .t-table__virtual-scroll-header,
+.t-table .t-table__affixed-header-elm-wrap,
+.t-table .t-table__affixed-header-elm,
+.t-table .t-table__row--fixed-top,
+.t-table .t-table__row--fixed-bottom,
+.t-table .t-table__scroll-bar-divider,
+.t-table.t-table .t-table__resize-line,
+.t-table.t-table .t-loading--full,
+.t-table .t-affix {
+  z-index: var(--jg-z-table-sticky-fixed);
+}
+
+.t-loading--full:not(.t-loading__fullscreen) {
+  z-index: var(--jg-z-table-sticky-fixed);
+}
+
 .jg-table-region .t-table__content > table {
   inline-size: 100%;
   font-variant-numeric: tabular-nums;
@@ -356,7 +378,8 @@ body {
 }
 
 .t-drawer__body .t-table .t-affix:has(> .t-table__scrollbar--obvious),
-.t-dialog__body .t-table .t-affix:has(> .t-table__scrollbar--obvious) {
+.t-dialog__body .t-table .t-affix:has(> .t-table__scrollbar--obvious),
+.jg-fullscreen-page .t-table .t-affix:has(> .t-table__scrollbar--obvious) {
   position: static;
   top: auto !important;
   height: auto !important;
@@ -364,7 +387,8 @@ body {
 }
 
 .t-drawer__body .t-table .t-affix:has(> .t-table__scrollbar--obvious) + div,
-.t-dialog__body .t-table .t-affix:has(> .t-table__scrollbar--obvious) + div {
+.t-dialog__body .t-table .t-affix:has(> .t-table__scrollbar--obvious) + div,
+.jg-fullscreen-page .t-table .t-affix:has(> .t-table__scrollbar--obvious) + div {
   display: none;
 }
 
