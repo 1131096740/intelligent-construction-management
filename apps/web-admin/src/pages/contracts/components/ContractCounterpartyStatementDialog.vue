@@ -5,7 +5,8 @@
     width="min(980px, 96vw)"
     :footer="false"
     :close-on-overlay-click="false"
-    class="jg-statement-dialog"
+    attach="body"
+    :class="['jg-statement-dialog', { 'jg-statement-dialog--visible': visible }]"
     @update:visible="(val: boolean) => emit('update:visible', val)"
   >
     <div class="jg-statement-toolbar">

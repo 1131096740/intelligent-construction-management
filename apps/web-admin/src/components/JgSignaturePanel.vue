@@ -34,6 +34,7 @@
     <t-dialog
       :visible="visible"
       mode="full-screen"
+      attach="body"
       dialog-class-name="jg-signature-dialog"
       :header="false"
       :footer="false"

@@ -951,6 +951,7 @@ onBeforeUnmount(() => {
       v-model:visible="viewerVisible"
       v-model:index="viewerIndex"
       :images="viewerImageUrls"
+      :z-index="2550"
       close-on-esc-keydown
     />
   </section>

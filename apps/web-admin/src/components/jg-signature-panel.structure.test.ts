@@ -23,6 +23,11 @@ describe("JgSignaturePanel", () => {
     expect(source).toContain('ctx.strokeStyle = "black"');
   });
 
+  it("attaches the full-screen signature dialog to body so ancestor backdrop-filter cannot clip it", () => {
+    expect(source).toContain('mode="full-screen"');
+    expect(source).toContain('attach="body"');
+  });
+
   it("keeps QR handoff unfolded with countdown, regenerate button, copy link, and matching guide copy", () => {
     const handoffSource = readFileSync(new URL("./JgSignatureHandoff.vue", import.meta.url), "utf8");
     const settingsSource = readFileSync(new URL("../pages/settings/SettingsPage.vue", import.meta.url), "utf8");

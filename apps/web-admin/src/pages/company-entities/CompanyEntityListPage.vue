@@ -430,7 +430,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  z-index: 20;
+  z-index: var(--jg-z-summary-bar);
   width: min(340px, 86vw);
   margin: 0;
   padding: 10px 12px;

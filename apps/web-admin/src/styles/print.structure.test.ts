@@ -64,5 +64,17 @@ describe("executive @media print stylesheet (#675 M3)", () => {
     expect(printCss).toContain("data:image/svg+xml");
     expect(printCss).toContain("建工智管 · 内部受控资料 · 严禁外传");
     expect(printCss).toContain("print-color-adjust: exact");
+    expect(printCss).toContain(".t-affix");
+    expect(printCss).toContain(".t-table__scrollbar--obvious");
+    expect(printCss).toContain(".t-table__footer");
+    expect(printCss).toContain(".t-table__header--fixed");
+    expect(printCss).toContain(".t-table__row--fixed-top");
+    expect(printCss).toContain(".t-table__row--fixed-bottom");
+    expect(printCss).toContain(".jg-detail-tabs");
+    expect(printCss).toContain(".workbench-header");
+    expect(printCss).toContain(".takeover-header--sticky");
+    expect(printCss).toContain(".jg-batch-selection-bar");
+    expect(printCss).toContain(".jg-modal-dialog__footer");
+    expect(printCss).toContain("body:has(.jg-statement-dialog--visible) > :not(.jg-statement-dialog--visible)");
   });
 });

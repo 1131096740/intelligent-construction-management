@@ -83,6 +83,58 @@ describe("responsive layout foundation", () => {
     expect(layout).toContain("z-index: var(--jg-z-table-sticky-fixed);");
   });
 
+  it("caps TDesign table/loading/affix layers below summary/batch/sticky/header and fixes overflow/safe-area regressions", () => {
+    const adminLayout = source("./AdminLayout.vue");
+    const batchBar = source("../components/BatchSelectionActionBar.vue");
+    const modalDialog = source("../components/JgModalDialog.vue");
+    const takeover = source("../pages/contracts/ContractTakeoverPage.vue");
+    const auditPage = source("../pages/audit/AuditLogPage.vue");
+    const orgPage = source("../pages/organization/OrganizationManagementPage.vue");
+    const companyPage = source("../pages/company-entities/CompanyEntityListPage.vue");
+    const statementDialog = source("../pages/contracts/components/ContractCounterpartyStatementDialog.vue");
+
+    // Non-fixed table footer stays static; fixed/virtual/affixed/divider/resize/loading/affix stay <= 36
+    expect(layout).toContain(".t-table .t-table__footer:not(.t-table__footer--fixed)");
+    expect(layout).toContain(".t-table .t-table__footer.t-table__footer--fixed");
+    expect(layout).toContain(".t-table .t-table__header.t-table__header--fixed");
+    expect(layout).toContain(".t-table .t-table__virtual-scroll-header");
+    expect(layout).toContain(".t-table .t-table__scroll-bar-divider");
+    expect(layout).toContain(".t-table.t-table .t-table__resize-line");
+    expect(layout).toContain(".t-table.t-table .t-loading--full");
+    expect(layout).toContain(".t-loading--full:not(.t-loading__fullscreen)");
+    expect(layout).toContain(".t-table .t-affix");
+    expect(layout).toContain(".jg-fullscreen-page .t-table .t-affix:has(> .t-table__scrollbar--obvious)");
+
+    // Never isolate .content (189 dialogs render in-place without attach="body")
+    const contentBlock = adminLayout.match(/\.content\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(contentBlock).not.toContain("isolation:");
+    expect(contentBlock).not.toMatch(/\bz-index\s*:/u);
+
+    // Header height token aligned across desktop (52px), mobile (56px), and scroll-padding-bottom moved to .content
+    expect(tokens).toContain("--jg-layout-header-height: 56px;");
+    expect(layout).not.toContain("scroll-padding-bottom: 80px;");
+    expect(adminLayout).toContain("scroll-padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-lg-plus));");
+    expect(adminLayout).toContain("height: var(--jg-layout-header-height);");
+
+    // .jg-ledger-card uses overflow: clip so BatchSelectionActionBar stays sticky without double mobile bottom offset
+    expect(tokens).toMatch(/\.jg-ledger-card\s*\{[^}]*overflow:\s*clip;/u);
+    expect(batchBar).not.toContain("var(--jg-layout-mobile-bottom-nav-height, 60px)");
+
+    // JgModalDialog avoids double safe-area inset and zeroes safe-area padding when keyboard is open
+    expect(modalDialog).toContain("padding-bottom: 0;");
+    expect(modalDialog).toContain('html[data-keyboard="open"] .t-dialog__ctx.jg-modal-dialog-ctx .t-dialog.jg-modal-dialog');
+
+    // Sticky headers and rules popovers align below header and above table stickies
+    expect(takeover).toContain("top: var(--jg-layout-header-height); z-index: var(--jg-z-summary-bar);");
+    for (const page of [auditPage, orgPage, companyPage]) {
+      expect(page).toContain("z-index: var(--jg-z-summary-bar);");
+    }
+
+    // Counterparty statement dialog attaches to body and exposes visible class for print stylesheet
+    expect(statementDialog).toContain('attach="body"');
+    expect(statementDialog).toContain("jg-statement-dialog--visible");
+  });
+
   it("uses container-responsive shared business components", () => {
     for (const component of [
       "../components/JgPageHeader.vue",

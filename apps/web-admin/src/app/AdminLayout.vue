@@ -1052,9 +1052,11 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 <style scoped>
 .admin-shell { width: 100%; min-height: 100vh; background: var(--jg-color-bg-surface); color: var(--jg-color-text-primary); font-family: var(--jg-font-family-sans); }
 .brand {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--jg-space-sm-plus);
+  height: var(--jg-layout-header-height);
   min-height: var(--jg-layout-header-height);
   padding: 0 var(--jg-space-lg);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
@@ -1070,9 +1072,9 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   align-items: center;
   flex-wrap: nowrap;
   gap: var(--jg-space-sm) var(--jg-space-md);
-  padding: var(--jg-space-sm) var(--jg-layout-content-padding);
+  padding: 0 var(--jg-layout-content-padding);
   min-height: var(--jg-layout-header-height);
-  height: auto;
+  height: var(--jg-layout-header-height);
   background: var(--jg-color-bg-surface);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   position: sticky;
@@ -1269,7 +1271,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   .header-divider { display: none; }
   .header-tools { gap: var(--jg-space-xs); margin-inline-start: 0; }
   .main-shell { position: fixed; inset-inline: 0; top: var(--jg-visible-top, 0px); height: var(--jg-visible-height, 100dvh); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-  .header { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 56px; padding: var(--jg-space-xs) var(--jg-space-md); gap: var(--jg-space-sm); }
+  .header { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; height: var(--jg-layout-header-height); min-height: var(--jg-layout-header-height); padding: var(--jg-space-xs) var(--jg-space-md); gap: var(--jg-space-sm); }
   .header-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .header-user { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
   .header-user__text {
@@ -1279,7 +1281,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .content { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: var(--jg-space-md) var(--jg-layout-content-padding-compact) calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-xl) + env(safe-area-inset-bottom)); }
+  .content { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; scroll-padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-lg-plus)); padding: var(--jg-space-md) var(--jg-layout-content-padding-compact) calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-xl) + env(safe-area-inset-bottom)); }
   .mobile-bottom { box-sizing: border-box; flex: 0 0 auto; display: flex; align-items: center; height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); min-height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) calc(var(--jg-space-xs) + env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
   .mobile-bottom .t-button { flex: 1; box-sizing: border-box; height: 48px; padding: var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
   .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }

@@ -905,7 +905,7 @@ async function refreshPage() {
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  z-index: 20;
+  z-index: var(--jg-z-summary-bar);
   width: min(360px, 86vw);
   margin: 0;
   padding: 10px 12px;

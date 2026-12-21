@@ -1297,7 +1297,7 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  z-index: 20;
+  z-index: var(--jg-z-summary-bar);
   width: min(380px, 88vw);
   margin: 0;
   padding: 12px 16px 12px 28px;
