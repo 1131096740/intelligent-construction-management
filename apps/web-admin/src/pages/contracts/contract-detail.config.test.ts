@@ -292,10 +292,10 @@ describe("contract detail page configuration", () => {
       normalizeAndFilterContractChainLinks(rawLinks, ["chairman"], ["chairman"]).map((l) => l.to)
     ).toEqual(["/合同工作台", "/结算工作台", "/资料库", "/审计日志"]);
 
-    // project_manager has contract_workbench & settlement_workbench; NO archives, NO audit_logs
+    // project_manager has contract_workbench, settlement_workbench, archives (project-scoped); NO audit_logs
     expect(
       normalizeAndFilterContractChainLinks(rawLinks, ["project_manager"], []).map((l) => l.to)
-    ).toEqual(["/合同工作台", "/结算工作台"]);
+    ).toEqual(["/合同工作台", "/结算工作台", "/资料库"]);
 
     // specific settlement detail link stays visible and canonicalized
     expect(

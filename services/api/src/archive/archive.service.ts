@@ -1,7 +1,6 @@
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
 import { sensitiveBusinessReadAllowedBatch } from "../auth/sensitive-business-read";
 import {
-  ARCHIVE_READ_ROLE_KEYS,
   CONTRACT_RELATIONSHIP_LABELS,
   downstreamContractRelationship,
   type RoleKey
@@ -17,20 +16,6 @@ import {
 
 type ArchiveTone = "default" | "primary" | "warning" | "success";
 type ArchiveDomain = "contract_chain" | "non_contract";
-
-/**
- * 后端档案资料库生效读权岗位（暂在 API 层补充综合部与项目经理；待 shared-domain
- * `ARCHIVE_READ_ROLE_KEYS` 同步对齐后可直接复用）。
- * 注意：`project_manager` 仅在项目任职范围内生效，不具备全局读权。
- */
-export const EFFECTIVE_ARCHIVE_READ_ROLE_KEYS: readonly RoleKey[] = [
-  ...new Set<RoleKey>([
-    ...ARCHIVE_READ_ROLE_KEYS,
-    "comprehensive_director",
-    "comprehensive_staff",
-    "project_manager"
-  ])
-];
 
 const FULL_ARCHIVE_GLOBAL_ROLES = new Set<RoleKey>([
   "chairman",

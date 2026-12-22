@@ -1,3 +1,4 @@
+import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { BadRequestException, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, StreamableFile } from "@nestjs/common";
 import type { Readable } from "node:stream";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -7,10 +8,10 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { ArchiveBundleService } from "./archive-bundle.service";
-import { ArchiveService, EFFECTIVE_ARCHIVE_READ_ROLE_KEYS } from "./archive.service";
+import { ArchiveService } from "./archive.service";
 
 @Controller("archives")
-@RequireScopedPositions(...EFFECTIVE_ARCHIVE_READ_ROLE_KEYS)
+@RequireScopedPositions(...ARCHIVE_READ_ROLE_KEYS)
 export class ArchiveController {
   constructor(
     private readonly archives: ArchiveService,

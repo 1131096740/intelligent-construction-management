@@ -1,5 +1,5 @@
+import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
-import { EFFECTIVE_ARCHIVE_READ_ROLE_KEYS } from "./archive.service";
 import type { FileObject, Prisma } from "@prisma/client";
 import type { Readable } from "node:stream";
 import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
@@ -168,7 +168,7 @@ export class ArchiveBundleService {
       throw new ForbiddenException("当前账号无权下载该项目的归档资料");
     }
     const { globalRoleKeys, projectRoleKeys } = await this.visibility.effectiveRoleScopes(actorUserId, projectId);
-    if (!EFFECTIVE_ARCHIVE_READ_ROLE_KEYS.some((role) =>
+    if (!ARCHIVE_READ_ROLE_KEYS.some((role) =>
       globalRoleKeys.includes(role) || projectRoleKeys.includes(role)
     )) throw new ForbiddenException("当前账号缺少该项目的档案下载岗位权限");
     return { id: actorUserId, name: actor.name, phone: actor.phone ?? null };

@@ -463,6 +463,12 @@ describe("Wave 1 (2.6) — 资金口径、500/403/400止血与22岗位权限矩�
       paymentRequest: { findMany: jest.fn().mockResolvedValue([{ id: "pr-1", projectId: "p-1", code: "FK-2026-006", contractVersionId: "v-1" }]) },
       projectExpense: { findMany: jest.fn().mockResolvedValue([]) },
       contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+      pdfDocument: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentInvoice: { findMany: jest.fn().mockResolvedValue([]) },
+      invoiceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      noInvoiceConfirmation: { findMany: jest.fn().mockResolvedValue([]) },
+      invoiceExceptionConfirmation: { findMany: jest.fn().mockResolvedValue([]) },
       project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "示范项目" }]) },
       fileObject: { findMany: jest.fn().mockResolvedValue([{ id: "file-v1", originalName: "FK-2026-006-凭证.pdf", sizeBytes: 1024, storageStatus: "active" }]) },
       $queryRaw: jest.fn().mockResolvedValue([])
@@ -474,13 +480,22 @@ describe("Wave 1 (2.6) — 资金口径、500/403/400止血与22岗位权限矩�
     expect(voucherRow?.canDownload).toBe(true);
     expect(voucherRow?.disabledReason).toBeNull();
 
+    // comprehensive_staff is part of the aligned 10-role sensitive read & 11-role archive read set
+    const compStaffListed = await new ArchiveService({
+      ...archivePrisma,
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-cs", key: "comprehensive_staff" }]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-cs", projectId: null }]) }
+    } as never).listRecent(50, ["p-1"], {}, "u-cs");
+    const compStaffVoucher = compStaffListed.rows.find((row) => row.documentType === "付款凭证");
+    expect(compStaffVoucher?.canDownload).toBe(true);
+    expect(compStaffVoucher?.disabledReason).toBeNull();
+
     // Non-authorized roles cannot download others' payment vouchers or payment archive records
     for (const deniedRole of [
       "engineering_foreman",
       "engineering_tech",
       "material_staff",
       "budget_staff",
-      "comprehensive_staff",
       "contract_staff"
     ]) {
       const deniedPrisma = {
