@@ -2,7 +2,7 @@
 
 - 日期：2026-12-22
 - 分支：`feat/other-contract-unification`
-- 验证分档：`T1`（涉及数据库迁移 `#414`、已签结算与履约完工确认 SQL 守卫、表内/表外/对上合同与历史接管、付款可付额度及经营成本归类）
+- 验证分档：`T1`（涉及数据库迁移 `#415`、已签结算与履约完工确认 SQL 守卫、表内/表外/对上合同与历史接管、付款可付额度及经营成本归类）
 - 关联活文档：[docs/specs/contracts-and-settlements.md](../specs/contracts-and-settlements.md)
 
 ## 业务目标与口径收口
@@ -16,7 +16,7 @@
 
 ## 关键改动
 
-1. **数据库迁移 `#414`**（`20261222010000_other_contract_unification`）：
+1. **数据库迁移 `#415`**（`20261222170000_other_contract_unification`）：
    - `ProjectAffiliateCompanyContract` 新增 `"contractType" TEXT NOT NULL DEFAULT 'other'`、重建 5 类对上 CHECK 并在不可变触发器中冻结该列；
    - `ProjectAffiliateContractFact` 与 `ExternalContractApplication` 扩展允许 `'other'`，保留旧别名并在库层拦截对上选择 `'general_direct_payment'`；
    - 更新 `jg_validate_signed_settlement_exact_fact()`、`jg_guard_payment_text_agreement_v1()` 及 5 个 `ContractWorkCompletion` SQL 函数（防止走结算的其他合同重复计入完工成本）；
@@ -29,14 +29,14 @@
 
 - **分档与基线门禁**：
   - `pnpm verify:verification-tier:local`：识别为 `T1`（119 文件）；
-  - `pnpm check:migration-baseline`：PASS（`414` 份迁移，零漂移；全部 6 处迁移基线文件已同步至 `414`）；
+  - `pnpm check:migration-baseline`：PASS（`415` 份迁移，零漂移；全部 6 处迁移基线文件已同步至 `415`）；
   - `node services/api/prisma/run-runtime-role-grants-local.cjs`：PASS（`staticScanInvokedFunctions: 102`, `staticScanUngranted: 0`, `verifiedFunctionCount: 32`, `liveCallsVerified: 34`, `cleanupVerified: true`）；
   - `node scripts/inspect-pol21-cross-domain-acceptance.mjs --check --require-ready`：PASS（`15/15 mainlines`）；
   - `node scripts/inspect-release-manifests.mjs --check`：PASS（全部 11 项发布清单与 POL-21/POL-23 门禁通过）；
   - `pnpm test:ci-orchestration`：PASS（`293/293`）；
   - `pnpm check:architecture-boundaries`：PASS（`1895` 生产源码文件，0 项新增违规）。
 - **真实隔离 PostgreSQL 16（受限角色 `jiangkong_runtime`，一次性容器均已按规范清零）**：
-  - 迁移 `#414` 原文双次幂等执行与 4 个原位补丁函数 OID/ACL 校验：PASS；
+  - 迁移 `#415` 原文双次幂等执行与 4 个原位补丁函数 OID/ACL 校验：PASS；
   - `services/api/src/database/other-contract-unification.pg.spec.ts`：PASS（1/1，完整证明表内/表外 `other` 结算入 `other_project_cost` 与预付款、`general_direct_payment` 在结算和预付款双层被拒、`other` 在完工确认和文字约定直付被拒、对上 5 类持久化及默认 `other`）；
   - `pnpm verify:contract-simple-takeover:local`：PASS（6/6）；
   - `pnpm verify:issue421-ledger:local`：PASS（6/6）；

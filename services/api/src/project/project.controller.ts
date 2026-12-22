@@ -35,6 +35,7 @@ import {
   uploadMultipartPrivateFile
 } from "../file/uploaded-file";
 import { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
+import { AdjustProjectConstructionEnterpriseEffectiveDateDto } from "./dto/adjust-project-construction-enterprise-effective-date.dto";
 import { AssignProjectConstructionEnterpriseDto } from "./dto/assign-project-construction-enterprise.dto";
 import { AssignProjectSelfOperatedGeneralContractorDto } from "./dto/assign-project-self-operated-general-contractor.dto";
 import { AddProjectParticipatingCompanyDto } from "./dto/add-project-participating-company.dto";
@@ -313,6 +314,16 @@ export class ProjectController {
     @Body() body: AssignProjectConstructionEnterpriseDto
   ) {
     return this.projects.assignAffiliate(projectId, user.id, body);
+  }
+
+  @Patch(":projectId/construction-enterprise/effective-date")
+  @RequireProjectRole("project.master_data.manage")
+  adjustConstructionEnterpriseEffectiveDate(
+    @Param("projectId") projectId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AdjustProjectConstructionEnterpriseEffectiveDateDto
+  ) {
+    return this.projects.adjustConstructionEnterpriseEffectiveDate(projectId, user.id, body);
   }
 
   @Post(":projectId/self-operated-general-contractor")

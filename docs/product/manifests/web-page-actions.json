@@ -9,20 +9,20 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 597,
-    "pageActionCount": 104,
+    "registeredActionCount": 598,
+    "pageActionCount": 105,
     "backgroundActionCount": 493,
     "reachableVueFileCount": 332,
     "routeRootCount": 131,
     "totalVueFileCount": 334,
     "parsedVueFileCount": 334,
     "reachableProductionModuleCount": 597,
-    "templateEventDirectiveCount": 2677,
+    "templateEventDirectiveCount": 2679,
     "propCallbackDirectiveCount": 5,
-    "coveredProductionMutationConsumerCount": 589,
-    "candidateProductionMutationConsumerCount": 589,
-    "acceptedProductionMutationConsumerCount": 589,
-    "productionMutationConsumerPairCount": 589,
+    "coveredProductionMutationConsumerCount": 590,
+    "candidateProductionMutationConsumerCount": 590,
+    "acceptedProductionMutationConsumerCount": 590,
+    "productionMutationConsumerPairCount": 590,
     "blockerCount": 0
   },
   "evidence": {
@@ -34495,7 +34495,7 @@
         "event": "submit",
         "handler": "addParticipant",
         "kind": "event",
-        "sourceLine": 254,
+        "sourceLine": 266,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -34581,6 +34581,70 @@
       ]
     },
     {
+      "id": "project-operating-profile.adjust-construction-enterprise-effective-date",
+      "usage": "page_action",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "confirmAdjustEffectiveDate",
+        "kind": "event",
+        "sourceLine": 295,
+        "sourceColumn": 6
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "profile.canManageMasterData",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
+          "wrapper": "adjustProjectConstructionEnterpriseEffectiveDate",
+          "method": "PATCH",
+          "path": "/projects/:param/construction-enterprise/effective-date",
+          "normalizedKey": "PATCH /projects/:param/construction-enterprise/effective-date",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/projects/:projectId/construction-enterprise/effective-date",
+            "normalizedKey": "PATCH /projects/:param/construction-enterprise/effective-date",
+            "controller": "ProjectController",
+            "handler": "adjustConstructionEnterpriseEffectiveDate",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.master_data.manage"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmAdjustEffectiveDate",
+              "adjustProjectConstructionEnterpriseEffectiveDate"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "project-operating-profile.deactivate-participating-company",
       "usage": "page_action",
       "routePaths": [
@@ -34595,7 +34659,7 @@
         "event": "confirm",
         "handler": "confirmDeactivate",
         "kind": "event",
-        "sourceLine": 283,
+        "sourceLine": 347,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -34695,7 +34759,7 @@
         "event": "confirm",
         "handler": "remove",
         "kind": "event",
-        "sourceLine": 240,
+        "sourceLine": 252,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -34859,7 +34923,7 @@
         "event": "submit",
         "handler": "saveConstructionEnterprise",
         "kind": "event",
-        "sourceLine": 139,
+        "sourceLine": 151,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -34959,7 +35023,7 @@
         "event": "submit",
         "handler": "saveSelfOperatedGeneralContractor",
         "kind": "event",
-        "sourceLine": 166,
+        "sourceLine": 178,
         "sourceColumn": 12
       },
       "semantic": "business_write",

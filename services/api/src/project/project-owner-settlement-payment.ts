@@ -348,8 +348,24 @@ async function resolveProjectAffiliateForDate(
     orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
   });
   if (!assignment) {
+    const activeAssignment = await tx.projectAffiliateAssignment.findFirst({
+      where: {
+        projectId,
+        assignmentKind: "external_affiliate",
+        endedAt: null
+      },
+      select: {
+        effectiveFrom: true
+      },
+      orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
+    });
+    if (activeAssignment) {
+      throw new BadRequestException(
+        `该${dateLabel}早于项目施工企业当前生效日（${dateOnly(activeAssignment.effectiveFrom)}），请先在「项目设置」中将施工企业生效日向前调整至不晚于该日期`
+      );
+    }
     throw new BadRequestException(
-      `该${dateLabel}尚未配置生效的施工企业档案，请先在项目经营配置中调整施工企业生效日期`
+      `项目尚未绑定施工企业档案，请先在「项目设置」中完成绑定后再登记${dateLabel}`
     );
   }
   return {

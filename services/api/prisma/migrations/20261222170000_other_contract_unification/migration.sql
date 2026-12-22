@@ -1,4 +1,4 @@
--- Migration #414: Unify "其他合同" (`other`, settlement-required) and "直接付款合同" (`general_direct_payment`, direct-payment)
+-- Migration #415: Unify "其他合同" (`other`, settlement-required) and "直接付款合同" (`general_direct_payment`, direct-payment)
 -- across upward/outside/inside contract ledgers, signed settlement guards, exact operating cost validation,
 -- text-agreement direct payment guard, and contract work-completion guards.
 --

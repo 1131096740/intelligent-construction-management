@@ -85,10 +85,22 @@
             {{ profile.constructionEnterprise.creditCode || "未登记" }}
           </t-descriptions-item>
           <t-descriptions-item label="生效日">
-            {{ formatBeijingDate(profile.constructionEnterprise.effectiveFrom) }}
+            <t-space
+              size="small"
+              align="center"
+            >
+              <span>{{ formatBeijingDate(profile.constructionEnterprise.effectiveFrom) }}</span>
+              <t-link
+                v-if="profile?.canManageMasterData"
+                theme="primary"
+                @click="openAdjustEffectiveDateDialog"
+              >
+                提前生效日
+              </t-link>
+            </t-space>
           </t-descriptions-item>
           <t-descriptions-item label="锁定状态">
-            绑定后固定，不提供更换
+            绑定后固定，不提供更换（仅支持向前调早生效日）
           </t-descriptions-item>
         </t-descriptions>
       </template>
@@ -276,6 +288,58 @@
       :message="message"
     />
     <t-dialog
+      v-if="profile?.canManageMasterData && effectiveContractingMode === 'external_construction_enterprise' && profile?.constructionEnterprise"
+      v-model:visible="adjustEffectiveDateVisible"
+      header="提前施工企业生效日"
+      :confirm-btn="{ content: '确认提前', loading: adjustEffectiveDateSaving, disabled: adjustEffectiveDateSaving }"
+      @confirm="confirmAdjustEffectiveDate"
+    >
+      <t-space
+        direction="vertical"
+        size="medium"
+        class="adjust-effective-date-body"
+      >
+        <t-alert
+          theme="info"
+          message="仅支持将当前施工企业生效日向前调早（不更换企业），用于补录更早日期的历史业主结算、业主付款或表外业务；调整后不可再向后推迟。"
+        />
+        <t-form label-align="top">
+          <t-form-item label="当前施工企业">
+            <span>{{ profile.constructionEnterprise.name }}（当前生效日：{{ formatBeijingDate(profile.constructionEnterprise.effectiveFrom) }}）</span>
+          </t-form-item>
+          <t-form-item
+            label="新的生效日"
+            required
+          >
+            <t-date-picker
+              v-model="adjustEffectiveDateForm.effectiveFrom"
+              value-type="YYYY-MM-DD"
+              :disable-date="disableAdjustEffectiveDate"
+              placeholder="请选择早于当前生效日的日期"
+              :disabled="adjustEffectiveDateSaving"
+            />
+          </t-form-item>
+          <t-form-item
+            label="调整原因"
+            required
+          >
+            <t-textarea
+              v-model="adjustEffectiveDateForm.changeReason"
+              :maxlength="500"
+              placeholder="例如：补录历史业主付款，将施工企业生效日调整至实际开工日"
+              :disabled="adjustEffectiveDateSaving"
+            />
+          </t-form-item>
+        </t-form>
+        <t-alert
+          v-if="adjustEffectiveDateError"
+          theme="error"
+          :message="adjustEffectiveDateError"
+          role="alert"
+        />
+      </t-space>
+    </t-dialog>
+    <t-dialog
       v-if="profile?.canManageMasterData"
       v-model:visible="deactivationVisible"
       header="停止参与公司新增业务"
@@ -317,6 +381,7 @@ import { formatBeijingDate } from "../../../lib/date-display";
 import { formatLedgerStatusToken } from "../../../lib/ledger-plain-text";
 import {
   addProjectParticipatingCompany,
+  adjustProjectConstructionEnterpriseEffectiveDate,
   assignProjectConstructionEnterprise,
   assignProjectSelfOperatedGeneralContractor,
   deactivateProjectParticipatingCompany,
@@ -340,6 +405,10 @@ const selectedContractingMode = ref<"external_construction_enterprise" | "self_o
 const deactivationVisible = ref(false); const deactivationSaving = ref(false); const deactivationParticipantId = ref(""); const deactivationError = ref("");
 const deactivationDraft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_participating_company_deactivate", values: {} });
 const deactivationErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
+const adjustEffectiveDateVisible = ref(false);
+const adjustEffectiveDateSaving = ref(false);
+const adjustEffectiveDateError = ref("");
+const adjustEffectiveDateForm = ref({ effectiveFrom: "", changeReason: "" });
 const profileDefinition = shallowRef<BusinessEntrySceneDefinition | null>(null);
 const profileErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
 const profileDraft = ref<BusinessEntryDraftPayload>({ sceneKey: "project_operating_profile", values: {} });
@@ -379,7 +448,7 @@ function isGeneralContractorParticipant(row: ProjectParticipatingCompanyReadMode
 
 function ownsLoad(requestId: number, expectedProjectId: string) { return requestId === loadRequestId && props.projectId === expectedProjectId; }
 function ownsProject(expectedProjectId: string, expectedGeneration: number) { return props.projectId === expectedProjectId && projectGeneration === expectedGeneration; }
-function resetProjectForms() { profile.value = null; selectedContractingMode.value = "external_construction_enterprise"; profileDefinition.value = null; profileErrors.value = []; profileDraft.value = { sceneKey: "project_operating_profile", values: {} }; constructionDefinition.value = null; constructionErrors.value = []; constructionDraft.value = { sceneKey: "project_construction_enterprise", values: {} }; selfOperatedDefinition.value = null; selfOperatedErrors.value = []; selfOperatedDraft.value = { sceneKey: "project_self_operated_general_contractor", values: {} }; participantDefinition.value = null; participantErrors.value = []; participantDraft.value = { sceneKey: "project_participating_company_add", values: {} }; companyOptions.value = []; constructionOptions.value = []; message.value = ""; deactivationDraft.value = { sceneKey: "project_participating_company_deactivate", values: {} }; deactivationErrors.value = []; deactivationParticipantId.value = ""; deactivationVisible.value = false; saving.value = false; adding.value = false; savingConstruction.value = false; savingSelfOperated.value = false; deactivationSaving.value = false; }
+function resetProjectForms() { profile.value = null; selectedContractingMode.value = "external_construction_enterprise"; profileDefinition.value = null; profileErrors.value = []; profileDraft.value = { sceneKey: "project_operating_profile", values: {} }; constructionDefinition.value = null; constructionErrors.value = []; constructionDraft.value = { sceneKey: "project_construction_enterprise", values: {} }; selfOperatedDefinition.value = null; selfOperatedErrors.value = []; selfOperatedDraft.value = { sceneKey: "project_self_operated_general_contractor", values: {} }; participantDefinition.value = null; participantErrors.value = []; participantDraft.value = { sceneKey: "project_participating_company_add", values: {} }; companyOptions.value = []; constructionOptions.value = []; message.value = ""; deactivationDraft.value = { sceneKey: "project_participating_company_deactivate", values: {} }; deactivationErrors.value = []; deactivationParticipantId.value = ""; deactivationVisible.value = false; adjustEffectiveDateVisible.value = false; adjustEffectiveDateSaving.value = false; adjustEffectiveDateError.value = ""; adjustEffectiveDateForm.value = { effectiveFrom: "", changeReason: "" }; saving.value = false; adding.value = false; savingConstruction.value = false; savingSelfOperated.value = false; deactivationSaving.value = false; }
 async function loadProfileDefinition(projectId: string) {
   const definition = await fetchBusinessEntryDefinition("project_operating_profile", { scope: "project", projectId }, { entityType: "project", entityId: projectId }, "edit");
   if (definition.key !== "project_operating_profile") throw new Error("项目经营档案字段暂不可用，请刷新后重试");
@@ -511,6 +580,61 @@ async function addParticipant() {
   } catch (error) { if (ownsProject(projectId, expectedGeneration)) fail(error); }
   finally { if (ownsProject(projectId, expectedGeneration)) adding.value = false; }
 }
+function openAdjustEffectiveDateDialog() {
+  adjustEffectiveDateForm.value = { effectiveFrom: "", changeReason: "" };
+  adjustEffectiveDateError.value = "";
+  adjustEffectiveDateVisible.value = true;
+}
+function disableAdjustEffectiveDate(value: string) {
+  const current = profile.value?.constructionEnterprise?.effectiveFrom;
+  if (!current || typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return value >= current.slice(0, 10);
+}
+async function confirmAdjustEffectiveDate() {
+  if (adjustEffectiveDateSaving.value) return;
+  const projectId = props.projectId;
+  const expectedGeneration = projectGeneration;
+  const currentEffectiveDate = profile.value?.constructionEnterprise?.effectiveFrom?.slice(0, 10) ?? "";
+  const effectiveFrom = adjustEffectiveDateForm.value.effectiveFrom.trim();
+  const changeReason = adjustEffectiveDateForm.value.changeReason.trim();
+  adjustEffectiveDateError.value = "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)) {
+    adjustEffectiveDateError.value = "请选择新的施工企业生效日";
+    return;
+  }
+  if (currentEffectiveDate && effectiveFrom >= currentEffectiveDate) {
+    adjustEffectiveDateError.value = `新的施工企业生效日必须早于当前生效日（${currentEffectiveDate}）`;
+    return;
+  }
+  if (!changeReason) {
+    adjustEffectiveDateError.value = "请填写施工企业生效日调整原因";
+    return;
+  }
+  adjustEffectiveDateSaving.value = true;
+  message.value = "";
+  try {
+    const current = await fetchProjectOperatingProfile(projectId);
+    if (!ownsProject(projectId, expectedGeneration)) return;
+    const operationAllowed =
+      current.canManageMasterData &&
+      resolveProjectContractingMode(current) === "external_construction_enterprise" &&
+      Boolean(current.constructionEnterprise);
+    if (!operationAllowed) throw new Error("当前用户不能调整施工企业生效日");
+    profile.value = current;
+    await adjustProjectConstructionEnterpriseEffectiveDate(projectId, { effectiveFrom, changeReason });
+    if (!ownsProject(projectId, expectedGeneration)) return;
+    adjustEffectiveDateVisible.value = false;
+    adjustEffectiveDateError.value = "";
+    await load();
+    if (ownsProject(projectId, expectedGeneration)) ok("施工企业生效日已向前调整");
+  } catch (error) {
+    if (ownsProject(projectId, expectedGeneration)) {
+      adjustEffectiveDateError.value = formatUnknownApiError(error, "调整施工企业生效日失败");
+    }
+  } finally {
+    if (ownsProject(projectId, expectedGeneration)) adjustEffectiveDateSaving.value = false;
+  }
+}
 function deactivate(id: string) {
   deactivationParticipantId.value = id;
   deactivationDraft.value = { sceneKey: "project_participating_company_deactivate", target: { entityType: "project_participating_company", entityId: id }, values: {} };
@@ -632,4 +756,4 @@ async function saveSelfOperatedGeneralContractor() {
 watch(() => props.projectId, () => { projectGeneration += 1; resetProjectForms(); load(); }); onMounted(load);
 </script>
 
-<style scoped>.profile-panel{display:flex;width:100%;padding-top:var(--jg-space-md)}.profile-readonly{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--jg-space-md)}.mode-switch{margin-bottom:var(--jg-space-md)}.construction-form{display:grid;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}.protected-participant-note{color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-meta)}.inline-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}@container jg-page (max-width:840px){.inline-form{grid-template-columns:1fr}}</style>
+<style scoped>.profile-panel{display:flex;width:100%;padding-top:var(--jg-space-md)}.profile-readonly{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--jg-space-md)}.mode-switch{margin-bottom:var(--jg-space-md)}.construction-form{display:grid;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}.adjust-effective-date-body{width:100%}.protected-participant-note{color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-meta)}.inline-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}@container jg-page (max-width:840px){.inline-form{grid-template-columns:1fr}}</style>
