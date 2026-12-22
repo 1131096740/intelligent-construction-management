@@ -106,7 +106,7 @@ export const PAYMENT_PLAN_SOURCE_TYPE_LABELS: Readonly<
   contract_advance: "合同预付款",
   contract_due: "按合同直接付款",
   affiliate_settlement_fact: "施工企业结算事实付款",
-  affiliate_direct_payment: "施工企业通用直接付款"
+  affiliate_direct_payment: "施工企业直接付款"
 });
 
 export function isPaymentPlanEditableStatus(status: string): boolean {
@@ -208,7 +208,7 @@ export type PaymentPlanConditionalApprovalRole =
 /**
  * 根据计划表明细涉及的合同类型并集，计算需要自动并入的条件并联审批岗位：
  * - 含材料采购 / 机械租赁（`material_purchase` / `equipment_rental`）→ 并入 `material_director`
- * - 含其余任意合同类型（劳务分包 / 专业分包 / 其他 / 通用直付等）→ 并入 `comprehensive_director`
+ * - 含其余任意合同类型（劳务分包 / 专业分包 / 其他合同 / 直接付款合同等）→ 并入 `comprehensive_director`
  */
 export function resolvePaymentPlanConditionalApprovalRoles(
   contractTypeKeys: readonly string[]

@@ -7176,6 +7176,7 @@ model ProjectAffiliateCompanyContract {
   projectId                              String
   contractReference                      String
   contractName                           String
+  contractType                           String    @default("other")
   signedAt                               DateTime
   rightsObligationsSummary               String
   amountNature                           String    @default("unconfirmed")

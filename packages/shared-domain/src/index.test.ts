@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   BANK_FEE_CATEGORIES,
+  CANONICAL_CONTRACT_TYPE_KEYS,
   EMPLOYEE_LOAN_BORROWER_KINDS,
+  UPWARD_CONTRACT_TYPE_KEYS,
   buildContributorKey,
   buildEmployeeLoanBorrowerKey,
   buildOutboundLoanCounterpartyKey,
+  canonicalContractTypeLabel,
   contractInvoiceTypeLabel,
   evaluateOutboundLoanOverdue,
   isContractBillCustomColumn,
+  isDirectPaymentContract,
+  isSettlementRequiredContract,
+  normalizeContractTypeKey,
   normalizeContributorName,
   normalizeExternalLoanBorrowerName,
   normalizeTaxRatePercent,
@@ -88,5 +94,14 @@ describe("shared-domain public entry", () => {
       borrowerKey: "external:王 师傅",
       normalizedName: "王 师傅"
     });
+  });
+
+  it("exports unified canonical contract-type helpers from the public package entry", () => {
+    expect(CANONICAL_CONTRACT_TYPE_KEYS).toHaveLength(6);
+    expect(UPWARD_CONTRACT_TYPE_KEYS).toHaveLength(5);
+    expect(isDirectPaymentContract("other", "direct_payment")).toBe(true);
+    expect(isSettlementRequiredContract("other", "settlement_required")).toBe(true);
+    expect(normalizeContractTypeKey("general_settlement")).toBe("other");
+    expect(canonicalContractTypeLabel("general_direct_payment")).toBe("直接付款合同");
   });
 });
