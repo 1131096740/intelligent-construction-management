@@ -18,7 +18,9 @@ import { QueueContractDocumentDto, MAX_CONTRACT_DOCUMENT_ATTACHMENT_FILES } from
 import { ContractDocumentService } from "../contract-document/contract-document.service";
 import { HistoryExpenseService } from "../history-expense/history-expense.service";
 
-const VALID_PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+const VALID_PDF = Buffer.from(
+  "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\nxref\n0 4\n0000000000 65535 f \ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+);
 const VALID_PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 const VALID_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 const VALID_WEBP = Buffer.concat([
@@ -171,6 +173,108 @@ describe("S0-A P0/P1 security hardening regression suite", () => {
           })
         ).rejects.toBeInstanceOf(BadRequestException);
         expect(storage.writeFromFile).not.toHaveBeenCalled();
+      } finally {
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects Batch 1A 90B fake PDF stubs while accepting valid minimal, ObjStm, and large middle-/Pages PDFs", async () => {
+      const batch1aStub = Buffer.from(
+        "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n% Batch1A evidence: B1:emp:dec:SS:R655\n%%EOF"
+      );
+      expect(() => resolveCanonicalPrivateFileMime(".pdf", batch1aStub)).toThrow(BadRequestException);
+      expect(() =>
+        resolveCanonicalPrivateFileMime(".pdf", Buffer.from("%PDF-1.4\n"))
+      ).toThrow(BadRequestException);
+      expect(() =>
+        resolveCanonicalPrivateFileMime(
+          ".pdf",
+          Buffer.from("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\ntrailer << /Root 1 0 R >>\nstartxref\n0\n")
+        )
+      ).toThrow(BadRequestException);
+
+      // Valid minimal PDF passes
+      expect(resolveCanonicalPrivateFileMime(".pdf", VALID_PDF)).toBe("application/pdf");
+
+      // Compressed PDF 1.5+ style with /Root, /Type /XRef, /ObjStm, startxref, %%EOF passes
+      const objStmPdf = Buffer.from(
+        "%PDF-1.5\n1 0 obj << /Type /ObjStm /N 1 /First 5 /Length 10 >> stream\n0123456789\nendstream endobj\n2 0 obj << /Type /XRef /Root 1 0 R /Size 3 >> stream\n0\nendstream endobj\nstartxref\n100\n%%EOF\n"
+      );
+      expect(resolveCanonicalPrivateFileMime(".pdf", objStmPdf)).toBe("application/pdf");
+
+      // Large (>128KB) PDF where /Pages only appears in the middle passes via temp-file & buffer upload paths
+      const padding = Buffer.alloc(80 * 1024, 0x20);
+      const largePdf = Buffer.concat([
+        Buffer.from("%PDF-1.4\n"),
+        padding,
+        Buffer.from("\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n"),
+        padding,
+        Buffer.from("\nxref\n0 3\ntrailer << /Size 3 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n")
+      ]);
+      const storage = {
+        write: jest.fn().mockResolvedValue(undefined),
+        writeFromFile: jest.fn().mockResolvedValue(undefined),
+        delete: jest.fn().mockResolvedValue(undefined),
+        bucketName: jest.fn(() => "private-local")
+      };
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => data);
+      const service = new FileService(
+        {
+          $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+            cb({ fileObject: { create } })
+          )
+        } as unknown as PrismaService,
+        audit as unknown as AuditService,
+        storage as unknown as PrivateFileStorage
+      );
+
+      await expect(
+        service.uploadPrivateFile({
+          originalName: "fake-stub.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: batch1aStub.length,
+          uploadedByUserId: "staff-1",
+          buffer: batch1aStub
+        })
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      await expect(
+        service.uploadPrivateFile({
+          originalName: "large-valid.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: largePdf.length,
+          uploadedByUserId: "staff-1",
+          buffer: largePdf
+        })
+      ).resolves.toMatchObject({ mimeType: "application/pdf" });
+
+      const tempDir = await mkdtemp(join(tmpdir(), "jg-pdf-struct-"));
+      try {
+        const stubPath = join(tempDir, "stub.pdf");
+        const largePath = join(tempDir, "large.pdf");
+        await writeFile(stubPath, batch1aStub);
+        await writeFile(largePath, largePdf);
+
+        await expect(
+          service.uploadPrivateFileFromTempFile({
+            originalName: "stub.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: batch1aStub.length,
+            uploadedByUserId: "staff-1",
+            tempFilePath: stubPath
+          })
+        ).rejects.toBeInstanceOf(BadRequestException);
+
+        await expect(
+          service.uploadPrivateFileFromTempFile({
+            originalName: "large.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: largePdf.length,
+            uploadedByUserId: "staff-1",
+            tempFilePath: largePath
+          })
+        ).resolves.toMatchObject({ mimeType: "application/pdf" });
       } finally {
         await rm(tempDir, { recursive: true, force: true });
       }

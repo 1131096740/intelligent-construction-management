@@ -1,6 +1,12 @@
 import { BadRequestException } from "@nestjs/common";
 
 const PDF_MAGIC = Buffer.from("%PDF-", "ascii");
+const PDF_ROOT_PATTERN = /\/Root\b/u;
+const PDF_PAGES_OR_OBJSTM_PATTERN = /\/Pages\b|\/ObjStm\b/u;
+const PDF_EOF_PATTERN = /%%EOF(?:\s|$)/u;
+const PDF_XREF_PATTERN = /\b(?:startxref|xref)\b|\/Type\s*\/XRef\b/u;
+const INVALID_PDF_STRUCTURE_MESSAGE =
+  "PDF 文件结构不完整或已损坏，请重新导出或扫描真实有效的 PDF 后再上传";
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_MAGIC = Buffer.from([0xff, 0xd8, 0xff]);
 const GIF87A_MAGIC = Buffer.from("GIF87a", "ascii");
@@ -39,6 +45,37 @@ function isSafePlainTextHeader(buffer: Buffer): boolean {
   return !containsActiveHtmlOrSvgSignature(buffer);
 }
 
+export interface ResolveCanonicalPrivateFileMimeOptions {
+  pdfTailBytes?: Buffer;
+  pdfContainsPagesOrObjStm?: boolean;
+}
+
+export function containsPdfPagesOrObjStm(buffer: Buffer): boolean {
+  return PDF_PAGES_OR_OBJSTM_PATTERN.test(buffer.toString("latin1"));
+}
+
+function assertValidPdfStructure(
+  headBytes: Buffer,
+  options?: ResolveCanonicalPrivateFileMimeOptions
+): void {
+  const headText = headBytes.toString("latin1");
+  const tailText = options?.pdfTailBytes
+    ? options.pdfTailBytes.toString("latin1")
+    : headText;
+  const combinedText = options?.pdfTailBytes ? `${headText}\n${tailText}` : headText;
+
+  const hasEof = PDF_EOF_PATTERN.test(tailText);
+  const hasRoot = PDF_ROOT_PATTERN.test(combinedText);
+  const hasXref = PDF_XREF_PATTERN.test(combinedText);
+  const hasPagesOrObjStm =
+    options?.pdfContainsPagesOrObjStm === true ||
+    PDF_PAGES_OR_OBJSTM_PATTERN.test(combinedText);
+
+  if (!hasEof || !hasRoot || !hasXref || !hasPagesOrObjStm) {
+    throw new BadRequestException(INVALID_PDF_STRUCTURE_MESSAGE);
+  }
+}
+
 /**
  * Validates file magic bytes against the normalized lowercase file extension
  * and returns the server-authoritative canonical MIME type.
@@ -46,14 +83,16 @@ function isSafePlainTextHeader(buffer: Buffer): boolean {
  */
 export function resolveCanonicalPrivateFileMime(
   normalizedExtension: string,
-  headerBytes: Buffer
+  headerBytes: Buffer,
+  options?: ResolveCanonicalPrivateFileMimeOptions
 ): string {
   switch (normalizedExtension) {
     case ".pdf":
-      if (startsWithMagic(headerBytes, PDF_MAGIC)) {
-        return "application/pdf";
+      if (!startsWithMagic(headerBytes, PDF_MAGIC)) {
+        throw new BadRequestException(INVALID_CONTENT_MESSAGE);
       }
-      throw new BadRequestException(INVALID_CONTENT_MESSAGE);
+      assertValidPdfStructure(headerBytes, options);
+      return "application/pdf";
 
     case ".png":
       if (startsWithMagic(headerBytes, PNG_MAGIC)) {

@@ -4,14 +4,13 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { ArchiveBundleService } from "./archive-bundle.service";
-import { ArchiveService } from "./archive.service";
+import { ArchiveService, EFFECTIVE_ARCHIVE_READ_ROLE_KEYS } from "./archive.service";
 
 @Controller("archives")
-@RequireScopedPositions(...ARCHIVE_READ_ROLE_KEYS)
+@RequireScopedPositions(...EFFECTIVE_ARCHIVE_READ_ROLE_KEYS)
 export class ArchiveController {
   constructor(
     private readonly archives: ArchiveService,

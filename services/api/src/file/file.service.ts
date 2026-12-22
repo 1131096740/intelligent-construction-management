@@ -7,7 +7,10 @@ import { contractApprovalFormHasReaderRole, contractPendingApprovalSnapshot, pen
 import { generalRequestActor, generalRequestCanRead } from "../general-procurement/general-procurement-request-access";
 import { ModuleRef } from "@nestjs/core";
 import { assertGeneratedContractFileAccess } from "../contract-document/contract-generated-file-access";
-import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
+import {
+  SENSITIVE_LEDGER_READ_ROLE_KEYS,
+  sensitiveBusinessReadAllowed
+} from "../auth/sensitive-business-read";
 import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES } from "../approval/approval-business-facts";
 import { resolveLayoutTemplateFileAccess } from "../contract-template/layout-template-file-access";
 import {companyTransferRoles} from "../company-transfer/company-transfer.access";
@@ -70,7 +73,7 @@ import { readGeneratedArchiveDownloadGeneration } from "../contract/contract-v2-
 import { assertDirectReviewQualification } from "../contract-ledger/contract-direct-review-qualification";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { isSignedSettlementFileMime, isSignedSettlementObjectKey, signedSettlementUploadPrefix } from "./signed-settlement-file";
-import { resolveCanonicalPrivateFileMime } from "./file-magic";
+import { containsPdfPagesOrObjStm, resolveCanonicalPrivateFileMime } from "./file-magic";
 import {
   OFFICE_PREVIEW_MAX_BYTES,
   convertOfficeAttachmentToPdf,
@@ -284,6 +287,9 @@ const ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "finance_staff",
   "finance_accountant",
   "finance_director",
+  "comprehensive_director",
+  "comprehensive_staff",
+  "project_manager",
   "chairman",
   "general_manager",
   "deputy_general_manager"
@@ -338,6 +344,7 @@ const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "general_manager",
   "deputy_general_manager",
   "comprehensive_director",
+  "comprehensive_staff",
   "project_manager"
 ];
 const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
@@ -348,13 +355,21 @@ const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "general_manager",
   "deputy_general_manager"
 ];
-const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director", "chairman"];
+const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
+  ...SENSITIVE_LEDGER_READ_ROLE_KEYS,
+  "budget_director",
+  "budget_staff"
+];
 const AFFILIATE_CONTRACT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_staff",
   "contract_director",
   "chairman"
 ];
-const AFFILIATE_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "chairman"];
+const AFFILIATE_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
+  ...SENSITIVE_LEDGER_READ_ROLE_KEYS,
+  "budget_director",
+  "budget_staff"
+];
 const SETTLEMENT_EXCEPTION_QUOTA_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "project_manager",
   "contract_director",
@@ -375,9 +390,13 @@ const PROJECT_EXPENSE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_director",
   "budget_director",
   "material_director",
+  "material_staff",
   "engineering_director",
   "comprehensive_director",
+  "comprehensive_staff",
   "finance_director",
+  "finance_accountant",
+  "finance_staff",
   "chairman",
   "general_manager",
   "deputy_general_manager"
@@ -1564,15 +1583,43 @@ export class FileService {
     return hash.digest("hex");
   }
 
-  private async readFileHeaderBytes(filePath: string, maxBytes = 512): Promise<Buffer> {
+  private async readFileByteRange(
+    filePath: string,
+    offset: number,
+    length: number
+  ): Promise<Buffer> {
     const handle = await open(filePath, fsConstants.O_RDONLY);
     try {
-      const buffer = Buffer.alloc(maxBytes);
-      const { bytesRead } = await handle.read(buffer, 0, maxBytes, 0);
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(buffer, 0, length, offset);
       return buffer.subarray(0, bytesRead);
     } finally {
       await handle.close();
     }
+  }
+
+  private async fileContainsPdfPagesOrObjStm(filePath: string): Promise<boolean> {
+    const overlapLength = 32;
+    let carry: Buffer = Buffer.alloc(0);
+    const stream = createReadStream(filePath, { highWaterMark: 64 * 1024 });
+    for await (const chunk of stream) {
+      const nextChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const combined = carry.length
+        ? Buffer.concat([carry, nextChunk])
+        : nextChunk;
+      if (containsPdfPagesOrObjStm(combined)) {
+        return true;
+      }
+      carry =
+        combined.length > overlapLength
+          ? combined.subarray(combined.length - overlapLength)
+          : combined;
+    }
+    return false;
+  }
+
+  private async readFileHeaderBytes(filePath: string, maxBytes = 512): Promise<Buffer> {
+    return this.readFileByteRange(filePath, 0, maxBytes);
   }
 
   private async uploadPrivateFileInternal(input: UploadPrivateFileInternalInput) {
@@ -1606,10 +1653,57 @@ export class FileService {
       throw new BadRequestException("文件格式不支持，请上传 PDF、Word、Excel 或图片资料");
     }
 
-    const headerBytes = tempFilePath
-      ? await this.readFileHeaderBytes(tempFilePath, 512)
-      : input.buffer!.subarray(0, 512);
-    const detectedMimeType = resolveCanonicalPrivateFileMime(extension, headerBytes);
+    const pdfWindowBytes = 64 * 1024;
+    let detectedMimeType: string;
+    if (extension === ".pdf") {
+      if (tempFilePath) {
+        if (input.sizeBytes <= pdfWindowBytes * 2) {
+          const fullPdfBytes = await this.readFileByteRange(
+            tempFilePath,
+            0,
+            input.sizeBytes
+          );
+          detectedMimeType = resolveCanonicalPrivateFileMime(extension, fullPdfBytes);
+        } else {
+          const headBytes = await this.readFileByteRange(tempFilePath, 0, pdfWindowBytes);
+          const tailBytes = await this.readFileByteRange(
+            tempFilePath,
+            Math.max(0, input.sizeBytes - pdfWindowBytes),
+            pdfWindowBytes
+          );
+          const foundInWindow =
+            containsPdfPagesOrObjStm(headBytes) || containsPdfPagesOrObjStm(tailBytes);
+          const pdfContainsPagesOrObjStm = foundInWindow
+            ? true
+            : await this.fileContainsPdfPagesOrObjStm(tempFilePath);
+          detectedMimeType = resolveCanonicalPrivateFileMime(extension, headBytes, {
+            pdfTailBytes: tailBytes,
+            pdfContainsPagesOrObjStm
+          });
+        }
+      } else {
+        const buffer = input.buffer!;
+        if (buffer.length <= pdfWindowBytes * 2) {
+          detectedMimeType = resolveCanonicalPrivateFileMime(extension, buffer);
+        } else {
+          const headBytes = buffer.subarray(0, pdfWindowBytes);
+          const tailBytes = buffer.subarray(buffer.length - pdfWindowBytes);
+          const foundInWindow =
+            containsPdfPagesOrObjStm(headBytes) || containsPdfPagesOrObjStm(tailBytes);
+          detectedMimeType = resolveCanonicalPrivateFileMime(extension, headBytes, {
+            pdfTailBytes: tailBytes,
+            pdfContainsPagesOrObjStm: foundInWindow
+              ? true
+              : containsPdfPagesOrObjStm(buffer)
+          });
+        }
+      }
+    } else {
+      const headerBytes = tempFilePath
+        ? await this.readFileHeaderBytes(tempFilePath, 512)
+        : input.buffer!.subarray(0, 512);
+      detectedMimeType = resolveCanonicalPrivateFileMime(extension, headerBytes);
+    }
 
     const optimizedImage = await optimizeUploadedImageFallback({
       source: tempFilePath ?? input.buffer!,
@@ -3874,6 +3968,45 @@ export class FileService {
         }
         throw new ForbiddenException("当前账号无权下载该综合采购审批单");
       }
+      if (businessType === "settlement") {
+        const settlement = await tx.settlement.findUnique({
+          where: { id: businessId },
+          select: { id: true, projectId: true, preparedByUserId: true }
+        });
+        if (
+          settlement &&
+          (await sensitiveBusinessReadAllowed(
+            tx,
+            "settlement",
+            settlement.id,
+            actorUserId,
+            await this.loadActorRoleKeys(tx, actorUserId, settlement.projectId),
+            settlement.preparedByUserId
+          ))
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该结算审批单");
+      }
+      if (businessType === "payment_request") {
+        const payment = await tx.paymentRequest.findUnique({
+          where: { id: businessId },
+          select: { id: true, projectId: true }
+        });
+        if (
+          payment &&
+          (await sensitiveBusinessReadAllowed(
+            tx,
+            "payment_request",
+            payment.id,
+            actorUserId,
+            await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
+          ))
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该付款审批单");
+      }
       if (businessType === "expense_claim") {
         const claim = await tx.expenseClaim.findUnique({
           where: { id: businessId },
@@ -3890,6 +4023,7 @@ export class FileService {
         if (claim && (await this.canActorReadExpenseClaimFile(tx, claim, actorUserId, undefined, undefined, true))) {
           return;
         }
+        throw new ForbiddenException("当前账号无权下载该报销审批单");
       }
       const facts = ADDITIONAL_APPROVAL_TITLES[businessType]
         ? await additionalApprovalFacts(tx, businessType, businessId, evidence ?? [], instance.id)
@@ -4129,7 +4263,11 @@ export class FileService {
     const visibility = new ProjectVisibilityService(this.prisma);
     if (!(await visibility.visibleProjectIdsInTransaction(tx, actorUserId)).includes(projectId)) throw denied();
     const roles = (await visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [projectId])).get(projectId) ?? [];
-    if (roles.includes("contract_director") || (roles.includes("contract_staff") && (ownerUserId === actorUserId || state === "confirmed"))) return;
+    const sensitiveRoleSet = new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS);
+    if (
+      roles.some((role) => sensitiveRoleSet.has(role)) ||
+      (roles.includes("contract_staff") && (ownerUserId === actorUserId || state === "confirmed"))
+    ) return;
     throw denied();
   }
 
@@ -4186,7 +4324,7 @@ export class FileService {
         })
       : null;
     if (cashReturnEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4218,7 +4356,7 @@ export class FileService {
         })
       : null;
     if (offlineBackfillEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4243,7 +4381,7 @@ export class FileService {
         })
       : null;
     if (advanceReceiptEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4268,7 +4406,7 @@ export class FileService {
         })
       : null;
     if (nonOperatingIncomeEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4293,7 +4431,7 @@ export class FileService {
         })
       : null;
     if (legacyDebtOffsetEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "comprehensive_staff",
@@ -4321,7 +4459,7 @@ export class FileService {
         })
       : null;
     if (companyPoolReceiptEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4346,7 +4484,7 @@ export class FileService {
         })
       : null;
     if (principalRepaymentBackfillEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4371,7 +4509,7 @@ export class FileService {
         })
       : null;
     if (bankFeeEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4398,7 +4536,7 @@ export class FileService {
         })
       : null;
     if (outboundLoanEvidence) {
-      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       const hasLedgerRole = globalRoles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4410,7 +4548,7 @@ export class FileService {
       ].includes(role));
       let hasProjectApprovalRole = false;
       if (!hasLedgerRole && outboundLoanEvidence.entryMode === "approval" && outboundLoanEvidence.projectId) {
-        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanEvidence.projectId).catch(() => [] as RoleKey[]);
+        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanEvidence.projectId);
         hasProjectApprovalRole = projectRoles.includes("project_manager");
       }
       if (!hasLedgerRole && outboundLoanEvidence.createdByUserId !== actorUserId && !hasProjectApprovalRole) {
@@ -4426,7 +4564,7 @@ export class FileService {
         })
       : null;
     if (outboundLoanDisbVoucher) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (
         outboundLoanDisbVoucher.outboundLoan?.createdByUserId !== actorUserId &&
         !roles.some((role) => [
@@ -4451,7 +4589,7 @@ export class FileService {
         })
       : null;
     if (outboundLoanRepaymentEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4478,7 +4616,7 @@ export class FileService {
         })
       : null;
     if (paymentExecLoanOffsetEvidence) {
-      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       const hasLedgerRole = globalRoles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4510,7 +4648,7 @@ export class FileService {
         })
       : null;
     if (outboundLoanWriteOffEvidence) {
-      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       const hasLedgerRole = globalRoles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4522,7 +4660,7 @@ export class FileService {
       ].includes(role));
       let hasProjectApprovalRole = false;
       if (!hasLedgerRole && outboundLoanWriteOffEvidence.projectId) {
-        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanWriteOffEvidence.projectId).catch(() => [] as RoleKey[]);
+        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanWriteOffEvidence.projectId);
         hasProjectApprovalRole = projectRoles.includes("project_manager");
       }
       if (!hasLedgerRole && outboundLoanWriteOffEvidence.requestedByUserId !== actorUserId && !hasProjectApprovalRole) {
@@ -4538,7 +4676,7 @@ export class FileService {
         })
       : null;
     if (loanBilateralOffsetEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4610,7 +4748,7 @@ export class FileService {
         tx
       );
       if (governedSpotDecision !== "not_spot") {
-        throw new Error("资料文件存在跨业务绑定冲突，暂不能下载");
+        throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
       }
       return;
     }
@@ -4628,7 +4766,7 @@ export class FileService {
         })
       : [];
     if (conflictingCorrection) {
-      throw new Error("资料文件存在跨业务绑定冲突，暂不能下载");
+      throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
     }
     const spotDecision = await this.spotAccess.resolveFileDownloadAccess(
       file.id,
@@ -4690,7 +4828,7 @@ export class FileService {
         )
       ];
       if (takeoverCorrection) {
-        throw new Error("资料文件存在跨业务绑定冲突，暂不能下载");
+        throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
       }
       if (
         evidenceBindingExclusions.length > 1 ||
@@ -4703,7 +4841,7 @@ export class FileService {
               evidenceBindingExclusions[0]
             ))))
       ) {
-        throw new Error("资料文件存在跨业务绑定冲突，暂不能下载");
+        throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
       }
       if (evidenceBindingExclusions.length === 1) {
         return;
@@ -4712,7 +4850,7 @@ export class FileService {
         receiptBinding &&
         (await hasNonReceiptBusinessFileBinding(tx, [file.id]))
       ) {
-        throw new Error("资料文件存在跨业务绑定冲突，暂不能下载");
+        throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
       }
       if (
         refundBindings.length > 1 ||
@@ -4724,12 +4862,12 @@ export class FileService {
               REFUND_VOUCHER_BINDING
             ))))
       ) {
-        throw new Error("资料文件存在跨业务绑定冲突，暂不能下载");
+        throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
       }
       return;
     }
     if (spotDecision === "denied") {
-      throw new Error("当前账号无权下载该零星采购资料");
+      throw new ForbiddenException("当前账号无权下载该零星采购资料");
     }
 
     if (takeoverCorrection) {
@@ -6535,6 +6673,7 @@ export class FileService {
       "finance_accountant",
       "finance_director",
       "comprehensive_director",
+      "comprehensive_staff",
       "chairman",
       "general_manager",
       "deputy_general_manager"
@@ -6951,7 +7090,7 @@ export class FileService {
         exactBusinessBindingExclusions
       )
     ) {
-      throw new Error("资料文件存在跨业务绑定冲突，暂不能下载");
+      throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
     }
 
     const actor = await tx.user.findUnique({
