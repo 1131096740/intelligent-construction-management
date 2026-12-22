@@ -74,7 +74,10 @@ export const APPROVAL_PDF_CONTRACT_TYPE_LABELS: Record<string, string> = {
   equipment_rental: "机械租赁",
   labor_subcontract: "劳务分包",
   professional_subcontract: "专业分包",
-  generic_contract: "通用合同",
+  generic_contract: "其他合同",
+  general_settlement: "其他合同",
+  general_direct_payment: "直接付款合同",
+  direct_payment: "直接付款合同",
   other: "其他合同"
 };
 

@@ -239,7 +239,8 @@ export type TakeoverContractTypeKey =
   | "equipment_rental"
   | "labor_subcontract"
   | "professional_subcontract"
-  | "generic_contract";
+  | "other"
+  | "general_direct_payment";
 
 export function companyEntityMatchOptionLabel(
   entity: HistoricalCompanyEntityCandidateReadModel
@@ -305,7 +306,8 @@ export const takeoverContractTypeOptions: Array<ContractTakeoverOption<TakeoverC
   { value: "equipment_rental", label: "工程机械设备租赁合同" },
   { value: "labor_subcontract", label: "劳务分包合同" },
   { value: "professional_subcontract", label: "专业分包合同" },
-  { value: "generic_contract", label: "通用合同" }
+  { value: "other", label: "其他合同" },
+  { value: "general_direct_payment", label: "直接付款合同" }
 ];
 
 export const invoiceTypeOptions: Array<ContractTakeoverOption<ContractInvoiceType>> = [

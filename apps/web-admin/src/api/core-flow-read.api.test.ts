@@ -3543,6 +3543,7 @@ describe("core flow read API client", () => {
     const firstRecordBody = fetchMock.mock.calls[1]?.[1]?.body;
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(firstRecordBody);
     expect(JSON.parse(String(firstRecordBody))).toEqual({
+      contractType: "other",
       contractReference: "GL-2026-001",
       contractName: "项目挂靠管理协议",
       signedAt: "2026-07-20",

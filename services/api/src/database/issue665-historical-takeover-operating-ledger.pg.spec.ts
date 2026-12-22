@@ -174,7 +174,8 @@ describePg(
         | "equipment_rental"
         | "labor_subcontract"
         | "professional_subcontract"
-        | "other";
+        | "other"
+        | "general_direct_payment";
       contractRelationship: "in_ledger" | "affiliate" | "upward";
       partyBName?: string;
       amountNature?: "fixed" | "uncapped";
@@ -682,14 +683,14 @@ describePg(
       expect(consistency.summary.differenceCount).toBe(0);
     });
 
-    it("3. 下游通用类历史接管（historicalPaid > 0）：直接确认 other_project_cost 成本、0 应付、不扣可用资金", async () => {
+    it("3. 下游直接付款历史接管（general_direct_payment）确认 generic_historical_cost；下游其他合同（other）走结算成本与应付；历史遗留 other+direct_payment 兼容保持直付", async () => {
       const project = await createAutoActivatedProject("GENERIC", "2026-10-16");
 
       const genericTakeover = await createAndApproveSimpleTakeover({
         projectId: project.id,
         contractCode: `HT-665-GEN-${suffix}`,
-        contractName: "工程检测技术服务历史合同",
-        contractTypeKey: "other",
+        contractName: "工程检测技术服务直接付款历史合同",
+        contractTypeKey: "general_direct_payment",
         contractRelationship: "in_ledger",
         partyBName: `云南工程检测机构-${suffix}`,
         amountNature: "fixed",
@@ -745,6 +746,123 @@ describePg(
       const consistency = await replayService.compareProject(project.id, financeDirectorId);
       expect(consistency.consistent).toBe(true);
       expect(consistency.summary.differenceCount).toBe(0);
+
+      // 3b. 其他合同（other，settlement_required）期初已结 90,000、期初已付 40,000 -> other_project_cost + 应付 50,000
+      const otherProject = await createAutoActivatedProject("OTHER-SETTLE", "2026-10-16");
+      const otherTakeover = await createAndApproveSimpleTakeover({
+        projectId: otherProject.id,
+        contractCode: `HT-665-OTH-${suffix}`,
+        contractName: "检测监测其他需结算历史合同",
+        contractTypeKey: "other",
+        contractRelationship: "in_ledger",
+        partyBName: `云南检测监测公司-${suffix}`,
+        amountNature: "fixed",
+        amountYuan: 200_000,
+        signDate: "2025-04-12",
+        historicalSettledYuan: 90_000,
+        historicalPaidYuan: 40_000
+      });
+      const otherImpacts = await prisma.operatingImpactEntry.findMany({
+        where: { projectId: otherProject.id, impactKind: "confirmed_cost" }
+      });
+      expect(otherImpacts).toHaveLength(1);
+      expect(otherImpacts[0]).toMatchObject({
+        costCategoryCode: "other_project_cost",
+        amountCents: 9_000_000n,
+        direction: "increase"
+      });
+      const otherView = await projectionService.getProjectView(financeDirectorId, {
+        projectId: otherProject.id,
+        numericProtocolVersion: 2
+      });
+      expect(otherView.operating.confirmedCostYuan).toBe("90000.0000");
+      expect(otherView.operating.payableCents).toBe("5000000");
+      const otherOverview = await projectService.getOperatingFundsOverview(
+        otherProject.id,
+        financeDirectorId
+      );
+      expect(otherOverview.contractDrilldown[0]).toMatchObject({
+        contractKey: otherTakeover.takeover.contractId,
+        contractCode: `HT-665-OTH-${suffix}`,
+        settledCents: "9000000",
+        paidCents: "4000000",
+        unpaidCents: "5000000",
+        historicalDirectCostCents: "0"
+      });
+      const otherConsistency = await replayService.compareProject(otherProject.id, financeDirectorId);
+      expect(otherConsistency.consistent).toBe(true);
+      expect(otherConsistency.summary.differenceCount).toBe(0);
+
+      // 3c. 遗留兼容：历史已落库的 contractTypeKey='other' + settlementMode='direct_payment' 仍走 generic_historical_cost
+      const legacyProject = await createAutoActivatedProject("LEGACY-DIRECT", "2026-10-16");
+      const legacyCreated = await simpleTakeoverService.create(contractStaffId, {
+        projectId: legacyProject.id,
+        form: {
+          contractName: "历史遗留通用直付合同",
+          contractNo: `HT-665-LEG-${suffix}`,
+          contractTypeKey: "general_direct_payment",
+          contractRelationship: "in_ledger",
+          partyA: { companyId: companyEntityId, name: companyEntityName },
+          partyB: { name: `遗留咨询机构-${suffix}`, contactName: "李经理", contactPhone: "13900001235" },
+          amountNature: "fixed",
+          amountYuan: 120_000,
+          taxRatePercent: "6",
+          invoiceType: "vat_general",
+          pricingMode: "fixed_total_price",
+          signDate: "2025-04-15",
+          paymentTermsText: "验收后直付"
+        }
+      });
+      await prisma.contract.update({
+        where: { id: legacyCreated.takeover.contractId },
+        data: { contractTypeKey: "other" }
+      });
+      const legacyPdf = await makeSamplePdfBuffer(`HT-665-LEG-${suffix}`);
+      await simpleTakeoverService.uploadSignedScan(legacyCreated.takeover.id, contractStaffId, {
+        originalname: `HT-665-LEG-${suffix}.pdf`,
+        mimetype: "application/pdf",
+        size: legacyPdf.length,
+        buffer: legacyPdf
+      });
+      await simpleTakeoverService.submitReview(legacyCreated.takeover.id, contractStaffId);
+      await simpleTakeoverService.financeConfirm(legacyCreated.takeover.id, financeDirectorId, {
+        historicalSettledYuan: 0,
+        historicalPaidYuan: 25_000,
+        confirmationPassword
+      });
+      await simpleTakeoverService.approveReview(legacyCreated.takeover.id, contractDirectorId, {
+        confirmationPassword
+      });
+      const legacyFact = await prisma.operatingFact.findUnique({
+        where: {
+          sourceType_sourceBusinessId: {
+            sourceType: CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+            sourceBusinessId: simpleTakeoverOpeningPaidSourceBusinessId(legacyCreated.takeover.id)
+          }
+        },
+        include: { impacts: true }
+      });
+      expect(legacyFact?.factKind).toBe("expense");
+      expect(legacyFact?.impacts).toEqual([
+        expect.objectContaining({
+          impactKind: "confirmed_cost",
+          costCategoryCode: "other_project_cost",
+          amountCents: 2_500_000n,
+          direction: "increase"
+        })
+      ]);
+      const legacyOverview = await projectService.getOperatingFundsOverview(
+        legacyProject.id,
+        financeDirectorId
+      );
+      expect(legacyOverview.contractDrilldown[0]).toMatchObject({
+        contractKey: legacyCreated.takeover.contractId,
+        historicalDirectCostCents: "2500000",
+        unpaidCents: "0"
+      });
+      const legacyConsistency = await replayService.compareProject(legacyProject.id, financeDirectorId);
+      expect(legacyConsistency.consistent).toBe(true);
+      expect(legacyConsistency.summary.differenceCount).toBe(0);
     });
 
     it("4. 对上历史接管（settled & received）：记入内部应收/冲销、独立标识 isInternalUpward 且严格排除于下游合同额/成本/未付", async () => {

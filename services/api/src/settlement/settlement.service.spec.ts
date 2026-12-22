@@ -612,7 +612,7 @@ describe("SettlementService", () => {
       code: "JS-GENERIC",
       periodLabel: "2026-07",
       amountCents: "1"
-    }, "contract-staff-1")).rejects.toThrow("通用合同直接按冻结付款条款申请付款，不办理结算");
+    }, "contract-staff-1")).rejects.toThrow("直接付款合同按合同约定申请付款，不办理结算");
     expect(tx.settlement.create).not.toHaveBeenCalled();
     expect(tx.projectSettlementExceptionQuotaUsage.createMany).not.toHaveBeenCalled();
     expect(tx.approvalInstance.create).not.toHaveBeenCalled();

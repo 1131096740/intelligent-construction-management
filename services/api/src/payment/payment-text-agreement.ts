@@ -15,10 +15,18 @@ export function isConfirmedTextAgreementContract(
     settlementModeConfirmedByUserId: string | null;
   }
 ): boolean {
-  return contract.contractTypeKey === "other" && !contract.voidedAt &&
-    version.numericProtocolVersion === 2 && version.status === "effective" && Boolean(version.effectiveAt) &&
-    version.settlementMode === "direct_payment" && Boolean(version.settlementModeConfirmedAt) &&
-    Boolean(version.settlementModeConfirmedByUserId);
+  return (
+    ["other", "generic_contract", "general_direct_payment"].includes(
+      contract.contractTypeKey ?? ""
+    ) &&
+    !contract.voidedAt &&
+    version.numericProtocolVersion === 2 &&
+    version.status === "effective" &&
+    Boolean(version.effectiveAt) &&
+    version.settlementMode === "direct_payment" &&
+    Boolean(version.settlementModeConfirmedAt) &&
+    Boolean(version.settlementModeConfirmedByUserId)
+  );
 }
 
 function isUndefinedFunctionError(error: unknown): boolean {

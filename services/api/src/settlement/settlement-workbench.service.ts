@@ -78,7 +78,7 @@ export class SettlementWorkbenchService {
     if (!contract) {
       throw new NotFoundException("未找到结算关联合同，请刷新合同台账后重试");
     }
-    assertSettlementContractType(contract.contractTypeKey);
+    assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
 
     const bills = [...unorderedBills].sort(
       (left, right) =>
@@ -175,7 +175,7 @@ export class SettlementWorkbenchService {
     if (!contract) {
       throw new NotFoundException("未找到结算关联合同，请刷新合同台账后重试");
     }
-    assertSettlementContractType(contract.contractTypeKey);
+    assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
     const materialRoute = ["material_purchase", "equipment_rental"].includes(
       contract.contractTypeKey ?? ""
     );

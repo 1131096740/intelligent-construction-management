@@ -7,7 +7,11 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { ContractHtmlDocumentService } from "./contract-html-document.service";
-import { CONTRACT_HTML_TEMPLATE_KEYS, RICH_BODY_MAX_LENGTH, type ContractHtmlTemplateKey } from "./contract-html-document.types";
+import { CONTRACT_HTML_TEMPLATE_KEYS, RICH_BODY_MAX_LENGTH, SIMPLE_CONTRACT_BUSINESS_TYPE_KEYS, type ContractHtmlTemplateKey, type SimpleContractBusinessTypeKey } from "./contract-html-document.types";
+
+const ACCEPTED_RICH_BODY_TEMPLATE_KEYS = [
+  ...new Set([...CONTRACT_HTML_TEMPLATE_KEYS, ...SIMPLE_CONTRACT_BUSINESS_TYPE_KEYS])
+] as const;
 
 class RichBodyRevisionInput {
   @ValidateIf((_input, value) => value !== undefined)
@@ -18,8 +22,8 @@ class RichBodyRevisionInput {
 
 class GenerateRichBodyInput extends RichBodyRevisionInput {
   @ValidateIf((_input, value) => value !== undefined)
-  @IsIn(CONTRACT_HTML_TEMPLATE_KEYS, { message: "请选择有效的合同正文模板" })
-  templateKey?: ContractHtmlTemplateKey;
+  @IsIn(ACCEPTED_RICH_BODY_TEMPLATE_KEYS, { message: "请选择有效的合同正文模板" })
+  templateKey?: ContractHtmlTemplateKey | SimpleContractBusinessTypeKey;
 }
 
 class SaveRichBodyInput extends RichBodyRevisionInput {

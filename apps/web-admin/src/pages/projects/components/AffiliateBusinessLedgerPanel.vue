@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { getActivePinia } from "pinia";
+import {
+  canonicalContractTypeLabel,
+  isDirectPaymentContract
+} from "@jiangkong/shared-domain";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import { useAuthStore } from "../../../auth/auth.store";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
@@ -137,8 +141,8 @@ const contractTypeOptions = [
   { label: "工程机械设备租赁合同", value: "equipment_rental" },
   { label: "劳务分包合同", value: "labor_subcontract" },
   { label: "专业分包合同", value: "professional_subcontract" },
-  { label: "通用结算类合同", value: "general_settlement" },
-  { label: "通用直接付款合同", value: "general_direct_payment" }
+  { label: "其他合同", value: "other" },
+  { label: "直接付款合同", value: "general_direct_payment" }
 ] satisfies Array<{ label: string; value: ProjectAffiliateContractType }>;
 
 const basisOptions = [
@@ -149,7 +153,7 @@ const pricingModeOptions = CONTRACT_PRICING_MODE_OPTIONS;
 const paymentKindOptions = [
   { label: "正常结算付款", value: "normal" },
   { label: "合同预付款", value: "advance" },
-  { label: "通用直接付款", value: "direct_contract" }
+  { label: "直接付款", value: "direct_contract" }
 ] satisfies Array<{ label: string; value: ProjectAffiliatePaymentKind }>;
 const newPaymentKindOptions = paymentKindOptions.filter(({ value }) => value !== "advance");
 const effectDirectionOptions = [
@@ -330,7 +334,7 @@ const settlementContractOptions = computed(() =>
       (fact) =>
         fact.entryKind === "original" &&
         fact.status === "confirmed" &&
-        fact.contractType !== "general_direct_payment"
+        !isDirectPaymentContract(fact.contractType)
     )
     .map((fact) => ({
       label: `${fact.externalContractReference} · ${fact.counterpartyName}`,
@@ -553,6 +557,8 @@ async function submitRecord() {
           ).id
         : undefined;
       const derivedAmountNature = pricingModeToAmountNature(form.pricingMode);
+      const allowAdvance =
+        !isDirectPaymentContract(form.contractType) && form.advanceAllowed;
       await recordProjectAffiliateContractFactWithCapability(props.projectId, {
         contractType: form.contractType,
         externalContractReference: required(form.externalContractReference, "外部合同编号"),
@@ -567,8 +573,8 @@ async function submitRecord() {
           : {}),
         basisType: form.basisType,
         evidenceFileId,
-        advanceAllowed: form.advanceAllowed,
-        ...(form.advanceAllowed
+        advanceAllowed: allowAdvance,
+        ...(allowAdvance
           ? {
               advanceLimitCents: positiveCents(form.advanceLimitYuan, "预付款上限"),
               advanceTermsSummary: required(
@@ -1096,10 +1102,9 @@ function syncPaymentContract() {
   paymentForm.value.settlementLedgerId = "";
   paymentForm.value.paymentRequestId = "";
   paymentForm.value.paymentRequestCode = "";
-  paymentForm.value.paymentKind =
-    fact?.contractType === "general_direct_payment"
-      ? "direct_contract"
-      : "normal";
+  paymentForm.value.paymentKind = isDirectPaymentContract(fact?.contractType)
+    ? "direct_contract"
+    : "normal";
 }
 
 function actionAvailable(
@@ -1210,8 +1215,22 @@ function todayText() {
 }
 
 function contractTypeLabel(value: string) {
-  return contractTypeOptions.find((option) => option.value === value)?.label ?? "其他合同类型";
+  return canonicalContractTypeLabel(value, undefined, {
+    relationship: "outside",
+    fallback: "其他合同"
+  });
 }
+
+watch(
+  () => contractForm.value.contractType,
+  (nextType) => {
+    if (isDirectPaymentContract(nextType)) {
+      contractForm.value.advanceAllowed = false;
+      contractForm.value.advanceLimitYuan = "";
+      contractForm.value.advanceTermsSummary = "";
+    }
+  }
+);
 
 function paymentKindLabel(value: string) {
   return paymentKindOptions.find((option) => option.value === value)?.label ?? "其他付款类型";
@@ -1819,14 +1838,17 @@ function errorMessage(error: unknown, fallback: string) {
             v-model="contractForm.amountYuan"
             label="合同金额（元）"
           />
-          <label class="affiliate-ledger__switch-field">
+          <label
+            v-if="!isDirectPaymentContract(contractForm.contractType)"
+            class="affiliate-ledger__switch-field"
+          >
             <span class="jg-field-label">冻结预付款约定</span>
             <t-switch
               v-model="contractForm.advanceAllowed"
               :disabled="recordMode !== 'original'"
             />
           </label>
-          <template v-if="contractForm.advanceAllowed">
+          <template v-if="!isDirectPaymentContract(contractForm.contractType) && contractForm.advanceAllowed">
             <t-input
               v-model="contractForm.advanceLimitYuan"
               label="预付款上限（元）"

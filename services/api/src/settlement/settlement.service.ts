@@ -471,7 +471,7 @@ export class SettlementService {
       (draft.lines as unknown as CreateSettlementLineDto[]);
     const contract = await tx.contract.findUnique({ where: { id: draft.contractId } });
     if (!contract) throw new BadRequestException("未找到结算关联合同，请刷新合同台账后重试");
-    assertSettlementContractType(contract.contractTypeKey);
+    assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
     await this.assertTaxFactsReadyForSubmission(
       tx,
       version,
@@ -689,7 +689,7 @@ export class SettlementService {
       const version = await contractTaxForNewSettlement(tx, currentVersion);
       const contract = await tx.contract.findUnique({ where: { id: version.contractId } });
       if (!contract) throw new BadRequestException("未找到结算关联合同，请刷新合同台账后重试");
-      assertSettlementContractType(contract.contractTypeKey);
+      assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
       const preview = await this.previewSettlementLines(
         tx,
         version,
@@ -1472,7 +1472,7 @@ export class SettlementService {
     if (contract.settlementClosedAt || contract.finalSettlementId) {
       throw new BadRequestException("该合同已由最终结算关闭，不能再发起结算审批");
     }
-    assertSettlementContractType(contract.contractTypeKey);
+    assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
     if (applicantUserId) await assertSettlementApplicant(tx, contract, applicantUserId);
     const governedFacts = governedDraft && applicantUserId
       ? await this.freezeGovernedSettlementFacts(tx, contract, input.isFinal === true, applicantUserId, governedDraft)
@@ -3007,7 +3007,9 @@ export class SettlementService {
   }): SettlementContractKind {
     if (
       contract.contractTypeKey === "labor_subcontract" ||
-      contract.contractTypeKey === "professional_subcontract"
+      contract.contractTypeKey === "professional_subcontract" ||
+      contract.contractTypeKey === "other" ||
+      contract.contractTypeKey === "general_settlement"
     ) {
       return "labor_professional";
     }

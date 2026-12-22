@@ -1,6 +1,13 @@
 import { BadRequestException } from "@nestjs/common";
 
-export const CONTRACT_DRAFT_BUSINESS_TYPES = ["material_purchase", "equipment_rental", "labor_subcontract", "professional_subcontract", "other"] as const;
+export const CONTRACT_DRAFT_BUSINESS_TYPES = [
+  "material_purchase",
+  "equipment_rental",
+  "labor_subcontract",
+  "professional_subcontract",
+  "other",
+  "general_direct_payment"
+] as const;
 
 /** Draft-only template classification. Never rewrites a formal contract classification. */
 export function resolveContractDraftBusinessType(

@@ -445,7 +445,7 @@ describe("project-operating V2 dashboard formatters and drilldown helpers", () =
     expect(formatContractDrilldownAmount(advanceAndGeneric)).toBe("无固定总价");
     expect(contractDrilldownPaidHints(advanceAndGeneric)).toEqual([
       "含预付余额 ¥20,000.00",
-      "通用期初入成本 ¥15,000.00"
+      "直付期初入成本 ¥15,000.00"
     ]);
 
     const upwardRow = {

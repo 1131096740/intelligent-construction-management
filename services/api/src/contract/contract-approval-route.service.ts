@@ -221,9 +221,13 @@ export class ContractApprovalRouteService {
     parallel = false
   ): Promise<FrozenNewContractApprovalNode[]> {
     const persistedType = lockedContract.contractTypeKey?.trim() ?? "";
-    // The v2 creator persists "other". Resolve its parallel duty table without
-    // changing that business fact or accepting a new type in the serial protocol.
-    const contractTypeKey = parallel && persistedType === "other" ? "generic_contract" : persistedType;
+    const contractTypeKey =
+      persistedType === "other" ||
+      persistedType === "general_settlement" ||
+      persistedType === "general_direct_payment" ||
+      persistedType === "generic"
+        ? "generic_contract"
+        : persistedType;
     if (!SUPPORTED_CONTRACT_TYPES.has(contractTypeKey)) {
       throw new BadRequestException("合同类型无法匹配审批路线，请先完善合同类型");
     }

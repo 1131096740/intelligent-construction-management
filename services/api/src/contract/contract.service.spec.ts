@@ -6387,7 +6387,7 @@ name: "签批人甲",
       tx,
       "contract-version-1",
       "contract-1"
-    )).rejects.toThrow("通用合同付款条款缺少可执行的直接付款阶段");
+    )).rejects.toThrow("直接付款合同付款条款缺少可执行的直接付款阶段");
   });
 
   it.each([
@@ -6458,7 +6458,7 @@ name: "签批人甲",
       tx,
       "contract-version-1",
       "contract-1"
-    )).rejects.toThrow("通用合同付款条款缺少可执行的直接付款阶段");
+    )).rejects.toThrow("直接付款合同付款条款缺少可执行的直接付款阶段");
   });
 
   it.each([null, "", "unsupported_contract"])(

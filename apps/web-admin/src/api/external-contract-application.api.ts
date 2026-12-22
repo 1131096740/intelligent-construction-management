@@ -25,9 +25,10 @@ export type ExternalContractTypeKey =
   | "equipment_rental"
   | "labor_subcontract"
   | "professional_subcontract"
+  | "other"
+  | "general_direct_payment"
   | "generic_contract"
-  | "general_settlement"
-  | "general_direct_payment";
+  | "general_settlement";
 
 export type ExternalContractApplicationStatus =
   | "draft"
@@ -234,7 +235,7 @@ function normalizeListItem(raw: RawExternalContractListItem): ExternalContractAp
     applicationType,
     projectId: raw.projectId ?? "",
     projectName: raw.projectName ?? "",
-    contractTypeKey: (raw.contractTypeKey ?? "generic_contract") as ExternalContractTypeKey,
+    contractTypeKey: (raw.contractTypeKey ?? "other") as ExternalContractTypeKey,
     contractName: raw.contractName ?? "",
     affiliateNameSnapshot: partyA,
     counterpartyName: partyB,
@@ -541,7 +542,8 @@ export const EXTERNAL_CONTRACT_TYPE_LABELS: Record<ExternalContractTypeKey, stri
   equipment_rental: "设备租赁合同",
   labor_subcontract: "劳务分包合同",
   professional_subcontract: "专业分包合同",
-  generic_contract: "通用合同",
-  general_settlement: "通用结算类合同",
-  general_direct_payment: "通用直接付款合同"
+  other: "其他合同",
+  generic_contract: "其他合同",
+  general_settlement: "其他合同",
+  general_direct_payment: "直接付款合同"
 };

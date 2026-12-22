@@ -25,6 +25,8 @@ import {
   approvalElapsedHours,
   canRemindApproval,
   chinaDateOnly,
+  isDirectPaymentContract,
+  isSettlementRequiredContract,
   resolveEffectiveRoleKeys,
   suggestedContractSettlementMode,
   isContractSettlementMode,
@@ -226,7 +228,9 @@ const SETTLEMENT_CONTRACT_TYPES = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 function normalizeContractSigningSubjectType(
@@ -635,8 +639,20 @@ export class ContractService {
   }
 
   private async createPreciseDraft(input: CreateContractDraftDto, actorUserId: string) {
-    const businessTypes = ["material_purchase", "equipment_rental", "labor_subcontract", "professional_subcontract", "other"];
-    if (!businessTypes.includes(input.contractTypeKey)) throw new BadRequestException("请选择材料采购、机械租赁、劳务分包、专业分包或其他业务类型");
+    const businessTypes = [
+      "material_purchase",
+      "equipment_rental",
+      "labor_subcontract",
+      "professional_subcontract",
+      "other",
+      "general_direct_payment"
+    ];
+    if (!businessTypes.includes(input.contractTypeKey)) {
+      throw new BadRequestException("请选择材料采购、机械租赁、劳务分包、专业分包、其他合同或直接付款合同");
+    }
+    if (input.relationship === "upward" && input.contractTypeKey === "general_direct_payment") {
+      throw new BadRequestException("对上合同不支持直接付款合同类型");
+    }
     if (input.relationship !== undefined && !["inside", "outside", "upward"].includes(input.relationship)) throw new BadRequestException("合同关系不正确，请重新选择");
     if (input.signingSubjectType !== undefined || input.businessTemplateVersionId !== undefined || input.businessScenarioId !== undefined || input.scenarioTemplateMappingId !== undefined || input.paymentStages !== undefined) {
       throw new BadRequestException("新版合同请先保存基础草稿，再手动选择模板和填写实际约定");
@@ -3889,13 +3905,28 @@ export class ContractService {
     contractVersionId: string,
     contractId: string
   ) {
-    const contract = await tx.contract.findUnique({
-      where: { id: contractId },
-      select: { contractTypeKey: true }
-    });
+    const [contract, version] = await Promise.all([
+      tx.contract.findUnique({
+        where: { id: contractId },
+        select: { contractTypeKey: true }
+      }),
+      typeof tx.contractVersion?.findUnique === "function"
+        ? tx.contractVersion.findUnique({
+            where: { id: contractVersionId },
+            select: { settlementMode: true }
+          })
+        : Promise.resolve(null)
+    ]);
     const contractTypeKey = contract?.contractTypeKey?.trim() ?? "";
-    const isGenericContract = contractTypeKey === "generic_contract";
-    if (!isGenericContract && !SETTLEMENT_CONTRACT_TYPES.has(contractTypeKey)) {
+    const isDirectContract =
+      isDirectPaymentContract(contractTypeKey, version?.settlementMode) ||
+      (contractTypeKey === "generic_contract" &&
+        version?.settlementMode !== "settlement_required");
+    if (
+      !isDirectContract &&
+      !isSettlementRequiredContract(contractTypeKey, version?.settlementMode) &&
+      !SETTLEMENT_CONTRACT_TYPES.has(contractTypeKey)
+    ) {
       throw new BadRequestException("合同类型不在支持范围内，不能确认归档生效");
     }
 
@@ -3905,8 +3936,8 @@ export class ContractService {
     });
     if (!terms) {
       throw new BadRequestException(
-        isGenericContract
-          ? "通用合同付款条款还未结构化，不能确认归档生效。请先维护可执行的直接付款阶段。"
+        isDirectContract
+          ? "直接付款合同付款条款还未结构化，不能确认归档生效。请先维护可执行的直接付款阶段。"
           : "合同付款条款还未结构化，不能确认归档生效。请先维护结算款、付款比例、付款期限和发票要求。"
       );
     }
@@ -3924,7 +3955,7 @@ export class ContractService {
       }
     });
     const directStages = stages.filter((stage) => stage.stageType !== "advance");
-    const hasValidStage = isGenericContract
+    const hasValidStage = isDirectContract
       ? directStages.length > 0 && directStages.every((stage) => {
           const hasValidRatio =
             stage.ratioBps !== null &&
@@ -3949,8 +3980,8 @@ export class ContractService {
         );
     if (!hasValidStage) {
       throw new BadRequestException(
-        isGenericContract
-          ? "通用合同付款条款缺少可执行的直接付款阶段，不能确认归档生效。请维护非预付款、按合同金额计算且以合同生效为触发点的付款阶段。"
+        isDirectContract
+          ? "直接付款合同付款条款缺少可执行的直接付款阶段，不能确认归档生效。请维护非预付款、按合同金额计算且以合同生效为触发点的付款阶段。"
           : "合同付款条款缺少结算款阶段，不能确认归档生效。请先维护结算款、付款比例、付款期限和发票要求。"
       );
     }

@@ -5,6 +5,7 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
 import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { PrismaService } from "./prisma.service";
@@ -15,10 +16,11 @@ const ONE_PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=",
   "base64"
 );
-const MINIMAL_PDF = Buffer.from(
-  "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n",
-  "utf8"
-);
+async function makeMinimalPdfBytes(): Promise<Uint8Array<ArrayBuffer>> {
+  const doc = await PDFDocument.create();
+  doc.addPage([200, 200]);
+  return new Uint8Array(await doc.save());
+}
 
 acceptance(
   "Batches 1-3 real PG16 HTTP E2E under restricted jiangkong_runtime: owner contracts, multi-tag BusinessParty auto-ingest, pre-seal BW-/DS- approvals, and off-book affiliate payment requests",
@@ -189,7 +191,10 @@ acceptance(
       });
       await ownerDb.project.update({
         where: { id: project.id },
-        data: { operatingLedgerEffectiveDate: start }
+        data: {
+          contractingMode: "external_construction_enterprise",
+          operatingLedgerEffectiveDate: start
+        }
       });
 
       const exchange = async (
@@ -222,9 +227,10 @@ acceptance(
         }
       };
 
+      const minimalPdf = await makeMinimalPdfBytes();
       const uploadPdf = async (phase: string, path: string, token: string, fileName: string) => {
         const form = new FormData();
-        form.append("file", new Blob([MINIMAL_PDF], { type: "application/pdf" }), fileName);
+        form.append("file", new Blob([minimalPdf], { type: "application/pdf" }), fileName);
         return exchange(phase, "POST", path, 201, token, form);
       };
 
@@ -439,6 +445,74 @@ acceptance(
         }
       );
 
+      // Direct-payment off-book contract forbids advanceAllowed=true, while canonical "other" allows it
+      await exchange(
+        "DIRECT_AFF_FORBID_ADVANCE",
+        "POST",
+        `/projects/${project.id}/affiliate-contract-facts`,
+        400,
+        users.contract_director.token,
+        {
+          contractType: "general_direct_payment",
+          externalContractReference: `BW-DIRECT-ADV-${suffix}`,
+          counterpartyName: `真库直付拦截-${suffix}`,
+          signedAt: "2026-06-14",
+          amountNature: "fixed",
+          amountCents: "5000000",
+          basisType: "written",
+          evidenceFileId: directAffFile.id,
+          advanceAllowed: true,
+          advanceLimitCents: "500000",
+          advanceTermsSummary: "直付不应支持预付款",
+          idempotencyKey: randomUUID(),
+          entryKind: "original",
+          description: "直付预付拦截测试"
+        }
+      );
+
+      const otherAffFile = await uploadPdf(
+        "OTHER_AFF_UPLOAD",
+        `/projects/${project.id}/affiliate-contract-facts/file-uploads`,
+        users.contract_director.token,
+        "other-aff.pdf"
+      );
+      const otherAffFact = await exchange(
+        "OTHER_AFF_RECORD",
+        "POST",
+        `/projects/${project.id}/affiliate-contract-facts`,
+        201,
+        users.contract_director.token,
+        {
+          contractType: "other",
+          externalContractReference: `BW-OTHER-${suffix}`,
+          counterpartyName: `真库其他服务商-${suffix}`,
+          signedAt: "2026-06-14",
+          amountNature: "fixed",
+          amountCents: "8000000",
+          basisType: "written",
+          evidenceFileId: otherAffFile.id,
+          advanceAllowed: true,
+          advanceLimitCents: "1000000",
+          advanceTermsSummary: "其他合同签约后可支付预付款",
+          idempotencyKey: randomUUID(),
+          entryKind: "original",
+          description: "表外其他需结算合同"
+        }
+      );
+      expect(otherAffFact.contractType).toBe("other");
+      await exchange(
+        "OTHER_AFF_CONFIRM",
+        "POST",
+        `/projects/${project.id}/affiliate-contract-facts/${otherAffFact.id}/confirmation`,
+        201,
+        users.contract_director.token,
+        {
+          confirmationPassword: password,
+          confirmationActionId: randomUUID(),
+          selfConfirmReason: "主管确认表外其他合同"
+        }
+      );
+
       // ============================================================
       // BATCH 2: Pre-seal BW- (outside) & DS- (upward) approval
       // ============================================================
@@ -579,12 +653,88 @@ acceptance(
       expect(partyAfterArchive).toHaveLength(1);
       expect(partyAfterArchive[0].categories).toContain("labor_subcontractor");
 
+      // Outside pre-seal supports both canonical "other" and "general_direct_payment", while upward rejects "general_direct_payment"
+      const outsideOtherDraftFile = await uploadPdf(
+        "EXT_OUT_OTHER_DRAFT_UPLOAD",
+        "/external-contract-applications/file-uploads",
+        users.contract_staff.token,
+        "bw-other-draft.pdf"
+      );
+      const outsideOtherDraft = await exchange(
+        "EXT_OUT_OTHER_CREATE",
+        "POST",
+        "/external-contract-applications",
+        201,
+        users.contract_staff.token,
+        {
+          applicationType: "outside",
+          projectId: project.id,
+          contractTypeKey: "other",
+          contractName: "真库表外其他合同送审",
+          counterpartyName: `表外其他单位-${suffix}`,
+          amountNature: "fixed",
+          amountCents: "6000000",
+          summary: "表外其他合同送审草稿",
+          draftFileIds: [outsideOtherDraftFile.id]
+        }
+      );
+      const outsideOtherRow = await ownerDb.externalContractApplication.findUniqueOrThrow({
+        where: { id: outsideOtherDraft.id }
+      });
+      expect(outsideOtherRow.contractTypeKey).toBe("other");
+      const outsideDirectDraftFile = await uploadPdf(
+        "EXT_OUT_DIRECT_DRAFT_UPLOAD",
+        "/external-contract-applications/file-uploads",
+        users.contract_staff.token,
+        "bw-direct-draft.pdf"
+      );
+      const outsideDirectDraft = await exchange(
+        "EXT_OUT_DIRECT_CREATE",
+        "POST",
+        "/external-contract-applications",
+        201,
+        users.contract_staff.token,
+        {
+          applicationType: "outside",
+          projectId: project.id,
+          contractTypeKey: "general_direct_payment",
+          contractName: "真库表外直付合同送审",
+          counterpartyName: `表外直付单位-${suffix}`,
+          amountNature: "fixed",
+          amountCents: "3000000",
+          summary: "表外直付合同送审草稿",
+          draftFileIds: [outsideDirectDraftFile.id]
+        }
+      );
+      const outsideDirectRow = await ownerDb.externalContractApplication.findUniqueOrThrow({
+        where: { id: outsideDirectDraft.id }
+      });
+      expect(outsideDirectRow.contractTypeKey).toBe("general_direct_payment");
+
       // Upward (DS-) flow with mandatory comprehensive_director seal
       const upwardDraftFile = await uploadPdf(
         "EXT_UP_DRAFT_UPLOAD",
         "/external-contract-applications/file-uploads",
         users.contract_staff.token,
         "ds-draft.pdf"
+      );
+      await exchange(
+        "EXT_UP_FORBID_DIRECT",
+        "POST",
+        "/external-contract-applications",
+        400,
+        users.contract_staff.token,
+        {
+          applicationType: "upward",
+          projectId: project.id,
+          contractTypeKey: "general_direct_payment",
+          contractName: "对上禁止直接付款合同",
+          companyEntityId: company.id,
+          amountNature: "fixed",
+          amountCents: "50000000",
+          summary: "验证对上拒绝直接付款合同",
+          draftFileIds: [upwardDraftFile.id]
+        }
       );
       const upwardApp = await exchange(
         "EXT_UP_CREATE",
@@ -680,6 +830,86 @@ acceptance(
       );
       expect(confirmedUpward.status).toBe("effective");
       expect(confirmedUpward.materializedAffiliateCompanyContractId).toBeTruthy();
+      const materializedUpwardContract = await ownerDb.projectAffiliateCompanyContract.findUnique({
+        where: { id: confirmedUpward.materializedAffiliateCompanyContractId }
+      });
+      expect(materializedUpwardContract?.contractType).toBe("professional_subcontract");
+
+      // Upward signed backfill (ProjectAffiliateCompanyContract): rejects general_direct_payment, persists "other", defaults omitted to "other"
+      const upwardBackfillFile1 = await uploadPdf(
+        "UPWARD_BACKFILL_UPLOAD_1",
+        `/projects/${project.id}/affiliate-company-contracts/file-uploads`,
+        users.contract_director.token,
+        "upward-backfill-1.pdf"
+      );
+      await exchange(
+        "UPWARD_BACKFILL_FORBID_DIRECT",
+        "POST",
+        `/projects/${project.id}/affiliate-company-contracts`,
+        400,
+        users.contract_director.token,
+        {
+          contractType: "general_direct_payment",
+          amountNature: "fixed",
+          amountCents: "50000000",
+          contractReference: `DS-DIR-${suffix}`,
+          contractName: "对上补录直付应拦截",
+          signedAt: "2026-06-22",
+          rightsObligationsSummary: "验证对上补录拒绝直接付款合同",
+          companyEntityId: company.id,
+          fileId: upwardBackfillFile1.id,
+          idempotencyKey: randomUUID()
+        }
+      );
+      const upwardBackfillOther = await exchange(
+        "UPWARD_BACKFILL_OTHER",
+        "POST",
+        `/projects/${project.id}/affiliate-company-contracts`,
+        201,
+        users.contract_director.token,
+        {
+          contractType: "other",
+          amountNature: "fixed",
+          amountCents: "60000000",
+          contractReference: `DS-OTH-${suffix}`,
+          contractName: "对上补录其他合同",
+          signedAt: "2026-06-22",
+          rightsObligationsSummary: "对上其他业务合作与结算约定",
+          companyEntityId: company.id,
+          fileId: upwardBackfillFile1.id,
+          idempotencyKey: randomUUID(),
+          confirmImmediately: true,
+          confirmationPassword: password,
+          selfConfirmReason: "主管核对原件自确认",
+          confirmationActionId: randomUUID()
+        }
+      );
+      expect(upwardBackfillOther.contractType).toBe("other");
+      const upwardBackfillFile2 = await uploadPdf(
+        "UPWARD_BACKFILL_UPLOAD_2",
+        `/projects/${project.id}/affiliate-company-contracts/file-uploads`,
+        users.contract_director.token,
+        "upward-backfill-2.pdf"
+      );
+      const upwardBackfillDefault = await exchange(
+        "UPWARD_BACKFILL_DEFAULT",
+        "POST",
+        `/projects/${project.id}/affiliate-company-contracts`,
+        201,
+        users.contract_director.token,
+        {
+          amountNature: "fixed",
+          amountCents: "40000000",
+          contractReference: `DS-DEF-${suffix}`,
+          contractName: "对上补录缺省类型合同",
+          signedAt: "2026-06-23",
+          rightsObligationsSummary: "未传合同类型时默认其他合同",
+          companyEntityId: company.id,
+          fileId: upwardBackfillFile2.id,
+          idempotencyKey: randomUUID()
+        }
+      );
+      expect(upwardBackfillDefault.contractType).toBe("other");
 
       // ============================================================
       // BATCH 3: Payment Workbench for Effective Off-Book Contracts

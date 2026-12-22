@@ -4,6 +4,7 @@ import {
   PAYMENT_PLAN_PERIOD_TYPE_LABELS,
   PAYMENT_PLAN_SOURCE_TYPE_LABELS,
   PAYMENT_PLAN_STATUS_LABELS,
+  canonicalContractTypeLabel,
   isAllowedPaymentPlanSourceType,
   resolvePaymentPlanConditionalApprovalRoles,
   type PaymentPlanAccountBalanceItem,
@@ -249,6 +250,10 @@ export function paymentPlanPeriodLabel(periodType: string): string {
 
 export function paymentPlanSourceLabel(sourceType: string): string {
   return (PAYMENT_PLAN_SOURCE_TYPE_LABELS as Record<string, string>)[sourceType] ?? formatLedgerStatusToken(sourceType, "其他来源");
+}
+
+export function paymentPlanContractTypeLabel(contractTypeKey: string | null | undefined): string {
+  return canonicalContractTypeLabel(contractTypeKey, undefined, { fallback: "其他合同" });
 }
 
 export function paymentPlanSourceOptionsForSubject(

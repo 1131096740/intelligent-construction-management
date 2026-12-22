@@ -468,13 +468,13 @@ it("规范映射通用合同为 other、支持无票(none)与多税率，拦截�
     notionBill: { rows: [{ id: "r0", cells: { name: "零税率项", quantity: 2, unitPriceInclTax: 1.2345, taxRate: 0 } }] }
   });
   expect(created.contract).toMatchObject({ contractTypeKey: "other" });
-  expect(created.form.contractTypeKey).toBe("generic");
+  expect(created.form.contractTypeKey).toBe("other");
   expect(paymentTermsStages).toHaveLength(0);
   expect(tx.paymentTermsStage.create).not.toHaveBeenCalled();
   expect(version).toMatchObject({
     invoiceType: "none",
     taxMode: "single_rate",
-    settlementMode: "direct_payment",
+    settlementMode: "settlement_required",
     settlementModeSource: "rule"
   });
   expect((version as Record<string, unknown>).defaultTaxRatePercent?.toString()).toBe("0");
@@ -621,13 +621,14 @@ it("变更补充协议支持增项、减项、金额不变，校验减项不超�
   expect(unchangedBody.document.html).toContain("变更后合同金额：人民币（小写）¥1,200.00元");
 });
 
-it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTermsStage，通用合同收敛为 other，且兼容读取并清理历史 generic_contract 草稿阶段", async () => {
+it("Stage 1B (#458) + 其他合同/直接付款合同统一: 6类极简新签合同均不合成 dummy PaymentTermsStage，other 走需要结算、general_direct_payment 走直接付款，且兼容读取并清理历史 generic_contract 草稿阶段", async () => {
   for (const contractTypeKey of [
     "material_purchase",
     "equipment_rental",
     "labor_subcontract",
     "professional_subcontract",
-    "generic"
+    "other",
+    "general_direct_payment"
   ] as const) {
     const { workbench, documents, submissions, tx, version, paymentTermsVersions, paymentTermsStages } = fixture();
     const created = await workbench.create(actor, {
@@ -637,9 +638,11 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
       amountYuan: 500,
       paymentTermsText: "按合同约定验后 30 日内付款"
     });
-    expect(created.contract.contractTypeKey).toBe(contractTypeKey === "generic" ? "other" : contractTypeKey);
+    expect(created.contract.contractTypeKey).toBe(contractTypeKey);
     expect(created.form.contractTypeKey).toBe(contractTypeKey);
-    expect(version.settlementMode).toBe(contractTypeKey === "generic" ? "direct_payment" : "settlement_required");
+    expect(version.settlementMode).toBe(
+      contractTypeKey === "general_direct_payment" ? "direct_payment" : "settlement_required"
+    );
     expect(version.paymentAgreementText).toBe("按合同约定验后 30 日内付款");
     expect(paymentTermsVersions).toHaveLength(1);
     expect(paymentTermsVersions[0]).toMatchObject({ originalText: "按合同约定验后 30 日内付款" });
@@ -664,12 +667,12 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
     });
   }
 
-  // Backward compatibility: a pre-Stage-1B draft stored with contractTypeKey="generic_contract"
-  // and a stale dummy stage reads back as "generic", upgrades to "other" on save, and clears the stale stage.
+  // Backward compatibility: a legacy draft stored with contractTypeKey="generic_contract" and settlementMode="direct_payment"
+  // reads back as "general_direct_payment" and clears any stale dummy stage on save.
   const legacy = fixture();
   await legacy.workbench.create(actor, {
     ...minimal,
-    contractTypeKey: "generic",
+    contractTypeKey: "general_direct_payment",
     partyB: { name: "历史通用乙方" },
     amountYuan: 300,
     paymentTermsText: "按约定直付"
@@ -683,13 +686,13 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
   });
 
   const loadedLegacy = await legacy.workbench.get(versionId, actor);
-  expect(loadedLegacy.form.contractTypeKey).toBe("generic");
+  expect(loadedLegacy.form.contractTypeKey).toBe("general_direct_payment");
 
   const savedLegacy = await legacy.workbench.save(versionId, actor, {
     form: { paymentTermsText: "按实际服务验收后直付" }
   });
-  expect(savedLegacy.contract).toMatchObject({ contractTypeKey: "other" });
-  expect(savedLegacy.form.contractTypeKey).toBe("generic");
+  expect(savedLegacy.contract).toMatchObject({ contractTypeKey: "general_direct_payment" });
+  expect(savedLegacy.form.contractTypeKey).toBe("general_direct_payment");
   expect(legacy.paymentTermsStages).toHaveLength(0);
   expect(legacy.paymentTermsVersions[0]).toMatchObject({ originalText: "按实际服务验收后直付" });
   expect(legacy.version.paymentAgreementText).toBe("按实际服务验收后直付");

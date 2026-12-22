@@ -7,7 +7,13 @@ import {
 
 describe("contract labels", () => {
   it("maps backend keys to user-facing Chinese labels without leaking unknown English enums", () => {
-    expect(contractTypeLabel("generic_contract")).toBe("通用合同");
+    expect(contractTypeLabel("other")).toBe("其他合同");
+    expect(contractTypeLabel("generic_contract")).toBe("其他合同");
+    expect(contractTypeLabel("general_settlement")).toBe("其他合同");
+    expect(contractTypeLabel("general_direct_payment")).toBe("直接付款合同");
+    expect(contractTypeLabel("generic_contract", "direct_payment")).toBe("直接付款合同");
+    expect(contractTypeLabel("other", "direct_payment")).toBe("直接付款合同");
+    expect(contractTypeLabel("other", "settlement_required")).toBe("其他合同");
     expect(contractTypeLabel("material_purchase")).toBe("材料采购合同");
     expect(contractTypeLabel("custom_type")).toBe("其他合同");
     expect(contractVersionStatusLabel("in_approval")).toBe("审批中");

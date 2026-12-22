@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
+import { isDirectPaymentContract } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { contractProxyPaid } from "../contract-ledger/contract-proxy-capacity";
 import { formatMoneyCentsAsYuan, moneyCentsToApi } from "../money/decimal-money";
@@ -274,9 +275,9 @@ export async function loadAffiliateContractPaymentCapacity(
   const remainingSettlementPayableCents =
     rawSettlementRemaining > 0n ? rawSettlementRemaining : 0n;
 
-  const isDirectPaymentContract = original.contractType === "general_direct_payment";
+  const isDirectPayment = isDirectPaymentContract(original.contractType);
   const remainingDirectPaymentCents =
-    isDirectPaymentContract && effectiveContractAmountCents !== null
+    isDirectPayment && effectiveContractAmountCents !== null
       ? effectiveContractAmountCents - totalOccupiedCents > 0n
         ? effectiveContractAmountCents - totalOccupiedCents
         : 0n
@@ -306,7 +307,7 @@ export async function loadAffiliateContractPaymentCapacity(
     approvalApplicationId: original.approvalApplicationId ?? null,
     amountNature,
     effectiveContractAmountCents,
-    isDirectPaymentContract,
+    isDirectPaymentContract: isDirectPayment,
     confirmedAffiliateSettlementFactsCents,
     confirmedSignedSettlementsYuan,
     confirmedSignedSettlementsCents,

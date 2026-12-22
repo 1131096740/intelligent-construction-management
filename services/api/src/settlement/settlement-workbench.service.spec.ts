@@ -198,7 +198,7 @@ describe("SettlementWorkbenchService", () => {
       const service = new SettlementWorkbenchService(prisma as never);
 
       await expect(service.sourceLines("version-1")).rejects.toThrow(
-        contractTypeKey === "generic_contract" ? "通用合同直接按冻结付款条款申请付款" : "合同类型未明确或不支持结算"
+        contractTypeKey === "generic_contract" ? "直接付款合同按合同约定申请付款" : "合同类型未明确或不支持结算"
       );
       expect(prisma.contractBillRow.findMany).not.toHaveBeenCalled();
       expect(prisma.settlement.findMany).not.toHaveBeenCalled();

@@ -12,6 +12,7 @@ import { Prisma, type Contract, type ContractTakeover, type ContractVersion } fr
 import { open, rm } from "node:fs/promises";
 import {
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
+  isSettlementRequiredContract,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
@@ -76,7 +77,9 @@ const SETTLEMENT_CONTRACT_TYPE_KEYS = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 const SUBMIT_ROLE_KEYS = new Set<string>(["finance_staff", "finance_director"]);
@@ -1452,9 +1455,10 @@ export class ContractSimpleTakeoverCorrectionService {
       contract,
       version,
       contractRelationship: resolveContractRelationship(version),
-      isSettlementContract: SETTLEMENT_CONTRACT_TYPE_KEYS.has(
-        contract.contractTypeKey ?? ""
-      )
+      isSettlementContract:
+        version.settlementMode !== undefined && version.settlementMode !== null
+          ? isSettlementRequiredContract(contract.contractTypeKey, version.settlementMode)
+          : SETTLEMENT_CONTRACT_TYPE_KEYS.has(contract.contractTypeKey ?? "")
     };
   }
 

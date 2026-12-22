@@ -1662,7 +1662,7 @@ describe("ContractWorkbenchService", () => {
         allowsInstallments: true,
         originalText: "不合法条款"
       }]
-    })).rejects.toThrow("通用合同付款条款必须按合同金额计算");
+    })).rejects.toThrow("直接付款合同付款条款必须按合同金额计算");
   });
 
   it("does not use generated-document revision invalidation from the retired save path", async () => {

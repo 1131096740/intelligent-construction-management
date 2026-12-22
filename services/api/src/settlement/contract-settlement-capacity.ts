@@ -1,11 +1,13 @@
 import { BadRequestException } from "@nestjs/common";
+import {
+  isDirectPaymentContract,
+  isSettlementRequiredContract,
+  SETTLEMENT_REQUIRED_CONTRACT_TYPE_KEYS
+} from "@jiangkong/shared-domain";
 import { resolveContractVersionRoot } from "../contract/contract-version-root";
 
 export const SETTLEMENT_ELIGIBLE_CONTRACT_TYPE_KEYS = [
-  "material_purchase",
-  "equipment_rental",
-  "labor_subcontract",
-  "professional_subcontract"
+  ...SETTLEMENT_REQUIRED_CONTRACT_TYPE_KEYS
 ] as const;
 
 export interface ContractSettlementCapacityFacts {
@@ -32,18 +34,27 @@ export class SettlementContractCapacityDenial extends BadRequestException {
   }
 }
 
-export function settlementContractTypeBlockReason(contractTypeKey: string | null | undefined): string | null {
-  if (contractTypeKey === "generic_contract") {
-    return "通用合同直接按冻结付款条款申请付款，不办理结算";
+export function settlementContractTypeBlockReason(
+  contractTypeKey: string | null | undefined,
+  settlementMode?: string | null
+): string | null {
+  if (isDirectPaymentContract(contractTypeKey, settlementMode)) {
+    return "直接付款合同按合同约定申请付款，不办理结算";
   }
-  if (!SETTLEMENT_ELIGIBLE_CONTRACT_TYPE_KEYS.some((key) => key === contractTypeKey)) {
+  if (contractTypeKey === "generic_contract" && settlementMode !== "settlement_required") {
+    return "直接付款合同按合同约定申请付款，不办理结算";
+  }
+  if (!isSettlementRequiredContract(contractTypeKey, settlementMode)) {
     return "合同类型未明确或不支持结算，请先核对合同类型";
   }
   return null;
 }
 
-export function assertSettlementContractType(contractTypeKey: string | null | undefined): void {
-  const reason = settlementContractTypeBlockReason(contractTypeKey);
+export function assertSettlementContractType(
+  contractTypeKey: string | null | undefined,
+  settlementMode?: string | null
+): void {
+  const reason = settlementContractTypeBlockReason(contractTypeKey, settlementMode);
   if (reason) throw new BadRequestException(reason);
 }
 

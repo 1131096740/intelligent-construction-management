@@ -583,15 +583,15 @@
               class="full"
             >
               <div class="opening-fields">
-                <label>接管前历史已结算金额（元）{{ isGenericContract ? "（通用合同不适用）" : "" }}
+                <label>接管前历史已结算金额（元）{{ isDirectPaymentContractType ? "（直接付款合同不适用）" : "" }}
                   <t-input-number
-                    :model-value="isGenericContract ? 0 : historicalSettledYuan"
+                    :model-value="isDirectPaymentContractType ? 0 : historicalSettledYuan"
                     :min="0"
                     :decimal-places="4"
                     theme="normal"
                     v-input-mode="'decimal'"
-                    :disabled="isGenericContract || (!editable && !canFinanceReview) || busy"
-                    @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
+                    :disabled="isDirectPaymentContractType || (!editable && !canFinanceReview) || busy"
+                    @change="(val: unknown) => historicalSettledYuan = isDirectPaymentContractType ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
                   />
                 </label>
                 <label>{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}
@@ -678,15 +678,15 @@
           :bordered="true"
         >
           <div class="opening-fields">
-            <label>接管前历史已结算金额（元）{{ isGenericContract ? "（通用合同不适用）" : "" }}
+            <label>接管前历史已结算金额（元）{{ isDirectPaymentContractType ? "（直接付款合同不适用）" : "" }}
               <t-input-number
-                :model-value="isGenericContract ? 0 : historicalSettledYuan"
+                :model-value="isDirectPaymentContractType ? 0 : historicalSettledYuan"
                 :min="0"
                 :decimal-places="4"
                 theme="normal"
                 v-input-mode="'decimal'"
-                :disabled="isGenericContract || busy"
-                @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
+                :disabled="isDirectPaymentContractType || busy"
+                @change="(val: unknown) => historicalSettledYuan = isDirectPaymentContractType ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
               />
             </label>
             <label>{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}
@@ -1079,8 +1079,11 @@ import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import { toastSuccess } from "../../lib/feedback-toast";
 import {
   canPerform,
+  canonicalContractTypeLabel,
   formatNotionBillMoney,
   hasBillPrice,
+  isDirectPaymentContract,
+  normalizeContractTypeKey,
   notionBillTaxRates,
   type NotionBillDocument
 } from "@jiangkong/shared-domain";
@@ -1133,7 +1136,6 @@ import SimpleContractAttachments from "./workbench/SimpleContractAttachments.vue
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
 import SimpleTakeoverOpeningPaidCorrectionPanel from "./components/SimpleTakeoverOpeningPaidCorrectionPanel.vue";
 import { emptyNotionBill } from "./workbench/notion-bill.utils";
-import { contractTypeOptions } from "./workbench/use-simple-contract-workbench";
 
 function emptyTakeoverForm(): SimpleContractForm {
   return {
@@ -1650,7 +1652,7 @@ const currentStatus = computed<SimpleTakeoverStatus>(() => snapshot.value?.takeo
 const editable = computed(() => (snapshot.value ? snapshot.value.canEdit : canCreate.value));
 const canFinanceReview = computed(() => Boolean(snapshot.value?.canFinanceReview));
 const canReview = computed(() => Boolean(snapshot.value?.canReview));
-const isGenericContract = computed(() => ["generic", "generic_contract", "other"].includes(form.value.contractTypeKey as string));
+const isDirectPaymentContractType = computed(() => isDirectPaymentContract(form.value.contractTypeKey));
 const isUpwardContract = computed(() => form.value.contractRelationship === "upward");
 const projectContractingMode = ref<ProjectContractingMode>("unconfigured");
 const isSelfOperatedProject = computed(() => projectContractingMode.value === "self_operated");
@@ -1704,8 +1706,7 @@ function statusTheme(status: SimpleTakeoverStatus | string) {
 }
 
 function contractTypeLabel(key: string | null | undefined) {
-  if (key === "generic_contract" || key === "generic" || key === "other") return "通用合同";
-  return contractTypeOptions.find(item => item.value === key)?.label ?? "其他合同";
+  return canonicalContractTypeLabel(key, undefined, { short: true, fallback: "其他合同" });
 }
 
 function relationshipShortLabel(relationship: string | null | undefined) {
@@ -1730,7 +1731,18 @@ function applySnapshot(next: SimpleTakeoverSnapshot) {
   snapshot.value = next;
   takeoverId.value = next.takeover.id;
   projectId.value = next.takeover.projectId;
-  form.value = { ...next.form, partyA: { ...next.form.partyA }, partyB: { ...next.form.partyB } };
+  const rel = next.form.contractRelationship === "upward"
+    ? "upward"
+    : next.form.contractRelationship === "affiliate"
+      ? "outside"
+      : "inside";
+  const normalizedType = normalizeContractTypeKey(next.form.contractTypeKey, { relationship: rel }) ?? "other";
+  form.value = {
+    ...next.form,
+    contractTypeKey: normalizedType,
+    partyA: { ...next.form.partyA },
+    partyB: { ...next.form.partyB }
+  };
   notionBill.value = next.notionBill;
   signedScans.value = next.signedScans;
   historicalSettledYuan.value = next.takeover.historicalSettledYuan;
@@ -1954,6 +1966,9 @@ function handleScopeChange(nextProjectId: string, nextRelationship: SimpleContra
   projectId.value = nextProjectId;
   form.value.contractRelationship = effectiveRelationship;
   if (scopeChanged) {
+    if (effectiveRelationship === "upward" && isDirectPaymentContract(form.value.contractTypeKey)) {
+      form.value.contractTypeKey = "other";
+    }
     form.value.partyA = { name: "" };
     if (effectiveRelationship === "upward" || previousRelationship === "upward") {
       form.value.partyB = { name: "" };
@@ -1975,7 +1990,7 @@ watch(notionBill, bill => {
 
 watch(() => form.value.contractTypeKey, nextType => {
   if (!editable.value) return;
-  if (["generic", "generic_contract", "other"].includes(nextType as string)) {
+  if (isDirectPaymentContract(nextType)) {
     historicalSettledYuan.value = 0;
   }
 });
@@ -2004,7 +2019,7 @@ async function ensureSavedDraft(): Promise<string | null> {
   error.value = "";
   operation.value = "save";
   try {
-    const settledToSave = isGenericContract.value ? 0 : historicalSettledYuan.value;
+    const settledToSave = isDirectPaymentContractType.value ? 0 : historicalSettledYuan.value;
     const data = takeoverId.value
       ? await saveTakeoverWithCapability(takeoverId.value, {
           form: form.value,
@@ -2197,7 +2212,7 @@ async function handleFinanceConfirm(payload: { reason: string; password: string 
   financeConfirmError.value = "";
   try {
     const updated = await confirmTakeoverFinanceWithCapability(takeoverId.value, {
-      historicalSettledYuan: isGenericContract.value ? 0 : historicalSettledYuan.value,
+      historicalSettledYuan: isDirectPaymentContractType.value ? 0 : historicalSettledYuan.value,
       historicalPaidYuan: historicalPaidYuan.value,
       confirmationPassword: payload.password,
       ...(payload.reason ? { selfReviewReason: payload.reason } : {})

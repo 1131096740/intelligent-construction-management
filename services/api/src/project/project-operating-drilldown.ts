@@ -6,6 +6,8 @@
  * 不同合同、不同预付款与欠款不自动抵扣：每行只按本合同的已结算减已付计算。
  * 对上合同单列展示内部往来进度，在项目下游汇总中自动抵销不重复统计。
  */
+import { isSettlementRequiredContract } from "@jiangkong/shared-domain";
+
 export interface ContractDrilldownProjectionRow {
   contractKey: string;
   settledCents: string | null;
@@ -31,6 +33,7 @@ export interface ContractDrilldownContractInput {
   contractTypeKey?: string | null;
   effectiveVersion?: {
     signingSubjectType: string | null;
+    settlementMode?: string | null;
     isHistoricalUpward?: boolean;
     amountLimitType: string | null;
     numericProtocolVersion: number;
@@ -100,7 +103,9 @@ const SETTLEMENT_CONTRACT_TYPE_KEYS = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 function parseYuan4Units(value: string | null | undefined): bigint | null {
@@ -335,9 +340,10 @@ export function mergeContractDrilldown(input: {
               return formatYuan4Units(effectiveUnits);
             })();
         const takeover = contract.confirmedTakeover ?? null;
-        const isSettlementContract = SETTLEMENT_CONTRACT_TYPE_KEYS.has(
-          contract.contractTypeKey ?? ""
-        );
+        const isSettlementContract =
+          version?.settlementMode !== undefined && version?.settlementMode !== null
+            ? isSettlementRequiredContract(contract.contractTypeKey, version.settlementMode)
+            : SETTLEMENT_CONTRACT_TYPE_KEYS.has(contract.contractTypeKey ?? "");
         const advancePaidCents = nonNegativeBigInt(
           takeover?.historicalAdvancePaidCents ?? 0n
         );

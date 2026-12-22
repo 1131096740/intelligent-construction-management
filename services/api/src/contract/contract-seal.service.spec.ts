@@ -843,7 +843,7 @@ describe("ContractSealService", () => {
     await expect((service as unknown as {
       assertStructuredPaymentStage(tx: unknown, versionId: string): Promise<void>;
     }).assertStructuredPaymentStage(tx, "version-1"))
-      .rejects.toThrow("通用合同缺少可执行的直接付款阶段");
+      .rejects.toThrow("直接付款合同缺少可执行的直接付款阶段");
   });
 
   it("非通用合同缺少有效结算款阶段时拒绝归档生效", async () => {

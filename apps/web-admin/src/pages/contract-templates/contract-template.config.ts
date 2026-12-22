@@ -25,7 +25,7 @@ export const contractTypeOptions = [
   { label: "工程机械设备租赁合同", value: "equipment_rental" },
   { label: "劳务分包合同", value: "labor_subcontract" },
   { label: "专业分包合同", value: "professional_subcontract" },
-  { label: "通用合同", value: "generic_contract" }
+  { label: "其他合同", value: "other" }
 ] as const;
 
 export const fieldTypeOptions = [

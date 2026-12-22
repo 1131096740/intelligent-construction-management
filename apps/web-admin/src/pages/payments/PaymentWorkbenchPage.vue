@@ -232,7 +232,7 @@
           />
           <template v-else-if="affiliatePaymentPreview">
             <strong>
-              表外通用直接付款合同：{{ affiliatePaymentPreview.externalContractReference }} · 签约施工企业：{{ affiliatePaymentPreview.affiliateNameSnapshot }}
+              表外直接付款合同：{{ affiliatePaymentPreview.externalContractReference }} · 签约施工企业：{{ affiliatePaymentPreview.affiliateNameSnapshot }}
             </strong>
             <span>
               合同金额 {{ affiliatePaymentPreview.amountNature === 'uncapped' ? '无固定总价' : formatCents(affiliatePaymentPreview.effectiveContractAmountCents) }}
@@ -241,7 +241,7 @@
               · 当前可申请 {{ affiliatePaymentPreview.remainingDirectPaymentCents === null ? '按审批把关（无固定总价）' : formatCents(affiliatePaymentPreview.remainingDirectPaymentCents) }}
             </span>
             <p>
-              本合同属于通用直接付款类表外合同，可直接填写付款事项与金额计算说明发起施工企业付款需求审批。
+              本合同属于直接付款类表外合同，可直接填写付款事项与金额计算说明发起施工企业付款需求审批。
             </p>
           </template>
         </div>
@@ -572,6 +572,7 @@
 import {
   canPerform,
   hasNavigationEntryAccess,
+  isDirectPaymentContract,
   type ContractBusinessOptionReadModel
 } from "@jiangkong/shared-domain";
 import { getActivePinia } from "pinia";
@@ -821,7 +822,10 @@ const settlementContractTypeKeys = new Set([
   "equipment_rental",
   "labor_subcontract",
   "professional_subcontract",
-  "general_settlement"
+  "other",
+  "general_settlement",
+  "generic_contract",
+  "generic"
 ]);
 const isAffiliateContractFact = computed(
   () => selectedContract.value?.contractSourceKind === "affiliate_contract_fact"
@@ -832,9 +836,8 @@ const contractPaymentRoute = computed<
   const contract = selectedContract.value;
   if (!contract) return "unselected";
   if (
-    contract.contractTypeKey === "generic_contract" ||
-    contract.contractTypeKey === "general_direct_payment" ||
-    contract.canApplyContractDirectPayment
+    contract.canApplyContractDirectPayment === true ||
+    isDirectPaymentContract(contract.contractTypeKey)
   ) return "generic_direct";
   return settlementContractTypeKeys.has(contract.contractTypeKey ?? "")
     ? "settlement_required"
@@ -1352,7 +1355,7 @@ const submitDisabledReason = computed(() => {
   if (!selectedContract.value) return "请选择可付款合同。";
   if (!createForm.code.trim()) return "请填写付款编号。";
   if (contractPaymentRoute.value === "generic_direct" && createForm.sourceType === "settlement") {
-    return "通用合同不办理结算，请按合同付款约定直接申请。";
+    return "直接付款合同不办理结算，请按合同付款约定直接申请。";
   }
   if (contractPaymentRoute.value === "settlement_required" && createForm.sourceType === "contract_due") {
     return "该合同类型必须从已生效结算发起付款。";
@@ -1620,7 +1623,7 @@ function paymentSourceText() {
       : `${contract.contractNo} · 表外合同已确认结算`;
   }
   if (createForm.sourceType === "affiliate_direct_payment") {
-    return `${contract.contractNo} · 表外通用直接付款`;
+    return `${contract.contractNo} · 表外直接付款`;
   }
   if (createForm.sourceType === "settlement") {
     return selectedSettlement.value

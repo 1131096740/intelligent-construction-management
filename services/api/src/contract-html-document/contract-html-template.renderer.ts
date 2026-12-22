@@ -6,7 +6,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { formatChineseUppercaseMoney, formatMoneyCents } from "../contract-document/contract-docx-renderer";
 import { escapeContractHtml } from "./contract-html-sanitizer";
-import { recordValue, type ContractHtmlTemplateKey, type ContractRichTemplateContent } from "./contract-html-document.types";
+import { recordValue, resolveContractHtmlTemplateKey, type ContractHtmlTemplateKey, type ContractRichTemplateContent } from "./contract-html-document.types";
 
 import {
   computeSimpleSourceSha256, resolveSimpleChangeDeltaYuan, resolveSimpleChangeDirection,
@@ -65,7 +65,7 @@ const TEMPLATE_CLAUSES: Record<ContractHtmlTemplateKey, { title: string; clauses
     ]
   },
   generic: {
-    title: "通用商务合同",
+    title: "其他合同",
     clauses: [
       ["履行标准与期限", "双方应按合同及经确认的书面附件约定的范围、标准、地点和期限履行义务。确需变更的，应及时协商并形成书面记录。"],
       ["交付与验收", "乙方完成交付后应及时通知甲方验收并提供约定资料。甲方应按约定核验并反馈结果，双方对需整改事项书面确认。"]
@@ -135,18 +135,10 @@ export function richBodyContentSha256(title: string, html: string) {
 }
 
 export function recommendedContractHtmlTemplate(form: Pick<ContractHtmlForm, "contract" | "version" | "simple">): ContractHtmlTemplateKey {
-  if (form.simple) return form.simple.form.contractTypeKey;
+  if (form.simple) return resolveContractHtmlTemplateKey(form.simple.form.contractTypeKey);
   if (form.version.changeType !== "original") return "change_supplement";
   const businessType = first(recordValue(recordValue(form.version.draftData).contractBasics).businessType, form.contract.contractTypeKey);
-  switch (businessType) {
-    case "material_purchase":
-    case "equipment_rental":
-    case "labor_subcontract":
-    case "professional_subcontract":
-      return businessType;
-    default:
-      return "generic";
-  }
+  return resolveContractHtmlTemplateKey(businessType);
 }
 
 function displayAmount(cents: bigint | null, exact?: string) {

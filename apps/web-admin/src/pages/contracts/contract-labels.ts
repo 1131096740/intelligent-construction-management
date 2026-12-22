@@ -1,3 +1,8 @@
+import {
+  canonicalContractTypeLabel,
+  isCanonicalContractTypeKey
+} from "@jiangkong/shared-domain";
+
 export function formatContractVersionLabel(value?: string | number | null): string {
   if (value === null || value === undefined) return "原合同";
   const text = String(value).trim();
@@ -18,18 +23,17 @@ export function isOriginalContractVersion(value?: string | number | null): boole
   return Boolean(match && Number(match[1]) <= 1);
 }
 
-export function contractTypeLabel(value?: string | null) {
+export function contractTypeLabel(
+  value?: string | null,
+  settlementMode?: string | null,
+  relationship?: "inside" | "outside" | "upward" | null
+) {
   if (!value) return "未知合同类型";
-  return (
-    {
-      material_purchase: "材料采购合同",
-      equipment_rental: "工程机械设备租赁合同",
-      labor_subcontract: "劳务分包合同",
-      generic_contract: "通用合同",
-      other: "其他合同",
-      professional_subcontract: "专业分包合同"
-    }[value] ?? "其他合同"
-  );
+  if (value === "change_supplement") return "变更与补充协议";
+  return canonicalContractTypeLabel(value, settlementMode, {
+    relationship,
+    fallback: "其他合同"
+  });
 }
 
 export function contractVersionStatusLabel(value?: string | null) {
@@ -79,6 +83,6 @@ export function resolveCurrentContractBusinessType(input: {
   const basics = input.contractBasics;
   const rawType = basics && typeof basics === "object" && !Array.isArray(basics)
     ? (basics as Record<string, unknown>).businessType : undefined;
-  if (typeof rawType === "string" && ["material_purchase", "equipment_rental", "labor_subcontract", "professional_subcontract", "other"].includes(rawType)) return rawType;
+  if (typeof rawType === "string" && isCanonicalContractTypeKey(rawType)) return rawType;
   return rawType !== undefined || input.version.signingSubjectType === "draft_unconfirmed" ? null : input.parentType;
 }

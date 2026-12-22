@@ -33,7 +33,10 @@ const CONTRACT_COST_CATEGORY: Readonly<Record<string, PrimaryCostCategoryCode>> 
   material_purchase: "material",
   equipment_rental: "machinery_and_rental",
   labor_subcontract: "crew_and_labor",
-  professional_subcontract: "professional_subcontract"
+  professional_subcontract: "professional_subcontract",
+  other: "other_project_cost",
+  general_settlement: "other_project_cost",
+  generic_contract: "other_project_cost"
 };
 
 export class SettlementOperatingSourceAdapter implements OperatingSourceAdapter {

@@ -45,7 +45,13 @@ import {
 } from "../core-flow/ledger-export-query";
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
 import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
-import { chinaDateOnly, downstreamContractRelationship, CONTRACT_RELATIONSHIP_LABELS } from "@jiangkong/shared-domain";
+import {
+  chinaDateOnly,
+  downstreamContractRelationship,
+  isDirectPaymentContract,
+  isSettlementRequiredContract,
+  CONTRACT_RELATIONSHIP_LABELS
+} from "@jiangkong/shared-domain";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { contractClassifications } from "../contract-ledger/contract-classification-read";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
@@ -2712,7 +2718,11 @@ export class PaymentReadService {
       throw new BadRequestException("当前合同版本尚未归档生效，不能发起付款申请");
     }
     const textAgreementContract = isConfirmedTextAgreementContract(contract, contractVersion);
-    if (contract.contractTypeKey !== "generic_contract" && !textAgreementContract) {
+    if (
+      contract.contractTypeKey !== "generic_contract" &&
+      !isDirectPaymentContract(contract.contractTypeKey, contractVersion.settlementMode) &&
+      !textAgreementContract
+    ) {
       throw new BadRequestException("该合同类型应从生效结算发起付款");
     }
     if (contractVersion.settlementMode !== undefined) {
@@ -3201,12 +3211,16 @@ export class PaymentReadService {
       throw new BadRequestException("关联合同已作废，不能发起预付款申请");
     }
     if (
-      contractVersion.settlementMode === "direct_payment" ||
-      contract.contractTypeKey === "generic_contract"
+      isDirectPaymentContract(contract.contractTypeKey, contractVersion.settlementMode) ||
+      (contract.contractTypeKey === "generic_contract" &&
+        contractVersion.settlementMode !== "settlement_required")
     ) {
       throw new BadRequestException("按合同直接付款的合同请从「按合同付款约定直接付款」发起");
     }
-    if (!SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? "")) {
+    if (
+      !isSettlementRequiredContract(contract.contractTypeKey, contractVersion.settlementMode) &&
+      !SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? "")
+    ) {
       throw new BadRequestException("请先明确合同类型，再发起预付款申请");
     }
 

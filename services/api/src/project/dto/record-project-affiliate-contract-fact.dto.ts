@@ -17,6 +17,7 @@ export const PROJECT_AFFILIATE_CONTRACT_TYPES = [
   "equipment_rental",
   "labor_subcontract",
   "professional_subcontract",
+  "other",
   "general_settlement",
   "general_direct_payment"
 ] as const;

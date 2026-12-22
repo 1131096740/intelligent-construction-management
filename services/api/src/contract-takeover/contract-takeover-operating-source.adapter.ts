@@ -1,5 +1,6 @@
 import { isHistoricalUpwardDraft, requireHistoricalUpwardAuthority } from "./historical-upward-authority";
 import { BadRequestException } from "@nestjs/common";
+import { isSettlementRequiredContract } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 
 import {
@@ -54,7 +55,9 @@ const SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 type SimpleOpeningPaidMode =
@@ -998,6 +1001,7 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
           where: { id: takeover.contractVersionId },
           select: {
             signingSubjectType: true,
+            settlementMode: true,
             draftData: true,
             companyEntityIdSnapshot: true,
             companyEntityVersionId: true,
@@ -1026,9 +1030,10 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       ? version.draftData
       : null;
     const isUpward = upwardDraft !== null;
-    const isSettlementContract = SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS.has(
-      contract.contractTypeKey ?? ""
-    );
+    const isSettlementContract =
+      version.settlementMode !== undefined && version.settlementMode !== null
+        ? isSettlementRequiredContract(contract.contractTypeKey, version.settlementMode)
+        : SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS.has(contract.contractTypeKey ?? "");
 
     let mode: SimpleOpeningPaidMode;
     if (isUpward) {
@@ -1248,6 +1253,7 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
         where: { id: takeover.contractVersionId },
         select: {
           signingSubjectType: true,
+          settlementMode: true,
           draftData: true,
           companyEntityIdSnapshot: true,
           companyEntityVersionId: true,
@@ -1275,9 +1281,10 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       ? version.draftData
       : null;
     const isUpward = upwardDraft !== null;
-    const isSettlementContract = SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS.has(
-      contract.contractTypeKey ?? ""
-    );
+    const isSettlementContract =
+      version.settlementMode !== undefined && version.settlementMode !== null
+        ? isSettlementRequiredContract(contract.contractTypeKey, version.settlementMode)
+        : SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS.has(contract.contractTypeKey ?? "");
 
     let mode: SimpleOpeningPaidMode;
     let bookingAmountCents: bigint;
@@ -1416,6 +1423,7 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
           where: { id: takeover.contractVersionId },
           select: {
             signingSubjectType: true,
+            settlementMode: true,
             draftData: true,
             companyEntityIdSnapshot: true,
             companyEntityVersionId: true,

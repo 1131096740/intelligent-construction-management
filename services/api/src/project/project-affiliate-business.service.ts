@@ -15,7 +15,11 @@ import {
   Inject
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import type { RoleKey } from "@jiangkong/shared-domain";
+import {
+  isDirectPaymentContract,
+  normalizeContractTypeKey,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -196,6 +200,7 @@ const SETTLEMENT_REQUIRED_CONTRACT_TYPES = new Set<ProjectAffiliateContractType>
   "equipment_rental",
   "labor_subcontract",
   "professional_subcontract",
+  "other",
   "general_settlement"
 ]);
 
@@ -329,8 +334,8 @@ export class ProjectAffiliateBusinessService {
     if (!advanceAllowed && (input.advanceLimitCents !== undefined || input.advanceTermsSummary)) {
       throw new BadRequestException("未约定预付款时不得填写预付款上限或摘要");
     }
-    if (contractType === "general_direct_payment" && advanceAllowed) {
-      throw new BadRequestException("通用直接付款合同不使用结算前预付款例外");
+    if (isDirectPaymentContract(contractType) && advanceAllowed) {
+      throw new BadRequestException("直接付款合同不使用结算前预付款例外");
     }
 
     const requestFingerprint = fingerprint({
@@ -725,8 +730,8 @@ export class ProjectAffiliateBusinessService {
           ? await loadUpwardSettlementContract(tx, projectId, affiliateCompanyContractId, contractLedgerId)
           : await loadActiveContractLedger(tx, projectId, contractLedgerId);
         if (!affiliateCompanyContractId) await assertDownstreamCounterparty(tx, counterpartyName);
-        if (contract.contractType === "general_direct_payment") {
-          throw new BadRequestException("通用直接付款合同不办理结算");
+        if (isDirectPaymentContract(contract.contractType)) {
+          throw new BadRequestException("直接付款合同不办理结算");
         }
         assertSameCounterparty(contract.counterpartyName, counterpartyName, "结算");
         const target = adjustsFactId
@@ -2511,9 +2516,9 @@ function assertPaymentRoute(
   paymentKind: ProjectAffiliatePaymentKind,
   settlement: { id: string } | null
 ) {
-  if (contract.contractType === "general_direct_payment") {
+  if (isDirectPaymentContract(contract.contractType)) {
     if (paymentKind !== "direct_contract" || settlement) {
-      throw new BadRequestException("通用直接付款合同只能登记不关联结算的直接付款");
+      throw new BadRequestException("直接付款合同只能登记不关联结算的直接付款");
     }
     return;
   }
@@ -2971,7 +2976,8 @@ function normalizeContractType(value: unknown): ProjectAffiliateContractType {
   ) {
     throw new BadRequestException("施工企业对下合同类型不正确");
   }
-  return value as ProjectAffiliateContractType;
+  return (normalizeContractTypeKey(value, { relationship: "outside" }) ??
+    value) as ProjectAffiliateContractType;
 }
 
 function normalizeAmountNature(value: unknown): ProjectAffiliateAmountNature {

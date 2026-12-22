@@ -59,7 +59,7 @@ export async function saveDirectPendingAggregate(tx: Prisma.TransactionClient, c
     || old.source !== "direct_signed" || old.relationship !== "outside" || old.protocolVersion !== 1
     || desired.source !== old.source || desired.relationship !== old.relationship || desired.protocolVersion !== old.protocolVersion || desired.fixedPaymentTermsVersionId !== old.fixedPaymentTermsVersionId) throw new BadRequestException("已签合同办理来源由系统维护，不能通过保存切换");
   const basics = record(input.draft.draftData.contractBasics);
-  if (!basics || basics.relationship !== "outside" || !["material_purchase", "equipment_rental", "labor_subcontract", "professional_subcontract", "other"].includes(String(basics.businessType))) throw new BadRequestException("已签合同关系或业务类型不正确");
+  if (!basics || basics.relationship !== "outside" || !["material_purchase", "equipment_rental", "labor_subcontract", "professional_subcontract", "other", "general_direct_payment"].includes(String(basics.businessType))) throw new BadRequestException("已签合同关系或业务类型不正确");
   if (input.bills.length || input.draft.clauses.length
     || input.draft.layoutTemplateVersionId || input.negotiationDocuments.referencedGeneratedDocumentIds.length) throw new BadRequestException("此已签资料分区尚未完整核对，请保留原件稍后办理");
   if (input.draft.companyEntityId !== undefined || input.draft.manualAmountCents !== undefined || input.draft.estimatedAmountCents !== undefined) throw new BadRequestException("表外已签登记请使用实际签约单位和四位金额资料");

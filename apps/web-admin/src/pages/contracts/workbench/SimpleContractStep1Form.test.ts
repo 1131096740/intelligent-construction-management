@@ -1,0 +1,141 @@
+import { createSSRApp, defineComponent, h, nextTick, reactive, type Component, type Ref } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { describe, expect, it, vi } from "vitest";
+import type { NotionBillDocument } from "@jiangkong/shared-domain";
+import type { SimpleContractForm } from "../../../api/simple-contract-workbench.api";
+import { emptyNotionBill } from "./notion-bill.utils";
+import SimpleContractStep1Form from "./SimpleContractStep1Form.vue";
+
+vi.mock("../../../api/simple-contract-workbench.api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../api/simple-contract-workbench.api")>();
+  return {
+    ...actual,
+    searchSimpleContractCompanies: vi.fn().mockResolvedValue([])
+  };
+});
+
+type Step1Bindings = {
+  visibleContractTypeOptions: Ref<Array<{ label: string; value: string }>>;
+  isDirectPayment: Ref<boolean>;
+  onContractTypeChange: (value: unknown) => void;
+};
+
+function makeForm(overrides: Partial<SimpleContractForm> = {}): SimpleContractForm {
+  return {
+    contractName: "测试合同",
+    contractNo: "",
+    contractTypeKey: "other",
+    contractRelationship: "in_ledger",
+    amountNature: "uncapped",
+    advanceLimitYuan: 50000,
+    partyA: { name: "我方公司" },
+    partyB: { name: "合作单位" },
+    amountYuan: null,
+    taxRatePercent: "9",
+    invoiceType: "增值税专用发票",
+    pricingMode: "无固定总价",
+    signDate: "",
+    startDate: "",
+    endDate: "",
+    deliveryLocation: "",
+    qualityRequirement: "",
+    settlementMethod: "",
+    paymentTermsText: "",
+    extraClausesText: "",
+    ...overrides
+  };
+}
+
+async function mountStep1(
+  initialForm: SimpleContractForm,
+  mode: "new_contract" | "takeover" = "takeover"
+) {
+  let captured: Step1Bindings | undefined;
+  const form = reactive(initialForm);
+  const bill = reactive(emptyNotionBill() as NotionBillDocument);
+  const sfc = SimpleContractStep1Form as unknown as Component & {
+    setup: (props: Record<string, unknown>, ctx: Record<string, unknown>) => Step1Bindings;
+  };
+  const Wrapped = defineComponent({
+    ...sfc,
+    setup(props, ctx) {
+      const result = sfc.setup(props, ctx);
+      captured = result;
+      return result;
+    }
+  });
+  const app = createSSRApp({
+    render() {
+      return h(Wrapped, {
+        projectId: "proj-1",
+        projects: [{ label: "示范项目", value: "proj-1" }],
+        versionId: "",
+        files: [],
+        pending: [],
+        mode,
+        form,
+        bill,
+        "onUpdate:form": (next: SimpleContractForm) => Object.assign(form, next),
+        "onUpdate:bill": (next: NotionBillDocument) => Object.assign(bill, next)
+      });
+    }
+  });
+  for (const name of [
+    "TCard", "TSelect", "TInput", "TTextarea", "TInputNumber", "TDatePicker",
+    "TAlert", "TTag", "TRadioGroup", "TRadioButton", "TButton",
+    "TPopconfirm", "TTable", "TDialog", "TLoading"
+  ]) {
+    app.component(name, defineComponent({ setup(_, { slots }) { return () => h("div", slots.default?.()); } }));
+  }
+  await renderToString(app);
+  if (!captured) throw new Error("SimpleContractStep1Form setup did not run");
+  return { form, bill, bindings: captured };
+}
+
+describe("SimpleContractStep1Form contract type options", () => {
+  it("exposes 6 canonical contract types for inside and outside, and only first 5 for upward", async () => {
+    const { form, bindings } = await mountStep1(makeForm({ contractRelationship: "in_ledger" }), "takeover");
+    expect(bindings.visibleContractTypeOptions.value.map((o) => o.value)).toEqual([
+      "material_purchase",
+      "equipment_rental",
+      "labor_subcontract",
+      "professional_subcontract",
+      "other",
+      "general_direct_payment"
+    ]);
+
+    form.contractRelationship = "affiliate";
+    await nextTick();
+    expect(bindings.visibleContractTypeOptions.value.map((o) => o.value)).toEqual([
+      "material_purchase",
+      "equipment_rental",
+      "labor_subcontract",
+      "professional_subcontract",
+      "other",
+      "general_direct_payment"
+    ]);
+
+    form.contractRelationship = "upward";
+    await nextTick();
+    expect(bindings.visibleContractTypeOptions.value.map((o) => o.value)).toEqual([
+      "material_purchase",
+      "equipment_rental",
+      "labor_subcontract",
+      "professional_subcontract",
+      "other"
+    ]);
+    expect(bindings.visibleContractTypeOptions.value.map((o) => o.label)).not.toContain("直接付款合同");
+  });
+
+  it("clears advanceLimitYuan and sets isDirectPayment when switching to general_direct_payment", async () => {
+    const { form, bindings } = await mountStep1(
+      makeForm({ contractTypeKey: "other", amountNature: "uncapped", advanceLimitYuan: 80000 }),
+      "new_contract"
+    );
+    expect(bindings.isDirectPayment.value).toBe(false);
+    bindings.onContractTypeChange("general_direct_payment");
+    expect(bindings.isDirectPayment.value).toBe(true);
+    expect(form.contractTypeKey).toBe("general_direct_payment");
+    expect(form.advanceLimitYuan).toBeNull();
+  });
+});

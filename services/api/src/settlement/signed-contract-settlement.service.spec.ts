@@ -243,10 +243,24 @@ describe("已签结算复核业务", () => {
       );
       unsupported.tx.$queryRaw.mockResolvedValueOnce([binding]).mockResolvedValueOnce([{ reviewed: {
         id: "settlement", state: "confirmed", confirmationNo: "1", contractKind: "downstream",
-        confirmedContractSource: { contractTypeKey: "generic_contract" }
+        confirmedContractSource: { contractTypeKey: "general_direct_payment" }
       } }]);
       await unsupportedService.review("project", "settlement", "director", 2, "confirm");
       expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(2);
+
+      const otherContract = fixture();
+      const otherService = new SignedContractSettlementService(
+        otherContract.prisma as unknown as PrismaService,
+        otherContract.visibility as unknown as ProjectVisibilityService,
+        otherContract.auth as unknown as AuthService,
+        operatingSources
+      );
+      otherContract.tx.$queryRaw.mockResolvedValueOnce([binding]).mockResolvedValueOnce([{ reviewed: {
+        id: "other-settlement", state: "confirmed", confirmationNo: "1", contractKind: "downstream",
+        confirmedContractSource: { contractTypeKey: "other" }
+      } }]);
+      await otherService.review("project", "other-settlement", "director", 2, "confirm");
+      expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(3);
     } finally {
       if (oldKey === undefined) delete process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
       else process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = oldKey;

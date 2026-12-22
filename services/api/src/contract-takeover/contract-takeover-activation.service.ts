@@ -1,5 +1,6 @@
 import { assertEconomicContractReady } from "../contract-ledger/contract-economic-coverage";
 import { BadRequestException, ConflictException, Inject, Injectable } from "@nestjs/common";
+import { isSettlementRequiredContract } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { freezeHistoricalUpwardAuthority, isHistoricalUpwardDraft } from "./historical-upward-authority";
@@ -28,7 +29,9 @@ const SETTLEMENT_CONTRACT_TYPE_KEYS = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 interface PreparedTakeover {
@@ -78,6 +81,7 @@ interface PreparedContractVersion {
   draftData: Prisma.JsonValue;
   amountCents: bigint;
   amountLimitType: string;
+  settlementMode?: string | null;
 }
 
 interface PreparedContractTakeoverActivation {
@@ -149,9 +153,14 @@ export class ContractTakeoverActivationService {
       );
     }
 
-    const isSettlementContract = SETTLEMENT_CONTRACT_TYPE_KEYS.has(
-      contract.contractTypeKey ?? ""
-    );
+    const isSettlementContract =
+      prepared.contractVersion.settlementMode !== undefined &&
+      prepared.contractVersion.settlementMode !== null
+        ? isSettlementRequiredContract(
+            contract.contractTypeKey,
+            prepared.contractVersion.settlementMode
+          )
+        : SETTLEMENT_CONTRACT_TYPE_KEYS.has(contract.contractTypeKey ?? "");
     const historicalSettledCents = dbMoneyToBigInt(
       contractFacts.historicalSettledCents,
       "历史累计结算金额"

@@ -2,7 +2,9 @@ export type GovernedSettlementContractTypeKey =
   | "material_purchase"
   | "equipment_rental"
   | "labor_subcontract"
-  | "professional_subcontract";
+  | "professional_subcontract"
+  | "other"
+  | "general_settlement";
 
 export type SettlementFieldReviewerRoleKey =
   | "material_staff"
@@ -30,7 +32,12 @@ export interface FrozenSettlementParticipants {
 }
 
 const MATERIAL_TYPES = new Set<string>(["material_purchase", "equipment_rental"]);
-const ENGINEERING_TYPES = new Set<string>(["labor_subcontract", "professional_subcontract"]);
+const ENGINEERING_TYPES = new Set<string>([
+  "labor_subcontract",
+  "professional_subcontract",
+  "other",
+  "general_settlement"
+]);
 
 export async function freezeSettlementParticipants(
   input: FreezeSettlementParticipantsInput

@@ -36,7 +36,8 @@ describe("合同正文模板", () => {
     ["equipment_rental", "机械设备租赁合同", "进场和退场"],
     ["labor_subcontract", "劳务分包合同", "工资支付义务"],
     ["professional_subcontract", "专业分包合同", "专业分包资质"],
-    ["other", "通用商务合同", "按约定核验"]
+    ["other", "其他合同", "按约定核验"],
+    ["general_direct_payment", "其他合同", "按约定核验"]
   ])("按 %s 生成对应的签章合同", (type, title, clause) => {
     const form = formFixture();
     form.contract.contractTypeKey = type;

@@ -343,4 +343,40 @@ describe("其他合同履约的三个并联职责", () => {
     }));
     await expect(service.view("version", "author")).rejects.toMatchObject({ status: 400 });
   });
+
+  it("blocks work-completion view on settlement_required 'other' contracts to prevent double-counting other_project_cost", async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "version-other-settlement",
+          status: "effective",
+          contractId: "contract-other",
+          settlementMode: "settlement_required"
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          projectId: "project-1",
+          voidedAt: null,
+          contractTypeKey: "other"
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true })
+      }
+    };
+    const prisma = { $transaction: jest.fn((fn: (client: unknown) => unknown) => fn(tx)) };
+    const service = new ContractWorkCompletionApprovalService(
+      prisma as never,
+      {} as never,
+      {} as never
+    );
+
+    await expect(service.view("version-other-settlement", "author")).resolves.toEqual({
+      canRegister: false,
+      entries: []
+    });
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
 });

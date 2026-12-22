@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import {
+  CANONICAL_CONTRACT_TYPE_LABELS,
+  UPWARD_CONTRACT_TYPE_KEYS,
+  canonicalContractTypeLabel,
+  type UpwardContractTypeKey
+} from "@jiangkong/shared-domain";
 import { yuanTextToCentsText, centsTextToYuanText } from "../../../lib/money";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import {
@@ -161,8 +167,21 @@ const DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT: PersonalTableSort = {
   direction: "desc"
 };
 
+const upwardContractTypeOptions = UPWARD_CONTRACT_TYPE_KEYS.map((value) => ({
+  label: CANONICAL_CONTRACT_TYPE_LABELS[value],
+  value
+}));
+
+function contractTypeLabel(value: string | null | undefined): string {
+  return canonicalContractTypeLabel(value, undefined, {
+    relationship: "upward",
+    fallback: "其他合同"
+  });
+}
+
 const contractColumns: readonly JgLedgerColumnDefinition<ProjectAffiliateCompanyContractReadModel>[] = [
   { key: "contractReference", label: "线下合同编号", required: true, fixed: "left", defaultWidth: 164, minWidth: 140, cellRole: "code" },
+  { key: "contractType", label: "合同类型", defaultWidth: 160, minWidth: 132, cellRole: "short" },
   { key: "contractName", label: "合同名称", defaultWidth: 188, minWidth: 150, cellRole: "full-name" },
   { key: "affiliateNameSnapshot", label: "施工企业", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
   { key: "companyEntityNameSnapshot", label: "我方主体", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
@@ -175,7 +194,7 @@ const contractColumns: readonly JgLedgerColumnDefinition<ProjectAffiliateCompany
 
 const contractTablePrefs = useTablePreferences<ProjectAffiliateCompanyContractReadModel>({
   pageId: "affiliate-company-contract-ledger",
-  schemaVersion: 1,
+  schemaVersion: 2,
   userId: () => auth?.user?.id,
   columns: contractColumns,
   defaultSort: DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT
@@ -232,6 +251,7 @@ function formatContractAmount(row: ProjectAffiliateCompanyContractReadModel): st
 
 function mobileContractFacts(row: ProjectAffiliateCompanyContractReadModel): JgMobileRecordFact[] {
   const facts: JgMobileRecordFact[] = [
+    { key: "contractType", label: "合同类型", value: contractTypeLabel(row.contractType) },
     { key: "affiliateNameSnapshot", label: "施工企业", value: row.affiliateNameSnapshot || "—", fullWidth: true },
     { key: "companyEntityNameSnapshot", label: "我方主体", value: row.companyEntityNameSnapshot || "—", fullWidth: true },
     { key: "signedAt", label: "签订日期", value: formatBeijingDate(row.signedAt), mono: true }
@@ -706,6 +726,7 @@ function selectedConfirmActionEnabled(key: "confirm") {
 
 function createForm() {
   return {
+    contractType: "other" as UpwardContractTypeKey,
     contractReference: "",
     contractName: "",
     signedAt: todayText(),
@@ -818,6 +839,9 @@ function errorMessage(error: unknown, fallback: string) {
         @sort-change="handleContractSortChange"
         @reset-preferences="handleResetContractPreferences"
       >
+        <template #contractType="{ row }">
+          {{ contractTypeLabel(row.contractType) }}
+        </template>
         <template #amountCents="{ row }">
           <span class="jg-money">{{ formatContractAmount(row) }}</span>
         </template>
@@ -859,6 +883,12 @@ function errorMessage(error: unknown, fallback: string) {
         <t-alert
           theme="warning"
           message="这里只登记双方已经线下签完的正式文件，不发起我方审批、用章、结算或付款。"
+        />
+        <t-select
+          v-model="form.contractType"
+          label="合同类型"
+          :options="upwardContractTypeOptions"
+          :disabled="recordAttempted"
         />
         <t-input
           v-model="form.contractReference"

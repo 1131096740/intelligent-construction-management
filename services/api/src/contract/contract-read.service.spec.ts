@@ -1367,14 +1367,14 @@ describe("ContractReadService", () => {
     const [option] = await service.listCreateOptions("project-1");
     expect(option).toMatchObject({
       canCreateSettlement: false,
-      settlementUnavailableReason: "通用合同直接按冻结付款条款申请付款，不办理结算",
+      settlementUnavailableReason: "直接付款合同按合同约定申请付款，不办理结算",
       canCreatePayment: true,
       paymentUnavailableReason: null
     });
     expect((service as unknown as {
       settlementBlockMessage(status: string, type: string): string;
     }).settlementBlockMessage("effective", "generic_contract")).toBe(
-      "通用合同直接按冻结付款条款申请付款，不办理结算"
+      "直接付款合同按合同约定申请付款，不办理结算"
     );
     const actions = (service as unknown as {
       contractActions(
@@ -4351,13 +4351,20 @@ describe("ContractReadService", () => {
       });
     });
 
-    it("formats both other and legacy generic_contract as 通用合同 in contractTypePricingLabel", () => {
+    it("formats other, legacy generic_contract, and direct_payment labels via canonicalContractTypeLabel", () => {
       const service = new ContractReadService({} as never);
       const label = (service as unknown as {
-        contractTypePricingLabel(contractTypeKey: string | null | undefined, pricingNature?: string | null): string;
+        contractTypePricingLabel(
+          contractTypeKey: string | null | undefined,
+          pricingNature?: string | null,
+          settlementMode?: string | null
+        ): string;
       }).contractTypePricingLabel.bind(service);
-      expect(label("other", "fixed_total")).toBe("通用合同 · 固定总价");
-      expect(label("generic_contract", "fixed_total")).toBe("通用合同 · 固定总价");
+      expect(label("other", "fixed_total")).toBe("其他合同 · 固定总价");
+      expect(label("other", "fixed_total", "direct_payment")).toBe("直接付款合同 · 固定总价");
+      expect(label("general_direct_payment", "fixed_total")).toBe("直接付款合同 · 固定总价");
+      expect(label("generic_contract", "fixed_total")).toBe("其他合同 · 固定总价");
+      expect(label("generic_contract", "fixed_total", "direct_payment")).toBe("直接付款合同 · 固定总价");
       expect(label(null, "fixed_total")).toBe("未明确类型 · 固定总价");
     });
 

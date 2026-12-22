@@ -153,9 +153,17 @@ describe("payment-plan shared domain contract", () => {
       resolvePaymentPlanConditionalApprovalRoles([
         "labor_subcontract",
         "professional_subcontract",
-        "other"
+        "other",
+        "general_direct_payment"
       ])
     ).toEqual(["comprehensive_director"]);
+    expect(
+      resolvePaymentPlanConditionalApprovalRoles(["other"])
+    ).toEqual(["comprehensive_director"]);
+    expect(
+      resolvePaymentPlanConditionalApprovalRoles(["general_direct_payment"])
+    ).toEqual(["comprehensive_director"]);
+    expect(PAYMENT_PLAN_SOURCE_TYPE_LABELS.affiliate_direct_payment).toBe("施工企业直接付款");
     expect(
       resolvePaymentPlanConditionalApprovalRoles([
         "material_purchase",

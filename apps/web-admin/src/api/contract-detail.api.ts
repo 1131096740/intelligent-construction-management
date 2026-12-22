@@ -1,6 +1,6 @@
 import type { ContractDetailReadModel, NotionBillDocument } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import type { ContractHtmlTemplateKey } from "./contract-workbench.api";
+import type { SimpleContractTypeKey } from "./simple-contract-workbench.api";
 import { formatApiErrorMessage } from "./error-message";
 
 export interface SimpleContractParty {
@@ -15,7 +15,7 @@ export interface SimpleContractParty {
 export interface SimpleContractForm {
   contractName: string;
   contractNo: string;
-  contractTypeKey: ContractHtmlTemplateKey;
+  contractTypeKey: SimpleContractTypeKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
   amountNature?: "fixed" | "uncapped";
   advanceLimitYuan?: number | null;

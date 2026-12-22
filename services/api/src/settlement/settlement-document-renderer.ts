@@ -53,7 +53,9 @@ export type SettlementDocumentContractType =
   | "material_purchase"
   | "equipment_rental"
   | "labor_subcontract"
-  | "professional_subcontract";
+  | "professional_subcontract"
+  | "other"
+  | "general_settlement";
 
 export interface SettlementApprovalSignatureRow {
   nodeName: string;
@@ -110,7 +112,14 @@ export interface SettlementDocumentLine {
 }
 
 export function settlementDocumentTitle(input: Pick<SettlementDocumentInput, "contractTypeKey" | "isFinal">) {
-  const names: Record<string, string> = { material_purchase: "材料采购", equipment_rental: "机械设备租赁", labor_subcontract: "劳务", professional_subcontract: "专业分包" };
+  const names: Record<string, string> = {
+    material_purchase: "材料采购",
+    equipment_rental: "机械设备租赁",
+    labor_subcontract: "劳务",
+    professional_subcontract: "专业分包",
+    other: "其他",
+    general_settlement: "其他"
+  };
   return `${names[input.contractTypeKey ?? ""] ?? "工程"}${input.isFinal ? "最终" : "过程"}结算单`;
 }
 
@@ -469,6 +478,8 @@ export function settlementSignatureRoleSlots(input: SettlementDocumentInput) {
   const engineeringRoute =
     contractType === "labor_subcontract" ||
     contractType === "professional_subcontract" ||
+    contractType === "other" ||
+    contractType === "general_settlement" ||
     fieldRole === "engineering_foreman" ||
     fieldRole === "engineering_tech";
   if (materialRoute) {

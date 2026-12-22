@@ -23,7 +23,15 @@ import {
 } from "../auth/sensitive-business-read";
 import { Prisma } from "@prisma/client";
 import { assertContractDraftNumericProtocol } from "../contract-workbench/contract-draft-numeric-protocol";
-import { businessAmountFromLegacyCents, downstreamContractRelationship, sumBusinessAmounts, CONTRACT_RELATIONSHIP_LABELS, type ContractSigningIdentity } from "@jiangkong/shared-domain";
+import {
+  businessAmountFromLegacyCents,
+  canonicalContractTypeLabel,
+  downstreamContractRelationship,
+  isDirectPaymentContract,
+  sumBusinessAmounts,
+  CONTRACT_RELATIONSHIP_LABELS,
+  type ContractSigningIdentity
+} from "@jiangkong/shared-domain";
 import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
 import {
   BadRequestException,
@@ -1719,11 +1727,17 @@ export class ContractReadService {
         effectiveVersion?.id ?? null,
         takeover
       );
-      const settlementTypeBlockReason = settlementContractTypeBlockReason(contract.contractTypeKey);
+      const settlementTypeBlockReason = settlementContractTypeBlockReason(
+        contract.contractTypeKey,
+        effectiveVersion?.settlementMode
+      );
       const settlementClosedReason = contract.settlementClosedAt || contract.finalSettlementId
         ? "该合同已完成最终结算，不能再发起新的结算"
         : null;
       const canApplyContractDirectPayment = effectiveVersion && isConfirmedTextAgreementContract(contract, effectiveVersion);
+      const isDirectPayment =
+        Boolean(canApplyContractDirectPayment) ||
+        isDirectPaymentContract(contract.contractTypeKey, effectiveVersion?.settlementMode);
       const uncappedAdvanceCap = effectiveVersion
         ? readUncappedContractAdvanceLimitCents({
             amountLimitType: effectiveVersion.amountLimitType,
@@ -1737,10 +1751,8 @@ export class ContractReadService {
           effectiveVersion.signingSubjectType === "our_company" &&
           !isUpwardContract &&
           !paymentUnavailableReason &&
-          !canApplyContractDirectPayment &&
-          contract.contractTypeKey !== "generic_contract" &&
+          !isDirectPayment &&
           !settlementTypeBlockReason &&
-          effectiveVersion.settlementMode !== "direct_payment" &&
           (uncappedAdvanceCap === null || uncappedAdvanceCap > 0n)
       );
       const contractSettlements = settlementsByContractId.get(contract.id) ?? [];
@@ -1755,7 +1767,7 @@ export class ContractReadService {
             : null;
       const paymentTypeBlockReason =
         contract.contractTypeKey === "generic_contract" ||
-        canApplyContractDirectPayment ||
+        isDirectPayment ||
         !settlementTypeBlockReason ||
         hasEffectiveSettlement
           ? null
@@ -1927,7 +1939,7 @@ export class ContractReadService {
                 sum + (f.effectDirection === "decrease" ? -1n : 1n) * (f.amountCents ?? 0n),
               0n
             );
-      const isDirect = original.contractType === "general_direct_payment";
+      const isDirect = isDirectPaymentContract(original.contractType);
       const sourceMode =
         original.sourceMode === "approved_new_contract"
           ? ("approved_new_contract" as const)
@@ -3989,7 +4001,10 @@ export class ContractReadService {
         : undefined
     );
     if (paymentUnavailableReason) return false;
-    const settlementTypeBlockReason = settlementContractTypeBlockReason(contract.contractTypeKey);
+    const settlementTypeBlockReason = settlementContractTypeBlockReason(
+      contract.contractTypeKey,
+      version.settlementMode
+    );
     const canApplyContractDirectPayment = isConfirmedTextAgreementContract(
       { contractTypeKey: contract.contractTypeKey ?? null, voidedAt: contract.voidedAt },
       {
@@ -4003,6 +4018,7 @@ export class ContractReadService {
     );
     return (
       contract.contractTypeKey === "generic_contract" ||
+      isDirectPaymentContract(contract.contractTypeKey, version.settlementMode) ||
       canApplyContractDirectPayment ||
       !settlementTypeBlockReason
     );
@@ -4338,15 +4354,16 @@ export class ContractReadService {
       : amount;
   }
 
-  private contractTypePricingLabel(contractTypeKey: string | null | undefined, pricingNature?: string | null) {
-    const type = {
-      material_purchase: "材料采购合同",
-      equipment_rental: "工程机械设备租赁合同",
-      labor_subcontract: "劳务分包合同",
-      professional_subcontract: "专业分包合同",
-      generic_contract: "通用合同",
-      other: "通用合同"
-    }[contractTypeKey ?? ""] ?? "未明确类型";
+  private contractTypePricingLabel(
+    contractTypeKey: string | null | undefined,
+    pricingNature?: string | null,
+    settlementMode?: string | null,
+    relationship?: "inside" | "outside" | "upward" | null
+  ) {
+    const type = canonicalContractTypeLabel(contractTypeKey, settlementMode, {
+      relationship,
+      fallback: "未明确类型"
+    });
     const pricing = {
       fixed_total: "固定总价",
       provisional_total: "暂定金额",
@@ -4892,6 +4909,7 @@ export class ContractReadService {
     version: {
       id: string; status: string; versionNo: number; amountCents: bigint;
       amountLimitType?: string | null; pricingNature?: string | null;
+      settlementMode?: string | null;
       numericProtocolVersion?: number; amountYuan?: { toFixed(scale: number): string } | null;
       companyEntityNameSnapshot?: string | null; affiliateNameSnapshot?: string | null;
       draftData?: unknown;
@@ -4926,7 +4944,16 @@ export class ContractReadService {
       project: project?.name ?? contract.projectId,
       signingParty: signingParty?.trim() || "待确定",
       counterparty: contract.counterparty,
-      typePricing: this.contractTypePricingLabel(contract.contractTypeKey, version.pricingNature),
+      typePricing: this.contractTypePricingLabel(
+        contract.contractTypeKey,
+        version.pricingNature,
+        version.settlementMode,
+        downstreamContractRelationship(version) === "upward"
+          ? "upward"
+          : downstreamContractRelationship(version) === "outside"
+            ? "outside"
+            : "inside"
+      ),
       amount: this.formatContractAmount(version, numericProtocol, effectiveChangeAmount),
       amountYuan: this.contractAmountYuan(version, numericProtocol, effectiveChangeAmount),
       occurredAt: contract.updatedAt.toISOString(),
