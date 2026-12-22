@@ -7,6 +7,12 @@ import {
   PDF_AUTO_EXPAND_MAX_PAGES,
   resolveInlinePdfDisplayMode
 } from "../../lib/inline-file-gallery";
+import {
+  buildPdfDocumentInit,
+  classifyPdfPreviewError,
+  isRenderingCancelledError,
+  type PdfPreviewErrorKind
+} from "./pdf-preview-helpers";
 
 type PdfjsModule = typeof import("pdfjs-dist");
 let pdfjsPromise: Promise<PdfjsModule> | undefined;
@@ -67,6 +73,7 @@ const requestedScale = ref(1);
 const renderedScale = ref(1);
 const busy = ref(true);
 const error = ref("");
+const errorKind = ref<PdfPreviewErrorKind | "">("");
 const renderedPages = ref<number[]>([]);
 const pageAspectRatio = ref(841.89 / 595.28);
 
@@ -270,10 +277,12 @@ async function flushLazyQueue(pdf: PDFDocumentProxy, generation: number) {
     }
   } catch (cause) {
     if (generation !== renderGeneration || pdf !== pdfDoc) return;
-    if (cause instanceof Error && cause.name === "RenderingCancelledException") return;
+    if (isRenderingCancelledError(cause)) return;
     failed = true;
     disconnectLazyObserver();
-    error.value = `${previewLabel.value}渲染失败，请点击下载核对原件。`;
+    const classified = classifyPdfPreviewError(cause, previewLabel.value, "render");
+    errorKind.value = classified.kind;
+    error.value = classified.message;
     emit("error", error.value);
   } finally {
     if (activeLazyFlushGeneration === generation) {
@@ -339,6 +348,7 @@ async function renderAllPages() {
   const generation = renderGeneration;
   busy.value = true;
   error.value = "";
+  errorKind.value = "";
   renderedPageSet.clear();
   renderedPages.value = [];
 
@@ -374,8 +384,10 @@ async function renderAllPages() {
     }
   } catch (cause) {
     if (generation !== renderGeneration || pdf !== pdfDoc) return;
-    if (cause instanceof Error && cause.name === "RenderingCancelledException") return;
-    error.value = `${previewLabel.value}渲染失败，请点击下载核对原件。`;
+    if (isRenderingCancelledError(cause)) return;
+    const classified = classifyPdfPreviewError(cause, previewLabel.value, "render");
+    errorKind.value = classified.kind;
+    error.value = classified.message;
     busy.value = false;
     emit("error", error.value);
   }
@@ -396,11 +408,12 @@ async function loadDocument() {
   renderedScale.value = 1;
   busy.value = true;
   error.value = "";
+  errorKind.value = "";
 
   try {
     const { getDocument } = await loadPdfjs();
     if (current !== loadGeneration) return;
-    const task = getDocument({ url: props.url });
+    const task = getDocument(buildPdfDocumentInit(props.url));
     loadingTask = task;
     const pdf = await task.promise;
     if (current !== loadGeneration) {
@@ -413,9 +426,11 @@ async function loadDocument() {
     emit("loaded", { numPages: pdf.numPages });
     await nextTick();
     await renderAllPages();
-  } catch {
+  } catch (cause) {
     if (current !== loadGeneration) return;
-    error.value = `${previewLabel.value}加载失败，请点击下载原件查看。`;
+    const classified = classifyPdfPreviewError(cause, previewLabel.value, "load");
+    errorKind.value = classified.kind;
+    error.value = classified.message;
     busy.value = false;
     emit("error", error.value);
   }
@@ -661,7 +676,7 @@ onBeforeUnmount(() => {
 
     <t-alert
       v-if="error"
-      theme="error"
+      :theme="errorKind === 'invalid' || errorKind === 'password' ? 'warning' : 'error'"
       :message="error"
     />
 

@@ -5,6 +5,7 @@ import * as Vue from "vue";
 import { parse, compileScript } from "vue/compiler-sfc";
 import ts from "typescript";
 import { readFileSync } from "node:fs";
+import * as pdfPreviewHelpers from "./pdf-preview-helpers";
 
 const pdf = { getDocument: vi.fn(), GlobalWorkerOptions: {} };
 // Vitest's default SFC import is SSR-compiled; compile the real client setup/render for lifecycle events.
@@ -17,6 +18,7 @@ const exports = {} as { default: Vue.Component };
 new Function("require", "exports", compiled)((name: string) => {
   if (name === "vue") return Vue;
   if (name === "pdfjs-dist") return pdf;
+  if (name === "./pdf-preview-helpers") return pdfPreviewHelpers;
   throw new Error(`Unexpected preview dependency: ${name}`);
 }, exports);
 const LayoutPdfPreview = exports.default;
@@ -81,5 +83,63 @@ describe("样张预览关闭与文件切换", () => {
       expect(renderedText(root)).toContain("新文件样张正文");
       expect(renderedText(root)).not.toContain("旧文件延迟文字");
     }
+  });
+
+  it("passes offline same-origin CMap/standard font options and classifies InvalidPDFException / PasswordException", async () => {
+    vi.stubGlobal("window", { devicePixelRatio: 1 });
+    const mountWithError = async (err: Error, label: string) => {
+      pdf.getDocument.mockReturnValueOnce({
+        promise: Promise.reject(err),
+        destroy: vi.fn().mockResolvedValue(undefined)
+      });
+      const root = node("root");
+      const app = renderer.createApp(
+        defineComponent({ setup: () => () => h(LayoutPdfPreview, { url: "blob:sample", contextLabel: label }) })
+      );
+      app.component("TButton", defineComponent({ setup: (_props, { slots }) => () => h("button", slots.default?.()) }));
+      app.component("TAlert", defineComponent({
+        props: ["message", "theme"],
+        setup: (props) => () => h("aside", { class: "pdf-alert", "data-theme": props.theme }, String(props.message ?? ""))
+      }));
+      app.mount(root);
+      let mounted = true;
+      cleanup.push(() => { if (mounted) app.unmount(); });
+      const findAlert = (target: Node): Node | undefined => {
+        if (target.props.class === "pdf-alert") return target;
+        for (const child of target.children) {
+          const found = findAlert(child);
+          if (found) return found;
+        }
+        return undefined;
+      };
+      await vi.waitFor(() => expect(findAlert(root)).toBeDefined());
+      const alert = findAlert(root)!;
+      const result = {
+        theme: alert.props["data-theme"],
+        text: alert.text + alert.children.map((c) => c.text).join("")
+      };
+      app.unmount();
+      mounted = false;
+      await flush();
+      return result;
+    };
+
+    const invalidErr = new Error("Invalid PDF structure.");
+    invalidErr.name = "InvalidPDFException";
+    const invalidRes = await mountWithError(invalidErr, "占位样张.pdf");
+    expect(pdf.getDocument).toHaveBeenCalledWith({
+      url: "blob:sample",
+      cMapUrl: "/pdfjs/cmaps/",
+      cMapPacked: true,
+      standardFontDataUrl: "/pdfjs/standard_fonts/"
+    });
+    expect(invalidRes.theme).toBe("warning");
+    expect(invalidRes.text).toContain("历史占位存根");
+
+    const pwdErr = new Error("Need password");
+    pwdErr.name = "PasswordException";
+    const pwdRes = await mountWithError(pwdErr, "加密样张.pdf");
+    expect(pwdRes.theme).toBe("warning");
+    expect(pwdRes.text).toContain("已加密");
   });
 });

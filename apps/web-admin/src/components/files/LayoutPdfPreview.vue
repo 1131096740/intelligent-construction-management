@@ -74,7 +74,7 @@
     </p>
     <t-alert
       v-if="error"
-      theme="error"
+      :theme="errorKind === 'invalid' || errorKind === 'password' ? 'warning' : 'error'"
       :message="error"
     />
     <div
@@ -102,6 +102,12 @@
 <script setup lang="ts">
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  buildPdfDocumentInit,
+  classifyPdfPreviewError,
+  isRenderingCancelledError,
+  type PdfPreviewErrorKind
+} from "./pdf-preview-helpers";
 
 type PdfjsModule = typeof import("pdfjs-dist");
 let pdfjsPromise: Promise<PdfjsModule> | undefined;
@@ -135,6 +141,7 @@ const pageCount = ref(0);
 const pageText = ref("");
 const busy = ref(true);
 const error = ref("");
+const errorKind = ref<PdfPreviewErrorKind | "">("");
 let loadingTask: PDFDocumentLoadingTask | undefined;
 let document: PDFDocumentProxy | undefined;
 let renderTask: RenderTask | undefined;
@@ -166,19 +173,22 @@ async function load() {
   pageText.value = "";
   busy.value = true;
   error.value = "";
+  errorKind.value = "";
   try {
     const { getDocument } = await loadPdfjs();
     if (current !== generation) return;
-    loadingTask = getDocument({ url: props.url });
+    loadingTask = getDocument(buildPdfDocumentInit(props.url));
     const pdf = await loadingTask.promise;
     if (current !== generation) return;
     document = pdf;
     pageCount.value = pdf.numPages;
     await nextTick();
     await showPage(1);
-  } catch {
+  } catch (cause) {
     if (current !== generation) return;
-    error.value = `${previewLabel.value}预览失败，请重新申请查看或下载核对。`;
+    const classified = classifyPdfPreviewError(cause, previewLabel.value, "load");
+    errorKind.value = classified.kind;
+    error.value = classified.message;
     busy.value = false;
   }
 }
@@ -192,6 +202,7 @@ async function showPage(number: number) {
   previous?.cancel();
   busy.value = true;
   error.value = "";
+  errorKind.value = "";
   try {
     await previous?.promise.catch(() => undefined);
     const page = await pdf.getPage(number);
@@ -221,9 +232,12 @@ async function showPage(number: number) {
     renderedScale.value = scale;
     renderedWidth = width;
     busy.value = false;
-  } catch {
+  } catch (cause) {
     if (current !== renderGeneration || pdf !== document) return;
-    error.value = "本页显示失败，请重新申请查看或下载核对。";
+    if (isRenderingCancelledError(cause)) return;
+    const classified = classifyPdfPreviewError(cause, previewLabel.value, "page");
+    errorKind.value = classified.kind;
+    error.value = classified.message;
     busy.value = false;
   }
 }
