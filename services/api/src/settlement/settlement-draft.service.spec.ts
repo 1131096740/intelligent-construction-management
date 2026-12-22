@@ -165,7 +165,25 @@ describe("SettlementDraftService", () => {
 
     await expect(service.get("project-1", "draft-legacy", "owner-1")).resolves.toMatchObject({
       id: "draft-legacy",
-      submissionBlockingReason: "通用合同直接按冻结付款条款申请付款，不办理结算"
+      submissionBlockingReason: "直接付款合同按合同约定申请付款，不办理结算"
+    });
+
+    const { service: directService } = context({
+      settlementDraft: { findUnique: jest.fn().mockResolvedValue(draft) },
+      contract: { findUnique: jest.fn().mockResolvedValue({ contractTypeKey: "general_direct_payment" }) }
+    });
+    await expect(directService.get("project-1", "draft-legacy", "owner-1")).resolves.toMatchObject({
+      id: "draft-legacy",
+      submissionBlockingReason: "直接付款合同按合同约定申请付款，不办理结算"
+    });
+
+    const { service: otherService } = context({
+      settlementDraft: { findUnique: jest.fn().mockResolvedValue(draft) },
+      contract: { findUnique: jest.fn().mockResolvedValue({ contractTypeKey: "other" }) }
+    });
+    await expect(otherService.get("project-1", "draft-legacy", "owner-1")).resolves.toMatchObject({
+      id: "draft-legacy",
+      submissionBlockingReason: null
     });
   });
 
