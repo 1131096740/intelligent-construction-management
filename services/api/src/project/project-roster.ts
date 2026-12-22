@@ -3,6 +3,7 @@ import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { type RoleKey } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import type { AdjustProjectConstructionEnterpriseEffectiveDateDto } from "./dto/adjust-project-construction-enterprise-effective-date.dto";
 import type { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
 import type { AssignProjectSelfOperatedGeneralContractorDto } from "./dto/assign-project-self-operated-general-contractor.dto";
 import {
@@ -291,6 +292,152 @@ function parseStrictEffectiveDate(rawValue: string, label: string): {
   const effectiveFromDateStr = effectiveFrom.toISOString().slice(0, 10);
   const effectiveFromDateOnly = new Date(`${effectiveFromDateStr}T00:00:00.000Z`);
   return { effectiveFrom, effectiveFromDateOnly, effectiveFromDateStr };
+}
+
+export async function adjustConstructionEnterpriseEffectiveDate(
+  deps: Pick<ProjectDependencies, "audit" | "masterDataAccess" | "prisma">,
+  projectId: string,
+  actorUserId: string,
+  input: AdjustProjectConstructionEnterpriseEffectiveDateDto
+) {
+  const changeReason = requiredTrimmed(
+    input.changeReason,
+    "请填写施工企业生效日调整原因"
+  );
+  if (changeReason.length > 500) {
+    throw new BadRequestException("施工企业生效日调整原因最多 500 字");
+  }
+  const { effectiveFromDateOnly, effectiveFromDateStr } = parseStrictEffectiveDate(
+    input.effectiveFrom,
+    "施工企业生效日期"
+  );
+
+  return translateOperatingProfileConstraint(
+    deps.prisma.$transaction(async (tx) => {
+      await deps.masterDataAccess.assertCanMaintain(actorUserId, tx);
+      const [project] = await tx.$queryRaw<
+        Array<{
+          id: string;
+          isActive: boolean;
+          contractingMode?: string | null;
+          generalContractorCompanyEntityId?: string | null;
+          operatingLedgerEffectiveDate: Date | null;
+        }>
+      >(Prisma.sql`
+        SELECT "id", "isActive", "contractingMode", "generalContractorCompanyEntityId", "operatingLedgerEffectiveDate"
+        FROM "Project"
+        WHERE "id" = ${projectId}
+        FOR UPDATE
+      `);
+      if (!project?.isActive) {
+        throw new NotFoundException("项目不存在或已停用，不能调整施工企业生效日");
+      }
+      if (
+        project.contractingMode === "self_operated" ||
+        (project.generalContractorCompanyEntityId !== undefined &&
+          project.generalContractorCompanyEntityId !== null)
+      ) {
+        throw new BadRequestException("自营总包项目无外部施工企业档案，不能调整施工企业生效日");
+      }
+
+      const currentAssignments = await tx.$queryRaw<
+        Array<{
+          id: string;
+          assignmentKind: string;
+          businessPartyId: string;
+          businessPartyVersionId: string;
+          affiliateNameSnapshot: string;
+          affiliateCreditCodeSnapshot: string | null;
+          effectiveFrom: Date;
+        }>
+      >(Prisma.sql`
+        SELECT "id", "assignmentKind", "businessPartyId", "businessPartyVersionId",
+               "affiliateNameSnapshot", "affiliateCreditCodeSnapshot", "effectiveFrom"
+        FROM "ProjectAffiliateAssignment"
+        WHERE "projectId" = ${projectId}
+          AND "assignmentKind" = 'external_affiliate'
+          AND "endedAt" IS NULL
+        ORDER BY "effectiveFrom" DESC, "id" ASC
+        FOR UPDATE
+      `);
+      if (currentAssignments.length > 1) {
+        throw new BadRequestException(
+          "项目存在多个当前施工企业，不能直接调整生效日；请先按人工清单消除冲突"
+        );
+      }
+      const currentAssignment = currentAssignments[0];
+      if (!currentAssignment) {
+        throw new BadRequestException("项目尚未绑定施工企业，请先在「项目设置」中完成绑定");
+      }
+
+      const currentEffectiveFrom = new Date(currentAssignment.effectiveFrom);
+      const currentDateStr = currentEffectiveFrom.toISOString().slice(0, 10);
+      if (effectiveFromDateOnly.getTime() >= currentEffectiveFrom.getTime()) {
+        throw new BadRequestException(
+          `新的施工企业生效日必须早于当前生效日（${currentDateStr}），仅支持向前调早`
+        );
+      }
+
+      if (
+        project.operatingLedgerEffectiveDate &&
+        effectiveFromDateStr > project.operatingLedgerEffectiveDate.toISOString().slice(0, 10)
+      ) {
+        throw new BadRequestException("施工企业生效日不得晚于经营账生效日");
+      }
+
+      const overlappingHistorical = await tx.$queryRaw<Array<{ id: string; endedAt: Date }>>(
+        Prisma.sql`
+          SELECT "id", "endedAt"
+          FROM "ProjectAffiliateAssignment"
+          WHERE "projectId" = ${projectId}
+            AND "id" <> ${currentAssignment.id}
+            AND "endedAt" IS NOT NULL
+            AND "endedAt" > ${effectiveFromDateOnly}
+          ORDER BY "endedAt" DESC
+          LIMIT 1
+        `
+      );
+      if (overlappingHistorical.length > 0) {
+        throw new BadRequestException("施工企业生效日不能早于历史施工企业记录的结束时间");
+      }
+
+      const updated = await tx.projectAffiliateAssignment.update({
+        where: { id: currentAssignment.id },
+        data: {
+          effectiveFrom: effectiveFromDateOnly,
+          changeReason
+        }
+      });
+
+      await deps.audit.record(tx, {
+        actorUserId,
+        action: "project.affiliate_assignment.adjust_effective_date",
+        businessType: "project_affiliate_assignment",
+        businessId: updated.id,
+        metadata: {
+          projectId,
+          businessPartyId: currentAssignment.businessPartyId,
+          businessPartyVersionId: currentAssignment.businessPartyVersionId,
+          affiliateNameSnapshot: currentAssignment.affiliateNameSnapshot,
+          previousEffectiveFrom: currentEffectiveFrom.toISOString(),
+          previousEffectiveDate: currentDateStr,
+          newEffectiveFrom: effectiveFromDateOnly.toISOString(),
+          newEffectiveDate: effectiveFromDateStr,
+          changeReason
+        }
+      });
+
+      return {
+        assignmentId: updated.id,
+        businessPartyId: updated.businessPartyId,
+        businessPartyVersionId: updated.businessPartyVersionId,
+        name: updated.affiliateNameSnapshot,
+        creditCode: updated.affiliateCreditCodeSnapshot,
+        previousEffectiveFrom: currentDateStr,
+        effectiveFrom: effectiveFromDateStr
+      };
+    })
+  );
 }
 
 export async function assignSelfOperatedGeneralContractor(

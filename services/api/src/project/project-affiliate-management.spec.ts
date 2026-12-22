@@ -311,4 +311,191 @@ describe("ProjectService affiliate mapping", () => {
       })
     });
   });
+
+  describe("adjustConstructionEnterpriseEffectiveDate", () => {
+    it("moves the active external construction enterprise effectiveFrom strictly earlier and records audit metadata", async () => {
+      const tx = {
+        $queryRaw: jest.fn()
+          .mockResolvedValueOnce([{
+            id: "project-1",
+            isActive: true,
+            contractingMode: "external_construction_enterprise",
+            generalContractorCompanyEntityId: null,
+            operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+          }])
+          .mockResolvedValueOnce([{
+            id: "assignment-current",
+            assignmentKind: "external_affiliate",
+            businessPartyId: "party-1",
+            businessPartyVersionId: "party-version-1",
+            affiliateNameSnapshot: "云南建投示例有限公司",
+            affiliateCreditCodeSnapshot: "91530000EXAMPLE",
+            effectiveFrom: new Date("2026-08-01T00:00:00.000Z")
+          }])
+          .mockResolvedValueOnce([]),
+        projectAffiliateAssignment: {
+          update: jest.fn().mockResolvedValue({
+            id: "assignment-current",
+            businessPartyId: "party-1",
+            businessPartyVersionId: "party-version-1",
+            affiliateNameSnapshot: "云南建投示例有限公司",
+            affiliateCreditCodeSnapshot: "91530000EXAMPLE",
+            effectiveFrom: new Date("2026-06-01T00:00:00.000Z")
+          })
+        },
+        auditLog: { create: jest.fn() }
+      };
+      const service = new ProjectService(transactionPrisma(tx) as never);
+
+      const result = await service.adjustConstructionEnterpriseEffectiveDate("project-1", "chairman-1", {
+        effectiveFrom: "2026-06-01",
+        changeReason: "补录 2026-06-20 历史业主付款，调整至实际开工日"
+      });
+
+      expect(result).toEqual({
+        assignmentId: "assignment-current",
+        businessPartyId: "party-1",
+        businessPartyVersionId: "party-version-1",
+        name: "云南建投示例有限公司",
+        creditCode: "91530000EXAMPLE",
+        previousEffectiveFrom: "2026-08-01",
+        effectiveFrom: "2026-06-01"
+      });
+      expect(tx.projectAffiliateAssignment.update).toHaveBeenCalledWith({
+        where: { id: "assignment-current" },
+        data: {
+          effectiveFrom: new Date("2026-06-01T00:00:00.000Z"),
+          changeReason: "补录 2026-06-20 历史业主付款，调整至实际开工日"
+        }
+      });
+      expect(tx.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: "chairman-1",
+          action: "project.affiliate_assignment.adjust_effective_date",
+          businessType: "project_affiliate_assignment",
+          businessId: "assignment-current",
+          metadata: expect.objectContaining({
+            projectId: "project-1",
+            previousEffectiveDate: "2026-08-01",
+            newEffectiveDate: "2026-06-01",
+            changeReason: "补录 2026-06-20 历史业主付款，调整至实际开工日"
+          })
+        })
+      });
+    });
+
+    it("rejects moving effectiveFrom to the same day or later", async () => {
+      const tx = {
+        $queryRaw: jest.fn()
+          .mockResolvedValueOnce([{
+            id: "project-1",
+            isActive: true,
+            contractingMode: "external_construction_enterprise",
+            generalContractorCompanyEntityId: null,
+            operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+          }])
+          .mockResolvedValueOnce([{
+            id: "assignment-current",
+            assignmentKind: "external_affiliate",
+            businessPartyId: "party-1",
+            businessPartyVersionId: "party-version-1",
+            affiliateNameSnapshot: "施工企业甲",
+            affiliateCreditCodeSnapshot: null,
+            effectiveFrom: new Date("2026-08-01T00:00:00.000Z")
+          }]),
+        projectAffiliateAssignment: { update: jest.fn() },
+        auditLog: { create: jest.fn() }
+      };
+      const service = new ProjectService(transactionPrisma(tx) as never);
+
+      await expect(
+        service.adjustConstructionEnterpriseEffectiveDate("project-1", "chairman-1", {
+          effectiveFrom: "2026-08-01",
+          changeReason: "同日尝试"
+        })
+      ).rejects.toThrow("新的施工企业生效日必须早于当前生效日（2026-08-01），仅支持向前调早");
+      expect(tx.projectAffiliateAssignment.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects adjusting effectiveFrom on a self-operated project", async () => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValueOnce([{
+          id: "project-self",
+          isActive: true,
+          contractingMode: "self_operated",
+          generalContractorCompanyEntityId: "company-1",
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+        }]),
+        projectAffiliateAssignment: { update: jest.fn() }
+      };
+      const service = new ProjectService(transactionPrisma(tx) as never);
+
+      await expect(
+        service.adjustConstructionEnterpriseEffectiveDate("project-self", "chairman-1", {
+          effectiveFrom: "2026-06-01",
+          changeReason: "自营项目误操作"
+        })
+      ).rejects.toThrow("自营总包项目无外部施工企业档案，不能调整施工企业生效日");
+      expect(tx.projectAffiliateAssignment.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects adjusting effectiveFrom before an ended historical assignment", async () => {
+      const tx = {
+        $queryRaw: jest.fn()
+          .mockResolvedValueOnce([{
+            id: "project-1",
+            isActive: true,
+            contractingMode: "external_construction_enterprise",
+            generalContractorCompanyEntityId: null,
+            operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+          }])
+          .mockResolvedValueOnce([{
+            id: "assignment-current",
+            assignmentKind: "external_affiliate",
+            businessPartyId: "party-1",
+            businessPartyVersionId: "party-version-1",
+            affiliateNameSnapshot: "施工企业甲",
+            affiliateCreditCodeSnapshot: null,
+            effectiveFrom: new Date("2026-08-01T00:00:00.000Z")
+          }])
+          .mockResolvedValueOnce([{
+            id: "assignment-prev",
+            endedAt: new Date("2026-07-01T00:00:00.000Z")
+          }]),
+        projectAffiliateAssignment: { update: jest.fn() }
+      };
+      const service = new ProjectService(transactionPrisma(tx) as never);
+
+      await expect(
+        service.adjustConstructionEnterpriseEffectiveDate("project-1", "chairman-1", {
+          effectiveFrom: "2026-06-15",
+          changeReason: "与历史记录重叠"
+        })
+      ).rejects.toThrow("施工企业生效日不能早于历史施工企业记录的结束时间");
+      expect(tx.projectAffiliateAssignment.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects when project has no bound construction enterprise", async () => {
+      const tx = {
+        $queryRaw: jest.fn()
+          .mockResolvedValueOnce([{
+            id: "project-1",
+            isActive: true,
+            contractingMode: "unconfigured",
+            generalContractorCompanyEntityId: null,
+            operatingLedgerEffectiveDate: null
+          }])
+          .mockResolvedValueOnce([]),
+        projectAffiliateAssignment: { update: jest.fn() }
+      };
+      const service = new ProjectService(transactionPrisma(tx) as never);
+
+      await expect(
+        service.adjustConstructionEnterpriseEffectiveDate("project-1", "chairman-1", {
+          effectiveFrom: "2026-06-01",
+          changeReason: "尚未绑定"
+        })
+      ).rejects.toThrow("项目尚未绑定施工企业，请先在「项目设置」中完成绑定");
+    });
+  });
 });

@@ -604,6 +604,50 @@ describe("project-owner-settlement-payment", () => {
         })
       ).rejects.toThrow(ConflictException);
     });
+
+    it("returns an actionable project-settings error with the current effective date when paidAt predates the bound construction enterprise", async () => {
+      const { deps, tx } = makeTxAndPrisma({ roles: ["comprehensive_staff"], voucher });
+      const affiliateFindFirst = (tx.projectAffiliateAssignment as { findFirst: jest.Mock }).findFirst;
+      affiliateFindFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          effectiveFrom: new Date("2026-08-01T00:00:00.000Z")
+        });
+
+      await expect(
+        recordProjectOwnerPayment(deps, "project-1", "actor-1", {
+          ownerName: "昆明市西山区水务局",
+          paidAt: "2026-06-20",
+          amountYuan: "53282414.08",
+          voucherFileId: "pay-file-1",
+          confirmationPassword: "correct-pass",
+          idempotencyKey: "backdate-key-1"
+        })
+      ).rejects.toThrow(
+        "该业主付款日期早于项目施工企业当前生效日（2026-08-01），请先在「项目设置」中将施工企业生效日向前调整至不晚于该日期"
+      );
+    });
+
+    it("returns a bind-first project-settings error when no construction enterprise is bound at all", async () => {
+      const { deps, tx } = makeTxAndPrisma({ roles: ["comprehensive_staff"], voucher });
+      const affiliateFindFirst = (tx.projectAffiliateAssignment as { findFirst: jest.Mock }).findFirst;
+      affiliateFindFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+
+      await expect(
+        recordProjectOwnerPayment(deps, "project-1", "actor-1", {
+          ownerName: "昆明市西山区水务局",
+          paidAt: "2026-06-20",
+          amountYuan: "53282414.08",
+          voucherFileId: "pay-file-1",
+          confirmationPassword: "correct-pass",
+          idempotencyKey: "unbound-key-1"
+        })
+      ).rejects.toThrow(
+        "项目尚未绑定施工企业档案，请先在「项目设置」中完成绑定后再登记业主付款日期"
+      );
+    });
   });
 
   describe("ProjectOwnerSettlementEntryOperatingSourceAdapter historical parity", () => {

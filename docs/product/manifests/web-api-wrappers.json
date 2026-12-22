@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 85,
-    "exportedFunctionCount": 968,
-    "transportWrapperCount": 943,
+    "exportedFunctionCount": 969,
+    "transportWrapperCount": 944,
     "pureExportCount": 25,
-    "mainRequestBindingCount": 1028,
+    "mainRequestBindingCount": 1029,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 969,
-    "productionConsumerCount": 829,
+    "requestEdgeCount": 970,
+    "productionConsumerCount": 830,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -20814,7 +20814,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 145,
+          "sourceLine": 160,
           "method": "POST",
           "path": "/projects/:param/participating-companies",
           "normalizedPath": "/projects/:param/participating-companies",
@@ -20839,6 +20839,38 @@
       "unreachableConsumers": []
     },
     {
+      "name": "adjustProjectConstructionEnterpriseEffectiveDate",
+      "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 171,
+          "method": "PATCH",
+          "path": "/projects/:param/construction-enterprise/effective-date",
+          "normalizedPath": "/projects/:param/construction-enterprise/effective-date",
+          "normalizedKey": "PATCH /projects/:param/construction-enterprise/effective-date",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "adjustProjectConstructionEnterpriseEffectiveDate",
+              "patchJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/project-operating-profile.api.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts",
+        "apps/web-admin/src/pages/projects/components/project-operating-profile-readonly.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "assignProjectConstructionEnterprise",
       "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
       "kind": "transport",
@@ -20846,7 +20878,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 145,
+          "sourceLine": 160,
           "method": "POST",
           "path": "/projects/:param/construction-enterprise",
           "normalizedPath": "/projects/:param/construction-enterprise",
@@ -20878,7 +20910,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 145,
+          "sourceLine": 160,
           "method": "POST",
           "path": "/projects/:param/self-operated-general-contractor",
           "normalizedPath": "/projects/:param/self-operated-general-contractor",
@@ -20910,7 +20942,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 156,
+          "sourceLine": 171,
           "method": "PATCH",
           "path": "/projects/:param/participating-companies/:param/deactivation",
           "normalizedPath": "/projects/:param/participating-companies/:param/deactivation",
@@ -20942,7 +20974,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 140,
+          "sourceLine": 155,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-options",
           "normalizedPath": "/projects/:param/construction-enterprise-options",
@@ -20974,7 +21006,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 140,
+          "sourceLine": 155,
           "method": "GET",
           "path": "/projects/management",
           "normalizedPath": "/projects/management",
@@ -21002,7 +21034,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 140,
+          "sourceLine": 155,
           "method": "GET",
           "path": "/projects/:param/operating-profile",
           "normalizedPath": "/projects/:param/operating-profile",
@@ -21050,7 +21082,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 140,
+          "sourceLine": 155,
           "method": "GET",
           "path": "/projects/:param/participating-company-options",
           "normalizedPath": "/projects/:param/participating-company-options",
@@ -21084,7 +21116,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 166,
+          "sourceLine": 181,
           "method": "DELETE",
           "path": "/projects/:param/participating-companies/:param",
           "normalizedPath": "/projects/:param/participating-companies/:param",
@@ -21144,7 +21176,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 156,
+          "sourceLine": 171,
           "method": "PATCH",
           "path": "/projects/:param/operating-profile",
           "normalizedPath": "/projects/:param/operating-profile",
@@ -21176,7 +21208,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 145,
+          "sourceLine": 160,
           "method": "POST",
           "path": "/projects/:param/status",
           "normalizedPath": "/projects/:param/status",
@@ -21204,7 +21236,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 145,
+          "sourceLine": 160,
           "method": "POST",
           "path": "/projects/:param/participating-companies/:param/deactivation/validate",
           "normalizedPath": "/projects/:param/participating-companies/:param/deactivation/validate",

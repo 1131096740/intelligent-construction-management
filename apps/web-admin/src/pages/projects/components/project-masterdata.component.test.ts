@@ -15,6 +15,7 @@ import * as ledgerPlainText from "../../../lib/ledger-plain-text";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../../api/business-entry.api";
 import {
   addProjectParticipatingCompany,
+  adjustProjectConstructionEnterpriseEffectiveDate,
   assignProjectConstructionEnterprise,
   assignProjectSelfOperatedGeneralContractor,
   deactivateProjectParticipatingCompany,
@@ -28,6 +29,7 @@ import {
 } from "../../../api/project-operating-profile.api";
 const operatingProfileApi = {
   addProjectParticipatingCompany,
+  adjustProjectConstructionEnterpriseEffectiveDate,
   assignProjectConstructionEnterprise,
   assignProjectSelfOperatedGeneralContractor,
   deactivateProjectParticipatingCompany,
@@ -209,10 +211,12 @@ function createOperatingProfileTestStubs() {
       setup: (_props, { attrs, slots }) => () =>
         h("t-card-stub", attrs, [slots.title?.(), slots.default?.()])
     }),
+    TDatePicker: simple("t-date-picker-stub"),
     TDescriptions: simple("t-descriptions-stub"),
     TDescriptionsItem: simple("t-descriptions-item-stub"),
     TDialog: simple("t-dialog-stub"),
     TForm: simple("t-form-stub"),
+    TFormItem: simple("t-form-item-stub"),
     TLink: simple("t-link-stub"),
     TPopconfirm: simple("t-popconfirm-stub"),
     TRadioButton: simple("t-radio-button-stub"),
@@ -220,6 +224,7 @@ function createOperatingProfileTestStubs() {
     TSpace: simple("t-space-stub"),
     TTag: simple("t-tag-stub"),
     TTable: table,
+    TTextarea: simple("t-textarea-stub"),
     BusinessEntryForm: formStub
   };
 }
@@ -613,4 +618,147 @@ it("项目设置页支持切换绑定我方自营总包、锁定只读展示并�
   expect(coRowText).not.toContain("本项目总包");
   expect(coRowText).toContain("停止新增");
   expect(coRowText).toContain("删除");
+});
+
+it("已绑定外部施工企业支持在项目设置中向前调早生效日并拒绝同日或更晚日期", async () => {
+  setActivePinia(createPinia());
+  useAuthStore().$patch({ accessToken: "synthetic-access" });
+  const stubs = createOperatingProfileTestStubs();
+  const panel = compile("./ProjectOperatingProfilePanel.vue", {
+    "@jiangkong/shared-domain": sharedDomain,
+    "../../../components/BusinessEntryForm.vue": { default: stubs.BusinessEntryForm },
+    "../../../components/JgBusinessHelp.vue": {
+      default: defineComponent({
+        inheritAttrs: false,
+        setup: (_props, { attrs }) => () => h("span", attrs, String(attrs.text ?? ""))
+      })
+    },
+    "../../../api/business-entry.api": { fetchBusinessEntryDefinition, validateBusinessEntryDraft },
+    "../../../api/error-message": errors,
+    "../../../api/project-operating-profile.api": operatingProfileApi,
+    "../../../composables/useCompactViewport": { useMobileViewport: () => Vue.ref(false) },
+    "../../../lib/date-display": { formatBeijingDate },
+    "../../../lib/ledger-plain-text": ledgerPlainText
+  });
+
+  let effectiveDate = "2026-08-01";
+  const adjustCalls: Array<{ url: string; body: unknown }> = [];
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    if (url.endsWith("/projects/p-backdate/operating-profile")) {
+      return new Response(
+        JSON.stringify({
+          projectId: "p-backdate",
+          contractingMode: "external_construction_enterprise",
+          operatingLedgerEffectiveDate: "2026-08-01",
+          takeoverCompletedDate: null,
+          takeoverStatus: "operating_with_takeover",
+          canManage: true,
+          canManageMasterData: true,
+          constructionEnterprise: {
+            assignmentId: "a-ext-1",
+            businessPartyId: "bp-1",
+            businessPartyVersionId: "bpv-1",
+            name: "云南建投示例有限公司",
+            creditCode: "91530000EXT000001",
+            effectiveFrom: effectiveDate,
+            lockedAt: "2026-08-01T00:00:00.000Z",
+            isLocked: true
+          },
+          participatingCompanies: []
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.endsWith("/projects/p-backdate/participating-company-options")) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url.endsWith("/projects/p-backdate/construction-enterprise-options")) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url.includes("/business-entry-definitions/")) {
+      const match = url.match(/\/business-entry-definitions\/([^/?]+)/);
+      return new Response(JSON.stringify(makeSceneDefinition(match?.[1] ?? "unknown")), { status: 200 });
+    }
+    if (url.endsWith("/projects/p-backdate/construction-enterprise/effective-date") && method === "PATCH") {
+      const body = JSON.parse(String(init?.body)) as { effectiveFrom: string; changeReason: string };
+      adjustCalls.push({ url, body });
+      effectiveDate = body.effectiveFrom;
+      return new Response(
+        JSON.stringify({
+          assignmentId: "a-ext-1",
+          businessPartyId: "bp-1",
+          businessPartyVersionId: "bpv-1",
+          name: "云南建投示例有限公司",
+          creditCode: "91530000EXT000001",
+          previousEffectiveFrom: "2026-08-01",
+          effectiveFrom: body.effectiveFrom
+        }),
+        { status: 200 }
+      );
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  });
+
+  const root = node("root");
+  const app = renderer.createApp(panel, { projectId: "p-backdate" });
+  for (const [name, component] of Object.entries(stubs)) {
+    if (name !== "BusinessEntryForm") app.component(name, component);
+  }
+  app.mount(root);
+  dispose = () => app.unmount();
+  const flush = async () => {
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  };
+  await flush();
+
+  const adjustLink = collectNodes(root).find(
+    (item) => item.tag === "t-link-stub" && collectText(item).includes("提前生效日")
+  );
+  expect(adjustLink).toBeDefined();
+  (adjustLink?.props.onClick as () => void)();
+  await nextTick();
+
+  const adjustDialog = collectNodes(root).find(
+    (item) => item.tag === "t-dialog-stub" && item.props.header === "提前施工企业生效日"
+  );
+  expect(adjustDialog).toBeDefined();
+  expect(adjustDialog?.props.visible).toBe(true);
+
+  const datePicker = collectNodes(adjustDialog!).find((item) => item.tag === "t-date-picker-stub");
+  const reasonTextarea = collectNodes(adjustDialog!).find((item) => item.tag === "t-textarea-stub");
+  expect(datePicker).toBeDefined();
+  expect(reasonTextarea).toBeDefined();
+
+  // Same day or later should be blocked before calling the API
+  (datePicker?.props["onUpdate:modelValue"] as (v: string) => void)("2026-08-01");
+  (reasonTextarea?.props["onUpdate:modelValue"] as (v: string) => void)("同日尝试");
+  await nextTick();
+  await (adjustDialog?.props.onConfirm as () => Promise<void>)();
+  await flush();
+  expect(adjustCalls).toEqual([]);
+  expect(collectText(adjustDialog!)).toContain("新的施工企业生效日必须早于当前生效日（2026-08-01）");
+
+  // Earlier date succeeds and reloads profile
+  (datePicker?.props["onUpdate:modelValue"] as (v: string) => void)("2026-06-01");
+  (reasonTextarea?.props["onUpdate:modelValue"] as (v: string) => void)("补录 2026-06-20 历史业主付款");
+  await nextTick();
+  await (adjustDialog?.props.onConfirm as () => Promise<void>)();
+  await flush();
+
+  expect(adjustCalls).toEqual([
+    {
+      url: "/api/projects/p-backdate/construction-enterprise/effective-date",
+      body: {
+        effectiveFrom: "2026-06-01",
+        changeReason: "补录 2026-06-20 历史业主付款"
+      }
+    }
+  ]);
+  const updatedText = collectText(root);
+  expect(updatedText).toContain("2026-06-01");
+  expect(updatedText).toContain("施工企业生效日已向前调整");
 });
