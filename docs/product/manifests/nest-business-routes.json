@@ -555,13 +555,16 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
+        "comprehensive_director",
+        "comprehensive_staff",
         "contract_director",
         "contract_staff",
         "deputy_general_manager",
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager"
+        "general_manager",
+        "project_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -6801,8 +6804,13 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "budget_director",
         "chairman",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "contract_director",
         "deputy_general_manager",
+        "engineering_director",
         "finance_accountant",
         "finance_director",
         "finance_staff",
@@ -10001,13 +10009,16 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
+        "comprehensive_director",
+        "comprehensive_staff",
         "contract_director",
         "contract_staff",
         "deputy_general_manager",
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager"
+        "general_manager",
+        "project_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -10028,13 +10039,16 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
+        "comprehensive_director",
+        "comprehensive_staff",
         "contract_director",
         "contract_staff",
         "deputy_general_manager",
         "finance_accountant",
         "finance_director",
         "finance_staff",
-        "general_manager"
+        "general_manager",
+        "project_manager"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,

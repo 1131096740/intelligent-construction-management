@@ -43,24 +43,31 @@ function attachmentCategoryLabel(category: string): string {
 }
 
 function galleryItemsFor(item: LinkedProcurementSummaryReadModel): InlineFileGalleryItem[] {
-  return item.attachments.map((att) => ({
-    id: `${item.procurementId}-${att.fileId}`,
-    fileId: att.fileId,
-    fileName: att.originalName,
-    mimeType: att.mimeType,
-    sizeBytes: Number(att.sizeBytes) || undefined,
-    tags: [{ label: attachmentCategoryLabel(att.category), theme: "primary" }],
-    canDownload: true,
-    onDownload: async () => {
-      const capability = await getPrivateFileDownloadTicketCapability(att.fileId);
-      if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-        throw new Error("当前账号无权下载该采购附件");
-      }
-      await downloadPrivateFileByTicket(att.fileId, {
-        downloadReason: `报销单核对关联采购 ${item.code} 原附件`
-      });
-    }
-  }));
+  return item.attachments.map((att) => {
+    const serverCanDownload = (att as { canDownload?: boolean }).canDownload;
+    const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : true;
+    return {
+      id: `${item.procurementId}-${att.fileId}`,
+      fileId: att.fileId,
+      fileName: att.originalName,
+      mimeType: att.mimeType,
+      sizeBytes: Number(att.sizeBytes) || undefined,
+      tags: [{ label: attachmentCategoryLabel(att.category), theme: "primary" }],
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前账号无权预览或下载该采购附件",
+      onDownload: canDownload
+        ? async () => {
+            const capability = await getPrivateFileDownloadTicketCapability(att.fileId);
+            if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+              throw new Error("当前账号无权下载该采购附件");
+            }
+            await downloadPrivateFileByTicket(att.fileId, {
+              downloadReason: `报销单核对关联采购 ${item.code} 原附件`
+            });
+          }
+        : undefined
+    };
+  });
 }
 </script>
 

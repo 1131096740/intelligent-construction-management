@@ -269,10 +269,30 @@ async function preview(file: Item) {
       ?? await (props.fetchBlob ? props.fetchBlob(file.id) : fetchSimpleContractFileBlob(props.versionId, file.id));
     if (current.value?.id !== file.id) return;
     const normalizedType = blob.type.split(";", 1)[0].trim().toLowerCase();
-    previewImage.value = /^image\/(jpeg|png|webp)$/iu.test(normalizedType);
-    if (!previewImage.value && normalizedType !== "application/pdf") throw new Error("附件格式不支持预览");
-    previewBlob.value = blob;
-    previewUrl.value = URL.createObjectURL(blob);
+    const fallbackMime = /\.pdf$/iu.test(file.originalName)
+      ? "application/pdf"
+      : /\.png$/iu.test(file.originalName)
+        ? "image/png"
+        : /\.webp$/iu.test(file.originalName)
+          ? "image/webp"
+          : /\.gif$/iu.test(file.originalName)
+            ? "image/gif"
+            : /\.jpe?g$/iu.test(file.originalName)
+              ? "image/jpeg"
+              : "";
+    const effectiveType =
+      normalizedType === "application/octet-stream" || !normalizedType
+        ? (file.mimeType?.split(";", 1)[0].trim().toLowerCase() || fallbackMime)
+        : normalizedType;
+    const finalType =
+      effectiveType === "application/octet-stream" || !effectiveType
+        ? fallbackMime
+        : effectiveType;
+    previewImage.value = /^image\/(jpeg|png|webp|gif)$/iu.test(finalType);
+    if (!previewImage.value && finalType !== "application/pdf") throw new Error("附件格式不支持预览");
+    const resolvedBlob = normalizedType === finalType ? blob : new Blob([blob], { type: finalType });
+    previewBlob.value = resolvedBlob;
+    previewUrl.value = URL.createObjectURL(resolvedBlob);
   } catch (failure) {
     if (current.value?.id === file.id) previewError.value = formatUnknownApiError(failure, "读取附件失败");
   }

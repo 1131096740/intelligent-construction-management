@@ -1,10 +1,10 @@
+import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { BadRequestException, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, StreamableFile } from "@nestjs/common";
 import type { Readable } from "node:stream";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { ArchiveBundleService } from "./archive-bundle.service";

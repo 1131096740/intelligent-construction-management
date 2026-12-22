@@ -1736,4 +1736,182 @@ describe("ArchiveService", () => {
     const financeResult = await service.listRecent(20, ["project-a", "project-b"], {}, "finance-a");
     expect(financeResult.rows.map((r) => r.id).sort()).toEqual(["archive-ar-expense-a", "contract-ca-a"]);
   });
+
+  it("enforces sensitiveBusinessReadAllowed on settlement archive rows for contract_staff, grants comprehensive_staff/director global full archive access, and isolates project_manager by project", async () => {
+    const buildPrisma = (opts: {
+      globalRoles?: string[];
+      projectMembers?: Array<{ projectId: string; positionKey: string }>;
+    }) => ({
+      ...emptySpotArchivePrisma(),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "经办人" }])
+      },
+      userPosition: {
+        findMany: jest.fn(async ({ where }: { where: { projectId: string | null } }) =>
+          where.projectId === null
+            ? (opts.globalRoles ?? []).map((key) => ({ positionId: `pos-${key}` }))
+            : []
+        )
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-contract_staff", key: "contract_staff" },
+          { id: "pos-comprehensive_staff", key: "comprehensive_staff" },
+          { id: "pos-comprehensive_director", key: "comprehensive_director" },
+          { id: "pos-project_manager", key: "project_manager" }
+        ])
+      },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue(opts.projectMembers ?? [])
+      },
+      contractArchiveFile: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ca-a",
+            contractVersionId: "cv-a",
+            fileId: "file-ca-a",
+            uploadedByUserId: "u-1",
+            confirmedByUserId: "u-1",
+            confirmedAt: new Date("2026-07-01T09:00:00.000Z"),
+            status: "confirmed",
+            createdAt: new Date("2026-07-01T08:00:00.000Z")
+          },
+          {
+            id: "ca-b",
+            contractVersionId: "cv-b",
+            fileId: "file-ca-b",
+            uploadedByUserId: "u-1",
+            confirmedByUserId: "u-1",
+            confirmedAt: new Date("2026-07-01T09:00:00.000Z"),
+            status: "confirmed",
+            createdAt: new Date("2026-07-01T08:00:00.000Z")
+          }
+        ])
+      },
+      settlementArchiveFile: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "sa-a",
+            settlementId: "set-a",
+            fileId: "file-sa-a",
+            uploadedByUserId: "u-1",
+            confirmedByUserId: "u-1",
+            confirmedAt: new Date("2026-07-01T09:00:00.000Z"),
+            status: "confirmed",
+            createdAt: new Date("2026-07-01T08:30:00.000Z")
+          }
+        ])
+      },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      archiveRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ar-set-a",
+            businessType: "settlement",
+            businessId: "set-a",
+            fileId: "file-ar-set-a",
+            departmentScope: "contract",
+            createdAt: new Date("2026-07-01T09:30:00.000Z")
+          },
+          {
+            id: "ar-exp-a",
+            businessType: "project_expense_request",
+            businessId: "exp-a",
+            fileId: "file-exp-a",
+            departmentScope: "finance",
+            createdAt: new Date("2026-07-01T10:00:00.000Z")
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-a", contractId: "c-a", versionNo: 1 },
+          { id: "cv-b", contractId: "c-b", versionNo: 1 }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-a", projectId: "project-a", code: "HT-A", name: "A合同", counterparty: "甲" },
+          { id: "c-b", projectId: "project-b", code: "HT-B", name: "B合同", counterparty: "乙" }
+        ])
+      },
+      settlement: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where?: { governanceVersion?: number } }) => {
+          if (where?.governanceVersion === 1) return [];
+          return [
+            {
+              id: "set-a",
+              projectId: "project-a",
+              contractVersionId: "cv-a",
+              code: "JS-A",
+              periodLabel: "第一期",
+              preparedByUserId: "other-preparer"
+            }
+          ];
+        })
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      projectExpenseRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exp-a", projectId: "project-a", code: "FY-A", expenseType: "reimbursement" }
+        ])
+      },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "file-ca-a", originalName: "A合同.pdf", mimeType: "application/pdf", sizeBytes: 100 },
+          { id: "file-ca-b", originalName: "B合同.pdf", mimeType: "application/pdf", sizeBytes: 100 },
+          { id: "file-sa-a", originalName: "A结算.pdf", mimeType: "application/pdf", sizeBytes: 100 },
+          { id: "file-ar-set-a", originalName: "A结算留档.pdf", mimeType: "application/pdf", sizeBytes: 100 },
+          { id: "file-exp-a", originalName: "A报销.pdf", mimeType: "application/pdf", sizeBytes: 100 }
+        ])
+      },
+      project: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "project-a", name: "项目A" },
+          { id: "project-b", name: "项目B" }
+        ])
+      }
+    });
+
+    // 1) contract_staff: contract archive downloadable, settlement archive/record NOT downloadable
+    const csResult = await new ArchiveService(
+      buildPrisma({ globalRoles: ["contract_staff"] }) as never
+    ).listRecent(20, ["project-a", "project-b"], {}, "cs-1");
+    expect(csResult.rows.find((r) => r.id === "contract-ca-a")?.canDownload).toBe(true);
+    expect(csResult.rows.find((r) => r.id === "settlement-sa-a")?.canDownload).toBe(false);
+    expect(csResult.rows.find((r) => r.id === "archive-ar-set-a")?.canDownload).toBe(false);
+
+    // 2) comprehensive_staff & comprehensive_director: global full archive access + downloadable settlement
+    for (const role of ["comprehensive_staff", "comprehensive_director"]) {
+      const result = await new ArchiveService(
+        buildPrisma({ globalRoles: [role] }) as never
+      ).listRecent(20, ["project-a", "project-b"], {}, `u-${role}`);
+      expect(result.rows.map((r) => r.id).sort()).toEqual([
+        "archive-ar-exp-a",
+        "archive-ar-set-a",
+        "contract-ca-a",
+        "contract-ca-b",
+        "settlement-sa-a"
+      ]);
+      expect(result.rows.find((r) => r.id === "settlement-sa-a")?.canDownload).toBe(true);
+      expect(result.rows.find((r) => r.id === "archive-ar-set-a")?.canDownload).toBe(true);
+    }
+
+    // 3) project_manager on project-a ONLY: sees project-a (incl. non-contract expense & settlement), NEVER project-b
+    const pmResult = await new ArchiveService(
+      buildPrisma({
+        projectMembers: [{ projectId: "project-a", positionKey: "project_manager" }]
+      }) as never
+    ).listRecent(20, ["project-a", "project-b"], {}, "pm-a");
+    expect(pmResult.rows.map((r) => r.id).sort()).toEqual([
+      "archive-ar-exp-a",
+      "archive-ar-set-a",
+      "contract-ca-a",
+      "settlement-sa-a"
+    ]);
+    expect(pmResult.rows.some((r) => r.id === "contract-ca-b")).toBe(false);
+    expect(pmResult.rows.find((r) => r.id === "settlement-sa-a")?.canDownload).toBe(true);
+  });
 });

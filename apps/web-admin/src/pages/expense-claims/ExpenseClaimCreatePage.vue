@@ -219,7 +219,7 @@ const galleryAttachmentItems = computed<InlineFileGalleryItem[]>(() => [
       },
       ...(item.expenseCategory ? [{ label: item.expenseCategory, theme: "default" as const }] : [])
     ],
-    canDownload: true,
+    canDownload: (item as { canDownload?: boolean }).canDownload ?? true,
     canRemove: !saving.value && !attachmentUploading.value
   })),
   ...localUploadingItems.value

@@ -693,4 +693,80 @@ describe("JgInlineFileGallery", () => {
     app.unmount();
     expect(revokeUrlSpy).toHaveBeenCalledTimes(5);
   });
+
+  it("distinguishes 403 forbidden, 404 missing, and transient errors without offering misleading download actions", async () => {
+    const Gallery = compileGallery({
+      downloadPrivateFileByTicket: downloadMock,
+      openBlobInNewTab
+    });
+
+    const makeHttpError = (message: string, status: number) =>
+      Object.assign(new Error(message), { status });
+
+    downloadMock
+      .mockRejectedValueOnce(makeHttpError("当前账号暂无项目访问权限", 403))
+      .mockRejectedValueOnce(makeHttpError("Not found", 404))
+      .mockRejectedValueOnce(makeHttpError("网络抖动", 503));
+
+    const items: InlineFileGalleryItem[] = [
+      { id: "pdf-403", fileId: "f-403", fileName: "无权合同.pdf", mimeType: "application/pdf", canDownload: true },
+      { id: "pdf-404", fileId: "f-404", fileName: "缺失合同.pdf", mimeType: "application/pdf", canDownload: true },
+      { id: "pdf-503", fileId: "f-503", fileName: "临时失败合同.pdf", mimeType: "application/pdf", canDownload: true }
+    ];
+
+    const root = makeNode("root");
+    const app = renderer.createApp(defineComponent({ render: () => h(Gallery, { items }) }));
+    registerStubs(app);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(walk(root).filter((node) => node.props.class === "t-alert")).toHaveLength(3);
+    });
+    await flush();
+
+    const cards = walk(root).filter((node) => node.tag === "article");
+    const card403 = cards.find((node) => node.props["data-jg-file-id"] === "pdf-403")!;
+    const card404 = cards.find((node) => node.props["data-jg-file-id"] === "pdf-404")!;
+    const card503 = cards.find((node) => node.props["data-jg-file-id"] === "pdf-503")!;
+
+    expect(textOf(card403)).toContain("当前账号暂无权预览该文件");
+    expect(textOf(card403)).not.toContain("下载原件查看");
+    expect(textOf(card403)).not.toContain("重新加载预览");
+    expect(walk(card403).find((node) => node.tag === "button" && textOf(node).includes("下载"))).toBeUndefined();
+
+    expect(textOf(card404)).toContain("文件不存在或已被移除");
+    expect(textOf(card404)).not.toContain("下载原件查看");
+    expect(walk(card404).find((node) => node.tag === "button" && textOf(node).includes("下载"))).toBeUndefined();
+
+    expect(textOf(card503)).toContain("重新加载预览");
+    expect(textOf(card503)).toContain("下载原件查看");
+
+    app.unmount();
+  });
+
+  it("treats capability denial message without status as 403 forbidden for images as well", async () => {
+    const Gallery = compileGallery({
+      downloadPrivateFileByTicket: downloadMock,
+      openBlobInNewTab
+    });
+
+    downloadMock.mockRejectedValueOnce(new Error("当前用户不能访问该文件"));
+
+    const items: InlineFileGalleryItem[] = [
+      { id: "img-403", fileId: "i-403", fileName: "无权凭证.png", mimeType: "image/png", canDownload: true }
+    ];
+
+    const root = makeNode("root");
+    const app = renderer.createApp(defineComponent({ render: () => h(Gallery, { items }) }));
+    registerStubs(app);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(textOf(root)).toContain("当前账号暂无权预览该文件");
+    });
+    expect(walk(root).find((node) => node.tag === "button" && textOf(node).includes("重试"))).toBeUndefined();
+    expect(walk(root).find((node) => node.tag === "button" && textOf(node).includes("下载"))).toBeUndefined();
+
+    app.unmount();
+  });
 });

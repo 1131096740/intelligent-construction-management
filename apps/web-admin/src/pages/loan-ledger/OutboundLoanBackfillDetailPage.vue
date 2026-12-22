@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   chinaDateTimeInput,
+  LOAN_LEDGER_READ_ROLE_KEYS,
   normalizeBusinessAmount,
   sumBusinessAmounts,
   type RoleKey
@@ -165,9 +166,23 @@ function lossAttributionLabel(scope: OutboundLoanWriteOffRecord["lossAttribution
   return "公司日常坏账损失";
 }
 
+const LOAN_LEDGER_READ_ROLE_SET = new Set<string>(LOAN_LEDGER_READ_ROLE_KEYS);
+const canReadLoanEvidence = computed(() => {
+  const row = detail.value;
+  if (!row) return false;
+  const userId = auth.user?.id;
+  if (userId && row.createdBy?.id === userId) return true;
+  if (row.canResubmitBackfill || row.canCancelBackfill) return true;
+  return [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])].some((role) =>
+    LOAN_LEDGER_READ_ROLE_SET.has(role)
+  );
+});
+
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const file = detail.value?.evidenceFile;
   if (!file) return [];
+  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
+  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadLoanEvidence.value;
   return [
     {
       id: `outbound-loan-backfill-evidence-${file.id}`,
@@ -175,8 +190,9 @@ const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
       fileName: file.originalName,
       mimeType: file.mimeType,
       sizeBytes: file.sizeBytes,
-      canDownload: true,
-      onDownload: () => downloadFile(file)
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该附件",
+      onDownload: canDownload ? () => downloadFile(file) : undefined
     }
   ];
 });

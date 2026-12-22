@@ -6,6 +6,7 @@ import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as inlineGalleryHelpers from "../../lib/inline-file-gallery";
+import * as pdfPreviewHelpers from "./pdf-preview-helpers";
 
 interface TestNode {
   tag: string;
@@ -125,6 +126,7 @@ function compileContinuousPdf(deps: {
     if (name === "pdfjs-dist") return deps.pdfjs;
     if (name === "../../lib/new-tab-navigation") return { openBlobInNewTab: deps.openBlobInNewTab };
     if (name === "../../lib/inline-file-gallery") return inlineGalleryHelpers;
+    if (name === "./pdf-preview-helpers") return pdfPreviewHelpers;
     if (name === "../JgNavIcon.vue") {
       return {
         __esModule: true,
@@ -978,5 +980,68 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
 
     app.unmount();
     await flush();
+  });
+
+  it("passes same-origin offline cMapUrl/cMapPacked/standardFontDataUrl to getDocument and classifies InvalidPDFException / PasswordException / generic load errors", async () => {
+    const onError = vi.fn();
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+
+    const mountWithRejection = async (err: Error, label: string) => {
+      pdfjs.getDocument.mockReturnValueOnce({
+        promise: Promise.reject(err),
+        destroy: vi.fn().mockResolvedValue(undefined)
+      });
+      const root = makeNode("root");
+      const app = renderer.createApp(
+        defineComponent({
+          render: () => h(Comp, { url: "blob:bad-pdf", contextLabel: label, onError })
+        })
+      );
+      app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+      app.component("t-button", defineComponent({
+        emits: ["click"],
+        render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+      }));
+      app.component("t-loading", defineComponent({ render() { return h("div", "loading"); } }));
+      app.component("t-alert", defineComponent({
+        props: ["message", "theme"],
+        render() { return h("div", { class: "pdf-alert", "data-theme": String(this.theme ?? "") }, String(this.message ?? "")); }
+      }));
+      app.mount(root);
+      await vi.waitFor(() => {
+        expect(walk(root).find((node) => node.props.class === "pdf-alert")).toBeDefined();
+      });
+      const alertNode = walk(root).find((node) => node.props.class === "pdf-alert")!;
+      const result = { text: textOf(alertNode), theme: alertNode.props["data-theme"] };
+      app.unmount();
+      await flush();
+      return result;
+    };
+
+    const invalidErr = new Error("Invalid PDF structure.");
+    invalidErr.name = "InvalidPDFException";
+    const invalidAlert = await mountWithRejection(invalidErr, "emp-a7543430d837.pdf");
+    expect(pdfjs.getDocument).toHaveBeenCalledWith({
+      url: "blob:bad-pdf",
+      cMapUrl: "/pdfjs/cmaps/",
+      cMapPacked: true,
+      standardFontDataUrl: "/pdfjs/standard_fonts/"
+    });
+    expect(invalidAlert.theme).toBe("warning");
+    expect(invalidAlert.text).toContain("emp-a7543430d837.pdf");
+    expect(invalidAlert.text).toContain("历史占位存根");
+    expect(invalidAlert.text).toContain("下载原件也可能无法打开");
+
+    const pwdErr = new Error("No password given");
+    pwdErr.name = "PasswordException";
+    const pwdAlert = await mountWithRejection(pwdErr, "加密合同.pdf");
+    expect(pwdAlert.theme).toBe("warning");
+    expect(pwdAlert.text).toContain("已加密");
+    expect(pwdAlert.text).toContain("请下载原件查看");
+
+    const netAlert = await mountWithRejection(new Error("Network error"), "扫描件.pdf");
+    expect(netAlert.theme).toBe("error");
+    expect(netAlert.text).toContain("加载失败，请重试");
+    expect(onError).toHaveBeenCalledTimes(3);
   });
 });

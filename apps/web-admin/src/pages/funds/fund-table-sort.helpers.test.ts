@@ -1,5 +1,6 @@
+import { createPinia, setActivePinia } from "pinia";
 import { effectScope, type Component, type Ref } from "vue";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FundAdvanceRecord } from "../../api/fund-account-advance.api";
 import type { ProjectCashReturnRecord } from "../../api/fund-account-cash-return.api";
 import type { NonOperatingIncomeRecord } from "../../api/non-operating-income.api";
@@ -73,6 +74,10 @@ describe("fund-table-sort.helpers", () => {
 });
 
 describe("资金账户三类收款面板 JgLedgerTable 排序与新字段回退", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
   it("FundAdvanceReceiptsPanel 支持 createdAt 顺滑排序并优先读取 handlerName 与 summary", () => {
     const comp = FundAdvanceReceiptsPanel as Component & {
       setup?: NonNullable<typeof FundAdvanceReceiptsPanel.setup>;

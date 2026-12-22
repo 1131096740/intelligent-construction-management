@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { chinaDateTimeInput } from "@jiangkong/shared-domain";
+import { chinaDateTimeInput, navigationEntryRoleKeys } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../auth/auth.store";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -67,9 +68,21 @@ const statusTone = computed(() => {
   return "default" as const;
 });
 
+const auth = useAuthStore();
+const LEGACY_OFFSET_READ_ROLE_SET = new Set<string>(
+  navigationEntryRoleKeys("contract_legacy_debt_offset") ?? []
+);
+const canReadLegacyOffsetEvidence = computed(() =>
+  [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])].some((role) =>
+    LEGACY_OFFSET_READ_ROLE_SET.has(role)
+  )
+);
+
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const file = detail.value?.evidenceFile;
   if (!file) return [];
+  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
+  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadLegacyOffsetEvidence.value;
   return [
     {
       id: `legacy-offset-evidence-${file.id}`,
@@ -77,8 +90,9 @@ const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
       fileName: file.originalName,
       mimeType: file.mimeType,
       sizeBytes: file.sizeBytes,
-      canDownload: true,
-      onDownload: () => downloadFile(file)
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该佐证文件",
+      onDownload: canDownload ? () => downloadFile(file) : undefined
     }
   ];
 });

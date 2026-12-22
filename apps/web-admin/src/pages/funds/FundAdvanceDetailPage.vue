@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { chinaDateTimeInput } from "@jiangkong/shared-domain";
+import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../auth/auth.store";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -64,9 +65,19 @@ const hasLegacyHistoricalRepayment = computed(() => {
   return row.historicalRepaymentStatus !== "unrepaid" || Number(row.historicalRepaidYuan) > 0;
 });
 
+const auth = useAuthStore();
+const LOAN_LEDGER_READ_ROLE_SET = new Set<string>(LOAN_LEDGER_READ_ROLE_KEYS);
+const canReadFundEvidence = computed(() =>
+  [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])].some((role) =>
+    LOAN_LEDGER_READ_ROLE_SET.has(role)
+  )
+);
+
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const file = detail.value?.evidenceFile;
   if (!file) return [];
+  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
+  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadFundEvidence.value;
   return [
     {
       id: `fund-advance-evidence-${file.id}`,
@@ -74,8 +85,9 @@ const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
       fileName: file.originalName,
       mimeType: file.mimeType,
       sizeBytes: file.sizeBytes,
-      canDownload: true,
-      onDownload: () => downloadFile(file)
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该凭证",
+      onDownload: canDownload ? () => downloadFile(file) : undefined
     }
   ];
 });

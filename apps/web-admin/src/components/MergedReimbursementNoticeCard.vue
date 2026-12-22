@@ -86,24 +86,34 @@ const claimStatusLabel = computed(() => {
 });
 
 const invoiceGalleryItems = computed<InlineFileGalleryItem[]>(() =>
-  (props.invoiceAttachments ?? []).map((att) => ({
-    id: `merged-invoice-${att.attachmentId}`,
-    fileId: att.fileId,
-    fileName: att.originalName,
-    mimeType: att.mimeType,
-    sizeBytes: Number(att.sizeBytes) || undefined,
-    tags: [{ label: `报销单 ${att.expenseClaimCode}`, theme: "primary" }],
-    canDownload: true,
-    onDownload: async () => {
-      const capability = await getPrivateFileDownloadTicketCapability(att.fileId);
-      if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-        throw new Error("当前账号无权下载该报销发票附件");
-      }
-      await downloadPrivateFileByTicket(att.fileId, {
-        downloadReason: `采购单核对合并报销 ${att.expenseClaimCode} 发票附件`
-      });
-    }
-  }))
+  (props.invoiceAttachments ?? []).map((att) => {
+    const serverCanDownload = (att as { canDownload?: boolean }).canDownload;
+    const canDownload =
+      typeof serverCanDownload === "boolean"
+        ? serverCanDownload
+        : props.mergedReimbursement?.canOpen !== false;
+    return {
+      id: `merged-invoice-${att.attachmentId}`,
+      fileId: att.fileId,
+      fileName: att.originalName,
+      mimeType: att.mimeType,
+      sizeBytes: Number(att.sizeBytes) || undefined,
+      tags: [{ label: `报销单 ${att.expenseClaimCode}`, theme: "primary" }],
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前账号无权预览或下载该报销发票附件",
+      onDownload: canDownload
+        ? async () => {
+            const capability = await getPrivateFileDownloadTicketCapability(att.fileId);
+            if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+              throw new Error("当前账号无权下载该报销发票附件");
+            }
+            await downloadPrivateFileByTicket(att.fileId, {
+              downloadReason: `采购单核对合并报销 ${att.expenseClaimCode} 发票附件`
+            });
+          }
+        : undefined
+    };
+  })
 );
 </script>
 

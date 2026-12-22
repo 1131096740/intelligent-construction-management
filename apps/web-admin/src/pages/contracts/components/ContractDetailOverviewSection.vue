@@ -252,6 +252,7 @@
       <ContinuousPdfPreview
         v-else
         :url="documentPreview.url"
+        :blob="documentPreview.blob"
         :context-label="documentPreview.name"
       />
     </section>
@@ -317,6 +318,7 @@ export interface ContractOverviewDocumentGroup {
 export interface ContractOverviewPreview {
   name: string;
   url: string;
+  blob?: Blob | null;
   type: "pdf" | "image";
   objectUrl: boolean;
 }

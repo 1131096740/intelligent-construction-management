@@ -23,7 +23,9 @@ const FULL_ARCHIVE_GLOBAL_ROLES = new Set<RoleKey>([
   "deputy_general_manager",
   "finance_director",
   "finance_staff",
-  "finance_accountant"
+  "finance_accountant",
+  "comprehensive_director",
+  "comprehensive_staff"
 ]);
 
 const FULL_ARCHIVE_PROJECT_ROLES = new Set<RoleKey>([
@@ -32,7 +34,10 @@ const FULL_ARCHIVE_PROJECT_ROLES = new Set<RoleKey>([
   "deputy_general_manager",
   "finance_director",
   "finance_staff",
-  "finance_accountant"
+  "finance_accountant",
+  "comprehensive_director",
+  "comprehensive_staff",
+  "project_manager"
 ]);
 
 const CONTRACT_ARCHIVE_ROLES = new Set<RoleKey>([
@@ -302,21 +307,50 @@ export class ArchiveService {
         .map((row) => paymentById.get(row.businessId))
         .filter((payment): payment is NonNullable<typeof payment> => Boolean(payment))
     ];
-    const readablePaymentVoucherIds =
+    const settlementItemsToCheck = [
+      ...settlementArchives
+        .map((row) => settlementById.get(row.settlementId))
+        .filter((settlement): settlement is NonNullable<typeof settlement> => Boolean(settlement)),
+      ...archiveRecords
+        .filter((row) => row.businessType === "settlement")
+        .map((row) => settlementById.get(row.businessId))
+        .filter((settlement): settlement is NonNullable<typeof settlement> => Boolean(settlement)),
+      ...governedSettlementEvidence.map((row) => ({
+        id: row.settlementId,
+        projectId: row.projectId,
+        preparedByUserId: row.preparedByUserId
+      }))
+    ];
+    const [readablePaymentVoucherIds, readableSettlementIds] =
       actorUserId && projectAccess
-        ? await sensitiveBusinessReadAllowedBatch(
-            this.prisma,
-            "payment_request",
-            actorUserId,
-            paymentIdsToCheck.map((payment) => ({
-              businessId: payment.id,
-              roleKeys: [
-                ...projectAccess.globalRoleKeys,
-                ...(projectAccess.projectRolesByProject.get(payment.projectId) ?? [])
-              ]
-            }))
-          )
-        : null;
+        ? await Promise.all([
+            sensitiveBusinessReadAllowedBatch(
+              this.prisma,
+              "payment_request",
+              actorUserId,
+              paymentIdsToCheck.map((payment) => ({
+                businessId: payment.id,
+                roleKeys: [
+                  ...projectAccess.globalRoleKeys,
+                  ...(projectAccess.projectRolesByProject.get(payment.projectId) ?? [])
+                ]
+              }))
+            ),
+            sensitiveBusinessReadAllowedBatch(
+              this.prisma,
+              "settlement",
+              actorUserId,
+              settlementItemsToCheck.map((settlement) => ({
+                businessId: settlement.id,
+                preparedByUserId: settlement.preparedByUserId,
+                roleKeys: [
+                  ...projectAccess.globalRoleKeys,
+                  ...(projectAccess.projectRolesByProject.get(settlement.projectId) ?? [])
+                ]
+              }))
+            )
+          ])
+        : [null, null];
 
     const rows = [
       ...contractArchiveRefs.map(({ parent: row, fileId, evidence: child }) => {
@@ -392,7 +426,11 @@ export class ArchiveService {
       ...settlementArchives.flatMap((row) => {
         const settlement = settlementById.get(row.settlementId);
         if (settlement?.governanceVersion === 1) return [];
-        const canDownload = row.status === "confirmed" || Boolean(row.confirmedAt);
+        const confirmed = row.status === "confirmed" || Boolean(row.confirmedAt);
+        const allowedToDownloadSettlement =
+          !readableSettlementIds ||
+          (settlement ? readableSettlementIds.has(settlement.id) : false);
+        const canDownload = confirmed && allowedToDownloadSettlement;
         const settlementContract = settlement
           ? contractById.get(versionById.get(settlement.contractVersionId)?.contractId ?? "")
           : null;
@@ -419,11 +457,28 @@ export class ArchiveService {
           confirmedBy: row.confirmedByUserId ? userById.get(row.confirmedByUserId)?.name ?? "确认人未读取" : "-",
           lastAction: this.date(row.confirmedAt ?? row.createdAt),
           canDownload,
-          disabledReason: canDownload ? null : "归档确认后开放下载",
+          disabledReason: !confirmed
+            ? "归档确认后开放下载"
+            : !allowedToDownloadSettlement
+              ? "当前岗位仅可查看记录，暂不支持下载该结算归档件"
+              : null,
           createdAt: row.createdAt
         }];
       }),
-      ...governedSettlementEvidence,
+      ...governedSettlementEvidence.map((row) => {
+        const allowedToDownloadEvidence =
+          !readableSettlementIds || readableSettlementIds.has(row.settlementId);
+        const canDownload = row.canDownload && allowedToDownloadEvidence;
+        return {
+          ...row,
+          canDownload,
+          disabledReason: !row.canDownload
+            ? row.disabledReason
+            : !allowedToDownloadEvidence
+              ? "当前岗位仅可查看记录，暂不支持下载该结算归档件"
+              : null
+        };
+      }),
       ...paymentVouchers.map((row) => {
         const payment = paymentById.get(row.paymentRequestId);
         const paymentContract = payment?.contractVersionId
@@ -515,10 +570,16 @@ export class ArchiveService {
           recordContract?.id
         );
         const isPaymentArchiveRecord = row.businessType === "payment_request";
-        const canDownload =
+        const isSettlementArchiveRecord = row.businessType === "settlement";
+        const allowedToDownloadPayment =
           !isPaymentArchiveRecord ||
           !readablePaymentVoucherIds ||
           readablePaymentVoucherIds.has(row.businessId);
+        const allowedToDownloadSettlement =
+          !isSettlementArchiveRecord ||
+          !readableSettlementIds ||
+          readableSettlementIds.has(row.businessId);
+        const canDownload = allowedToDownloadPayment && allowedToDownloadSettlement;
         return {
           archiveDomain: (CONTRACT_CHAIN_ARCHIVE_BUSINESS_TYPES.has(row.businessType)
             ? "contract_chain"
@@ -551,7 +612,11 @@ export class ArchiveService {
           confirmedBy: "-",
           lastAction: this.date(row.createdAt),
           canDownload,
-          disabledReason: canDownload ? null : "当前岗位仅可查看记录，暂不支持下载该付款档案",
+          disabledReason: canDownload
+            ? null
+            : !allowedToDownloadSettlement
+              ? "当前岗位仅可查看记录，暂不支持下载该结算档案"
+              : "当前岗位仅可查看记录，暂不支持下载该付款档案",
           createdAt: row.createdAt
         };
       }),
@@ -1003,6 +1068,7 @@ export class ArchiveService {
             code: true;
             periodLabel: true;
             contractId: true;
+            preparedByUserId?: true;
           };
         }): Promise<
           Array<{
@@ -1011,6 +1077,7 @@ export class ArchiveService {
             code: string;
             periodLabel: string;
             contractId: string;
+            preparedByUserId?: string | null;
           }>
         >;
       };
@@ -1084,7 +1151,7 @@ export class ArchiveService {
       },
       orderBy: { updatedAt: "desc" },
       take,
-      select: { id: true, projectId: true, contractId: true, code: true, periodLabel: true }
+      select: { id: true, projectId: true, contractId: true, code: true, periodLabel: true, preparedByUserId: true }
     });
     if (!settlements.length) return [];
     const settlementIds = settlements.map((settlement) => settlement.id);
@@ -1161,6 +1228,8 @@ export class ArchiveService {
         document.status === "active" && storageAvailable && generationComplete;
       const original = document.purpose === "counterparty_signed_original";
       return [{
+        settlementId: settlement.id,
+        preparedByUserId: settlement.preparedByUserId ?? null,
         projectId: settlement.projectId,
         contractId: settlement.contractId,
         id: `settlement-evidence-${document.id}`,

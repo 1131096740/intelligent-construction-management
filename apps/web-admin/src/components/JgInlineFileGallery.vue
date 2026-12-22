@@ -38,6 +38,7 @@ interface PreviewEntry {
   objectUrl: string;
   blob: Blob | null;
   error: string;
+  errorStatus: number | null;
   sourceKind: "local" | "remote" | "none";
 }
 
@@ -185,6 +186,43 @@ function isAbortError(cause: unknown): boolean {
   return cause instanceof Error && cause.name === "AbortError";
 }
 
+function extractPreviewErrorStatus(cause: unknown): number | null {
+  if (cause && typeof cause === "object" && "status" in cause) {
+    const status = (cause as { status?: unknown }).status;
+    if (typeof status === "number" && Number.isFinite(status)) {
+      return status;
+    }
+  }
+  if (cause instanceof Error && cause.message.includes("当前用户不能访问该文件")) {
+    return 403;
+  }
+  return null;
+}
+
+function classifyPreviewFetchError(cause: unknown): { status: number | null; message: string } {
+  const status = extractPreviewErrorStatus(cause);
+  if (status === 403) {
+    return { status: 403, message: "当前账号暂无权预览该文件" };
+  }
+  if (status === 404) {
+    return { status: 404, message: "文件不存在或已被移除" };
+  }
+  return {
+    status,
+    message: formatUnknownApiError(cause, "预览加载失败，可重试或直接下载原件查看")
+  };
+}
+
+function isPreviewDownloadBlocked(itemId: string): boolean {
+  const status = previews[itemId]?.errorStatus;
+  return status === 403 || status === 404;
+}
+
+function canOfferDownload(entry: ClassifiedItem): boolean {
+  if (entry.item.canDownload === false) return false;
+  return !isPreviewDownloadBlocked(entry.item.id);
+}
+
 function bumpItemToken(itemId: string): number {
   const next = (itemLoadTokens.get(itemId) ?? 0) + 1;
   itemLoadTokens.set(itemId, next);
@@ -280,6 +318,7 @@ function attachLocalPreview(entry: ClassifiedItem) {
     objectUrl,
     blob: item.localFile,
     error: "",
+    errorStatus: null,
     sourceKind: "local"
   };
   return true;
@@ -333,6 +372,7 @@ async function ensureItemPreview(entry: ClassifiedItem) {
     objectUrl: "",
     blob: null,
     error: "",
+    errorStatus: null,
     sourceKind: "remote"
   };
 
@@ -367,15 +407,18 @@ async function ensureItemPreview(entry: ClassifiedItem) {
       objectUrl,
       blob: result.blob,
       error: "",
+      errorStatus: null,
       sourceKind: "remote"
     };
   } catch (cause) {
     if (isStale() || isAbortError(cause)) return;
+    const classified = classifyPreviewFetchError(cause);
     previews[item.id] = {
       status: "error",
       objectUrl: "",
       blob: null,
-      error: formatUnknownApiError(cause, "预览加载失败，可重试或直接下载原件查看"),
+      error: classified.message,
+      errorStatus: classified.status,
       sourceKind: "remote"
     };
   } finally {
@@ -608,6 +651,7 @@ onBeforeUnmount(() => {
               <div class="jg-inline-gallery__placeholder jg-inline-gallery__placeholder--error">
                 <span>{{ previews[entry.item.id].error }}</span>
                 <t-button
+                  v-if="!isPreviewDownloadBlocked(entry.item.id)"
                   size="small"
                   variant="outline"
                   @click="retryItemPreview(entry)"
@@ -702,7 +746,7 @@ onBeforeUnmount(() => {
                 新标签页查看
               </t-button>
               <t-button
-                v-if="entry.item.canDownload !== false && (entry.item.fileId || entry.item.onDownload || entry.item.localFile)"
+                v-if="canOfferDownload(entry) && (entry.item.fileId || entry.item.onDownload || entry.item.localFile)"
                 size="small"
                 variant="text"
                 theme="primary"
@@ -843,7 +887,7 @@ onBeforeUnmount(() => {
                 {{ isDocCollapsed(entry.item.id) ? "展开预览" : "收起预览" }}
               </t-button>
               <t-button
-                v-if="entry.item.canDownload !== false && (entry.item.fileId || entry.item.onDownload || entry.item.localFile)"
+                v-if="canOfferDownload(entry) && (entry.item.fileId || entry.item.onDownload || entry.item.localFile)"
                 size="small"
                 variant="outline"
                 theme="primary"
@@ -914,8 +958,12 @@ onBeforeUnmount(() => {
                 theme="warning"
                 :message="previews[entry.item.id].error"
               />
-              <div class="jg-inline-gallery__actions">
+              <div
+                v-if="!isPreviewDownloadBlocked(entry.item.id) || canOfferDownload(entry)"
+                class="jg-inline-gallery__actions"
+              >
                 <t-button
+                  v-if="!isPreviewDownloadBlocked(entry.item.id)"
                   size="small"
                   variant="outline"
                   @click="retryItemPreview(entry)"
@@ -923,7 +971,7 @@ onBeforeUnmount(() => {
                   重新加载预览
                 </t-button>
                 <t-button
-                  v-if="entry.item.canDownload !== false"
+                  v-if="canOfferDownload(entry)"
                   size="small"
                   variant="outline"
                   theme="primary"

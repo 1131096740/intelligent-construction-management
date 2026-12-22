@@ -300,6 +300,28 @@ server {
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
         add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.cos.ap-chengdu.myqcloud.com; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; report-uri /csp-report" always;
         try_files $uri =404;
+
+        # Explicitly map .mjs to application/javascript so ES module workers (e.g. pdf.worker.min-*.mjs)
+        # never fall back to application/octet-stream under X-Content-Type-Options: nosniff.
+        # Scoped inside this nested location so server-wide mime.types stays intact; inherits parent add_header.
+        location ~* \.mjs$ {
+            types { application/javascript mjs; }
+            default_type application/javascript;
+            try_files $uri =404;
+        }
+    }
+
+    # Self-hosted pdf.js CMap and standard font assets (unhashed; 7d cache, real 404).
+    # CRITICAL: omit `always` on Cache-Control so 404/429/5xx error responses are never cached,
+    # and repeat all 5 baseline headers because add_header disables server-level inheritance.
+    location ^~ /pdfjs/ {
+        add_header Cache-Control "public, max-age=604800";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        try_files $uri =404;
     }
 
     # Never cache HTML shell so clients load new hashed assets immediately after cutover

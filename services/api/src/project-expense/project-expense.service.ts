@@ -244,6 +244,7 @@ const PROJECT_EXPENSE_READ_ROLES: readonly RoleKey[] = [
   "material_director",
   "engineering_director",
   "comprehensive_director",
+  "comprehensive_staff",
   "finance_director",
   "finance_staff",
   "finance_accountant",

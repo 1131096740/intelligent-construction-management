@@ -7,11 +7,19 @@ const COMMON_READ_ROLES = [
   "finance_accountant",
   "finance_director",
   "comprehensive_director",
+  "comprehensive_staff",
   "project_manager"
-];
+] as const;
+
+/** 敏感业务 10 岗（settlement / payment_request 全局/项目只读口径；project_manager 按项目范围生效）。 */
+export const SENSITIVE_LEDGER_READ_ROLE_KEYS = [
+  ...COMMON_READ_ROLES,
+  "contract_director"
+] as const;
+
 const READ_ROLES = {
-  settlement: new Set([...COMMON_READ_ROLES, "contract_director"]),
-  payment_request: new Set([...COMMON_READ_ROLES, "contract_director"])
+  settlement: new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS),
+  payment_request: new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS)
 };
 const BATCH_CHUNK_SIZE = 5_000;
 

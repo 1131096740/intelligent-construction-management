@@ -140,6 +140,10 @@ function legacyFileTransaction<T extends object>(transaction: T): T {
   return proxy;
 }
 
+const VALID_MINIMAL_PDF = Buffer.from(
+  "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\nxref\n0 4\n0000000000 65535 f \ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+);
+
 describe("FileService", () => {
   const audit = {
     record: jest.fn()
@@ -347,9 +351,9 @@ describe("FileService", () => {
     await service.uploadPrivateFile({
       originalName: "final.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 8,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-director-1",
-      buffer: Buffer.from("%PDF-1.4"),
+      buffer: VALID_MINIMAL_PDF,
       settlementSignedDocumentGenerationClaim: {
         settlementId: "settlement-1", claimToken: "123e4567-e89b-42d3-a456-426614174000"
       }
@@ -363,7 +367,7 @@ describe("FileService", () => {
     }));
     expect(storage.write).toHaveBeenCalledWith(
       "uploads/settlement-signed-generation/123e4567-e89b-42d3-a456-426614174000.pdf",
-      Buffer.from("%PDF-1.4")
+      VALID_MINIMAL_PDF
     );
   });
 
@@ -1303,7 +1307,8 @@ describe("FileService", () => {
           { id: "position-finance", key: "finance_staff" }
         ])
       },
-      projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
     };
     const prisma = {
       $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(legacyFileTransaction(tx)))
@@ -1326,7 +1331,7 @@ describe("FileService", () => {
       "payment_request",
       "payment-1",
       "unrelated-user"
-    )).rejects.toThrow("当前账号无权下载该审批单");
+    )).rejects.toThrow("当前账号无权下载该付款审批单");
   });
 
   it("审批中的非合同流程对申请人、已处理人和管理读取岗位可查看，但不对无关人员开放", async () => {
@@ -1352,7 +1357,8 @@ describe("FileService", () => {
           { id: "position-finance", key: "finance_staff" }
         ])
       },
-      projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
     };
     const prisma = {
       $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(legacyFileTransaction(tx)))
@@ -3580,7 +3586,7 @@ describe("FileService", () => {
   });
 
   it("stores a private upload and records a file object with audit log", async () => {
-    const buffer = Buffer.from("%PDF-1.4\nabc");
+    const buffer = VALID_MINIMAL_PDF;
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const tx = {
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
@@ -3591,7 +3597,7 @@ describe("FileService", () => {
           objectKey: "private/file-1.pdf",
           originalName: "盖章合同.pdf",
           mimeType: "application/pdf",
-          sizeBytes: 12,
+          sizeBytes: VALID_MINIMAL_PDF.length,
           uploadedByUserId: "contract-staff-1"
         })
       },
@@ -3613,7 +3619,7 @@ describe("FileService", () => {
     const result = await service.uploadPrivateFile({
       originalName: "盖章合同.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-staff-1",
       buffer
     });
@@ -3629,7 +3635,7 @@ describe("FileService", () => {
         objectKey: expect.stringMatching(/^uploads\/[a-f0-9-]+-盖章合同\.pdf$/),
         originalName: "盖章合同.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
         contentSha256,
         storageStatus: "active",
@@ -3645,7 +3651,7 @@ describe("FileService", () => {
         bucket: "private-local",
         objectKey: "private/file-1.pdf",
         originalName: "盖章合同.pdf",
-        sizeBytes: 12
+        sizeBytes: VALID_MINIMAL_PDF.length
       }
     });
     expect(storage.delete).not.toHaveBeenCalled();
@@ -3653,7 +3659,7 @@ describe("FileService", () => {
 
   it("returns an exact idempotent upload replay before touching storage", async () => {
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("%PDF-1.4\nabc");
+    const buffer = VALID_MINIMAL_PDF;
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const existing = {
       id: idempotencyKey,
@@ -3661,7 +3667,7 @@ describe("FileService", () => {
       objectKey: `uploads/idempotent/${idempotencyKey}/existing-object.pdf`,
       originalName: "合同附件.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-staff-1",
       contentSha256,
       storageStatus: "active",
@@ -3684,7 +3690,7 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
         buffer,
         idempotencyKey
@@ -3698,7 +3704,7 @@ describe("FileService", () => {
 
   it("uses the upload idempotency key as the file id and a unique content-bound object key", async () => {
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("%PDF-1.4\nabc");
+    const buffer = VALID_MINIMAL_PDF;
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const tx = {
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
@@ -3729,7 +3735,7 @@ describe("FileService", () => {
     const result = await service.uploadPrivateFile({
       originalName: "合同附件.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-staff-1",
       buffer,
       idempotencyKey
@@ -3767,9 +3773,9 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("%PDF-1.4\nabc"),
+        buffer: VALID_MINIMAL_PDF,
         idempotencyKey: "not-a-uuid"
       })
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -3811,9 +3817,9 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("%PDF-1.4\nabc"),
+        buffer: VALID_MINIMAL_PDF,
         idempotencyKey
       })
     ).rejects.toBeInstanceOf(ConflictException);
@@ -3824,7 +3830,7 @@ describe("FileService", () => {
 
   it("replays the committed winner after a concurrent idempotent upload conflict", async () => {
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("%PDF-1.4\nabc");
+    const buffer = VALID_MINIMAL_PDF;
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const winner = {
       id: idempotencyKey,
@@ -3832,7 +3838,7 @@ describe("FileService", () => {
       objectKey: `uploads/idempotent/${idempotencyKey}/winner.pdf`,
       originalName: "合同附件.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-staff-1",
       contentSha256,
       storageStatus: "active",
@@ -3862,7 +3868,7 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
         buffer,
         idempotencyKey
@@ -3877,7 +3883,7 @@ describe("FileService", () => {
 
   it("deletes only its unique losing object after a concurrent idempotency conflict", async () => {
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("%PDF-1.4\nabc");
+    const buffer = VALID_MINIMAL_PDF;
     const contentSha256 = createHash("sha256").update(buffer).digest("hex");
     const winner = {
       id: idempotencyKey,
@@ -3885,7 +3891,7 @@ describe("FileService", () => {
       objectKey: `uploads/idempotent/${idempotencyKey}/winner.pdf`,
       originalName: "合同附件.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "another-contract-staff",
       contentSha256,
       storageStatus: "active",
@@ -3915,7 +3921,7 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
         buffer,
         idempotencyKey
@@ -3938,7 +3944,7 @@ describe("FileService", () => {
       return { promise, resolve };
     };
     const idempotencyKey = "a43073f9-9731-4d71-9498-b9727344dbd4";
-    const buffer = Buffer.from("%PDF-1.4\nabc");
+    const buffer = VALID_MINIMAL_PDF;
     const firstEntered = deferred<void>();
     const secondEntered = deferred<void>();
     const releaseFirst = deferred<void>();
@@ -3982,7 +3988,7 @@ describe("FileService", () => {
     const input = {
       originalName: "合同附件.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-staff-1",
       buffer,
       idempotencyKey
@@ -4047,9 +4053,9 @@ describe("FileService", () => {
     const result = await service.uploadPrivateFile({
       originalName: "合同附件.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-staff-1",
-      buffer: Buffer.from("%PDF-1.4\nabc"),
+      buffer: VALID_MINIMAL_PDF,
       idempotencyKey
     });
 
@@ -4097,9 +4103,9 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("%PDF-1.4\nabc"),
+        buffer: VALID_MINIMAL_PDF,
         idempotencyKey
       })
     ).rejects.toThrow("文件登记结果暂时无法确认");
@@ -4120,7 +4126,7 @@ describe("FileService", () => {
         objectKey: "uploads/file-claim-1.pdf",
         originalName: "合同审批单.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "user-1"
       }) },
       approvalFormGenerationClaim: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
@@ -4138,9 +4144,9 @@ describe("FileService", () => {
     await service.uploadPrivateFile({
       originalName: "合同审批单.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "user-1",
-      buffer: Buffer.from("%PDF-1.4\nabc"),
+      buffer: VALID_MINIMAL_PDF,
       approvalFormGenerationClaim: {
         approvalInstanceId: "instance-1",
         claimToken: "claim-token-1"
@@ -4189,8 +4195,8 @@ describe("FileService", () => {
     );
 
     const result = await service.uploadPrivateFile({
-      originalName: "合同附件.pdf", mimeType: "application/pdf", sizeBytes: 12,
-      uploadedByUserId: "contract-staff-1", buffer: Buffer.from("%PDF-1.4\nabc")
+      originalName: "合同附件.pdf", mimeType: "application/pdf", sizeBytes: VALID_MINIMAL_PDF.length,
+      uploadedByUserId: "contract-staff-1", buffer: VALID_MINIMAL_PDF
     });
 
     expect(result.id).toBe((tx.fileObject.create.mock.calls[0]?.[0].data as { id: string }).id);
@@ -4235,8 +4241,8 @@ describe("FileService", () => {
     );
 
     const result = await service.uploadPrivateFile({
-      originalName: "结算签名合成件.pdf", mimeType: "application/pdf", sizeBytes: 12,
-      uploadedByUserId: "contract-director-1", buffer: Buffer.from("%PDF-1.4\nabc"),
+      originalName: "结算签名合成件.pdf", mimeType: "application/pdf", sizeBytes: VALID_MINIMAL_PDF.length,
+      uploadedByUserId: "contract-director-1", buffer: VALID_MINIMAL_PDF,
       settlementSignedDocumentGenerationClaim: {
         settlementId: "settlement-1", claimToken: "123e4567-e89b-42d3-a456-426614174000"
       }
@@ -4278,8 +4284,8 @@ describe("FileService", () => {
     );
 
     await expect(service.uploadPrivateFile({
-      originalName: "合同附件.pdf", mimeType: "application/pdf", sizeBytes: 12,
-      uploadedByUserId: "contract-staff-1", buffer: Buffer.from("%PDF-1.4\nabc")
+      originalName: "合同附件.pdf", mimeType: "application/pdf", sizeBytes: VALID_MINIMAL_PDF.length,
+      uploadedByUserId: "contract-staff-1", buffer: VALID_MINIMAL_PDF
     })).rejects.toThrow("文件登记结果暂时无法确认");
 
     expect(storage.delete).not.toHaveBeenCalled();
@@ -4307,9 +4313,9 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("%PDF-1.4\nabc"),
+        buffer: VALID_MINIMAL_PDF,
         idempotencyKey
       })
     ).rejects.toThrow("文件登记结果暂时无法确认");
@@ -4329,7 +4335,7 @@ describe("FileService", () => {
         objectKey: "uploads/file-loser.pdf",
         originalName: "合同审批单.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "user-1"
       }) },
       approvalFormGenerationClaim: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) }
@@ -4347,9 +4353,9 @@ describe("FileService", () => {
     await expect(service.uploadPrivateFile({
       originalName: "合同审批单.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "user-1",
-      buffer: Buffer.from("%PDF-1.4\nabc"),
+      buffer: VALID_MINIMAL_PDF,
       approvalFormGenerationClaim: {
         approvalInstanceId: "instance-1",
         claimToken: "lost-token"
@@ -4383,7 +4389,7 @@ describe("FileService", () => {
           objectKey: "uploads/file-transaction-failure.pdf",
           originalName: "合同附件.pdf",
           mimeType: "application/pdf",
-          sizeBytes: 12,
+          sizeBytes: VALID_MINIMAL_PDF.length,
           uploadedByUserId: "contract-staff-1"
         } as never);
         audit.record.mockRejectedValue(transactionError);
@@ -4405,9 +4411,9 @@ describe("FileService", () => {
         await service.uploadPrivateFile({
           originalName: "合同附件.pdf",
           mimeType: "application/pdf",
-          sizeBytes: 12,
+          sizeBytes: VALID_MINIMAL_PDF.length,
           uploadedByUserId: "contract-staff-1",
-          buffer: Buffer.from("%PDF-1.4\nabc")
+          buffer: VALID_MINIMAL_PDF
         });
       } catch (error) {
         thrown = error;
@@ -4460,9 +4466,9 @@ describe("FileService", () => {
         await service.uploadPrivateFile({
           originalName: "敏感合同附件.pdf",
           mimeType: "application/pdf",
-          sizeBytes: 12,
+          sizeBytes: VALID_MINIMAL_PDF.length,
           uploadedByUserId: "contract-staff-1",
-          buffer: Buffer.from("%PDF-1.4\nabc")
+          buffer: VALID_MINIMAL_PDF
         });
       } catch (error) {
         thrown = error;
@@ -4522,9 +4528,9 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("%PDF-1.4\nabc")
+        buffer: VALID_MINIMAL_PDF
       })
     ).rejects.toBe(storageError);
 
@@ -4570,9 +4576,9 @@ describe("FileService", () => {
       .uploadPrivateFile({
         originalName: "敏感合同附件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-staff-1",
-        buffer: Buffer.from("%PDF-1.4\nabc")
+        buffer: VALID_MINIMAL_PDF
       })
       .catch((error) => error);
 
@@ -4616,9 +4622,9 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "结算签名合成件.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: "contract-director-1",
-        buffer: Buffer.from("%PDF-1.4\nabc"),
+        buffer: VALID_MINIMAL_PDF,
         settlementSignedDocumentGenerationClaim: {
           settlementId: "settlement-1",
           claimToken
@@ -4628,7 +4634,7 @@ describe("FileService", () => {
 
     expect(storage.write).toHaveBeenCalledWith(
       `uploads/settlement-signed-generation/${claimToken}.pdf`,
-      Buffer.from("%PDF-1.4\nabc")
+      VALID_MINIMAL_PDF
     );
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(storage.delete).not.toHaveBeenCalled();
@@ -4644,7 +4650,7 @@ describe("FileService", () => {
           objectKey: "uploads/new-file.pdf",
           originalName: "合同更正件.pdf",
           mimeType: "application/pdf",
-          sizeBytes: 12,
+          sizeBytes: VALID_MINIMAL_PDF.length,
           uploadedByUserId: "contract-staff-1",
           supersedesFileObjectId: null
         }),
@@ -4665,9 +4671,9 @@ describe("FileService", () => {
     const input = {
       originalName: "合同更正件.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-staff-1",
-      buffer: Buffer.from("%PDF-1.4\nabc"),
+      buffer: VALID_MINIMAL_PDF,
       supersedesFileObjectId: "file-old"
     };
 
@@ -5677,7 +5683,7 @@ describe("FileService", () => {
   });
 
   it.each([
-    ["malformed", "not-a-valid-hash", Buffer.from("%PDF-1.4\nabc")],
+    ["malformed", "not-a-valid-hash", VALID_MINIMAL_PDF],
     ["mismatched", "0".repeat(64), Buffer.from("tampered-file")]
   ])("rejects an internal file with a %s content hash", async (_caseName, contentSha256, buffer) => {
     const prisma = {
@@ -5766,9 +5772,9 @@ describe("FileService", () => {
       service.uploadPrivateFile({
         originalName: "盖章合同.pdf",
         mimeType: "application/pdf",
-        sizeBytes: 12,
+        sizeBytes: VALID_MINIMAL_PDF.length,
         uploadedByUserId: " ",
-        buffer: Buffer.from("%PDF-1.4\nabc")
+        buffer: VALID_MINIMAL_PDF
       })
     ).rejects.toThrow("上传人信息缺失，请重新登录后再上传资料");
     expect(storage.write).not.toHaveBeenCalled();
@@ -5841,7 +5847,7 @@ describe("FileService", () => {
             objectKey: `uploads/${originalName}`,
             originalName,
             mimeType,
-            sizeBytes: 12,
+            sizeBytes: VALID_MINIMAL_PDF.length,
             uploadedByUserId: "material-1"
           })
         }
@@ -5862,7 +5868,7 @@ describe("FileService", () => {
         service.uploadPrivateFile({
           originalName,
           mimeType,
-          sizeBytes: 12,
+          sizeBytes: VALID_MINIMAL_PDF.length,
           uploadedByUserId: "material-1",
           buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00, 0x00, 0x00])
         })
@@ -5915,7 +5921,7 @@ describe("FileService", () => {
     const tx = { fileObject: { create: jest.fn().mockResolvedValue(uploaded) } };
     const prisma = { $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx)) };
     const service = new FileService(prisma as unknown as PrismaService, audit as never, storage as never);
-    const buffer = Buffer.from("%PDF-1.4");
+    const buffer = VALID_MINIMAL_PDF;
 
     await expect(service.uploadPrivateFile({
       originalName: uploaded.originalName, mimeType: uploaded.mimeType, sizeBytes: buffer.length,
@@ -6004,7 +6010,7 @@ describe("FileService", () => {
           objectKey: "uploads/file-1.pdf",
           originalName: "archive.pdf",
           mimeType: "application/pdf",
-          sizeBytes: 12,
+          sizeBytes: VALID_MINIMAL_PDF.length,
           uploadedByUserId: "contract-staff-1"
         })
       },
@@ -6026,9 +6032,9 @@ describe("FileService", () => {
     await service.uploadPrivateFile({
       originalName: "archive.pdf",
       mimeType: "application/pdf",
-      sizeBytes: 12,
+      sizeBytes: VALID_MINIMAL_PDF.length,
       uploadedByUserId: "contract-staff-1",
-      buffer: Buffer.from("%PDF-1.4\nabc")
+      buffer: VALID_MINIMAL_PDF
     });
 
     expect(tx.fileObject.create).toHaveBeenCalledWith({
@@ -6043,7 +6049,7 @@ describe("FileService", () => {
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: { findUnique: jest.fn().mockResolvedValue({
         id: "file-historical-review", bucket: "private-local", objectKey: "uploads/review.pdf",
-        originalName: "旧原件.pdf", mimeType: "application/pdf", sizeBytes: 12, contentSha256: "a".repeat(64),
+        originalName: "旧原件.pdf", mimeType: "application/pdf", sizeBytes: VALID_MINIMAL_PDF.length, contentSha256: "a".repeat(64),
         uploadedByUserId: "original-uploader", storageStatus: "active", purgeReceiptId: null, supersedesFileObjectId: null
       }) },
       user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
@@ -7207,7 +7213,7 @@ describe("FileService", () => {
     });
   });
 
-  it("rejects finance users from downloading upstream settlement vouchers", async () => {
+  it("allows 10-role finance users and rejects non-10/non-budget users from downloading upstream settlement vouchers", async () => {
     const tx = {
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
@@ -7252,6 +7258,12 @@ describe("FileService", () => {
 
     await expect(
       service.createDownloadTicket("file-1", { actorUserId: "finance-1", downloadReason: "资料下载复核" })
+    ).resolves.toMatchObject({ fileId: "file-1" });
+
+    tx.projectMember.findMany.mockResolvedValue([{ positionKey: "engineering_foreman" }]);
+    audit.record.mockClear();
+    await expect(
+      service.createDownloadTicket("file-1", { actorUserId: "foreman-1", downloadReason: "资料下载复核" })
     ).rejects.toThrow("当前账号无权下载该资料");
     expect(audit.record).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.download.ticket" }));
     expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "file.access.denied" }));
@@ -10197,7 +10209,8 @@ describe("FileService", () => {
           findUnique: jest.fn().mockResolvedValue({ applicantUserId: "someone-else", approvedByUserId: null }),
           findUniqueOrThrow: jest.fn().mockResolvedValue({ status: "approved", sourceProjectId: "p-1", destinationProjectId: "p-2" })
         },
-        paymentRequest: { findUnique: jest.fn().mockResolvedValue({ projectId: "p-1" }) },
+        paymentRequest: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", projectId: "p-1" }) },
+        settlement: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", projectId: "p-1", preparedByUserId: "someone-else" }) },
         expenseClaim: {
           findUnique: jest.fn().mockResolvedValue({
             id: "biz-1",
@@ -10243,11 +10256,24 @@ describe("FileService", () => {
         makeSvc(makeTx({ businessType: "company_transfer", representedMatch: true })).assertCanDownloadApprovalFormByBusiness("company_transfer", "biz-1", "principal-1")
       ).resolves.toBeUndefined();
 
-      // Widened roles allowed on payment_request approval form PDF
-      for (const role of ["project_manager", "comprehensive_staff", "material_director", "budget_staff"]) {
+      // Sensitive 10 roles allowed on payment_request & settlement approval form PDFs
+      for (const role of ["project_manager", "comprehensive_staff"]) {
         await expect(
           makeSvc(makeTx({ businessType: "payment_request", projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("payment_request", "biz-1", `u-${role}`)
         ).resolves.toBeUndefined();
+        await expect(
+          makeSvc(makeTx({ businessType: "settlement", projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("settlement", "biz-1", `u-${role}`)
+        ).resolves.toBeUndefined();
+      }
+
+      // Non-10 roles MUST be denied on payment_request & settlement approval form PDFs (no fallback bypass)
+      for (const role of ["material_director", "budget_staff", "employee", "super_admin"]) {
+        await expect(
+          makeSvc(makeTx({ businessType: "payment_request", globalRoles: [role], projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("payment_request", "biz-1", `u-${role}`)
+        ).rejects.toThrow("当前账号无权下载该付款审批单");
+        await expect(
+          makeSvc(makeTx({ businessType: "settlement", globalRoles: [role], projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("settlement", "biz-1", `u-${role}`)
+        ).rejects.toThrow("当前账号无权下载该结算审批单");
       }
 
       // comprehensive_staff, material_director & material_staff allowed on expense_claim approval form PDF
@@ -10255,6 +10281,13 @@ describe("FileService", () => {
         await expect(
           makeSvc(makeTx({ businessType: "expense_claim", projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("expense_claim", "biz-1", `u-${role}`)
         ).resolves.toBeUndefined();
+      }
+
+      // Unauthorized roles MUST be denied on expense_claim approval form PDF (no fallback bypass)
+      for (const role of ["budget_staff", "employee", "super_admin"]) {
+        await expect(
+          makeSvc(makeTx({ businessType: "expense_claim", globalRoles: [role], projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("expense_claim", "biz-1", `u-${role}`)
+        ).rejects.toThrow("当前账号无权下载该报销审批单");
       }
 
       // material_staff & comprehensive_staff MUST remain denied on expenseClaimPaymentExecution vouchers
@@ -10294,12 +10327,12 @@ describe("FileService", () => {
         ).rejects.toThrow("无权下载");
       }
 
-      // Ordinary employee and super_admin without participation stay denied
-      for (const role of ["employee", "super_admin"]) {
-        await expect(
-          makeSvc(makeTx({ businessType: "payment_request", globalRoles: [role], projectRoles: [role] })).assertCanDownloadApprovalFormByBusiness("payment_request", "biz-1", `u-${role}`)
-        ).rejects.toThrow("当前账号无权下载该审批单");
-      }
+      // Missing expense_claim record MUST fail closed without falling back
+      const missingClaimTx = makeTx({ businessType: "expense_claim", projectRoles: ["comprehensive_staff"] });
+      missingClaimTx.expenseClaim.findUnique = jest.fn().mockResolvedValue(null);
+      await expect(
+        makeSvc(missingClaimTx).assertCanDownloadApprovalFormByBusiness("expense_claim", "biz-missing", "u-comprehensive_staff")
+      ).rejects.toThrow("当前账号无权下载该报销审批单");
     });
   });
 });

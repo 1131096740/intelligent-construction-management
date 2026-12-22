@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 
 export interface ApprovalDocumentItem {
   id: string;
@@ -37,11 +37,22 @@ function parsePdfFileName(response: Response, fallback: string): string {
   return fileName ? decodeURIComponent(fileName) : fallback;
 }
 
+async function readApprovalFormErrorMessage(response: Response, fallback: string): Promise<string> {
+  const payload = await response.json().catch(() => null) as { message?: unknown; requestId?: unknown } | null;
+  const rawMessage = Array.isArray(payload?.message)
+    ? payload.message.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("；")
+    : typeof payload?.message === "string"
+      ? payload.message
+      : "";
+  const requestId = extractResponseRequestId(response, payload);
+  return formatApiErrorMessage(rawMessage, response.status, fallback, requestId);
+}
+
 export async function previewApprovalDocument(item: ApprovalDocumentItem, signal: AbortSignal): Promise<Blob> {
   const path = `/approval-forms/${encodeURIComponent(item.businessType)}/${encodeURIComponent(item.businessId)}/preview`;
   const query = new URLSearchParams({ expectedApprovalInstanceId: item.id });
   const response = await apiFetch(`${path}?${query}`, { signal, cache: "no-store" });
-  if (!response.ok) throw new Error(formatApiErrorMessage("审批单预览读取失败", response.status, "审批单预览读取失败"));
+  if (!response.ok) throw new Error(await readApprovalFormErrorMessage(response, "审批单预览读取失败"));
   return response.blob();
 }
 
@@ -49,7 +60,7 @@ export async function downloadRetainedApprovalDocument(item: ApprovalDocumentIte
   const path = `/approval-forms/${encodeURIComponent(item.businessType)}/${encodeURIComponent(item.businessId)}/retained-download`;
   const query = new URLSearchParams({ expectedApprovalInstanceId: item.id });
   const response = await apiFetch(`${path}?${query}`, { method: "POST", cache: "no-store" });
-  if (!response.ok) throw new Error(formatApiErrorMessage("审批单下载失败", response.status, "审批单下载失败"));
+  if (!response.ok) throw new Error(await readApprovalFormErrorMessage(response, "审批单下载失败"));
   return { blob: await response.blob(), fileName: parsePdfFileName(response, `审批单-${item.code}.pdf`) };
 }
 
@@ -63,7 +74,7 @@ export async function batchMergeApprovalDocuments(
     cache: "no-store"
   });
   if (!response.ok) {
-    throw new Error(formatApiErrorMessage("批量合并审批单失败，请重试", response.status, "批量合并审批单失败"));
+    throw new Error(await readApprovalFormErrorMessage(response, "批量合并审批单失败"));
   }
   return {
     blob: await response.blob(),

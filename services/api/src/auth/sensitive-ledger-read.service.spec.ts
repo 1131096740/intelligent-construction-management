@@ -28,7 +28,6 @@ const UNAUTHORIZED_ROLES = [
   "material_director",
   "budget_staff",
   "budget_director",
-  "comprehensive_staff",
   "contract_staff"
 ] as const;
 
@@ -40,6 +39,7 @@ const AUTHORIZED_ROLES = [
   "finance_accountant",
   "finance_director",
   "comprehensive_director",
+  "comprehensive_staff",
   "contract_director",
   "project_manager"
 ] as const;
@@ -66,7 +66,6 @@ it.each([
   "engineering_tech",
   "material_staff",
   "budget_staff",
-  "comprehensive_staff",
   "contract_staff",
   "employee"
 ])("非授权岗位%s凭自己真实审批参与事实仍可读取相关单据",async(role)=>{

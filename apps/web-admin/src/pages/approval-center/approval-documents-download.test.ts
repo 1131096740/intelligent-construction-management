@@ -45,7 +45,9 @@ describe("retained approval PDF delivery", () => {
 
   it("does not save a response denied by the server", async () => {
     runtime.fetch.mockResolvedValue(new Response(null, { status: 403 }));
-    await expect(downloadRetainedApprovalDocument(item)).rejects.toThrow("审批单下载失败");
+    await expect(downloadRetainedApprovalDocument(item)).rejects.toThrow(
+      "当前账号暂无该项目或当前审批环节的处理权限。"
+    );
   });
 
   it("previews business approval document inline without requiring a password or triggering save", async () => {

@@ -1,5 +1,6 @@
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
+import { createPdfjsStaticAssetsPlugin } from "./scripts/pdfjs-static-assets";
 import { createPrecompressPlugin } from "./scripts/precompress-assets";
 import {
   createTDesignOnDemandPlugins,
@@ -7,7 +8,7 @@ import {
 } from "./scripts/tdesign-auto-import";
 
 export default defineConfig({
-  plugins: [vue(), ...createTDesignOnDemandPlugins(), createPrecompressPlugin()],
+  plugins: [vue(), ...createTDesignOnDemandPlugins(), createPdfjsStaticAssetsPlugin(), createPrecompressPlugin()],
   build: {
     rollupOptions: {
       output: {
