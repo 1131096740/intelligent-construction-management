@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Contract, ContractPartySnapshot, ContractVersion } from "@prisma/client";
+import { normalizeContractTypeKey } from "@jiangkong/shared-domain";
 import {
-  isContractHtmlTemplateKey, recordValue, type ContractHtmlTemplateKey
+  recordValue,
+  SIMPLE_CONTRACT_BUSINESS_TYPE_KEYS,
+  type SimpleContractBusinessTypeKey
 } from "./contract-html-document.types";
 
 import type { NotionBillDocument } from "@jiangkong/shared-domain";
@@ -34,7 +37,7 @@ export type SimpleContractAmountNature = "fixed" | "uncapped";
 export interface SimpleContractForm {
   contractName: string;
   contractNo: string;
-  contractTypeKey: ContractHtmlTemplateKey;
+  contractTypeKey: SimpleContractBusinessTypeKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
   amountNature?: SimpleContractAmountNature;
   advanceLimitYuan?: number | null;
@@ -124,14 +127,34 @@ export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractFor
     }
     return normalized;
   };
-  const rawTypeKey =
-    source.contractTypeKey === "generic_contract" || source.contractTypeKey === "other"
-      ? "generic"
-      : source.contractTypeKey;
-  const contractTypeKey: ContractHtmlTemplateKey = isContractHtmlTemplateKey(rawTypeKey)
-    ? rawTypeKey
-    : fallback?.contractTypeKey ?? "generic";
   const relationship = source.contractRelationship ?? fallback?.contractRelationship;
+  const relForNormalize =
+    relationship === "upward"
+      ? "upward"
+      : relationship === "affiliate"
+        ? "outside"
+        : relationship === "in_ledger"
+          ? "inside"
+          : undefined;
+  const resolveSimpleTypeKey = (
+    raw: unknown
+  ): SimpleContractBusinessTypeKey | null => {
+    const clean = typeof raw === "string" ? raw.trim() : "";
+    if (!clean) return null;
+    if (clean === "change_supplement") return "change_supplement";
+    if (SIMPLE_CONTRACT_BUSINESS_TYPE_KEYS.includes(clean as SimpleContractBusinessTypeKey)) {
+      if (clean === "general_direct_payment" && relForNormalize === "upward") {
+        return "other";
+      }
+      return clean as SimpleContractBusinessTypeKey;
+    }
+    const normalized = normalizeContractTypeKey(clean, { relationship: relForNormalize });
+    return normalized;
+  };
+  const contractTypeKey: SimpleContractBusinessTypeKey =
+    resolveSimpleTypeKey(source.contractTypeKey) ??
+    fallback?.contractTypeKey ??
+    "other";
   const rawAmountNature = Object.hasOwn(source, "amountNature") ? source.amountNature : fallback?.amountNature;
   const amountNature: SimpleContractAmountNature =
     contractTypeKey !== "change_supplement" && rawAmountNature === "uncapped" ? "uncapped" : "fixed";
@@ -204,6 +227,7 @@ export interface SimpleFormSource {
   contract: Pick<Contract, "name" | "code" | "temporaryCode" | "companyEntityName" | "companyEntityId" | "counterparty" | "contractTypeKey">;
   version: Pick<ContractVersion, "draftData" | "amountCents" | "amountYuan" | "invoiceType" | "defaultTaxRatePercent" | "changeType" | "signingSubjectType"> & {
     amountLimitType?: string | null;
+    settlementMode?: string | null;
   };
   parties: Pick<ContractPartySnapshot, "roleKey" | "snapshot">[];
   paymentText?: string;
@@ -228,14 +252,28 @@ export function readSimpleForm({ contract, version, parties, paymentText }: Simp
   };
   const persistedTypeKey = basics.businessType ?? contract.contractTypeKey;
   const isUncappedVersion = version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped";
+  const inferredRelationship = version.signingSubjectType === "affiliate" || basics.relationship === "outside"
+    ? "affiliate"
+    : version.signingSubjectType === "upward" || basics.relationship === "upward"
+      ? "upward"
+      : basics.relationship === "inside"
+        ? "in_ledger"
+        : basics.relationship;
+  const relForNormalize =
+    inferredRelationship === "upward"
+      ? "upward"
+      : inferredRelationship === "affiliate"
+        ? "outside"
+        : "inside";
+  const resolvedOriginalType =
+    normalizeContractTypeKey(typeof persistedTypeKey === "string" ? persistedTypeKey : null, {
+      settlementMode: version.settlementMode ?? null,
+      relationship: relForNormalize
+    }) ?? "other";
   const legacy = normalizeSimpleForm({
     contractName: draft.contractName ?? contract.name, contractNo: contract.code ?? contract.temporaryCode,
-    contractTypeKey: version.changeType === "original"
-      ? (persistedTypeKey === "generic_contract" || persistedTypeKey === "other" ? "generic" : persistedTypeKey)
-      : "change_supplement",
-    contractRelationship: version.signingSubjectType === "affiliate" || basics.relationship === "outside" ? "affiliate"
-      : version.signingSubjectType === "upward" || basics.relationship === "upward" ? "upward"
-      : basics.relationship === "inside" ? "in_ledger" : basics.relationship,
+    contractTypeKey: version.changeType === "original" ? resolvedOriginalType : "change_supplement",
+    contractRelationship: inferredRelationship,
     ...(isUncappedVersion ? { amountNature: "uncapped" as const } : {}),
     partyA: legacyParty("party_a", {
       name: contract.companyEntityName, companyId: contract.companyEntityId,
@@ -261,7 +299,21 @@ export function readSimpleForm({ contract, version, parties, paymentText }: Simp
     paymentTermsText: paymentText || fields.paymentTermsText,
     extraClausesText: fields.extraClausesText ?? fields.specialNotes ?? fields.specialAgreement ?? fields.specialTerms
   });
-  return normalizeSimpleForm(draft[SIMPLE_FORM_KEY], legacy);
+  const storedForm = recordValue(draft[SIMPLE_FORM_KEY]);
+  const storedRawType = typeof storedForm.contractTypeKey === "string" ? storedForm.contractTypeKey.trim() : "";
+  const storedWithLegacyMode =
+    version.changeType === "original" &&
+    (storedRawType === "generic" || storedRawType === "generic_contract" || storedRawType === "other")
+      ? {
+          ...storedForm,
+          contractTypeKey:
+            normalizeContractTypeKey(storedRawType, {
+              settlementMode: version.settlementMode ?? null,
+              relationship: relForNormalize
+            }) ?? resolvedOriginalType
+        }
+      : storedForm;
+  return normalizeSimpleForm(storedWithLegacyMode, legacy);
 }
 
 export interface SimpleQualificationSourceRef {

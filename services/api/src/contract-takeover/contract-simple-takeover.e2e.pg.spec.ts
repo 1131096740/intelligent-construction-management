@@ -871,8 +871,19 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(
       (await api("contract_staff", "/contract-takeovers/simple", "POST", {
         projectId,
-        form: { contractName: `通用合同非零已结拦截-${suffix}`, contractTypeKey: "generic", amountYuan: 10000 },
+        form: { contractName: `直接付款合同非零已结拦截-${suffix}`, contractTypeKey: "general_direct_payment", amountYuan: 10000 },
         historicalSettledYuan: 1000
+      })).status
+    ).toBe(400);
+    expect(
+      (await api("contract_staff", "/contract-takeovers/simple", "POST", {
+        projectId,
+        form: {
+          contractName: `对上禁止直接付款合同拦截-${suffix}`,
+          contractRelationship: "upward",
+          contractTypeKey: "general_direct_payment",
+          amountYuan: 10000
+        }
       })).status
     ).toBe(400);
 
@@ -1070,7 +1081,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(billRow?.unitPrice?.toString()).toBe("12.3456");
     expect(billRow?.pricingFactStatus).toBe("confirmed");
 
-    // C. 通用合同（收敛为 contractTypeKey='other' + 0 PaymentTermsStage）直付期初与 text_agreement_v1 直付贯通
+    // C. 直接付款合同（general_direct_payment + 0 PaymentTermsStage）直付期初与 text_agreement_v1 直付贯通
     const createdGeneric = await api<{ takeover: { id: string; contractId: string; contractVersionId: string } }>(
       "contract_staff",
       "/contract-takeovers/simple",
@@ -1078,9 +1089,9 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       {
         projectId,
         form: {
-          contractName: `历史通用合同-${suffix}`,
+          contractName: `历史直接付款合同-${suffix}`,
           contractNo: `HT-GEN-${suffix}`,
-          contractTypeKey: "generic",
+          contractTypeKey: "general_direct_payment",
           contractRelationship: "in_ledger",
           partyA: { companyId: companyEntityId, name: companyRow.name },
           partyB: { name: "通用服务乙方" },
@@ -1123,11 +1134,11 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(genRow.historicalAdvancePaidCents).toBe(0n);
     expect(await prisma.contractTakeoverBalanceAccount.count({ where: { takeoverId: genId } })).toBe(0);
 
-    // Stage 1B (#458): verify contractTypeKey='other', 0 PaymentTermsStage rows, and all jg_guard_payment_text_agreement_v1 predicates.
+    // Stage 1B (#458): verify contractTypeKey='general_direct_payment', 0 PaymentTermsStage rows, and all jg_guard_payment_text_agreement_v1 predicates.
     const genContract = await prisma.contract.findUniqueOrThrow({ where: { id: genContractId } });
     const genVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: genContractVersionId } });
     const genTerms = await prisma.paymentTermsVersion.findUniqueOrThrow({ where: { id: genRow.paymentTermsVersionId } });
-    expect(genContract.contractTypeKey).toBe("other");
+    expect(genContract.contractTypeKey).toBe("general_direct_payment");
     expect(genContract.voidedAt).toBeNull();
     expect(genVersion).toMatchObject({
       numericProtocolVersion: 2,
@@ -1224,6 +1235,125 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       requestedAmountCents: "350000"
     });
     expect(genOverLimit.status).toBe(400);
+
+    // D. 其他合同（other，需结算）支持期初已结 > 0 并生成期初结算依据 PDF；对上历史接管允许 other
+    const createdOther = await api<{ takeover: { id: string; contractId: string; contractVersionId: string } }>(
+      "contract_staff",
+      "/contract-takeovers/simple",
+      "POST",
+      {
+        projectId,
+        form: {
+          contractName: `历史其他需结算合同-${suffix}`,
+          contractNo: `HT-OTH-${suffix}`,
+          contractTypeKey: "other",
+          contractRelationship: "in_ledger",
+          partyA: { companyId: companyEntityId, name: companyRow.name },
+          partyB: { name: `其他服务合作方-${suffix}` },
+          amountYuan: 20000,
+          taxRatePercent: "6",
+          invoiceType: "vat_special",
+          signDate: "2025-07-10",
+          paymentTermsText: "按阶段结算审核后付款"
+        }
+      }
+    );
+    expect(createdOther.status).toBe(201);
+    const otherId = createdOther.body.takeover.id;
+    const otherScanForm = new FormData();
+    otherScanForm.append(
+      "file",
+      new Blob([await makeSamplePdfBytes(`OTH-${suffix}`)], { type: "application/pdf" }),
+      `oth-${suffix}.pdf`
+    );
+    expect(
+      (await fetch(`${baseUrl}/contract-takeovers/simple/${otherId}/files`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${actors.contract_staff.token}` },
+        body: otherScanForm
+      })).status
+    ).toBe(201);
+    expect((await api("contract_staff", `/contract-takeovers/simple/${otherId}/submit-review`, "POST")).status).toBe(201);
+    expect(
+      (await api("finance_accountant", `/contract-takeovers/simple/${otherId}/finance-confirm`, "POST", {
+        historicalSettledYuan: 6000,
+        historicalPaidYuan: 4000,
+        confirmationPassword: password
+      })).status
+    ).toBe(201);
+    expect(
+      (await api("contract_director", `/contract-takeovers/simple/${otherId}/approve-review`, "POST", {
+        confirmationPassword: password
+      })).status
+    ).toBe(201);
+
+    const otherContract = await prisma.contract.findUniqueOrThrow({ where: { id: createdOther.body.takeover.contractId } });
+    const otherVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: createdOther.body.takeover.contractVersionId } });
+    const otherTakeoverRow = await prisma.contractTakeover.findUniqueOrThrow({ where: { id: otherId } });
+    expect(otherContract.contractTypeKey).toBe("other");
+    expect(otherVersion.settlementMode).toBe("settlement_required");
+    expect(otherTakeoverRow.historicalSettledCents).toBe(600000n);
+    expect(otherTakeoverRow.historicalPaidCents).toBe(400000n);
+    expect(await prisma.contractTakeoverSettlementEvidence.count({ where: { takeoverId: otherId } })).toBeGreaterThanOrEqual(1);
+
+    const createdUpwardOther = await api<{ takeover: { id: string; contractId: string; contractVersionId: string } }>(
+      "contract_staff",
+      "/contract-takeovers/simple",
+      "POST",
+      {
+        projectId,
+        form: {
+          contractName: `对上历史其他合同-${suffix}`,
+          contractNo: `DS-OTH-${suffix}`,
+          contractTypeKey: "other",
+          contractRelationship: "upward",
+          partyA: { name: "挂靠施工企业甲方" },
+          partyB: { companyId: companyEntityId, name: companyRow.name },
+          amountYuan: 50000,
+          taxRatePercent: "9",
+          invoiceType: "vat_special",
+          signDate: "2025-07-15",
+          paymentTermsText: "按对上结算回款"
+        }
+      }
+    );
+    expect(createdUpwardOther.status).toBe(201);
+    const upwardOtherId = createdUpwardOther.body.takeover.id;
+    const upwardOtherScanForm = new FormData();
+    upwardOtherScanForm.append(
+      "file",
+      new Blob([await makeSamplePdfBytes(`DS-OTH-${suffix}`)], { type: "application/pdf" }),
+      `ds-oth-${suffix}.pdf`
+    );
+    expect(
+      (await fetch(`${baseUrl}/contract-takeovers/simple/${upwardOtherId}/files`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${actors.contract_staff.token}` },
+        body: upwardOtherScanForm
+      })).status
+    ).toBe(201);
+    expect((await api("contract_staff", `/contract-takeovers/simple/${upwardOtherId}/submit-review`, "POST")).status).toBe(201);
+    expect(
+      (await api("finance_accountant", `/contract-takeovers/simple/${upwardOtherId}/finance-confirm`, "POST", {
+        historicalSettledYuan: 10000,
+        historicalPaidYuan: 5000,
+        confirmationPassword: password
+      })).status
+    ).toBe(201);
+    expect(
+      (await api("contract_director", `/contract-takeovers/simple/${upwardOtherId}/approve-review`, "POST", {
+        confirmationPassword: password
+      })).status
+    ).toBe(201);
+
+    const upwardOtherContract = await prisma.contract.findUniqueOrThrow({
+      where: { id: createdUpwardOther.body.takeover.contractId }
+    });
+    const upwardOtherVersion = await prisma.contractVersion.findUniqueOrThrow({
+      where: { id: createdUpwardOther.body.takeover.contractVersionId }
+    });
+    expect(upwardOtherContract.contractTypeKey).toBe("other");
+    expect(upwardOtherVersion.settlementMode).toBe("settlement_required");
   }, 60_000);
 
   it("新签合同与历史合同接管均原生支持专业分包合同（professional_subcontract）", async () => {

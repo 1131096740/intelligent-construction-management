@@ -19,6 +19,8 @@ import {
   canPerform,
   chinaDateOnly,
   hasBillPrice,
+  isDirectPaymentContract,
+  isSettlementRequiredContract,
   notionBillTaxRates,
   type NotionBillRow,
   type RoleKey
@@ -80,7 +82,9 @@ const SETTLEMENT_CONTRACT_TYPE_KEYS = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 const EDITABLE_TAKEOVER_STATUSES = new Set(["draft", "returned", "needs_supplement"]);
@@ -173,6 +177,15 @@ function assertSupportedTakeoverScope(
   ) {
     throw new BadRequestException("历史合同接管暂不支持直接录入变更补充协议，请先接管原合同后再发起合同变更");
   }
+  const relationship = form.contractRelationship ?? rawForm.contractRelationship;
+  if (
+    relationship === "upward" &&
+    (isDirectPaymentContract(rawType) ||
+      isDirectPaymentContract(form.contractTypeKey) ||
+      isDirectPaymentContract(persistedTypeKey))
+  ) {
+    throw new BadRequestException("对上历史合同不支持直接付款合同类型，请选择材料采购、设备租赁、劳务分包、专业分包或其他合同");
+  }
 }
 
 function assertValidTaxRatesAndBillNumbers(
@@ -260,7 +273,7 @@ function assertOpeningAmountsValid(
   const settledCents = yuanToExactCentsBigInt(historicalSettledYuan);
   const paidCents = yuanToExactCentsBigInt(historicalPaidYuan);
   if (!isSettlementContract && settledCents > 0n) {
-    throw new BadRequestException("通用合同不支持填写接管前历史已结算金额，请保持为 0");
+    throw new BadRequestException("直接付款合同不支持填写接管前历史已结算金额，请保持为 0");
   }
   const contractAmountCents = amountYuan !== null ? yuanToExactCentsBigInt(amountYuan) : 0n;
   if (contractAmountCents > 0n) {
@@ -687,7 +700,10 @@ export class ContractSimpleTakeoverService {
         assertValidTaxRatesAndBillNumbers(rawForm, body.notionBill, form, notionBill);
         syncBillTerms(form, notionBill);
 
-        const persistedTypeKey = toPersistedTakeoverContractTypeKey(simpleText(rawForm.contractTypeKey) || form.contractTypeKey);
+        const persistedTypeKey = toPersistedTakeoverContractTypeKey(
+          simpleText(rawForm.contractTypeKey) || form.contractTypeKey,
+          form.contractRelationship
+        );
         assertOpeningAmountsValid(
           persistedTypeKey,
           form.amountYuan,
@@ -816,7 +832,8 @@ export class ContractSimpleTakeoverService {
 
         const opening = parseOpeningAmounts(body, currentMeta);
         const persistedTypeKey = toPersistedTakeoverContractTypeKey(
-          rawTypeKey || currentMeta.originalContractTypeKey || form.contractTypeKey
+          rawTypeKey || currentMeta.originalContractTypeKey || form.contractTypeKey,
+          form.contractRelationship
         );
         assertOpeningAmountsValid(
           persistedTypeKey,
@@ -1233,7 +1250,10 @@ export class ContractSimpleTakeoverService {
       assertSupportedTakeoverScope({}, form, rawTypeKey);
       await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
       assertValidTaxRatesAndBillNumbers({}, draft[NOTION_BILL_KEY], form, notionBill);
-      const persistedTypeKey = toPersistedTakeoverContractTypeKey(rawTypeKey);
+      const persistedTypeKey = toPersistedTakeoverContractTypeKey(
+        rawTypeKey,
+        form.contractRelationship
+      );
       assertOpeningAmountsValid(
         persistedTypeKey,
         form.amountYuan,
@@ -1301,7 +1321,8 @@ export class ContractSimpleTakeoverService {
       await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
       const opening = parseOpeningAmounts(body, meta);
       const persistedTypeKey = toPersistedTakeoverContractTypeKey(
-        meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey
+        meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey,
+        form.contractRelationship
       );
       assertOpeningAmountsValid(
         persistedTypeKey,
@@ -1491,7 +1512,7 @@ export class ContractSimpleTakeoverService {
             typeof this.prisma.contractVersion?.findUnique === "function" && preTakeover.contractVersionId
               ? this.prisma.contractVersion.findUnique({
                   where: { id: preTakeover.contractVersionId },
-                  select: { draftData: true, signingSubjectType: true }
+                  select: { draftData: true, signingSubjectType: true, settlementMode: true }
                 })
               : Promise.resolve(null)
           ]);
@@ -1501,7 +1522,12 @@ export class ContractSimpleTakeoverService {
             preVersion?.signingSubjectType === "upward" ||
             preDraft.relationship === "upward" ||
             preSimpleForm.contractRelationship === "upward";
-          if (preContract && SETTLEMENT_CONTRACT_TYPE_KEYS.has(preContract.contractTypeKey ?? "")) {
+          if (
+            preContract &&
+            (preVersion?.settlementMode
+              ? isSettlementRequiredContract(preContract.contractTypeKey, preVersion.settlementMode)
+              : SETTLEMENT_CONTRACT_TYPE_KEYS.has(preContract.contractTypeKey ?? ""))
+          ) {
             const existingEvidence = typeof this.prisma.contractTakeoverSettlementEvidence?.findFirst === "function"
               ? await this.prisma.contractTakeoverSettlementEvidence.findFirst({
                   where: { takeoverId },
@@ -1559,7 +1585,10 @@ export class ContractSimpleTakeoverService {
               throw new BadRequestException("合同总金额必须大于 0");
             }
 
-            const persistedTypeKey = toPersistedTakeoverContractTypeKey(rawTypeKey);
+            const persistedTypeKey = toPersistedTakeoverContractTypeKey(
+              rawTypeKey,
+              form.contractRelationship
+            );
             const isSettlementContract = SETTLEMENT_CONTRACT_TYPE_KEYS.has(persistedTypeKey);
             const isUpwardContract = form.contractRelationship === "upward";
             const openingSettledYuan = Number(scope.takeover.historicalSettledCents) / 100;
@@ -2366,20 +2395,37 @@ export class ContractSimpleTakeoverService {
       vat_general: "增值税普通发票",
       none: "无票"
     };
-    const mappedTypeKey = toSimpleFormContractTypeKey(contract.contractTypeKey);
     const inferredRelationship: SimpleContractForm["contractRelationship"] =
       version.signingSubjectType === "upward" || draft.relationship === "upward"
         ? "upward"
         : version.signingSubjectType === "affiliate" || draft.relationship === "outside"
           ? "affiliate"
           : "in_ledger";
+    const mappedTypeKey = toSimpleFormContractTypeKey(
+      contract.contractTypeKey,
+      version.settlementMode,
+      inferredRelationship
+    );
     const fallbackPartyAName =
       inferredRelationship === "affiliate" || inferredRelationship === "upward"
         ? (version.affiliateNameSnapshot ?? contract.companyEntityName ?? "")
         : (contract.companyEntityName ?? version.companyEntityNameSnapshot ?? "");
     const isUncappedVersion =
       version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped";
-    return normalizeSimpleForm(draft[SIMPLE_FORM_KEY], normalizeSimpleForm({
+    const storedForm = recordValue(draft[SIMPLE_FORM_KEY]);
+    const storedRawType = typeof storedForm.contractTypeKey === "string" ? storedForm.contractTypeKey.trim() : "";
+    const storedFormResolved =
+      storedRawType === "generic" || storedRawType === "generic_contract" || storedRawType === "other"
+        ? {
+            ...storedForm,
+            contractTypeKey: toSimpleFormContractTypeKey(
+              storedRawType,
+              version.settlementMode,
+              inferredRelationship
+            )
+          }
+        : storedForm;
+    return normalizeSimpleForm(storedFormResolved, normalizeSimpleForm({
       contractName: contract.name,
       contractNo: contract.code ?? "",
       contractTypeKey: mappedTypeKey,

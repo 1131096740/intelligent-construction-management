@@ -15,8 +15,8 @@ import { contractRichBodyObjectPrefix } from "../file/contract-rich-body-file";
 import { resolveOfficePreviewExtension } from "../file/office-preview-pdf";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import {
-  readRichBodyDocument, recordValue, RICH_BODY_KEY, RICH_BODY_MAX_LENGTH,
-  type ContractHtmlTemplateKey, type ContractRichBodyDocument
+  readRichBodyDocument, recordValue, resolveContractHtmlTemplateKey, RICH_BODY_KEY, RICH_BODY_MAX_LENGTH,
+  type ContractHtmlTemplateKey, type ContractRichBodyDocument, type SimpleContractBusinessTypeKey
 } from "./contract-html-document.types";
 import { findContractRichTemplateOverride } from "./contract-rich-template.store";
 import { ContractHtmlPdfService, type ContractPdfAttachment } from "./contract-html-pdf.service";
@@ -109,13 +109,15 @@ export class ContractHtmlDocumentService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
-  async generate(id: string, actor: string, input: { templateKey?: ContractHtmlTemplateKey; expectedRevision?: number }) {
+  async generate(id: string, actor: string, input: { templateKey?: ContractHtmlTemplateKey | SimpleContractBusinessTypeKey; expectedRevision?: number }) {
     const result = await this.prisma.$transaction(async (tx) => {
       const scope = await this.lockEditable(tx, id, actor);
       const previous = readRichBodyDocument(scope.version.draftData);
       this.assertRevision(previous, input.expectedRevision);
       const form = await this.loadForm(tx, scope);
-      const templateKey = input.templateKey ?? recommendedContractHtmlTemplate(form);
+      const templateKey = input.templateKey
+        ? resolveContractHtmlTemplateKey(input.templateKey)
+        : recommendedContractHtmlTemplate(form);
       const override = await findContractRichTemplateOverride(tx, templateKey);
       const { title, html, sourceFormSha256 } = renderContractHtmlTemplate(form, templateKey, override);
       const content = sanitizedBody(title, html);

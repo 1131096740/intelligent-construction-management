@@ -7,10 +7,38 @@ export const CONTRACT_HTML_TEMPLATE_KEYS = [
   "change_supplement"
 ] as const;
 
+export const SIMPLE_CONTRACT_BUSINESS_TYPE_KEYS = [
+  "material_purchase",
+  "equipment_rental",
+  "labor_subcontract",
+  "professional_subcontract",
+  "other",
+  "general_direct_payment",
+  "change_supplement"
+] as const;
+
 export const RICH_BODY_KEY = "richBodyDocument";
 export const RICH_BODY_MAX_LENGTH = 500_000;
 
 export type ContractHtmlTemplateKey = (typeof CONTRACT_HTML_TEMPLATE_KEYS)[number];
+export type SimpleContractBusinessTypeKey =
+  (typeof SIMPLE_CONTRACT_BUSINESS_TYPE_KEYS)[number];
+
+export function resolveContractHtmlTemplateKey(
+  value: string | null | undefined
+): ContractHtmlTemplateKey {
+  switch (value?.trim()) {
+    case "material_purchase":
+    case "equipment_rental":
+    case "labor_subcontract":
+    case "professional_subcontract":
+    case "generic":
+    case "change_supplement":
+      return value.trim() as ContractHtmlTemplateKey;
+    default:
+      return "generic";
+  }
+}
 
 export interface ContractRichTemplateContent {
   title: string;

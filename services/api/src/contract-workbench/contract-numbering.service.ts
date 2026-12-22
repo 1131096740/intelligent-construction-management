@@ -22,7 +22,9 @@ const CONTRACT_TYPE_CODE_LABELS: Record<string, string> = {
   labor_subcontract: "劳务",
   professional_subcontract: "专业分包",
   generic_contract: "通用",
-  other: "通用"
+  other: "其他",
+  general_settlement: "其他",
+  general_direct_payment: "直付"
 };
 
 export interface ContractNumberOverride {

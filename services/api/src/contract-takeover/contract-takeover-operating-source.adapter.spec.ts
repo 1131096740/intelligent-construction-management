@@ -156,6 +156,7 @@ describe("ContractTakeoverHistoricalPaymentOperatingSourceAdapter", () => {
     });
     tx.contractVersion.findUnique.mockResolvedValue({
       signingSubjectType: "our_company",
+      settlementMode: "direct_payment",
       draftData: { historicalTakeover: true, relationship: "inside", simpleTakeover: { entry: "simple_takeover" } },
       companyEntityIdSnapshot: "company-1",
       companyEntityVersionId: "company-version-1",

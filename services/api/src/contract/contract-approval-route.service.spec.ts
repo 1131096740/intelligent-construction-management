@@ -231,7 +231,27 @@ describe("ContractApprovalRouteService", () => {
     ).rejects.toThrow("仅允许该项目合同员、公司合同员或合同部主管发起新合同审批");
   });
 
-  it.each([null, "", "unknown_type", "other"])("fails closed for an unsupported type: %p", async (contractTypeKey) => {
+  it.each(["other", "general_direct_payment", "general_settlement"] as const)(
+    "routes %s through the 6-role comprehensive_director approval route",
+    async (contractTypeKey) => {
+      const { tx } = txFor();
+      const frozen = await service.freezeNewContractRoute(
+        tx as Prisma.TransactionClient,
+        contract(contractTypeKey),
+        "staff-1"
+      );
+      expect(frozen.map((node) => node.roleKeys)).toEqual([
+        ["comprehensive_director"],
+        ["contract_director"],
+        ["project_manager"],
+        ["finance_director"],
+        ["deputy_general_manager"],
+        ["chairman", "general_manager"]
+      ]);
+    }
+  );
+
+  it.each([null, "", "unknown_type"])("fails closed for an unsupported type: %p", async (contractTypeKey) => {
     const { tx } = txFor();
 
     await expect(

@@ -138,7 +138,9 @@ const SETTLEMENT_CONTRACT_TYPE_KEYS = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 type TakeoverClient = Pick<Prisma.TransactionClient, "contractTakeover">;
@@ -3396,7 +3398,8 @@ export class ContractTakeoverService {
           status: "effective",
           effectiveAt: confirmedAt,
           settlementMode:
-            contract?.contractTypeKey === "generic_contract"
+            contract?.contractTypeKey === "generic_contract" ||
+            contract?.contractTypeKey === "general_direct_payment"
               ? "direct_payment"
               : "settlement_required",
           settlementModeSource: "contract_takeover",
@@ -5104,13 +5107,16 @@ export class ContractTakeoverService {
     if (!LIFECYCLE_STATUSES.includes(lifecycleStatus as ContractLifecycleStatus)) {
       issues.push(issue(rowNo, "lifecycleStatus", "error", "履约状态不在系统支持范围内"));
     }
-    if (contractTypeKey === "generic_contract") {
+    if (
+      contractTypeKey === "generic_contract" ||
+      contractTypeKey === "general_direct_payment"
+    ) {
       issues.push(
         issue(
           rowNo,
           "contractTypeKey",
           "error",
-          "通用合同必须逐项核对并手工录入直接付款阶段，请改用单合同补录"
+          "直接付款合同必须逐项核对并手工录入直接付款阶段，请改用单合同补录"
         )
       );
     }
@@ -6249,7 +6255,10 @@ export class ContractTakeoverService {
     originalText?: string
   ): Prisma.PaymentTermsStageCreateManyInput[] {
     const normalizedType = contractTypeKey?.trim() ?? "";
-    if (normalizedType !== "generic_contract") {
+    if (
+      normalizedType !== "generic_contract" &&
+      normalizedType !== "general_direct_payment"
+    ) {
       if (stages?.length) {
         throw new BadRequestException("该合同类型必须依据生效结算付款，不能录入直接付款阶段");
       }
@@ -6261,7 +6270,7 @@ export class ContractTakeoverService {
       ];
     }
     if (!stages?.length) {
-      throw new BadRequestException("通用合同历史接管必须按原合同条款录入至少一个直接付款阶段");
+      throw new BadRequestException("直接付款合同历史接管必须按原合同条款录入至少一个直接付款阶段");
     }
 
     return stages.map((stage, index) => {
@@ -6400,7 +6409,10 @@ export class ContractTakeoverService {
       })
     ]);
     const contractTypeKey = contract?.contractTypeKey?.trim() ?? "";
-    if (contractTypeKey === "generic_contract") {
+    if (
+      contractTypeKey === "generic_contract" ||
+      contractTypeKey === "general_direct_payment"
+    ) {
       const validDirectStages = stages.filter((stage) => {
         const hasRatio = stage.ratioBps !== null && stage.ratioBps > 0;
         const hasFixedAmount = stage.fixedAmountCents !== null && stage.fixedAmountCents > 0n;
@@ -6416,7 +6428,7 @@ export class ContractTakeoverService {
       });
       if (!stages.length || validDirectStages.length !== stages.length) {
         throw new BadRequestException(
-          "通用合同的直接付款阶段未完整录入，请按原合同条款补齐后再确认接管"
+          "直接付款合同的直接付款阶段未完整录入，请按原合同条款补齐后再确认接管"
         );
       }
       return;

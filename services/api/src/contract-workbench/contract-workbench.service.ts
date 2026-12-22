@@ -81,7 +81,9 @@ const SETTLEMENT_CONTRACT_TYPE_KEYS = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 interface TemplateSnapshot {
@@ -1109,12 +1111,14 @@ export class ContractWorkbenchService {
     const explicitSettlementMode = isContractSettlementMode(version.settlementMode);
     const effectiveMode = explicitSettlementMode
       ? version.settlementMode
-      : contract.contractTypeKey === "generic_contract"
+      : contract.contractTypeKey === "generic_contract" ||
+          contract.contractTypeKey === "general_direct_payment"
         ? "direct_payment"
         : "settlement_required";
     if (
       !explicitSettlementMode &&
       contract.contractTypeKey !== "generic_contract" &&
+      contract.contractTypeKey !== "general_direct_payment" &&
       !SETTLEMENT_CONTRACT_TYPE_KEYS.has(contract.contractTypeKey ?? "")
     ) {
       throw new BadRequestException("合同类型不正确，不能保存付款条款");
@@ -2583,11 +2587,13 @@ export class ContractWorkbenchService {
       const explicitSettlementMode = isContractSettlementMode(settlementMode);
       const effectiveMode = explicitSettlementMode
         ? settlementMode
-        : contractTypeKey === "generic_contract"
+        : contractTypeKey === "generic_contract" ||
+            contractTypeKey === "general_direct_payment"
           ? "direct_payment"
           : "settlement_required";
       if (!explicitSettlementMode &&
         contractTypeKey !== "generic_contract" &&
+        contractTypeKey !== "general_direct_payment" &&
         !SETTLEMENT_CONTRACT_TYPE_KEYS.has(contractTypeKey ?? "")) {
         throw new BadRequestException("合同类型不正确，不能保存付款条款");
       }
@@ -2600,8 +2606,9 @@ export class ContractWorkbenchService {
             ? effectiveMode === "direct_payment"
               ? "按合同直接付款的付款条款必须按合同金额计算"
               : "需要结算的付款条款必须按当期结算计算"
-            : contractTypeKey === "generic_contract"
-              ? "通用合同付款条款必须按合同金额计算"
+            : contractTypeKey === "generic_contract" ||
+                contractTypeKey === "general_direct_payment"
+              ? "直接付款合同付款条款必须按合同金额计算"
               : "该合同类型付款条款必须按当期结算计算"
         );
       }
@@ -2789,7 +2796,14 @@ export class ContractWorkbenchService {
       const basics = this.requireObject(draftData.contractBasics, "合同基础资料");
       const choices: Record<string, readonly string[]> = {
         relationship: ["inside", "outside", "upward"],
-        businessType: ["material_purchase", "equipment_rental", "labor_subcontract", "professional_subcontract", "other"],
+        businessType: [
+          "material_purchase",
+          "equipment_rental",
+          "labor_subcontract",
+          "professional_subcontract",
+          "other",
+          "general_direct_payment"
+        ],
         amountBasis: ["tax_inclusive", "tax_exclusive"],
         invoiceStatus: ["vat_general", "vat_special", "none", "pending"]
       };

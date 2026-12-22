@@ -72,6 +72,8 @@ const CONTRACT_TYPE_VALUES = {
   "工程机械设备租赁合同": "equipment_rental",
   "劳务分包合同": "labor_subcontract",
   "专业分包合同": "professional_subcontract",
+  "其他合同": "other",
+  "直接付款合同": "general_direct_payment",
   通用合同: "generic_contract"
 } as const;
 

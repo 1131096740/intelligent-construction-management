@@ -40,7 +40,7 @@ export const CONTRACT_BASIC_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
     { ...headerField("businessType", "业务类型", "single_select", 4), required: false, options: [
       { value: "material_purchase", label: "材料采购" }, { value: "equipment_rental", label: "机械租赁" },
       { value: "labor_subcontract", label: "劳务分包" }, { value: "professional_subcontract", label: "专业分包" },
-      { value: "other", label: "其他" }
+      { value: "other", label: "其他合同" }, { value: "general_direct_payment", label: "直接付款合同" }
     ] },
     { ...headerField("amountBasis", "金额口径", "single_select", 5), required: false, options: [
       { value: "tax_inclusive", label: "含税" }, { value: "tax_exclusive", label: "不含税" }

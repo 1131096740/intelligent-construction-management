@@ -10,7 +10,12 @@ import {
   Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import type { RoleKey } from "@jiangkong/shared-domain";
+import {
+  isUpwardContractTypeKey,
+  normalizeContractTypeKey,
+  type RoleKey,
+  type UpwardContractTypeKey
+} from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
@@ -32,6 +37,7 @@ import {
 type AffiliateCompanyContractRow = {
   id: string;
   projectId: string;
+  contractType?: string;
   contractReference: string;
   contractName: string;
   signedAt: Date;
@@ -110,6 +116,7 @@ export class ProjectAffiliateCompanyContractService {
     if (input.amountNature === "uncapped" && input.amountCents !== undefined) {
       throw new BadRequestException("未约定总额的合同不能同时填写固定金额");
     }
+    const contractType = normalizeUpwardCompanyContractType(input.contractType);
     const amountCents = input.amountNature === "fixed" ? BigInt(input.amountCents!) : null;
     const contractReference = requiredTrimmed(
       input.contractReference,
@@ -139,6 +146,7 @@ export class ProjectAffiliateCompanyContractService {
     const requestFingerprint = fingerprint({
       projectId,
       actorUserId,
+      ...(input.contractType !== undefined ? { contractType } : {}),
       contractReference,
       contractName,
       signedAt: signedAt.toISOString(),
@@ -246,6 +254,7 @@ export class ProjectAffiliateCompanyContractService {
         const created = await tx.projectAffiliateCompanyContract.create({
           data: {
             projectId,
+            contractType,
             contractReference,
             contractName,
             signedAt,
@@ -278,6 +287,7 @@ export class ProjectAffiliateCompanyContractService {
           businessId: created.id,
           metadata: {
             projectId,
+            contractType,
             contractReference,
             affiliateAssignmentId: affiliate.assignmentId,
             affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
@@ -644,6 +654,7 @@ function toReadModel(
 ) {
   return {
     ...contract,
+    contractType: contract.contractType ?? "other",
     amountNature: contract.amountNature ?? "unconfirmed",
     amountCents: contract.amountCents?.toString() ?? null,
     contractRelationship: "upward" as const,
@@ -679,6 +690,20 @@ function assertReplay(
   ) {
     throw new ConflictException("线下合同登记幂等键已用于不同请求");
   }
+}
+
+function normalizeUpwardCompanyContractType(value: unknown): UpwardContractTypeKey {
+  if (value === undefined || value === null || value === "") {
+    return "other";
+  }
+  if (typeof value !== "string") {
+    throw new BadRequestException("对上合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包或其他合同");
+  }
+  const normalized = normalizeContractTypeKey(value, { relationship: "upward" });
+  if (!normalized || !isUpwardContractTypeKey(normalized)) {
+    throw new BadRequestException("对上合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包或其他合同");
+  }
+  return normalized;
 }
 
 function requiredTrimmed(value: unknown, message: string) {

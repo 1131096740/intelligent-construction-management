@@ -17,6 +17,8 @@ import {
   GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
   canPerform,
   chinaDateOnly,
+  isDirectPaymentContract,
+  normalizeContractTypeKey,
   resolveEffectiveRoleKeys,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -73,6 +75,7 @@ const OUTSIDE_CONTRACT_TYPES = new Set<string>([
   "equipment_rental",
   "labor_subcontract",
   "professional_subcontract",
+  "other",
   "general_settlement",
   "general_direct_payment"
 ]);
@@ -82,7 +85,9 @@ const UPWARD_CONTRACT_TYPES = new Set<string>([
   "equipment_rental",
   "labor_subcontract",
   "professional_subcontract",
-  "generic_contract"
+  "other",
+  "generic_contract",
+  "general_settlement"
 ]);
 
 const EDITABLE_STATUSES = new Set(["draft", "returned_for_revision"]);
@@ -736,6 +741,10 @@ export class ExternalContractApplicationService {
 
   async create(actorUserId: string, input: CreateExternalContractApplicationDto) {
     validateContractTypeForApplicationType(input.applicationType, input.contractTypeKey);
+    const canonicalContractTypeKey = canonicalizeExternalContractType(
+      input.applicationType,
+      input.contractTypeKey
+    );
     const contractName = requiredTrimmed(input.contractName, "请填写合同名称");
     const summary = requiredTrimmed(input.summary, "请填写合同主要内容与权利义务摘要");
     const paperContractNumber = optionalTrimmed(input.paperContractNumber) ?? null;
@@ -750,7 +759,7 @@ export class ExternalContractApplicationService {
     const advanceAllowed = input.advanceAllowed === true;
     assertExternalContractAdvanceRules(
       input.applicationType,
-      input.contractTypeKey,
+      canonicalContractTypeKey,
       advanceAllowed
     );
     const advanceLimitCents = advanceAllowed
@@ -805,7 +814,7 @@ export class ExternalContractApplicationService {
           paperContractNumber,
           applicationType: input.applicationType,
           projectId: project.id,
-          contractTypeKey: input.contractTypeKey,
+          contractTypeKey: canonicalContractTypeKey,
           contractName,
           affiliateAssignmentId: affiliate.assignmentId,
           affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
@@ -913,10 +922,14 @@ export class ExternalContractApplicationService {
         throw new ForbiddenException("只有原经办人或合同部主管可以修改该草稿");
       }
 
-      const nextContractTypeKey = (input.contractTypeKey ?? app.contractTypeKey) as ExternalContractTypeKey;
+      const rawNextContractTypeKey = (input.contractTypeKey ?? app.contractTypeKey) as ExternalContractTypeKey;
       validateContractTypeForApplicationType(
         app.applicationType as ExternalContractApplicationType,
-        nextContractTypeKey
+        rawNextContractTypeKey
+      );
+      const nextContractTypeKey = canonicalizeExternalContractType(
+        app.applicationType as ExternalContractApplicationType,
+        rawNextContractTypeKey
       );
       const nextAmountNature = input.amountNature ?? (app.amountNature as "fixed" | "uncapped");
       if (
@@ -2109,6 +2122,7 @@ export class ExternalContractApplicationService {
         const createdUpward = await tx.projectAffiliateCompanyContract.create({
           data: {
             projectId: app.projectId,
+            contractType: canonicalizeExternalContractType("upward", app.contractTypeKey),
             contractReference: finalReference,
             contractName: app.contractName,
             signedAt: app.signedAt,
@@ -2269,11 +2283,25 @@ function validateContractTypeForApplicationType(
   contractTypeKey: string
 ) {
   if (applicationType === "outside" && !OUTSIDE_CONTRACT_TYPES.has(contractTypeKey)) {
-    throw new BadRequestException("表外合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包或通用合同");
+    throw new BadRequestException("表外合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包、其他合同或直接付款合同");
   }
   if (applicationType === "upward" && !UPWARD_CONTRACT_TYPES.has(contractTypeKey)) {
-    throw new BadRequestException("对上合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包或通用合同");
+    throw new BadRequestException("对上合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包或其他合同");
   }
+}
+
+function canonicalizeExternalContractType(
+  applicationType: ExternalContractApplicationType,
+  contractTypeKey: string
+): ExternalContractTypeKey {
+  const normalized = normalizeContractTypeKey(contractTypeKey, {
+    relationship: applicationType
+  });
+  if (!normalized) {
+    validateContractTypeForApplicationType(applicationType, contractTypeKey);
+    return "other";
+  }
+  return normalized;
 }
 
 function mapToRouteContractType(contractTypeKey: string): string {
@@ -2289,8 +2317,10 @@ function mapToRouteContractType(contractTypeKey: string): string {
 }
 
 function toAffiliateFactContractType(contractTypeKey: string): string {
-  if (OUTSIDE_CONTRACT_TYPES.has(contractTypeKey)) return contractTypeKey;
-  return "general_settlement";
+  const normalized = normalizeContractTypeKey(contractTypeKey, {
+    relationship: "outside"
+  });
+  return normalized ?? "other";
 }
 
 async function allocateExternalContractCode(
@@ -2421,8 +2451,8 @@ function assertExternalContractAdvanceRules(
   if (advanceAllowed && applicationType !== "outside") {
     throw new BadRequestException("对上合同不设置下游预付款上限约定");
   }
-  if (advanceAllowed && contractTypeKey === "general_direct_payment") {
-    throw new BadRequestException("通用直接付款表外合同不使用结算前预付款例外");
+  if (advanceAllowed && isDirectPaymentContract(contractTypeKey)) {
+    throw new BadRequestException("直接付款表外合同不使用结算前预付款例外");
   }
 }
 

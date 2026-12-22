@@ -1565,4 +1565,38 @@ describe("ExternalContractApplicationService", () => {
       "自营总包项目无外部施工企业，不支持发起或办理表外/对上合同申请"
     );
   });
+
+  it("unifies outside 6 types and upward 5 types: normalizes legacy keys to 'other', allows outside 'other' advance, and blocks upward general_direct_payment", async () => {
+    const h = createMockHarness();
+
+    const outsideOther = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "other",
+      contractName: "表外其他合同",
+      counterpartyName: "供应商甲",
+      amountNature: "fixed",
+      amountCents: "100000",
+      advanceAllowed: true,
+      advanceLimitCents: "20000",
+      advanceTermsSummary: "合同生效预付20%",
+      summary: "其他合作约定",
+      draftFileIds: ["draft-1"]
+    });
+    expect(h.apps.get(outsideOther.id)?.contractTypeKey).toBe("other");
+
+    await expect(
+      h.service.create("staff-1", {
+        projectId: "proj-1",
+        applicationType: "upward",
+        contractTypeKey: "general_direct_payment",
+        contractName: "对上直付非法申请",
+        companyEntityId: "company-1",
+        amountNature: "fixed",
+        amountCents: "100000",
+        summary: "测试拦截",
+        draftFileIds: ["draft-1"]
+      })
+    ).rejects.toThrow("对上合同类型不正确");
+  });
 });

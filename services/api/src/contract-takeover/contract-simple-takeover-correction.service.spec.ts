@@ -61,17 +61,16 @@ function createHarness(options: {
   } | null;
   operatingLedgerEnabled?: boolean;
   existingOriginalOperatingFactId?: string | null;
+  settlementMode?: "settlement_required" | "direct_payment";
   rolesByUser?: Record<string, string[]>;
   superAdminUsers?: string[];
 } = {}) {
   const relationship = options.contractRelationship ?? "in_ledger";
   const contractTypeKey = options.contractTypeKey ?? "material_purchase";
-  const isSettlement = [
-    "material_purchase",
-    "equipment_rental",
-    "labor_subcontract",
-    "professional_subcontract"
-  ].includes(contractTypeKey);
+  const settlementMode =
+    options.settlementMode ??
+    (contractTypeKey === "general_direct_payment" ? "direct_payment" : "settlement_required");
+  const isSettlement = settlementMode === "settlement_required";
   const amountLimitType = options.amountLimitType ?? "capped";
   const amountCents = options.amountCents ?? 100_000_00n;
   const settledCents = isSettlement ? (options.historicalSettledCents ?? 60_000_00n) : 0n;
@@ -117,6 +116,7 @@ function createHarness(options: {
       contractId: CONTRACT_ID,
       versionNo: 1,
       status: "effective",
+      settlementMode,
       draftRevision: 2,
       numericProtocolVersion: 2,
       amountLimitType,
@@ -783,9 +783,10 @@ describe("ContractSimpleTakeoverCorrectionService", () => {
     expect(state.appendedOperatingCalls).toHaveLength(1);
   });
 
-  it("通用合同归档期初为 0 时首次调增写入 original 经营成本事实，二次调减写入 decrease 成本更正并保持重放一致", async () => {
+  it("历史直接付款合同（legacy other + settlementMode=direct_payment）归档期初为 0 时首次调增写入 original 经营成本事实，二次调减写入 decrease 成本更正并保持重放一致", async () => {
     const { service, state, tx } = createHarness({
       contractTypeKey: "other",
+      settlementMode: "direct_payment",
       contractRelationship: "in_ledger",
       amountCents: 100_000_00n,
       historicalSettledCents: 0n,

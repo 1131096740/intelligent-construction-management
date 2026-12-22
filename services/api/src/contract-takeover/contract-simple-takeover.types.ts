@@ -1,4 +1,8 @@
 import {
+  normalizeContractTypeKey,
+  type CanonicalContractTypeKey
+} from "@jiangkong/shared-domain";
+import {
   normalizeNotionBill,
   normalizeSimpleForm,
   simpleText,
@@ -19,12 +23,7 @@ export type SimpleTakeoverStatus =
   | "voided"
   | "abandoned";
 
-export type SimpleTakeoverContractTypeKey =
-  | "material_purchase"
-  | "equipment_rental"
-  | "labor_subcontract"
-  | "professional_subcontract"
-  | "generic";
+export type SimpleTakeoverContractTypeKey = CanonicalContractTypeKey;
 
 export interface SimpleTakeoverMetadata {
   entry: "simple_takeover";
@@ -76,37 +75,51 @@ export function normalizeSimpleTakeoverMetadata(raw: unknown): SimpleTakeoverMet
   };
 }
 
-export function toPersistedTakeoverContractTypeKey(formTypeKey: string): string {
+export function toPersistedTakeoverContractTypeKey(
+  formTypeKey: string,
+  relationship?: "in_ledger" | "affiliate" | "upward" | null
+): CanonicalContractTypeKey {
   const clean = simpleText(formTypeKey);
   if (clean === "change_supplement") {
     throw new Error("历史合同接管暂不支持直接录入变更补充协议，请先接管原合同后再发起合同变更");
   }
-  if (clean === "generic" || clean === "generic_contract" || clean === "other") {
-    return "other";
+  const rel =
+    relationship === "upward"
+      ? "upward"
+      : relationship === "affiliate"
+        ? "outside"
+        : relationship === "in_ledger"
+          ? "inside"
+          : undefined;
+  const normalized = normalizeContractTypeKey(clean, { relationship: rel });
+  if (normalized) {
+    return normalized;
   }
-  if (
-    clean === "material_purchase" ||
-    clean === "equipment_rental" ||
-    clean === "labor_subcontract" ||
-    clean === "professional_subcontract"
-  ) {
-    return clean;
+  if (rel === "upward" && (clean === "general_direct_payment" || clean === "direct_payment")) {
+    throw new Error("对上历史合同不支持直接付款合同类型，请选择前五类合同类型");
   }
   return "other";
 }
 
 export function toSimpleFormContractTypeKey(
-  persistedTypeKey: string | null | undefined
+  persistedTypeKey: string | null | undefined,
+  settlementMode?: string | null,
+  relationship?: "in_ledger" | "affiliate" | "upward" | null
 ): SimpleTakeoverContractTypeKey {
-  if (
-    persistedTypeKey === "material_purchase" ||
-    persistedTypeKey === "equipment_rental" ||
-    persistedTypeKey === "labor_subcontract" ||
-    persistedTypeKey === "professional_subcontract"
-  ) {
-    return persistedTypeKey;
-  }
-  return "generic";
+  const rel =
+    relationship === "upward"
+      ? "upward"
+      : relationship === "affiliate"
+        ? "outside"
+        : relationship === "in_ledger"
+          ? "inside"
+          : undefined;
+  return (
+    normalizeContractTypeKey(persistedTypeKey, {
+      settlementMode,
+      relationship: rel
+    }) ?? "other"
+  );
 }
 
 export { normalizeNotionBill, normalizeSimpleForm, simpleText, type NotionBillDocument, type SimpleContractForm };

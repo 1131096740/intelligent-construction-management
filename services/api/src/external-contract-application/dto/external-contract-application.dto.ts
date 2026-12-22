@@ -27,6 +27,7 @@ export const EXTERNAL_CONTRACT_TYPE_KEYS = [
   "equipment_rental",
   "labor_subcontract",
   "professional_subcontract",
+  "other",
   "generic_contract",
   "general_settlement",
   "general_direct_payment"

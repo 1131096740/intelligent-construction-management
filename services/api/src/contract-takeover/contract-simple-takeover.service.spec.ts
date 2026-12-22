@@ -33,15 +33,21 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(() => normalizeNonNegativeYuan("abc", "历史已付金额")).toThrow("历史已付金额必须为大于或等于 0 的数字");
   });
 
-  it("maps contract type keys bidirectionally, converges generic to other, keeps legacy generic_contract readable, and rejects change_supplement", () => {
+  it("maps contract type keys bidirectionally, converges generic/general_settlement to other, supports general_direct_payment, keeps legacy settlementMode readable, and rejects change_supplement/upward direct-payment", () => {
     expect(toPersistedTakeoverContractTypeKey("generic")).toBe("other");
     expect(toPersistedTakeoverContractTypeKey("generic_contract")).toBe("other");
+    expect(toPersistedTakeoverContractTypeKey("general_settlement")).toBe("other");
     expect(toPersistedTakeoverContractTypeKey("other")).toBe("other");
+    expect(toPersistedTakeoverContractTypeKey("general_direct_payment")).toBe("general_direct_payment");
     expect(toPersistedTakeoverContractTypeKey("material_purchase")).toBe("material_purchase");
     expect(toPersistedTakeoverContractTypeKey("professional_subcontract")).toBe("professional_subcontract");
     expect(() => toPersistedTakeoverContractTypeKey("change_supplement")).toThrow("变更补充协议");
-    expect(toSimpleFormContractTypeKey("generic_contract")).toBe("generic");
-    expect(toSimpleFormContractTypeKey("other")).toBe("generic");
+    expect(() => toPersistedTakeoverContractTypeKey("general_direct_payment", "upward")).toThrow("对上历史合同不支持直接付款合同类型");
+    expect(toSimpleFormContractTypeKey("generic_contract")).toBe("other");
+    expect(toSimpleFormContractTypeKey("other")).toBe("other");
+    expect(toSimpleFormContractTypeKey("other", "direct_payment")).toBe("general_direct_payment");
+    expect(toSimpleFormContractTypeKey("other", "direct_payment", "upward")).toBe("other");
+    expect(toSimpleFormContractTypeKey("general_direct_payment")).toBe("general_direct_payment");
     expect(toSimpleFormContractTypeKey("equipment_rental")).toBe("equipment_rental");
     expect(toSimpleFormContractTypeKey("professional_subcontract")).toBe("professional_subcontract");
   });
@@ -857,25 +863,24 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(createdRows[0].taxAmountYuan.toFixed(4)).toBe("0.0000");
   });
 
-  it("P0-6: writes generic_contract paid amount only to historicalPaidCents (no advance/balance account) and rejects non-zero settled", async () => {
-    const txGenericOk = makeApproveTx({
-      contractTypeKey: "generic_contract",
+  it("P0-6: writes general_direct_payment paid amount only to historicalPaidCents (no advance/balance account), rejects non-zero settled, and allows 'other' opening settlement", async () => {
+    const txDirectOk = makeApproveTx({
+      contractTypeKey: "general_direct_payment",
       amountYuan: 100000,
       historicalSettledYuan: 0,
       historicalPaidYuan: 50000
     });
-    const { service: svcOk } = await buildService(txGenericOk);
+    const { service: svcOk } = await buildService(txDirectOk);
     const snap = await svcOk.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
 
-    expect(txGenericOk.settlement.create).not.toHaveBeenCalled();
-    expect(txGenericOk.contractTakeoverBalanceAccount.create).not.toHaveBeenCalled();
-    // Stage 1B (#458): generic takeover converges to contractTypeKey="other" with ZERO PaymentTermsStage rows.
-    expect(txGenericOk.contract.update).toHaveBeenCalledWith(
+    expect(txDirectOk.settlement.create).not.toHaveBeenCalled();
+    expect(txDirectOk.contractTakeoverBalanceAccount.create).not.toHaveBeenCalled();
+    expect(txDirectOk.contract.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ contractTypeKey: "other" })
+        data: expect.objectContaining({ contractTypeKey: "general_direct_payment" })
       })
     );
-    expect(txGenericOk.contractVersion.update).toHaveBeenCalledWith(
+    expect(txDirectOk.contractVersion.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           numericProtocolVersion: 2,
@@ -883,13 +888,13 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         })
       })
     );
-    expect(txGenericOk.paymentTermsVersion.update).toHaveBeenCalledWith(
+    expect(txDirectOk.paymentTermsVersion.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "effective" })
       })
     );
-    expect(txGenericOk.paymentTermsStage.create).not.toHaveBeenCalled();
-    expect(txGenericOk.contractTakeover.update).toHaveBeenCalledWith(
+    expect(txDirectOk.paymentTermsStage.create).not.toHaveBeenCalled();
+    expect(txDirectOk.contractTakeover.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           takeoverLevel: "A",
@@ -901,14 +906,38 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     );
     expect(snap.takeover.historicalPaidYuan).toBe(50000);
 
-    const txGenericBad = makeApproveTx({
-      contractTypeKey: "generic_contract",
+    const txDirectBad = makeApproveTx({
+      contractTypeKey: "general_direct_payment",
       amountYuan: 100000,
       historicalSettledYuan: 10000,
       historicalPaidYuan: 0
     });
-    const { service: svcBad } = await buildService(txGenericBad);
-    await expect(svcBad.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow("通用合同不支持填写接管前历史已结算金额");
+    const { service: svcBad } = await buildService(txDirectBad);
+    await expect(svcBad.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })).rejects.toThrow("直接付款合同不支持填写接管前历史已结算金额");
+
+    // "other" (其他合同) is settlement-required and creates opening settlement just like material/labor contracts
+    const txOtherOk = makeApproveTx({
+      contractTypeKey: "other",
+      amountYuan: 100000,
+      historicalSettledYuan: 20000,
+      historicalPaidYuan: 15000
+    });
+    const { service: svcOther } = await buildService(txOtherOk);
+    await svcOther.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
+    expect(txOtherOk.contractVersion.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ settlementMode: "settlement_required" })
+      })
+    );
+    expect(txOtherOk.settlement.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          amountCents: 2_000_000n,
+          payableAmountCents: 2_000_000n,
+          paidAmountCents: 1_500_000n
+        })
+      })
+    );
   });
 
   it("P0-6: splits settlement contract paid > settled into normal historicalPaidCents + excess historicalAdvancePaidCents", async () => {

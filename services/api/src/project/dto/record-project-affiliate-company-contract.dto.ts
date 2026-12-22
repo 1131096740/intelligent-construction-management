@@ -1,4 +1,5 @@
 import { IsBoolean, IsDateString, IsOptional, IsString, IsUUID, IsIn, ValidateIf } from "class-validator";
+import { UPWARD_CONTRACT_TYPE_KEYS, type UpwardContractTypeKey } from "@jiangkong/shared-domain";
 import {
   IsCanonicalMoneyText,
   IsMaxUnicodeTextLength,
@@ -6,6 +7,12 @@ import {
 } from "../../validation/static-field-validation";
 
 export class RecordProjectAffiliateCompanyContractDto {
+  @IsOptional()
+  @IsIn(UPWARD_CONTRACT_TYPE_KEYS, {
+    message: "对上合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包或其他合同"
+  })
+  contractType?: UpwardContractTypeKey;
+
   @IsIn(["fixed", "uncapped"], { message: "请选择对上合同金额性质" })
   amountNature!: "fixed" | "uncapped";
 

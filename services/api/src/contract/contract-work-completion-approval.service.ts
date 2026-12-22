@@ -53,8 +53,8 @@ export class ContractWorkCompletionApprovalService {
         contractVersion?: {
           findUnique?: (args: {
             where: { id: string };
-            select: { id: true; status: true; contractId: true };
-          }) => Promise<{ id: string; status: string; contractId: string } | null>;
+            select: { id: true; status: true; contractId: true; settlementMode: true };
+          }) => Promise<{ id: string; status: string; contractId: string; settlementMode?: string | null } | null>;
         };
         contract?: {
           findUnique?: (args: {
@@ -72,12 +72,12 @@ export class ContractWorkCompletionApprovalService {
       if (typeof txClients.contractVersion?.findUnique === "function") {
         const version = await txClients.contractVersion.findUnique({
           where: { id: versionId },
-          select: { id: true, status: true, contractId: true }
+          select: { id: true, status: true, contractId: true, settlementMode: true }
         });
         if (!version) {
           throw new NotFoundException("未找到该合同版本");
         }
-        if (version.status !== "effective") {
+        if (version.status !== "effective" || version.settlementMode !== "direct_payment") {
           return { canRegister: false, entries: [] };
         }
         if (typeof txClients.contract?.findUnique === "function") {
@@ -88,7 +88,9 @@ export class ContractWorkCompletionApprovalService {
           if (
             !contract ||
             contract.voidedAt !== null ||
-            !["generic_contract", "other"].includes(contract.contractTypeKey ?? "")
+            !["generic_contract", "other", "general_direct_payment"].includes(
+              contract.contractTypeKey ?? ""
+            )
           ) {
             return { canRegister: false, entries: [] };
           }

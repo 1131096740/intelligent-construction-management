@@ -356,8 +356,17 @@ export class ContractV2SubmissionService {
         ? (await this.routes.freezeContractChangeRoute(tx, contract, actorUserId)).map(node => ({
           ...node, protocolVersion: 1 as const, executionMode: "parallel" as const, approvedRoleKeys: []
         }))
-        : await this.routes.freezeNewContractRoute(tx, simple && contract.contractTypeKey === "generic"
-          ? { ...contract, contractTypeKey: "generic_contract" } : contract, actorUserId, true);
+        : await this.routes.freezeNewContractRoute(
+            tx,
+            simple &&
+              (contract.contractTypeKey === "generic" ||
+                contract.contractTypeKey === "other" ||
+                contract.contractTypeKey === "general_direct_payment")
+              ? { ...contract, contractTypeKey: "generic_contract" }
+              : contract,
+            actorUserId,
+            true
+          );
       const submissionTime = new Date();
       const signing = await freezeGeneratedContractSigningIdentity(tx, version, contract, parties, legacy?.document.inputSnapshot ?? null, submissionTime);
       const { formalVersion, identity, upward: upwardSigning } = signing;

@@ -192,7 +192,9 @@ const SETTLEMENT_CONTRACT_TYPE_KEYS = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 const BACKFILL_AUDIT_ACTION = "operating_ledger.historical_takeover_backfill.apply";
@@ -394,6 +396,7 @@ function summarizeTakeoversMetrics(
     };
     version: {
       signingSubjectType: string;
+      settlementMode?: string | null;
       draftData: Prisma.JsonValue;
       amountCents: bigint;
       amountYuan: Prisma.Decimal | null;
@@ -430,9 +433,12 @@ function summarizeTakeoversMetrics(
       knownYuan = addYuanStrings(knownYuan, amountYuan);
     }
 
-    const isSettlement = SETTLEMENT_CONTRACT_TYPE_KEYS.has(
-      item.contract.contractTypeKey ?? ""
-    );
+    const isSettlement =
+      item.version.settlementMode === "direct_payment"
+        ? false
+        : item.version.settlementMode === "settlement_required"
+          ? true
+          : SETTLEMENT_CONTRACT_TYPE_KEYS.has(item.contract.contractTypeKey ?? "");
     if (isSettlement) {
       const rowSettled = BigInt(item.takeover.historicalSettledCents ?? 0n);
       const rowPaid = BigInt(item.takeover.historicalPaidCents ?? 0n);
@@ -687,6 +693,7 @@ async function loadConfirmedTakeoverContexts(
       select: {
         id: true,
         signingSubjectType: true,
+        settlementMode: true,
         draftData: true,
         amountCents: true,
         amountYuan: true,

@@ -7,6 +7,7 @@ import {
   Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { isDirectPaymentContract, isSettlementRequiredContract } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
@@ -65,7 +66,9 @@ const SETTLEMENT_CONTRACT_TYPES = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 function isSerializationConflict(error: unknown) {
@@ -1015,15 +1018,22 @@ export class ContractSealService {
   private async assertStructuredPaymentStage(tx: Prisma.TransactionClient, contractVersionId: string) {
     const version = await tx.contractVersion.findUnique({
       where: { id: contractVersionId },
-      select: { contractId: true }
+      select: { contractId: true, settlementMode: true }
     });
     const contract = version ? await tx.contract.findUnique({
       where: { id: version.contractId },
       select: { contractTypeKey: true }
     }) : null;
     const contractTypeKey = contract?.contractTypeKey?.trim() ?? "";
-    const isGenericContract = contractTypeKey === "generic_contract";
-    if (!isGenericContract && !SETTLEMENT_CONTRACT_TYPES.has(contractTypeKey)) {
+    const isDirectContract =
+      isDirectPaymentContract(contractTypeKey, version?.settlementMode) ||
+      (contractTypeKey === "generic_contract" &&
+        version?.settlementMode !== "settlement_required");
+    if (
+      !isDirectContract &&
+      !isSettlementRequiredContract(contractTypeKey, version?.settlementMode) &&
+      !SETTLEMENT_CONTRACT_TYPES.has(contractTypeKey)
+    ) {
       throw new BadRequestException("合同类型不在支持范围内，不能确认归档生效");
     }
     const terms = await tx.paymentTermsVersion.findFirst({
@@ -1043,7 +1053,7 @@ export class ContractSealService {
       }
     }) : [];
     const directStages = stages.filter((stage) => stage.stageType !== "advance");
-    const hasValidStage = isGenericContract
+    const hasValidStage = isDirectContract
       ? directStages.length > 0 && directStages.every((stage) => {
           const hasValidRatio =
             stage.ratioBps !== null &&
@@ -1068,8 +1078,8 @@ export class ContractSealService {
         );
     if (!terms || !hasValidStage) {
       throw new BadRequestException(
-        isGenericContract
-          ? "通用合同缺少可执行的直接付款阶段，不能确认归档生效"
+        isDirectContract
+          ? "直接付款合同缺少可执行的直接付款阶段，不能确认归档生效"
           : "合同付款条款缺少有效结算款阶段，不能确认归档生效"
       );
     }

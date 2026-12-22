@@ -71,7 +71,7 @@ function parseFormInput(input: unknown) {
 }
 
 function persistContractTypeKey(formTypeKey: SimpleContractForm["contractTypeKey"]) {
-  return formTypeKey === "generic" ? "other" : formTypeKey;
+  return formTypeKey;
 }
 
 function assertSimpleRelationshipAndType(
@@ -728,7 +728,11 @@ export class ContractSimpleWorkbenchService {
       form.taxRatePercent = "0";
     }
     const dbContractTypeKey = persistContractTypeKey(form.contractTypeKey);
-    const settlementMode = dbContractTypeKey === "other" ? "direct_payment" : "settlement_required";
+    const settlementMode =
+      dbContractTypeKey === "general_direct_payment" ? "direct_payment" : "settlement_required";
+    if (dbContractTypeKey === "general_direct_payment") {
+      delete form.advanceLimitYuan;
+    }
     const isUncapped = form.contractTypeKey !== "change_supplement" && form.amountNature === "uncapped";
     const cents = isUncapped || form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
     return {
@@ -796,8 +800,11 @@ export class ContractSimpleWorkbenchService {
         select: { id: true }
       });
     }
-    // Stage 1B (#458): simple workbench persists generic contracts as contractTypeKey="other"
-    // and creates ZERO PaymentTermsStage rows for all contract types so direct-pay contracts
+    // Stage 1B (#458) + other-contract unification: simple workbench persists
+    // direct-payment contracts as contractTypeKey="general_direct_payment" (settlementMode="direct_payment")
+    // and other contracts as contractTypeKey="other" (settlementMode="settlement_required"),
+    // creating ZERO PaymentTermsStage rows so direct-pay contracts qualify for text_agreement_v1
+    // and settlement contracts use the 100% fallback cleanly.
     // qualify for text_agreement_v1 and settlement contracts use the 100% fallback cleanly.
     if (terms && typeof tx.paymentTermsStage?.deleteMany === "function") {
       await tx.paymentTermsStage.deleteMany({

@@ -912,4 +912,41 @@ describe("ProjectAffiliateCompanyContractService", () => {
       )
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it("persists upward contractType (defaulting omitted legacy callers to 'other') and rejects general_direct_payment", async () => {
+    const { service, tx } = recordHarness("contract_staff");
+    const recorded = await service.record("project-1", "contract-staff-1", {
+      contractType: "material_purchase",
+      amountNature: "fixed",
+      amountCents: "1200000",
+      contractReference: "DS-MAT-001",
+      contractName: "对上材料合作协议",
+      signedAt: "2026-07-29",
+      rightsObligationsSummary: "材料供货约定",
+      companyEntityId: "company-1",
+      fileId: "offline-contract-file-1",
+      idempotencyKey: "11111111-1111-4111-8111-111111111111"
+    });
+    expect(tx.projectAffiliateCompanyContract.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ contractType: "material_purchase" })
+      })
+    );
+    expect(recorded.contractType).toBe("material_purchase");
+
+    await expect(
+      service.record("project-1", "contract-staff-1", {
+        contractType: "general_direct_payment" as never,
+        amountNature: "fixed",
+        amountCents: "1200000",
+        contractReference: "DS-DIR-001",
+        contractName: "非法直付对上合同",
+        signedAt: "2026-07-29",
+        rightsObligationsSummary: "不允许直付",
+        companyEntityId: "company-1",
+        fileId: "offline-contract-file-1",
+        idempotencyKey: "22222222-2222-4222-8222-222222222222"
+      })
+    ).rejects.toThrow("对上合同类型不正确");
+  });
 });
