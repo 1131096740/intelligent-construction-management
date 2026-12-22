@@ -473,4 +473,27 @@ describe("ContractWorkbenchPage state", () => {
     page.queueFiles("counterparty_scan", [xlsx]);
     expect(page.pendingFiles.value.filter((item) => item.purpose === "counterparty_scan")).toEqual([]);
   });
+
+  it("exposes unified 6 main contract types and maps both other and general_direct_payment to generic rich-body template", async () => {
+    const mainOptions = contractTypeOptions.filter((option) => option.value !== "change_supplement");
+    expect(mainOptions).toEqual([
+      { label: "材料采购", value: "material_purchase" },
+      { label: "设备租赁", value: "equipment_rental" },
+      { label: "劳务分包", value: "labor_subcontract" },
+      { label: "专业分包", value: "professional_subcontract" },
+      { label: "其他合同", value: "other" },
+      { label: "直接付款合同", value: "general_direct_payment" }
+    ]);
+
+    route.query = { projectId: "p1", contractTypeKey: "general_direct_payment" };
+    mocks.create.mockResolvedValue(workbench({
+      richBody: null,
+      form: { ...form, contractName: "技术咨询直付合同", contractTypeKey: "general_direct_payment" }
+    }));
+    const page = await mount();
+    expect(page.form.value.contractTypeKey).toBe("general_direct_payment");
+    page.form.value.contractName = "技术咨询直付合同";
+    await page.advanceToBody();
+    expect(mocks.generate).toHaveBeenCalledWith("v1", { templateKey: "generic", expectedRevision: 0 });
+  });
 });

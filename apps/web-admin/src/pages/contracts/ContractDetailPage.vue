@@ -1127,7 +1127,7 @@ import {
   normalizeContractChangeVersions,
   type NormalizedContractChangeVersion
 } from "./contract-change.state";
-import { contractVersionStatusLabel, formatContractVersionLabel } from "./contract-labels";
+import { contractTypeLabel, contractVersionStatusLabel, formatContractVersionLabel } from "./contract-labels";
 import {
   fetchContractLegacyDebtOffsetSummary,
   type ContractLegacyDebtOffsetSummaryResponse
@@ -1747,8 +1747,12 @@ usePageTitle(
 );
 const contractProject = computed(() => contractBaseInfoView.value.find(item => item.label === "项目")?.value);
 const contractType = computed(() => {
+  const baseLabel = contractBaseInfoView.value.find(item => item.label === "合同类型")?.value;
+  if (baseLabel && baseLabel !== "-" && baseLabel !== "—") return baseLabel;
   const form = contractDetail.value?.simpleForm;
-  return form ? richContractTypeLabels[form.contractTypeKey] : contractBaseInfoView.value.find(item => item.label === "合同类型")?.value;
+  return form
+    ? (richContractTypeLabels[form.contractTypeKey] ?? contractTypeLabel(form.contractTypeKey))
+    : baseLabel;
 });
 const contractRelationship = computed(() =>
   simpleContractRelationshipLabel(contractDetail.value?.simpleForm?.contractRelationship) ||

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
+import { isDirectPaymentContract, normalizeContractTypeKey } from "@jiangkong/shared-domain";
 import { toastSuccess } from "../../lib/feedback-toast";
 import {
   createExternalContractApplication,
@@ -133,25 +134,35 @@ const contractTypeOptions = computed(() =>
         { label: "设备租赁合同", value: "equipment_rental" },
         { label: "劳务分包合同", value: "labor_subcontract" },
         { label: "专业分包合同", value: "professional_subcontract" },
-        { label: "通用结算类合同", value: "general_settlement" },
-        { label: "通用直接付款合同", value: "general_direct_payment" }
+        { label: "其他合同", value: "other" },
+        { label: "直接付款合同", value: "general_direct_payment" }
       ]
     : [
         { label: "材料采购合同", value: "material_purchase" },
         { label: "设备租赁合同", value: "equipment_rental" },
         { label: "劳务分包合同", value: "labor_subcontract" },
         { label: "专业分包合同", value: "professional_subcontract" },
-        { label: "通用合同", value: "generic_contract" }
+        { label: "其他合同", value: "other" }
       ]
 );
 
 watch(applicationType, (next) => {
   const validValues = contractTypeOptions.value.map((o) => o.value);
   if (!validValues.includes(contractTypeKey.value)) {
-    contractTypeKey.value = next === "outside" ? "material_purchase" : "generic_contract";
+    contractTypeKey.value = next === "outside" ? "material_purchase" : "other";
   }
   if (next === "upward") {
     advanceAllowed.value = false;
+    advanceLimitYuan.value = "";
+    advanceTermsSummary.value = "";
+  }
+});
+
+watch(contractTypeKey, (nextKey) => {
+  if (isDirectPaymentContract(nextKey)) {
+    advanceAllowed.value = false;
+    advanceLimitYuan.value = "";
+    advanceTermsSummary.value = "";
   }
 });
 
@@ -200,7 +211,10 @@ async function loadInitialData() {
       );
       applicationType.value = detail.applicationType;
       projectId.value = detail.project.id;
-      contractTypeKey.value = detail.contractTypeKey;
+      contractTypeKey.value =
+        normalizeContractTypeKey(detail.contractTypeKey, {
+          relationship: detail.applicationType === "upward" ? "upward" : "outside"
+        }) ?? "other";
       contractName.value = detail.contractName;
       paperContractNumber.value = detail.paperContractNumber ?? "";
       counterpartyName.value = detail.counterpartyName;
@@ -336,7 +350,11 @@ function buildPayload() {
   }
 
   let advanceLimitCents: string | undefined;
-  if (applicationType.value === "outside" && advanceAllowed.value) {
+  const allowAdvance =
+    applicationType.value === "outside" &&
+    !isDirectPaymentContract(contractTypeKey.value) &&
+    advanceAllowed.value;
+  if (allowAdvance) {
     const parsedAdv = yuanTextToCentsText(advanceLimitYuan.value.trim());
     if (!parsedAdv || BigInt(parsedAdv) <= 0n) {
       throw new Error("请填写大于 0 的预付款上限金额（元）");
@@ -381,12 +399,11 @@ function buildPayload() {
     taxRateBps,
     summary: summary.value.trim(),
     paymentTermsSummary: paymentTermsSummary.value.trim() || undefined,
-    advanceAllowed: applicationType.value === "outside" ? advanceAllowed.value : false,
+    advanceAllowed: allowAdvance,
     advanceLimitCents,
-    advanceTermsSummary:
-      applicationType.value === "outside" && advanceAllowed.value
-        ? advanceTermsSummary.value.trim()
-        : undefined,
+    advanceTermsSummary: allowAdvance
+      ? advanceTermsSummary.value.trim()
+      : undefined,
     draftFileIds: draftFiles.value.map((f) => f.id)
   };
 }
@@ -680,7 +697,7 @@ onMounted(() => {
         </t-form-item>
 
         <div
-          v-if="applicationType === 'outside' && contractTypeKey !== 'general_direct_payment'"
+          v-if="applicationType === 'outside' && !isDirectPaymentContract(contractTypeKey)"
           class="ext-subsection"
         >
           <t-space align="center">

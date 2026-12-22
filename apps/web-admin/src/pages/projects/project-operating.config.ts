@@ -276,7 +276,7 @@ export function contractDrilldownPaidHints(row: ProjectContractDrilldownRowReadM
   }
   const directCost = parseSignedCentsBigInt(row.historicalDirectCostCents);
   if (directCost !== null && directCost > 0n) {
-    hints.push(`通用期初入成本 ${formatCentsDisplay(row.historicalDirectCostCents)}`);
+    hints.push(`直付期初入成本 ${formatCentsDisplay(row.historicalDirectCostCents)}`);
   }
   return hints;
 }

@@ -1,0 +1,216 @@
+import { effectScope, nextTick, reactive, type Ref } from "vue";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ExternalContractCreatePage from "./ExternalContractCreatePage.vue";
+
+vi.mock("vue", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue")>();
+  return {
+    ...original,
+    onMounted: () => undefined,
+    useSSRContext: () => ({ modules: new Set<string>() })
+  };
+});
+
+const routeState = reactive<{ query: Record<string, string> }>({ query: {} });
+const mocks = vi.hoisted(() => ({
+  push: vi.fn(),
+  getDetail: vi.fn(),
+  createApp: vi.fn(),
+  updateApp: vi.fn(),
+  submitApp: vi.fn(),
+  fetchProjects: vi.fn(),
+  fetchCompanies: vi.fn(),
+  fetchOwnerContracts: vi.fn(),
+  fetchCounterparties: vi.fn(),
+  fetchOperatingProfile: vi.fn()
+}));
+
+vi.mock("vue-router", () => ({
+  useRoute: () => routeState,
+  useRouter: () => ({ push: mocks.push })
+}));
+
+vi.mock("../../lib/unsaved-changes-guard", () => ({
+  useUnsavedChangesGuard: () => ({
+    markSubmitted: vi.fn(),
+    resetSubmitted: vi.fn()
+  })
+}));
+
+vi.mock("../../api/external-contract-application.api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/external-contract-application.api")>();
+  return {
+    ...actual,
+    createExternalContractApplication: mocks.createApp,
+    updateExternalContractApplication: mocks.updateApp,
+    submitExternalContractApplication: mocks.submitApp,
+    getExternalContractApplicationDetail: mocks.getDetail
+  };
+});
+
+vi.mock("../../api/project-operating.api", () => ({
+  fetchContractCreateProjects: mocks.fetchProjects
+}));
+
+vi.mock("../../api/company-entity.api", () => ({
+  fetchActiveCompanyEntities: mocks.fetchCompanies
+}));
+
+vi.mock("../../api/project-owner-contract.api", () => ({
+  fetchProjectOwnerContracts: mocks.fetchOwnerContracts
+}));
+
+vi.mock("../../api/contract-economic-review.api", () => ({
+  fetchContractCounterparties: mocks.fetchCounterparties
+}));
+
+vi.mock("../../api/project-operating-profile.api", () => ({
+  fetchProjectOperatingProfile: mocks.fetchOperatingProfile,
+  resolveProjectContractingMode: () => "external_construction_enterprise"
+}));
+
+type CreateBindings = {
+  applicationType: Ref<"outside" | "upward">;
+  contractTypeKey: Ref<string>;
+  contractTypeOptions: Ref<Array<{ label: string; value: string }>>;
+  advanceAllowed: Ref<boolean>;
+  advanceLimitYuan: Ref<string>;
+  advanceTermsSummary: Ref<string>;
+  loadInitialData: () => Promise<void>;
+};
+
+function setupCreatePage() {
+  const scope = effectScope();
+  const bindings = scope.run(() =>
+    (ExternalContractCreatePage as unknown as {
+      setup: (
+        props: Record<string, unknown>,
+        ctx: { expose: () => void; emit: (...args: unknown[]) => void }
+      ) => CreateBindings;
+    }).setup({}, { expose: vi.fn(), emit: vi.fn() })
+  )!;
+  return { scope, bindings };
+}
+
+describe("ExternalContractCreatePage contract type options and legacy hydration", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    routeState.query = {};
+    mocks.fetchProjects.mockResolvedValue([{ id: "proj-1", name: "测试项目", code: "XM-01" }]);
+    mocks.fetchCompanies.mockResolvedValue([{ id: "comp-1", name: "我方公司" }]);
+    mocks.fetchOwnerContracts.mockResolvedValue({ constructionEnterprise: { name: "施工企业A" } });
+    mocks.fetchCounterparties.mockResolvedValue([]);
+    mocks.fetchOperatingProfile.mockResolvedValue(null);
+  });
+
+  it("exposes 6 options for outside and first 5 for upward, coercing direct-payment to other and clearing advance fields", async () => {
+    const { scope, bindings } = setupCreatePage();
+    try {
+      expect(bindings.applicationType.value).toBe("outside");
+      expect(bindings.contractTypeOptions.value.map((o) => o.value)).toEqual([
+        "material_purchase",
+        "equipment_rental",
+        "labor_subcontract",
+        "professional_subcontract",
+        "other",
+        "general_direct_payment"
+      ]);
+      expect(bindings.contractTypeOptions.value.map((o) => o.label)).toEqual([
+        "材料采购合同",
+        "设备租赁合同",
+        "劳务分包合同",
+        "专业分包合同",
+        "其他合同",
+        "直接付款合同"
+      ]);
+
+      // Advance allowed on "other", cleared on "general_direct_payment"
+      bindings.contractTypeKey.value = "other";
+      bindings.advanceAllowed.value = true;
+      bindings.advanceLimitYuan.value = "50000";
+      bindings.advanceTermsSummary.value = "签约后预付";
+      await nextTick();
+      expect(bindings.advanceAllowed.value).toBe(true);
+
+      bindings.contractTypeKey.value = "general_direct_payment";
+      await nextTick();
+      expect(bindings.advanceAllowed.value).toBe(false);
+      expect(bindings.advanceLimitYuan.value).toBe("");
+      expect(bindings.advanceTermsSummary.value).toBe("");
+
+      // Switching to upward drops direct-payment and coerces to "other"
+      bindings.applicationType.value = "upward";
+      await nextTick();
+      expect(bindings.contractTypeOptions.value.map((o) => o.value)).toEqual([
+        "material_purchase",
+        "equipment_rental",
+        "labor_subcontract",
+        "professional_subcontract",
+        "other"
+      ]);
+      expect(bindings.contractTypeKey.value).toBe("other");
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("normalizes legacy general_settlement and generic_contract drafts to canonical other on edit load", async () => {
+    routeState.query = { editId: "app-legacy-1" };
+    mocks.getDetail.mockResolvedValue({
+      id: "app-legacy-1",
+      applicationCode: "BW-2026-009",
+      paperContractNumber: null,
+      applicationType: "outside",
+      project: { id: "proj-1", name: "测试项目", code: "XM-01", isActive: true },
+      contractTypeKey: "general_settlement",
+      contractName: "历史通用结算合同",
+      affiliateAssignmentId: "aff-1",
+      affiliateNameSnapshot: "施工企业A",
+      affiliateCreditCodeSnapshot: null,
+      counterpartyName: "协作单位B",
+      counterpartyVersionId: null,
+      counterpartyContactName: null,
+      counterpartyContactPhone: null,
+      counterpartyBankName: null,
+      counterpartyBankAccountName: null,
+      counterpartyBankAccountNo: null,
+      companyEntityId: null,
+      companyEntityNameSnapshot: null,
+      companyEntityCreditCodeSnapshot: null,
+      amountNature: "fixed",
+      amountCents: "1000000",
+      taxRateBps: 900,
+      summary: "摘要",
+      paymentTermsSummary: "按期结算",
+      advanceAllowed: true,
+      advanceLimitCents: "100000",
+      advanceTermsSummary: "预付10%",
+      status: "draft",
+      applicantUserId: "u1",
+      applicantName: "经办人",
+      applicantRoleKey: "contract_staff",
+      draftFiles: [],
+      signedFiles: [],
+      approvalInstance: null,
+      ownerContractRisk: {
+        status: "clear",
+        ownerContractAmountCents: "0",
+        downstreamContractAmountCents: "0",
+        excessAmountCents: "0",
+        requiresExplicitConfirmation: false,
+        message: ""
+      },
+      reviewContext: { canReview: false, isLastApprovalNode: false, isSelfReview: false },
+      availableActions: ["edit"]
+    });
+
+    const { scope, bindings } = setupCreatePage();
+    try {
+      await bindings.loadInitialData();
+      expect(bindings.contractTypeKey.value).toBe("other");
+      expect(bindings.advanceAllowed.value).toBe(true);
+    } finally {
+      scope.stop();
+    }
+  });
+});

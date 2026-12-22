@@ -7,6 +7,7 @@ import type {
 import {
   formatPlanMoney,
   isUncappedDirectPaymentSource,
+  paymentPlanContractTypeLabel,
   paymentPlanSourceLabel,
   resolveAffiliateCandidateKey,
   safeBigInt
@@ -101,7 +102,13 @@ const filteredOurCandidates = computed(() => {
       return false;
     }
     if (!kw) return true;
-    const text = [item.code, item.name, item.payeeName, item.contractTypeKey].join(" ").toLowerCase();
+    const text = [
+      item.code,
+      item.name,
+      item.payeeName,
+      item.contractTypeKey,
+      paymentPlanContractTypeLabel(item.contractTypeKey)
+    ].join(" ").toLowerCase();
     return text.includes(kw);
   });
 });
@@ -114,7 +121,13 @@ const filteredAffiliateCandidates = computed(() => {
       return false;
     }
     if (!kw) return true;
-    const text = [item.code, item.name, item.payeeName, item.contractTypeKey].join(" ").toLowerCase();
+    const text = [
+      item.code,
+      item.name,
+      item.payeeName,
+      item.contractTypeKey,
+      paymentPlanContractTypeLabel(item.contractTypeKey)
+    ].join(" ").toLowerCase();
     return text.includes(kw);
   });
 });

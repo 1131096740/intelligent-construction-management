@@ -17,10 +17,15 @@
         </label>
         <label><span class="field-label">合同类型<span class="required-mark" aria-hidden="true">*</span></span>
           <t-select
-            v-model="form.contractTypeKey"
+            :model-value="form.contractTypeKey"
             :options="visibleContractTypeOptions"
             :disabled="disabled || Boolean(contractTypeLocked)"
+            @change="onContractTypeChange"
           />
+          <span
+            v-if="isDirectPayment"
+            class="supporting"
+          >直接付款合同不办理结算，生效后按合同付款约定直接申请付款</span>
         </label>
         <label><span class="field-label">合同关系<span class="required-mark" aria-hidden="true">*</span></span>
           <t-select
@@ -216,7 +221,7 @@
             message="无固定总价（按实结算）：不填写固定合同总额，系统不写入 ¥0.00、不计入固定合同总额小计；下方合同清单可选填单价（数量可留空）或直接留空。"
           />
           <label
-            v-if="isInLedger"
+            v-if="isInLedger && !isDirectPayment"
           >预付款固定上限（元，选填）
             <t-input-number
               :model-value="form.advanceLimitYuan ?? undefined"
@@ -230,7 +235,7 @@
             />
           </label>
           <span
-            v-if="isInLedger"
+            v-if="isInLedger && !isDirectPayment"
             class="supporting"
           >无固定总价合同默认禁止发起合同预付款；若合同明确约定固定预付款上限，填写后将按该上限控制累计预付款。</span>
         </div>
@@ -348,7 +353,7 @@
     </t-card>
 
     <t-card
-      title="结算与付款约定"
+      :title="isDirectPayment ? '付款约定' : '结算与付款约定'"
       :bordered="true"
       class="full"
     >
@@ -357,12 +362,13 @@
           <t-input
             v-model="form.settlementMethod"
             :disabled="disabled"
-            placeholder="例如按验收数量据实结算"
+            :placeholder="isDirectPayment ? '直接付款合同不办理结算，可留空' : '例如按验收数量据实结算'"
           />
         </label>
         <label>付款约定说明 <t-textarea
           v-model="form.paymentTermsText"
           :disabled="disabled"
+          :placeholder="isDirectPayment ? '请填写按合同直接付款的触发条件、比例或金额约定' : ''"
         /></label>
       </div>
     </t-card>
@@ -424,7 +430,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { formatNotionBillMoney, hasBillPrice, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
+import { formatNotionBillMoney, hasBillPrice, isDirectPaymentContract, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
 import { toastError } from "../../../lib/feedback-toast";
 import {
   searchSimpleContractCompanies,
@@ -492,14 +498,23 @@ const relationships = computed(() => {
   ];
 });
 const visibleContractTypeOptions = computed(() => {
-  if (props.mode === "takeover") {
-    return contractTypeOptions.filter(option => option.value !== "change_supplement");
+  const baseOptions =
+    props.mode !== "takeover" && form.value.contractTypeKey === "change_supplement"
+      ? contractTypeOptions
+      : contractTypeOptions.filter(option => option.value !== "change_supplement");
+  if (isUpward.value) {
+    return baseOptions.filter(option => !isDirectPaymentContract(option.value));
   }
-  if (form.value.contractTypeKey === "change_supplement") {
-    return contractTypeOptions;
-  }
-  return contractTypeOptions.filter(option => option.value !== "change_supplement");
+  return baseOptions;
 });
+const isDirectPayment = computed(() => isDirectPaymentContract(form.value.contractTypeKey));
+function onContractTypeChange(value: unknown) {
+  if (props.disabled || typeof value !== "string") return;
+  form.value.contractTypeKey = value as SimpleContractForm["contractTypeKey"];
+  if (isDirectPaymentContract(value)) {
+    form.value.advanceLimitYuan = null;
+  }
+}
 const usePartyASelect = computed(() =>
   form.value.contractRelationship === "in_ledger" && props.partyAOptions !== undefined
 );

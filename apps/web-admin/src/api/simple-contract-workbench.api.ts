@@ -5,8 +5,13 @@ import type {
 } from "./contract-workbench.api";
 import { formatApiErrorMessage } from "./error-message";
 
-import type { NotionBillDocument } from "@jiangkong/shared-domain";
+import type { CanonicalContractTypeKey, NotionBillDocument } from "@jiangkong/shared-domain";
 export type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "@jiangkong/shared-domain";
+
+export type SimpleContractTypeKey =
+  | CanonicalContractTypeKey
+  | "generic"
+  | "change_supplement";
 
 export interface SimpleContractParty {
   companyId?: string | null;
@@ -23,7 +28,7 @@ export type SimpleContractAmountNature = "fixed" | "uncapped";
 export interface SimpleContractForm {
   contractName: string;
   contractNo: string;
-  contractTypeKey: ContractHtmlTemplateKey;
+  contractTypeKey: SimpleContractTypeKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
   amountNature?: SimpleContractAmountNature;
   advanceLimitYuan?: number | null;

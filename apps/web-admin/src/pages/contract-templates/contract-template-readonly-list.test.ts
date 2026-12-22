@@ -58,7 +58,7 @@ vi.mock("../../components/SensitiveActionDialog.vue", () => ({
 }));
 
 const templateKeys = ["material_purchase", "equipment_rental", "labor_subcontract", "generic", "change_supplement"] as const;
-const labels = ["材料采购合同", "设备租赁合同", "劳务分包合同", "通用合同", "变更与补充协议"];
+const labels = ["材料采购合同", "设备租赁合同", "劳务分包合同", "其他合同", "变更与补充协议"];
 const templates: ContractRichTemplateDefinition[] = templateKeys.map((key, index) => ({
   key, builtInTitle: labels[index], customized: true, revision: 2,
   content: { title: labels[index], introduction: "合同开头样稿", clauses: [["条款标题", "条款内容"]], signatureNote: "双方签署" }

@@ -174,7 +174,7 @@ export const paymentCreateSourceOptions: PaymentCreateSourceOption[] = [
 export const affiliatePaymentCreateSourceOptions: PaymentCreateSourceOption[] = [
   { value: "affiliate_settlement_fact", label: "表外合同已确认结算" },
   { value: "signed_settlement", label: "已签结算最近确认一期" },
-  { value: "affiliate_direct_payment", label: "表外通用直接付款（无结算）" }
+  { value: "affiliate_direct_payment", label: "表外直接付款（无结算）" }
 ];
 
 export const DEFAULT_PAYMENT_LEDGER_SORT: PersonalTableSort = {

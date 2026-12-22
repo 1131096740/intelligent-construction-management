@@ -59,12 +59,23 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).not.toContain('operationAllowed = latest.readiness.canSaveDraft;\n  if (!operationAllowed) throw new Error("当前历史合同不可从工作台导出清单');
   });
 
-  it("exposes professional_subcontract in shared step-1 contract type options for takeover without blocking opening settlement", () => {
-    expect(contractTypeOptions.filter(option => option.value !== "change_supplement")).toContainEqual({
+  it("exposes unified 6 contract types for takeover, allows opening settlement on other, and locks settled=0 only on direct-payment", () => {
+    const mainOptions = contractTypeOptions.filter(option => option.value !== "change_supplement");
+    expect(mainOptions).toContainEqual({
       label: "专业分包",
       value: "professional_subcontract"
     });
-    expect(page).toContain('const isGenericContract = computed(() => ["generic", "generic_contract", "other"].includes(form.value.contractTypeKey as string));');
+    expect(mainOptions).toContainEqual({
+      label: "其他合同",
+      value: "other"
+    });
+    expect(mainOptions).toContainEqual({
+      label: "直接付款合同",
+      value: "general_direct_payment"
+    });
+    expect(page).toContain("const isDirectPaymentContractType = computed(() => isDirectPaymentContract(form.value.contractTypeKey));");
+    expect(page).toContain("（直接付款合同不适用）");
+    expect(page).not.toContain('["generic", "generic_contract", "other"].includes(form.value.contractTypeKey as string)');
   });
 
   it("supports deleting pristine drafts, abandoning returned takeovers, and browsing the ended view", () => {

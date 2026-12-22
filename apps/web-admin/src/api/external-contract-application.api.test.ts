@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  EXTERNAL_CONTRACT_TYPE_LABELS,
   getExternalContractApplicationDetail,
   listExternalContractApplications,
   reviewExternalContractApplication
@@ -358,5 +359,12 @@ describe("external contract application API normalizers", () => {
       expectedNodeIndex: 3,
       ownerContractRiskConfirmed: true
     });
+  });
+
+  it("maps canonical and legacy external contract type keys to unified Chinese labels", () => {
+    expect(EXTERNAL_CONTRACT_TYPE_LABELS.other).toBe("其他合同");
+    expect(EXTERNAL_CONTRACT_TYPE_LABELS.generic_contract).toBe("其他合同");
+    expect(EXTERNAL_CONTRACT_TYPE_LABELS.general_settlement).toBe("其他合同");
+    expect(EXTERNAL_CONTRACT_TYPE_LABELS.general_direct_payment).toBe("直接付款合同");
   });
 });

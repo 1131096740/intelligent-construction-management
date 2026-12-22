@@ -1792,6 +1792,7 @@ export type ProjectAffiliateContractType =
   | "equipment_rental"
   | "labor_subcontract"
   | "professional_subcontract"
+  | "other"
   | "general_settlement"
   | "general_direct_payment";
 
@@ -1928,9 +1929,17 @@ export interface ConfirmProjectAffiliateBusinessFactPayload {
   selfConfirmReason?: string;
 }
 
+export type ProjectAffiliateCompanyContractType =
+  | "material_purchase"
+  | "equipment_rental"
+  | "labor_subcontract"
+  | "professional_subcontract"
+  | "other";
+
 export interface ProjectAffiliateCompanyContractReadModel {
   id: string;
   projectId: string;
+  contractType?: ProjectAffiliateCompanyContractType | string | null;
   contractReference: string;
   contractName: string;
   signedAt: string;
@@ -1973,6 +1982,7 @@ export interface ProjectAffiliateCompanyContractsReadModel {
 }
 
 export interface RecordProjectAffiliateCompanyContractPayload {
+  contractType?: ProjectAffiliateCompanyContractType;
   contractReference: string;
   contractName: string;
   signedAt: string;
@@ -1986,6 +1996,7 @@ export interface RecordProjectAffiliateCompanyContractPayload {
 
 export interface RecordProjectAffiliateCompanyContractWithUploadInput<TContext> {
   form: {
+    contractType?: ProjectAffiliateCompanyContractType | string;
     contractReference: string;
     contractName: string;
     signedAt: string;
@@ -2004,6 +2015,7 @@ export interface RecordProjectAffiliateCompanyContractWithUploadInput<TContext> 
 
 export interface ProjectAffiliateCompanyContractRecordSubmission {
   projectId: string;
+  contractType: ProjectAffiliateCompanyContractType;
   contractReference: string;
   contractName: string;
   signedAt: string;

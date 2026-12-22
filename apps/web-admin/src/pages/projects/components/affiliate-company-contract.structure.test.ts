@@ -1142,4 +1142,20 @@ describe("affiliate-company offline contract panel", () => {
       scope.stop();
     }
   });
+
+  it("exposes 5 upward contract types (without direct-payment) in form, desktop table, and mobile facts", () => {
+    expect(source).toContain("UPWARD_CONTRACT_TYPE_KEYS");
+    expect(source).toContain('v-model="form.contractType"');
+    expect(source).toContain(':options="upwardContractTypeOptions"');
+    expect(source).toContain('{ key: "contractType", label: "合同类型"');
+    expect(source).toContain("schemaVersion: 2");
+    expect(source).toContain('key: "contractType", label: "合同类型", value: contractTypeLabel(row.contractType)');
+
+    const { bindings, scope } = setupPanel();
+    try {
+      expect((bindings.form.value as Record<string, unknown>).contractType).toBe("other");
+    } finally {
+      scope.stop();
+    }
+  });
 });

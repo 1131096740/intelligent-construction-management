@@ -1,4 +1,4 @@
-import { hasBillPrice, normalizeNotionBill, notionBillTaxRates } from "@jiangkong/shared-domain";
+import { hasBillPrice, normalizeContractTypeKey, normalizeNotionBill, notionBillTaxRates } from "@jiangkong/shared-domain";
 import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
@@ -7,7 +7,7 @@ import {
   getRichBody, importSimpleBillXlsx, listSimpleContractProjects, saveSimpleContractWorkbench, SimpleWorkbenchApiError,
   submitRichContractForApproval, uploadSimpleContractFile,
   type SimpleContractFile, type SimpleContractFilePurpose, type SimpleContractForm, type SimpleContractSave,
-  type SimpleContractWorkbench, type SimpleOriginalContractSummary
+  type SimpleContractTypeKey, type SimpleContractWorkbench, type SimpleOriginalContractSummary
 } from "../../../api/simple-contract-workbench.api";
 import { fetchContractDetail, saveBlob } from "../../../api/core-flow-read.api";
 import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
@@ -110,17 +110,44 @@ async function submitWithCapability(
 }
 
 export const editableDraftStates = ["draft"];
-export const contractTypeOptions: Array<{ label: string; value: ContractHtmlTemplateKey }> = [
+export const contractTypeOptions: Array<{ label: string; value: SimpleContractTypeKey }> = [
   { label: "材料采购", value: "material_purchase" }, { label: "设备租赁", value: "equipment_rental" },
   { label: "劳务分包", value: "labor_subcontract" }, { label: "专业分包", value: "professional_subcontract" },
-  { label: "通用合同", value: "generic" }, { label: "变更补充协议", value: "change_supplement" }
+  { label: "其他合同", value: "other" }, { label: "直接付款合同", value: "general_direct_payment" },
+  { label: "变更补充协议", value: "change_supplement" }
 ];
 
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
+function resolveRichBodyTemplateKey(
+  contractTypeKey: string | null | undefined
+): ContractHtmlTemplateKey {
+  switch (contractTypeKey) {
+    case "material_purchase":
+    case "equipment_rental":
+    case "labor_subcontract":
+    case "professional_subcontract":
+    case "change_supplement":
+      return contractTypeKey;
+    default:
+      return "generic";
+  }
+}
+
+function normalizeFormContractTypeKey(
+  typeKey: string | null | undefined,
+  relationship?: SimpleContractForm["contractRelationship"]
+): SimpleContractTypeKey {
+  if (typeKey === "change_supplement") return "change_supplement";
+  const mappedRelationship =
+    relationship === "upward" ? "upward" : relationship === "affiliate" ? "outside" : "inside";
+  return normalizeContractTypeKey(typeKey, { relationship: mappedRelationship }) ?? "other";
+}
+
 function newForm(typeKey: string, change: boolean): SimpleContractForm {
-  const selected = contractTypeOptions.find(option => option.value === typeKey);
-  const contractTypeKey = change ? "change_supplement" : selected?.value ?? "generic";
+  const contractTypeKey: SimpleContractTypeKey = change
+    ? "change_supplement"
+    : normalizeFormContractTypeKey(typeKey, "in_ledger");
   return {
     contractName: "", contractNo: "", contractTypeKey,
     contractRelationship: "in_ledger",
@@ -254,7 +281,12 @@ export function useSimpleContractWorkbench() {
     snapshot.value = value;
     originalContractInfo.value = value.originalContract ?? null;
     projectId.value = value.contract.projectId;
-    form.value = { ...value.form, partyA: { ...value.form.partyA }, partyB: { ...value.form.partyB } };
+    form.value = {
+      ...value.form,
+      contractTypeKey: normalizeFormContractTypeKey(value.form.contractTypeKey, value.form.contractRelationship),
+      partyA: { ...value.form.partyA },
+      partyB: { ...value.form.partyB }
+    };
     const bill = normalizeNotionBill(value.notionBill, value.form.taxRatePercent);
     savedSignature.value = JSON.stringify([projectId.value, form.value, bill]);
     notionBill.value = bill;
@@ -531,7 +563,10 @@ export function useSimpleContractWorkbench() {
     if (!saved) return;
     if (!richBody.value) {
       await run("generate", async () => {
-        const result = await generateInitialBodyWithCapability(id.value, form.value.contractTypeKey);
+        const result = await generateInitialBodyWithCapability(
+          id.value,
+          resolveRichBodyTemplateKey(form.value.contractTypeKey)
+        );
         bodySaved(result.document, result.formChangedSinceGenerate);
       });
     }

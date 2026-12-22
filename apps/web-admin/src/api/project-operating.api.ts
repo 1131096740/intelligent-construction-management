@@ -1,8 +1,11 @@
-import type {
-  BusinessEntryValidationResult,
-  DraftLedgerView,
-  OperatingProjectionExportFilters,
-  OperatingProjectionExportKind
+import {
+  isUpwardContractTypeKey,
+  normalizeContractTypeKey,
+  type BusinessEntryValidationResult,
+  type DraftLedgerView,
+  type OperatingProjectionExportFilters,
+  type OperatingProjectionExportKind,
+  type UpwardContractTypeKey
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
@@ -838,11 +841,24 @@ function normalizeAffiliateCompanyContractRecord<TContext>(
   if (!(file instanceof Blob)) {
     throw new Error("请上传已由双方线下签署的正式合同文件");
   }
+  const rawContractType =
+    typeof input.form.contractType === "string" ? input.form.contractType.trim() : "";
+  let contractType: UpwardContractTypeKey = "other";
+  if (rawContractType) {
+    const normalized = normalizeContractTypeKey(rawContractType, {
+      relationship: "upward"
+    });
+    if (!normalized || !isUpwardContractTypeKey(normalized)) {
+      throw new Error("对上合同不支持直接付款合同，请选择有效的合同类型");
+    }
+    contractType = normalized;
+  }
   return {
     projectId: requiredAffiliateCompanyContractRecordText(
       projectId,
       "当前项目"
     ),
+    contractType,
     contractReference: requiredAffiliateCompanyContractRecordText(
       input.form.contractReference,
       "线下合同编号"
@@ -918,6 +934,7 @@ async function executeAffiliateCompanyContractRecord(
     throw new Error("线下合同登记上下文已失效，请重新读取当前项目");
   }
   return recordProjectAffiliateCompanyContract(projectId, {
+    contractType: submission.contractType,
     contractReference: submission.contractReference,
     contractName: submission.contractName,
     signedAt: submission.signedAt,

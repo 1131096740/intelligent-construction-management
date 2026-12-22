@@ -124,7 +124,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
   },
   {
     id: "contract_generic_contract",
-    title: "新合同审批（通用合同）",
+    title: "新合同审批（其他合同/直接付款合同）",
     businessType: "新合同",
     status: "readonly",
     nodes: [
@@ -137,7 +137,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     ],
     guardrails: [
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
-      "只有通用合同经过综合部主管审批",
+      "其他合同与直接付款合同经过综合部主管审批",
       "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
@@ -182,7 +182,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
   },
   {
     id: "payment",
-    title: "合同付款审批（劳务/专业分包/通用合同）",
+    title: "合同付款审批（劳务/专业分包/其他/直接付款合同）",
     businessType: "付款",
     status: "readonly",
     nodes: [
