@@ -203,14 +203,14 @@ describe("SignedSettlementOperatingSourceAdapter", () => {
     );
   });
 
-  it("does not project a confirmed settlement for a contract type without settlement cost", async () => {
+  it("does not project a confirmed settlement for a direct-payment contract type without settlement cost", async () => {
     const { tx } = fixture();
     tx.signedContractSettlement.findUnique.mockResolvedValue(
       signedSettlement({
         confirmedContractSource: {
           sourceRecordId: "contract-version-1",
           sourceVersion: 1,
-          contractTypeKey: "generic_contract",
+          contractTypeKey: "general_direct_payment",
           counterpartyVersionId: "counterparty-version-1",
           payerKind: "participating_company",
           payerVersionId: "company-version-1"
@@ -226,6 +226,38 @@ describe("SignedSettlementOperatingSourceAdapter", () => {
         sourceBusinessId: "signed-settlement-1"
       })
     ).resolves.toBeNull();
+  });
+
+  it("projects a confirmed downstream 'other' contract settlement to other_project_cost", async () => {
+    const { tx } = fixture();
+    tx.signedContractSettlement.findUnique.mockResolvedValue(
+      signedSettlement({
+        confirmedContractSource: {
+          sourceRecordId: "contract-version-other",
+          sourceVersion: 1,
+          contractTypeKey: "other",
+          counterpartyVersionId: "counterparty-version-1",
+          payerKind: "participating_company",
+          payerVersionId: "company-version-1"
+        }
+      })
+    );
+    const adapter = new SignedSettlementOperatingSourceAdapter();
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE,
+      sourceBusinessId: "signed-settlement-1"
+    });
+    expect(snapshot).not.toBeNull();
+    const fact = adapter.toOperatingFactInput(snapshot!);
+    expect(fact.input.impacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          impactKind: "confirmed_cost",
+          costCategoryCode: "other_project_cost"
+        })
+      ])
+    );
   });
 
   it("reads every confirmed supported contract kind for replay", async () => {

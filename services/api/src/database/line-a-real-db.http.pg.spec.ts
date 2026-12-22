@@ -213,9 +213,9 @@ run("line A contract candidate on real PostgreSQL and HTTP", () => {
     };
     await owner.contractVersion.createMany({ data: [
       { id: ids.versionA, contractId: ids.contractA, versionNo: 1, ...versionBase },
-      { id: ids.versionB, contractId: ids.contractB, versionNo: 1, ...versionBase },
+      { id: ids.versionB, contractId: ids.contractB, versionNo: 1, ...versionBase, settlementMode: "direct_payment" },
       { id: ids.versionC, contractId: ids.contractC, versionNo: 1, ...versionBase,
-        amountCents: 0n, amountLimitType: "unlimited", pricingNature: "framework" },
+        amountCents: 0n, amountLimitType: "unlimited", pricingNature: "framework", settlementMode: "direct_payment" },
       { id: ids.versionD, contractId: ids.contractD, versionNo: 1, ...versionBase },
       { id: ids.versionE, contractId: ids.contractE, versionNo: 1, ...versionBase },
       { id: ids.versionF, contractId: ids.contractF, versionNo: 1, ...versionBase },

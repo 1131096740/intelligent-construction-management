@@ -561,7 +561,7 @@ describe("PaymentPlan downstream execution, PDF redaction, auth, SMS, nav, and d
               lineNo: 3,
               contractName: "表外脚手架合同",
               payeeName: "宏达架业",
-              sourceTypeLabel: "施工企业通用直接付款",
+              sourceTypeLabel: "施工企业直接付款",
               plannedPayerAccountName: null,
               requestedAmountText: "50,000.00 元",
               paymentMatterOrRemark: "月度租赁"

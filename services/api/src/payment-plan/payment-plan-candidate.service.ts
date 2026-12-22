@@ -2,6 +2,8 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import { Prisma } from "@prisma/client";
 import {
   canPerform,
+  isDirectPaymentContract,
+  isSettlementRequiredContract,
   resolvePaymentPlanBalanceVisibility,
   type PaymentPlanAffiliateCandidate,
   type PaymentPlanAffiliateSourceType,
@@ -507,7 +509,7 @@ export class PaymentPlanCandidateService {
         null;
 
       const isDirectPaymentMode =
-        version.settlementMode === "direct_payment" ||
+        isDirectPaymentContract(contract.contractTypeKey, version.settlementMode) ||
         (contract.contractTypeKey === "generic_contract" &&
           version.settlementMode !== "settlement_required");
 
@@ -527,6 +529,7 @@ export class PaymentPlanCandidateService {
             ineligibleReason = "合同结算方式尚未由合同部主管确认，暂不可直接付款";
           }
         } else if (
+          isSettlementRequiredContract(contract.contractTypeKey, version.settlementMode) ||
           SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? "") ||
           version.settlementMode === "settlement_required"
         ) {
@@ -830,8 +833,8 @@ export class PaymentPlanCandidateService {
       const paidAmountCents = paidByLedger.get(ledgerId) ?? 0n;
       const inTransitAmountCents = inTransitByLedger.get(ledgerId) ?? 0n;
 
-      const isDirectPaymentContract =
-        original.contractType === "general_direct_payment" ||
+      const isDirectAffiliateContract =
+        isDirectPaymentContract(original.contractType) ||
         original.contractType === "generic_contract";
 
       let lockedSourceType: PaymentPlanAffiliateSourceType;
@@ -845,7 +848,7 @@ export class PaymentPlanCandidateService {
       } else if (ledgerSettlementFacts.length > 0) {
         lockedSourceType = "affiliate_settlement_fact";
         affiliateSettlementFactId = ledgerSettlementFacts[0].id;
-      } else if (isDirectPaymentContract) {
+      } else if (isDirectAffiliateContract) {
         lockedSourceType = "affiliate_direct_payment";
       } else {
         // 表外严禁预付款：非直接付款类表外合同无已确认结算时标记不可选

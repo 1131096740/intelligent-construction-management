@@ -24,10 +24,14 @@ describe("contract settlement capacity", () => {
   );
 
   it("fails closed for general, missing, and unknown contract types", () => {
-    expect(() => assertSettlementContractType("generic_contract")).toThrow("通用合同直接按冻结付款条款申请付款，不办理结算");
+    expect(() => assertSettlementContractType("other")).not.toThrow();
+    expect(() => assertSettlementContractType("other", "settlement_required")).not.toThrow();
+    expect(() => assertSettlementContractType("other", "direct_payment")).toThrow("直接付款合同按合同约定申请付款，不办理结算");
+    expect(() => assertSettlementContractType("general_direct_payment")).toThrow("直接付款合同按合同约定申请付款，不办理结算");
+    expect(() => assertSettlementContractType("generic_contract")).toThrow("直接付款合同按合同约定申请付款，不办理结算");
     expect(() => assertSettlementContractType(null)).toThrow(BadRequestException);
     expect(() => assertSettlementContractType(undefined)).toThrow(BadRequestException);
-    expect(() => assertSettlementContractType("other")).toThrow("合同类型未明确或不支持结算");
+    expect(() => assertSettlementContractType("unknown_type")).toThrow("合同类型未明确或不支持结算");
   });
 
   it("allows exactly the current contract cap and rejects one cent over it", () => {

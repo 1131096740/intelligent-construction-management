@@ -305,7 +305,12 @@ export class SettlementFrozenDocumentService {
     }
     const contractTypeKey = contract.contractTypeKey;
     const materialRoute = ["material_purchase", "equipment_rental"].includes(contractTypeKey);
-    const laborRoute = ["labor_subcontract", "professional_subcontract"].includes(contractTypeKey);
+    const laborRoute = [
+      "labor_subcontract",
+      "professional_subcontract",
+      "other",
+      "general_settlement"
+    ].includes(contractTypeKey);
     if ((!materialRoute && !laborRoute) ||
       (materialRoute && draft.fieldReviewerRoleKey !== "material_staff") ||
       (laborRoute && !["engineering_foreman", "engineering_tech"].includes(draft.fieldReviewerRoleKey ?? ""))) {

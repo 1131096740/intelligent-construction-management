@@ -25,6 +25,8 @@ import { Prisma, type PaymentRequest } from "@prisma/client";
 import {
   directPaymentAmountNature,
   isContractSettlementMode,
+  isDirectPaymentContract,
+  isSettlementRequiredContract,
   SettlementStatus
 } from "@jiangkong/shared-domain";
 import {
@@ -730,13 +732,22 @@ async function submitPaymentRequest(
   if (!settlementContract) {
     throw new NotFoundException("未找到关联合同，请刷新合同台账后重试");
   }
-  if (!SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(settlementContract.contractTypeKey ?? "")) {
-    throw new BadRequestException("该合同类型应从合同已冻结的付款阶段发起付款");
-  }
   const settlementContractVersion = await tx.contractVersion.findUnique({
     where: { id: settlement.contractVersionId },
-    select: { signingSubjectType: true, draftData: true }
+    select: { signingSubjectType: true, settlementMode: true, draftData: true }
   });
+  if (
+    !isSettlementRequiredContract(
+      settlementContract.contractTypeKey,
+      settlementContractVersion?.settlementMode
+    ) &&
+    !SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(settlementContract.contractTypeKey ?? "")
+  ) {
+    throw new BadRequestException("该合同类型应从合同已冻结的付款阶段发起付款");
+  }
+  if (settlementContractVersion?.settlementMode === "direct_payment") {
+    throw new BadRequestException("直接付款合同应按合同约定直接发起付款，不能从结算发起");
+  }
   const paymentSubjectType = paymentSubjectForSigningSubject(
     normalizedInput.paymentSubjectType,
     settlementContractVersion?.signingSubjectType,
@@ -855,17 +866,20 @@ async function createSignedSettlementPaymentRequest(
   if (contract.voidedAt) {
     throw new BadRequestException("关联合同已作废，不能发起付款申请");
   }
-  if (!SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? "")) {
-    throw new BadRequestException("该合同类型应从合同已冻结的付款阶段发起付款");
-  }
-
   const contractVersion = await tx.contractVersion.findFirst({
     where: { contractId: signedSettlement.contractId, status: "effective" },
     orderBy: { versionNo: "desc" },
-    select: { id: true, signingSubjectType: true, draftData: true }
+    select: { id: true, signingSubjectType: true, settlementMode: true, draftData: true }
   });
   if (!contractVersion) {
     throw new ConflictException("合同尚未归档生效，不能发起付款申请");
+  }
+  if (
+    isDirectPaymentContract(contract.contractTypeKey, contractVersion.settlementMode) ||
+    (!isSettlementRequiredContract(contract.contractTypeKey, contractVersion.settlementMode) &&
+      !SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? ""))
+  ) {
+    throw new BadRequestException("该合同类型应按合同约定直接发起付款");
   }
   const paymentTermsVersion = await tx.paymentTermsVersion.findFirst({
     where: { contractId: signedSettlement.contractId, contractVersionId: contractVersion.id, status: "effective" },
@@ -1011,7 +1025,10 @@ async function createContractDuePaymentRequest(
     if (contractVersion.settlementMode !== "direct_payment") {
       throw new BadRequestException("该合同已确认需要结算，应从生效结算发起付款");
     }
-  } else if (contract.contractTypeKey !== "generic_contract") {
+  } else if (
+    contract.contractTypeKey !== "generic_contract" &&
+    !isDirectPaymentContract(contract.contractTypeKey)
+  ) {
     throw new BadRequestException("该合同类型应从生效结算发起付款");
   }
   const textAgreement = !input.paymentTermsStageId &&
@@ -1195,6 +1212,8 @@ async function createContractAdvancePaymentRequest(
   }
   if (
     contract.contractTypeKey !== "generic_contract" &&
+    !isDirectPaymentContract(contract.contractTypeKey) &&
+    !isSettlementRequiredContract(contract.contractTypeKey, contractVersion.settlementMode) &&
     !SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? "")
   ) {
     throw new BadRequestException("请先明确合同类型，再发起预付款申请");
@@ -1281,7 +1300,7 @@ async function createContractAdvancePaymentRequest(
     // 第一期轻量版合同预付款（#559）：面向无结构化分期表的结算类合同，
     // 按有效合同总额（含已签补充协议）校验硬上限，并记录 30% 重点关注预警。
     if (
-      contractVersion.settlementMode === "direct_payment" ||
+      isDirectPaymentContract(contract.contractTypeKey, contractVersion.settlementMode) ||
       (contract.contractTypeKey === "generic_contract" &&
         contractVersion.settlementMode !== "settlement_required")
     ) {
@@ -1500,12 +1519,12 @@ async function createAffiliateDirectPaymentRequest(
     throw new BadRequestException("表外合同付款需求必须由施工企业对外支付，不能选择我方出纳主体");
   }
   if (!input.affiliateContractFactId) {
-    throw new BadRequestException("请选择已确认的通用直接付款表外合同后再发起申请");
+    throw new BadRequestException("请选择已确认的直接付款表外合同后再发起申请");
   }
   const paymentMatter = optionalTrimmedText(input.paymentMatter);
   const amountCalculationExplanation = optionalTrimmedText(input.amountCalculationExplanation);
   if (!paymentMatter || !amountCalculationExplanation) {
-    throw new BadRequestException("通用直接付款表外合同申请付款须填写本次付款事项和金额计算说明");
+    throw new BadRequestException("直接付款表外合同申请付款须填写本次付款事项和金额计算说明");
   }
   const contractFact = await tx.projectAffiliateContractFact.findUnique({
     where: { id: input.affiliateContractFactId }

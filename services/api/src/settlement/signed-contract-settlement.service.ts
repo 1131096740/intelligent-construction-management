@@ -2,7 +2,7 @@ import { signedReadWitnessKey } from "./signed-settlement-read-key";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
+import { isDirectPaymentContract, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { AuthService } from "../auth/auth.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
@@ -119,9 +119,22 @@ export class SignedContractSettlementService {
       const downstreamIds = options
         .filter((option) => option.kind === "downstream")
         .map((option) => option.id);
-      const upwardIds = await this.findHistoricalUpwardContractIds(tx, downstreamIds);
-      if (!upwardIds.size) return options;
-      return options.filter((option) => !(option.kind === "downstream" && upwardIds.has(option.id)));
+      const outsideFactIds = options
+        .filter((option) => option.kind === "outside_fact")
+        .map((option) => option.id);
+      const [upwardIds, directDownstreamIds, directOutsideFactIds] = await Promise.all([
+        this.findHistoricalUpwardContractIds(tx, downstreamIds),
+        this.findDirectPaymentDownstreamContractIds(tx, downstreamIds),
+        this.findDirectPaymentOutsideFactIds(tx, projectId, outsideFactIds)
+      ]);
+      if (!upwardIds.size && !directDownstreamIds.size && !directOutsideFactIds.size) {
+        return options;
+      }
+      return options.filter(
+        (option) =>
+          !(option.kind === "downstream" && (upwardIds.has(option.id) || directDownstreamIds.has(option.id))) &&
+          !(option.kind === "outside_fact" && directOutsideFactIds.has(option.id))
+      );
     });
   }
 
@@ -189,6 +202,7 @@ export class SignedContractSettlementService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.assertNotHistoricalUpwardAsDownstream(tx, contractKind, contractId);
+        await this.assertNotDirectPaymentContract(tx, projectId, contractKind, contractId);
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
           "signed_settlement_draft_save_v1", database, role, xid, backend, expires, projectId, actor,
@@ -664,6 +678,92 @@ export class SignedContractSettlementService {
     const upwardIds = await this.findHistoricalUpwardContractIds(tx, [contractId]);
     if (upwardIds.has(contractId)) {
       throw new BadRequestException("该合同为历史接管对上合同，不能按表内下游合同登记或读取结算");
+    }
+  }
+
+  private async findDirectPaymentDownstreamContractIds(
+    tx: Tx,
+    contractIds: string[]
+  ): Promise<Set<string>> {
+    const directIds = new Set<string>();
+    if (
+      !contractIds.length ||
+      typeof tx.contract?.findMany !== "function" ||
+      typeof tx.contractVersion?.findMany !== "function"
+    ) {
+      return directIds;
+    }
+    const [contracts, versions] = await Promise.all([
+      tx.contract.findMany({
+        where: { id: { in: contractIds } },
+        select: { id: true, contractTypeKey: true }
+      }),
+      tx.contractVersion.findMany({
+        where: { contractId: { in: contractIds }, status: "effective" },
+        orderBy: [{ contractId: "asc" }, { versionNo: "desc" }],
+        select: { contractId: true, settlementMode: true }
+      })
+    ]);
+    const modeByContract = new Map<string, string | null>();
+    for (const version of versions) {
+      if (!modeByContract.has(version.contractId)) {
+        modeByContract.set(version.contractId, version.settlementMode ?? null);
+      }
+    }
+    for (const contract of contracts) {
+      const mode = modeByContract.get(contract.id) ?? null;
+      if (isDirectPaymentContract(contract.contractTypeKey, mode)) {
+        directIds.add(contract.id);
+      }
+    }
+    return directIds;
+  }
+
+  private async findDirectPaymentOutsideFactIds(
+    tx: Tx,
+    projectId: string,
+    ledgerIds: string[]
+  ): Promise<Set<string>> {
+    const directIds = new Set<string>();
+    if (
+      !ledgerIds.length ||
+      typeof tx.projectAffiliateContractFact?.findMany !== "function"
+    ) {
+      return directIds;
+    }
+    const facts = await tx.projectAffiliateContractFact.findMany({
+      where: {
+        projectId,
+        ledgerId: { in: ledgerIds },
+        entryKind: "original",
+        status: "confirmed"
+      },
+      select: { ledgerId: true, contractType: true }
+    });
+    for (const fact of facts) {
+      if (isDirectPaymentContract(fact.contractType)) {
+        directIds.add(fact.ledgerId);
+      }
+    }
+    return directIds;
+  }
+
+  private async assertNotDirectPaymentContract(
+    tx: Tx,
+    projectId: string,
+    contractKind: SignedContractKind,
+    contractId: string
+  ) {
+    if (contractKind === "downstream") {
+      const directIds = await this.findDirectPaymentDownstreamContractIds(tx, [contractId]);
+      if (directIds.has(contractId)) {
+        throw new BadRequestException("直接付款合同按合同约定申请付款，不办理结算");
+      }
+    } else if (contractKind === "outside_fact") {
+      const directIds = await this.findDirectPaymentOutsideFactIds(tx, projectId, [contractId]);
+      if (directIds.has(contractId)) {
+        throw new BadRequestException("直接付款合同按合同约定申请付款，不办理结算");
+      }
     }
   }
 

@@ -69,7 +69,9 @@ export const SETTLEMENT_PAYMENT_CONTRACT_TYPES = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "other",
+  "general_settlement"
 ]);
 
 export const REMAINDER_WITHDRAWAL_SOURCE_TYPES = new Set([
