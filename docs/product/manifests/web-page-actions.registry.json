@@ -4742,6 +4742,30 @@
       ]
     },
     {
+      "id": "project-operating-profile.adjust-construction-enterprise-effective-date",
+      "usage": "page_action",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "confirmAdjustEffectiveDate"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "profile.canManageMasterData"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
+          "name": "adjustProjectConstructionEnterpriseEffectiveDate"
+        }
+      ]
+    },
+    {
       "id": "project-operating-profile.deactivate-participating-company",
       "usage": "page_action",
       "routePaths": [

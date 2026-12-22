@@ -57,6 +57,7 @@ import {
   CONSTRUCTION_ENTERPRISE_FEE_SOURCE_TYPE
 } from "./project-construction-enterprise-fee-operating-source.adapter";
 import { readAffiliateSnapshot } from "../operating-ledger/formal-operating-source.helpers";
+import type { AdjustProjectConstructionEnterpriseEffectiveDateDto } from "./dto/adjust-project-construction-enterprise-effective-date.dto";
 import type { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
 import type { AssignProjectSelfOperatedGeneralContractorDto } from "./dto/assign-project-self-operated-general-contractor.dto";
 import type { ConfirmProjectUpstreamSettlementDto } from "./dto/confirm-project-upstream-settlement.dto";
@@ -125,6 +126,7 @@ import {
 } from "./project-operating-read";
 import { recordProxyPayment } from "./project-proxy-payment";
 import {
+  adjustConstructionEnterpriseEffectiveDate,
   assignAffiliate,
   assignSelfOperatedGeneralContractor,
   getAffiliateMappingReport,
@@ -420,6 +422,19 @@ export class ProjectService {
     input: AssignProjectAffiliateDto
   ) {
     return assignAffiliate(this.dependencies, projectId, actorUserId, input);
+  }
+
+  async adjustConstructionEnterpriseEffectiveDate(
+    projectId: string,
+    actorUserId: string,
+    input: AdjustProjectConstructionEnterpriseEffectiveDateDto
+  ) {
+    return adjustConstructionEnterpriseEffectiveDate(
+      this.dependencies,
+      projectId,
+      actorUserId,
+      input
+    );
   }
 
   async assignSelfOperatedGeneralContractor(

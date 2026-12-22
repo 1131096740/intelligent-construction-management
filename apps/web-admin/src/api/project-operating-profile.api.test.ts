@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addProjectParticipatingCompany,
+  adjustProjectConstructionEnterpriseEffectiveDate,
   assignProjectConstructionEnterprise,
   assignProjectSelfOperatedGeneralContractor,
   deactivateProjectParticipatingCompany,
@@ -36,6 +37,10 @@ describe("project operating profile api", () => {
       effectiveFrom: "2026-08-01T00:00:00.000Z",
       changeReason: "项目施工企业"
     });
+    await adjustProjectConstructionEnterpriseEffectiveDate("project/1", {
+      effectiveFrom: "2026-06-01",
+      changeReason: "补录历史业主付款，向前调整生效日"
+    });
     await assignProjectSelfOperatedGeneralContractor("project/1", {
       companyEntityId: "company-1",
       effectiveFrom: "2026-08-01",
@@ -54,14 +59,19 @@ describe("project operating profile api", () => {
       "/projects/project%2F1/operating-profile",
       "/projects/project%2F1/participating-companies",
       "/projects/project%2F1/construction-enterprise",
+      "/projects/project%2F1/construction-enterprise/effective-date",
       "/projects/project%2F1/self-operated-general-contractor",
       "/projects/project%2F1/participating-companies/participant%2F1/deactivation",
       "/projects/project%2F1/participating-companies/participant%2F1"
     ]);
     expect(mockApiFetch.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual([
-      "GET", "GET", "GET", "PATCH", "POST", "POST", "POST", "PATCH", "DELETE"
+      "GET", "GET", "GET", "PATCH", "POST", "POST", "PATCH", "POST", "PATCH", "DELETE"
     ]);
     expect(JSON.parse(String(mockApiFetch.mock.calls[6]?.[1]?.body))).toEqual({
+      effectiveFrom: "2026-06-01",
+      changeReason: "补录历史业主付款，向前调整生效日"
+    });
+    expect(JSON.parse(String(mockApiFetch.mock.calls[7]?.[1]?.body))).toEqual({
       companyEntityId: "company-1",
       effectiveFrom: "2026-08-01",
       changeReason: "我方直接总包"

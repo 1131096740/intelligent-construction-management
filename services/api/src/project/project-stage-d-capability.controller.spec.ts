@@ -27,6 +27,7 @@ describe("project stage D capability controller wiring", () => {
     ["participatingCompanyOptions", "project.master_data.manage"],
     ["constructionEnterpriseOptions", "project.master_data.manage"],
     ["assignConstructionEnterprise", "project.master_data.manage"],
+    ["adjustConstructionEnterpriseEffectiveDate", "project.master_data.manage"],
     ["addParticipatingCompany", "project.master_data.manage"],
     ["deactivateParticipatingCompany", "project.master_data.manage"],
     ["removeParticipatingCompany", "project.master_data.manage"],

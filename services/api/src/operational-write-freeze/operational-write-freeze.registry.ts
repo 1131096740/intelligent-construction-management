@@ -153,6 +153,7 @@ export const PROJECT_NON_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
   "ProjectController.updateStatus",
   "ProjectController.updateOperatingProfile",
   "ProjectController.assignConstructionEnterprise",
+  "ProjectController.adjustConstructionEnterpriseEffectiveDate",
   "ProjectController.assignSelfOperatedGeneralContractor",
   "ProjectController.addParticipatingCompany",
   "ProjectController.deactivateParticipatingCompany",

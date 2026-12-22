@@ -110,6 +110,21 @@ export interface AssignProjectConstructionEnterprisePayload {
   changeReason: string;
 }
 
+export interface AdjustProjectConstructionEnterpriseEffectiveDatePayload {
+  effectiveFrom: string;
+  changeReason: string;
+}
+
+export interface AdjustProjectConstructionEnterpriseEffectiveDateResult {
+  assignmentId: string;
+  businessPartyId: string;
+  businessPartyVersionId: string;
+  name: string;
+  creditCode: string | null;
+  previousEffectiveFrom: string;
+  effectiveFrom: string;
+}
+
 export interface AssignProjectSelfOperatedGeneralContractorPayload {
   companyEntityId: string;
   effectiveFrom: string;
@@ -206,6 +221,17 @@ export function assignProjectConstructionEnterprise(
     `${projectPath(projectId)}/construction-enterprise`,
     body,
     "设置项目施工企业失败"
+  );
+}
+
+export function adjustProjectConstructionEnterpriseEffectiveDate(
+  projectId: string,
+  body: AdjustProjectConstructionEnterpriseEffectiveDatePayload
+) {
+  return patchJson<AdjustProjectConstructionEnterpriseEffectiveDateResult>(
+    `${projectPath(projectId)}/construction-enterprise/effective-date`,
+    body,
+    "调整施工企业生效日失败"
   );
 }
 

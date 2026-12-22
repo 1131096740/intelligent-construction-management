@@ -12,6 +12,7 @@ import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../
 import * as errorMessageModule from "../../../api/error-message";
 import {
   addProjectParticipatingCompany,
+  adjustProjectConstructionEnterpriseEffectiveDate,
   assignProjectConstructionEnterprise,
   assignProjectSelfOperatedGeneralContractor,
   deactivateProjectParticipatingCompany,
@@ -31,6 +32,7 @@ const businessEntryApi = {
 
 const profileApi = {
   addProjectParticipatingCompany,
+  adjustProjectConstructionEnterpriseEffectiveDate,
   assignProjectConstructionEnterprise,
   assignProjectSelfOperatedGeneralContractor,
   deactivateProjectParticipatingCompany,
@@ -145,7 +147,7 @@ describe("ProjectOperatingProfilePanel read-only state (P0-17)", () => {
 
     const root = mk("root");
     const app = renderer.createApp(ProjectOperatingProfilePanel, { projectId: "proj-1" });
-    for (const name of ["t-space", "t-alert", "t-card", "t-form", "t-button", "t-descriptions", "t-descriptions-item", "t-radio-group", "t-radio-button", "t-table", "t-tag", "t-link", "t-popconfirm", "t-dialog"]) {
+    for (const name of ["t-space", "t-alert", "t-card", "t-form", "t-form-item", "t-button", "t-descriptions", "t-descriptions-item", "t-radio-group", "t-radio-button", "t-table", "t-tag", "t-link", "t-popconfirm", "t-dialog", "t-date-picker", "t-textarea"]) {
       app.component(name, passthrough());
     }
     app.mount(root);
