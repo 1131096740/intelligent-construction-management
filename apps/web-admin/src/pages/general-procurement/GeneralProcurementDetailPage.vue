@@ -75,18 +75,21 @@ const archiveFiles = ref<UploadFile[]>([]);
 const archiveCompressionFeedback = ref("");
 const uploadKey = ref("");
 const uploadedArchive = ref<{ file: File; id: string }>();
-const archiveGalleryItems = computed<InlineFileGalleryItem[]>(() =>
-  detail.value?.archive
-    ? [{
-        id: `procurement-archive-${detail.value.archive.fileId}`,
-        fileId: detail.value.archive.fileId,
-        fileName: detail.value.archive.fileName,
-        metaItems: [detail.value.archive.note, date(detail.value.archive.archivedAt)].filter(Boolean),
-        canDownload: true,
-        onDownload: downloadArchive
-      }]
-    : []
-);
+const archiveGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const archive = detail.value?.archive;
+  if (!archive) return [];
+  const serverCanDownload = (archive as { canDownload?: boolean }).canDownload;
+  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : true;
+  return [{
+    id: `procurement-archive-${archive.fileId}`,
+    fileId: archive.fileId,
+    fileName: archive.fileName,
+    metaItems: [archive.note, date(archive.archivedAt)].filter(Boolean),
+    canDownload,
+    disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该采购归档资料",
+    onDownload: canDownload ? downloadArchive : undefined
+  }];
+});
 const pendingArchivePreviewItems = computed<InlineFileGalleryItem[]>(() => {
   const raw = archiveFiles.value[0]?.raw;
   if (!(raw instanceof File)) return [];

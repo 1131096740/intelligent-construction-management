@@ -47,6 +47,7 @@
     >
       <template #tabs-extra>
         <t-button
+          v-if="canExportLedger"
           variant="outline"
           size="medium"
           :disabled="ledgerLoading || Boolean(errorMessage)"
@@ -511,6 +512,7 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences } from "../../app/use-table-preferences";
+import { canExportContractSettlementLedger } from "../business-readonly-access";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
@@ -569,6 +571,9 @@ const paymentPlanEntryLocation = computed(() =>
   paymentFilters.projectId
     ? { path: "/项目资金计划", query: { projectId: paymentFilters.projectId } }
     : "/项目资金计划"
+);
+const canExportLedger = computed(() =>
+  canExportContractSettlementLedger(auth.user?.roleKeys ?? [])
 );
 const canCreatePayment = computed(() =>
   canPerform("payment.create", [

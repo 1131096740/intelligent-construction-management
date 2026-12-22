@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
-  CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
-  CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  SENSITIVE_LEDGER_READ_ROLE_KEYS,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { computed } from "vue";
@@ -12,10 +11,9 @@ import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { canExportContractSettlementLedger } from "../business-readonly-access";
 import FullSettlementLedgerPanel from "./components/FullSettlementLedgerPanel.vue";
 
-const FULL_SETTLEMENT_LEDGER_ROLE_SET = new Set<RoleKey>([
-  ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
-  ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
-]);
+const FULL_SETTLEMENT_LEDGER_ROLE_SET = new Set<RoleKey>(
+  SENSITIVE_LEDGER_READ_ROLE_KEYS
+);
 
 const auth = useAuthStore();
 const roleKeys = computed(() => auth.user?.roleKeys ?? []);

@@ -24,7 +24,8 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { chinaDateOnly, EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../auth/auth.store";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { formatBeijingDate } from "../../lib/date-display";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
@@ -214,26 +215,78 @@ async function handleDownloadFile(fileId: string, originalName: string) {
   });
 }
 
+const auth = useAuthStore();
+const EXTERNAL_CONTRACT_FILE_READ_ROLE_SET = new Set<string>(EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS);
+
+const canReadExternalContractFiles = computed(() => {
+  const row = detail.value;
+  if (!row) return false;
+  const userId = auth.user?.id;
+  if (userId && row.applicantUserId === userId) return true;
+  if ((auth.user?.roleKeys ?? []).some((role) => EXTERNAL_CONTRACT_FILE_READ_ROLE_SET.has(role))) {
+    return true;
+  }
+  if (row.reviewContext?.canReview) return true;
+  if (
+    userId &&
+    row.approvalInstance?.actionLogs?.some(
+      (log) =>
+        log.actorUserId === userId &&
+        ["approve", "reject", "reject_previous", "return_to_applicant"].includes(log.action)
+    )
+  ) {
+    return true;
+  }
+  return false;
+});
+
+function resolveExternalFileCanDownload(file: { canDownload?: boolean }): boolean {
+  if (typeof file.canDownload === "boolean") return file.canDownload;
+  return canReadExternalContractFiles.value;
+}
+
+const canDownloadFallbackApprovalPdf = computed(() => {
+  const row = detail.value;
+  if (!row?.approvalInstance) return false;
+  if (!["approved", "in_progress", "approval_pending"].includes(row.approvalInstance.status)) {
+    return false;
+  }
+  return (
+    row.availableActions.includes("download_approval_form") ||
+    canReadExternalContractFiles.value
+  );
+});
+
 const draftFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
-  (detail.value?.draftFiles ?? []).map((file) => ({
-    id: file.id || file.fileId,
-    fileId: file.fileId,
-    fileName: file.originalName,
-    mimeType: file.mimeType || undefined,
-    sizeBytes: file.sizeBytes,
-    onDownload: () => handleDownloadFile(file.fileId, file.originalName)
-  }))
+  (detail.value?.draftFiles ?? []).map((file) => {
+    const canDownload = resolveExternalFileCanDownload(file as { canDownload?: boolean });
+    return {
+      id: file.id || file.fileId,
+      fileId: file.fileId,
+      fileName: file.originalName,
+      mimeType: file.mimeType || undefined,
+      sizeBytes: file.sizeBytes,
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该合同资料",
+      onDownload: canDownload ? () => handleDownloadFile(file.fileId, file.originalName) : undefined
+    };
+  })
 );
 
 const signedFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
-  (detail.value?.signedFiles ?? []).map((file) => ({
-    id: file.id || file.fileId,
-    fileId: file.fileId,
-    fileName: file.originalName,
-    mimeType: file.mimeType || undefined,
-    sizeBytes: file.sizeBytes,
-    onDownload: () => handleDownloadFile(file.fileId, file.originalName)
-  }))
+  (detail.value?.signedFiles ?? []).map((file) => {
+    const canDownload = resolveExternalFileCanDownload(file as { canDownload?: boolean });
+    return {
+      id: file.id || file.fileId,
+      fileId: file.fileId,
+      fileName: file.originalName,
+      mimeType: file.mimeType || undefined,
+      sizeBytes: file.sizeBytes,
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该签章归档原件",
+      onDownload: canDownload ? () => handleDownloadFile(file.fileId, file.originalName) : undefined
+    };
+  })
 );
 
 async function handleDownloadApprovalPdf() {
@@ -595,7 +648,7 @@ onMounted(() => {
             @availability-change="headerApprovalDocAvailable = $event.available"
           />
           <t-button
-            v-if="!headerApprovalDocAvailable && detail.approvalInstance && ['approved', 'in_progress', 'approval_pending'].includes(detail.approvalInstance.status)"
+            v-if="!headerApprovalDocAvailable && canDownloadFallbackApprovalPdf"
             variant="outline"
             :loading="downloadingApprovalPdf"
             :disabled="busy"

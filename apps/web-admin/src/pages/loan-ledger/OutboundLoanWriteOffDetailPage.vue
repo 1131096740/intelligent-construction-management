@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { chinaDateTimeInput } from "@jiangkong/shared-domain";
+import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../auth/auth.store";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -98,9 +99,22 @@ function formatAction(action: string): string {
   return formatLedgerStatusToken(action, "审批操作");
 }
 
+const auth = useAuthStore();
+const LOAN_LEDGER_READ_ROLE_SET = new Set<string>(LOAN_LEDGER_READ_ROLE_KEYS);
+const canReadWriteOffEvidence = computed(() => {
+  const row = detail.value;
+  if (!row) return false;
+  const roles = [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])];
+  if (roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))) return true;
+  if (auth.user?.id && row.requestedByUserId === auth.user.id) return true;
+  return Boolean(row.projectId && (auth.user?.roleKeys ?? []).includes("project_manager"));
+});
+
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const file = detail.value?.evidenceFile;
   if (!file) return [];
+  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
+  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadWriteOffEvidence.value;
   return [
     {
       id: `outbound-loan-wo-evidence-${file.id}`,
@@ -108,8 +122,9 @@ const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
       fileName: file.originalName,
       mimeType: file.mimeType,
       sizeBytes: file.sizeBytes,
-      canDownload: true,
-      onDownload: () => downloadFile(file)
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该佐证材料",
+      onDownload: canDownload ? () => downloadFile(file) : undefined
     }
   ];
 });

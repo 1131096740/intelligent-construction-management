@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { chinaDateTimeInput, type RoleKey } from "@jiangkong/shared-domain";
+import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
@@ -158,9 +158,33 @@ function lossAttributionLabel(scope: OutboundLoanWriteOffRecord["lossAttribution
   return "公司日常坏账损失";
 }
 
+const LOAN_LEDGER_READ_ROLE_SET = new Set<string>(LOAN_LEDGER_READ_ROLE_KEYS);
+const hasLoanLedgerRole = computed(() =>
+  [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])].some((role) =>
+    LOAN_LEDGER_READ_ROLE_SET.has(role)
+  )
+);
+const canReadLoanEvidence = computed(() => {
+  const row = detail.value;
+  if (!row) return false;
+  if (hasLoanLedgerRole.value) return true;
+  if (auth.user?.id && row.createdBy?.id === auth.user.id) return true;
+  if (row.canResubmitApproval || row.canResubmitBackfill || row.canWithdraw || row.canCancelBackfill) return true;
+  return row.entryMode === "approval" && (auth.user?.roleKeys ?? []).includes("project_manager");
+});
+const canReadDisbursementVoucher = computed(() => {
+  const row = detail.value;
+  if (!row) return false;
+  if (hasLoanLedgerRole.value) return true;
+  if (auth.user?.id && row.createdBy?.id === auth.user.id) return true;
+  return Boolean(row.canResubmitApproval || row.canResubmitBackfill || row.canWithdraw || row.canCancelBackfill);
+});
+
 const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const file = detail.value?.evidenceFile;
   if (!file) return [];
+  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
+  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadLoanEvidence.value;
   return [
     {
       id: `outbound-loan-evidence-${file.id}`,
@@ -168,8 +192,9 @@ const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
       fileName: file.originalName,
       mimeType: file.mimeType,
       sizeBytes: file.sizeBytes,
-      canDownload: true,
-      onDownload: () => downloadLoanFile(file, "对外出借协议或借条附件下载")
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该附件",
+      onDownload: canDownload ? () => downloadLoanFile(file, "对外出借协议或借条附件下载") : undefined
     }
   ];
 });
@@ -177,6 +202,8 @@ const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
 function disbursementVoucherItems(disb: OutboundLoanDisbursementRecord): InlineFileGalleryItem[] {
   if (!disb.voucherFile) return [];
   const file = disb.voucherFile;
+  const serverCanDownload = (file as { canDownload?: boolean }).canDownload;
+  const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : canReadDisbursementVoucher.value;
   return [
     {
       id: `outbound-loan-disb-voucher-${disb.id}-${file.id}`,
@@ -184,8 +211,9 @@ function disbursementVoucherItems(disb: OutboundLoanDisbursementRecord): InlineF
       fileName: file.originalName,
       mimeType: file.mimeType,
       sizeBytes: file.sizeBytes,
-      canDownload: true,
-      onDownload: () => downloadLoanFile(file, `对外出借放款回单 ${disb.code} 下载`)
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该放款回单",
+      onDownload: canDownload ? () => downloadLoanFile(file, `对外出借放款回单 ${disb.code} 下载`) : undefined
     }
   ];
 }

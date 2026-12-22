@@ -52,7 +52,45 @@ export const OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS = [
   ])
 ] as const satisfies readonly RoleKey[];
 
-/** 档案资料库（`GET /archives`）的只读岗位。 */
+/**
+ * 敏感业务台账（结算/付款/付款档案下载）的 10 岗只读集合。
+ * 与后端 `services/api/src/auth/sensitive-business-read.ts` 完全对齐：
+ * 三高管、财务三岗、综合部主管与成员、项目经理（项目范围）、合同部主管。
+ */
+export const SENSITIVE_LEDGER_READ_ROLE_KEYS = [
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_accountant",
+  "finance_staff",
+  "comprehensive_director",
+  "comprehensive_staff",
+  "project_manager",
+  "contract_director"
+] as const satisfies readonly RoleKey[];
+
+/**
+ * 合同归档/正文/扫描件等合同文件下载岗位（敏感 10 岗 + `contract_staff`）。
+ * 与后端 `CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES` 对齐。
+ */
+export const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS = [
+  ...SENSITIVE_LEDGER_READ_ROLE_KEYS,
+  "contract_staff"
+] as const satisfies readonly RoleKey[];
+
+/**
+ * 表外/对上合同申请附件读取岗位（合同归档 11 岗 + 物资/工程/预算主管）。
+ * 与后端 `externalAppReadRoles` 对齐。
+ */
+export const EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS = [
+  ...CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS,
+  "material_director",
+  "engineering_director",
+  "budget_director"
+] as const satisfies readonly RoleKey[];
+
+/** 档案资料库（`GET /archives`）的只读岗位（含综合部主管/成员与项目经理，项目经理受项目范围约束）。 */
 export const ARCHIVE_READ_ROLE_KEYS = [
   "chairman",
   "general_manager",
@@ -61,7 +99,10 @@ export const ARCHIVE_READ_ROLE_KEYS = [
   "contract_staff",
   "finance_director",
   "finance_staff",
-  "finance_accountant"
+  "finance_accountant",
+  "comprehensive_director",
+  "comprehensive_staff",
+  "project_manager"
 ] as const satisfies readonly RoleKey[];
 
 /** 审计日志（`GET /audit-logs`）的只读岗位。 */
@@ -373,8 +414,8 @@ export const NAVIGATION_ENTRY_ACCESS = {
   fund_movement_workbench: { kind: "positions", roles: FUND_MOVEMENT_READ_ROLE_KEYS },
 
   ledger_contract: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
-  ledger_settlement: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
-  ledger_payment: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
+  ledger_settlement: { kind: "positions", roles: SENSITIVE_LEDGER_READ_ROLE_KEYS },
+  ledger_payment: { kind: "positions", roles: SENSITIVE_LEDGER_READ_ROLE_KEYS },
   /** @deprecated 侧栏「独立台账」已收口为合同/结算/付款三项，保留 key 仅作兼容。 */
   ledger_spot_procurement: { kind: "authenticated" },
   /** @deprecated 侧栏「独立台账」已收口为合同/结算/付款三项，保留 key 仅作兼容。 */

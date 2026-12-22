@@ -339,6 +339,7 @@ describe("archive ledger page configuration", () => {
       "finance_accountant",
       "finance_director",
       "comprehensive_director",
+      "comprehensive_staff",
       "contract_director",
       "project_manager"
     ] as const) {
@@ -350,7 +351,6 @@ describe("archive ledger page configuration", () => {
       "engineering_tech",
       "material_staff",
       "budget_staff",
-      "comprehensive_staff",
       "contract_staff",
       "employee",
       "super_admin"

@@ -106,6 +106,7 @@
               size="small"
             />
             <t-button
+              v-if="canReadPaymentPlan"
               size="small"
               theme="primary"
               variant="outline"
@@ -946,6 +947,7 @@
 
 <script setup lang="ts">
 import {
+  canPerform,
   chinaDateTimeInput,
   PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
   requiredPastChinaDate
@@ -2799,9 +2801,16 @@ const paymentPlanSourceNoticeMessage = computed(() => {
   return `${accountHint}资金计划表仅用于打包并联报批，不等于必须合并打款；出纳仍按本单逐笔或分次办理实付。`;
 });
 
+const canReadPaymentPlan = computed(() =>
+  canPerform("payment_plan.read", [
+    ...(auth.user?.roleKeys ?? []),
+    ...(auth.user?.globalRoleKeys ?? [])
+  ])
+);
+
 function downloadParentPlanApprovalPdf() {
   const planId = paymentDetail.value?.paymentPlanId;
-  if (!planId) return;
+  if (!planId || !canReadPaymentPlan.value) return;
   return runPaymentAction("parentPlanApprovalForm", async () => {
     const capability = await fetchPaymentPlanDetail(planId);
     if (!capability.availableActions.canDownloadPdf) {

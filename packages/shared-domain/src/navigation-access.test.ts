@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  ARCHIVE_READ_ROLE_KEYS,
+  CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS,
+  EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS,
   NAVIGATION_ENTRY_ACCESS,
+  SENSITIVE_LEDGER_READ_ROLE_KEYS,
   navigationEntryRoleKeys,
   visibleNavigationEntryKeys,
   type NavigationEntryKey
@@ -133,6 +137,57 @@ describe("navigation entry access matrix", () => {
       "employee_management"
     ] as NavigationEntryKey[]) {
       expect(accountant.has(denied)).toBe(false);
+    }
+  });
+
+  it("对齐敏感 10 岗（含 comprehensive_staff）、合同文件 11 岗、表外合同 14 岗与资料库 11 岗", () => {
+    expect([...SENSITIVE_LEDGER_READ_ROLE_KEYS].sort()).toEqual([
+      "chairman",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "contract_director",
+      "deputy_general_manager",
+      "finance_accountant",
+      "finance_director",
+      "finance_staff",
+      "general_manager",
+      "project_manager"
+    ]);
+    expect(CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS).toHaveLength(11);
+    expect(CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS).toContain("contract_staff");
+    expect(CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS).toContain("comprehensive_staff");
+    expect(EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS).toHaveLength(14);
+    expect(EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS).toEqual(
+      expect.arrayContaining(["material_director", "engineering_director", "budget_director"])
+    );
+    expect([...ARCHIVE_READ_ROLE_KEYS].sort()).toEqual([
+      "chairman",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "contract_director",
+      "contract_staff",
+      "deputy_general_manager",
+      "finance_accountant",
+      "finance_director",
+      "finance_staff",
+      "general_manager",
+      "project_manager"
+    ]);
+
+    for (const allowed of SENSITIVE_LEDGER_READ_ROLE_KEYS) {
+      const entries = visible(allowed);
+      expect(entries.has("ledger_settlement"), `${allowed} 应可见 ledger_settlement`).toBe(true);
+      expect(entries.has("ledger_payment"), `${allowed} 应可见 ledger_payment`).toBe(true);
+      expect(entries.has("archives"), `${allowed} 应可见 archives`).toBe(true);
+    }
+
+    const deniedSensitiveRoles = ROLE_KEYS.filter(
+      (role) => !(SENSITIVE_LEDGER_READ_ROLE_KEYS as readonly RoleKey[]).includes(role)
+    );
+    for (const denied of deniedSensitiveRoles) {
+      const entries = visible(denied);
+      expect(entries.has("ledger_settlement"), `${denied} 不应可见 ledger_settlement`).toBe(false);
+      expect(entries.has("ledger_payment"), `${denied} 不应可见 ledger_payment`).toBe(false);
     }
   });
 

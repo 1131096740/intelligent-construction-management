@@ -4,7 +4,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
-import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { chinaDateOnly, hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { useRoute, useRouter } from "vue-router";
@@ -200,6 +200,14 @@ function toggleFilePreview(
   }
 }
 
+const canReadTransferFile = computed(() =>
+  hasNavigationEntryAccess(
+    "company_transfer_ledger",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
+
 function buildTransferFileGalleryItems(
   fileId: string,
   fallbackName: string,
@@ -207,6 +215,7 @@ function buildTransferFileGalleryItems(
   onDownload: () => Promise<void>
 ): InlineFileGalleryItem[] {
   const state = filePreviewStates[fileId];
+  const canDownload = canReadTransferFile.value;
   return [
     {
       id: `transfer-file-${fileId}`,
@@ -216,8 +225,9 @@ function buildTransferFileGalleryItems(
       mimeType: state?.mimeType || undefined,
       sizeBytes: state?.blob?.size,
       tags: [{ label: roleLabel, theme: "primary" }],
-      canDownload: true,
-      onDownload
+      canDownload,
+      disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该互转附件",
+      onDownload: canDownload ? onDownload : undefined
     }
   ];
 }

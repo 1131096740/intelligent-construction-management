@@ -7,10 +7,9 @@ const recoveryPanel = readFileSync(new URL("./components/SettlementRecoveryLedge
 const workbenchPage = readFileSync(new URL("./SettlementListPage.vue", import.meta.url), "utf8");
 
 describe("full-scope settlement ledger & workbench structure", () => {
-  it("mounts FullSettlementLedgerPanel on /结算台账 for full-view roles and shows clear restriction notice for summary-only roles", () => {
+  it("mounts FullSettlementLedgerPanel on /结算台账 for sensitive 10 roles and shows clear restriction notice for others", () => {
     expect(ledgerPage).toContain("<FullSettlementLedgerPanel");
-    expect(ledgerPage).toContain("CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS");
-    expect(ledgerPage).toContain("CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS");
+    expect(ledgerPage).toContain("SENSITIVE_LEDGER_READ_ROLE_KEYS");
     expect(ledgerPage).toContain("canReadFullSettlementLedger");
     expect(ledgerPage).toContain("当前岗位无权读取项目级结算金额台账");
     expect(ledgerPage).toContain("<JgBusinessRecordLink");

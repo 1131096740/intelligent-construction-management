@@ -1021,7 +1021,7 @@ import ContractWorkCompletionSection from "./ContractWorkCompletionSection.vue";
 import ContractSignedArchiveSection from "./ContractSignedArchiveSection.vue";
 import ContractSignedArchiveDualReviewSection from "./ContractSignedArchiveDualReviewSection.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
-import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDetailReadModel } from "@jiangkong/shared-domain";
+import { CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS, type BusinessEntryDraftPayload, type BusinessEntryFrozenSnapshot, type ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -1461,7 +1461,7 @@ const archiveActionBusy = ref("");
 type ContractDocument = ContractOverviewDocument;
 
 const documentBusy = ref(false);
-const documentPreview = ref<{ name: string; url: string; type: "pdf" | "image"; objectUrl: boolean } | null>(null);
+const documentPreview = ref<{ name: string; url: string; blob?: Blob | null; type: "pdf" | "image"; objectUrl: boolean } | null>(null);
 const archiveBundleDialog = ref(false);
 const counterpartyStatementDialog = ref(false);
 const archiveBundleBusy = ref(false);
@@ -1515,7 +1515,7 @@ async function openContractDocument(file: ContractDocument, download: boolean) {
     } else {
       closeDocumentPreview();
       documentPreview.value = {
-        name, url: URL.createObjectURL(blob), type: blob.type.startsWith("image/") ? "image" : "pdf", objectUrl: true
+        name, url: URL.createObjectURL(blob), blob, type: blob.type.startsWith("image/") ? "image" : "pdf", objectUrl: true
       };
     }
   } catch (error) {
@@ -2052,33 +2052,50 @@ function formalDocument(id: string, name: string, canDownload: boolean, mimeType
   return { id, name, source: "formal", canDownload, previewType: canDownload ? documentPreviewType(mimeType || inferredMimeType) : undefined };
 }
 
+const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET = new Set<string>(CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS);
+const canDownloadContractFilesByRole = computed(() =>
+  (auth.user?.roleKeys ?? []).some((role) => CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET.has(role))
+);
+
+function resolveContractFileCanDownload(file?: { canDownload?: boolean } | null): boolean {
+  if (file && typeof file.canDownload === "boolean") return file.canDownload;
+  return canDownloadContractFilesByRole.value;
+}
+
 const documentGroups = computed(() => {
   const detail = contractDetail.value;
   if (!detail) return [];
   const bodyName = detail.richBody?.pdfFileName ?? detail.richBodyDocument?.pdfFileName;
   const body: ContractDocument[] = bodyName
-    ? [{ id: "contract-body", name: bodyName, source: "body", canDownload: true, previewType: "pdf" }]
+    ? [{ id: "contract-body", name: bodyName, source: "body", canDownload: canDownloadContractFilesByRole.value, previewType: "pdf" }]
     : [];
   const simpleDocument = (file: NonNullable<ContractDetailResponse["qualificationFiles"]>[number]): ContractDocument => ({
-    id: file.id, name: file.originalName, source: "simple", canDownload: true, previewType: documentPreviewType(file.mimeType)
+    id: file.id,
+    name: file.originalName,
+    source: "simple",
+    canDownload: resolveContractFileCanDownload(file as { canDownload?: boolean }),
+    previewType: documentPreviewType(file.mimeType)
   });
   const scans = (detail.counterpartyScans ?? []).map(simpleDocument);
   for (const file of detail.richBodyLifecycle?.counterpartySignedFiles ?? []) {
     if (!scans.some(scan => scan.id === file.fileId)) {
       scans.push({
-        id: file.fileId, name: file.originalName, source: "scan", canDownload: true,
+        id: file.fileId,
+        name: file.originalName,
+        source: "scan",
+        canDownload: resolveContractFileCanDownload(file as { canDownload?: boolean }),
         previewType: /\.(jpe?g|png|webp)$/iu.test(file.originalName) ? "image" : "pdf"
       });
     }
   }
   const original = activeApprovalOriginal.value;
   if (original && !scans.some(scan => scan.id === original.fileId)) {
-    scans.push(formalDocument(original.fileId, original.fileName, true));
+    scans.push(formalDocument(original.fileId, original.fileName, resolveContractFileCanDownload(original as { canDownload?: boolean })));
   }
   const archived = detail.archiveFiles.map(file => formalDocument(file.fileId, file.fileName, file.canDownload, file.mimeType));
   const finalFile = activeMutuallySignedFinal.value;
   if (finalFile && !archived.some(file => file.id === finalFile.fileId)) {
-    archived.push(formalDocument(finalFile.fileId, finalFile.fileName, true));
+    archived.push(formalDocument(finalFile.fileId, finalFile.fileName, resolveContractFileCanDownload(finalFile as { canDownload?: boolean })));
   }
   return [
     { label: "合同正文 PDF", files: body },
@@ -2144,8 +2161,9 @@ const contractInlineGalleryItems = computed<InlineFileGalleryItem[]>(() => {
           fileName: file.name,
           mimeType: inferredMime,
           canDownload: file.canDownload,
+          disabledReason: file.canDownload ? undefined : "当前岗位无权预览或下载该合同文件",
           tags: [{ label: group.label, theme: "primary" }],
-          loadPreviewBlob: file.previewType ? () => loadContractDocumentPreviewBlob(file) : undefined,
+          loadPreviewBlob: file.canDownload && file.previewType ? () => loadContractDocumentPreviewBlob(file) : undefined,
           onDownload: file.canDownload ? () => openContractDocument(file, true) : undefined
         });
       }
@@ -3260,6 +3278,7 @@ async function confirmContractFileAccess() {
         documentPreview.value = {
           name: file.name,
           url: URL.createObjectURL(preview.blob),
+          blob: preview.blob,
           type: preview.blob.type.startsWith("image/") ? "image" : file.previewType,
           objectUrl: true
         };

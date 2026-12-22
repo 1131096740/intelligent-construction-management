@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../auth/auth.store";
 import { fetchSignedSettlementPaymentBasis, readSignedSettlementAttachment, type ConfirmedPaymentSettlement } from "../../api/signed-contract-settlement.api";
 import { downloadPrivateFileByTicket, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -7,6 +9,11 @@ import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 
 const props = defineProps<{ projectId: string; contractId: string }>();
+const auth = useAuthStore();
+const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET = new Set<string>(CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS);
+const canReadContractAttachments = computed(() =>
+  (auth.user?.roleKeys ?? []).some((role) => CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_SET.has(role))
+);
 const basis = ref<Awaited<ReturnType<typeof fetchSignedSettlementPaymentBasis>>>();
 const busy = ref(false);
 const error = ref("");
@@ -158,22 +165,27 @@ function buildSettlementGalleryItems(
   });
 }
 
-const contractAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
-  (basis.value?.contractAttachmentIds ?? []).map((fileId, index) => {
+const contractAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const canRead = canReadContractAttachments.value;
+  return (basis.value?.contractAttachmentIds ?? []).map((fileId, index) => {
     const meta = resolvedFileMeta.value[`private:${fileId}`];
     return {
       id: `contract:${fileId}`,
       fileId,
       fileName: meta?.fileName || `合同原件 ${index + 1}.pdf`,
       mimeType: meta?.mimeType || "application/pdf",
-      loadPreviewBlob: async (signal) => {
-        const res = await openDownload(fileId, null, "preview", signal);
-        if (!res) throw new Error("读取合同原件预览失败");
-        return res;
-      }
+      canDownload: canRead,
+      disabledReason: canRead ? undefined : "当前岗位无权预览或下载该合同原件",
+      loadPreviewBlob: canRead
+        ? async (signal) => {
+            const res = await openDownload(fileId, null, "preview", signal);
+            if (!res) throw new Error("读取合同原件预览失败");
+            return res;
+          }
+        : undefined
     };
-  })
-);
+  });
+});
 
 const latestAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const latest = basis.value?.latestConfirmed;

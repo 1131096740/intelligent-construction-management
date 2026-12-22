@@ -429,6 +429,7 @@ export const ARCHIVE_PAYMENT_DOWNLOAD_ROLE_KEYS = new Set<RoleKey>([
   "finance_accountant",
   "finance_director",
   "comprehensive_director",
+  "comprehensive_staff",
   "contract_director",
   "project_manager"
 ]);

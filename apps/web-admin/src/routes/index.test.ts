@@ -1144,7 +1144,6 @@ describe("web admin routes", () => {
         ?.items.map((item) => item.label)
     ).toEqual([
       "项目资金计划",
-      "付款台账",
       "付款工作台",
       "公司互转台账",
       "待补合同暂付款",
@@ -1519,6 +1518,21 @@ describe("web admin routes", () => {
         { isAuthenticated: true, roleKeys: ["chairman"] }
       )
     ).toBe(false);
+    for (const addedArchiveRole of ["comprehensive_director", "comprehensive_staff", "project_manager"] as const) {
+      expect(visibleAdminNavigationItems([addedArchiveRole]).map((item) => item.path)).toContain("/资料库");
+      expect(visibleAdminNavigationItems([addedArchiveRole]).map((item) => item.path)).toContain("/结算台账");
+      expect(visibleAdminNavigationItems([addedArchiveRole]).map((item) => item.path)).toContain("/付款管理");
+      expect(
+        isRouteRoleForbidden(
+          { fullPath: "/资料库", meta: archiveRoute!.meta! },
+          { isAuthenticated: true, roleKeys: [addedArchiveRole] }
+        )
+      ).toBe(false);
+    }
+    expect(visibleAdminNavigationItems(["budget_staff"]).map((item) => item.path)).not.toContain("/结算台账");
+    expect(visibleAdminNavigationItems(["budget_staff"]).map((item) => item.path)).not.toContain("/付款管理");
+    expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).not.toContain("/结算台账");
+    expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).not.toContain("/付款管理");
   });
 
   it("keeps the mobile drawer and sidebar on one derived matrix, so dual positions union without duplicates", () => {
@@ -1543,7 +1557,7 @@ describe("web admin routes", () => {
       visibleAdminNavigationGroups(["contract_staff"])
         .find((group) => group.label === "合同与结算")
         ?.items.map((item) => item.label)
-    ).toEqual(["合同工作台", "结算工作台", "已签合同补录", "历史合同接管", "合同台账", "结算台账"]);
+    ).toEqual(["合同工作台", "结算工作台", "已签合同补录", "历史合同接管", "合同台账"]);
     expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).toContain("/合同工作台/已签补录");
     expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).not.toContain("/项目经营");
     expect(visibleAdminNavigationItems(["finance_staff"]).map((item) => item.path)).not.toContain("/合同工作台/已签补录");

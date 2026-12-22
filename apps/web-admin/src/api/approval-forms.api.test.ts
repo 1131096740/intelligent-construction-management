@@ -1,6 +1,12 @@
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listApprovalDocuments } from "./approval-forms.api";
+import {
+  batchMergeApprovalDocuments,
+  downloadRetainedApprovalDocument,
+  listApprovalDocuments,
+  previewApprovalDocument,
+  type ApprovalDocumentItem
+} from "./approval-forms.api";
 
 describe("approval-forms.api server filter query passthrough", () => {
   beforeEach(() => {
@@ -39,5 +45,42 @@ describe("approval-forms.api server filter query passthrough", () => {
       "/api/approval-forms?cursor=cursor-2&keyword=%E9%92%A2%E7%AD%8B&docType=settlement&projectId=proj-1&applicant=%E5%BC%A0%E4%B8%89&dateFrom=2026-01-01&dateTo=2026-12-31",
       "/api/approval-forms"
     ]);
+  });
+
+  it("surfaces backend JSON error messages on preview, retained download, and batch merge", async () => {
+    const sampleItem: ApprovalDocumentItem = {
+      id: "ai-1",
+      businessType: "settlement",
+      businessId: "set-1",
+      title: "测试结算单",
+      code: "JS-001",
+      approvedAt: "2026-12-20T00:00:00.000Z",
+      available: true,
+      unavailableReason: null
+    };
+
+    const jsonError = (status: number, message: string | string[]) => ({
+      ok: false,
+      status,
+      headers: new Headers(),
+      json: async () => ({ message })
+    }) as Response;
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonError(403, "当前账号无权预览该结算审批单"))
+      .mockResolvedValueOnce(jsonError(403, "当前账号无权下载该付款审批单"))
+      .mockResolvedValueOnce(jsonError(403, ["第 1 份单据无权下载", "请确认权限"]));
+
+    await expect(previewApprovalDocument(sampleItem, new AbortController().signal)).rejects.toThrow(
+      "当前账号无权预览该结算审批单"
+    );
+    await expect(downloadRetainedApprovalDocument(sampleItem)).rejects.toThrow(
+      "当前账号无权下载该付款审批单"
+    );
+    await expect(
+      batchMergeApprovalDocuments([
+        { businessType: "settlement", businessId: "set-1", expectedApprovalInstanceId: "ai-1" }
+      ])
+    ).rejects.toThrow("第 1 份单据无权下载；请确认权限");
   });
 });
