@@ -17,7 +17,7 @@ const compiled = ts.transpileModule(client.content.replaceAll("import.meta.url",
 const exports = {} as { default: Vue.Component };
 new Function("require", "exports", compiled)((name: string) => {
   if (name === "vue") return Vue;
-  if (name === "pdfjs-dist") return pdf;
+  if (name === "pdfjs-dist/legacy/build/pdf.mjs") return pdf;
   if (name === "./pdf-preview-helpers") return pdfPreviewHelpers;
   throw new Error(`Unexpected preview dependency: ${name}`);
 }, exports);
@@ -141,5 +141,95 @@ describe("样张预览关闭与文件切换", () => {
     const pwdRes = await mountWithError(pwdErr, "加密样张.pdf");
     expect(pwdRes.theme).toBe("warning");
     expect(pwdRes.text).toContain("已加密");
+    expect(pwdRes.text).toContain("（诊断码：PDF_PASSWORD）");
+    expect(String((pdf.GlobalWorkerOptions as Record<string, unknown>).workerSrc)).toContain(
+      "pdfjs-dist/legacy/build/pdf.worker.min.mjs"
+    );
+  });
+
+  it("loads props.blob via Uint8Array without blob XHR, retries cleanly after detached buffer, logs sanitized diagnostics, and resets canvas on unmount", async () => {
+    vi.stubGlobal("window", { devicePixelRatio: 1 });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const bytes = new TextEncoder().encode("%PDF-1.4\nlayout");
+    const pdfBlob = new Blob([bytes], { type: "application/pdf" });
+    const fixture = documentFixture(false);
+
+    pdf.getDocument
+      .mockImplementationOnce((init: { data?: Uint8Array; url?: string }) => {
+        expect(init.data).toBeInstanceOf(Uint8Array);
+        expect("url" in init).toBe(false);
+        structuredClone(init.data!, { transfer: [init.data!.buffer] });
+        expect(init.data!.buffer.byteLength).toBe(0);
+        return {
+          promise: Promise.reject(
+            Object.assign(new Error("Unexpected server response (0) https://cos.example.com/x.pdf?token=secret-tok"), {
+              name: "ResponseException",
+              status: 0
+            })
+          ),
+          destroy: vi.fn().mockResolvedValue(undefined)
+        };
+      })
+      .mockImplementationOnce((init: { data?: Uint8Array; url?: string }) => {
+        expect(init.data).toBeInstanceOf(Uint8Array);
+        expect("url" in init).toBe(false);
+        expect(Array.from(init.data!)).toEqual(Array.from(bytes));
+        return fixture.loading;
+      });
+
+    const root = node("root");
+    const app = renderer.createApp(
+      defineComponent({
+        setup: () => () => h(LayoutPdfPreview, { url: "blob:ignored", blob: pdfBlob, contextLabel: "审批单.pdf" })
+      })
+    );
+    app.component("TButton", defineComponent({
+      emits: ["click"],
+      setup(_props, { slots, emit }) {
+        return () => h("button", { onClick: () => emit("click") }, slots.default?.());
+      }
+    }));
+    app.component("TAlert", defineComponent({
+      props: ["message", "theme"],
+      setup(props) {
+        return () => h("aside", { class: "pdf-alert", "data-theme": props.theme }, String(props.message ?? ""));
+      }
+    }));
+    app.mount(root);
+    let mounted = true;
+    cleanup.push(() => { if (mounted) app.unmount(); });
+
+    const walkNodes = (target: Node): Node[] => [target, ...target.children.flatMap(walkNodes)];
+    await vi.waitFor(() => {
+      expect(walkNodes(root).find((n) => n.props.class === "pdf-alert")).toBeDefined();
+    });
+
+    const alert = walkNodes(root).find((n) => n.props.class === "pdf-alert")!;
+    expect(alert.text + alert.children.map((c) => c.text).join("")).toContain("（诊断码：PDF_NETWORK_STREAM）");
+    expect(errSpy).toHaveBeenCalledWith("[pdf-preview]", {
+      stage: "load",
+      code: "PDF_NETWORK_STREAM",
+      errorName: "ResponseException",
+      errorMessage: "Unexpected server response (0) https://cos.example.com/x.pdf?<redacted>"
+    });
+
+    const retryBtn = walkNodes(root).find(
+      (n) => n.tag === "button" && (n.text + n.children.map((c) => c.text).join("")).trim() === "重试"
+    );
+    expect(retryBtn).toBeDefined();
+    (retryBtn!.props.onClick as () => void)();
+    await vi.waitFor(() => expect(fixture.page.render).toHaveBeenCalledOnce());
+    await flush();
+
+    const canvasNode = walkNodes(root).find((n) => n.tag === "canvas")!;
+    expect(canvasNode.width).toBeGreaterThan(0);
+    expect(canvasNode.height).toBeGreaterThan(0);
+
+    app.unmount();
+    mounted = false;
+    await flush();
+    expect(canvasNode.width).toBe(0);
+    expect(canvasNode.height).toBe(0);
+    errSpy.mockRestore();
   });
 });

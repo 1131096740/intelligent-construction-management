@@ -28,6 +28,9 @@ import {
   buildOfficePreviewCacheKey,
   replaceExtWithPdf
 } from "./office-preview-pdf";
+import { OfficePreviewMemoryCache } from "./office-preview-memory-cache";
+import { FileCleanupSeamService } from "./file-cleanup-seam.service";
+import { InMemoryVersionedObjectStorage } from "./versioned-object-storage";
 
 const STORAGE_ENV_KEYS = [
   "FILE_STORAGE_DRIVER",
@@ -9817,7 +9820,7 @@ describe("FileService", () => {
       options: {
         converter?: jest.Mock;
         withPresigned?: boolean;
-        failCacheWrite?: boolean;
+        memoryCache?: OfficePreviewMemoryCache;
       } = {}
     ) {
       const store = new Map<string, Buffer>();
@@ -9840,19 +9843,49 @@ describe("FileService", () => {
         sizeBytes: fileOverrides.sizeBytes ?? sourceBytes.length,
         uploadedByUserId: "contract-staff-1",
         storageStatus: fileOverrides.storageStatus ?? "active",
+        purgeReceiptId: null as string | null,
         contentSha256
       };
 
       const tx = {
-        fileObject: { findUnique: jest.fn().mockResolvedValue(fileRecord) },
+        $queryRaw: jest.fn(async (query: { strings?: readonly string[] } | string) => {
+          const sqlText =
+            typeof query === "string" ? query : (query?.strings ?? []).join(" ");
+          if (sqlText.includes("contract_economic_review_file_reference_catalog")) {
+            return [{ state: "legacy" }];
+          }
+          if (sqlText.includes("contract_economic_review_file_reference_migration")) {
+            return [{ applied: false }];
+          }
+          if (sqlText.includes("contract_economic_review_legacy_cleanup_key")) {
+            return [{ exact: true }];
+          }
+          return [{ id: fileRecord.id }];
+        }),
+        fileObject: {
+          findUnique: jest.fn(async () => ({ ...fileRecord })),
+          updateMany: jest.fn(async ({ data }: { data?: { storageStatus?: string } }) => {
+            if (fileRecord.storageStatus !== "active") {
+              return { count: 0 };
+            }
+            if (data?.storageStatus) {
+              fileRecord.storageStatus = data.storageStatus;
+            }
+            return { count: 1 };
+          })
+        },
         user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
         contractArchiveEvidenceFile: { findFirst: jest.fn().mockResolvedValue(null) }
       };
       const prisma = {
-        $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx))
+        $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx)),
+        fileObject: {
+          findUnique: jest.fn(async () => ({ ...fileRecord }))
+        }
       };
       const localAudit = { record: jest.fn().mockResolvedValue(undefined) };
       const localStorage = {
+        bucketName: jest.fn(() => "private-local"),
         read: jest.fn(async (key: string) => {
           const hit = store.get(key);
           if (!hit) {
@@ -9861,10 +9894,10 @@ describe("FileService", () => {
           return hit;
         }),
         write: jest.fn(async (key: string, buf: Buffer) => {
-          if (options.failCacheWrite && key.startsWith("preview-cache/")) {
-            throw new Error("cache write failed");
-          }
           store.set(key, buf);
+        }),
+        delete: jest.fn(async (key: string) => {
+          store.delete(key);
         }),
         openReadStream: jest.fn(async (key: string) => Readable.from([store.get(key) ?? Buffer.alloc(0)])),
         ...(options.withPresigned
@@ -9879,6 +9912,7 @@ describe("FileService", () => {
       const converter =
         options.converter ??
         jest.fn(async (_buf: Buffer, ext: string) => Buffer.from(`%PDF-1.7-converted-${ext}`));
+      const memoryCache = options.memoryCache ?? new OfficePreviewMemoryCache({ env: {} });
 
       const service = new FileService(
         prisma as unknown as PrismaService,
@@ -9888,7 +9922,8 @@ describe("FileService", () => {
         undefined,
         undefined,
         undefined,
-        converter
+        converter,
+        memoryCache
       );
       jest
         .spyOn(
@@ -9897,7 +9932,7 @@ describe("FileService", () => {
         )
         .mockResolvedValue(undefined);
 
-      return { service, fileRecord, store, localStorage, localAudit, converter };
+      return { service, fileRecord, store, localStorage, localAudit, converter, memoryCache, tx };
     }
 
     async function issuePreviewReadInput(service: FileService, fileId: string, actorUserId = "contract-1") {
@@ -9946,10 +9981,10 @@ describe("FileService", () => {
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       }
     ])(
-      "converts .$ext on preview via openPrivateFileDownload and readPrivateFile, caches PDF, and serves subsequent cache hits without re-converting",
+      "converts .$ext on preview via openPrivateFileDownload and readPrivateFile, caches PDF in memory with zero COS preview-cache I/O, and serves subsequent hits without re-converting",
       async ({ ext, originalName, expectedPdfName, mimeType }) => {
         const sourceBytes = Buffer.from(`fake-${ext}-source-bytes`);
-        const { service, fileRecord, store, localStorage, localAudit, converter } =
+        const { service, fileRecord, store, localStorage, localAudit, converter, memoryCache } =
           createOfficePreviewFixture(
             { id: `office-${ext}`, objectKey: `uploads/office.${ext}`, originalName, mimeType },
             sourceBytes
@@ -9965,7 +10000,7 @@ describe("FileService", () => {
         const first = await issuePreviewReadInput(service, fileRecord.id);
         expect(converter).not.toHaveBeenCalled();
 
-        // 2. First preview converts, caches PDF, returns buffer with application/pdf + .pdf filename, and logs file.preview
+        // 2. First preview converts, caches PDF in memory only (0 preview-cache reads/writes to storage), returns buffer with application/pdf + .pdf filename, and logs file.preview
         const opened = await service.openPrivateFileDownload(fileRecord.id, first.readInput);
         const expectedPdf = Buffer.from(`%PDF-1.7-converted-${ext}`);
         expect(opened).toEqual({
@@ -9981,7 +10016,17 @@ describe("FileService", () => {
         });
         expect(converter).toHaveBeenCalledTimes(1);
         expect(converter).toHaveBeenCalledWith(sourceBytes, ext);
-        expect(store.get(expectedCacheKey)).toEqual(expectedPdf);
+        expect(localStorage.read).toHaveBeenCalledTimes(1);
+        expect(localStorage.read).toHaveBeenCalledWith(fileRecord.objectKey);
+        expect(localStorage.write).not.toHaveBeenCalled();
+        expect(store.has(expectedCacheKey)).toBe(false);
+        expect(memoryCache.get(expectedCacheKey)).toEqual(expectedPdf);
+        expect(service.getOfficePreviewCacheStats()).toEqual(
+          expect.objectContaining({
+            entryCount: 1,
+            totalBytes: expectedPdf.byteLength
+          })
+        );
         expect(localAudit.record).toHaveBeenCalledWith(
           expect.anything(),
           expect.objectContaining({
@@ -9996,8 +10041,9 @@ describe("FileService", () => {
           })
         );
 
-        // 3. Second preview (via readPrivateFile) hits cached PDF without calling converter or reading source file again
+        // 3. Second preview (via readPrivateFile) hits in-memory LRU cache with ZERO storage I/O and ZERO converter calls
         localStorage.read.mockClear();
+        localStorage.write.mockClear();
         const second = await issuePreviewReadInput(service, fileRecord.id);
         const readResult = await service.readPrivateFile(fileRecord.id, second.readInput);
         expect(readResult).toEqual({
@@ -10011,54 +10057,52 @@ describe("FileService", () => {
           accessMode: "preview"
         });
         expect(converter).toHaveBeenCalledTimes(1);
-        expect(localStorage.read).toHaveBeenCalledTimes(1);
-        expect(localStorage.read).toHaveBeenCalledWith(expectedCacheKey);
+        expect(localStorage.read).not.toHaveBeenCalled();
+        expect(localStorage.write).not.toHaveBeenCalled();
       }
     );
 
-    it("falls back to file.sizeBytes in cache key when historical file has null contentSha256 and tolerates cache write failure", async () => {
+    it("falls back to file.sizeBytes in cache key when historical file has null contentSha256 and never writes preview-cache to storage", async () => {
       const sourceBytes = Buffer.from("legacy-doc-without-sha");
-      const warnSpy = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
-      const { service, fileRecord, localStorage, converter } = createOfficePreviewFixture(
-        {
-          id: "legacy-doc-1",
-          objectKey: "uploads/legacy.doc",
-          originalName: "历史旧合同.doc",
-          mimeType: "application/msword",
-          contentSha256: null
-        },
-        sourceBytes,
-        { failCacheWrite: true }
-      );
+      const { service, fileRecord, localStorage, converter, memoryCache } =
+        createOfficePreviewFixture(
+          {
+            id: "legacy-doc-1",
+            objectKey: "uploads/legacy.doc",
+            originalName: "历史旧合同.doc",
+            mimeType: "application/msword",
+            contentSha256: null
+          },
+          sourceBytes
+        );
 
       const { readInput } = await issuePreviewReadInput(service, fileRecord.id);
       const result = await service.openPrivateFileDownload(fileRecord.id, readInput);
 
+      const expectedPdf = Buffer.from("%PDF-1.7-converted-doc");
       expect(result.mode).toBe("buffer");
       if (result.mode === "buffer") {
-        expect(result.buffer).toEqual(Buffer.from("%PDF-1.7-converted-doc"));
+        expect(result.buffer).toEqual(expectedPdf);
         expect(result.file.mimeType).toBe("application/pdf");
         expect(result.file.originalName).toBe("历史旧合同.pdf");
       }
       expect(converter).toHaveBeenCalledTimes(1);
-      expect(localStorage.write).toHaveBeenCalledWith(
-        `preview-cache/v1/legacy-doc-1/${sourceBytes.length}.pdf`,
-        Buffer.from("%PDF-1.7-converted-doc")
+      expect(localStorage.read).toHaveBeenCalledTimes(1);
+      expect(localStorage.read).toHaveBeenCalledWith("uploads/legacy.doc");
+      expect(localStorage.write).not.toHaveBeenCalled();
+      expect(memoryCache.get(`preview-cache/v1/legacy-doc-1/${sourceBytes.length}.pdf`)).toEqual(
+        expectedPdf
       );
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Office 附件预览 PDF 缓存写入失败")
-      );
-      warnSpy.mockRestore();
     });
 
-    it("deduplicates concurrent Office preview conversions via in-memory single-flight map", async () => {
+    it("deduplicates concurrent Office preview conversions via in-memory single-flight map with zero preview-cache storage I/O", async () => {
       const sourceBytes = Buffer.from("concurrent-docx-source");
       let resolveConversion!: (buf: Buffer) => void;
       const conversionGate = new Promise<Buffer>((resolve) => {
         resolveConversion = resolve;
       });
       const converter = jest.fn(async () => conversionGate);
-      const { service, fileRecord } = createOfficePreviewFixture(
+      const { service, fileRecord, localStorage } = createOfficePreviewFixture(
         { id: "office-concurrent-1" },
         sourceBytes,
         { converter }
@@ -10088,6 +10132,114 @@ describe("FileService", () => {
         expect(r2.buffer).toEqual(expectedPdf);
       }
       expect(r3.buffer).toEqual(expectedPdf);
+      expect(converter).toHaveBeenCalledTimes(1);
+      expect(localStorage.read).toHaveBeenCalledTimes(1);
+      expect(localStorage.read).toHaveBeenCalledWith(fileRecord.objectKey);
+      expect(localStorage.write).not.toHaveBeenCalled();
+    });
+
+    it("evicts memory preview cache immediately on discard, non-active status, in-flight invalidation, and exact object cleanup", async () => {
+      const sourceBytes = Buffer.from("discardable-office-source");
+      const { service, fileRecord, converter, memoryCache } = createOfficePreviewFixture(
+        {
+          id: "office-discard-1",
+          objectKey: "uploads/generated-discardable.docx",
+          originalName: "待作废附件.docx"
+        },
+        sourceBytes
+      );
+      const cacheKey = buildOfficePreviewCacheKey(fileRecord);
+
+      // 1. Prime cache via preview
+      const first = await issuePreviewReadInput(service, fileRecord.id);
+      await service.openPrivateFileDownload(fileRecord.id, first.readInput);
+      expect(memoryCache.get(cacheKey)).not.toBeNull();
+      expect(service.getOfficePreviewCacheStats().entryCount).toBe(1);
+
+      // 2. Discard unlinked generated file -> evicts memory cache immediately & blocks subsequent preview
+      jest
+        .spyOn(
+          service as unknown as { isFileReferenced: () => Promise<boolean> },
+          "isFileReferenced"
+        )
+        .mockResolvedValue(false);
+      await service.discardUnlinkedGeneratedFile(fileRecord.id, fileRecord.uploadedByUserId);
+      expect(fileRecord.storageStatus).toBe("discarded");
+      expect(memoryCache.get(cacheKey)).toBeNull();
+      expect(service.getOfficePreviewCacheStats()).toEqual(
+        expect.objectContaining({ entryCount: 0, totalBytes: 0 })
+      );
+
+      // Even if a stale cache entry were somehow present when storageStatus !== active, preview rejects & evicts
+      memoryCache.set(fileRecord.id, cacheKey, Buffer.from("%PDF-1.7-stale"), fileRecord.objectKey);
+      expect(memoryCache.stats().entryCount).toBe(1);
+      const afterDiscard = await issuePreviewReadInput(service, fileRecord.id);
+      await expect(
+        service.openPrivateFileDownload(fileRecord.id, afterDiscard.readInput)
+      ).rejects.toThrow("资料文件当前不可用，请联系管理员核对文件状态");
+      expect(memoryCache.get(cacheKey)).toBeNull();
+      expect(memoryCache.stats()).toEqual(expect.objectContaining({ entryCount: 0, totalBytes: 0 }));
+
+      // 3. Eviction during an in-flight conversion prevents stale PDF from being written into cache
+      let releaseSlowConvert!: (buf: Buffer) => void;
+      const slowConverter = jest.fn(
+        () =>
+          new Promise<Buffer>((resolve) => {
+            releaseSlowConvert = resolve;
+          })
+      );
+      const raceFixture = createOfficePreviewFixture(
+        {
+          id: "office-race-1",
+          objectKey: "uploads/race-office.docx",
+          originalName: "并发作废.docx"
+        },
+        Buffer.from("race-source"),
+        { converter: slowConverter }
+      );
+      const raceReq = await issuePreviewReadInput(raceFixture.service, raceFixture.fileRecord.id);
+      const inFlightPreview = raceFixture.service.openPrivateFileDownload(
+        raceFixture.fileRecord.id,
+        raceReq.readInput
+      );
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      expect(slowConverter).toHaveBeenCalledTimes(1);
+
+      raceFixture.service.evictOfficePreviewCache(raceFixture.fileRecord.id);
+      releaseSlowConvert(Buffer.from("%PDF-1.7-race-result"));
+      await inFlightPreview;
+      expect(
+        raceFixture.memoryCache.get(buildOfficePreviewCacheKey(raceFixture.fileRecord))
+      ).toBeNull();
+      expect(raceFixture.memoryCache.stats().entryCount).toBe(0);
+
+      // 4. FileCleanupSeamService.deleteExactObjects evicts shared cache entries bound to deleted objectKey
+      const sharedCache = new OfficePreviewMemoryCache({ env: {} });
+      const cleanupFixture = createOfficePreviewFixture(
+        {
+          id: "office-cleanup-1",
+          objectKey: "uploads/11111111-1111-4111-8111-111111111111-purge.docx"
+        },
+        Buffer.from("cleanup-source"),
+        { memoryCache: sharedCache }
+      );
+      const cleanupReq = await issuePreviewReadInput(
+        cleanupFixture.service,
+        cleanupFixture.fileRecord.id
+      );
+      await cleanupFixture.service.openPrivateFileDownload(
+        cleanupFixture.fileRecord.id,
+        cleanupReq.readInput
+      );
+      expect(sharedCache.stats().entryCount).toBe(1);
+
+      const seam = new FileCleanupSeamService({} as PrismaService, sharedCache);
+      const versionedStorage = new InMemoryVersionedObjectStorage();
+      versionedStorage.seed(cleanupFixture.fileRecord.objectKey, [
+        { versionId: "v1", isLatest: true, sizeBytes: 14 }
+      ]);
+      await seam.deleteExactObjects([cleanupFixture.fileRecord.objectKey], versionedStorage);
+      expect(sharedCache.stats()).toEqual(expect.objectContaining({ entryCount: 0, totalBytes: 0 }));
       expect(converter).toHaveBeenCalledTimes(1);
     });
 

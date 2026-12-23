@@ -190,7 +190,8 @@ function handleDownload() {
           <ContinuousPdfPreview
             v-if="url"
             :url="url"
-            :blob="showOpenInNewTab ? null : blob"
+            :blob="blob"
+            :show-open-in-new-tab="!showOpenInNewTab"
             :context-label="contextLabel"
             :allow-download="false"
             @download="handleDownload"

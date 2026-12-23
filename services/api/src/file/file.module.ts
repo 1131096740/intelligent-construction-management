@@ -6,11 +6,12 @@ import { SpotProcurementAccessModule } from "../spot-procurement/spot-procuremen
 import { FileCleanupSeamService } from "./file-cleanup-seam.service";
 import { FileController } from "./file.controller";
 import { FileService, PrivateFileStorage } from "./file.service";
+import { OfficePreviewMemoryCache } from "./office-preview-memory-cache";
 
 @Module({
   imports: [AuditModule, AuthModule, SecurityModule, SpotProcurementAccessModule],
   controllers: [FileController],
-  providers: [FileService, PrivateFileStorage, FileCleanupSeamService],
-  exports: [FileService, PrivateFileStorage, FileCleanupSeamService]
+  providers: [FileService, PrivateFileStorage, FileCleanupSeamService, OfficePreviewMemoryCache],
+  exports: [FileService, PrivateFileStorage, FileCleanupSeamService, OfficePreviewMemoryCache]
 })
 export class FileModule {}
