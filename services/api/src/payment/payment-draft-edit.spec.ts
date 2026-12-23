@@ -382,4 +382,95 @@ describe("PaymentRequest Wave 2 full-field draft edit & saveDraft", () => {
       })
     });
   });
+
+  it("approval_rejected saved to draft stays editable, resubmittable, and abandonable without deadlocking", async () => {
+    const { service, tx, draft } = makeFixture({
+      draftOverrides: { status: "approval_rejected", approvedAmountCents: null },
+      previousRoundOverrides: {
+        status: "rejected",
+        frozenNodes: [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"] }]
+      }
+    });
+    tx.approvalActionLog.findFirst.mockResolvedValue({ id: "log-reject" });
+    tx.paymentRequest.findUnique.mockImplementation(async () => draft);
+    tx.paymentRequest.update.mockImplementation(async ({ data }) => {
+      Object.assign(draft, data, { updatedAt: new Date(draft.updatedAt.getTime() + 1000) });
+      return { ...draft };
+    });
+
+    // 1. approval_rejected -> PATCH /draft transitions to draft
+    const firstSave = await service.saveDraft(draft.id, "applicant-1", {
+      expectedUpdatedAt: draft.updatedAt.toISOString(),
+      projectId: "proj-2",
+      sourceType: "contract_due",
+      contractVersionId: "cv-2",
+      paymentTermsVersionId: "ptv-2",
+      paymentTermsStageId: "stage-2",
+      requestedAmountCents: "20000",
+      paymentMatter: "驳回后首次暂存",
+      amountCalculationExplanation: "按新合同计算"
+    });
+    expect(firstSave.status).toBe("draft");
+
+    // 2. Subsequent PATCH /draft on the draft saved from approval_rejected must succeed
+    const secondSave = await service.saveDraft(draft.id, "applicant-1", {
+      expectedUpdatedAt: draft.updatedAt.toISOString(),
+      projectId: "proj-2",
+      sourceType: "contract_due",
+      contractVersionId: "cv-2",
+      paymentTermsVersionId: "ptv-2",
+      paymentTermsStageId: "stage-2",
+      requestedAmountCents: "22000",
+      paymentMatter: "驳回后二次暂存",
+      amountCalculationExplanation: "二次核对金额"
+    });
+    expect(secondSave.status).toBe("draft");
+
+    // 3. Subsequent reviseAndSubmit must succeed and start a new approval round
+    const resubmitted = await service.reviseAndSubmit(draft.id, "applicant-1", {
+      expectedUpdatedAt: draft.updatedAt.toISOString(),
+      projectId: "proj-2",
+      sourceType: "contract_due",
+      contractVersionId: "cv-2",
+      paymentTermsVersionId: "ptv-2",
+      paymentTermsStageId: "stage-2",
+      requestedAmountCents: "22000",
+      paymentMatter: "驳回后重提审批",
+      amountCalculationExplanation: "确认重提"
+    });
+    expect(resubmitted.status).toBe("approval_pending");
+    expect(tx.approvalInstance.create).toHaveBeenCalledTimes(1);
+    expect(tx.approvalActionLog.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          approvalInstanceId: "round-prev",
+          action: "reject"
+        })
+      })
+    );
+  });
+
+  it("legacy non-serial/non-parallel withdrawn round saved to draft remains editable and resubmittable", async () => {
+    const { service, tx, draft } = makeFixture({
+      draftOverrides: { status: "draft", approvedAmountCents: null },
+      previousRoundOverrides: {
+        status: "withdrawn",
+        frozenNodes: [{ name: "历史节点", mode: "any", roleKeys: ["project_manager"] }]
+      }
+    });
+    tx.approvalActionLog.findFirst.mockResolvedValue({ id: "log-withdraw" });
+
+    const saved = await service.saveDraft(draft.id, "applicant-1", {
+      expectedUpdatedAt: draft.updatedAt.toISOString(),
+      projectId: "proj-2",
+      sourceType: "contract_due",
+      contractVersionId: "cv-2",
+      paymentTermsVersionId: "ptv-2",
+      paymentTermsStageId: "stage-2",
+      requestedAmountCents: "19000",
+      paymentMatter: "历史撤回草稿继续编辑",
+      amountCalculationExplanation: "按阶段核算"
+    });
+    expect(saved.status).toBe("draft");
+  });
 });

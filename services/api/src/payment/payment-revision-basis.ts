@@ -1,16 +1,10 @@
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import type { PaymentRequest } from "@prisma/client";
-import { isSerialApprovalRound } from "../approval/parallel-approval-protocol";
-import { isOrdinaryPaymentParallelRound } from "./ordinary-payment-parallel";
 
 export function paymentRevisionAction(round: { status: string; frozenNodes?: unknown } | null | undefined) {
   if (round?.status === "returned_to_applicant") return "return_to_applicant";
-  if (
-    round?.status === "withdrawn" &&
-    (isOrdinaryPaymentParallelRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes))
-  ) {
-    return "withdraw";
-  }
+  if (round?.status === "rejected") return "reject";
+  if (round?.status === "withdrawn") return "withdraw";
   return null;
 }
 

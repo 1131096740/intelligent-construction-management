@@ -10925,8 +10925,8 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     expect(tx.paymentRequest.create).not.toHaveBeenCalled();
   });
 
-  it("requires the latest returned approval instance and its return action", async () => {
-    const noReturned = returnedPaymentAbandonmentFixture({ latestApprovalStatus: "rejected" });
+  it("requires the latest returned/rejected/withdrawn approval instance and its matching action", async () => {
+    const noReturned = returnedPaymentAbandonmentFixture({ latestApprovalStatus: "in_progress" });
     await expect(
       noReturned.service.abandonReturnedRequest("payment-1", "applicant-1", noReturned.input)
     ).rejects.toThrow("付款申请没有有效的退回待修改审批记录，不能放弃申请");

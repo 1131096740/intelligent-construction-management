@@ -558,10 +558,10 @@ export class PaymentPlanService {
         }
         const nextProject = await tx.project.findUnique({
           where: { id: requestedProjectId! },
-          select: { id: true, name: true, contractingMode: true }
+          select: { id: true, name: true, contractingMode: true, isActive: true }
         });
-        if (!nextProject) {
-          throw new NotFoundException("未找到目标项目");
+        if (!nextProject || nextProject.isActive === false) {
+          throw new BadRequestException("目标项目不存在或已停用");
         }
         targetProject = nextProject;
       }

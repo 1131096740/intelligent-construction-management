@@ -567,4 +567,96 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
     expect(progress.withdraw).toHaveBeenCalledWith("inst-1", "handler-1", "改金额");
     expect(result).toEqual({ status: "withdrawn" });
   });
+
+  it("canWithdraw returns false when an earlier approve log exists before payer_changed_reapproval on the same instance", async () => {
+    const instance = makeInstance({
+      id: "inst-payer-reapproval",
+      businessType: "spot_procurement_payment",
+      businessId: "spp-1",
+      flowType: "spot_procurement_payment.approve",
+      status: "in_progress",
+      currentNodeIndex: 0,
+      applicantUserId: "handler-1"
+    });
+    const logs = [
+      {
+        id: "log-1",
+        approvalInstanceId: instance.id,
+        action: "approve",
+        actorUserId: "pm-1",
+        representedUserId: null,
+        approvedRoleKey: "project_manager",
+        comment: "项目经理同意",
+        metadata: { nodeIndex: 0 },
+        createdAt: new Date("2026-12-23T08:01:00.000Z")
+      },
+      {
+        id: "log-2",
+        approvalInstanceId: instance.id,
+        action: "payer_changed_reapproval",
+        actorUserId: "fin-1",
+        representedUserId: null,
+        approvedRoleKey: null,
+        comment: "财务变更付款主体重置审批",
+        metadata: null,
+        createdAt: new Date("2026-12-23T08:02:00.000Z")
+      }
+    ];
+    const prisma = {
+      approvalInstance: {
+        findUnique: jest.fn().mockResolvedValue(instance),
+        findMany: jest.fn().mockResolvedValue([instance])
+      },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue(logs),
+        findFirst: jest.fn().mockResolvedValue(logs[0])
+      },
+      spotProcurementPayment: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "spp-1",
+          code: "LCFK-001",
+          projectId: "proj-1",
+          status: "approval_pending",
+          handlerUserId: "handler-1",
+          applicantUserId: "handler-1",
+          requestedAmountCents: 10000n,
+          payeeName: "五金店",
+          createdAt: new Date("2026-12-23T08:00:00.000Z")
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目" })
+      },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([
+          { projectId: "proj-1", userId: "pm-1", positionKey: "project_manager" }
+        ])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-1", key: "project_manager" }])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "handler-1", name: "申请人", isActive: true },
+          { id: "pm-1", name: "项目经理", isActive: true },
+          { id: "fin-1", name: "财务", isActive: true }
+        ])
+      },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalReminder: { findMany: jest.fn().mockResolvedValue([]) },
+      auditLog: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const service = new ApprovalProgressService(
+      prisma as never,
+      { available: jest.fn().mockReturnValue(false) } as never,
+      undefined,
+      { isEnabled: jest.fn().mockReturnValue(true) } as never
+    );
+
+    const detail = await service.detail(instance.id, "handler-1");
+    expect(detail.canWithdraw).toBe(false);
+  });
 });

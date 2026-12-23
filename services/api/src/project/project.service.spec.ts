@@ -1960,7 +1960,9 @@ describe("ProjectService", () => {
   it("advances settlement exception quota approval from the project manager node", async () => {
     const createdAt = new Date("2026-07-02T01:00:00.000Z");
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $queryRaw: jest.fn().mockImplementation(async (query?: { strings?: string[] }) =>
+        (query?.strings ?? []).join("?").includes('FROM "Project"') ? [{ id: "project-1" }] : []
+      ),
       projectSettlementExceptionQuota: {
         findFirst: jest.fn().mockResolvedValue({
           id: "quota-1",
@@ -2058,7 +2060,9 @@ describe("ProjectService", () => {
   it("advances settlement exception quota approval from the contract or budget node", async () => {
     const createdAt = new Date("2026-07-02T01:00:00.000Z");
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $queryRaw: jest.fn().mockImplementation(async (query?: { strings?: string[] }) =>
+        (query?.strings ?? []).join("?").includes('FROM "Project"') ? [{ id: "project-1" }] : []
+      ),
       projectSettlementExceptionQuota: {
         findFirst: jest.fn().mockResolvedValue({
           id: "quota-1",
@@ -2158,7 +2162,9 @@ describe("ProjectService", () => {
     const createdAt = new Date("2026-07-02T01:00:00.000Z");
     const approvedAt = new Date("2026-07-02T02:00:00.000Z");
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $queryRaw: jest.fn().mockImplementation(async (query?: { strings?: string[] }) =>
+        (query?.strings ?? []).join("?").includes('FROM "Project"') ? [{ id: "project-1" }] : []
+      ),
       projectSettlementExceptionQuota: {
         findFirst: jest.fn().mockResolvedValue({
           id: "quota-1",

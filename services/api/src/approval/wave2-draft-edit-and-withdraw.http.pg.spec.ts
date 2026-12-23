@@ -425,6 +425,102 @@ acceptance(
         ownerDb.$executeRaw`UPDATE "PaymentRequest" SET "contractDueBasis" = 'payment_terms_text' WHERE "id" = ${paymentId}`
       ).rejects.toThrow(/付款申请冻结的合同约定不可变更/);
 
+      // Verifier regression #1: approval_rejected -> PATCH /draft -> GET still has revisionSubmissionContext & actions -> 2nd PATCH /draft -> POST /revision-submission!
+      const rejPayCreate = await request(
+        "/payments",
+        "POST",
+        {
+          code: `FK-W2-REJ-${suffix}`,
+          contractVersionId: cA1.version.id,
+          paymentTermsVersionId: cA1.terms.id,
+          sourceType: "contract_advance",
+          requestedAmountCents: "20000",
+          paymentMatter: "驳回后再暂存回归测试",
+          amountCalculationExplanation: "初始金额"
+        },
+        users.contract_staff.token
+      );
+      expect(rejPayCreate.status).toBe(201);
+      const rejPayId = String(rejPayCreate.body.id);
+      const rejPayRound = await ownerDb.approvalInstance.findFirstOrThrow({
+        where: { businessType: "payment_request", businessId: rejPayId, status: "in_progress" }
+      });
+      await ownerDb.approvalInstance.update({
+        where: { id: rejPayRound.id },
+        data: { status: "rejected" }
+      });
+      await ownerDb.approvalActionLog.create({
+        data: {
+          approvalInstanceId: rejPayRound.id,
+          actorUserId: users.project_manager.id,
+          action: "reject",
+          approvedRoleKey: "project_manager",
+          comment: "金额需调整"
+        }
+      });
+      const rejPayRow = await ownerDb.paymentRequest.update({
+        where: { id: rejPayId },
+        data: { status: "approval_rejected", approvedAmountCents: null }
+      });
+      // First PATCH /draft converts approval_rejected -> draft
+      const rejPatch1 = await request(
+        `/payments/${rejPayId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: rejPayRow.updatedAt.toISOString(),
+          requestedAmountCents: "21000",
+          paymentMatter: "驳回后首次暂存草稿",
+          amountCalculationExplanation: "首次修改"
+        },
+        users.contract_staff.token
+      );
+      expect({ status: rejPatch1.status, body: rejPatch1.status === 200 ? "ok" : rejPatch1.body }).toEqual({
+        status: 200,
+        body: "ok"
+      });
+      // GET detail must STILL expose revisionSubmissionContext, revise_and_submit, and abandon_application!
+      const rejDetail = await request(`/payments/${rejPayId}`, "GET", undefined, users.contract_staff.token);
+      expect(rejDetail.status).toBe(200);
+      expect(rejDetail.body.revisionSubmissionContext).toBeDefined();
+      expect(rejDetail.body.availableActionKeys).toEqual(
+        expect.arrayContaining(["revise_and_submit", "abandon_application"])
+      );
+      const rejAfterPatch1 = await ownerDb.paymentRequest.findUniqueOrThrow({ where: { id: rejPayId } });
+      expect(rejAfterPatch1.status).toBe("draft");
+      // Second PATCH /draft must NOT deadlock with 409!
+      const rejPatch2 = await request(
+        `/payments/${rejPayId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: rejAfterPatch1.updatedAt.toISOString(),
+          requestedAmountCents: "22000",
+          paymentMatter: "驳回后二次暂存草稿",
+          amountCalculationExplanation: "二次修改"
+        },
+        users.contract_staff.token
+      );
+      expect({ status: rejPatch2.status, body: rejPatch2.status === 200 ? "ok" : rejPatch2.body }).toEqual({
+        status: 200,
+        body: "ok"
+      });
+      const rejAfterPatch2 = await ownerDb.paymentRequest.findUniqueOrThrow({ where: { id: rejPayId } });
+      // POST /revision-submission must succeed with 201!
+      const rejResub = await request(
+        `/payments/${rejPayId}/revision-submission`,
+        "POST",
+        {
+          expectedUpdatedAt: rejAfterPatch2.updatedAt.toISOString(),
+          requestedAmountCents: "22000",
+          paymentMatter: "驳回草稿重提审批",
+          amountCalculationExplanation: "确认重提"
+        },
+        users.contract_staff.token
+      );
+      expect({ status: rejResub.status, body: rejResub.status === 201 ? "ok" : rejResub.body }).toEqual({
+        status: 201,
+        body: "ok"
+      });
+
       // =========================================================================
       // 2. SignedContractSettlement: same-project contract switch keeps
       //    attachment; cross-project switch clears old-project attachment!
@@ -1061,6 +1157,102 @@ acceptance(
         ).status
       ).toBe(201);
       expect((await ownerDb.projectSettlementExceptionQuota.findUniqueOrThrow({ where: { id: seq2.seq.id } })).status).toBe("abandoned");
+
+      // Verifier regression #2: ProjectSettlementExceptionQuota real PG16 concurrency races + inactive project guard!
+      const { ProjectService } = await import("../project/project.service");
+      const seqRace1 = await seedSeq("RACE-APP-WD");
+      const [seqApproveRace, seqWithdrawRace] = await Promise.all([
+        app
+          .get(ProjectService)
+          .reviewSettlementExceptionQuota(projectA.id, seqRace1.seq.id, users.finance_director.id, {
+            decision: "approve",
+            confirmationPassword: password
+          })
+          .then(
+            () => ({ status: 201 as const }),
+            (err: { getStatus?: () => number }) => ({ status: err?.getStatus?.() ?? 409 })
+          ),
+        request(`/approval-progress/${seqRace1.inst.id}/withdraw`, "POST", { reason: "并发撤回" }, users.contract_staff.token)
+      ]);
+      const seqRaceStatuses = [seqApproveRace.status, seqWithdrawRace.status].sort((a, b) => a - b);
+      expect(seqRaceStatuses[0]).toBe(201);
+      expect([400, 409]).toContain(seqRaceStatuses[1]);
+      const seqRace1Row = await ownerDb.projectSettlementExceptionQuota.findUniqueOrThrow({
+        where: { id: seqRace1.seq.id }
+      });
+      const seqRace1ApproveCount = await ownerDb.approvalActionLog.count({
+        where: { approvalInstanceId: seqRace1.inst.id, action: "approve" }
+      });
+      const seqRace1WithdrawCount = await ownerDb.approvalActionLog.count({
+        where: { approvalInstanceId: seqRace1.inst.id, action: "withdraw" }
+      });
+      if (seqWithdrawRace.status === 201) {
+        expect(seqRace1Row.status).toBe("draft");
+        expect(seqRace1ApproveCount).toBe(0);
+        expect(seqRace1WithdrawCount).toBe(1);
+      } else {
+        expect(seqRace1Row.status).toBe("approved");
+        expect(seqRace1ApproveCount).toBe(1);
+        expect(seqRace1WithdrawCount).toBe(0);
+      }
+
+      // Concurrent resubmit on ProjectSettlementExceptionQuota draft must produce strictly [201, 409] & exactly 1 active round!
+      const seqRace2 = await seedSeq("RACE-RESUB");
+      expect(
+        (await request(`/approval-progress/${seqRace2.inst.id}/withdraw`, "POST", {}, users.contract_staff.token)).status
+      ).toBe(201);
+      const [resubA, resubB] = await Promise.all([
+        request(
+          `/projects/${projectA.id}/settlement-exception-quotas/${seqRace2.seq.id}/resubmission`,
+          "POST",
+          {},
+          users.contract_staff.token
+        ),
+        request(
+          `/projects/${projectA.id}/settlement-exception-quotas/${seqRace2.seq.id}/resubmission`,
+          "POST",
+          {},
+          users.contract_staff.token
+        )
+      ]);
+      expect([resubA.status, resubB.status].sort((a, b) => a - b)).toEqual([201, 409]);
+      expect(
+        await ownerDb.approvalInstance.count({
+          where: {
+            businessType: "project_settlement_exception_quota",
+            businessId: seqRace2.seq.id,
+            status: "in_progress"
+          }
+        })
+      ).toBe(1);
+
+      // Inactive project guard on ProjectSettlementExceptionQuota mutations
+      const inactiveProj = await ownerDb.project.create({
+        data: { code: `XM-W2-INACT-${suffix}`, name: `Wave2停用项目-${suffix}`, isActive: false }
+      });
+      const seqInactiveFile = await seedFileObject(users.contract_staff.id, `wave2/seq-inact-${suffix}.png`);
+      const seqInactive = await ownerDb.projectSettlementExceptionQuota.create({
+        data: {
+          projectId: inactiveProj.id,
+          contractId: cA1.contract.id,
+          amountCents: 10000n,
+          reason: "停用项目测试",
+          validUntil: new Date("2027-06-30"),
+          attachmentFileId: seqInactiveFile.id,
+          requestedByUserId: users.contract_staff.id,
+          status: "draft"
+        }
+      });
+      expect(
+        (
+          await request(
+            `/projects/${inactiveProj.id}/settlement-exception-quotas/${seqInactive.id}/draft`,
+            "PATCH",
+            { reason: "停用项目不可编辑" },
+            users.contract_staff.token
+          )
+        ).status
+      ).toBe(404);
 
       // =========================================================================
       // 6. ActualPurchaseBatchCorrection: withdraw via Approval Center -> draft

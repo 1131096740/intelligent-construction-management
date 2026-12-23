@@ -1697,6 +1697,34 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
           })
         })
       );
+
+      // Switching draft to an inactive project must be rejected with 400
+      const inactiveTx = {
+        ...tx,
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "proj-inactive",
+            name: "已停用项目",
+            contractingMode: "self_operated",
+            isActive: false
+          })
+        }
+      };
+      const inactiveService = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (c: unknown) => Promise<unknown>) => cb(inactiveTx)) } as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        balanceMock as never
+      );
+      await expect(
+        inactiveService.update(
+          "plan-switch",
+          { projectId: "proj-inactive", items: [] },
+          "u-editor"
+        )
+      ).rejects.toThrow("目标项目不存在或已停用");
     });
   });
 });

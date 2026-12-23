@@ -2262,7 +2262,7 @@ export class ApprovalProgressService {
             instance.id,
             business as Record<string, unknown> | null
           ) &&
-          canWithdrawBeforeFirstApprovalFromLoaded(instance, roundLogs);
+          canWithdrawBeforeFirstApprovalFromLoaded(instance, logs);
         return {
           canWithdraw,
           withdrawHint: canWithdraw ? resolveApprovalWithdrawHint(instance.businessType) : null

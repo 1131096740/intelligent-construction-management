@@ -1,10 +1,12 @@
-import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { ProjectService } from "./project.service";
 
 function makeQuotaFixture(options: {
   financingStatus?: string;
   exceptionStatus?: string;
   hasApproveLog?: boolean;
+  projectActive?: boolean;
+  exceptionRoundStatus?: string;
 } = {}) {
   const now = new Date("2026-12-23T08:00:00.000Z");
   const futureDate = new Date("2028-01-01T00:00:00.000Z");
@@ -61,7 +63,7 @@ function makeQuotaFixture(options: {
     id: "seq-round-1",
     businessId: exceptionQuota.id,
     applicantUserId: "applicant-1",
-    status: "in_progress",
+    status: options.exceptionRoundStatus ?? "in_progress",
     currentNodeIndex: 0,
     frozenNodes: [
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"], approvedRoleKeys: [] }
@@ -70,12 +72,18 @@ function makeQuotaFixture(options: {
     updatedAt: now
   };
 
+  const projectActive = options.projectActive ?? true;
   const tx = {
     $queryRaw: jest.fn().mockImplementation(async (query: { strings?: string[] }) => {
       const sql = (query.strings ?? []).join("?");
-      if (sql.includes('FROM "Project"')) return [{ id: "proj-1" }];
+      if (sql.includes('FROM "Project"')) return projectActive ? [{ id: "proj-1" }] : [];
       if (sql.includes('FROM "ProjectFinancingQuota"')) return [financingQuota];
-      if (sql.includes('FROM "ApprovalInstance"')) return [activeFinancingRound];
+      if (sql.includes('FROM "ProjectSettlementExceptionQuota"')) return [exceptionQuota];
+      if (sql.includes('FROM "ApprovalInstance"')) {
+        return sql.includes("project_settlement_exception_quota")
+          ? [activeExceptionRound]
+          : [activeFinancingRound];
+      }
       return [];
     }),
     project: {
@@ -105,8 +113,19 @@ function makeQuotaFixture(options: {
           ? [activeFinancingRound]
           : [activeExceptionRound]
       ),
-      findFirst: jest.fn().mockResolvedValue(activeExceptionRound),
-      update: jest.fn().mockResolvedValue({ status: "withdrawn" }),
+      findFirst: jest.fn().mockImplementation(async ({ where } = {}) => {
+        const statuses: string[] | undefined = where?.status?.in;
+        if (statuses && !statuses.includes(activeExceptionRound.status)) {
+          return null;
+        }
+        return activeExceptionRound;
+      }),
+      update: jest.fn().mockImplementation(async ({ data }) => {
+        if (typeof data?.status === "string") {
+          activeExceptionRound.status = data.status;
+        }
+        return { status: activeExceptionRound.status };
+      }),
       create: jest.fn().mockResolvedValue({ id: "new-round-2", status: "in_progress" })
     },
     approvalActionLog: {
@@ -227,6 +246,44 @@ describe("ProjectFinancingQuota & ProjectSettlementExceptionQuota Wave 2 withdra
     const approved = makeQuotaFixture({ hasApproveLog: true });
     await expect(
       approved.service.withdrawSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("settlement exception quota: locks Project -> Quota -> ApprovalInstance FOR UPDATE, rejects inactive project and duplicate active round", async () => {
+    const active = makeQuotaFixture();
+    await active.service.withdrawSettlementExceptionQuota("proj-1", "seq-1", "applicant-1");
+    const lockedSqls = active.tx.$queryRaw.mock.calls.map((call: [{ strings?: string[] }]) =>
+      (call[0]?.strings ?? []).join("?")
+    );
+    expect(lockedSqls.some((s: string) => s.includes('FROM "Project"') && s.includes("FOR UPDATE"))).toBe(true);
+    expect(
+      lockedSqls.some((s: string) => s.includes('FROM "ProjectSettlementExceptionQuota"') && s.includes("FOR UPDATE"))
+    ).toBe(true);
+    expect(
+      lockedSqls.some((s: string) => s.includes('FROM "ApprovalInstance"') && s.includes("FOR UPDATE"))
+    ).toBe(true);
+
+    const inactive = makeQuotaFixture({ projectActive: false });
+    await expect(
+      inactive.service.withdrawSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    const inactiveDraft = makeQuotaFixture({ projectActive: false, exceptionStatus: "draft" });
+    await expect(
+      inactiveDraft.service.updateSettlementExceptionQuotaDraft("proj-1", "seq-1", "applicant-1", {
+        reason: "修改原因"
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      inactiveDraft.service.resubmitSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      inactiveDraft.service.abandonSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    const dupRound = makeQuotaFixture({ exceptionStatus: "draft", exceptionRoundStatus: "in_progress" });
+    await expect(
+      dupRound.service.resubmitSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
     ).rejects.toBeInstanceOf(ConflictException);
   });
 });

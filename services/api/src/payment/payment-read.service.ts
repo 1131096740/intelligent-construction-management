@@ -914,7 +914,7 @@ export class PaymentReadService {
       ? await approvalClient.approvalActionLog.findMany({
           where: {
             approvalInstanceId: { in: [...revisions.keys()] },
-            action: { in: ["return_to_applicant", "withdraw"] }
+            action: { in: ["return_to_applicant", "withdraw", "reject"] }
           },
           select: { approvalInstanceId: true, action: true, actorUserId: true }
         })
