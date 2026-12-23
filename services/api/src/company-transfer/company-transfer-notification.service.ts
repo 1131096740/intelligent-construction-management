@@ -13,7 +13,7 @@ import {
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { companyTransferDutyTarget } from "../approval/approval-duty-sms-intent";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { PrismaService } from "../database/prisma.service";
 import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
@@ -196,7 +196,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
     return Boolean(eligibleTransfer && transfer.status==="submitted" && round &&
       round.id===transfer.approvalInstanceId && round.businessId===transfer.id && round.applicantUserId===transfer.applicantUserId &&
       round.businessType==="company_transfer" && round.flowType==="company_transfer.approve" &&
-      round.status==="in_progress" && isParallelApprovalRound(round.frozenNodes));
+      round.status==="in_progress" && (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes)));
   }
 
   async queueCashDuty(tx: Prisma.TransactionClient, transfer: TransferCashDuty, key: string, actorId: string) {

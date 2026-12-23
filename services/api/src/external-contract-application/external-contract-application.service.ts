@@ -1148,7 +1148,7 @@ export class ExternalContractApplicationService {
         tx,
         { id: app.id, projectId: app.projectId, contractTypeKey: routeType },
         actorUserId,
-        true
+        "serial"
       );
       assertFrozenExternalContractNodesConfigured(frozenNodes);
 
@@ -1419,7 +1419,23 @@ export class ExternalContractApplicationService {
         };
       }
 
+      const isReturnPrevious =
+        input.decision === "return_to_previous" || input.decision === "reject_previous";
+      if (isReturnPrevious) {
+        if (isParallel) {
+          throw new BadRequestException("并联审批不支持退回上一节点，请选择退回申请人");
+        }
+        if (targetNodeIndex <= 0) {
+          throw new BadRequestException("第1棒节点不能退回上一节点，请选择退回申请人");
+        }
+      }
       const updatedNodes = nodes.map((node, idx) => {
+        if (isReturnPrevious && idx === targetNodeIndex - 1) {
+          return {
+            ...node,
+            approvedRoleKeys: []
+          };
+        }
         if (input.decision !== "approve" || idx !== targetNodeIndex) return node;
         const existingApproved = Array.isArray(node.approvedRoleKeys)
           ? node.approvedRoleKeys.filter((r): r is string => typeof r === "string")
@@ -1464,6 +1480,10 @@ export class ExternalContractApplicationService {
         } else {
           nextNodeIndex = approval.currentNodeIndex + 1;
         }
+      } else if (isReturnPrevious) {
+        nextApprovalStatus = "in_progress";
+        nextNodeIndex = targetNodeIndex - 1;
+        nextAppStatus = "in_approval";
       } else if (input.decision === "return_to_applicant") {
         nextApprovalStatus = "returned";
         nextAppStatus = "returned_for_revision";
@@ -1472,19 +1492,21 @@ export class ExternalContractApplicationService {
         nextAppStatus = "rejected";
       }
 
+      const recordedAction = isReturnPrevious ? "return_to_previous" : input.decision;
       await tx.approvalActionLog.create({
         data: {
           approvalInstanceId: approval.id,
           actorUserId,
           approvedRoleKey: identity.approvedRoleKey,
           representedUserId: identity.representedUserId,
-          action: input.decision,
+          action: recordedAction,
           comment: comment ?? null,
           signatureFileIdSnapshot: input.decision === "approve" ? signature.fileId : null,
           signatureSha256Snapshot: input.decision === "approve" ? signature.sha256 : null,
           signatureVersionIdSnapshot: input.decision === "approve" ? signature.versionId : null,
           metadata: {
             nodeIndex: targetNodeIndex,
+            ...(isReturnPrevious ? { targetNodeIndex: nextNodeIndex } : {}),
             ...(signature.actorName ? { approverName: signature.actorName } : {}),
             ...selfReview.metadata,
             ...(ownerRiskMeta ?? {})

@@ -161,8 +161,8 @@ export class CreateCompanyTransferDto {
 }
 
 export class DecideCompanyTransferDto {
-  @IsIn(["approve", "reject", "withdraw"], { message: "请选择有效的审批决定" })
-  action!: "approve" | "reject" | "withdraw";
+  @IsIn(["approve", "reject", "withdraw", "return_to_previous", "reject_previous"], { message: "请选择有效的审批决定" })
+  action!: "approve" | "reject" | "withdraw" | "return_to_previous" | "reject_previous";
 
   @IsOptional()
   @IsString({ message: "审批说明必须是文字" })

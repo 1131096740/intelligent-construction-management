@@ -205,7 +205,7 @@ export function projectFinancingQuotaReviewRequestFingerprint(value: {
   quotaId: string;
   actorUserId: string;
   expectedLifecycleToken: string;
-  decision: "approve" | "reject";
+  decision: "approve" | "reject" | "return_to_previous" | "reject_previous";
   comment: string | null;
   selfReviewReason: string | null;
   expectedNodeIndex?: number;
@@ -281,20 +281,24 @@ export function assertProjectFinancingQuotaReviewReplay(
     quotaId: string;
     actorUserId: string;
     approvalInstanceId: string;
-    decision: "approve" | "reject";
+    decision: "approve" | "reject" | "return_to_previous" | "reject_previous";
     expectedLifecycleToken: string;
     requestFingerprint: string;
   }
 ) {
   const metadata = isPlainRecord(action.metadata) ? action.metadata : null;
+  const expectedAction =
+    expected.decision === "reject_previous" ? "return_to_previous" : expected.decision;
+  const requiresSignature = expectedAction !== "return_to_previous";
   if (
     action.id !== expected.actionId ||
     action.approvalInstanceId !== expected.approvalInstanceId ||
     action.actorUserId !== expected.actorUserId ||
-    action.action !== expected.decision ||
-    !action.signatureFileIdSnapshot ||
-    !action.signatureVersionIdSnapshot ||
-    !isLowercaseSha256(action.signatureSha256Snapshot) ||
+    action.action !== expectedAction ||
+    (requiresSignature &&
+      (!action.signatureFileIdSnapshot ||
+        !action.signatureVersionIdSnapshot ||
+        !isLowercaseSha256(action.signatureSha256Snapshot))) ||
     !metadata ||
     metadata.actionId !== expected.actionId ||
     metadata.projectId !== expected.projectId ||

@@ -994,10 +994,10 @@ export class ActualPurchaseBatchService {
           flowType: "actual_purchase_batch_correction.confirm",
           businessType: "actual_purchase_batch_correction",
           businessId: correction.id,
-          status: "approval_pending",
+          status: "in_progress",
           currentNodeIndex: 0,
           applicantUserId: actorUserId,
-          frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], protocolVersion: 1 }] as unknown as Prisma.InputJsonValue
+          frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }] as unknown as Prisma.InputJsonValue
         }
       });
       await this.notifications?.queueCorrectionInTransaction(tx, {
@@ -1072,8 +1072,8 @@ export class ActualPurchaseBatchService {
         data: { status: "confirmed", confirmedByUserId: actorUserId, confirmedAt, confirmationKey, selfReviewReason: this.optional(input.selfReviewReason), reviewNote: this.optional(input.reviewNote) }
       });
       await tx.approvalInstance.updateMany({
-        where: { businessType: "actual_purchase_batch_correction", businessId: correction.id, status: "approval_pending" },
-        data: { status: "approved", currentNodeIndex: 1, frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: ["finance_director"], protocolVersion: 1 }] as unknown as Prisma.InputJsonValue }
+        where: { businessType: "actual_purchase_batch_correction", businessId: correction.id, status: { in: ["in_progress", "approval_pending"] } },
+        data: { status: "approved", currentNodeIndex: 1, frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: ["finance_director"], protocolVersion: 1, executionMode: "serial" }] as unknown as Prisma.InputJsonValue }
       });
       await tx.actualPurchaseBatch.update({
         where: { id: batch.id },

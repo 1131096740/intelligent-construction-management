@@ -91,7 +91,7 @@ import type {
 } from "./dto/temporary-contract-advance.dto";
 import {
   ACTIVE_CONTRACT_ADVANCE_BINDABLE_STATUSES,
-  buildParallelTemporaryAdvanceNodes,
+  buildSerialTemporaryAdvanceNodes,
   computeTemporaryAdvanceBalances,
   dateOnlyStringFromDbDate,
   deriveStatusAfterPaymentOrClosure,
@@ -1285,7 +1285,7 @@ export class TemporaryContractAdvanceService {
 
         await this.assertAttachmentsOwnedAndAvailable(tx, attachmentFileIds, actorUserId);
 
-        const frozenNodes = buildParallelTemporaryAdvanceNodes(
+        const frozenNodes = buildSerialTemporaryAdvanceNodes(
           this.approvalFreeze.freeze(
             TEMPORARY_ADVANCE_APPROVAL_NODES.map((node) => ({
               name: node.name,
@@ -1448,7 +1448,7 @@ export class TemporaryContractAdvanceService {
           }
         }
 
-        const frozenNodes = buildParallelTemporaryAdvanceNodes(
+        const frozenNodes = buildSerialTemporaryAdvanceNodes(
           this.approvalFreeze.freeze(
             TEMPORARY_ADVANCE_APPROVAL_NODES.map((node) => ({
               name: node.name,
@@ -1623,7 +1623,13 @@ export class TemporaryContractAdvanceService {
       "审批版本"
     );
     const comment = input.comment?.trim() || null;
-    if ((input.decision === "reject" || input.decision === "return_to_applicant") && !comment) {
+    if (
+      (input.decision === "reject" ||
+        input.decision === "return_to_applicant" ||
+        input.decision === "return_to_previous" ||
+        input.decision === "reject_previous") &&
+      !comment
+    ) {
       throw new BadRequestException("退回或驳回必须填写审批意见");
     }
 
@@ -1773,7 +1779,23 @@ export class TemporaryContractAdvanceService {
           throw new BadRequestException("退回或驳回时不能修改批准金额");
         }
 
+        const isReturnToPrevious =
+          input.decision === "return_to_previous" || input.decision === "reject_previous";
+        if (isReturnToPrevious) {
+          if (isParallel) {
+            throw new BadRequestException("并联审批只能退回原申请人修改");
+          }
+          if (targetNodeIndex === 0) {
+            throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+          }
+        }
+
         const updatedNodes = nodes.map((itemNode, idx) => {
+          if (isReturnToPrevious) {
+            return idx === targetNodeIndex - 1 || idx === targetNodeIndex
+              ? { ...itemNode, approvedRoleKeys: [] }
+              : itemNode;
+          }
           if (input.decision !== "approve" || idx !== targetNodeIndex) return itemNode;
           const existingApproved = Array.isArray(itemNode.approvedRoleKeys)
             ? itemNode.approvedRoleKeys.filter((r): r is string => typeof r === "string")
@@ -1792,7 +1814,11 @@ export class TemporaryContractAdvanceService {
         let clearApprovedAmount = false;
         let isRoundComplete = false;
 
-        if (input.decision === "approve") {
+        if (isReturnToPrevious) {
+          nextStatus = "approval_pending";
+          nextApprovalStatus = "in_progress";
+          nextNodeIndex = targetNodeIndex - 1;
+        } else if (input.decision === "approve") {
           if (input.approvedAmountCents !== undefined) {
             if (!canAdjustApprovedAmount) {
               throw new BadRequestException(
@@ -1847,19 +1873,21 @@ export class TemporaryContractAdvanceService {
           clearApprovedAmount = true;
         }
 
-        await tx.approvalActionLog.create({
+        const actionName = isReturnToPrevious ? "return_to_previous" : input.decision;
+        const actionLog = await tx.approvalActionLog.create({
           data: {
             approvalInstanceId: approval.id,
             actorUserId,
             approvedRoleKey: identity.approvedRoleKey,
             representedUserId: identity.representedUserId,
-            action: input.decision,
+            action: actionName,
             comment,
             signatureFileIdSnapshot: signature.fileId,
             signatureSha256Snapshot: signature.sha256,
             signatureVersionIdSnapshot: signature.versionId,
             metadata: {
               nodeIndex: targetNodeIndex,
+              ...(isReturnToPrevious ? { returnToNodeIndex: nextNodeIndex } : {}),
               ...(signature.actorName ? { approverName: signature.actorName } : {}),
               ...selfReview.metadata,
               ...(approvedAmountCents !== null &&
@@ -1876,9 +1904,7 @@ export class TemporaryContractAdvanceService {
           data: {
             status: nextApprovalStatus,
             currentNodeIndex: nextNodeIndex,
-            ...(isParallel
-              ? { frozenNodes: updatedNodes as unknown as Prisma.InputJsonValue }
-              : {})
+            frozenNodes: updatedNodes as unknown as Prisma.InputJsonValue
           }
         });
 
@@ -1916,7 +1942,8 @@ export class TemporaryContractAdvanceService {
           if (nextApprovalStatus === "in_progress") {
             noticeQueued = await this.notifications.queueDuty(tx, {
               roundId: approval.id,
-              actorUserId
+              actorUserId,
+              ...(isReturnToPrevious ? { anchor: `return:${actionLog.id}` } : {})
             });
           } else if (nextApprovalStatus === "rejected" || nextApprovalStatus === "returned") {
             noticeQueued = await this.notifications.queueRejection(tx, {
@@ -3002,7 +3029,7 @@ export class TemporaryContractAdvanceService {
           );
         }
 
-        const frozenNodes = buildParallelTemporaryAdvanceNodes(
+        const frozenNodes = buildSerialTemporaryAdvanceNodes(
           this.approvalFreeze.freeze(
             TEMPORARY_ADVANCE_EXPENSE_CONVERSION_NODES.map((node) => ({
               name: node.name,
@@ -3096,8 +3123,13 @@ export class TemporaryContractAdvanceService {
       "审批版本"
     );
     const comment = input.comment?.trim() || null;
-    if (input.decision === "reject" && !comment) {
-      throw new BadRequestException("驳回转无合同费用申请必须填写审批意见");
+    if (
+      (input.decision === "reject" ||
+        input.decision === "return_to_previous" ||
+        input.decision === "reject_previous") &&
+      !comment
+    ) {
+      throw new BadRequestException("驳回或退回转无合同费用申请必须填写审批意见");
     }
 
     let shouldCheckSelfReviewPassword = true;
@@ -3260,7 +3292,23 @@ export class TemporaryContractAdvanceService {
           required: input.decision === "approve"
         });
 
+        const isReturnToPrevious =
+          input.decision === "return_to_previous" || input.decision === "reject_previous";
+        if (isReturnToPrevious) {
+          if (isParallel) {
+            throw new BadRequestException("并联审批只能退回原申请人修改");
+          }
+          if (targetNodeIndex === 0) {
+            throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+          }
+        }
+
         const updatedNodes = nodes.map((itemNode, idx) => {
+          if (isReturnToPrevious) {
+            return idx === targetNodeIndex - 1 || idx === targetNodeIndex
+              ? { ...itemNode, approvedRoleKeys: [] }
+              : itemNode;
+          }
           if (input.decision !== "approve" || idx !== targetNodeIndex) return itemNode;
           const existingApproved = Array.isArray(itemNode.approvedRoleKeys)
             ? itemNode.approvedRoleKeys.filter((r): r is string => typeof r === "string")
@@ -3280,7 +3328,11 @@ export class TemporaryContractAdvanceService {
         let nextNodeIndex = approval.currentNodeIndex;
         let nextAdvanceStatus = current.status;
 
-        if (input.decision === "approve") {
+        if (isReturnToPrevious) {
+          nextConversionStatus = "approval_pending";
+          nextApprovalStatus = "in_progress";
+          nextNodeIndex = targetNodeIndex - 1;
+        } else if (input.decision === "approve") {
           if (isRoundComplete) {
             nextConversionStatus = "approved";
             nextApprovalStatus = "approved";
@@ -3341,19 +3393,21 @@ export class TemporaryContractAdvanceService {
           });
         }
 
-        await tx.approvalActionLog.create({
+        const actionName = isReturnToPrevious ? "return_to_previous" : input.decision;
+        const actionLog = await tx.approvalActionLog.create({
           data: {
             approvalInstanceId: approval.id,
             actorUserId,
             approvedRoleKey: identity.approvedRoleKey,
             representedUserId: identity.representedUserId,
-            action: input.decision,
+            action: actionName,
             comment,
             signatureFileIdSnapshot: signature.fileId,
             signatureSha256Snapshot: signature.sha256,
             signatureVersionIdSnapshot: signature.versionId,
             metadata: {
               nodeIndex: targetNodeIndex,
+              ...(isReturnToPrevious ? { returnToNodeIndex: nextNodeIndex } : {}),
               ...(signature.actorName ? { approverName: signature.actorName } : {}),
               ...selfReview.metadata
             } as Prisma.InputJsonValue
@@ -3365,15 +3419,13 @@ export class TemporaryContractAdvanceService {
           data: {
             status: nextApprovalStatus,
             currentNodeIndex: nextNodeIndex,
-            ...(isParallel
-              ? { frozenNodes: updatedNodes as unknown as Prisma.InputJsonValue }
-              : {})
+            frozenNodes: updatedNodes as unknown as Prisma.InputJsonValue
           }
         });
 
         await this.audit.record(tx, {
           actorUserId,
-          action: `temporary_contract_advance.expense_conversion.${input.decision}`,
+          action: `temporary_contract_advance.expense_conversion.${actionName}`,
           businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
           businessId: current.id,
           metadata: {
@@ -3393,7 +3445,8 @@ export class TemporaryContractAdvanceService {
           if (nextApprovalStatus === "in_progress") {
             noticeQueued = await this.notifications.queueDuty(tx, {
               roundId: approval.id,
-              actorUserId
+              actorUserId,
+              ...(isReturnToPrevious ? { anchor: `return:${actionLog.id}` } : {})
             });
           } else if (nextApprovalStatus === "rejected") {
             noticeQueued = await this.notifications.queueRejection(tx, {

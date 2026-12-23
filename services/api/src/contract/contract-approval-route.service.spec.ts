@@ -80,15 +80,15 @@ describe("ContractApprovalRouteService", () => {
     );
 
     expect(result.map((node) => node.roleKeys.join("|"))).toEqual([
-      "contract_director",
       "project_manager",
+      "contract_director",
       "finance_director",
       "deputy_general_manager",
       "chairman|general_manager"
     ]);
     expect(result.map((node) => node.roleScopesByRole)).toEqual([
-      { contract_director: "global" },
       { project_manager: "project" },
+      { contract_director: "global" },
       { finance_director: "global" },
       { deputy_general_manager: "global" },
       { chairman: "global", general_manager: "global" }
@@ -117,14 +117,14 @@ describe("ContractApprovalRouteService", () => {
     );
 
     expect(result.map((node) => node.roleKeys)).toEqual([
-      ["contract_director"],
       ["project_manager"],
+      ["contract_director"],
       ["finance_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
-    expect(result[0]?.candidateUserIdsByRole).toEqual({ contract_director: ["director-1"] });
-    expect(result.slice(1).flatMap((node) => node.candidateUserIds)).not.toContain("director-1");
+    expect(result[1]?.candidateUserIdsByRole).toEqual({ contract_director: ["director-1"] });
+    expect(result.filter((_, idx) => idx !== 1).flatMap((node) => node.candidateUserIds)).not.toContain("director-1");
   });
 
   it("fails closed when the change applicant is not project contract staff or company director", async () => {
@@ -140,23 +140,23 @@ describe("ContractApprovalRouteService", () => {
   it.each([
     [
       "material_purchase",
-      ["material_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
+      ["project_manager", "material_director", "contract_director", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ],
     [
       "equipment_rental",
-      ["material_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
+      ["project_manager", "material_director", "contract_director", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ],
     [
       "labor_subcontract",
-      ["engineering_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
+      ["project_manager", "engineering_director", "contract_director", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ],
     [
       "professional_subcontract",
-      ["engineering_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
+      ["project_manager", "engineering_director", "contract_director", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ],
     [
       "generic_contract",
-      ["comprehensive_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
+      ["project_manager", "comprehensive_director", "contract_director", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ]
   ])("freezes the complete %s route and concrete candidates", async (contractTypeKey, expected) => {
     const { tx } = txFor();
@@ -187,7 +187,7 @@ describe("ContractApprovalRouteService", () => {
       "staff-1"
     );
 
-    expect(frozen[1]?.roleKeys).toEqual(["contract_director"]);
+    expect(frozen[2]?.roleKeys).toEqual(["contract_director"]);
   });
 
   it("freezes the director self-review node but keeps later required nodes distinct", async () => {
@@ -212,15 +212,15 @@ describe("ContractApprovalRouteService", () => {
     );
 
     expect(frozen.map((node) => node.roleKeys)).toEqual([
+      ["project_manager"],
       ["comprehensive_director"],
       ["contract_director"],
-      ["project_manager"],
       ["finance_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
-    expect(frozen[1]?.candidateUserIdsByRole).toEqual({ contract_director: ["director-1"] });
-    expect(frozen.filter((_, index) => index !== 1).flatMap((node) => node.candidateUserIds)).not.toContain("director-1");
+    expect(frozen[2]?.candidateUserIdsByRole).toEqual({ contract_director: ["director-1"] });
+    expect(frozen.filter((_, index) => index !== 2).flatMap((node) => node.candidateUserIds)).not.toContain("director-1");
   });
 
   it("does not treat a project-scoped legacy contract director as an applicant role", async () => {
@@ -241,9 +241,9 @@ describe("ContractApprovalRouteService", () => {
         "staff-1"
       );
       expect(frozen.map((node) => node.roleKeys)).toEqual([
+        ["project_manager"],
         ["comprehensive_director"],
         ["contract_director"],
-        ["project_manager"],
         ["finance_director"],
         ["deputy_general_manager"],
         ["chairman", "general_manager"]
@@ -430,7 +430,7 @@ describe("ContractApprovalRouteService", () => {
       "staff-1"
     );
 
-    expect(frozen[1]?.candidateUserIds).toEqual(["contract-a", "contract-z"]);
+    expect(frozen[2]?.candidateUserIds).toEqual(["contract-a", "contract-z"]);
     expect(frozen.at(-1)?.candidateUserIds).toEqual(["leader-a", "leader-z"]);
   });
 

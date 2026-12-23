@@ -7,7 +7,9 @@ import {
 export const SPOT_PROCUREMENT_REVIEW_DECISIONS = [
   "approve",
   "reject",
-  "return_to_applicant"
+  "return_to_applicant",
+  "return_to_previous",
+  "reject_previous"
 ] as const;
 
 export type SpotProcurementReviewDecision =

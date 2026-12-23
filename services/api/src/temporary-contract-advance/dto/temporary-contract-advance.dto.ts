@@ -171,10 +171,10 @@ export class WithdrawTemporaryContractAdvanceApprovalDto {
 }
 
 export class ReviewTemporaryContractAdvanceApprovalDto {
-  @IsIn(["approve", "return_to_applicant", "reject"], {
+  @IsIn(["approve", "return_to_applicant", "reject", "return_to_previous", "reject_previous"], {
     message: "审批决定不正确"
   })
-  decision!: "approve" | "return_to_applicant" | "reject";
+  decision!: "approve" | "return_to_applicant" | "reject" | "return_to_previous" | "reject_previous";
 
   @IsISO8601({}, { message: "预期单据版本格式不正确" })
   expectedUpdatedAt!: string;
@@ -394,10 +394,10 @@ export class RequestTemporaryContractAdvanceExpenseConversionDto {
 }
 
 export class ReviewTemporaryContractAdvanceExpenseConversionDto {
-  @IsIn(["approve", "reject"], {
+  @IsIn(["approve", "reject", "return_to_previous", "reject_previous"], {
     message: "转费用审批决定不正确"
   })
-  decision!: "approve" | "reject";
+  decision!: "approve" | "reject" | "return_to_previous" | "reject_previous";
 
   @IsISO8601({}, { message: "预期转费用申请版本格式不正确" })
   expectedConversionUpdatedAt!: string;

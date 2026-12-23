@@ -651,8 +651,8 @@ export class ProjectService {
           openingTreatment: requestedOpeningTreatment,
           factType
         });
-      } else if (!receiptRoles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
-        throw new ForbiddenException("只有项目财务人员或财务主管可以登记上游实际到账");
+      } else if (!receiptRoles.some(role => role === "finance_staff" || role === "finance_director")) {
+        throw new ForbiddenException("只有出纳或财务主管可以登记上游实际到账");
       }
       const existing = await this.prisma.projectUpstreamFundFact.findUnique({ where: { idempotencyKey } });
       if (existing) {
@@ -680,8 +680,8 @@ export class ProjectService {
               openingTreatment: requestedOpeningTreatment,
               factType
             });
-          } else if (!receiptRoles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
-            throw new ForbiddenException("只有项目财务人员或财务主管可以登记上游实际到账");
+          } else if (!receiptRoles.some(role => role === "finance_staff" || role === "finance_director")) {
+            throw new ForbiddenException("只有出纳或财务主管可以登记上游实际到账");
           }
         }
         const existing = await tx.projectUpstreamFundFact.findUnique({
@@ -749,11 +749,9 @@ export class ProjectService {
             ? "comprehensive_director"
             : roleKeys.includes("finance_director")
               ? "finance_director"
-              : roleKeys.includes("finance_accountant")
-                ? "finance_accountant"
-                : directReceipt && roleKeys.includes("finance_staff")
-                  ? "finance_staff"
-                  : null;
+              : directReceipt && roleKeys.includes("finance_staff")
+                ? "finance_staff"
+                : null;
         if (!recordedByRoleKey) {
           throw new ForbiddenException("只有综合部主管、财务人员或财务主管可以登记上游资金事实");
         }
@@ -2366,8 +2364,17 @@ export class ProjectService {
     actorUserId: string,
     input: ReviewSettlementExceptionQuotaDto
   ) {
-    if (input.decision !== "approve" && input.decision !== "reject") {
+    if (
+      !["approve", "reject", "return_to_previous", "reject_previous"].includes(
+        input.decision
+      )
+    ) {
       throw new BadRequestException("结算例外额度审批动作无效");
+    }
+    const isReturnToPrevious =
+      input.decision === "return_to_previous" || input.decision === "reject_previous";
+    if (isReturnToPrevious && !input.comment?.trim()) {
+      throw new BadRequestException("退回上一节点时必须填写审批意见");
     }
     const confirmationPassword = requiredTrimmed(
       input.confirmationPassword,
@@ -2444,6 +2451,54 @@ export class ProjectService {
         throw new BadRequestException("当前账号不能审批结算例外额度");
       }
       await assertPasswordInTx(tx);
+
+      if (isReturnToPrevious) {
+        if (instance.currentNodeIndex === 0) {
+          throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+        }
+        const previousNodeIndex = instance.currentNodeIndex - 1;
+        const nextNodes = nodes.map((node, idx) =>
+          idx === previousNodeIndex || idx === instance.currentNodeIndex
+            ? { ...node, approvedRoleKeys: [] }
+            : node
+        );
+        await tx.approvalInstance.update({
+          where: { id: instance.id },
+          data: {
+            currentNodeIndex: previousNodeIndex,
+            frozenNodes: nextNodes as unknown as Prisma.InputJsonValue,
+            status: "in_progress"
+          }
+        });
+        await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: instance.id,
+            action: "return_to_previous",
+            actorUserId,
+            approvedRoleKey,
+            comment: input.comment?.trim() || undefined,
+            metadata: {
+              nodeIndex: instance.currentNodeIndex,
+              returnToNodeIndex: previousNodeIndex
+            }
+          }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "project.settlement_exception_quota.return_to_previous",
+          businessType: "project_settlement_exception_quota",
+          businessId: quota.id,
+          metadata: {
+            projectId: quota.projectId,
+            contractId: quota.contractId,
+            fromNodeIndex: instance.currentNodeIndex,
+            toNodeIndex: previousNodeIndex,
+            nodeName: currentNode.name
+          }
+        });
+        noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId) ?? false;
+        return toSettlementExceptionQuotaReadModel(quota);
+      }
 
       if (input.decision === "reject") {
         const rejected = await tx.projectSettlementExceptionQuota.update({
@@ -2608,8 +2663,17 @@ export class ProjectService {
     actorUserId: string,
     input: ReviewProjectFinancingQuotaDto
   ) {
-    if (input.decision !== "approve" && input.decision !== "reject") {
+    if (
+      !["approve", "reject", "return_to_previous", "reject_previous"].includes(
+        input.decision
+      )
+    ) {
       throw new BadRequestException("项目垫资额度审批动作无效");
+    }
+    const isReturnToPrevious =
+      input.decision === "return_to_previous" || input.decision === "reject_previous";
+    if (isReturnToPrevious && !input.comment?.trim()) {
+      throw new BadRequestException("退回上一节点时必须填写审批意见");
     }
     const actionId = normalizeUuidV4(
       input.actionId,
@@ -2909,10 +2973,22 @@ export class ProjectService {
         }
 
         const signature = await snapshotApprovalSignature(tx, actorUserId, {
-          required: true
+          required: !isReturnToPrevious
         });
+        if (isReturnToPrevious) {
+          if (isParallel) {
+            throw new BadRequestException("并联审批只能退回原申请人修改");
+          }
+          if (targetNodeIndex === 0) {
+            throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+          }
+        }
         const nextNodes = [...nodes];
-        if (input.decision === "approve") {
+        if (isReturnToPrevious) {
+          const prevIdx = targetNodeIndex - 1;
+          nextNodes[prevIdx] = { ...nextNodes[prevIdx]!, approvedRoleKeys: [] };
+          nextNodes[targetNodeIndex] = { ...targetNode, approvedRoleKeys: [] };
+        } else if (input.decision === "approve") {
           nextNodes[targetNodeIndex] = {
             ...targetNode,
             approvedRoleKeys: [
@@ -2931,9 +3007,11 @@ export class ProjectService {
           (isParallel
             ? remainingParallelIndexes.length === 0
             : targetNodeIndex + 1 >= nextNodes.length);
-        const nextNodeIndex = isParallel
-          ? (flowCompleted ? nextNodes.length : remainingParallelIndexes[0]!)
-          : targetNodeIndex + 1;
+        const nextNodeIndex = isReturnToPrevious
+          ? targetNodeIndex - 1
+          : isParallel
+            ? (flowCompleted ? nextNodes.length : remainingParallelIndexes[0]!)
+            : targetNodeIndex + 1;
         const approvedAt = flowCompleted ? new Date() : null;
 
         const quotaUpdate = await tx.projectFinancingQuota.updateMany({
@@ -2980,6 +3058,7 @@ export class ProjectService {
           );
         }
 
+        const actionName = isReturnToPrevious ? "return_to_previous" : input.decision;
         const actionMetadata = {
           actionId,
           projectId,
@@ -2987,7 +3066,8 @@ export class ProjectService {
           decision: input.decision,
           expectedLifecycleToken,
           requestFingerprint,
-          ...(isParallel ? { nodeIndex: targetNodeIndex } : {}),
+          ...(isParallel || isReturnToPrevious ? { nodeIndex: targetNodeIndex } : {}),
+          ...(isReturnToPrevious ? { returnToNodeIndex: nextNodeIndex } : {}),
           ...(selfReviewAllowed
             ? { selfReview: true, selfReviewReason }
             : {})
@@ -2996,7 +3076,7 @@ export class ProjectService {
           data: await withApprovalIdentity(tx, {
             id: actionId,
             approvalInstanceId: instance.id,
-            action: input.decision,
+            action: actionName,
             actorUserId,
             comment: comment ?? undefined,
             approvedRoleKey,
@@ -3008,7 +3088,7 @@ export class ProjectService {
         });
         await this.audit.record(tx, {
           actorUserId,
-          action: `project.financing_quota.${input.decision}`,
+          action: `project.financing_quota.${actionName}`,
           businessType: "project_financing_quota",
           businessId: quota.id,
           metadata: {
@@ -3021,7 +3101,7 @@ export class ProjectService {
 
         if (input.decision === "reject") {
           noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId, true) ?? false;
-        } else if (!isParallel && !flowCompleted) {
+        } else if ((!isParallel && !flowCompleted) || isReturnToPrevious) {
           noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId, false) ?? false;
         }
         return projectFinancingQuotaReviewReceipt({

@@ -113,7 +113,7 @@ export interface NormalizedThirdPartyPayer {
 export interface OutboundLoanParallelDuty {
   name: string;
   protocolVersion: 1;
-  executionMode: "parallel";
+  executionMode: "parallel" | "serial";
   mode: "any";
   roleKeys: RoleKey[];
   approvedRoleKeys: RoleKey[];
@@ -139,25 +139,24 @@ export type OutboundLoanDeductReversalEvaluation =
     };
 
 /**
- * D3: Parallel approval duties for approval-mode outbound loans.
- * - With projectId: 4 parallel roles (comprehensive_director + project_manager + finance_director + chairman/general_manager OR-sign).
- * - Without projectId: 3 parallel roles (comprehensive_director + finance_director + chairman/general_manager OR-sign).
+ * D3: Serial approval duties for approval-mode outbound loans (project_manager first when project-linked).
+ * - With projectId: 4 serial roles (project_manager -> comprehensive_director -> finance_director -> chairman/general_manager OR-sign).
+ * - Without projectId: 3 serial roles (comprehensive_director -> finance_director -> chairman/general_manager OR-sign).
  */
 export function outboundLoanApprovalDuties(projectId: string | null): OutboundLoanParallelDuty[] {
-  const groups: Array<{ name: string; roleKeys: RoleKey[] }> = [
-    { name: "综合部主管审批", roleKeys: ["comprehensive_director"] }
-  ];
+  const groups: Array<{ name: string; roleKeys: RoleKey[] }> = [];
   if (projectId) {
     groups.push({ name: "项目经理审批", roleKeys: ["project_manager"] });
   }
   groups.push(
+    { name: "综合部主管审批", roleKeys: ["comprehensive_director"] },
     { name: "财务主管审批", roleKeys: ["finance_director"] },
     { name: "董事长或总经理任一人审批", roleKeys: ["general_manager", "chairman"] }
   );
   return groups.map(({ name, roleKeys }) => ({
     name,
     protocolVersion: 1,
-    executionMode: "parallel",
+    executionMode: "serial",
     mode: "any",
     roleKeys,
     approvedRoleKeys: [],

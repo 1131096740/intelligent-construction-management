@@ -596,14 +596,14 @@ describe("ProjectExpense review approval concurrency contract", () => {
     );
   });
 
-  it("rejects a final approved amount below existing paid amount before any write", async () => {
+  it("forbids modifying approvedAmountCents during approval (P1: must return to applicant if amount is wrong)", async () => {
     const { audit, service, tx } = reviewFixture({ paidAmountCents: 30_000n });
 
     await expect(service.reviewApproval("project-1", "expense-1", "reviewer-1", {
       decision: "approve",
       approvedAmountCents: "20000",
       ...REVIEW_COORDINATES
-    })).rejects.toThrow("批准金额不能低于已实付金额");
+    })).rejects.toThrow("审批中不允许直接修改批准金额");
 
     expect(tx.projectExpenseRequest.update).not.toHaveBeenCalled();
     expect(tx.approvalInstance.update).not.toHaveBeenCalled();
@@ -746,10 +746,10 @@ describe("ProjectExpense review approval concurrency contract", () => {
       return { service, tx, audit, auth, notifications };
     }
 
-    it("freezes parallel nodes with protocolVersion=1 and executionMode=parallel", async () => {
+    it("freezes serial nodes with protocolVersion=1, executionMode=serial, and project_manager first", async () => {
       const candidateRows = [
-        { userId: "comp-1", roleKey: "comprehensive_director" },
         { userId: "pm-1", roleKey: "project_manager" },
+        { userId: "comp-1", roleKey: "comprehensive_director" },
         { userId: "fin-1", roleKey: "finance_director" },
         { userId: "boss-1", roleKey: "chairman" }
       ];
@@ -772,23 +772,28 @@ describe("ProjectExpense review approval concurrency contract", () => {
       ).freezeApprovalNodes(tx, "project-1", "reimbursement", "applicant-1");
 
       expect(frozenNodes).toHaveLength(4);
+      expect(frozenNodes.map(n => n.roleKeys)).toEqual([
+        ["project_manager"],
+        ["comprehensive_director"],
+        ["finance_director"],
+        ["chairman", "general_manager"]
+      ]);
       for (const node of frozenNodes) {
         expect(node).toEqual(expect.objectContaining({
           protocolVersion: 1,
-          executionMode: "parallel",
+          executionMode: "serial",
           approvedRoleKeys: []
         }));
       }
     });
 
-    it("allows executive to approve out-of-order with reduced approvedAmountCents and skips duplicate intermediate SMS", async () => {
+    it("allows executive to approve out-of-order in legacy parallel mode without mutating amount and skips duplicate intermediate SMS", async () => {
       const { service, tx, notifications } = parallelReviewHarness({
         actorRoles: ["chairman"]
       });
 
       const result = await service.reviewApproval("project-1", "expense-1", "reviewer-1", {
         decision: "approve",
-        approvedAmountCents: "42000",
         expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
         expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
         expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
@@ -797,7 +802,7 @@ describe("ProjectExpense review approval concurrency contract", () => {
       expect(result.status).toBe("approval_pending");
       expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
         where: { id: "expense-1" },
-        data: { status: "approval_pending", approvedAmountCents: 42_000n }
+        data: { status: "approval_pending" }
       });
       expect(tx.approvalInstance.update).toHaveBeenCalledWith({
         where: { id: "approval-instance-1" },
@@ -815,7 +820,7 @@ describe("ProjectExpense review approval concurrency contract", () => {
       expect(notifications.queue).not.toHaveBeenCalled();
     });
 
-    it("preserves executive adjusted approvedAmountCents when a non-executive duty finishes the parallel round", async () => {
+    it("completes legacy parallel round with requestedAmountCents locked when last non-executive duty finishes", async () => {
       const { service, tx, notifications } = parallelReviewHarness({
         nodes: parallelNodes({
           0: { approvedRoleKeys: ["comprehensive_director"] },
@@ -823,8 +828,7 @@ describe("ProjectExpense review approval concurrency contract", () => {
           3: { approvedRoleKeys: ["chairman"] }
         }),
         currentNodeIndex: 2,
-        actorRoles: ["finance_director"],
-        approvedAmountCents: 42_000n
+        actorRoles: ["finance_director"]
       });
 
       const result = await service.reviewApproval("project-1", "expense-1", "reviewer-1", {
@@ -837,7 +841,7 @@ describe("ProjectExpense review approval concurrency contract", () => {
       expect(result.status).toBe("approved_pending_payment");
       expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
         where: { id: "expense-1" },
-        data: { status: "approved_pending_payment", approvedAmountCents: 42_000n }
+        data: { status: "approved_pending_payment", approvedAmountCents: 50_000n }
       });
       expect(tx.approvalInstance.update).toHaveBeenCalledWith({
         where: { id: "approval-instance-1" },
@@ -849,7 +853,7 @@ describe("ProjectExpense review approval concurrency contract", () => {
       expect(notifications.queue).not.toHaveBeenCalled();
     });
 
-    it("rejects approvedAmountCents from a non-executive duty in parallel mode", async () => {
+    it("rejects approvedAmountCents modification during approval in parallel mode", async () => {
       const { service, tx } = parallelReviewHarness({
         actorRoles: ["finance_director"]
       });
@@ -860,7 +864,7 @@ describe("ProjectExpense review approval concurrency contract", () => {
         expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
         expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
         expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt
-      })).rejects.toThrow("批准金额只能在董事长或总经理审批节点填写");
+      })).rejects.toThrow("审批中不允许直接修改批准金额");
       expect(tx.projectExpenseRequest.update).not.toHaveBeenCalled();
     });
 
@@ -949,7 +953,6 @@ describe("ProjectExpense review approval concurrency contract", () => {
       const picked = await pickedService.reviewApproval("project-1", "expense-1", "dual-actor", {
         decision: "approve",
         expectedNodeIndex: 3,
-        approvedAmountCents: "45000",
         expectedExpenseUpdatedAt: REVIEW_COORDINATES.expectedExpenseUpdatedAt,
         expectedApprovalInstanceId: REVIEW_COORDINATES.expectedApprovalInstanceId,
         expectedApprovalUpdatedAt: REVIEW_COORDINATES.expectedApprovalUpdatedAt

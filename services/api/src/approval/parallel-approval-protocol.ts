@@ -1,16 +1,62 @@
-export function hasVersionedApprovalNodes(nodes: unknown): boolean {
+export function hasRawVersionedApprovalNodes(nodes: unknown): boolean {
   return Array.isArray(nodes) && nodes.some(node => node && typeof node === "object" &&
     ("protocolVersion" in node || "executionMode" in node));
 }
 
-/** Versioned opt-in: unmarked frozen arrays retain their serial contract. */
+function hasValidApprovalNodeShape(node: unknown): node is Record<string, unknown> {
+  return Boolean(
+    node &&
+    typeof node === "object" &&
+    !Array.isArray(node) &&
+    Array.isArray((node as Record<string, unknown>).roleKeys) &&
+    ((node as Record<string, unknown>).roleKeys as unknown[]).length > 0 &&
+    ((node as Record<string, unknown>).roleKeys as unknown[]).every((role: unknown) => typeof role === "string") &&
+    ["any", "all"].includes(String((node as Record<string, unknown>).mode))
+  );
+}
+
+/** Explicit serial protocol v1 (also heals legacy v1 nodes that omitted executionMode). */
+export function isSerialApprovalRound(nodes: unknown): nodes is Array<Record<string, unknown>> {
+  return Array.isArray(nodes) && nodes.length > 0 && nodes.every(node =>
+    hasValidApprovalNodeShape(node) &&
+    node.protocolVersion === 1 &&
+    (node.executionMode === "serial" || node.executionMode === undefined));
+}
+
+/**
+ * True for parallel protocol v1 or unsupported/malformed versioned nodes.
+ * Valid serial protocol v1 rounds are intentionally treated identically to serial contract
+ * so guards, evidence verifiers, and legacy serial readers keep full compatibility.
+ */
+export function hasVersionedApprovalNodes(nodes: unknown): boolean {
+  return hasRawVersionedApprovalNodes(nodes) && !isSerialApprovalRound(nodes);
+}
+
+/** Versioned opt-in: unmarked frozen arrays and explicit serial v1 retain the serial contract. */
 export function isParallelApprovalRound(nodes: unknown): nodes is Array<Record<string, unknown>> {
   return Array.isArray(nodes) && nodes.length > 0 && nodes.every(node =>
-    node && typeof node === "object" && !Array.isArray(node) &&
-    node.protocolVersion === 1 && node.executionMode === "parallel" &&
-    Array.isArray(node.roleKeys) && node.roleKeys.length > 0 &&
-    node.roleKeys.every((role: unknown) => typeof role === "string") &&
-    ["any", "all"].includes(node.mode));
+    hasValidApprovalNodeShape(node) &&
+    node.protocolVersion === 1 && node.executionMode === "parallel");
+}
+
+export function executionModeOfApprovalRound(nodes: unknown): "parallel" | "serial" {
+  return isParallelApprovalRound(nodes) ? "parallel" : "serial";
+}
+
+export function canReturnToPreviousApprovalNode(
+  nodes: unknown,
+  currentNodeIndex: number,
+  status: string
+): boolean {
+  return (
+    (status === "in_progress" || status === "approval_pending") &&
+    !isParallelApprovalRound(nodes) &&
+    !hasVersionedApprovalNodes(nodes) &&
+    Array.isArray(nodes) &&
+    Number.isInteger(currentNodeIndex) &&
+    currentNodeIndex > 0 &&
+    currentNodeIndex < nodes.length
+  );
 }
 
 export function isApprovalDutyComplete(node: Record<string, unknown>): boolean {
@@ -20,9 +66,16 @@ export function isApprovalDutyComplete(node: Record<string, unknown>): boolean {
 }
 
 export function activeApprovalNodeIndexes(nodes: unknown, currentNodeIndex: number): number[] {
-  return isParallelApprovalRound(nodes)
-    ? nodes.flatMap((node, index) => isApprovalDutyComplete(node) ? [] : [index])
-    : hasVersionedApprovalNodes(nodes) ? [] : [currentNodeIndex];
+  if (isParallelApprovalRound(nodes)) {
+    return nodes.flatMap((node, index) => isApprovalDutyComplete(node) ? [] : [index]);
+  }
+  if (hasVersionedApprovalNodes(nodes)) {
+    return [];
+  }
+  if (!Array.isArray(nodes) || !Number.isInteger(currentNodeIndex) || currentNodeIndex < 0 || currentNodeIndex >= nodes.length) {
+    return [];
+  }
+  return [currentNodeIndex];
 }
 
 export const SPOT_PARALLEL_NOTIFICATION_KIND = "spot_parallel_duty_notification_v1";

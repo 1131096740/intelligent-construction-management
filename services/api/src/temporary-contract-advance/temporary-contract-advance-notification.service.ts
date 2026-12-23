@@ -37,6 +37,7 @@ type FrozenNodeLike = {
 export interface QueueTemporaryContractAdvanceNoticeInput {
   roundId: string;
   actorUserId: string;
+  anchor?: string;
 }
 
 @Injectable()
@@ -107,7 +108,9 @@ export class TemporaryContractAdvanceNotificationService extends AuditDutyNotifi
       const recipients = await this.loadEligibleRecipients(tx, target.projectId, roleKeys);
       for (const recipientId of recipients) {
         rows.push({
-          id: auditDutyNoticeId(KIND, round.id, "duty", String(nodeIndex), recipientId),
+          id: input.anchor
+            ? auditDutyNoticeId(KIND, round.id, "duty", String(nodeIndex), input.anchor, recipientId)
+            : auditDutyNoticeId(KIND, round.id, "duty", String(nodeIndex), recipientId),
           action: "queued",
           businessType: KIND,
           businessId: round.id,

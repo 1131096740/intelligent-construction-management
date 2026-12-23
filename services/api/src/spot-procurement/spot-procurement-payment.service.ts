@@ -47,7 +47,7 @@ import {
   pendingSpotPaymentPayerApprovalRoles,
   planSpotPaymentApprovalCutover
 } from "./spot-payment-approval-cutover";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature, verifyApprovalSignatureSnapshot, withApprovalIdentity } from "../approval/approval-signature-snapshot";
@@ -1677,7 +1677,7 @@ export class SpotProcurementPaymentService {
         : [];
       const isParallelModernRound = Boolean(
         approval &&
-          isParallelApprovalRound(approval.frozenNodes) &&
+          (isParallelApprovalRound(approval.frozenNodes) || isSerialApprovalRound(approval.frozenNodes)) &&
           !isLegacySerialCutoverRound(approval.frozenNodes)
       );
       const isPostApprovalPendingPayer = payment.status === "approved_pending_payment";
@@ -2108,7 +2108,12 @@ export class SpotProcurementPaymentService {
           throw new ConflictException("历史付款审批迁移标记不一致，请核对原审批轮次");
         }
         const legacyParallelRound = isLegacySerialCutoverRound(frozenNodes);
+        const isReturnToPrevious =
+          input.decision === "return_to_previous" || input.decision === "reject_previous";
         if (isParallelApprovalRound(frozenNodes) && !legacyParallelRound) {
+          if (isReturnToPrevious) {
+            throw new BadRequestException("并联审批只能退回原申请人修改");
+          }
           return this.reviewBatchParallelPayment(
             tx,
             version,
@@ -2119,6 +2124,9 @@ export class SpotProcurementPaymentService {
             actorRoles,
             input
           );
+        }
+        if (legacyParallelRound && isReturnToPrevious) {
+          throw new BadRequestException("并联审批只能退回原申请人修改");
         }
         const nodeIndexes = legacyParallelRound
           ? activeApprovalNodeIndexes(approval.frozenNodes, approval.currentNodeIndex)
@@ -2201,6 +2209,7 @@ export class SpotProcurementPaymentService {
           );
         }
         if (
+          !isSerialApprovalRound(frozenNodes) &&
           ["material_director", "comprehensive_director"].includes(approvedRoleKey) &&
           input.decision === "approve"
         ) {
@@ -2274,6 +2283,50 @@ export class SpotProcurementPaymentService {
               }
             }, signature)
           });
+
+        if (isReturnToPrevious) {
+          if (reviewNodeIndex === 0) {
+            throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+          }
+          const previousNodeIndex = reviewNodeIndex - 1;
+          const resetNodes = (approval.frozenNodes as Array<Record<string, unknown>>).map((n, idx) =>
+            idx === previousNodeIndex || idx === reviewNodeIndex ? { ...n, approvedRoleKeys: [] } : n
+          );
+          await tx.approvalActionLog.create({
+            data: {
+              approvalInstanceId: approval.id,
+              action: "return_to_previous",
+              actorUserId,
+              comment,
+              approvedRoleKey,
+              representedUserId: actorUserId,
+              metadata: {
+                reviewRoleKey: approvedRoleKey,
+                nodeIndex: reviewNodeIndex,
+                returnToNodeIndex: previousNodeIndex,
+                ...selfReviewMetadata
+              }
+            }
+          });
+          await tx.approvalInstance.update({
+            where: { id: approval.id },
+            data: {
+              currentNodeIndex: previousNodeIndex,
+              status: "approval_pending",
+              frozenNodes: resetNodes as unknown as Prisma.InputJsonValue
+            }
+          });
+          await this.recordReviewAudit(
+            tx,
+            actorUserId,
+            payment,
+            approval.id,
+            "return_to_previous",
+            approvedRoleKey,
+            { ...selfReviewMetadata, fromNodeIndex: reviewNodeIndex, toNodeIndex: previousNodeIndex }
+          );
+          return this.paymentReadModel(payment);
+        }
 
         if (input.decision === "reject") {
           await this.balances.releaseReservation(tx, {

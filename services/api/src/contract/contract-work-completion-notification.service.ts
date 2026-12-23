@@ -4,7 +4,7 @@ import {
   type AuditDutyNoticeStatus, type AuditDutySmsMessage
 } from "../approval/audit-duty-notification-delivery";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
-import { isApprovalDutyComplete, isParallelApprovalRound, activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
+import { isApprovalDutyComplete, isParallelApprovalRound, isSerialApprovalRound, activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
@@ -174,7 +174,7 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
   private isCurrentDutyRound(completion: Completion, round: Round) {
     return completion.status === "in_approval" && completion.approvalInstanceId === round.id &&
       round.status === "in_progress" && round.businessType === businessType && round.businessId === completion.id &&
-      round.flowType === flowType && isParallelApprovalRound(round.frozenNodes);
+      round.flowType === flowType && (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes));
   }
 
   private async context(tx: Prisma.TransactionClient, completion: Completion) {
@@ -268,8 +268,8 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
     let dutyName: string;
     if (data.stage === "duty") {
       if (!this.isCurrentDutyRound(completion, round) || typeof data.nodeIndex !== "number" ||
-        !isParallelApprovalRound(round.frozenNodes)) return null;
-      const nodes = round.frozenNodes;
+        (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) return null;
+      const nodes = round.frozenNodes as Array<Record<string, unknown>>;
       const node = nodes[data.nodeIndex];
       if (!node || isApprovalDutyComplete(node) ||
         !activeApprovalNodeIndexes(nodes, round.currentNodeIndex).includes(data.nodeIndex)) return null;

@@ -97,7 +97,7 @@ export function finalApprovalEvidence<T extends ApprovalEvidenceAction>(
     if (["submit", "resubmit", "payer_changed_reapproval"].includes(log.action)) {
       approvals.forEach(group => group.splice(0));
       index = 0;
-    } else if (log.action === "reject_previous") {
+    } else if (log.action === "reject_previous" || log.action === "return_to_previous") {
       index = Math.max(0, index - 1);
       approvals.slice(index).forEach(group => group.splice(0));
     } else if (["reject", "return_to_applicant", "withdraw", "terminate", "void", "abandon"].includes(log.action)) {

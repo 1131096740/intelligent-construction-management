@@ -4,14 +4,14 @@ import { Prisma } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-delegations";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 
 export const FUND_REVIEW_ACTION = "fund_account.balance.review" as const;
 export const FUND_REVIEW_RESOURCE = "fund_account_balance_review_duty";
 export const FUND_REVIEW_BUSINESS_TYPE = "fund_account_balance_registration";
 export const fundReviewDutyId = (roundId: string) => `${roundId}:0`;
-export const fundReviewNodes = () => [{ name: "财务主管余额核对复核", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] as string[], protocolVersion: 1, executionMode: "parallel", roleScopesByRole: { finance_director: "global" } }];
+export const fundReviewNodes = () => [{ name: "财务主管余额核对复核", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] as string[], protocolVersion: 1, executionMode: "serial", roleScopesByRole: { finance_director: "global" } }];
 
 export async function currentFundCompanyRoles(tx: Prisma.TransactionClient, userId: string): Promise<RoleKey[]> {
   try { return await new CompanyRoleResolverService(tx as never).resolveActiveRoleScopesInTransaction(tx, userId); }
@@ -40,8 +40,8 @@ export async function loadFundReviewDuty(tx: Prisma.TransactionClient, resourceI
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${match[1]} FOR UPDATE`);
   }
   const round = await tx.approvalInstance.findUnique({ where: { id: match[1] } });
-  if (!round || round.businessType !== FUND_REVIEW_BUSINESS_TYPE || round.flowType !== "fund_account_balance_correction" || round.status !== "approval_pending" || !isParallelApprovalRound(round.frozenNodes) || round.frozenNodes.length !== 1 || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(0)) throw new ForbiddenException("该资金复核职责已结束或不匹配，请刷新后重试");
-  const node = round.frozenNodes[0];
+  if (!round || round.businessType !== FUND_REVIEW_BUSINESS_TYPE || round.flowType !== "fund_account_balance_correction" || !["in_progress", "approval_pending"].includes(round.status) || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) || (round.frozenNodes as unknown[]).length !== 1 || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(0)) throw new ForbiddenException("该资金复核职责已结束或不匹配，请刷新后重试");
+  const node = (round.frozenNodes as Array<Record<string, unknown>>)[0];
   if (node.mode !== "any" || JSON.stringify(node.roleKeys) !== '["finance_director"]') throw new ForbiddenException("资金复核职责配置异常，不能跳岗办理");
   const row = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: round.businessId }, include: { sources: true } });
   if (!row || row.kind !== "correction" || row.status !== "pending_review" || row.approvalInstanceId !== round.id || round.applicantUserId !== row.createdByUserId) throw new ForbiddenException("资金复核轮次已变化或不匹配");

@@ -11,8 +11,8 @@ export class ReviewProjectFinancingQuotaDto {
   @Matches(/^[a-f0-9]{64}$/u, { message: "审批生命周期令牌无效" })
   expectedLifecycleToken!: string;
 
-  @IsIn(["approve", "reject"], { message: "审批决定不正确" })
-  decision!: "approve" | "reject";
+  @IsIn(["approve", "reject", "return_to_previous", "reject_previous"], { message: "审批决定不正确" })
+  decision!: "approve" | "reject" | "return_to_previous" | "reject_previous";
 
   @IsOptional()
   @IsInt({ message: "审批节点序号必须是整数" })

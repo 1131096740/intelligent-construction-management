@@ -13,7 +13,10 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {SPOT_APPROVAL_DUTY_RESOURCE, spotApprovalDutyId} from "./spot-approval-duty-access";
 import {
   activeApprovalNodeIndexes,
+  canReturnToPreviousApprovalNode,
+  executionModeOfApprovalRound,
   isParallelApprovalRound,
+  isSerialApprovalRound,
   isApprovalDutyComplete,
   isParallelDutyNotificationEvent,
   isRegisteredPaymentExecutionNotificationEvent,
@@ -524,7 +527,7 @@ export class ApprovalProgressService {
           OR EXISTS (
             SELECT 1 FROM "ApprovalActionLog" action
             WHERE action."approvalInstanceId" = instance."id"
-              AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_applicant', 'transfer', 'delegate')
+              AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_previous', 'return_to_applicant', 'transfer', 'delegate')
               AND (
                 action."actorUserId" IN (${Prisma.join(subjectUserIds)})
                 OR action."representedUserId" IN (${Prisma.join(subjectUserIds)})
@@ -1479,19 +1482,20 @@ export class ApprovalProgressService {
     if (!business) throw new NotFoundException("审批流程不存在或无权查看");
     const projectId = business.projectId;
     const parallelExpense = instance.businessType === "expense_claim" &&
-      instance.flowType === "expense_claim.approve" && isParallelApprovalRound(instance.frozenNodes) &&
+      instance.flowType === "expense_claim.approve" &&
+      (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes)) &&
       "claimType" in business && supportsExpenseParallelApproval(business);
     const expenseUnavailable = parallelExpense && (
       business.status !== "approval_pending" || business.approvalInstanceId !== instance.id || instance.status !== "in_progress"
     );
-    const parallelGeneral = instance.businessType === "general_procurement" && "requestProtocolVersion" in business && business.requestProtocolVersion === 2 && isParallelApprovalRound(instance.frozenNodes);
+    const parallelGeneral = instance.businessType === "general_procurement" && "requestProtocolVersion" in business && business.requestProtocolVersion === 2 && (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes));
     const contractRound = instance.businessType === "contract_version" && instance.flowType === "contract.approve" &&
       instance.status === "in_progress" && "numericProtocolVersion" in business && business.numericProtocolVersion === 2;
     const contractSnapshot = contractRound ? contractRoundSubmissionSnapshot(instance.frozenNodes) : null;
     const contractDutyIndexes = contractSnapshot ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex) : [];
     const delegationQuery = { where: { enabled: true, startsAt: { lte: new Date() }, endsAt: { gt: new Date() }, OR: [
       { actionKey: null, resourceType: null, resourceId: null },
-      ...(instance.businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes) ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE, resourceId: spotApprovalDutyId(instance.id, index)})) : []),
+      ...(instance.businessType === "spot_procurement_version" && (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes)) ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE, resourceId: spotApprovalDutyId(instance.id, index)})) : []),
       ...(parallelGeneral ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE, resourceId: generalRequestDutyId(instance.id, index) })) : []),
       ...contractDutyIndexes.map(index => ({ actionKey: "contract.approve", resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE, resourceId: contractParallelDutyId(instance.id, index) })),
       ...(instance.businessType === "fund_execution_case" ? [{ actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: instance.businessId }] : []),
@@ -1568,7 +1572,8 @@ export class ApprovalProgressService {
     const legacyContractParallel = instance.businessType === "contract_version" && isLegacyContractParallelRound(instance.frozenNodes);
     const supportsGlobalDelegation = !legacyContractParallel &&
       ["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "fund_execution_case", "contract_work_completion"].includes(instance.businessType);
-    const parallelSpot = instance.businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes);
+    const parallelSpot = instance.businessType === "spot_procurement_version" &&
+      (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes));
     const scopedFundBalanceReview = instance.businessType === "fund_account_balance_registration";
     const scopedPrincipalReturn = instance.businessType === "registered_principal_return";
     const scopedOutboundLoan = instance.businessType === "outbound_loan";
@@ -1705,20 +1710,40 @@ export class ApprovalProgressService {
         }
       }
     }
-    const nodeIds = rawNodes.map((node, nodeIndex) => parallelGeneral ? generalNodeIds[nodeIndex] : isParallelApprovalRound(instance.frozenNodes) && isApprovalDutyComplete(node as unknown as Record<string, unknown>)
-      ? [...new Set((effectiveApprovals ?? logs).filter(log => log.action === "approve" && strings(node.roleKeys).includes(log.approvedRoleKey ?? "")).map(log => log.actorUserId))]
-      : contractPendingByDuty ? contractPendingByDuty[nodeIndex].map(user => user.id)
-      : expensePendingByDuty && object(node).candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE
-        ? expensePendingByDuty[nodeIndex].map(user => user.id)
-        : [...new Set([
-      ...(isGovernedFrozenApprovalNode(node) ? (typeof node.selectedUserId === "string" ? [node.selectedUserId] : frozenCandidateUserIds(node)) : legacyCandidates(node)),
-      ...node.assignments.flatMap(a => [object(a).fromUserId, object(a).toUserId].filter((v): v is string => typeof v === "string")),
-      ...users.filter(user => user.isActive && activeDelegatorsFor(user.id, nodeIndex).length > 0 && resolveApprovalReviewIdentity({
-        node: { ...node, approvedRoleKeys: [] }, actorUserId: user.id, actorRoleKeys: allRoles(user.id), actorRoleScopes: roles.get(user.id),
-        activeDelegators: activeDelegatorsFor(user.id, nodeIndex), legacyContractRoute: instance.businessType === "contract_version"
-      })).map(user => user.id)
-    ])]);
-    const participants = new Set([instance.applicantUserId, ...nodeIds.flat(), ...logs.filter(l => ["approve", "reject", "reject_previous", "return_to_applicant", "transfer", "delegate"].includes(l.action)).map(l => l.actorUserId)]);
+    const nodeIds = rawNodes.map((node, nodeIndex) => {
+      if (parallelGeneral) return generalNodeIds[nodeIndex];
+      const completedParallel = isParallelApprovalRound(instance.frozenNodes) && isApprovalDutyComplete(node as unknown as Record<string, unknown>);
+      if (completedParallel) {
+        return [...new Set((effectiveApprovals ?? logs).filter(log => log.action === "approve" && strings(node.roleKeys).includes(log.approvedRoleKey ?? "")).map(log => log.actorUserId))];
+      }
+      if (object(node).candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE) {
+        if (expenseUnavailable) {
+          return logs.filter(log => log.action === "approve" && strings(node.roleKeys).includes(log.approvedRoleKey ?? "")).map(log => log.actorUserId);
+        }
+        const dynamicIds = users.filter(user => {
+          const scopes = roles.get(user.id);
+          return user.isActive && scopes &&
+            Boolean(resolveExpenseParallelDutyIdentity({ node: { ...node, approvedRoleKeys: [] }, actorUserId: user.id, actorRoleScopes: scopes }));
+        }).map(user => user.id);
+        const signedIds = logs.filter(log => log.action === "approve" && strings(node.roleKeys).includes(log.approvedRoleKey ?? "")).map(log => log.actorUserId);
+        return [...new Set([...(expensePendingByDuty?.[nodeIndex]?.map(user => user.id) ?? []), ...dynamicIds, ...signedIds])];
+      }
+      const fallbackResolved = [...new Set([
+        ...(isGovernedFrozenApprovalNode(node) ? (typeof node.selectedUserId === "string" ? [node.selectedUserId] : frozenCandidateUserIds(node)) : legacyCandidates(node)),
+        ...node.assignments.flatMap(a => [object(a).fromUserId, object(a).toUserId].filter((v): v is string => typeof v === "string")),
+        ...users.filter(user => user.isActive && activeDelegatorsFor(user.id, nodeIndex).length > 0 && resolveApprovalReviewIdentity({
+          node: { ...node, approvedRoleKeys: [] }, actorUserId: user.id, actorRoleKeys: allRoles(user.id), actorRoleScopes: roles.get(user.id),
+          activeDelegators: activeDelegatorsFor(user.id, nodeIndex), legacyContractRoute: instance.businessType === "contract_version"
+        })).map(user => user.id)
+      ])];
+      if (contractPendingByDuty) {
+        const activeIds = contractPendingByDuty[nodeIndex].map(user => user.id);
+        if (activeIds.length > 0) return activeIds;
+        return fallbackResolved.length > 0 ? fallbackResolved : legacyCandidates(node);
+      }
+      return fallbackResolved;
+    });
+    const participants = new Set([instance.applicantUserId, ...nodeIds.flat(), ...logs.filter(l => ["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant", "transfer", "delegate"].includes(l.action)).map(l => l.actorUserId)]);
     // 实办人代表委托人/被转审人办理后，原委托人仍可查看本轮结果，事务内已记录 representedUserId。
     for (const log of logs) {
       if (log.action !== "approve" || typeof log.representedUserId !== "string" || log.representedUserId === log.actorUserId) continue;
@@ -1924,7 +1949,32 @@ export class ApprovalProgressService {
     const parallel = isParallelApprovalRound(instance.frozenNodes);
     // 当前轮有效记录：活跃轮绝不混入旧轮签字；已结束轮保留本轮签字与最终驳回/退回人及意见。
     const roundLogs = currentApprovalRoundLogs(logs, active);
-    const roundApprovals = effectiveApprovals ?? roundLogs.filter(log => log.action === "approve");
+    const serialApprovalsByNode: Array<typeof roundLogs> | null = !parallel && !effectiveApprovals
+      ? (() => {
+          const buckets = rawNodes.map(() => [] as typeof roundLogs);
+          let cursor = 0;
+          for (const log of roundLogs) {
+            if (log.action === "reject_previous" || log.action === "return_to_previous") {
+              cursor = Math.max(0, cursor - 1);
+              for (let i = cursor; i < buckets.length; i += 1) buckets[i] = [];
+            } else if (log.action === "approve") {
+              const metaIdx = typeof object(log.metadata).nodeIndex === "number" ? Number(object(log.metadata).nodeIndex) : cursor;
+              const targetIdx = metaIdx >= 0 && metaIdx < buckets.length ? metaIdx : cursor;
+              if (targetIdx >= 0 && targetIdx < buckets.length) {
+                buckets[targetIdx].push(log);
+                const node = rawNodes[targetIdx];
+                const rolesForNode = strings(node?.roleKeys);
+                const complete = node?.mode === "all"
+                  ? rolesForNode.every(r => buckets[targetIdx].some(entry => entry.approvedRoleKey === r))
+                  : true;
+                if (complete) cursor = Math.max(cursor, targetIdx + 1);
+              }
+            }
+          }
+          return buckets;
+        })()
+      : null;
+    const roundApprovals = effectiveApprovals ?? (serialApprovalsByNode ? serialApprovalsByNode.flat() : roundLogs.filter(log => log.action === "approve"));
     const roundRejectionLog = !active && ["rejected", "returned", "returned_to_applicant"].includes(instance.status)
       ? [...roundLogs].reverse().find(log => REJECTION_ACTIONS.has(log.action)) ?? null
       : null;
@@ -1943,9 +1993,11 @@ export class ApprovalProgressService {
           (fallbackDisplayNodeIds?.[idx]?.includes(roundRejectionLog.actorUserId) ?? false))
       );
     })();
-    const signaturesFor = (node: FrozenApprovalNode) => roundApprovals
-      .filter(log => strings(node.roleKeys).includes(log.approvedRoleKey ?? ""))
-      .map(log => {
+    const signaturesFor = (node: FrozenApprovalNode, nodeIndex: number) => {
+      const sourceLogs = serialApprovalsByNode
+        ? serialApprovalsByNode[nodeIndex] ?? []
+        : roundApprovals.filter(log => strings(node.roleKeys).includes(log.approvedRoleKey ?? ""));
+      return sourceLogs.map(log => {
         const delegated = delegationAttribution(log);
         return {
           id: log.id,
@@ -1955,6 +2007,7 @@ export class ApprovalProgressService {
           ...(delegated ?? {})
         };
       });
+    };
     const pendingByDuty = context.currentPendingByDuty ?? nodeIds.map((ids, index) =>
       (parallel || index === instance.currentNodeIndex) && (!parallel || !isApprovalDutyComplete(rawNodes[index] as unknown as Record<string, unknown>))
         ? pending.filter(user => ids.includes(user.id)) : []);
@@ -2073,6 +2126,8 @@ export class ApprovalProgressService {
       resultLabel,
       businessCode,
       projectName: project?.name ?? "非项目费用", applicant: applicantPerson, status: instance.status,
+      executionMode: executionModeOfApprovalRound(instance.frozenNodes),
+      canReturnToPrevious: canReturnToPreviousApprovalNode(instance.frozenNodes, instance.currentNodeIndex, instance.status),
       createdAt: instance.createdAt.toISOString(), updatedAt: instance.updatedAt.toISOString(), currentNodeIndex: instance.currentNodeIndex,
       currentNodeName: active ? (parallel ? "多人审批" : formatApprovalNodeName(rawNodes[instance.currentNodeIndex])) : "流程已结束",
       ...(active || rejectionSummary
@@ -2084,7 +2139,7 @@ export class ApprovalProgressService {
         : {}),
       rejection: rejectionSummary,
       nodes: rawNodes.map((node, index) => {
-        const signatures = signaturesFor(node);
+        const signatures = signaturesFor(node, index);
         const nodeRejection = index === rejectionNodeIndex && roundRejectionLog ? {
           id: roundRejectionLog.id,
           actor: { id: roundRejectionLog.actorUserId, name: actorNameForLog(roundRejectionLog) },
@@ -2097,8 +2152,8 @@ export class ApprovalProgressService {
         const status = parallel
           ? (nodeRejection ? "已驳回" : isApprovalDutyComplete(node as unknown as Record<string, unknown>) ? "已通过" : !active ? "未审批" : nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置")
           : nodeRejection ? "已驳回"
-            : signatures.length > 0 ? "已通过"
-              : index === instance.currentNodeIndex ? (active ? "处理中" : ["rejected", "returned", "returned_to_applicant"].includes(instance.status) ? "已驳回" : "未审批")
+            : (signatures.length > 0 && (index < instance.currentNodeIndex || (!active && instance.status === "approved"))) ? "已通过"
+              : index === instance.currentNodeIndex ? (active ? (nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置") : ["rejected", "returned", "returned_to_applicant"].includes(instance.status) ? "已驳回" : "未审批")
                 : (active ? "未开始" : "未审批");
         const displayIds = nodeRejection
           ? [nodeRejection.actor.id]
@@ -2180,7 +2235,7 @@ export class ApprovalProgressService {
               ? ({ accepted: "已提交审批通知", failed: "审批通知发送失败", unknown: "审批通知结果待核对", cancelled: "审批通知已取消" } as Record<string, string>)[String(object(log.metadata).event)] ?? "审批通知"
               : actionKind === "in_app_request"
                 ? "发送站内催办"
-                : ({ submit: "发起申请", resubmit: "重新提交", approve: "同意", reject: "驳回", reject_previous: "退回上一节点", return_to_applicant: "退回申请人", withdraw: "撤回", transfer: "转审", delegate: "委托", remind: "催办", node_skipped: "节点跳过" } as Record<string, string>)[log.action] ?? "流程记录";
+                : ({ submit: "发起申请", resubmit: "重新提交", approve: "同意", reject: "驳回", reject_previous: "退回上一节点", return_to_previous: "退回上一节点", return_to_applicant: "退回申请人", withdraw: "撤回", transfer: "转审", delegate: "委托", remind: "催办", node_skipped: "节点跳过" } as Record<string, string>)[log.action] ?? "流程记录";
             return {
               id: log.id,
               actor: isDutyNotice ? { id: "system", name: "系统" } : person(log.actorUserId),

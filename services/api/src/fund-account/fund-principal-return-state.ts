@@ -10,7 +10,7 @@ type Application = {
 type Duty = {
   name: string;
   protocolVersion: 1;
-  executionMode: "parallel";
+  executionMode: "parallel" | "serial";
   mode: "any";
   roleKeys: RoleKey[];
   approvedRoleKeys: RoleKey[];
@@ -18,17 +18,16 @@ type Duty = {
 };
 
 export function principalReturnDuties(projectId: string | null): Duty[] {
-  const groups: Array<{ name: string; roleKeys: RoleKey[] }> = [
-    { name: "综合部主管审批", roleKeys: ["comprehensive_director"] }
-  ];
+  const groups: Array<{ name: string; roleKeys: RoleKey[] }> = [];
   if (projectId) groups.push({ name: "项目经理审批", roleKeys: ["project_manager"] });
   groups.push(
+    { name: "综合部主管审批", roleKeys: ["comprehensive_director"] },
     { name: "财务主管审批", roleKeys: ["finance_director"] },
     { name: "董事长或总经理任一人审批", roleKeys: ["general_manager", "chairman"] }
   );
   return groups.map(({ name, roleKeys }) => ({
     name,
-    protocolVersion: 1, executionMode: "parallel", mode: "any", roleKeys, approvedRoleKeys: [],
+    protocolVersion: 1, executionMode: "serial", mode: "any", roleKeys, approvedRoleKeys: [],
     roleScopesByRole: Object.fromEntries(roleKeys.map(role=>[role,role === "project_manager" ? "project" : "global"])),
   }));
 }

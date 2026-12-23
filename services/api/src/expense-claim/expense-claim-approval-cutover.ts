@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma, type ApprovalActionLog } from "@prisma/client";
 import { approvalEvidenceMetadata } from "../approval/approval-evidence";
 import { verifyApprovalSignatureSnapshot } from "../approval/approval-signature-snapshot";
-import { hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { hasVersionedApprovalNodes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import type { AuditService } from "../audit/audit.service";
 import type { PrismaService } from "../database/prisma.service";
 import type { FileService } from "../file/file.service";
@@ -25,7 +25,7 @@ export function planLegacyExpenseApproval(
 ) {
   const { frozenNodes, currentNodeIndex } = round;
   const unsupported = () => new ConflictException("原费用审批职责或签批无法唯一对应，请先核对");
-  if (!Array.isArray(frozenNodes) || hasVersionedApprovalNodes(frozenNodes) ||
+  if (!Array.isArray(frozenNodes) || hasVersionedApprovalNodes(frozenNodes) || isSerialApprovalRound(frozenNodes) ||
       !Number.isInteger(currentNodeIndex) || currentNodeIndex < 0 || currentNodeIndex >= frozenNodes.length) {
     throw unsupported();
   }

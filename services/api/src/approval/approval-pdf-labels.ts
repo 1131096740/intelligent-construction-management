@@ -37,6 +37,7 @@ export const APPROVAL_PDF_ACTION_LABELS: Record<string, string> = {
   approve: "通过",
   reject: "驳回",
   reject_previous: "退回上一节点",
+  return_to_previous: "退回上一节点",
   return_to_applicant: "退回申请人",
   withdraw: "撤回",
   void: "作废",

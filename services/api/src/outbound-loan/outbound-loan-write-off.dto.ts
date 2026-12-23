@@ -23,7 +23,13 @@ export const OUTBOUND_LOAN_WRITE_OFF_STATUS_LIST = [
 export type OutboundLoanWriteOffRecordStatus =
   (typeof OUTBOUND_LOAN_WRITE_OFF_STATUS_LIST)[number];
 
-export const OUTBOUND_LOAN_WRITE_OFF_ACTIONS = ["approve", "reject", "withdraw"] as const;
+export const OUTBOUND_LOAN_WRITE_OFF_ACTIONS = [
+  "approve",
+  "reject",
+  "withdraw",
+  "return_to_previous",
+  "reject_previous"
+] as const;
 export type OutboundLoanWriteOffAction = (typeof OUTBOUND_LOAN_WRITE_OFF_ACTIONS)[number];
 
 const UUID_OR_ID_MAX = 128;

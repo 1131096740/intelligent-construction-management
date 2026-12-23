@@ -39,7 +39,13 @@ export const OUTBOUND_LOAN_ADD_OPENING_TREATMENTS = [
 export type OutboundLoanAddOpeningTreatment =
   (typeof OUTBOUND_LOAN_ADD_OPENING_TREATMENTS)[number];
 
-export const OUTBOUND_LOAN_APPROVAL_ACTIONS = ["approve", "reject", "withdraw"] as const;
+export const OUTBOUND_LOAN_APPROVAL_ACTIONS = [
+  "approve",
+  "reject",
+  "withdraw",
+  "return_to_previous",
+  "reject_previous"
+] as const;
 export type OutboundLoanApprovalAction = (typeof OUTBOUND_LOAN_APPROVAL_ACTIONS)[number];
 
 export const OUTBOUND_LOAN_ALL_STATUSES = [

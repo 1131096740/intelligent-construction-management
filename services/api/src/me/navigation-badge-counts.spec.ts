@@ -54,26 +54,17 @@ describe("navigation-badge-counts & pending priority sorting", () => {
 
     const counts = computeNavBadgeCounts(pending, pendingApproval);
     expect(counts).toEqual({
-      "/首页": 20,
-      "/审批中心": 18,
-      "/合同工作台": 2,
-      "/结算工作台": 1,
-      "/付款工作台": 1,
-      "/费用与报销工作台": 2,
-      "/资金账户": 3,
-      "/员工管理": 1,
-      "/更正中心": 1,
-      "/合同模板库": 1,
-      "/清分工作台": 1,
-      "/必要费用准备": 1,
-      "/一般争议资金": 1,
-      "/资金执行案件": 1,
-      "/资金移动工作台": 1,
-      "/公司互转台账": 1,
-      "/项目经营": 1,
-      "/零星采购工作台": 1
+      "/首页": 2,
+      "/审批中心": 18
     });
     expect(computeNavBadgeCounts([], [])).toEqual({});
+    expect(
+      resolveSidebarRouteForWorkItem({
+        targetPath: "/审批中心",
+        businessType: "contract_legacy_debt_offset",
+        type: "approval"
+      })
+    ).toBe("/合同管理/老项目旧欠抵扣");
     expect(
       resolveSidebarRouteForWorkItem({
         targetPath: "/审批中心",
@@ -150,9 +141,8 @@ describe("navigation-badge-counts & pending priority sorting", () => {
       ]
     );
     expect(loanLedgerBadges).toEqual({
-      "/首页": 3,
-      "/审批中心": 2,
-      "/借款总台账": 3
+      "/首页": 1,
+      "/审批中心": 2
     });
   });
 

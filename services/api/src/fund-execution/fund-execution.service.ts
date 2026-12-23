@@ -195,7 +195,7 @@ const FUND_EXECUTION_APPROVAL_NODES = [
     roleKeys: ["chairman", "general_manager"],
     approvedRoleKeys: []
   }
-].map((node) => ({ ...node, protocolVersion: 1, executionMode: "parallel" }));
+];
 
 @Injectable()
 export class FundExecutionService {

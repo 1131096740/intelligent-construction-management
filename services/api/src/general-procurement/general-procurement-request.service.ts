@@ -4,7 +4,7 @@ import { GeneralProcurementRequestNotificationService } from "./general-procurem
 import { AuthService } from "../auth/auth.service";
 import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { generalRequestActor, generalRequestCanRead, generalRequestDutyIdentity } from "./general-procurement-request-access";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type GeneralProcurement } from "@prisma/client";
@@ -144,8 +144,8 @@ export class GeneralProcurementRequestService {
       if (row.applicantUserId !== actorUserId) throw new ForbiddenException("只有申请人可以撤回采购申请");
       if (row.status !== "approval_pending" || !row.approvalInstanceId) throw new ConflictException("当前申请不可撤回");
       const round = await tx.approvalInstance.findUniqueOrThrow({ where: { id: row.approvalInstanceId } });
-      if (round.status !== "in_progress" || !isParallelApprovalRound(round.frozenNodes)) throw new ConflictException("审批状态已变化，请刷新页面");
-      const nodes = round.frozenNodes.map(node => ({ ...node, approvedRoleKeys: [] }));
+      if (round.status !== "in_progress" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) throw new ConflictException("审批状态已变化，请刷新页面");
+      const nodes = (round.frozenNodes as Array<Record<string, unknown>>).map(node => ({ ...node, approvedRoleKeys: [] }));
       await tx.approvalInstance.update({ where: { id: round.id }, data: { status: "withdrawn", frozenNodes: nodes as Prisma.InputJsonValue, currentNodeIndex: 0 } });
       await this.clearCurrentRoundSignatures(tx, round.id);
       await tx.approvalActionLog.create({ data: { approvalInstanceId: round.id, action: "withdraw", actorUserId, comment: input.reason.trim() } });
@@ -164,8 +164,10 @@ export class GeneralProcurementRequestService {
         lines: row.lines as unknown as GeneralProcurementRequestLine[] };
       const data = this.payload(input);
       const { companyNameSnapshot } = await this.validateScope(tx, actorUserId, data);
-      const nodes = [ { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "parallel" },
-        ...(row.scope === "project" ? [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "parallel" }] : []) ];
+      const nodes = [
+        ...(row.scope === "project" ? [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }] : []),
+        { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }
+      ];
       const round = await tx.approvalInstance.create({ data: { businessType: "general_procurement", flowType: "general_procurement.approve", businessId: id,
         applicantUserId: actorUserId, status: "in_progress", currentNodeIndex: 0, frozenNodes: nodes } });
       const snapshot = { approvalInstanceId: round.id, submittedAt: new Date().toISOString(),
@@ -190,9 +192,12 @@ export class GeneralProcurementRequestService {
       if (row.status !== "approval_pending" || !row.approvalInstanceId) throw new ConflictException("当前申请不在审批中，请刷新页面");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${row.approvalInstanceId} FOR UPDATE`);
       const round = await tx.approvalInstance.findUnique({ where: { id: row.approvalInstanceId } });
-      if (!round || round.status !== "in_progress" || round.businessId !== row.id || round.businessType !== "general_procurement" || !isParallelApprovalRound(round.frozenNodes)) throw new ConflictException("审批状态已变化，请刷新页面");
-      const index = input.expectedNodeIndex;
-      if (index === undefined || !activeApprovalNodeIndexes(round.frozenNodes, 0).includes(index)) throw new ConflictException("审批职责已变化，请刷新页面后重新选择");
+      if (!round || round.status !== "in_progress" || round.businessId !== row.id || round.businessType !== "general_procurement" ||
+          (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) throw new ConflictException("审批状态已变化，请刷新页面");
+      const parallel = isParallelApprovalRound(round.frozenNodes);
+      const activeIndexes = activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex);
+      const index = parallel ? input.expectedNodeIndex : (input.expectedNodeIndex ?? round.currentNodeIndex);
+      if (index === undefined || !activeIndexes.includes(index)) throw new ConflictException("审批职责已变化，请刷新页面后重新选择");
       const identity = await generalRequestDutyIdentity(tx, this.visibility, row, round, index, actorUserId, true, true);
       if (!identity) throw new ForbiddenException("当前账号不是此职责的有效审批人");
       const actor = await generalRequestActor(tx, this.visibility, actorUserId, row.projectId);
@@ -200,27 +205,79 @@ export class GeneralProcurementRequestService {
         actorRoleKeys: [...actor.globalRoleKeys, ...actor.projectRoleKeys, identity.approvedRoleKey], approvedRoleKey: identity.approvedRoleKey,
         selfReviewReason: input.selfReviewReason, confirmationPassword: input.confirmationPassword,
         confirmPassword: password => this.auth.confirmPassword(actorUserId, password, tx) });
-      if (input.decision === "return" && !input.comment?.trim()) throw new BadRequestException("退回时请写明需要补充或修改的内容");
+      const isReturnToPrevious = input.decision === "return_to_previous" || input.decision === "reject_previous";
+      const isReturnToApplicant = input.decision === "return" || input.decision === "return_to_applicant";
+      if (isReturnToPrevious) {
+        if (parallel) throw new BadRequestException("并联审批只能退回原申请人修改");
+        if (index === 0) throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+        if (!input.comment?.trim()) throw new BadRequestException("退回上一节点时请写明原因");
+        const previousNodeIndex = index - 1;
+        const nodes = (round.frozenNodes as Array<Record<string, unknown>>).map((n, idx) =>
+          idx === previousNodeIndex || idx === index ? { ...n, approvedRoleKeys: [] } : n
+        );
+        await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: round.id,
+            action: "return_to_previous",
+            actorUserId,
+            approvedRoleKey: identity.approvedRoleKey,
+            representedUserId: identity.representedUserId,
+            comment: input.comment.trim(),
+            metadata: {
+              nodeIndex: index,
+              returnToNodeIndex: previousNodeIndex,
+              nodeName: String(nodes[index].name),
+              ...(identity.delegationId ? { delegationId: identity.delegationId } : {}),
+              ...selfReview.metadata
+            }
+          }
+        });
+        await tx.approvalInstance.update({
+          where: { id: round.id },
+          data: {
+            frozenNodes: nodes as Prisma.InputJsonValue,
+            currentNodeIndex: previousNodeIndex,
+            status: "in_progress"
+          }
+        });
+        const updated = await tx.generalProcurement.update({
+          where: { id },
+          data: { status: "approval_pending", revision: { increment: 1 } }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "general_procurement.return_to_previous",
+          businessType: "general_procurement",
+          businessId: id,
+          metadata: { approvalInstanceId: round.id, fromNodeIndex: index, toNodeIndex: previousNodeIndex, revision: updated.revision }
+        });
+        const finalRound = await tx.approvalInstance.findUniqueOrThrow({ where: { id: updated.approvalInstanceId! } });
+        await this.notifications.queueInTransaction(tx, updated, finalRound);
+        return { id, status: updated.status, revision: updated.revision };
+      }
+      if (isReturnToApplicant && !input.comment?.trim()) throw new BadRequestException("退回时请写明需要补充或修改的内容");
       const signature = input.decision === "approve" ? await snapshotApprovalSignature(tx, actorUserId, { required: true }) : null;
-      const nodes = round.frozenNodes as Array<Record<string, unknown>>;
+      const nodes = [...(round.frozenNodes as Array<Record<string, unknown>>)];
       const node = nodes[index];
       if (input.decision === "approve") nodes[index] = { ...node, approvedRoleKeys: [identity.approvedRoleKey] };
-      if (input.decision === "return") {
-        nodes.forEach(node => { node.approvedRoleKeys = []; });
+      if (isReturnToApplicant) {
+        for (let i = 0; i < nodes.length; i++) nodes[i] = { ...nodes[i], approvedRoleKeys: [] };
         await this.clearCurrentRoundSignatures(tx, round.id);
       }
-      const remaining = activeApprovalNodeIndexes(nodes, 0);
+      const remaining = parallel
+        ? activeApprovalNodeIndexes(nodes, 0)
+        : input.decision === "approve" && index + 1 < nodes.length ? [index + 1] : [];
       const completed = input.decision === "approve" && remaining.length === 0;
       await tx.approvalActionLog.create({ data: await withApprovalIdentity(tx, { approvalInstanceId: round.id,
-        action: input.decision === "return" ? "return_to_applicant" : "approve", actorUserId, approvedRoleKey: identity.approvedRoleKey,
+        action: isReturnToApplicant ? "return_to_applicant" : "approve", actorUserId, approvedRoleKey: identity.approvedRoleKey,
         representedUserId: identity.representedUserId, comment: input.comment?.trim() || null,
         ...(signature ? { signatureFileIdSnapshot: signature.fileId, signatureSha256Snapshot: signature.sha256, signatureVersionIdSnapshot: signature.versionId } : {}),
         metadata: { nodeIndex: index, nodeName: String(node.name), ...(identity.delegationId ? { delegationId: identity.delegationId } : {}), ...selfReview.metadata }
       }, signature) });
       await tx.approvalInstance.update({ where: { id: round.id }, data: { frozenNodes: nodes as Prisma.InputJsonValue,
-        currentNodeIndex: remaining[0] ?? nodes.length, status: input.decision === "return" ? "returned" : completed ? "approved" : "in_progress" } });
-      const updated = await tx.generalProcurement.update({ where: { id }, data: { status: input.decision === "return" ? "returned" : completed ? "approved_pending_procurement" : "approval_pending", revision: { increment: 1 } } });
-      await this.audit.record(tx, { actorUserId, action: `general_procurement.${input.decision}`, businessType: "general_procurement", businessId: id,
+        currentNodeIndex: remaining[0] ?? nodes.length, status: isReturnToApplicant ? "returned" : completed ? "approved" : "in_progress" } });
+      const updated = await tx.generalProcurement.update({ where: { id }, data: { status: isReturnToApplicant ? "returned" : completed ? "approved_pending_procurement" : "approval_pending", revision: { increment: 1 } } });
+      await this.audit.record(tx, { actorUserId, action: `general_procurement.${isReturnToApplicant ? "return" : "approve"}`, businessType: "general_procurement", businessId: id,
         metadata: { approvalInstanceId: round.id, nodeIndex: index, completed, revision: updated.revision } });
       const finalRound = await tx.approvalInstance.findUniqueOrThrow({ where: { id: updated.approvalInstanceId! } });
       await this.notifications.queueInTransaction(tx, updated, finalRound);

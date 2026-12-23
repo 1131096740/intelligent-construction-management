@@ -29,7 +29,12 @@ import { DownloadAnomalyMonitorService } from "../security/download-anomaly-moni
 import { Prisma } from "@prisma/client";
 import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, resolveExpensePayeeName, tryBuildEmployeeLoanBorrowerKey, type RoleKey } from "@jiangkong/shared-domain";
 import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
-import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  activeApprovalNodeIndexes,
+  hasVersionedApprovalNodes,
+  isParallelApprovalRound,
+  isSerialApprovalRound
+} from "../approval/parallel-approval-protocol";
 import { ApprovalProgressService } from "../approval/approval-progress.service";
 import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
 import {
@@ -1358,14 +1363,17 @@ export class ExpenseClaimService {
       : null;
     const parallel = Boolean(instance && supportsExpenseParallelApproval(claim) &&
       claim.approvalInstanceId === instance.id && isParallelApprovalRound(instance.frozenNodes));
-    const roleScopes = parallel ? await loadExpenseApprovalRoleScopes(this.prisma, actorUserId, claim.projectId) : undefined;
+    const serialV1 = Boolean(instance && supportsExpenseParallelApproval(claim) &&
+      claim.approvalInstanceId === instance.id && isSerialApprovalRound(instance.frozenNodes));
+    const usesScopeProtocol = parallel || serialV1;
+    const roleScopes = usesScopeProtocol ? await loadExpenseApprovalRoleScopes(this.prisma, actorUserId, claim.projectId) : undefined;
     const roles = roleScopes ? [...roleScopes.globalRoleKeys, ...roleScopes.projectRoleKeys]
       : await this.loadRoleKeys(this.prisma, actorUserId, claim.projectId ?? undefined);
-    const activeIndexes = instance && (parallel || !hasVersionedApprovalNodes(instance.frozenNodes))
+    const activeIndexes = instance && (usesScopeProtocol || !hasVersionedApprovalNodes(instance.frozenNodes))
       ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)
       : [];
     const nodes = instance?.frozenNodes as ExpenseClaimApprovalNode[] | undefined;
-    const canConsiderIdentity = !parallel || Boolean((await this.prisma.user.findUnique({
+    const canConsiderIdentity = !usesScopeProtocol || Boolean((await this.prisma.user.findUnique({
       where: { id: actorUserId }, select: { isActive: true }
     }))?.isActive);
     const duties = activeIndexes.flatMap(index => {
@@ -2834,7 +2842,8 @@ export class ExpenseClaimService {
         throw new ConflictException("费用审批已结束或轮次已变化，不能撤回");
       }
       const [round, extra] = await this.lockActiveExpenseRounds(tx, claimId);
-      if (!round || extra || round.id !== expectedRoundId || !isParallelApprovalRound(round.frozenNodes)) {
+      if (!round || extra || round.id !== expectedRoundId ||
+          (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) {
         throw new ConflictException("费用审批已结束或轮次已变化，不能撤回");
       }
       if (round.applicantUserId !== actorUserId) throw new ForbiddenException("只有原提交人可以撤回费用审批");
@@ -3403,7 +3412,7 @@ export class ExpenseClaimService {
       if (parallel && this.fundingNotifications) {
         approvalNoticesQueued = await this.fundingNotifications.queueApprovalDuties(tx, {
           id: claim.id, projectId: claim.projectId, status: updated.status, approvalInstanceId: instance.id
-        }, { id: instance.id, frozenNodes: nodes }, actorUserId);
+        }, { id: instance.id, frozenNodes: nodes, currentNodeIndex: 0 }, actorUserId);
       }
       const companyPayableAmountCents =
         claim.claimType === "reimbursement"
@@ -3474,14 +3483,16 @@ export class ExpenseClaimService {
       const instance = instances[0];
       if (!instance) throw new BadRequestException("费用申请审批实例不存在");
       const parallel = isParallelApprovalRound(instance.frozenNodes);
-      if (parallel && (instances.length !== 1 || claim.approvalInstanceId !== instance.id || !supportsExpenseParallelApproval(claim))) {
+      const serialV1 = isSerialApprovalRound(instance.frozenNodes);
+      const usesScopeProtocol = parallel || serialV1;
+      if (usesScopeProtocol && (instances.length !== 1 || claim.approvalInstanceId !== instance.id || !supportsExpenseParallelApproval(claim))) {
         throw new ConflictException("费用审批轮次已变化，请刷新后重新确认");
       }
       const nodeIndex = resolveExpenseReviewNodeIndex(instance, input);
       const nodes = instance.frozenNodes as unknown as ExpenseClaimApprovalNode[];
       const node = nodes[nodeIndex];
       if (!node) throw new BadRequestException("费用申请当前审批节点不存在");
-      const roleScopes = parallel ? await loadExpenseApprovalRoleScopes(tx, actorUserId, claim.projectId) : undefined;
+      const roleScopes = usesScopeProtocol ? await loadExpenseApprovalRoleScopes(tx, actorUserId, claim.projectId) : undefined;
       const roles = roleScopes ? [...roleScopes.globalRoleKeys, ...roleScopes.projectRoleKeys]
         : await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
       const identity = roleScopes ? resolveExpenseParallelDutyIdentity({ node, actorUserId, actorRoleScopes: roleScopes })
@@ -3489,7 +3500,7 @@ export class ExpenseClaimService {
       if (!identity) {
         throw new ForbiddenException("当前用户不是费用申请的冻结审批人");
       }
-      if (parallel && input.decision === "reject") await this.assertActiveExpenseActor(tx, actorUserId);
+      if (usesScopeProtocol && input.decision !== "approve") await this.assertActiveExpenseActor(tx, actorUserId);
       const selfReview = this.selfReviewMetadata(
         { instanceApplicantUserId: instance.applicantUserId, claimApplicantUserId: claim.applicantUserId },
         actorUserId,
@@ -3506,10 +3517,66 @@ export class ExpenseClaimService {
         }
       }
 
-      if (input.decision === "reject") {
-        const comment = parallel ? requiredText(input.comment, "驳回费用申请必须填写原因") : optionalText(input.comment);
-        let releasedAmountCents: bigint;
+      if (input.decision === "return_to_previous" || input.decision === "reject_previous") {
         if (parallel) {
+          throw new BadRequestException("并联审批只能退回原申请人修改");
+        }
+        if (nodeIndex === 0) {
+          throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+        }
+        const comment = requiredText(input.comment, "退回上一节点必须填写原因");
+        const previousNodeIndex = nodeIndex - 1;
+        const nextNodes = nodes.map((item, idx) =>
+          idx === previousNodeIndex || idx === nodeIndex ? { ...item, approvedRoleKeys: [] } : item
+        );
+        await tx.approvalInstance.update({
+          where: { id: instance.id },
+          data: {
+            currentNodeIndex: previousNodeIndex,
+            frozenNodes: nextNodes as unknown as Prisma.InputJsonValue,
+            status: "in_progress"
+          }
+        });
+        const actionLog = await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: instance.id,
+            action: "return_to_previous",
+            actorUserId,
+            comment,
+            approvedRoleKey: identity.approvedRoleKey,
+            representedUserId: identity.representedUserId,
+            metadata: { ...selfReview.metadata, nodeIndex, returnToNodeIndex: previousNodeIndex }
+          }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "expense_claim.approval.return_to_previous",
+          businessType: "expense_claim",
+          businessId: claim.id,
+          metadata: {
+            fromNodeIndex: nodeIndex,
+            toNodeIndex: previousNodeIndex,
+            nodeName: node.name,
+            approvedRoleKey: identity.approvedRoleKey,
+            ...selfReview.metadata
+          }
+        });
+        if (this.fundingNotifications && serialV1) {
+          notificationQueued = await this.fundingNotifications.queueApprovalDuties(
+            tx,
+            { id: claim.id, projectId: claim.projectId, status: claim.status, approvalInstanceId: instance.id },
+            { id: instance.id, frozenNodes: nextNodes, currentNodeIndex: previousNodeIndex },
+            actorUserId,
+            `return:${actionLog.id}`
+          );
+        }
+        return { id: claim.id, status: "approval_pending", completed: false, approvalInstanceId: null };
+      }
+
+      if (input.decision === "reject" || input.decision === "return_to_applicant") {
+        const comment = usesScopeProtocol ? requiredText(input.comment, "驳回费用申请必须填写原因") : optionalText(input.comment);
+        let releasedAmountCents: bigint;
+        if (usesScopeProtocol) {
           if (claim.approvedAt || claim.voidedAt || claim.fundedAmountCents !== 0n) {
             throw new ConflictException("费用审批已结束，不能退回");
           }
@@ -3527,12 +3594,12 @@ export class ExpenseClaimService {
         await tx.approvalActionLog.create({
           data: {
             approvalInstanceId: instance.id,
-            action: parallel ? "return_to_applicant" : "reject",
+            action: usesScopeProtocol ? "return_to_applicant" : "reject",
             actorUserId,
             comment,
             approvedRoleKey: identity.approvedRoleKey,
             representedUserId: identity.representedUserId,
-            ...(parallel || selfReview.isSelfReview ? { metadata: { ...selfReview.metadata, ...(parallel ? { nodeIndex } : {}) } } : {})
+            ...(usesScopeProtocol || selfReview.isSelfReview ? { metadata: { ...selfReview.metadata, ...(usesScopeProtocol ? { nodeIndex } : {}) } } : {})
           }
         });
         await this.audit.record(tx, {
@@ -3545,7 +3612,7 @@ export class ExpenseClaimService {
         if (this.fundingNotifications) {
           notificationQueued = await this.fundingNotifications.queueApprovalCorrection(tx, claim.id, instance, actorUserId);
         }
-        return { id: claim.id, status: parallel ? "draft" : "rejected" };
+        return { id: claim.id, status: usesScopeProtocol ? "draft" : "rejected" };
       }
 
       const signature = await snapshotApprovalSignature(tx, actorUserId, { required: true });
@@ -3638,6 +3705,14 @@ export class ExpenseClaimService {
         businessId: claim.id,
         metadata: { nodeName: node.name, approvedRoleKey: identity.approvedRoleKey, completed, postedAmountCents: postedAmountCents.toString(), ...selfReview.metadata }
       });
+      if (!completed && serialV1 && this.fundingNotifications) {
+        notificationQueued = await this.fundingNotifications.queueApprovalDuties(
+          tx,
+          { id: claim.id, projectId: claim.projectId, status: updated.status, approvalInstanceId: instance.id },
+          { id: instance.id, frozenNodes: nextNodes, currentNodeIndex: nextNodeIndex },
+          actorUserId
+        );
+      }
       if (completed && this.fundingNotifications) {
         notificationQueued = await this.fundingNotifications.queue(tx, updated, actorUserId);
       }
@@ -6389,16 +6464,17 @@ export class ExpenseClaimService {
       claim.linkedProcurementKind === "general" || Boolean(claim.generalProcurementId);
     if (parallel) {
       const nodes = [
-        node("综合部主管", [COMPREHENSIVE_ROLE]),
         ...(claim.projectId ? [node("项目经理", ["project_manager"])] : []),
+        node("综合部主管", [COMPREHENSIVE_ROLE]),
         node("财务主管", ["finance_director"]),
         ...(includeDeputyGm ? [node("副总经理", ["deputy_general_manager"])] : []),
         node("董事长/总经理", FINAL_ROLES)
       ];
       return nodes.map(frozen => ({
         ...frozen,
+        approvedRoleKeys: [],
         protocolVersion: 1,
-        executionMode: "parallel",
+        executionMode: "serial",
         candidatePolicy: EXPENSE_CURRENT_ROLE_SCOPE,
         roleScopesByRole: Object.fromEntries(frozen.roleKeys.map(role => [role, role === "project_manager" ? "project" : "global"]))
       }));
@@ -6796,9 +6872,10 @@ export class ExpenseClaimService {
     const nodes = instance.frozenNodes as unknown as ExpenseClaimApprovalNode[];
     const node = nodes[nodeIndex];
     if (!node) return;
-    const roleScopes = isParallelApprovalRound(instance.frozenNodes)
-      ? await loadExpenseApprovalRoleScopes(this.prisma, actorUserId, claim.projectId)
-      : undefined;
+    const roleScopes =
+      isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes)
+        ? await loadExpenseApprovalRoleScopes(this.prisma, actorUserId, claim.projectId)
+        : undefined;
     const roles = roleScopes ? [...roleScopes.globalRoleKeys, ...roleScopes.projectRoleKeys]
       : await this.loadRoleKeys(this.prisma, actorUserId, claim.projectId ?? undefined);
     const identity = roleScopes ? resolveExpenseParallelDutyIdentity({ node, actorUserId, actorRoleScopes: roleScopes })
@@ -6833,6 +6910,15 @@ function resolveExpenseReviewNodeIndex(
   instance: { id: string; frozenNodes: unknown; currentNodeIndex: number },
   input: ReviewExpenseClaimDto
 ) {
+  if (isSerialApprovalRound(instance.frozenNodes)) {
+    if (input.approvalInstanceId !== undefined && input.approvalInstanceId !== instance.id) {
+      throw new ConflictException("费用审批轮次已变化，请刷新后重新确认");
+    }
+    if (input.approvalDutyIndex !== undefined && input.approvalDutyIndex !== instance.currentNodeIndex) {
+      throw new ConflictException("费用审批职责已办理或已变化，请刷新后重新确认");
+    }
+    return instance.currentNodeIndex;
+  }
   if (!hasVersionedApprovalNodes(instance.frozenNodes)) {
     if (input.approvalInstanceId !== undefined || input.approvalDutyIndex !== undefined) {
       throw new ConflictException("费用审批轮次已变化，请刷新后重新确认");

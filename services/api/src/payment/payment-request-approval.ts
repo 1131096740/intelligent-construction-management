@@ -43,7 +43,7 @@ import {
   ordinaryPaymentParallelNodes,
   resolveOrdinaryPaymentDuty
 } from "./ordinary-payment-parallel";
-import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { loadActorRoleKeys, loadActorRoleScopes } from "./payment-request-access";
 import {
   assertSignedSettlementApprovalCapacity,
@@ -163,13 +163,14 @@ export async function withdrawApproval(deps: Pick<PaymentRequestDependencies, "a
     }
 
     const parallel = isOrdinaryPaymentParallelRound(instance.frozenNodes);
+    const serialV1 = isSerialApprovalRound(instance.frozenNodes);
     if (!parallel && hasOrdinaryPaymentParallelMarker(instance.frozenNodes)) {
       throw new ConflictException("付款审批职责记录无效，不能撤回");
     }
     if (parallel && instance.id !== expectedApprovalInstanceId) {
       throw new ConflictException("付款审批轮次已变化，请刷新详情后重新确认撤回");
     }
-    const nextStatus = parallel ? "draft" : "withdrawn";
+    const nextStatus = parallel || serialV1 ? "draft" : "withdrawn";
     const updated = await tx.paymentRequest.update({
       where: { id: payment.id },
       data: { status: nextStatus }
@@ -563,7 +564,7 @@ export async function reviewApproval(
     throw new ServiceUnavailableException("付款审批服务暂不可用，请稍后重试或联系管理员");
   }
   if (
-    !["approve", "reject", "reject_previous", "return_to_applicant"].includes(
+    !["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant"].includes(
       input.decision
     )
   ) {
@@ -647,7 +648,7 @@ export async function reviewApproval(
       if (!activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).includes(nodeIndex)) {
         throw new ForbiddenException("该付款审批职责已办理或不在当前轮次");
       }
-      if (input.decision === "reject_previous") {
+      if (input.decision === "reject_previous" || input.decision === "return_to_previous") {
         throw new BadRequestException("并联审批只能退回原申请人修改");
       }
       if (input.approvedAmountCents !== undefined) {
@@ -728,7 +729,7 @@ export async function reviewApproval(
       required: input.decision === "approve"
     });
 
-    if (input.decision === "reject_previous") {
+    if (input.decision === "reject_previous" || input.decision === "return_to_previous") {
       if (instance.currentNodeIndex === 0) {
         throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
       }
@@ -753,10 +754,11 @@ export async function reviewApproval(
         }
       });
 
+      const actionName = input.decision === "return_to_previous" ? "return_to_previous" : "reject_previous";
       const transition = await tx.approvalActionLog.create({
         data: {
           approvalInstanceId: instance.id,
-          action: "reject_previous",
+          action: actionName,
           actorUserId,
           comment: input.comment?.trim() || undefined,
           approvedRoleKey,
@@ -767,7 +769,7 @@ export async function reviewApproval(
 
       await deps.audit.record(tx, {
         actorUserId,
-        action: "payment.approval.reject_previous",
+        action: `payment.approval.${actionName}`,
         businessType: "payment_request",
         businessId: payment.id,
         metadata: {
