@@ -203,7 +203,7 @@ describe("M4 Governance & Statement UI components", () => {
     expect(html).toContain("安全退出登录");
   });
 
-  it("renders ContractCounterpartyStatementDialog with RMB uppercase, payment breakdown, and dual-seal confirmation", async () => {
+  it("renders ContractCounterpartyStatementDialog with official paper layout, invoice breakdown, presets, and dual-seal confirmation", async () => {
     const statement: CounterpartyStatementReadModel = {
       statementNo: "DZD-HT-2026-018-20261210",
       asOfDate: "2026-12-10",
@@ -217,38 +217,49 @@ describe("M4 Governance & Statement UI components", () => {
       contractRelationship: "downstream",
       partyA: "四川建工建设有限公司",
       partyB: "四川华兴建材有限公司",
+      hasRetentionWithheld: false,
       summary: {
         baseContractAmountCents: "10000000",
         baseContractAmountYuan: "100000.00",
-        baseContractAmountDisplay: "¥100,000.00",
+        baseContractAmountDisplay: "100,000.00",
         supplementalTotalDeltaCents: "2500000",
         supplementalTotalDeltaYuan: "25000.00",
-        supplementalTotalDeltaDisplay: "+¥25,000.00",
+        supplementalTotalDeltaDisplay: "+25,000.00",
         effectiveContractAmountCents: "12500000",
         effectiveContractAmountYuan: "125000.00",
-        effectiveContractAmountDisplay: "¥125,000.00",
+        effectiveContractAmountDisplay: "125,000.00",
         cumulativeEffectiveSettlementCents: "10000000",
         cumulativeEffectiveSettlementYuan: "100000.00",
-        cumulativeEffectiveSettlementDisplay: "¥100,000.00",
+        cumulativeEffectiveSettlementDisplay: "100,000.00",
+        cumulativePayableCents: "10000000",
+        cumulativePayableYuan: "100000.00",
+        cumulativePayableDisplay: "100,000.00",
+        retentionWithheldCents: "0",
+        retentionWithheldYuan: "0.00",
+        retentionWithheldDisplay: "0.00",
         cumulativePaidCents: "6500000",
         cumulativePaidYuan: "65000.00",
-        cumulativePaidDisplay: "¥65,000.00",
+        cumulativePaidDisplay: "65,000.00",
         refundedCents: "0",
+        refundedYuan: "0.00",
+        refundedDisplay: "0.00",
         receivedInvoiceCents: "5000000",
         receivedInvoiceYuan: "50000.00",
-        receivedInvoiceDisplay: "¥50,000.00",
+        receivedInvoiceDisplay: "50,000.00",
         missingInvoiceCents: "1500000",
         missingInvoiceYuan: "15000.00",
-        missingInvoiceDisplay: "¥15,000.00",
+        missingInvoiceDisplay: "15,000.00",
         unbilledSettledCents: "5000000",
-        unbilledSettledDisplay: "¥50,000.00",
+        unbilledSettledYuan: "50000.00",
+        unbilledSettledDisplay: "50,000.00",
         payableUnpaidCents: "3500000",
         payableUnpaidYuan: "35000.00",
-        payableUnpaidDisplay: "¥35,000.00",
+        payableUnpaidDisplay: "35,000.00",
         payableUnpaidUppercase: "叁万伍仟元整",
+        isOverpaid: false,
         remainingContractAmountCents: "6000000",
         remainingContractAmountYuan: "60000.00",
-        remainingContractAmountDisplay: "¥60,000.00"
+        remainingContractAmountDisplay: "60,000.00"
       },
       supplementalAgreements: [
         {
@@ -256,7 +267,7 @@ describe("M4 Governance & Statement UI components", () => {
           summary: "增加钢筋加工补充协议",
           amountDeltaCents: "2500000",
           amountDeltaYuan: "25000.00",
-          amountDeltaDisplay: "+¥25,000.00",
+          amountDeltaDisplay: "+25,000.00",
           confirmedAt: "2026-06-15"
         }
       ],
@@ -269,23 +280,34 @@ describe("M4 Governance & Statement UI components", () => {
           effectiveDate: "2026-08-01",
           amountCents: "10000000",
           amountYuan: "100000.00",
-          amountDisplay: "¥100,000.00"
+          amountDisplay: "100,000.00"
         }
       ],
       payments: [
         {
           id: "exec-1",
           paidDate: "2026-09-15",
-          paymentRequestCode: "FK-2026-001",
           payerCompanyName: "四川建工建设有限公司",
+          paymentMethodSummary: "银行转账",
           amountCents: "6500000",
           amountYuan: "65000.00",
-          amountDisplay: "¥65,000.00",
-          voucherStatus: "已上传凭证",
+          amountDisplay: "65,000.00",
           source: "payment_execution"
         }
       ],
-      basisNote: "本对账单按系统已生效单据实时汇总生成。"
+      invoices: [
+        {
+          id: "inv-1",
+          issueDate: "2026-09-18",
+          invoiceNumber: "26512000000011223344",
+          invoiceTypeLabel: "增值税专用发票",
+          taxRateDisplay: "13%",
+          amountCents: "5000000",
+          amountYuan: "50000.00",
+          amountDisplay: "50,000.00"
+        }
+      ],
+      basisNote: "本对账单按截至 2026-12-10 双方已生效单据与实际资金往来汇总编制。"
     };
 
     const html = await mountForSsr(ContractCounterpartyStatementDialog, {
@@ -297,9 +319,15 @@ describe("M4 Governance & Statement UI components", () => {
     expect(html).toContain("DZD-HT-2026-018-20261210");
     expect(html).toContain("叁万伍仟元整");
     expect(html).toContain("导出正式 PDF");
+    expect(html).toContain("附已收发票明细");
+    expect(html).toContain("上月末");
+    expect(html).toContain("上年末");
+    expect(html).toContain("26512000000011223344");
+    expect(html).toContain("对账口径与双方确认声明");
     expect(html).toContain("甲方核对确认（盖章）");
     expect(html).toContain("乙方核对确认（盖章）");
-    expect(html).toContain("已上传凭证");
+    expect(html).not.toContain("已上传凭证");
+    expect(html).not.toContain("待补凭证");
   });
 
   it("removes retired 小程序登录 wording from system governance readonly config", () => {
