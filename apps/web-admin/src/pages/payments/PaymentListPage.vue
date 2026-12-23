@@ -1512,5 +1512,13 @@ onMounted(async () => {
   .filter-field--keyword {
     min-width: 0;
   }
+  .payment-filter-select,
+  .payment-filter-select--project,
+  .payment-filter-select--status,
+  .payment-advanced-field {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
 }
 </style>

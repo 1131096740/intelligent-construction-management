@@ -1446,4 +1446,9 @@ onMounted(load);
   .procurement-panel :deep(.t-card__header),
   .procurement-panel :deep(.t-card__body) { padding-inline: 16px; }
 }
+@media (max-width: 767px) {
+  .procurement-facts { grid-template-columns: minmax(0, 1fr); }
+  .procurement-panel :deep(.t-card__header),
+  .procurement-panel :deep(.t-card__body) { padding-inline: var(--jg-space-md); }
+}
 </style>

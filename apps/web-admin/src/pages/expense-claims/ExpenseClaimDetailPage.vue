@@ -3648,6 +3648,30 @@ watch(
 }
 
 @media (max-width: 767px) {
+  .expense-claim-detail__business-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .expense-claim-detail__header :deep(.jg-detail-header__main) {
+    width: 100%;
+  }
+
+  .expense-claim-detail__header :deep(.jg-detail-header__facts) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-md);
+  }
+
+  .expense-claim-detail__header :deep(.jg-detail-header__facts div) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .expense-payment-workbench__hero-amounts,
+  .expense-payment-workbench__hero-metric {
+    justify-items: start;
+  }
+
   .expense-action-context,
   .expense-action-form {
     padding: var(--jg-space-lg);

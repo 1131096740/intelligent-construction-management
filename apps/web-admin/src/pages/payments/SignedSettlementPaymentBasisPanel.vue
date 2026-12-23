@@ -370,4 +370,21 @@ const historyGalleryItemsByKey = computed<Record<string, InlineFileGalleryItem[]
   font-weight: var(--jg-font-weight-medium);
   color: var(--jg-color-text-primary);
 }
+@media (max-width: 767px) {
+  .signed-basis-panel :deep(.t-card__header) {
+    flex-wrap: wrap;
+    gap: var(--jg-space-sm);
+  }
+  .signed-basis-panel__summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-xs);
+  }
+  .signed-basis-panel__summary dt {
+    color: var(--jg-color-text-secondary);
+    font-size: var(--jg-font-size-meta);
+  }
+  .signed-basis-panel__summary dd {
+    margin-bottom: var(--jg-space-xs);
+  }
+}
 </style>

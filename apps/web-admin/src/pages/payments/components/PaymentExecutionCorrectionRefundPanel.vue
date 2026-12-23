@@ -1243,8 +1243,9 @@ function submitRefund() {
 
 .payment-fin-panel__dialog-facts > div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--jg-space-md);
+  gap: var(--jg-space-xs) var(--jg-space-md);
   font-size: var(--jg-font-size-body);
 }
 
@@ -1256,9 +1257,11 @@ function submitRefund() {
 
 .payment-fin-panel__dialog-facts dd {
   margin: 0;
+  min-width: 0;
   color: var(--jg-color-text-primary);
   text-align: right;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .payment-fin-panel__form-grid {
