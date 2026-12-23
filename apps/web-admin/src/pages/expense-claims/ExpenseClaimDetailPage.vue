@@ -156,6 +156,9 @@ const abandonTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt:
 const draftEditorVisible = ref(false);
 const draftWriteError = ref("");
 const draftEditViewRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
+const withdrawDialogVisible = ref(false);
+const withdrawReason = ref("");
+const withdrawDialogError = ref("");
 const withdrawalTarget = ref<{ claimId: string; actorId: string; approvalInstanceId: string } | null>(null);
 const draftEditTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string; originalLines: string; originalLinkedKeys: string[] } | null>(null);
 const draftSelectableProcurements = ref<SelectableAdvanceProcurement[]>([]);
@@ -299,6 +302,9 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   paymentSubjectDialogError.value = "";
   paymentDialogError.value = "";
   draftEditorVisible.value = false;
+  withdrawDialogVisible.value = false;
+  withdrawReason.value = "";
+  withdrawDialogError.value = "";
   withdrawalTarget.value = null;
   draftEditTarget.value = null;
   draftSelectableProcurements.value = [];
@@ -746,7 +752,8 @@ async function submitExpenseClaimWithCapability(claimId: string, actorId: string
 async function withdrawExpenseClaimWithCapability(
   claimId: string,
   approvalInstanceId: string,
-  target: NonNullable<typeof withdrawalTarget.value>
+  target: NonNullable<typeof withdrawalTarget.value>,
+  reason?: string
 ) {
   const capability = await fetchExpenseClaimActionCapability(claimId);
   const matchesRequestedClaim = capability.claimId === claimId;
@@ -764,7 +771,7 @@ async function withdrawExpenseClaimWithCapability(
   if (currentActorId !== expectedActorId) {
     throw new Error("费用申请或当前用户已变化，请重新发起撤回");
   }
-  return withdrawExpenseClaim(claimId, approvalInstanceId);
+  return withdrawExpenseClaim(claimId, approvalInstanceId, reason);
 }
 async function editReturnedExpenseClaimWithCapability(
   claimId: string,
@@ -1080,23 +1087,64 @@ async function submit() {
 function matchesExpenseActor(claimId: string, actorId: string) {
   return route.params.claimId === claimId && detail.value?.id === claimId && auth.user?.id === actorId;
 }
+const withdrawApprovalInstanceId = computed(
+  () => detail.value?.approval?.approvalInstanceId ?? detail.value?.approvalInstanceId ?? null
+);
+const withdrawConfirmFacts = computed<SensitiveActionFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "单据编号", value: row.code },
+    { label: "业务类型", value: title.value },
+    { label: "申请金额", value: displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents), emphasis: true }
+  ];
+});
+function openWithdrawDialog() {
+  const row = detail.value;
+  const actorId = auth.user?.id;
+  const approvalInstanceId = withdrawApprovalInstanceId.value;
+  if (!actorId || !row?.canWithdrawApproval || !approvalInstanceId || submitting.value || !matchesExpenseActor(row.id, actorId)) return;
+  withdrawalTarget.value = { claimId: row.id, actorId, approvalInstanceId };
+  withdrawReason.value = "";
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+function closeWithdrawDialog() {
+  if (submitting.value) return;
+  withdrawDialogVisible.value = false;
+  withdrawDialogError.value = "";
+  withdrawReason.value = "";
+}
 async function withdrawApproval() {
   const row = detail.value;
   const actorId = auth.user?.id;
-  const approvalInstanceId = row?.approval?.approvalInstanceId;
+  const approvalInstanceId = withdrawApprovalInstanceId.value;
   if (!actorId || !row?.canWithdrawApproval || !approvalInstanceId || submitting.value || !matchesExpenseActor(row.id, actorId)) return;
-  const target = { claimId: row.id, actorId, approvalInstanceId };
+  const target = withdrawalTarget.value ?? { claimId: row.id, actorId, approvalInstanceId };
   withdrawalTarget.value = target;
   submitting.value = true;
   actionError.value = "";
+  withdrawDialogError.value = "";
   try {
-    await withdrawExpenseClaimWithCapability(target.claimId, target.approvalInstanceId, target);
+    await withdrawExpenseClaimWithCapability(target.claimId, target.approvalInstanceId, target, withdrawReason.value);
+    if (withdrawalTarget.value === target) {
+      withdrawDialogVisible.value = false;
+      withdrawReason.value = "";
+    }
     if (matchesExpenseActor(target.claimId, target.actorId)) {
-      toastSuccess("审批已撤回，单据已退回草稿状态");
       await loadDetail();
+      if (detail.value?.canEditReturnedDraft) {
+        toastSuccess("审批已撤回，单据已退回草稿状态，可点击「修改草稿」重新编辑");
+      } else {
+        toastSuccess("已撤回为草稿，请通知原经办人修改重提");
+      }
     }
   } catch (error) {
-    if (withdrawalTarget.value === target) actionError.value = formatUnknownApiError(error, "撤回费用审批失败");
+    if (withdrawalTarget.value === target) {
+      const msg = formatUnknownApiError(error, "撤回费用审批失败");
+      withdrawDialogError.value = msg;
+      actionError.value = msg;
+    }
   } finally { submitting.value = false; }
 }
 const draftProcurementLinksChanged = computed(() => {
@@ -2498,7 +2546,10 @@ watch(
             :business-id="detail.id"
             :refresh-key="`${detail.status}:${detail.updatedAt}`"
           />
-          <section class="expense-action-context jg-surface-panel">
+          <section
+            v-if="actionPage !== 'edit-draft'"
+            class="expense-action-context jg-surface-panel"
+          >
             <dl class="expense-payment-workbench__meta-list">
               <div>
                 <dt>业务类型</dt>
@@ -2746,22 +2797,15 @@ watch(
               :approval-instance-id="detail.approvalInstanceId ?? detail.approval?.approvalInstanceId"
               :refresh-key="detail.status"
             />
-            <t-popconfirm
-              v-if="detail.canWithdrawApproval && detail.approval?.approvalInstanceId"
-              content="撤回后申请返回草稿。再次提交时，所有岗位都需要重新办理。"
-              confirm-btn="确认撤回"
-              cancel-btn="继续审批"
+            <t-button
+              v-if="detail.canWithdrawApproval && withdrawApprovalInstanceId"
+              variant="outline"
+              :loading="submitting"
               :disabled="submitting"
-              @confirm="withdrawApproval"
+              @click="openWithdrawDialog"
             >
-              <t-button
-                variant="outline"
-                :loading="submitting"
-                :disabled="submitting"
-              >
-                撤回审批
-              </t-button>
-            </t-popconfirm>
+              撤回审批
+            </t-button>
             <t-button
               v-if="detail.canEditReturnedDraft"
               variant="outline"
@@ -2862,6 +2906,74 @@ watch(
           close
           @close="actionError = ''"
         />
+
+        <t-dialog
+          v-if="!workbenchAction && !actionPage"
+          v-model:visible="withdrawDialogVisible"
+          attach="body"
+          header="确认撤回审批"
+          width="520px"
+          :close-btn="!submitting"
+          :close-on-overlay-click="false"
+          :close-on-esc-keydown="!submitting"
+          @close="closeWithdrawDialog"
+        >
+          <div class="expense-claim-detail__withdraw-dialog">
+            <dl
+              v-if="withdrawConfirmFacts.length"
+              class="expense-claim-detail__withdraw-facts"
+            >
+              <div
+                v-for="fact in withdrawConfirmFacts"
+                :key="`${fact.label}:${fact.value}`"
+                class="expense-claim-detail__withdraw-fact-row"
+              >
+                <dt>{{ fact.label }}</dt>
+                <dd :class="{ 'is-emphasis': fact.emphasis }">
+                  {{ fact.value }}
+                </dd>
+              </div>
+            </dl>
+            <t-alert
+              theme="warning"
+              title="请确认撤回影响"
+              message="仅在第一位审批人同意前可撤回。撤回后单据将变回草稿状态，原关联的采购单和暂支冲账预留将立即释放（如需关联请在草稿中重新勾选），确认撤回？"
+            />
+            <t-form label-align="top">
+              <t-form-item label="撤回原因（选填）">
+                <t-textarea
+                  v-model="withdrawReason"
+                  :maxlength="500"
+                  :disabled="submitting"
+                  :autosize="{ minRows: 3, maxRows: 5 }"
+                  placeholder="选填：可说明本次撤回原因（非强制，最多 500 字）"
+                />
+              </t-form-item>
+            </t-form>
+            <t-alert
+              v-if="withdrawDialogError"
+              theme="error"
+              :message="withdrawDialogError"
+            />
+          </div>
+          <template #footer>
+            <t-button
+              variant="outline"
+              :disabled="submitting"
+              @click="closeWithdrawDialog"
+            >
+              继续审批
+            </t-button>
+            <t-button
+              theme="warning"
+              :loading="submitting"
+              :disabled="submitting"
+              @click="withdrawApproval"
+            >
+              确认撤回
+            </t-button>
+          </template>
+        </t-dialog>
 
         <SensitiveActionDialog
           v-if="!workbenchAction && !actionPage"
@@ -3626,6 +3738,48 @@ watch(
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
+}
+
+.expense-claim-detail__withdraw-dialog {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.expense-claim-detail__withdraw-facts {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.expense-claim-detail__withdraw-fact-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  font-size: var(--jg-font-size-body);
+}
+
+.expense-claim-detail__withdraw-fact-row dt {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  flex-shrink: 0;
+}
+
+.expense-claim-detail__withdraw-fact-row dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.expense-claim-detail__withdraw-fact-row dd.is-emphasis {
+  font-weight: var(--jg-font-weight-bold);
+  color: var(--jg-color-brand);
 }
 
 @container jg-page (max-width: 840px) {

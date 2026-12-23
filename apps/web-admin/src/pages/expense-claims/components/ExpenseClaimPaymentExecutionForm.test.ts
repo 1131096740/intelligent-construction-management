@@ -477,9 +477,12 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     expect(detailPage).toContain("<ExpenseClaimPaymentSubjectView");
     expect(detailPage).toContain("headerPrimaryAction");
 
-    // L1–L3 确认收口：撤回走 L1 Popconfirm，审批走页内 JgInlineApprovalPanel（零弹窗），放弃/调主体走 L2，实付走 L3 密码 + facts
+    // L1–L3 确认收口：撤回走统一 TDesign 确认弹窗（原因选填、无密码），审批走页内 JgInlineApprovalPanel（零弹窗），放弃/调主体走 L2，实付走 L3 密码 + facts
     expect(detailPage).not.toContain("withdrawalVisible");
-    expect(detailPage).toContain('confirm-btn="确认撤回"');
+    expect(detailPage).toContain('header="确认撤回审批"');
+    expect(detailPage).toContain("仅在第一位审批人同意前可撤回。撤回后单据将变回草稿状态");
+    expect(detailPage).toContain("撤回原因（选填）");
+    expect(detailPage).toContain("确认撤回");
     const sensitiveDialogs = detailPage.match(/<SensitiveActionDialog/gu) ?? [];
     expect(sensitiveDialogs).toHaveLength(3);
     expect(detailPage).toContain(':facts="paymentConfirmFacts"');

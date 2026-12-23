@@ -160,7 +160,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
@@ -280,7 +280,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
@@ -325,7 +325,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {

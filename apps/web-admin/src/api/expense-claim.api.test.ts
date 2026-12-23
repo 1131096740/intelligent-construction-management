@@ -131,20 +131,40 @@ describe("expense claim API", () => {
     expect(mockApiFetch).toHaveBeenCalledWith("/expense-claims/claim%2F1/submission", { method: "POST" });
   });
 
-  it("withdraws a named approval round and updates the same draft with its saved version", async () => {
+  it("withdraws a named approval round (with optional reason) and updates the same draft with full fields", async () => {
     const updatedAt = "2026-11-24T08:00:00.000Z";
-    const draftEdit = { expectedUpdatedAt: updatedAt, reason: "调整零星费用", requestedAmountCents: "12500" };
+    const draftEdit = {
+      expectedUpdatedAt: updatedAt,
+      claimType: "incidental_expense" as const,
+      projectId: null,
+      applicantUserId: null,
+      applicantName: "外部收款人",
+      applicantPhone: "13900001111",
+      factWitnessUserId: "witness-1",
+      allowGeneralLoanOffset: false,
+      closeProcurementOnApprove: false,
+      reason: "调整零星费用",
+      requestedAmountCents: "12500"
+    };
     mockApiFetch
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: "claim-1", status: "draft" }), { status: 201 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "claim-1", status: "draft", requestedAmountCents: "12500" }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "claim-1", status: "draft" }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "claim-1", code: "LXFY-20261223-002", claimType: "incidental_expense", status: "draft", updatedAt: "2026-11-24T08:01:00.000Z", requestedAmountCents: "12500" }), { status: 200 }));
 
     await expect(withdrawExpenseClaim("claim/1", "round-1")).resolves.toMatchObject({ status: "draft" });
-    await expect(editReturnedExpenseClaimDraft("claim/1", draftEdit)).resolves.toMatchObject({ requestedAmountCents: "12500" });
+    await expect(withdrawExpenseClaim("claim/1", "round-1", "  金额填错需修改  ")).resolves.toMatchObject({ status: "draft" });
+    await expect(editReturnedExpenseClaimDraft("claim/1", draftEdit)).resolves.toMatchObject({
+      code: "LXFY-20261223-002",
+      requestedAmountCents: "12500"
+    });
 
     expect(mockApiFetch).toHaveBeenNthCalledWith(1, "/expense-claims/claim%2F1/withdrawal", expect.objectContaining({
       method: "POST", body: JSON.stringify({ approvalInstanceId: "round-1" })
     }));
-    expect(mockApiFetch).toHaveBeenNthCalledWith(2, "/expense-claims/claim%2F1/draft", expect.objectContaining({
+    expect(mockApiFetch).toHaveBeenNthCalledWith(2, "/expense-claims/claim%2F1/withdrawal", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ approvalInstanceId: "round-1", reason: "金额填错需修改" })
+    }));
+    expect(mockApiFetch).toHaveBeenNthCalledWith(3, "/expense-claims/claim%2F1/draft", expect.objectContaining({
       method: "PATCH", body: JSON.stringify(draftEdit)
     }));
   });

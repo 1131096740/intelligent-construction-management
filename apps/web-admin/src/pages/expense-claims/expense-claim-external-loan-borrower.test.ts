@@ -157,7 +157,7 @@ describe("ExpenseClaimCreatePage 非系统内人员暂支借款与报销自动�
     const scope = effectScope();
     const vm = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
@@ -243,7 +243,7 @@ describe("ExpenseClaimCreatePage 非系统内人员暂支借款与报销自动�
     const scope = effectScope();
     const vm = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {

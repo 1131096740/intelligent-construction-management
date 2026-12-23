@@ -360,7 +360,7 @@ describe("M2 多采购单合并报销前端完整链路", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
@@ -437,7 +437,7 @@ describe("M2 多采购单合并报销前端完整链路", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
@@ -510,7 +510,7 @@ describe("M2 多采购单合并报销前端完整链路", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {

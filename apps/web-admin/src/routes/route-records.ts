@@ -1032,8 +1032,8 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "费用与报销/:claimId/修改草稿",
-        component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
-        props: { actionPage: "edit-draft" },
+        component: () => import("../pages/expense-claims/ExpenseClaimCreatePage.vue"),
+        props: { mode: "edit-draft" },
         meta: { accessMode: "authenticated_any", title: "修改费用草稿", activeNavigationPath: "/费用与报销工作台" }
       },
       {

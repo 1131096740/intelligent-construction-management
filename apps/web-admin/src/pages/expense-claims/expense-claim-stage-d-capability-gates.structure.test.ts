@@ -27,16 +27,15 @@ describe("expense claim stage D capability gates", () => {
     expect(createPage).toContain("fetchExpenseClaimCreateOptions");
   });
 
-  it("uses dedicated full-screen route pages with zero business drawers and hides fact witness on create", () => {
+  it("uses dedicated full-screen route pages with zero business drawers and keeps fact witness hidden on create", () => {
     for (const source of [createPage, detailPage, workbenchPage]) {
       expect(source).not.toMatch(/<t-drawer\b/i);
       expect(source).not.toMatch(/<Drawer\b/);
     }
     expect(createPage).toContain("JgActionPageShell");
     expect(detailPage).toContain("JgActionPageShell");
-    expect(createPage).not.toContain("factWitnessUserId:");
-    expect(createPage).not.toContain("form.factWitnessUserId");
-    expect(createPage).not.toContain("事实证明人");
+    expect(createPage).toContain("showEditFactWitnessField");
+    expect(createPage).toContain('v-if="showEditFactWitnessField"');
     expect(detailPage).toContain("v-if=\"detail.factWitnessNameSnapshot\"");
     expect(createPage).toContain("onBeforeRouteLeave");
     expect(detailPage).toContain("onBeforeRouteLeave");
