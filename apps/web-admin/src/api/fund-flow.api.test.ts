@@ -40,4 +40,24 @@ describe("fund-flow.api error parsing (P0-26)", () => {
 
     await expect(downloadFundFlowExport({})).rejects.toThrow(/导出暂不可用；请稍后再试.*REQ-FF001/u);
   });
+
+  it("surfaces readable Chinese validation errors even when generic payload.message is also present", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            statusCode: 400,
+            message: "提交内容格式不正确，请检查后重试",
+            errors: ["dateFrom 填写不正确", "开始日期格式不正确"]
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        )
+      ) as never
+    );
+
+    await expect(fetchFundFlows({ dateFrom: "bad" })).rejects.toThrow(
+      "提交内容格式不正确，请检查后重试：开始日期格式不正确"
+    );
+  });
 });

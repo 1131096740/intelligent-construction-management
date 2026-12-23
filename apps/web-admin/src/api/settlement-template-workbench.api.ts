@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import type {
   CreateSettlementTemplatePayload, UpdateSettlementTemplateVersionPayload,
@@ -155,13 +159,9 @@ async function ensureOk(response: Response, fallback: string) {
   const displayStatus = [401, 403, 404].includes(response.status) || response.status >= 500 ? response.status : 0;
   let message = formatApiErrorMessage("", displayStatus, fallback);
   try {
-    const data = (await response.clone().json()) as { message?: unknown };
-    const detail = Array.isArray(data.message)
-      ? data.message.filter((item): item is string => typeof item === "string").join("；")
-      : typeof data.message === "string"
-        ? data.message
-        : "";
-    message = formatApiErrorMessage(detail, displayStatus, fallback);
+    const data = await response.clone().json();
+    const requestId = extractResponseRequestId(response.headers, data);
+    message = extractApiErrorMessage(data, displayStatus, fallback, requestId);
   } catch {
     // 非 JSON 响应保留统一中文提示，不展示接口状态。
   }

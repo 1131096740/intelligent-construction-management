@@ -1,6 +1,6 @@
 import type { BusinessEntrySceneDefinition, GeneralProcurementCategory, GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 export interface ProcurementLinkedInvoiceAttachment {
   attachmentId: string;
   fileId: string;
@@ -96,11 +96,11 @@ export class ProcurementPreflightError extends Error {}
 async function read<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(path, init);
   if (!response.ok) {
-    const body = await response.json().catch(() => ({})) as { message?: unknown; requestId?: unknown };
+    const body = await response.json().catch(() => null);
     const requestId = extractResponseRequestId(response.headers?.get("x-request-id"), body);
     throw new ProcurementHttpError(
-      formatApiErrorMessage(
-        typeof body.message === "string" ? body.message : "操作未完成",
+      extractApiErrorMessage(
+        body,
         response.status,
         "综合采购操作未完成，请刷新后重试",
         requestId
@@ -139,11 +139,10 @@ export async function downloadProcurementLedger(query: ProcurementListQuery & { 
     `/general-procurements/ledger-export${search ? `?${search}` : ""}`
   );
   if (!response.ok) {
-    const errorBody = (await response.json().catch(() => ({}))) as { message?: unknown };
+    const errorBody = await response.json().catch(() => null);
+    const requestId = extractResponseRequestId(response.headers, errorBody);
     throw new Error(
-      typeof errorBody.message === "string" && errorBody.message.trim()
-        ? errorBody.message
-        : "导出综合采购台账失败"
+      extractApiErrorMessage(errorBody, response.status, "导出综合采购台账失败", requestId)
     );
   }
   const blob = await response.blob();

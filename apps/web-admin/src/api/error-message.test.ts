@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   appendRequestIdHint,
+  extractApiErrorMessage,
   extractResponseRequestId,
   formatApiErrorMessage,
   formatUnknownApiError,
+  readApiErrorMessageFromResponse,
+  readApiErrorResponse,
   splitRequestIdHint
 } from "./error-message";
 
@@ -186,5 +189,194 @@ describe("narrowed technical filter and X-Request-Id tracing (#673)", () => {
         new Response("", { status: 500, headers: { "X-Request-Id": "REQ-112233" } })
       )
     ).toBe("REQ-112233");
+    expect(
+      extractResponseRequestId(new Headers({ "X-Request-Id": "REQ-HDR01" }))
+    ).toBe("REQ-HDR01");
+  });
+});
+
+describe("extractApiErrorMessage and readApiErrorResponse", () => {
+  it("surfaces clean Chinese validation error details alongside summary without double colons", () => {
+    expect(
+      extractApiErrorMessage(
+        {
+          message: "提交内容格式不正确，请检查后重试",
+          errors: ["主管自确认说明必须是文字"]
+        },
+        400,
+        "提交失败"
+      )
+    ).toBe("提交内容格式不正确，请检查后重试：主管自确认说明必须是文字");
+
+    expect(
+      extractApiErrorMessage(
+        {
+          message: "提交内容格式不正确，请检查后重试：",
+          errors: ["主管自确认说明必须是文字"]
+        },
+        400,
+        "提交失败"
+      )
+    ).toBe("提交内容格式不正确，请检查后重试：主管自确认说明必须是文字");
+  });
+
+  it("filters out English technical error items and preserves readable Chinese details without double colons", () => {
+    const result = extractApiErrorMessage(
+      {
+        message: "提交内容格式不正确，请检查后重试",
+        errors: ["fieldA 填写不正确", "请填写结算金额"]
+      },
+      400,
+      "提交失败"
+    );
+    expect(result).toBe("提交内容格式不正确，请检查后重试：请填写结算金额");
+    expect(result).not.toContain("：：");
+    expect(result).not.toContain("fieldA");
+  });
+
+  it("cleanly falls back to payload.message when all errors contain English technical identifiers", () => {
+    const result = extractApiErrorMessage(
+      {
+        message: "提交内容格式不正确，请检查后重试",
+        errors: ["counterpartySignedFileIds 填写不正确"]
+      },
+      400,
+      "提交失败"
+    );
+    expect(result).toBe("提交内容格式不正确，请检查后重试");
+    expect(result).not.toContain("：：");
+    expect(result).not.toContain("填写内容或操作条件未通过校验");
+  });
+
+  it("deduplicates multiple Chinese details and joins them with Chinese semicolons", () => {
+    expect(
+      extractApiErrorMessage(
+        {
+          message: "提交内容格式不正确，请检查后重试",
+          errors: [
+            "收款渠道备注必须是文字",
+            "本次付款申请金额格式不正确",
+            "收款渠道备注必须是文字",
+            "   "
+          ]
+        },
+        400,
+        "提交失败"
+      )
+    ).toBe(
+      "提交内容格式不正确，请检查后重试：收款渠道备注必须是文字；本次付款申请金额格式不正确"
+    );
+  });
+
+  it("supports object arrays errors: [{ message }] and drops non-Chinese message summaries", () => {
+    expect(
+      extractApiErrorMessage(
+        {
+          message: "提交内容格式不正确，请检查后重试",
+          errors: [{ message: "请填写结算金额" }, { message: "amountCents 填写不正确" }]
+        },
+        400,
+        "办理结算失败"
+      )
+    ).toBe("提交内容格式不正确，请检查后重试：请填写结算金额");
+
+    expect(
+      extractApiErrorMessage(
+        {
+          message: "Bad Request",
+          errors: [{ message: "请填写结算金额" }, { message: "请上传已签附件" }]
+        },
+        400,
+        "办理结算失败"
+      )
+    ).toBe("请填写结算金额；请上传已签附件");
+  });
+
+  it("preserves formatApiErrorMessage behavior when errors is missing, empty, or non-array", () => {
+    expect(
+      extractApiErrorMessage({ message: "Missing required project role" }, 403, "提交失败")
+    ).toBe("当前账号暂无该项目或当前审批环节的处理权限。");
+
+    expect(
+      extractApiErrorMessage(
+        { message: "提交内容格式不正确，请检查后重试", errors: [] },
+        400,
+        "提交失败"
+      )
+    ).toBe("提交内容格式不正确，请检查后重试");
+
+    expect(
+      extractApiErrorMessage(
+        { message: "提交内容格式不正确，请检查后重试", errors: "not-an-array" },
+        400,
+        "提交失败"
+      )
+    ).toBe("提交内容格式不正确，请检查后重试");
+
+    expect(
+      extractApiErrorMessage(
+        { message: ["请填写公司主体名称", "请填写统一社会信用代码"] },
+        400,
+        "保存失败"
+      )
+    ).toBe("请填写公司主体名称；请填写统一社会信用代码");
+
+    expect(
+      extractApiErrorMessage(
+        { message: "Internal server error", requestId: "REQ-500ABC" },
+        500,
+        "保存失败"
+      )
+    ).toBe(
+      "系统暂时无法完成操作，请稍后重试或联系管理员。（排障编号：REQ-500ABC，可截图发给管理员快速定位）"
+    );
+
+    expect(extractApiErrorMessage(null, 400, "提交失败")).toBe(
+      "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+  });
+
+  it("reads JSON, plain text, and requestId safely from Response objects and partial mocks", async () => {
+    const jsonRes = new Response(
+      JSON.stringify({
+        message: "提交内容格式不正确，请检查后重试",
+        errors: ["fieldA 填写不正确", "请上传盖章扫描件"]
+      }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    );
+    await expect(readApiErrorMessageFromResponse(jsonRes, "提交失败")).resolves.toBe(
+      "提交内容格式不正确，请检查后重试：请上传盖章扫描件"
+    );
+
+    const serverRes = new Response(
+      JSON.stringify({ message: ["导出暂不可用", "请稍后再试"] }),
+      { status: 500, headers: { "X-Request-Id": "REQ-EXP01" } }
+    );
+    const parts = await readApiErrorResponse(serverRes, "导出失败");
+    expect(parts.requestId).toBe("REQ-EXP01");
+    expect(parts.message).toBe(
+      "导出暂不可用；请稍后再试（排障编号：REQ-EXP01，可截图发给管理员快速定位）"
+    );
+
+    const mockJsonOnly = {
+      status: 400,
+      headers: new Headers(),
+      json: async () => ({
+        message: "提交内容格式不正确，请检查后重试",
+        errors: ["主管自确认说明必须是文字"]
+      })
+    } as unknown as Response;
+    await expect(readApiErrorMessageFromResponse(mockJsonOnly, "提交失败")).resolves.toBe(
+      "提交内容格式不正确，请检查后重试：主管自确认说明必须是文字"
+    );
+
+    const consumedRes = new Response(JSON.stringify({ message: "不会抛出 TypeError" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" }
+    });
+    await consumedRes.text();
+    await expect(readApiErrorMessageFromResponse(consumedRes, "提交失败")).resolves.toBe(
+      "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
   });
 });

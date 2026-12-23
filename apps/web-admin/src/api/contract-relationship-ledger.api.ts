@@ -5,7 +5,7 @@ import type {
   ContractRelationshipLedgerSourceMode
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 export type RelationshipLedgerSourceMode = ContractRelationshipLedgerSourceMode;
 
 export interface RelationshipLedgerQuery {
@@ -25,8 +25,7 @@ export async function fetchContractRelationshipLedger(query: RelationshipLedgerQ
   const response = await apiFetch(`/contract-relationship-ledger?${params}`);
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
-    const message = payload && typeof payload === "object" && "message" in payload && typeof payload.message === "string" ? payload.message : "";
-    throw new Error(formatApiErrorMessage(message, response.status, "分类台账读取失败，请重试"));
+    throw new Error(extractApiErrorMessage(payload, response.status, "分类台账读取失败，请重试", extractResponseRequestId(response.headers, payload)));
   }
   return response.json() as Promise<ContractRelationshipLedger>;
 }
@@ -39,5 +38,5 @@ export async function exportContractRelationshipLedger(query: RelationshipLedger
 }
 
 export async function fetchContractClassificationPreflight(projectId:string):Promise<{readOnly:true;unprojectedFormalSources:number;checkedFacts:number;unclassifiedExternalDocuments:number;pendingEconomicReviews:number;notice:string;differences:Array<{reference:string;status:string;relationship:string;beforeAmountCents:string;afterAmountCents:string|null;reason:string}>}>{
- const response=await apiFetch(`/contract-relationship-ledger/preflight?${new URLSearchParams({projectId})}`);const payload=await response.json();if(!response.ok)throw new Error(typeof payload?.message==="string"?payload.message:"历史口径预检失败");return payload;
+ const response=await apiFetch(`/contract-relationship-ledger/preflight?${new URLSearchParams({projectId})}`);const payload=await response.json().catch(()=>null);if(!response.ok)throw new Error(extractApiErrorMessage(payload,response.status,"历史口径预检失败",extractResponseRequestId(response.headers,payload)));return payload;
 }

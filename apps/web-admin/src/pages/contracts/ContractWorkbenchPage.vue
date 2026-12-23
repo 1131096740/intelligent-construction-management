@@ -79,7 +79,7 @@
             :disabled="writeBusy"
             @click="showStep(3)"
           >
-            上传乙方盖章件
+            前往提交审批
           </t-button>
           <t-button
             v-else

@@ -1,6 +1,6 @@
 import { apiFetch } from "./api-fetch";
 import type { CreatePrivateFileDownloadTicketPayload, PrivateFileDownloadTicketReadModel } from "./core-flow-read.api";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type SignedContractKind = "downstream" | "outside_fact" | "upward";
 export interface SignedContractOption {
@@ -40,8 +40,8 @@ const endpoint = (projectId: string) => `/projects/${encodeURIComponent(projectI
 async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (response.ok) return;
   const payload = await response.json().catch(() => null);
-  const message = payload?.errors?.[0]?.message ?? payload?.message;
-  throw new Error(formatApiErrorMessage(typeof message === "string" ? message : "", response.status, fallback));
+  const requestId = extractResponseRequestId(response.headers, payload);
+  throw new Error(extractApiErrorMessage(payload, response.status, fallback, requestId));
 }
 
 async function readSettlementJson<T>(path: string): Promise<T> {
@@ -54,8 +54,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(path, init);
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = payload?.errors?.[0]?.message ?? payload?.message;
-    throw new Error(formatApiErrorMessage(typeof message === "string" ? message : "", response.status, "办理结算失败"));
+    const requestId = extractResponseRequestId(response.headers, payload);
+    throw new Error(extractApiErrorMessage(payload, response.status, "办理结算失败", requestId));
   }
   return payload as T;
 }
@@ -136,7 +136,7 @@ export async function readSignedSettlementAttachment(
     throw new Error("结算附件访问链接无效，请重新申请");
   }
   const response = await apiFetch(ticket.downloadUrl);
-  if (!response.ok) throw new Error(formatApiErrorMessage("", response.status, "读取已签结算附件失败"));
+  await ensureOk(response, "读取已签结算附件失败");
   const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim();
   if (mimeType !== file.mimeType || !["application/pdf", "image/png", "image/jpeg"].includes(mimeType)) {
     throw new Error("结算附件内容格式不符，请核对");

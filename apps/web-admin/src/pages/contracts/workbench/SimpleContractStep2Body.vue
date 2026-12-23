@@ -60,7 +60,7 @@
         :disabled="disabled"
         @click="$emit('next')"
       >
-        下一步：上传乙方盖章件 →
+        下一步：核对并发起审批 →
       </t-button>
     </div>
   </section>

@@ -3,7 +3,7 @@ import type {
   SettlementSubmissionBlocker
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 import {
   SETTLEMENT_FIELD_REVIEWER_ROLE_KEYS,
@@ -98,18 +98,7 @@ export async function fetchSettlementSourceLines(
     `/settlement-workbench/contract-versions/${encodeURIComponent(contractVersionId)}/source-lines`,
     { method: "GET" }
   );
-  if (!response.ok) {
-    let message = `加载合同清单失败：${response.status}`;
-    try {
-      const data = (await response.clone().json()) as { message?: unknown };
-      if (typeof data.message === "string") {
-        message = formatApiErrorMessage(data.message, response.status, "加载合同清单失败");
-      }
-    } catch {
-      // 非 JSON 错误响应保留中文状态码兜底。
-    }
-    throw new Error(message);
-  }
+  await ensureOk(response, "加载合同清单失败");
   return response.json() as Promise<SettlementSourceLinesReadModel>;
 }
 
@@ -136,18 +125,7 @@ export async function previewSettlementLines(
       body: JSON.stringify(body)
     }
   );
-  if (!response.ok) {
-    let message = `后台核算结算明细失败：${response.status}`;
-    try {
-      const data = (await response.clone().json()) as { message?: unknown };
-      if (typeof data.message === "string") {
-        message = formatApiErrorMessage(data.message, response.status, "后台核算结算明细失败");
-      }
-    } catch {
-      // 非 JSON 错误响应保留中文状态码兜底。
-    }
-    throw new Error(message);
-  }
+  await ensureOk(response, "后台核算结算明细失败");
   return response.json() as Promise<SettlementCanonicalPreviewReadModel>;
 }
 
@@ -185,12 +163,9 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (response.ok) return;
   let message = `${fallback}：${response.status}`;
   try {
-    const data = (await response.clone().json()) as { message?: unknown };
-    if (typeof data.message === "string") {
-      message = formatApiErrorMessage(data.message, response.status, fallback);
-    } else if (Array.isArray(data.message)) {
-      message = formatApiErrorMessage(data.message.join("；"), response.status, fallback);
-    }
+    const data = await response.clone().json();
+    const requestId = extractResponseRequestId(response.headers, data);
+    message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
     // 非 JSON 错误响应保留中文状态码兜底。
   }

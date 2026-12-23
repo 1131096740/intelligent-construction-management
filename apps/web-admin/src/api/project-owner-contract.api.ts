@@ -1,22 +1,12 @@
 import type { ProjectContractingMode } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 async function ensureOk(response: Response, fallback: string) {
   if (response.ok) return;
-  let body: unknown = null;
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
-  const message =
-    body && typeof body === "object" && "message" in body
-      ? Array.isArray((body as { message?: unknown }).message)
-        ? String(((body as { message: unknown[] }).message[0] ?? ""))
-        : String((body as { message?: unknown }).message ?? "")
-      : "";
-  throw new Error(formatApiErrorMessage(message, response.status, fallback));
+  const body = await response.json().catch(() => null);
+  const requestId = extractResponseRequestId(response.headers, body);
+  throw new Error(extractApiErrorMessage(body, response.status, fallback, requestId));
 }
 
 export interface ProjectOwnerContractSupplementReadModel {

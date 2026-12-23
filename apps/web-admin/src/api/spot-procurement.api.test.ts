@@ -1635,3 +1635,26 @@ it("保留校验接口返回的 errors 明细而不是只显示泛化格式错�
     })
   ).rejects.toThrow("提交内容格式不正确，请检查后重试：收款渠道备注必须是文字；本次付款申请金额格式不正确");
 });
+
+it("过滤英文技术校验项且不拼接双冒号", async () => {
+  mockApiFetch.mockReset();
+  mockApiFetch.mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({
+        message: "提交内容格式不正确，请检查后重试",
+        errors: ["expectedDraftRevision 不是允许提交的字段"]
+      }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    )
+  );
+  const rejection = createDirectSpotPayment("proc-1", {
+    requestedAmountCents: "10000",
+    paymentType: "company_direct",
+    merchantName: "测试商家",
+    payeeName: "测试商家",
+    paymentMethods: ["wechat"],
+    channels: [{ channelType: "wechat", isPrimary: true, accountName: "测试商家" }]
+  });
+  await expect(rejection).rejects.toThrow("提交内容格式不正确，请检查后重试");
+  await expect(rejection).rejects.not.toThrow("：：");
+});

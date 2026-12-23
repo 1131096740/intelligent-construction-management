@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type GlobalInvoiceCapabilities = { create: boolean; correct: boolean };
 
@@ -47,22 +47,32 @@ export type GlobalInvoiceEvidenceRepairImpact = {
   } | null;
 };
 
+async function readGlobalInvoiceError(response: Response, fallback: string): Promise<string> {
+  let body: unknown = null;
+  try {
+    body = await response.clone().json();
+  } catch {
+    body = null;
+  }
+  return extractApiErrorMessage(body, response.status, fallback, extractResponseRequestId(response.headers, body));
+}
+
 export async function fetchGlobalInvoices() {
   const response = await apiFetch("/global-invoices");
-  if (!response.ok) throw new Error(formatApiErrorMessage("", response.status, "加载历史全局发票记录失败"));
+  if (!response.ok) throw new Error(await readGlobalInvoiceError(response, "加载历史全局发票记录失败"));
   return response.json() as Promise<GlobalInvoiceOption[]>;
 }
 
 export async function fetchGlobalInvoiceCapabilities() {
   const response = await apiFetch("/global-invoices/capabilities");
-  if (!response.ok) throw new Error(formatApiErrorMessage("", response.status, "加载历史全局发票权限失败"));
+  if (!response.ok) throw new Error(await readGlobalInvoiceError(response, "加载历史全局发票权限失败"));
   return response.json() as Promise<GlobalInvoiceCapabilities>;
 }
 
 export async function fetchGlobalInvoiceEvidenceRepairImpacts() {
   const response = await apiFetch("/invoice-evidence-repair-impacts");
   if (!response.ok) {
-    throw new Error(formatApiErrorMessage("", response.status, "加载历史发票证据修复状态失败"));
+    throw new Error(await readGlobalInvoiceError(response, "加载历史发票证据修复状态失败"));
   }
   return response.json() as Promise<GlobalInvoiceEvidenceRepairImpact[]>;
 }

@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 const transferStatuses = ["pending_receipt", "rejected_held", "received", "returned"] as const;
 export type FundTransferStatus = typeof transferStatuses[number];
@@ -61,8 +61,9 @@ async function result(response: Response): Promise<unknown> {
   const payload: unknown = await response.json().catch(() => null);
   const body = payload && typeof payload === "object" ? payload as { message?: unknown; statusCode?: unknown; code?: unknown } : {};
   const code = body.statusCode === response.status && typeof body.code === "string" ? body.code : undefined;
+  const requestId = extractResponseRequestId(response.headers, payload);
   throw new FundTransferApiError(
-    formatApiErrorMessage(typeof body.message === "string" ? body.message : "", response.status, "转款办理失败，请核对原记录"),
+    extractApiErrorMessage(payload, response.status, "转款办理失败，请核对原记录", requestId),
     response.status, code
   );
 }

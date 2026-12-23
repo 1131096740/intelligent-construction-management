@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export type SettlementRecoveryEntryType = "refund" | "offset" | "reversal";
 
@@ -99,16 +103,13 @@ async function request<T>(path: string, init: RequestInit, fallback: string): Pr
   }
 
   let message = `${fallback}：${response.status}`;
+  let requestId = extractResponseRequestId(response.headers);
   try {
-    const body = await response.clone().json() as { message?: unknown };
-    const detail = typeof body.message === "string"
-      ? body.message
-      : Array.isArray(body.message)
-        ? body.message.join("；")
-        : message;
-    message = formatApiErrorMessage(detail, response.status, fallback);
+    const body = await response.clone().json();
+    requestId = extractResponseRequestId(response.headers, body);
+    message = extractApiErrorMessage(body, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback);
+    message = formatApiErrorMessage(message, response.status, fallback, requestId);
   }
   throw new Error(message);
 }

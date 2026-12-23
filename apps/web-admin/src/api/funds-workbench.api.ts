@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export type FundsWorkbenchView = "all" | "pending_action" | "in_progress" | "pending_funds" | "partial_payment" | "pending_refund" | "pending_evidence" | "completed";
 export type FundsWorkbenchSource = "all" | "contract_payment" | "spot_procurement_payment" | "expense_reimbursement" | "incidental_expense" | "loan_disbursement";
@@ -68,16 +72,13 @@ export async function fetchFundsWorkbench(query: { view?: FundsWorkbenchView; so
   const response = await apiFetch(`/funds-workbench${parameters.size ? `?${parameters.toString()}` : ""}`);
   if (response.ok) return response.json() as Promise<FundsWorkbenchReadModel>;
   let message = `读取统一资金工作台失败：${response.status}`;
+  let requestId = extractResponseRequestId(response.headers);
   try {
-    const body = await response.clone().json() as { message?: unknown };
-    const detail = typeof body.message === "string"
-      ? body.message
-      : Array.isArray(body.message)
-        ? body.message.join("；")
-        : message;
-    message = formatApiErrorMessage(detail, response.status, "读取统一资金工作台失败");
+    const body = await response.clone().json();
+    requestId = extractResponseRequestId(response.headers, body);
+    message = extractApiErrorMessage(body, response.status, "读取统一资金工作台失败", requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, "读取统一资金工作台失败");
+    message = formatApiErrorMessage(message, response.status, "读取统一资金工作台失败", requestId);
   }
   throw new Error(message);
 }

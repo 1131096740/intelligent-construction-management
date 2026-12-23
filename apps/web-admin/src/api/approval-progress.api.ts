@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export interface ApprovalPerson {
   id: string;
@@ -77,9 +77,11 @@ export class ApprovalProgressApiError extends Error {
 async function read<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
-    const message = payload && typeof payload === "object" && "message" in payload ? payload.message : null;
-    const text = typeof message === "string" ? message : Array.isArray(message) ? message.filter(item => typeof item === "string").join("；") : "";
-    throw new ApprovalProgressApiError(formatApiErrorMessage(text, response.status, "审批进度读取或催办失败"), response.status);
+    const requestId = extractResponseRequestId(response.headers, payload);
+    throw new ApprovalProgressApiError(
+      extractApiErrorMessage(payload, response.status, "审批进度读取或催办失败", requestId),
+      response.status
+    );
   }
   return response.json() as Promise<T>;
 }

@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export interface NecessaryExpenseReserveCapabilities {
   read: boolean;
@@ -68,18 +68,14 @@ export interface NecessaryExpenseReserveWorkbenchReadModel {
 
 async function readResponse<T>(response: Response, fallback: string): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
-  let detail = "";
+  let body: unknown = null;
   try {
-    const body = (await response.clone().json()) as { message?: unknown };
-    detail = Array.isArray(body.message)
-      ? body.message.filter((item): item is string => typeof item === "string").join("；")
-      : typeof body.message === "string"
-        ? body.message
-        : "";
+    body = await response.clone().json();
   } catch {
-    detail = "";
+    body = null;
   }
-  throw new Error(formatApiErrorMessage(detail, response.status, fallback));
+  const requestId = extractResponseRequestId(response.headers, body);
+  throw new Error(extractApiErrorMessage(body, response.status, fallback, requestId));
 }
 
 async function read<T>(path: string, fallback: string): Promise<T> {

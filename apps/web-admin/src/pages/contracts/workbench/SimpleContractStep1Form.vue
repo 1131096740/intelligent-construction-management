@@ -304,10 +304,12 @@
           </div>
         </dl>
         <label>税率 <t-select
-          v-model="form.taxRatePercent"
+          :model-value="form.taxRatePercent"
           :options="taxRates"
           :disabled="disabled || billRates.length === 1"
           clearable
+          @update:model-value="onTaxRateChange"
+          @clear="onTaxRateChange('')"
         /></label>
         <p
           v-if="billRates.length > 1"
@@ -315,10 +317,12 @@
         >清单包含多档税率：{{ billRates.map(rate => `${rate}%`).join('、') }}</p>
         <label>发票类型
           <t-select
-            v-model="form.invoiceType"
+            :model-value="form.invoiceType"
             :options="invoiceTypes"
             :disabled="disabled"
             clearable
+            @update:model-value="onInvoiceTypeChange"
+            @clear="onInvoiceTypeChange('')"
           />
         </label>
       </div>
@@ -659,6 +663,16 @@ function onAdvanceLimitChange(value: unknown) {
 function onAmountChange(value: unknown) {
   if (isUnchangedSupplement.value || isUncapped.value || billPriced.value) return;
   form.value.amountYuan = typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function onTaxRateChange(value: unknown) {
+  if (props.disabled || billRates.value.length === 1) return;
+  form.value.taxRatePercent = value == null ? "" : String(value);
+}
+
+function onInvoiceTypeChange(value: unknown) {
+  if (props.disabled) return;
+  form.value.invoiceType = value == null ? "" : String(value);
 }
 const billRates = computed(() => notionBillTaxRates(bill.value));
 const taxRates = computed(() => {

@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 import type {
   FundReceiptAccountOption,
   FundReceiptEvidenceFile,
@@ -173,8 +173,9 @@ async function parseJsonOrThrow<T>(response: Response, fallback: string): Promis
     (response.status === 409 &&
       body?.statusCode === 409 &&
       body.code === "NON_OPERATING_INCOME_REJECTED_NO_WRITE");
+  const requestId = extractResponseRequestId(response.headers, body);
   throw new NonOperatingIncomeApiError(
-    formatApiErrorMessage(typeof body?.message === "string" ? body.message : "", response.status, fallback),
+    extractApiErrorMessage(body, response.status, fallback, requestId),
     definiteNoWrite
   );
 }
