@@ -5,6 +5,9 @@ import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
@@ -28,6 +31,7 @@ import {
   submitFundExecutionCase,
   updateFundExecutionCase,
   updateFundExecutionReversalReason,
+  withdrawFundExecutionCase,
   type FundExecutionCaseActionKey,
   type FundExecutionCaseListItem,
   type FundExecutionEntrySnapshot,
@@ -761,6 +765,68 @@ function actionEnabled(row: FundExecutionCaseListItem, key: FundExecutionCaseAct
   return row.actions.some((action) => action.key === key && action.enabled);
 }
 
+function canWithdrawCase(row: FundExecutionCaseListItem | null | undefined): boolean {
+  if (!row) return false;
+  return row.canWithdrawApproval === true || actionEnabled(row, "withdraw_case");
+}
+
+const withdrawTargetCase = ref<FundExecutionCaseListItem | null>(null);
+const withdrawError = ref("");
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = withdrawTargetCase.value;
+  if (!row) return [];
+  return [
+    { label: "业务案件", value: row.caseLabel },
+    { label: "流水摘要", value: row.observationSummary },
+    { label: "金额", value: amountText(row.amountCents), emphasis: true }
+  ];
+});
+
+function openWithdrawDialog(row: FundExecutionCaseListItem) {
+  if (!canWithdrawCase(row) || submitting.value) return;
+  withdrawError.value = "";
+  withdrawTargetCase.value = row;
+}
+
+function closeWithdrawDialog() {
+  if (submitting.value) return;
+  withdrawTargetCase.value = null;
+  withdrawError.value = "";
+}
+
+async function confirmWithdrawCase(reason: string) {
+  const target = withdrawTargetCase.value;
+  if (!target || submitting.value) return;
+  submitting.value = true;
+  withdrawError.value = "";
+  try {
+    const command = `withdraw-case:${target.caseRef}:${target.revision}`;
+    const payload = {
+      expectedRevision: target.revision,
+      ...(reason ? { reason } : {})
+    };
+    await withdrawFundExecutionCase(target.caseRef, {
+      ...payload,
+      idempotencyKey: idempotencyLease.acquire(command, payload)
+    });
+    idempotencyLease.complete(command, payload);
+    const withdrawnCaseRef = target.caseRef;
+    withdrawTargetCase.value = null;
+    toastSuccess("审批已撤回，单据已回到草稿状态，可直接修改后重新提交");
+    await loadWorkbench();
+    if (caseDrawerVisible.value && selectedCase.value?.caseRef === withdrawnCaseRef) {
+      const refreshed = cases.value.find((item) => item.caseRef === withdrawnCaseRef);
+      if (refreshed) {
+        await openCase(refreshed);
+      }
+    }
+  } catch (error) {
+    withdrawError.value = formatUnknownApiError(error, "撤回资金执行审批失败");
+  } finally {
+    submitting.value = false;
+  }
+}
+
 async function createFundExecutionCaseWithCapability(
   input: Parameters<typeof createFundExecutionCase>[0]
 ) {
@@ -1202,6 +1268,13 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
                   :to="safeTargetPath(row)!"
                   label="查看原单"
                 />
+                <t-link
+                  v-if="canWithdrawCase(row)"
+                  theme="warning"
+                  @click="openWithdrawDialog(row)"
+                >
+                  撤回审批
+                </t-link>
                 <t-popconfirm
                   v-if="row.canDeleteDraft"
                   theme="danger"
@@ -1523,6 +1596,15 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
               审批通过
             </t-button>
             <t-button
+              v-if="canWithdrawCase(selectedCase)"
+              theme="warning"
+              variant="outline"
+              :disabled="submitting"
+              @click="openWithdrawDialog(selectedCase)"
+            >
+              撤回审批
+            </t-button>
+            <t-button
               v-if="actionEnabled(selectedCase, 'return_approval')"
               theme="danger"
               variant="outline"
@@ -1586,6 +1668,15 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
         :required="requiresSelfReviewConfirmation"
       />
     </SensitiveActionDialog>
+    <ApprovalWithdrawDialog
+      :visible="Boolean(withdrawTargetCase)"
+      :facts="withdrawDialogFacts"
+      :loading="submitting"
+      :error="withdrawError"
+      @update:visible="(val) => { if (!val) closeWithdrawDialog(); }"
+      @confirm="confirmWithdrawCase"
+      @cancel="closeWithdrawDialog"
+    />
   </JgWorkbenchShell>
 </template>
 

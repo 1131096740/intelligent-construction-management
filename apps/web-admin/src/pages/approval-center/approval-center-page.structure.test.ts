@@ -48,4 +48,12 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     expect(source).toContain('v-if="showApprovalGroupQuickChip"');
     expect(source).toContain('v-if="showReviewGroupQuickChip"');
   });
+
+  it("integrates unified ApprovalWithdrawDialog and broadcasts jg-work-items-sync on withdrawal", () => {
+    expect(source).toContain("ApprovalWithdrawDialog");
+    expect(source).toContain("withdrawApprovalInstance");
+    expect(source).toContain("enrichStartedByMeRowsWithWithdraw");
+    expect(source).toContain("broadcastWorkItemsMutated");
+    expect(source).toContain("撤回审批");
+  });
 });

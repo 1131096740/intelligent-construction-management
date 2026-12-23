@@ -17,7 +17,8 @@ import {
   reviewFundExecutionCase,
   submitFundExecutionCase,
   updateFundExecutionCase,
-  updateFundExecutionReversalReason
+  updateFundExecutionReversalReason,
+  withdrawFundExecutionCase
 } from "./fund-execution.api";
 
 const mockApiFetch = vi.mocked(apiFetch);
@@ -158,4 +159,25 @@ it("资金审批自审原因与本人密码随本次确认传输，不混入金�
  await reviewFundExecutionCase("case-1",{action:"approve",selfReviewReason:"核对本人创建的案件",confirmationPassword:"own-synthetic-password"});
  const body=JSON.parse(String(mockApiFetch.mock.calls[0]![1]?.body));
  expect(body).toEqual({action:"approve",selfReviewReason:"核对本人创建的案件",confirmationPassword:"own-synthetic-password"});
+});
+
+it("撤回资金执行案件调用 /withdraw 且原因选填无密码", async () => {
+  mockApiFetch.mockReset();
+  mockApiFetch.mockResolvedValue(new Response(JSON.stringify({ status: "draft", revision: 3 }), { status: 200 }));
+  await withdrawFundExecutionCase("case-1", {
+    expectedRevision: 2,
+    idempotencyKey: "11111111-1111-4111-8111-111111111111",
+    reason: "调整分类"
+  });
+  expect(mockApiFetch).toHaveBeenCalledWith(
+    "/fund-executions/cases/case-1/withdraw",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        expectedRevision: 2,
+        idempotencyKey: "11111111-1111-4111-8111-111111111111",
+        reason: "调整分类"
+      })
+    })
+  );
 });

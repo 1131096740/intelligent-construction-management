@@ -54,10 +54,10 @@ describe("ProjectExpenseService", () => {
     files.uploadPrivateFile.mockReset();
   });
 
-  it("keeps project expenses as submit-on-create records without a draft abandonment API", () => {
+  it("supports abandoning withdrawn drafts while keeping physical deleteDraft disabled", () => {
     const service = new ProjectExpenseService({} as never, audit as never, auth as never);
 
-    expect((service as unknown as Record<string, unknown>).abandonDraft).toBeUndefined();
+    expect(typeof service.abandonDraft).toBe("function");
     expect((service as unknown as Record<string, unknown>).deleteDraft).toBeUndefined();
   });
 
@@ -1267,7 +1267,11 @@ describe("ProjectExpenseService", () => {
     expect(prisma.projectExpenseRequest.findMany).toHaveBeenCalledWith({
       where: {
         projectId: "project-1",
-        OR: [{ applicantUserId: "material-staff-1" }, { expenseType: "spot_purchase" }]
+        OR: [
+          { applicantUserId: "material-staff-1" },
+          { handlerUserId: "material-staff-1" },
+          { expenseType: "spot_purchase" }
+        ]
       },
       orderBy: [{ createdAt: "desc" }, { code: "asc" }],
       take: 100,

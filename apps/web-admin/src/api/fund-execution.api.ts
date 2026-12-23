@@ -18,6 +18,7 @@ export type FundExecutionAxisStatus = "applied" | "not_applicable";
 export type FundExecutionCaseActionKey =
   | "update_case"
   | "submit_case"
+  | "withdraw_case"
   | "return_case"
   | "confirm_case"
   | "approve"
@@ -90,6 +91,7 @@ export interface FundExecutionCaseListItem {
   createdAt?: string;
   updatedAt: string;
   canDeleteDraft?: boolean;
+  canWithdrawApproval?: boolean;
   actions: FundExecutionCaseAction[];
 }
 
@@ -144,6 +146,11 @@ export interface FundExecutionCaseCommandInput {
 export interface ReturnFundExecutionCaseInput
   extends FundExecutionCaseCommandInput {
   reason: string;
+}
+
+export interface WithdrawFundExecutionCaseInput
+  extends FundExecutionCaseCommandInput {
+  reason?: string;
 }
 
 export function fetchFundExecutionCases() {
@@ -248,6 +255,22 @@ export function returnFundExecutionCase(
   input: ReturnFundExecutionCaseInput
 ) {
   return lifecycle(caseRef, "return", input, "生成退回修改稿失败");
+}
+
+export function withdrawFundExecutionCase(
+  caseRef: string,
+  input: WithdrawFundExecutionCaseInput
+) {
+  const trimmedReason = input.reason?.trim();
+  return post(
+    `/fund-executions/cases/${encodeURIComponent(caseRef)}/withdraw`,
+    {
+      expectedRevision: input.expectedRevision,
+      idempotencyKey: input.idempotencyKey,
+      ...(trimmedReason ? { reason: trimmedReason } : {})
+    },
+    "撤回资金执行审批失败"
+  );
 }
 
 export function confirmFundExecutionCase(

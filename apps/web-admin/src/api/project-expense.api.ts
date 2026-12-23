@@ -82,6 +82,17 @@ async function postJson<TResponse>(path: string, body?: unknown, options?: Pick<
   return response.json() as Promise<TResponse>;
 }
 
+async function patchJson<TResponse>(path: string, body?: unknown, options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent">): Promise<TResponse> {
+  const response = await apiFetch(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+    ...options
+  });
+  await ensureOk(response, "保存失败");
+  return response.json() as Promise<TResponse>;
+}
+
 async function postForm<TResponse>(path: string, body: FormData, options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent">): Promise<TResponse> {
   const response = await apiFetch(path, { method: "POST", body, ...options });
   await ensureOk(response, "上传失败");
@@ -161,16 +172,31 @@ export interface ProjectExpensePendingDuty {
   requiresSelfReviewConfirmation: boolean;
 }
 
+export interface ProjectExpenseDraftContext {
+  expectedExpenseUpdatedAt: string;
+  paymentMethod: string | null;
+  counterpartyName: string | null;
+  counterpartyAccountName: string | null;
+  counterpartyBankName: string | null;
+  counterpartyBankAccount: string | null;
+}
+
 export type ProjectExpenseApprovalLifecycleDetailReadModel =
   ProjectExpenseApprovalDetailReadModel & {
     lifecycleUpdatedAt: string | null;
-    hasPersistentDraft: false;
+    hasPersistentDraft: boolean;
+    paymentMethod?: string | null;
+    counterpartyName?: string | null;
+    counterpartyAccountName?: string | null;
+    counterpartyBankName?: string | null;
+    counterpartyBankAccount?: string | null;
     availableActions: DetailActionReadModel[];
     blockedReasons: string[];
     reviewApprovalContext: ProjectExpenseReviewApprovalCoordinates | null;
     isParallel?: boolean;
     pendingDuties?: ProjectExpensePendingDuty[];
     withdrawalContext: ProjectExpenseWithdrawalCoordinates | null;
+    draftContext?: ProjectExpenseDraftContext | null;
     executionContext: ProjectExpenseExecutionContext | null;
     financeContext: ProjectExpenseFinanceContext | null;
   };
@@ -276,6 +302,7 @@ export interface ProjectExpenseWithdrawalActionContext
   operationId: number;
   projectId: string;
   expenseRequestId: string;
+  reason?: string;
 }
 
 export interface PrepareProjectExpenseWithdrawalActionInput
@@ -588,15 +615,17 @@ export async function executeProjectExpenseWithdrawalAction(
 
 function projectExpenseWithdrawalPayload(
   context: ProjectExpenseWithdrawalActionContext
-): ProjectExpenseWithdrawalCoordinates {
+): ProjectExpenseWithdrawalCoordinates & { reason?: string } {
   if (context.action !== "withdraw") {
     throw new Error("项目支出撤回上下文无效，请重新读取当前申请");
   }
+  const trimmedReason = context.reason?.trim();
   return {
     expectedExpenseUpdatedAt: context.expectedExpenseUpdatedAt,
     expectedApprovalInstanceId: context.expectedApprovalInstanceId,
     expectedNodeIndex: context.expectedNodeIndex,
-    expectedApprovalUpdatedAt: context.expectedApprovalUpdatedAt
+    expectedApprovalUpdatedAt: context.expectedApprovalUpdatedAt,
+    ...(trimmedReason ? { reason: trimmedReason } : {})
   };
 }
 
@@ -648,7 +677,8 @@ function normalizeProjectExpenseWithdrawalAction(
     expectedExpenseUpdatedAt,
     expectedApprovalInstanceId,
     expectedNodeIndex: input.expectedNodeIndex,
-    expectedApprovalUpdatedAt
+    expectedApprovalUpdatedAt,
+    ...(input.reason?.trim() ? { reason: input.reason.trim() } : {})
   });
 }
 
@@ -677,6 +707,51 @@ function assertProjectExpenseWithdrawalPreflight(
       "项目支出撤回资格或坐标已变化，请重新读取当前申请"
     );
   }
+}
+
+export interface UpdateProjectExpenseDraftPayload {
+  expectedExpenseUpdatedAt?: string;
+  paymentSubject?: string;
+  reason?: string;
+  requestedAmountCents?: string;
+  paymentMethod?: "cash" | "wechat" | "alipay" | "bank_transfer" | "other";
+  counterpartyName?: string | null;
+  counterpartyAccountName?: string | null;
+  counterpartyBankName?: string | null;
+  counterpartyBankAccount?: string | null;
+}
+
+export function updateProjectExpenseDraft(
+  projectId: string,
+  expenseRequestId: string,
+  body: UpdateProjectExpenseDraftPayload
+) {
+  return patchJson<unknown>(
+    `/projects/${encodeURIComponent(projectId)}/expense-requests/${encodeURIComponent(expenseRequestId)}/draft`,
+    body
+  );
+}
+
+export function resubmitProjectExpenseDraft(
+  projectId: string,
+  expenseRequestId: string,
+  body?: { expectedExpenseUpdatedAt?: string }
+) {
+  return postJson<unknown>(
+    `/projects/${encodeURIComponent(projectId)}/expense-requests/${encodeURIComponent(expenseRequestId)}/resubmit`,
+    body ?? {}
+  );
+}
+
+export function abandonProjectExpenseDraft(
+  projectId: string,
+  expenseRequestId: string,
+  body?: { expectedExpenseUpdatedAt?: string; reason?: string }
+) {
+  return postJson<unknown>(
+    `/projects/${encodeURIComponent(projectId)}/expense-requests/${encodeURIComponent(expenseRequestId)}/abandon`,
+    body ?? {}
+  );
 }
 
 export function voidProjectExpenseRequest(

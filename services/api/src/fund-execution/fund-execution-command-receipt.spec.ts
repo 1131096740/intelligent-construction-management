@@ -5,12 +5,13 @@ import {
 } from "./fund-execution-command-receipt";
 
 describe("资金执行命令回执", () => {
-  it("数据库与 TypeScript 共用五类 canonical action", () => {
+  it("数据库与 TypeScript 共用六类 canonical action", () => {
     expect(FUND_EXECUTION_COMMAND_ACTIONS).toEqual([
       "create_case",
       "update_case",
       "submit_case",
       "return_case",
+      "withdraw_case",
       "confirm_case"
     ]);
   });

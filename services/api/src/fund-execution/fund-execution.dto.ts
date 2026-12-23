@@ -106,6 +106,13 @@ export class ReturnFundExecutionCaseDto extends FundExecutionCaseCommandDto {
   reason!: string;
 }
 
+export class WithdrawFundExecutionCaseDto extends FundExecutionCaseCommandDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因格式不正确" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 个字符" })
+  reason?: string;
+}
+
 export class CreateFundExecutionReversalCaseDto {
   @IsRequiredText({
     requiredMessage: "原业务事项不能为空",

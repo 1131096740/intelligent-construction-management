@@ -27,6 +27,13 @@ class RemindApprovalDto {
   note?: string;
 }
 
+class WithdrawApprovalProgressDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @MaxLength(500, { message: "撤回原因不能超过500个字" })
+  reason?: string;
+}
+
 @Controller("approval-progress")
 @ServiceScopedAuth("服务层按参与者、可查看范围及审批责任身份校验审批进度、短信与催办")
 export class ApprovalProgressController {
@@ -61,5 +68,10 @@ export class ApprovalProgressController {
   @Post(":instanceId/remind")
   remind(@Param("instanceId") id: string, @CurrentUser() user: AuthenticatedUser, @Body() input: RemindApprovalDto) {
     return this.progress.remind(id, user.id, input.requestId, input.reminderToken, input.recipientIds, input.note);
+  }
+
+  @Post(":instanceId/withdraw")
+  withdraw(@Param("instanceId") id: string, @CurrentUser() user: AuthenticatedUser, @Body() input?: WithdrawApprovalProgressDto) {
+    return this.progress.withdraw(id, user.id, input?.reason);
   }
 }

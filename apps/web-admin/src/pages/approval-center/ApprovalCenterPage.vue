@@ -450,6 +450,15 @@
                   >
                     查看进度
                   </t-button>
+                  <t-button
+                    v-if="canWithdrawRow(row)"
+                    variant="text"
+                    theme="warning"
+                    size="small"
+                    @click="openWithdrawDialog(row)"
+                  >
+                    撤回审批
+                  </t-button>
                 </div>
               </template>
             </JgLedgerTable>
@@ -540,6 +549,15 @@
                     @click="openProgressDialog(row)"
                   >
                     查看进度
+                  </t-button>
+                  <t-button
+                    v-if="canWithdrawRow(row)"
+                    variant="outline"
+                    theme="warning"
+                    size="small"
+                    @click="openWithdrawDialog(row)"
+                  >
+                    撤回审批
                   </t-button>
                 </template>
               </JgMobileRecordCard>
@@ -679,6 +697,17 @@
         </p>
       </div>
     </t-dialog>
+
+    <ApprovalWithdrawDialog
+      :visible="Boolean(withdrawDialogRow)"
+      :facts="withdrawDialogFacts"
+      :extra-hint="withdrawDialogRow?.withdrawHint ?? null"
+      :loading="withdrawSubmitting"
+      :error="withdrawError"
+      @update:visible="(val) => { if (!val) closeWithdrawDialog(); }"
+      @confirm="confirmWithdrawApproval"
+      @cancel="closeWithdrawDialog"
+    />
   </section>
 </template>
 
@@ -691,6 +720,7 @@ import { resolveRolePersona } from "../../routes/navigation-menu";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchRelatedApprovals,
+  withdrawApprovalInstance,
   type ApprovalProgress
 } from "../../api/approval-progress.api";
 import {
@@ -702,6 +732,9 @@ import { useTablePreferences } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
@@ -711,6 +744,7 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { toastSuccess } from "../../lib/feedback-toast";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import {
   JgLedgerSummaryCell,
@@ -730,7 +764,7 @@ import {
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useUrlTableQuery } from "../../lib/use-url-table-query";
 import { useWorkItemsStore } from "../../stores/work-items.store";
-import { installWorkItemsSync } from "../../app/work-item-sync";
+import { broadcastWorkItemsMutated, installWorkItemsSync } from "../../app/work-item-sync";
 import {
   APPROVAL_CENTER_COLUMNS,
   APPROVAL_CENTER_DEFAULT_PAGE_SIZE,
@@ -744,6 +778,7 @@ import {
   countApprovalActionGroups,
   defaultApprovalCenterSort,
   emptyApprovalCenterFilters,
+  enrichStartedByMeRowsWithWithdraw,
   filterAndSortApprovalCenterRows,
   paginateApprovalItems,
   readApprovalCenterQuery,
@@ -1008,7 +1043,13 @@ const activeRawRows = computed<ApprovalCenterRow[]>(() => {
     return (workItems.value?.approvalCenter?.pendingApproval ?? []).map(workItemToApprovalCenterRow);
   }
   if (activeView.value === "startedByMe") {
-    return (workItems.value?.approvalCenter?.startedByMe ?? []).map(workItemToApprovalCenterRow);
+    const startedRows = (workItems.value?.approvalCenter?.startedByMe ?? []).map(
+      workItemToApprovalCenterRow
+    );
+    return enrichStartedByMeRowsWithWithdraw(
+      startedRows,
+      progressFeeds.value.participated.items
+    );
   }
   const scope = activeProgressScope.value;
   if (!scope) return [];
@@ -1304,6 +1345,69 @@ function closeProgressDialog() {
   progressDialogRow.value = null;
 }
 
+const withdrawDialogRow = ref<ApprovalCenterRow | null>(null);
+const withdrawSubmitting = ref(false);
+const withdrawError = ref("");
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = withdrawDialogRow.value;
+  if (!row) return [];
+  const facts: ApprovalWithdrawFact[] = [
+    { label: "业务类型", value: row.businessTypeLabel },
+    { label: "单号", value: row.businessCode },
+    { label: "事由", value: row.summary }
+  ];
+  if (row.amountText && row.amountText !== "—") {
+    facts.push({ label: "金额", value: row.amountText, emphasis: true });
+  }
+  return facts;
+});
+
+function canWithdrawRow(row: ApprovalCenterRow): boolean {
+  return (
+    (activeView.value === "startedByMe" || activeView.value === "participated") &&
+    row.canWithdraw === true &&
+    Boolean(row.progressInstanceId)
+  );
+}
+
+function openWithdrawDialog(row: ApprovalCenterRow) {
+  if (!canWithdrawRow(row) || withdrawSubmitting.value) return;
+  withdrawError.value = "";
+  withdrawDialogRow.value = row;
+}
+
+function closeWithdrawDialog() {
+  if (withdrawSubmitting.value) return;
+  withdrawDialogRow.value = null;
+  withdrawError.value = "";
+}
+
+async function confirmWithdrawApproval(reason: string) {
+  const target = withdrawDialogRow.value;
+  if (!target?.progressInstanceId || withdrawSubmitting.value) return;
+  withdrawSubmitting.value = true;
+  withdrawError.value = "";
+  try {
+    await withdrawApprovalInstance(target.progressInstanceId, reason);
+    withdrawDialogRow.value = null;
+    if (progressDialogRow.value?.progressInstanceId === target.progressInstanceId) {
+      progressDialogRow.value = null;
+    }
+    toastSuccess("审批已撤回，单据已回到草稿状态，可修改后重新提交或放弃");
+    workItemsStore.invalidate();
+    broadcastWorkItemsMutated(auth.user?.id, "/approval-progress/withdraw");
+    await Promise.all([
+      loadWorkItems(true),
+      loadProgressFeed("participated", false)
+    ]);
+  } catch (error) {
+    withdrawError.value = formatUnknownApiError(error, "撤回审批失败");
+  } finally {
+    withdrawSubmitting.value = false;
+  }
+}
+
 async function loadWorkItems(force?: unknown) {
   workItemsLoading.value = true;
   workItemsError.value = "";
@@ -1406,6 +1510,9 @@ function loadMoreProgress() {
 function reloadActiveView() {
   if (isWorkItemView.value) {
     void loadWorkItems(true);
+    if (activeView.value === "startedByMe") {
+      void loadProgressFeed("participated", false);
+    }
     return;
   }
   const scope = activeProgressScope.value;
@@ -1424,8 +1531,19 @@ watch(
     if (!workItems.value) {
       void loadWorkItems();
     }
-    if ((view === "participated" || view === "viewable") && !progressFeeds.value[view].loaded && !progressFeeds.value[view].loading) {
-      void loadProgressFeed(view, false);
+    if (
+      (view === "startedByMe" || view === "participated") &&
+      !progressFeeds.value.participated.loaded &&
+      !progressFeeds.value.participated.loading
+    ) {
+      void loadProgressFeed("participated", false);
+    }
+    if (
+      view === "viewable" &&
+      !progressFeeds.value.viewable.loaded &&
+      !progressFeeds.value.viewable.loading
+    ) {
+      void loadProgressFeed("viewable", false);
     }
   },
   { immediate: true }

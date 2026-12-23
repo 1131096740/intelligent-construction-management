@@ -127,6 +127,128 @@
       </t-card>
 
       <t-card
+        v-if="draftEditEnabled"
+        class="section-card"
+        title="草稿编辑与重新提交"
+        :bordered="true"
+      >
+        <t-form label-align="top">
+          <div class="execution-form">
+            <t-form-item label="付款主体" required-mark>
+              <t-input
+                v-model="draftForm.paymentSubject"
+                :disabled="draftSubmitting"
+                placeholder="请填写付款主体"
+              />
+            </t-form-item>
+            <t-form-item label="申请金额（元）" required-mark>
+              <JgMoneyInput
+                v-model="draftForm.requestedAmountYuan"
+                unit="yuan"
+                aria-label="草稿申请金额"
+                :disabled="draftSubmitting"
+              />
+            </t-form-item>
+            <t-form-item label="付款方式" required-mark>
+              <t-select
+                v-model="draftForm.paymentMethod"
+                :options="projectExpensePaymentMethodOptions"
+                :disabled="draftSubmitting"
+              />
+            </t-form-item>
+            <t-form-item label="收款方名称">
+              <t-input
+                v-model="draftForm.counterpartyName"
+                :disabled="draftSubmitting"
+                placeholder="选填"
+              />
+            </t-form-item>
+            <t-form-item label="账户名称">
+              <t-input
+                v-model="draftForm.counterpartyAccountName"
+                :disabled="draftSubmitting"
+                placeholder="选填"
+              />
+            </t-form-item>
+            <t-form-item label="开户银行">
+              <t-input
+                v-model="draftForm.counterpartyBankName"
+                :disabled="draftSubmitting"
+                placeholder="选填"
+              />
+            </t-form-item>
+            <t-form-item label="银行账号">
+              <t-input
+                v-model="draftForm.counterpartyBankAccount"
+                :disabled="draftSubmitting"
+                placeholder="选填"
+              />
+            </t-form-item>
+            <t-form-item
+              class="execution-field--wide"
+              label="付款事由"
+              required-mark
+            >
+              <t-textarea
+                v-model="draftForm.reason"
+                :disabled="draftSubmitting"
+                :maxlength="500"
+                :autosize="{ minRows: 3, maxRows: 5 }"
+                placeholder="请填写付款事由"
+              />
+            </t-form-item>
+          </div>
+          <t-alert
+            v-if="draftValidationError"
+            theme="error"
+            :message="draftValidationError"
+          />
+          <div class="review-buttons">
+            <t-button
+              v-if="draftActionEnabled('abandon_draft')"
+              theme="danger"
+              variant="outline"
+              :disabled="draftSubmitting"
+              @click="openAbandonDraftDialog"
+            >
+              放弃申请
+            </t-button>
+            <t-button
+              variant="outline"
+              :loading="draftSubmitting"
+              :disabled="draftSubmitting"
+              @click="saveProjectExpenseDraft"
+            >
+              保存草稿
+            </t-button>
+            <t-button
+              v-if="draftActionEnabled('resubmit')"
+              theme="primary"
+              :loading="draftSubmitting"
+              :disabled="draftSubmitting"
+              @click="saveAndResubmitProjectExpenseDraft"
+            >
+              重新提交审批
+            </t-button>
+          </div>
+        </t-form>
+      </t-card>
+
+      <SensitiveActionDialog
+        v-model="abandonDialogVisible"
+        title="放弃项目支出草稿"
+        description="放弃后本单据将转为已作废历史记录，不再进入审批或台账待付，确认放弃？"
+        confirm-text="确认放弃"
+        confirm-theme="danger"
+        :require-reason="false"
+        reason-label="放弃原因（选填）"
+        :loading="draftSubmitting"
+        :error="abandonDialogError"
+        @confirm="confirmAbandonDraft"
+        @cancel="abandonDialogError = ''"
+      />
+
+      <t-card
         v-if="withdrawalEnabled || nonWithdrawalLifecycleActions.length || detail.blockedReasons.length"
         class="section-card"
         title="申请处理"
@@ -134,7 +256,7 @@
       >
         <t-button
           v-if="withdrawalEnabled"
-          theme="danger"
+          theme="warning"
           variant="outline"
           :disabled="withdrawalSubmitting"
           @click="openProjectExpenseWithdrawal"
@@ -150,16 +272,15 @@
         />
       </t-card>
 
-      <SensitiveActionDialog
-        v-if="projectExpenseWithdrawalActionEnabled('withdraw') && withdrawalConfirmation.visible"
+      <ApprovalWithdrawDialog
         :key="`project-expense-withdraw-${withdrawalDialogGeneration}`"
-        v-model="withdrawalConfirmation.visible"
-        title="撤回项目支出申请"
-        description="撤回后本轮审批结束，申请进入已撤回历史记录；已有审批、金额与审计历史会完整保留。"
-        confirm-text="确认撤回"
-        confirm-theme="danger"
+        :visible="projectExpenseWithdrawalActionEnabled('withdraw') && withdrawalConfirmation.visible"
+        title="确认撤回项目支出申请"
+        :facts="withdrawalDialogFacts"
+        extra-hint="撤回后本次申请占用的融资/资金额度将立即释放。"
         :loading="withdrawalSubmitting"
         :error="withdrawalConfirmation.error"
+        @update:visible="(val) => { if (!val) cancelProjectExpenseWithdrawal(); }"
         @confirm="confirmProjectExpenseWithdrawal"
         @cancel="cancelProjectExpenseWithdrawal"
       />
@@ -506,6 +627,9 @@ import BusinessDraftAction, {
   type BusinessDraftActionRequest
 } from "../../components/BusinessDraftAction.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
@@ -535,6 +659,11 @@ import {
   type ProjectExpensePendingDuty,
   type ProjectExpenseWithdrawalActionContext
 } from "../../api/core-flow-read.api";
+import {
+  abandonProjectExpenseDraft,
+  resubmitProjectExpenseDraft,
+  updateProjectExpenseDraft
+} from "../../api/project-expense.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { projectExpenseApprovedAmountCents } from "./project-expense-approval.config";
 
@@ -663,6 +792,7 @@ const withdrawalSubmitting = ref(false);
 const withdrawalConfirmation = reactive({
   visible: false,
   error: "",
+  reason: "",
   dialogGeneration: -1,
   projectId: "",
   expenseRequestId: "",
@@ -671,6 +801,76 @@ const withdrawalConfirmation = reactive({
   expectedNodeIndex: -1,
   expectedApprovalUpdatedAt: ""
 });
+
+const projectExpensePaymentMethodOptions = [
+  { label: "银行转账", value: "bank_transfer" },
+  { label: "现金", value: "cash" },
+  { label: "微信", value: "wechat" },
+  { label: "支付宝", value: "alipay" },
+  { label: "其他", value: "other" }
+] as const;
+
+const draftSubmitting = ref(false);
+const draftValidationError = ref("");
+const abandonDialogVisible = ref(false);
+const abandonDialogError = ref("");
+const draftForm = reactive({
+  paymentSubject: "",
+  reason: "",
+  requestedAmountYuan: "",
+  paymentMethod: "bank_transfer" as "cash" | "wechat" | "alipay" | "bank_transfer" | "other",
+  counterpartyName: "",
+  counterpartyAccountName: "",
+  counterpartyBankName: "",
+  counterpartyBankAccount: ""
+});
+
+const withdrawalDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "支出单号", value: row.code },
+    { label: "付款主体", value: row.paymentSubject },
+    { label: "申请金额", value: formatCents(row.requestedAmountCents), emphasis: true }
+  ];
+});
+
+function draftActionEnabled(key: "edit_draft" | "resubmit" | "abandon_draft") {
+  return Boolean(
+    detail.value?.availableActions.some((action) => action.key === key && action.enabled)
+  );
+}
+
+const draftEditEnabled = computed(
+  () =>
+    detail.value?.status === "draft" &&
+    Boolean(detail.value.draftContext) &&
+    draftActionEnabled("edit_draft")
+);
+
+watch(
+  () => detail.value,
+  (next) => {
+    if (!next || next.status !== "draft") return;
+    draftForm.paymentSubject = next.paymentSubject ?? "";
+    draftForm.reason = next.reason ?? "";
+    draftForm.requestedAmountYuan = centsTextToYuanText(next.requestedAmountCents);
+    const method = next.draftContext?.paymentMethod ?? next.paymentMethod ?? "bank_transfer";
+    draftForm.paymentMethod =
+      method === "cash" || method === "wechat" || method === "alipay" || method === "other"
+        ? method
+        : "bank_transfer";
+    draftForm.counterpartyName = next.draftContext?.counterpartyName ?? next.counterpartyName ?? "";
+    draftForm.counterpartyAccountName =
+      next.draftContext?.counterpartyAccountName ?? next.counterpartyAccountName ?? "";
+    draftForm.counterpartyBankName =
+      next.draftContext?.counterpartyBankName ?? next.counterpartyBankName ?? "";
+    draftForm.counterpartyBankAccount =
+      next.draftContext?.counterpartyBankAccount ?? next.counterpartyBankAccount ?? "";
+    draftValidationError.value = "";
+  },
+  { immediate: true }
+);
 const form = reactive({
   comment: "",
   approvedAmountYuan: "",
@@ -856,6 +1056,9 @@ const nonWithdrawalLifecycleActions = computed(() =>
   detail.value?.availableActions.filter(
     (action) =>
       action.key !== "withdraw" &&
+      action.key !== "edit_draft" &&
+      action.key !== "resubmit" &&
+      action.key !== "abandon_draft" &&
       action.key !== "review_approval" &&
       action.key !== "record_execution" &&
       action.key !== "record_finance" &&
@@ -1992,6 +2195,7 @@ function openProjectExpenseWithdrawal() {
   Object.assign(withdrawalConfirmation, {
     visible: true,
     error: "",
+    reason: "",
     dialogGeneration: withdrawalDialogGeneration.value,
     projectId,
     expenseRequestId,
@@ -2104,7 +2308,10 @@ function captureProjectExpenseWithdrawalContext(
     expectedExpenseUpdatedAt: coordinates.expectedExpenseUpdatedAt,
     expectedApprovalInstanceId: coordinates.expectedApprovalInstanceId,
     expectedNodeIndex: coordinates.expectedNodeIndex,
-    expectedApprovalUpdatedAt: coordinates.expectedApprovalUpdatedAt
+    expectedApprovalUpdatedAt: coordinates.expectedApprovalUpdatedAt,
+    ...((coordinates.reason ?? "").trim()
+      ? { reason: (coordinates.reason ?? "").trim() }
+      : {})
   });
   withdrawalBusyOwnerId = context.operationId;
   withdrawalSubmitting.value = true;
@@ -2149,8 +2356,9 @@ async function completeProjectExpenseWithdrawal(
   if (!withdrawalContextIsCurrent(context)) return;
   withdrawalConfirmation.visible = false;
   withdrawalConfirmation.error = "";
+  withdrawalConfirmation.reason = "";
   actionTone.value = "success";
-  actionMessage.value = "项目支出申请已撤回，审批历史已保留。";
+  actionMessage.value = "项目支出申请已撤回为草稿，可编辑后重新提交或放弃。";
   await loadDetail();
 }
 
@@ -2178,7 +2386,8 @@ function finishProjectExpenseWithdrawal(
   }
 }
 
-function confirmProjectExpenseWithdrawal() {
+function confirmProjectExpenseWithdrawal(reason?: string) {
+  withdrawalConfirmation.reason = typeof reason === "string" ? reason.trim() : "";
   return executeProjectExpenseWithdrawalAction({
     action: "withdraw",
     capture: captureProjectExpenseWithdrawalContext,
@@ -2192,6 +2401,106 @@ function confirmProjectExpenseWithdrawal() {
     fail: failProjectExpenseWithdrawal,
     finish: finishProjectExpenseWithdrawal
   });
+}
+
+function buildValidatedDraftPayload() {
+  const paymentSubject = draftForm.paymentSubject.trim();
+  const reason = draftForm.reason.trim();
+  if (!paymentSubject) {
+    draftValidationError.value = "请填写付款主体";
+    return null;
+  }
+  if (!reason) {
+    draftValidationError.value = "请填写付款事由";
+    return null;
+  }
+  const cents = yuanTextToCentsText(draftForm.requestedAmountYuan);
+  if (!cents || BigInt(cents) <= 0n) {
+    draftValidationError.value = "申请金额必须大于零";
+    return null;
+  }
+  draftValidationError.value = "";
+  return {
+    expectedExpenseUpdatedAt: detail.value?.draftContext?.expectedExpenseUpdatedAt,
+    paymentSubject,
+    reason,
+    requestedAmountCents: cents,
+    paymentMethod: draftForm.paymentMethod,
+    counterpartyName: draftForm.counterpartyName.trim() || null,
+    counterpartyAccountName: draftForm.counterpartyAccountName.trim() || null,
+    counterpartyBankName: draftForm.counterpartyBankName.trim() || null,
+    counterpartyBankAccount: draftForm.counterpartyBankAccount.trim() || null
+  };
+}
+
+async function saveProjectExpenseDraft() {
+  if (draftSubmitting.value || !draftEditEnabled.value) return;
+  const payload = buildValidatedDraftPayload();
+  if (!payload) return;
+  const { projectId, expenseRequestId } = routeIds();
+  draftSubmitting.value = true;
+  try {
+    await updateProjectExpenseDraft(projectId, expenseRequestId, payload);
+    actionTone.value = "success";
+    actionMessage.value = "项目支出草稿已保存。";
+    await loadDetail();
+  } catch (error) {
+    draftValidationError.value = formatUnknownApiError(error, "保存项目支出草稿失败");
+  } finally {
+    draftSubmitting.value = false;
+  }
+}
+
+async function saveAndResubmitProjectExpenseDraft() {
+  if (draftSubmitting.value || !draftEditEnabled.value) return;
+  const payload = buildValidatedDraftPayload();
+  if (!payload) return;
+  const { projectId, expenseRequestId } = routeIds();
+  draftSubmitting.value = true;
+  try {
+    const saved = (await updateProjectExpenseDraft(
+      projectId,
+      expenseRequestId,
+      payload
+    )) as { updatedAt?: string } | null;
+    await resubmitProjectExpenseDraft(projectId, expenseRequestId, {
+      ...(saved?.updatedAt ? { expectedExpenseUpdatedAt: saved.updatedAt } : {})
+    });
+    actionTone.value = "success";
+    actionMessage.value = "项目支出已重新提交审批，开启新一轮审批流程。";
+    await loadDetail();
+  } catch (error) {
+    draftValidationError.value = formatUnknownApiError(error, "重新提交项目支出审批失败");
+  } finally {
+    draftSubmitting.value = false;
+  }
+}
+
+function openAbandonDraftDialog() {
+  if (draftSubmitting.value) return;
+  abandonDialogError.value = "";
+  abandonDialogVisible.value = true;
+}
+
+async function confirmAbandonDraft(payload?: { reason?: string }) {
+  if (draftSubmitting.value) return;
+  const { projectId, expenseRequestId } = routeIds();
+  draftSubmitting.value = true;
+  abandonDialogError.value = "";
+  try {
+    await abandonProjectExpenseDraft(projectId, expenseRequestId, {
+      expectedExpenseUpdatedAt: detail.value?.draftContext?.expectedExpenseUpdatedAt,
+      ...(payload?.reason?.trim() ? { reason: payload.reason.trim() } : {})
+    });
+    abandonDialogVisible.value = false;
+    actionTone.value = "success";
+    actionMessage.value = "项目支出草稿已放弃并归入历史记录。";
+    await loadDetail();
+  } catch (error) {
+    abandonDialogError.value = formatUnknownApiError(error, "放弃项目支出草稿失败");
+  } finally {
+    draftSubmitting.value = false;
+  }
 }
 
 async function executeLifecycleAction(request: BusinessDraftActionRequest) {

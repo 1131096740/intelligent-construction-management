@@ -1,4 +1,4 @@
-import { ConflictException } from "@nestjs/common";
+import { ConflictException, ForbiddenException } from "@nestjs/common";
 import { ProjectExpenseService } from "./project-expense.service";
 
 interface WithdrawalInput {
@@ -149,7 +149,7 @@ function withdrawalServiceFixture(
     projectExpenseRequest: {
       update: jest.fn().mockResolvedValue({
         ...request,
-        status: "withdrawn"
+        status: "draft"
       })
     },
     approvalInstance: {
@@ -444,17 +444,17 @@ describe("ProjectExpenseService withdrawal authority", () => {
     }
   );
 
-  it("withdraws the exact request and instance while retaining action, funding, and audit facts", async () => {
+  it("withdraws the exact request and instance to draft while retaining action, funding, and audit facts", async () => {
     const { audit, tx, withdraw } =
       withdrawalServiceFixture();
 
     await expect(withdraw(withdrawalInput())).resolves.toEqual(
-      expect.objectContaining({ status: "withdrawn" })
+      expect.objectContaining({ status: "draft" })
     );
 
     expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
       where: { id: "expense-1" },
-      data: { status: "withdrawn", approvedAmountCents: null }
+      data: { status: "draft", approvedAmountCents: null }
     });
     expect(tx.approvalInstance.update).toHaveBeenCalledWith({
       where: { id: "approval-instance-1" },
@@ -502,7 +502,7 @@ describe("ProjectExpenseService withdrawal authority", () => {
 
     expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
       where: { id: "expense-1" },
-      data: { status: "withdrawn", approvedAmountCents: null }
+      data: { status: "draft", approvedAmountCents: null }
     });
   });
 
@@ -518,5 +518,180 @@ describe("ProjectExpenseService withdrawal authority", () => {
     expect(tx.approvalInstance.update).not.toHaveBeenCalled();
     expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("exposes edit_draft, resubmit, and abandon_draft on draft detail for applicant/handler and blocks others", async () => {
+    const prisma = approvalDetailPrisma([]);
+    prisma.projectExpenseRequest.findFirst.mockResolvedValue({
+      id: "expense-1",
+      projectId: "project-1",
+      code: "ZC-2026-001",
+      expenseType: "reimbursement",
+      expenseSubtype: "reimbursement",
+      paymentSubject: "建工智管",
+      reason: "撤回后修改草稿",
+      paymentMethod: "bank_transfer",
+      counterpartyName: "供应商A",
+      counterpartyAccountName: "供应商A账户",
+      counterpartyBankName: "建行",
+      counterpartyBankAccount: "62220001",
+      requestedAmountCents: 50_000n,
+      approvedAmountCents: null,
+      paidAmountCents: 0n,
+      applicantUserId: "applicant-1",
+      handlerUserId: "handler-1",
+      status: "draft",
+      updatedAt: expenseUpdatedAt
+    });
+    const service = new ProjectExpenseService(prisma as never);
+
+    const detail = await service.getApprovalDetail("project-1", "expense-1", "handler-1");
+    expect(detail.status).toBe("draft");
+    expect(detail.draftContext).toEqual({
+      expectedExpenseUpdatedAt: expenseUpdatedAt.toISOString(),
+      paymentMethod: "bank_transfer",
+      counterpartyName: "供应商A",
+      counterpartyAccountName: "供应商A账户",
+      counterpartyBankName: "建行",
+      counterpartyBankAccount: "62220001"
+    });
+    expect(detail.availableActions.map((a) => a.key)).toEqual([
+      "edit_draft",
+      "resubmit",
+      "abandon_draft"
+    ]);
+  });
+
+  it("allows applicant/handler to edit draft, resubmit for new approval round, or abandon draft, while blocking non-owners", async () => {
+    const baseDraft = {
+      id: "expense-1",
+      projectId: "project-1",
+      code: "ZC-2026-001",
+      expenseType: "reimbursement",
+      expenseSubtype: "reimbursement",
+      status: "draft",
+      requestedAmountCents: 50_000n,
+      approvedAmountCents: null,
+      paidAmountCents: 0n,
+      applicantUserId: "applicant-1",
+      handlerUserId: "handler-1",
+      purchaseExecutedAt: null,
+      receiptConfirmedAt: null,
+      updatedAt: expenseUpdatedAt
+    };
+
+    const makeDraftService = (rowOverrides: Record<string, unknown> = {}) => {
+      const row = { ...baseDraft, ...rowOverrides };
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([row]),
+        project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+        projectExpenseRequest: {
+          update: jest.fn().mockImplementation(({ data }) =>
+            Promise.resolve({ ...row, ...data })
+          )
+        },
+        approvalInstance: {
+          create: jest.fn().mockResolvedValue({ id: "approval-instance-2" })
+        },
+        approvalActionLog: {
+          create: jest.fn().mockResolvedValue({ id: "log-resubmit-1" })
+        },
+        projectExpenseFinancingQuotaUsage: {
+          findMany: jest.fn().mockResolvedValue([])
+        }
+      };
+      const prisma = {
+        $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
+      };
+      const audit = { record: jest.fn() };
+      const service = new ProjectExpenseService(prisma as never, audit as never);
+      jest
+        .spyOn(service as unknown as { freezeApprovalNodes: () => Promise<unknown[]> }, "freezeApprovalNodes")
+        .mockResolvedValue([
+          { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] }
+        ]);
+      return { service, tx, audit };
+    };
+
+    // Edit draft by handler succeeds
+    const editFixture = makeDraftService();
+    const edited = await editFixture.service.updateDraft("project-1", "expense-1", "handler-1", {
+      expectedExpenseUpdatedAt: expenseUpdatedAt.toISOString(),
+      paymentSubject: "更新后的付款主体",
+      reason: "更新后的付款事由",
+      requestedAmountCents: "68000",
+      paymentMethod: "bank_transfer"
+    });
+    expect(edited).toEqual(
+      expect.objectContaining({
+        paymentSubject: "更新后的付款主体",
+        requestedAmountCents: "68000"
+      })
+    );
+    expect(editFixture.audit.record).toHaveBeenCalledWith(
+      editFixture.tx,
+      expect.objectContaining({ action: "project_expense.draft.update" })
+    );
+
+    // Edit draft by outsider fails with 403
+    const outsiderFixture = makeDraftService();
+    await expect(
+      outsiderFixture.service.updateDraft("project-1", "expense-1", "outsider-1", {
+        reason: "越权修改"
+      })
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // Resubmit draft opens a fresh approval round
+    const resubmitFixture = makeDraftService();
+    const resubmitted = await resubmitFixture.service.resubmitDraft(
+      "project-1",
+      "expense-1",
+      "applicant-1",
+      { expectedExpenseUpdatedAt: expenseUpdatedAt.toISOString() }
+    );
+    expect(resubmitted).toEqual(expect.objectContaining({ status: "approval_pending" }));
+    expect(resubmitFixture.tx.approvalInstance.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          businessType: "project_expense_request",
+          businessId: "expense-1",
+          status: "in_progress",
+          currentNodeIndex: 0
+        })
+      })
+    );
+    expect(resubmitFixture.tx.approvalActionLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          approvalInstanceId: "approval-instance-2",
+          action: "resubmit",
+          actorUserId: "applicant-1"
+        })
+      })
+    );
+
+    // Abandon draft transitions to voided
+    const abandonFixture = makeDraftService();
+    const abandoned = await abandonFixture.service.abandonDraft(
+      "project-1",
+      "expense-1",
+      "applicant-1",
+      { expectedExpenseUpdatedAt: expenseUpdatedAt.toISOString(), reason: "不再需要支出" }
+    );
+    expect(abandoned).toEqual(
+      expect.objectContaining({ status: "voided", voidReason: "不再需要支出" })
+    );
+    expect(abandonFixture.audit.record).toHaveBeenCalledWith(
+      abandonFixture.tx,
+      expect.objectContaining({ action: "project_expense.draft.abandon" })
+    );
+
+    // Non-owner cannot resubmit or abandon
+    await expect(
+      makeDraftService().service.resubmitDraft("project-1", "expense-1", "outsider-1")
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      makeDraftService().service.abandonDraft("project-1", "expense-1", "outsider-1")
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
