@@ -2402,6 +2402,7 @@ export interface WorkCompletionEntry {
   approvalInstanceId: string | null;
   canSubmit: boolean;
   canRevise: boolean;
+  canWithdrawApproval?: boolean;
   rejectionReason: string | null;
   duties: { index: number; name: string; selfReview: boolean; canReview: boolean }[];
 }

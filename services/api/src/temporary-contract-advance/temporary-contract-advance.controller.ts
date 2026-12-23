@@ -6,6 +6,7 @@ import {
   Get,
   Optional,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -26,15 +27,20 @@ import {
 } from "../file/uploaded-file";
 import {
   AbandonTemporaryContractAdvanceDto,
+  AbandonTemporaryContractAdvanceExpenseConversionDto,
   BindTemporaryContractAdvanceContractDto,
   CreateTemporaryContractAdvanceDto,
   RecordTemporaryContractAdvanceExecutionDto,
   RecordTemporaryContractAdvanceRefundDto,
   RequestTemporaryContractAdvanceExpenseConversionDto,
+  ResubmitTemporaryContractAdvanceExpenseConversionDto,
   ReviewTemporaryContractAdvanceApprovalDto,
   ReviewTemporaryContractAdvanceExpenseConversionDto,
   ReviseTemporaryContractAdvanceDto,
-  WithdrawTemporaryContractAdvanceApprovalDto
+  SaveTemporaryContractAdvanceDraftDto,
+  UpdateTemporaryContractAdvanceExpenseConversionDraftDto,
+  WithdrawTemporaryContractAdvanceApprovalDto,
+  WithdrawTemporaryContractAdvanceExpenseConversionDto
 } from "./dto/temporary-contract-advance.dto";
 import { TemporaryContractAdvanceService } from "./temporary-contract-advance.service";
 
@@ -114,6 +120,15 @@ export class TemporaryContractAdvanceController {
   @Get(":advanceId")
   detail(@Param("advanceId") advanceId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.advances.detail(advanceId, user.id);
+  }
+
+  @Patch(":advanceId/draft")
+  saveDraft(
+    @Param("advanceId") advanceId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: SaveTemporaryContractAdvanceDraftDto
+  ) {
+    return this.advances.saveDraft(advanceId, user.id, body);
   }
 
   @Post(":advanceId/revision-submission")
@@ -231,5 +246,45 @@ export class TemporaryContractAdvanceController {
     @Body() body: ReviewTemporaryContractAdvanceExpenseConversionDto
   ) {
     return this.advances.reviewExpenseConversion(advanceId, conversionId, user.id, body);
+  }
+
+  @Post(":advanceId/expense-conversions/:conversionId/withdrawal")
+  withdrawExpenseConversion(
+    @Param("advanceId") advanceId: string,
+    @Param("conversionId") conversionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: WithdrawTemporaryContractAdvanceExpenseConversionDto
+  ) {
+    return this.advances.withdrawExpenseConversion(advanceId, conversionId, user.id, body);
+  }
+
+  @Patch(":advanceId/expense-conversions/:conversionId/draft")
+  updateExpenseConversionDraft(
+    @Param("advanceId") advanceId: string,
+    @Param("conversionId") conversionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateTemporaryContractAdvanceExpenseConversionDraftDto
+  ) {
+    return this.advances.updateExpenseConversionDraft(advanceId, conversionId, user.id, body);
+  }
+
+  @Post(":advanceId/expense-conversions/:conversionId/resubmission")
+  resubmitExpenseConversion(
+    @Param("advanceId") advanceId: string,
+    @Param("conversionId") conversionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: ResubmitTemporaryContractAdvanceExpenseConversionDto
+  ) {
+    return this.advances.resubmitExpenseConversion(advanceId, conversionId, user.id, body);
+  }
+
+  @Post(":advanceId/expense-conversions/:conversionId/abandonment")
+  abandonExpenseConversion(
+    @Param("advanceId") advanceId: string,
+    @Param("conversionId") conversionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: AbandonTemporaryContractAdvanceExpenseConversionDto
+  ) {
+    return this.advances.abandonExpenseConversion(advanceId, conversionId, user.id, body);
   }
 }

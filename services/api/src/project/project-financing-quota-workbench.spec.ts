@@ -872,7 +872,7 @@ describe("ProjectService project financing quota workbench", () => {
     const selfWorkbench = await new ProjectService(selfPrisma as never)
       .getProjectFinancingQuotaWorkbench("project-1", "finance-director-1");
     const selfPendingRow = selfWorkbench.rows.find((row) => row.id === "quota-pending");
-    expect(selfPendingRow?.currentApproval.pendingDuties).toEqual([
+    expect(selfPendingRow?.currentApproval?.pendingDuties).toEqual([
       {
         nodeIndex: 0,
         name: "财务主管",

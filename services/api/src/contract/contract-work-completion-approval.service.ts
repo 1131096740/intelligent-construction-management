@@ -7,6 +7,11 @@ import { Prisma } from "@prisma/client";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
+import {
+  APPROVAL_WITHDRAWAL_BLOCKED_AFTER_APPROVAL_MESSAGE,
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  findApprovalInstanceIdsWithApprovals
+} from "../approval/approval-withdrawal-guard";
 import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { loadEffectiveProjectApprovalAssignments, type ProjectApprovalAssignment } from "../approval/project-approval-assignments";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
@@ -14,7 +19,10 @@ import { contractWorkCompletionWitnessKey } from "./contract-work-completion.ser
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
-import type { ReviewContractWorkCompletionDto } from "./dto/contract-work-completion.dto";
+import type {
+  ReviewContractWorkCompletionDto,
+  WithdrawContractWorkCompletionDto
+} from "./dto/contract-work-completion.dto";
 
 const businessType = "contract_work_completion";
 const flowType = "contract.work_completion.approve";
@@ -40,7 +48,7 @@ type Snapshot = {
   completion: { id: string; status: string; createdByUserId: string; approvalInstanceId: string | null };
   projectId: string;
   round: Pick<Prisma.ApprovalInstanceGetPayload<object>, "id" | "status" | "businessType" | "businessId" |
-    "flowType" | "applicantUserId" | "frozenNodes"> | null;
+    "flowType" | "applicantUserId" | "currentNodeIndex" | "frozenNodes"> | null;
 };
 
 @Injectable()
@@ -129,6 +137,13 @@ export class ContractWorkCompletionApprovalService {
         userId, roleKeys: (await loadEffectiveProjectApprovalAssignments(tx, projectId, allRoles, userId, false))
           .map(row => row.roleKey as RoleKey)
       })));
+      const inApprovalRounds = entries
+        .filter(entry => entry.status === "in_approval" && Boolean(entry.approvalInstanceId))
+        .map(entry => ({
+          id: entry.approvalInstanceId!,
+          frozenNodes: entry.frozenNodes
+        }));
+      const approvedRoundIds = await findApprovalInstanceIdsWithApprovals(tx, inApprovalRounds);
       return { canRegister: access.canUpload, entries: entries.flatMap(entry => {
         const creator = entry.createdByUserId === actorId;
         const frozenNodes = entry.frozenNodes;
@@ -147,11 +162,17 @@ export class ContractWorkCompletionApprovalService {
             return identity ? [{ index, name: duty.name, selfReview:
               entry.applicantUserId === actorId, canReview: true }] : [];
           }) : [];
-        if (entry.status === "draft" ? !creator || !access.canUpload : !creator && !own.length && !identities.length) return [];
+        if (entry.status === "draft" ? !creator || !access.canUpload : !creator && entry.applicantUserId !== actorId && !own.length && !identities.length) return [];
+        const canWithdrawApproval =
+          entry.status === "in_approval" &&
+          Boolean(entry.approvalInstanceId) &&
+          entry.applicantUserId === actorId &&
+          !approvedRoundIds.has(entry.approvalInstanceId!);
         return [{ id: entry.id, work: entry.work, amountYuan: entry.amountYuan, status: entry.status,
           approvalInstanceId: entry.approvalInstanceId, exceedsContractAmount: entry.exceedsContractAmount,
           canSubmit: creator && access.canUpload && entry.status === "draft",
           canRevise: creator && access.canUpload && entry.status === "draft",
+          canWithdrawApproval,
           rejectionReason: entry.rejectionReason ?? null, duties: identities }];
       }) };
     });
@@ -258,7 +279,46 @@ export class ContractWorkCompletionApprovalService {
     });
   }
 
-  private async call<T>(tx: Prisma.TransactionClient, operation: "lock" | "submit" | "review",
+  withdraw(
+    versionId: string,
+    completionId: string,
+    actorId: string,
+    input: WithdrawContractWorkCompletionDto = {}
+  ) {
+    return this.inTransaction(async tx => {
+      const { completion, round } = await this.call<Snapshot>(tx, "lock", versionId, completionId, actorId, null);
+      if (completion.status !== "in_approval" || !round || round.status !== "in_progress") {
+        throw new ConflictException("原履约确认轮次已变化，当前不可撤回");
+      }
+      if (round.applicantUserId !== actorId) {
+        throw new ForbiddenException("只有发起人可以撤回审批");
+      }
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
+      const reason = input.reason?.trim() || null;
+      return this.call<Result>(tx, "withdraw", versionId, completionId, actorId, {
+        roundId: round.id,
+        reason,
+        metadata: {}
+      });
+    });
+  }
+
+  async withdrawByCompletionId(
+    completionId: string,
+    actorId: string,
+    input: WithdrawContractWorkCompletionDto = {}
+  ) {
+    const completion = await this.prisma.contractWorkCompletion.findUnique({
+      where: { id: completionId },
+      select: { contractVersionId: true }
+    });
+    if (!completion) {
+      throw new NotFoundException("未找到履约登记");
+    }
+    return this.withdraw(completion.contractVersionId, completionId, actorId, input);
+  }
+
+  private async call<T>(tx: Prisma.TransactionClient, operation: "lock" | "submit" | "review" | "withdraw",
     versionId: string, completionId: string, actorId: string, command: object | null): Promise<T> {
     const payload = command === null ? null : JSON.stringify(command);
     const key = contractWorkCompletionWitnessKey();
@@ -293,6 +353,9 @@ export class ContractWorkCompletionApprovalService {
             throw new ServiceUnavailableException("履约登记服务尚未完成数据库初始化，请联系管理员");
           case "23514": {
             const detail = error.meta?.message;
+            if (typeof detail === "string" && detail.includes("首个审批节点已处理，不能撤回")) {
+              throw new ConflictException(APPROVAL_WITHDRAWAL_BLOCKED_AFTER_APPROVAL_MESSAGE);
+            }
             const subjectError = typeof detail === "string"
               ? subjectConflictMessages.find(message => detail.includes(message))
               : undefined;

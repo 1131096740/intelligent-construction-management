@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  abandonProjectFinancingQuota,
   createProjectFinancingQuotaTerminationAttemptState,
   createProjectFinancingQuotaTerminationExecutionState,
   createProjectFinancingQuotaReviewExecutionState,
@@ -10,6 +13,9 @@ import {
   fetchProjectFinancingQuotaTerminationCapability,
   fetchProjectFinancingQuotaReviewCapability,
   fetchProjectFinancingQuotaWorkbench,
+  resubmitProjectFinancingQuota,
+  updateProjectFinancingQuotaDraft,
+  withdrawProjectFinancingQuota,
   type ProjectFinancingQuotaReviewAttemptState,
   type ProjectFinancingQuotaReviewExecutionState,
   type ProjectFinancingQuotaReviewInput,
@@ -1699,5 +1705,50 @@ describe("project financing quota API", () => {
       expectedNodeIndex: 1,
       actionId: reviewActionId
     });
+  });
+
+  it("Wave 2: supports draft/abandoned statuses and withdrawal, draft edit, resubmit, abandon APIs & panel UI", async () => {
+    mockApiFetch
+      .mockResolvedValueOnce(jsonResponse(workbench("project-1", {
+        rows: [{
+          ...quotaRow("quota-draft", "approval_pending"),
+          status: "draft",
+          statusLabel: "草稿",
+          currentApproval: null,
+          canWithdrawApproval: false,
+          canEditDraft: true,
+          canResubmit: true,
+          canAbandonDraft: true
+        }]
+      })))
+      .mockResolvedValueOnce(jsonResponse({ id: "quota-1", projectId: "project-1", status: "draft", approvalInstanceId: "r-1" }))
+      .mockResolvedValueOnce(jsonResponse({ id: "quota-1", projectId: "project-1", status: "draft", amountCents: "200000", reason: "新原因", validUntil: null }))
+      .mockResolvedValueOnce(jsonResponse({ id: "quota-1", projectId: "project-1", status: "approval_pending", approvalInstanceId: "r-2" }))
+      .mockResolvedValueOnce(jsonResponse({ id: "quota-1", projectId: "project-1", status: "abandoned" }));
+
+    const wb = await fetchProjectFinancingQuotaWorkbench("project-1");
+    expect(wb.rows[0]?.status).toBe("draft");
+
+    await expect(withdrawProjectFinancingQuota("project-1", "quota-1", { reason: "重填" })).resolves.toMatchObject({ status: "draft" });
+    await expect(updateProjectFinancingQuotaDraft("project-1", "quota-1", { amountCents: "200000", reason: "新原因" })).resolves.toMatchObject({ amountCents: "200000" });
+    await expect(resubmitProjectFinancingQuota("project-1", "quota-1", {})).resolves.toMatchObject({ status: "approval_pending" });
+    await expect(abandonProjectFinancingQuota("project-1", "quota-1", { reason: "不再需要" })).resolves.toMatchObject({ status: "abandoned" });
+
+    const panel = readFileSync(
+      resolve(__dirname, "../pages/projects/components/ProjectFinancingQuotaPanel.vue"),
+      "utf8"
+    );
+    expect(panel).toContain('v-if="row.canWithdrawApproval"');
+    expect(panel).toContain('v-if="row.canEditDraft"');
+    expect(panel).toContain('v-if="row.canAbandonDraft"');
+    expect(panel).toContain('header="撤回垫资额度审批"');
+    expect(panel).toContain('header="编辑垫资额度草稿"');
+    expect(panel).toContain('header="放弃垫资额度草稿"');
+    expect(panel).toContain("撤回原因（选填）");
+    const withdrawSection = panel.slice(
+      panel.indexOf('header="撤回垫资额度审批"'),
+      panel.indexOf('header="编辑垫资额度草稿"')
+    );
+    expect(withdrawSection).not.toContain('type="password"');
   });
 });

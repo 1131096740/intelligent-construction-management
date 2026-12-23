@@ -16,6 +16,10 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  findApprovalInstanceIdsWithApprovals
+} from "../approval/approval-withdrawal-guard";
 import { AuthService } from "../auth/auth.service";
 import { AuditService } from "../audit/audit.service";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
@@ -46,12 +50,16 @@ import {
 } from "./actual-purchase-batch-capacity";
 import { ActualPurchaseBatchNotificationService } from "./actual-purchase-batch-notification.service";
 import type {
+  AbandonActualPurchaseBatchCorrectionDto,
   CreateActualPurchaseBatchDto,
   CreateBatchSpotPaymentDto,
   ConfirmActualPurchaseBatchCorrectionDto,
   RecordActualPurchaseBatchRefundDto,
   RequestActualPurchaseBatchCorrectionDto,
-  UpdateActualPurchaseBatchDto
+  ResubmitActualPurchaseBatchCorrectionDto,
+  UpdateActualPurchaseBatchCorrectionDraftDto,
+  UpdateActualPurchaseBatchDto,
+  WithdrawActualPurchaseBatchCorrectionDto
 } from "./actual-purchase-batch.dto";
 
 export const ACTUAL_PURCHASE_BATCH_SOURCE_TYPE = "actual_purchase_batch";
@@ -255,7 +263,7 @@ export class ActualPurchaseBatchService {
       const existing = await tx.actualPurchaseBatch.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
       if (existing) {
         if (existing.payloadFingerprint !== fingerprint) throw new ConflictException("重复提交的实际采购批次内容不一致，请刷新后核对");
-        return this.detailView(tx, existing);
+        return this.detailView(tx, existing, actorUserId);
       }
       let projectId: string | null;
       let companyEntityId: string | null;
@@ -318,7 +326,7 @@ export class ActualPurchaseBatchService {
         }
       });
       await this.audit.record(tx, { actorUserId, action: "actual_purchase_batch.create", businessType: "actual_purchase_batch", businessId: row.id, metadata: { kind: row.kind, procurementId: row.procurementId, supplierName, totalAmountCents: totalAmountCents.toString(), lineCount: lines.length } });
-      return this.detailView(tx, row);
+      return this.detailView(tx, row, actorUserId);
     });
   }
 
@@ -344,7 +352,7 @@ export class ActualPurchaseBatchService {
         data: { supplierName, totalAmountCents, effectiveTotalAmountCents: totalAmountCents, note: this.optional(input.note), lines: { createMany: { data: lines } } }
       });
       await this.audit.record(tx, { actorUserId, action: "actual_purchase_batch.update", businessType: "actual_purchase_batch", businessId: batchId, metadata: { supplierName, totalAmountCents: totalAmountCents.toString(), lineCount: lines.length } });
-      return this.detailView(tx, updated);
+      return this.detailView(tx, updated, actorUserId);
     });
   }
 
@@ -365,7 +373,7 @@ export class ActualPurchaseBatchService {
       return roles.some((role) => readerRoles.has(role));
     });
     if (!visible.length) return { items: [] };
-    return { items: await this.detailViewsBatch(readTx, visible) };
+    return { items: await this.detailViewsBatch(readTx, visible, actorUserId) };
   }
 
   async detail(actorUserId: string, batchId: string) {
@@ -375,7 +383,7 @@ export class ActualPurchaseBatchService {
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       const { roles, isSuperAdmin } = await this.resolveActorAccess(tx, actorUserId, batch.projectId);
       if (isSuperAdmin || (batch.createdByUserId !== actorUserId && !roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_accountant", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role)))) throw new ForbiddenException("当前账号无权查看该实际采购批次");
-      return this.detailView(tx, batch);
+      return this.detailView(tx, batch, actorUserId);
     });
   }
 
@@ -401,12 +409,12 @@ export class ActualPurchaseBatchService {
     };
   }
 
-  private async detailView(tx: Prisma.TransactionClient, row: BatchRow) {
-    const [view] = await this.detailViewsBatch(tx, [row]);
+  private async detailView(tx: Prisma.TransactionClient, row: BatchRow, actorUserId?: string) {
+    const [view] = await this.detailViewsBatch(tx, [row], actorUserId);
     return view!;
   }
 
-  private async detailViewsBatch(tx: Prisma.TransactionClient, rows: readonly BatchRow[]) {
+  private async detailViewsBatch(tx: Prisma.TransactionClient, rows: readonly BatchRow[], actorUserId?: string) {
     const batchIds = rows.map((row) => row.id);
     const batchIdFilter = batchIds.length === 1 ? batchIds[0]! : { in: batchIds };
     const [allLines, allSpotPayments, allClaims, allCorrections] = await Promise.all([
@@ -472,6 +480,34 @@ export class ActualPurchaseBatchService {
       if (list) list.push(correction);
       else correctionsByBatch.set(correction.batchId, [correction]);
     }
+    const pendingCorrectionIds = allCorrections
+      .filter((correction) => correction.status === "pending_confirm")
+      .map((correction) => correction.id);
+    const activeCorrectionRounds =
+      pendingCorrectionIds.length && typeof tx.approvalInstance?.findMany === "function"
+        ? await tx.approvalInstance.findMany({
+            where: {
+              businessType: "actual_purchase_batch_correction",
+              businessId: { in: pendingCorrectionIds },
+              status: { in: ["in_progress", "approval_pending"] }
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            select: { id: true, businessId: true, currentNodeIndex: true, frozenNodes: true }
+          })
+        : [];
+    const activeRoundByCorrectionId = new Map<
+      string,
+      { id: string; businessId: string; currentNodeIndex: number; frozenNodes: Prisma.JsonValue }
+    >();
+    for (const round of activeCorrectionRounds) {
+      if (!activeRoundByCorrectionId.has(round.businessId)) {
+        activeRoundByCorrectionId.set(round.businessId, round);
+      }
+    }
+    const approvedCorrectionRoundIds = await findApprovalInstanceIdsWithApprovals(
+      tx,
+      [...activeRoundByCorrectionId.values()]
+    );
 
     const spotExecutionPayment = new Map(allSpotExecutions.map((execution) => [execution.id, execution.paymentId]));
     const activeSpotExecutionIds = new Set(
@@ -648,18 +684,30 @@ export class ActualPurchaseBatchService {
             recordedByUserId: refund.recordedByUserId
           }))
         ].sort((left, right) => left.receivedAt.getTime() - right.receivedAt.getTime()),
-        corrections: corrections.map((correction) => ({
-          id: correction.id,
-          status: correction.status,
-          originalTotalAmountCents: correction.originalTotalAmountCents.toString(),
-          correctedTotalAmountCents: correction.correctedTotalAmountCents.toString(),
-          correctionDeltaCents: correction.correctionDeltaCents.toString(),
-          reason: correction.reason,
-          requestedByUserId: correction.requestedByUserId,
-          confirmedByUserId: correction.confirmedByUserId,
-          confirmedAt: correction.confirmedAt,
-          createdAt: correction.createdAt
-        }))
+        corrections: corrections.map((correction) => {
+          const round = activeRoundByCorrectionId.get(correction.id) ?? null;
+          const isApplicant = Boolean(actorUserId && correction.requestedByUserId === actorUserId);
+          return {
+            id: correction.id,
+            status: correction.status,
+            originalTotalAmountCents: correction.originalTotalAmountCents.toString(),
+            correctedTotalAmountCents: correction.correctedTotalAmountCents.toString(),
+            correctionDeltaCents: correction.correctionDeltaCents.toString(),
+            reason: correction.reason,
+            requestedByUserId: correction.requestedByUserId,
+            confirmedByUserId: correction.confirmedByUserId,
+            confirmedAt: correction.confirmedAt,
+            createdAt: correction.createdAt,
+            approvalInstanceId: round?.id ?? null,
+            canWithdrawApproval:
+              correction.status === "pending_confirm" &&
+              isApplicant &&
+              (!round || !approvedCorrectionRoundIds.has(round.id)),
+            canEditDraft: correction.status === "draft" && isApplicant,
+            canResubmit: correction.status === "draft" && isApplicant,
+            canAbandonDraft: correction.status === "draft" && isApplicant
+          };
+        })
       };
     });
   }
@@ -1084,6 +1132,390 @@ export class ActualPurchaseBatchService {
     });
   }
 
+  async withdrawCorrectionById(
+    actorUserId: string,
+    correctionId: string,
+    input: WithdrawActualPurchaseBatchCorrectionDto = {}
+  ) {
+    const correction = await this.prisma.actualPurchaseBatchCorrection.findUnique({
+      where: { id: correctionId },
+      select: { batchId: true }
+    });
+    if (!correction) {
+      throw new NotFoundException("实际采购批次更正不存在");
+    }
+    return this.withdrawCorrection(actorUserId, correction.batchId, correctionId, input);
+  }
+
+  async withdrawCorrection(
+    actorUserId: string,
+    batchId: string,
+    correctionId: string,
+    input: WithdrawActualPurchaseBatchCorrectionDto = {}
+  ) {
+    const reason = this.optional(input?.reason);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
+      const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
+      if (!batch) throw new NotFoundException("实际采购批次不存在");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatchCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
+      const correction = await tx.actualPurchaseBatchCorrection.findUnique({ where: { id: correctionId } });
+      if (!correction || correction.batchId !== batchId) {
+        throw new NotFoundException("实际采购批次更正不存在");
+      }
+      if (correction.status !== "pending_confirm") {
+        throw new ConflictException("该更正申请当前不在待确认状态，不可撤回");
+      }
+      if (correction.requestedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有发起人可以撤回实际采购批次更正");
+      }
+      const round = await tx.approvalInstance.findFirst({
+        where: {
+          businessType: "actual_purchase_batch_correction",
+          businessId: correction.id,
+          status: { in: ["in_progress", "approval_pending"] }
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      });
+      if (round) {
+        await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
+        await tx.approvalInstance.update({
+          where: { id: round.id },
+          data: { status: "withdrawn" }
+        });
+        await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: round.id,
+            actorUserId,
+            action: "withdraw",
+            comment: reason,
+            metadata: { nodeIndex: 0 } as Prisma.InputJsonValue
+          }
+        });
+      }
+      // Keep non-status fields untouched during pending_confirm -> draft per DB trigger jg_actual_purchase_batch_correction_guard.
+      const updated = await tx.actualPurchaseBatchCorrection.update({
+        where: { id: correction.id },
+        data: { status: "draft" }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "actual_purchase_batch.correction.withdraw",
+        businessType: "actual_purchase_batch",
+        businessId: batch.id,
+        metadata: {
+          correctionId: correction.id,
+          approvalInstanceId: round?.id ?? null,
+          reason
+        }
+      });
+      return this.correctionView(updated, {
+        approvalInstanceId: null,
+        canWithdrawApproval: false,
+        canEditDraft: true,
+        canResubmit: true,
+        canAbandonDraft: true
+      });
+    });
+  }
+
+  async updateCorrectionDraft(
+    actorUserId: string,
+    batchId: string,
+    correctionId: string,
+    input: UpdateActualPurchaseBatchCorrectionDraftDto
+  ) {
+    const correctedTotalAmountCents = parseMoneyCentsInput(
+      input.correctedTotalAmountCents,
+      "更正后实际采购金额",
+      "请填写大于 0 的更正后实际采购金额（元）"
+    );
+    if (correctedTotalAmountCents <= 0n) {
+      throw new BadRequestException("更正后实际采购金额必须大于 0");
+    }
+    const reason = this.text(input.reason, "更正原因");
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
+      const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
+      if (!batch) throw new NotFoundException("实际采购批次不存在");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatchCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
+      const correction = await tx.actualPurchaseBatchCorrection.findUnique({ where: { id: correctionId } });
+      if (!correction || correction.batchId !== batchId) {
+        throw new NotFoundException("实际采购批次更正不存在");
+      }
+      if (correction.status !== "draft") {
+        throw new ConflictException("只有草稿状态的更正申请可以编辑");
+      }
+      if (correction.requestedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有发起人可以编辑实际采购批次更正草稿");
+      }
+      await this.requireAnyRole(
+        tx,
+        actorUserId,
+        batch.projectId,
+        FINANCE_ROLES,
+        "只有财务人员或综合部主管可以编辑实际采购批次更正草稿"
+      );
+      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能更正成本");
+      if (batch.costVersion <= 0) throw new ConflictException("实际采购批次成本尚未确认，请先按首批付款确认成本");
+      if (correctedTotalAmountCents === batch.effectiveTotalAmountCents) {
+        throw new BadRequestException("更正后金额与原金额相同，无需更正");
+      }
+      await this.assertCorrectionWithinCeilingInTransaction(tx, batch, correctedTotalAmountCents);
+      const originalSnapshot = {
+        batchId,
+        totalAmountCents: batch.totalAmountCents.toString(),
+        effectiveTotalAmountCents: batch.effectiveTotalAmountCents.toString(),
+        costVersion: batch.costVersion,
+        costFactId: batch.costFactId
+      };
+      const fingerprint = this.fingerprint({
+        kind: "correction",
+        batchId,
+        actorUserId,
+        correctedTotalAmountCents: correctedTotalAmountCents.toString(),
+        reason
+      });
+      const updated = await tx.actualPurchaseBatchCorrection.update({
+        where: { id: correction.id },
+        data: {
+          originalTotalAmountCents: batch.effectiveTotalAmountCents,
+          correctedTotalAmountCents,
+          correctionDeltaCents: correctedTotalAmountCents - batch.effectiveTotalAmountCents,
+          reason,
+          originalSnapshot: originalSnapshot as Prisma.InputJsonValue,
+          reversalSnapshot: {
+            reversesCostFactId: batch.costFactId,
+            amountCents: batch.effectiveTotalAmountCents.toString()
+          } as Prisma.InputJsonValue,
+          correctionSnapshot: {
+            correctedTotalAmountCents: correctedTotalAmountCents.toString()
+          } as Prisma.InputJsonValue,
+          payloadFingerprint: fingerprint
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "actual_purchase_batch.correction.draft_update",
+        businessType: "actual_purchase_batch",
+        businessId: batch.id,
+        metadata: {
+          correctionId: correction.id,
+          originalTotalAmountCents: batch.effectiveTotalAmountCents.toString(),
+          correctedTotalAmountCents: correctedTotalAmountCents.toString(),
+          reason
+        }
+      });
+      return this.correctionView(updated, {
+        approvalInstanceId: null,
+        canWithdrawApproval: false,
+        canEditDraft: true,
+        canResubmit: true,
+        canAbandonDraft: true
+      });
+    });
+  }
+
+  async resubmitCorrection(
+    actorUserId: string,
+    batchId: string,
+    correctionId: string,
+    input: ResubmitActualPurchaseBatchCorrectionDto = {}
+  ) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
+      const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
+      if (!batch) throw new NotFoundException("实际采购批次不存在");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatchCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
+      const correction = await tx.actualPurchaseBatchCorrection.findUnique({ where: { id: correctionId } });
+      if (!correction || correction.batchId !== batchId) {
+        throw new NotFoundException("实际采购批次更正不存在");
+      }
+      if (correction.status !== "draft") {
+        throw new ConflictException("只有草稿状态的更正申请可以重新提交");
+      }
+      if (correction.requestedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有发起人可以重新提交实际采购批次更正");
+      }
+      await this.requireAnyRole(
+        tx,
+        actorUserId,
+        batch.projectId,
+        FINANCE_ROLES,
+        "只有财务人员或综合部主管可以重新提交实际采购批次更正"
+      );
+      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能更正成本");
+      if (batch.costVersion <= 0) throw new ConflictException("实际采购批次成本尚未确认，请先按首批付款确认成本");
+      const open = await tx.actualPurchaseBatchCorrection.findFirst({
+        where: { batchId, status: "pending_confirm", id: { not: correction.id } },
+        select: { id: true }
+      });
+      if (open) throw new ConflictException("该实际采购批次已有待财务主管确认的更正");
+
+      const correctedTotalAmountCents =
+        input.correctedTotalAmountCents !== undefined
+          ? parseMoneyCentsInput(
+              input.correctedTotalAmountCents,
+              "更正后实际采购金额",
+              "请填写大于 0 的更正后实际采购金额（元）"
+            )
+          : correction.correctedTotalAmountCents;
+      if (correctedTotalAmountCents <= 0n) {
+        throw new BadRequestException("更正后实际采购金额必须大于 0");
+      }
+      const reason = input.reason !== undefined ? this.text(input.reason, "更正原因") : correction.reason;
+      if (correctedTotalAmountCents === batch.effectiveTotalAmountCents) {
+        throw new BadRequestException("更正后金额与原金额相同，无需更正");
+      }
+      await this.assertCorrectionWithinCeilingInTransaction(tx, batch, correctedTotalAmountCents);
+
+      const originalSnapshot = {
+        batchId,
+        totalAmountCents: batch.totalAmountCents.toString(),
+        effectiveTotalAmountCents: batch.effectiveTotalAmountCents.toString(),
+        costVersion: batch.costVersion,
+        costFactId: batch.costFactId
+      };
+      const fingerprint = this.fingerprint({
+        kind: "correction",
+        batchId,
+        actorUserId,
+        correctedTotalAmountCents: correctedTotalAmountCents.toString(),
+        reason
+      });
+      const updated = await tx.actualPurchaseBatchCorrection.update({
+        where: { id: correction.id },
+        data: {
+          status: "pending_confirm",
+          originalTotalAmountCents: batch.effectiveTotalAmountCents,
+          correctedTotalAmountCents,
+          correctionDeltaCents: correctedTotalAmountCents - batch.effectiveTotalAmountCents,
+          reason,
+          originalSnapshot: originalSnapshot as Prisma.InputJsonValue,
+          reversalSnapshot: {
+            reversesCostFactId: batch.costFactId,
+            amountCents: batch.effectiveTotalAmountCents.toString()
+          } as Prisma.InputJsonValue,
+          correctionSnapshot: {
+            correctedTotalAmountCents: correctedTotalAmountCents.toString()
+          } as Prisma.InputJsonValue,
+          payloadFingerprint: fingerprint
+        }
+      });
+
+      const position = await tx.position.findUnique({ where: { key: "finance_director" }, select: { id: true } });
+      const financeDirectors = position
+        ? await tx.userPosition.findMany({ where: { positionId: position.id, projectId: null }, select: { userId: true } })
+        : [];
+      const activeRecipients = financeDirectors.length
+        ? await tx.user.findMany({
+            where: { id: { in: financeDirectors.map((row) => row.userId) }, isActive: true },
+            select: { id: true }
+          })
+        : [];
+      const round = await tx.approvalInstance.create({
+        data: {
+          flowType: "actual_purchase_batch_correction.confirm",
+          businessType: "actual_purchase_batch_correction",
+          businessId: correction.id,
+          status: "in_progress",
+          currentNodeIndex: 0,
+          applicantUserId: actorUserId,
+          frozenNodes: [
+            {
+              name: "财务主管确认实际采购更正",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              approvedRoleKeys: [],
+              protocolVersion: 1,
+              executionMode: "serial"
+            }
+          ] as unknown as Prisma.InputJsonValue
+        }
+      });
+      await this.notifications?.queueCorrectionInTransaction(tx, {
+        roundId: round.id,
+        batchId,
+        correctionId: correction.id,
+        supplierName: batch.supplierName,
+        originalTotalAmountCents: batch.effectiveTotalAmountCents.toString(),
+        correctedTotalAmountCents: correctedTotalAmountCents.toString(),
+        reason,
+        actorUserId,
+        recipientIds: activeRecipients.map((row) => row.id)
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "actual_purchase_batch.correction.resubmit",
+        businessType: "actual_purchase_batch",
+        businessId: batch.id,
+        metadata: {
+          correctionId: correction.id,
+          approvalInstanceId: round.id,
+          originalTotalAmountCents: batch.effectiveTotalAmountCents.toString(),
+          correctedTotalAmountCents: correctedTotalAmountCents.toString(),
+          reason,
+          correctionRecipients: activeRecipients.length
+        }
+      });
+      return this.correctionView(updated, {
+        approvalInstanceId: round.id,
+        canWithdrawApproval: true,
+        canEditDraft: false,
+        canResubmit: false,
+        canAbandonDraft: false
+      });
+    });
+    void this.notifications?.dispatchQueued().catch(() => undefined);
+    return result;
+  }
+
+  async abandonCorrection(
+    actorUserId: string,
+    batchId: string,
+    correctionId: string,
+    input: AbandonActualPurchaseBatchCorrectionDto = {}
+  ) {
+    const reason = this.optional(input?.reason);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
+      const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
+      if (!batch) throw new NotFoundException("实际采购批次不存在");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatchCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
+      const correction = await tx.actualPurchaseBatchCorrection.findUnique({ where: { id: correctionId } });
+      if (!correction || correction.batchId !== batchId) {
+        throw new NotFoundException("实际采购批次更正不存在");
+      }
+      if (correction.status !== "draft") {
+        throw new ConflictException("只有草稿状态的更正申请可以放弃");
+      }
+      if (correction.requestedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有发起人可以放弃实际采购批次更正草稿");
+      }
+      const updated = await tx.actualPurchaseBatchCorrection.update({
+        where: { id: correction.id },
+        data: { status: "abandoned" }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "actual_purchase_batch.correction.abandon",
+        businessType: "actual_purchase_batch",
+        businessId: batch.id,
+        metadata: {
+          correctionId: correction.id,
+          reason
+        }
+      });
+      return this.correctionView(updated, {
+        approvalInstanceId: null,
+        canWithdrawApproval: false,
+        canEditDraft: false,
+        canResubmit: false,
+        canAbandonDraft: false
+      });
+    });
+  }
+
   private async appendBatchCorrectionFactInTransaction(tx: Prisma.TransactionClient, batch: BatchRow, correctionId: string, deltaCents: bigint, actorUserId: string, confirmedAt: Date): Promise<string | null> {
     if (!batch.projectId || !batch.costFactId) return null;
     const affiliate = await readAffiliateSnapshot(tx, { projectId: batch.projectId, occurredAt: confirmedAt });
@@ -1465,7 +1897,16 @@ export class ActualPurchaseBatchService {
     });
   }
 
-  private correctionView(row: { id: string; status: string; originalTotalAmountCents: bigint; correctedTotalAmountCents: bigint; correctionDeltaCents: bigint; reason: string; requestedByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date }) {
+  private correctionView(
+    row: { id: string; status: string; originalTotalAmountCents: bigint; correctedTotalAmountCents: bigint; correctionDeltaCents: bigint; reason: string; requestedByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date },
+    capabilities?: {
+      approvalInstanceId?: string | null;
+      canWithdrawApproval?: boolean;
+      canEditDraft?: boolean;
+      canResubmit?: boolean;
+      canAbandonDraft?: boolean;
+    }
+  ) {
     return {
       id: row.id,
       status: row.status,
@@ -1476,7 +1917,8 @@ export class ActualPurchaseBatchService {
       requestedByUserId: row.requestedByUserId,
       confirmedByUserId: row.confirmedByUserId,
       confirmedAt: row.confirmedAt,
-      createdAt: row.createdAt
+      createdAt: row.createdAt,
+      ...(capabilities ?? {})
     };
   }
 }

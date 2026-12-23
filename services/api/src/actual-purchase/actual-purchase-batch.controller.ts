@@ -4,12 +4,16 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ActualPurchaseBatchService } from "./actual-purchase-batch.service";
 import {
+  AbandonActualPurchaseBatchCorrectionDto,
   ConfirmActualPurchaseBatchCorrectionDto,
   CreateActualPurchaseBatchDto,
   CreateBatchSpotPaymentDto,
   RecordActualPurchaseBatchRefundDto,
   RequestActualPurchaseBatchCorrectionDto,
-  UpdateActualPurchaseBatchDto
+  ResubmitActualPurchaseBatchCorrectionDto,
+  UpdateActualPurchaseBatchCorrectionDraftDto,
+  UpdateActualPurchaseBatchDto,
+  WithdrawActualPurchaseBatchCorrectionDto
 } from "./actual-purchase-batch.dto";
 
 @Controller("actual-purchase-batches")
@@ -59,6 +63,46 @@ export class ActualPurchaseBatchController {
     @Body() body: ConfirmActualPurchaseBatchCorrectionDto
   ) {
     return this.batches.confirmCorrection(user.id, batchId, correctionId, body);
+  }
+
+  @Post(":batchId/corrections/:correctionId/withdrawal")
+  withdrawCorrection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("batchId") batchId: string,
+    @Param("correctionId") correctionId: string,
+    @Body() body: WithdrawActualPurchaseBatchCorrectionDto
+  ) {
+    return this.batches.withdrawCorrection(user.id, batchId, correctionId, body);
+  }
+
+  @Patch(":batchId/corrections/:correctionId/draft")
+  updateCorrectionDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("batchId") batchId: string,
+    @Param("correctionId") correctionId: string,
+    @Body() body: UpdateActualPurchaseBatchCorrectionDraftDto
+  ) {
+    return this.batches.updateCorrectionDraft(user.id, batchId, correctionId, body);
+  }
+
+  @Post(":batchId/corrections/:correctionId/resubmission")
+  resubmitCorrection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("batchId") batchId: string,
+    @Param("correctionId") correctionId: string,
+    @Body() body: ResubmitActualPurchaseBatchCorrectionDto
+  ) {
+    return this.batches.resubmitCorrection(user.id, batchId, correctionId, body);
+  }
+
+  @Post(":batchId/corrections/:correctionId/abandonment")
+  abandonCorrection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("batchId") batchId: string,
+    @Param("correctionId") correctionId: string,
+    @Body() body: AbandonActualPurchaseBatchCorrectionDto
+  ) {
+    return this.batches.abandonCorrection(user.id, batchId, correctionId, body);
   }
 
   @Post(":batchId/refunds")

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { signedReadWitnessKey } from "./signed-settlement-read-key";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
@@ -44,6 +45,7 @@ export interface SaveSignedSettlementInput {
   number?: string;
   amountYuan?: string;
   fileIds?: string[];
+  targetProjectId?: string;
 }
 
 @Injectable()
@@ -197,25 +199,74 @@ export class SignedContractSettlementService {
 
     const settlementId = id ?? null;
     const expectedRevision = revision ?? null;
-    const files = JSON.stringify(fileIds);
+    const effectiveProjectId = input.targetProjectId?.trim() || projectId;
     const { contractKind, contractId } = input;
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.assertNotHistoricalUpwardAsDownstream(tx, contractKind, contractId);
-        await this.assertNotDirectPaymentContract(tx, projectId, contractKind, contractId);
+        await this.assertNotDirectPaymentContract(tx, effectiveProjectId, contractKind, contractId);
+
+        let effectiveFileIds = fileIds;
+        let projectChanged = false;
+        let attachmentsClearedOnProjectSwitch = false;
+        let clearedAttachmentCount = 0;
+
+        if (settlementId && typeof tx.signedContractSettlement?.findUnique === "function") {
+          const existing = await tx.signedContractSettlement.findUnique({
+            where: { id: settlementId },
+            select: {
+              id: true,
+              projectId: true,
+              attachments: { select: { fileId: true } }
+            }
+          });
+          if (existing && existing.projectId !== effectiveProjectId) {
+            projectChanged = true;
+            const oldBoundFileIds = new Set((existing.attachments ?? []).map((item) => item.fileId));
+            let nextFileIds = fileIds.filter((fileId) => !oldBoundFileIds.has(fileId));
+            if (nextFileIds.length > 0 && typeof tx.fileObject?.findMany === "function") {
+              const targetPrefix = `uploads/signed-contract-settlement/${createHash("sha256").update(effectiveProjectId, "utf8").digest("hex")}/`;
+              const matchedFiles = await tx.fileObject.findMany({
+                where: { id: { in: nextFileIds } },
+                select: { id: true, objectKey: true }
+              });
+              const validTargetIds = new Set(
+                matchedFiles
+                  .filter((file) => typeof file.objectKey === "string" && file.objectKey.startsWith(targetPrefix))
+                  .map((file) => file.id)
+              );
+              nextFileIds = nextFileIds.filter((fileId) => validTargetIds.has(fileId));
+            }
+            const droppedFromInput = fileIds.length - nextFileIds.length;
+            clearedAttachmentCount = Math.max(oldBoundFileIds.size, droppedFromInput);
+            attachmentsClearedOnProjectSwitch = clearedAttachmentCount > 0;
+            effectiveFileIds = nextFileIds;
+          }
+        }
+
+        const files = JSON.stringify(effectiveFileIds);
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
-          "signed_settlement_draft_save_v1", database, role, xid, backend, expires, projectId, actor,
+          "signed_settlement_draft_save_v1", database, role, xid, backend, expires, effectiveProjectId, actor,
           settlementId, expectedRevision?.toString() ?? null, contractKind, contractId, number, amountYuan, files
         ]);
         const [saved] = await tx.$queryRaw<Array<{ draft: Prisma.JsonObject }>>`
           SELECT public.jg_save_signed_settlement_draft_v1(
-            ${projectId},${actor},${settlementId},${expectedRevision}::integer,${contractKind},${contractId},
+            ${effectiveProjectId},${actor},${settlementId},${expectedRevision}::integer,${contractKind},${contractId},
             ${number},${amountYuan},${files},${expires},${proof}
           ) AS draft
         `;
         if (!saved?.draft) throw new ServiceUnavailableException("已签结算草稿保存暂不可用");
-        return saved.draft;
+        if (!projectChanged) {
+          return saved.draft;
+        }
+        return {
+          ...saved.draft,
+          projectChanged: true,
+          attachmentsClearedOnProjectSwitch,
+          clearedAttachmentCount,
+          reuploadAttachmentsRequired: attachmentsClearedOnProjectSwitch
+        };
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010") {

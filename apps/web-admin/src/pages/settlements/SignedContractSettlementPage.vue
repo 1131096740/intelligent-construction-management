@@ -42,7 +42,7 @@
             <t-select
               v-model="contractKey"
               :options="contractOptions"
-              :disabled="!projectId || busy || !!selected"
+              :disabled="!projectId || busy || readOnly"
               @change="handleContractChange"
             />
           </t-form-item>
@@ -421,6 +421,27 @@
         >{{ rejectDialogReasonError }}</span>
       </label>
     </SensitiveActionDialog>
+
+    <t-dialog
+      v-model:visible="switchConfirmVisible"
+      :header="switchConfirmMode === 'project' ? '确认跨项目切换' : '确认切换关联合同'"
+      :confirm-btn="{
+        content: '确认切换',
+        theme: switchConfirmMode === 'project' ? 'warning' : 'primary',
+        loading: busy
+      }"
+      cancel-btn="取消"
+      @confirm="confirmPendingSwitch"
+      @close="cancelPendingSwitch"
+      @cancel="cancelPendingSwitch"
+    >
+      <p v-if="switchConfirmMode === 'project'">
+        跨项目切换将清空原项目已上传附件并重新选择合同，确认切换？
+      </p>
+      <p v-else>
+        同项目切换关联合同将保留当前已上传附件，并按新合同重新核对累计结算金额，确认切换？
+      </p>
+    </t-dialog>
   </section>
 </template>
 
@@ -466,6 +487,11 @@ const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const contracts = ref<SignedContractOption[]>([]);
 const rows = ref<SignedSettlementRow[]>([]);
 const contractKey = ref("");
+const switchConfirmVisible = ref(false);
+const switchConfirmMode = ref<"project" | "contract" | null>(null);
+const pendingProjectId = ref("");
+const pendingContractKey = ref("");
+const editingOriginProjectId = ref("");
 const number = ref("");
 const amount = ref("");
 const attachments = ref<SignedSettlementFile[]>([]);
@@ -610,6 +636,7 @@ onMounted(() => run(async () => {
   projectOptions.value = (await fetchProjects()).map(project => ({ label: project.name, value: project.id }));
   if (typeof route.query.projectId !== "string" || !projectOptions.value.some(p => p.value === route.query.projectId)) return;
   projectId.value = route.query.projectId;
+  lastSelectedProjectId = projectId.value;
   await readProject();
   const row = rows.value.find(item => item.id === route.query.settlementId);
   if (row) {
@@ -624,6 +651,7 @@ onMounted(() => run(async () => {
     return;
   }
   contractKey.value = key(contract);
+  lastSelectedContractKey = contractKey.value;
   await readOverview();
 }));
 
@@ -640,6 +668,7 @@ async function run(operation: () => Promise<void>) {
 }
 
 let lastSelectedContractKey = "";
+let lastSelectedProjectId = "";
 
 function resetAuxiliaryAndInvoiceDraft() {
   auxExpanded.value = false;
@@ -655,6 +684,7 @@ function resetAuxiliaryAndInvoiceDraft() {
 
 function clearForm() {
   selected.value = undefined;
+  editingOriginProjectId.value = "";
   overview.value = undefined;
   contractKey.value = "";
   lastSelectedContractKey = "";
@@ -674,6 +704,15 @@ function clearForm() {
 }
 
 function changeProject() {
+  const nextProjectId = projectId.value;
+  if (selected.value?.canUpdate && lastSelectedProjectId && nextProjectId && nextProjectId !== lastSelectedProjectId) {
+    pendingProjectId.value = nextProjectId;
+    switchConfirmMode.value = "project";
+    switchConfirmVisible.value = true;
+    projectId.value = lastSelectedProjectId;
+    return;
+  }
+  lastSelectedProjectId = nextProjectId;
   clearForm();
   contracts.value = [];
   rows.value = [];
@@ -695,8 +734,16 @@ async function readOverview() {
 const loadOverview = () => run(readOverview);
 
 function handleContractChange() {
-  const switchedBetweenContracts = Boolean(lastSelectedContractKey && lastSelectedContractKey !== contractKey.value);
-  lastSelectedContractKey = contractKey.value;
+  const nextContractKey = contractKey.value;
+  const switchedBetweenContracts = Boolean(lastSelectedContractKey && lastSelectedContractKey !== nextContractKey);
+  if (selected.value?.canUpdate && switchedBetweenContracts && nextContractKey) {
+    pendingContractKey.value = nextContractKey;
+    switchConfirmMode.value = "contract";
+    switchConfirmVisible.value = true;
+    contractKey.value = lastSelectedContractKey;
+    return;
+  }
+  lastSelectedContractKey = nextContractKey;
   resetAuxiliaryAndInvoiceDraft();
   if (switchedBetweenContracts && !selected.value) {
     number.value = "";
@@ -711,8 +758,55 @@ function handleContractChange() {
   return loadOverview();
 }
 
+function cancelPendingSwitch() {
+  switchConfirmVisible.value = false;
+  switchConfirmMode.value = null;
+  pendingProjectId.value = "";
+  pendingContractKey.value = "";
+}
+
+async function confirmPendingSwitch() {
+  const mode = switchConfirmMode.value;
+  if (mode === "project") {
+    const nextProjectId = pendingProjectId.value;
+    cancelPendingSwitch();
+    if (!nextProjectId) return;
+    projectId.value = nextProjectId;
+    lastSelectedProjectId = nextProjectId;
+    contractKey.value = "";
+    lastSelectedContractKey = "";
+    overview.value = undefined;
+    attachments.value = [];
+    localFilesByFileId.value = {};
+    uploadingLocalItems.value = [];
+    compressionFeedback.value = "";
+    resetAuxiliaryAndInvoiceDraft();
+    contracts.value = [];
+    rows.value = [];
+    await run(readProject);
+    if (!error.value) {
+      notice.value = "已切换目标项目并清空原项目已上传附件，请重新选择合同并重新上传已签附件后保存草稿。";
+    }
+    return;
+  }
+  if (mode === "contract") {
+    const nextContractKey = pendingContractKey.value;
+    cancelPendingSwitch();
+    if (!nextContractKey) return;
+    contractKey.value = nextContractKey;
+    lastSelectedContractKey = nextContractKey;
+    resetAuxiliaryAndInvoiceDraft();
+    await loadOverview();
+    if (!error.value) {
+      notice.value = "已切换关联合同并保留原已上传附件，请核对后保存草稿。";
+    }
+  }
+}
+
 function show(row: SignedSettlementRow) {
   selected.value = row;
+  editingOriginProjectId.value = projectId.value;
+  lastSelectedProjectId = projectId.value;
   contractKey.value = `${row.contractKind}:${row.contractId}`;
   lastSelectedContractKey = contractKey.value;
   number.value = row.number ?? "";
@@ -742,7 +836,15 @@ const hasUnsavedSettlementDraft = computed(() => {
   const savedAmount = selected.value?.amountYuan ?? "";
   const savedFileIds = (selected.value?.attachments ?? []).map((item) => item.fileId).join(",");
   const currentFileIds = attachments.value.map((item) => item.fileId).join(",");
+  const contractChanged = Boolean(
+    selected.value && `${selected.value.contractKind}:${selected.value.contractId}` !== contractKey.value
+  );
+  const projectChanged = Boolean(
+    selected.value && editingOriginProjectId.value && editingOriginProjectId.value !== projectId.value
+  );
   return (
+    contractChanged ||
+    projectChanged ||
     number.value.trim() !== savedNumber.trim() ||
     amount.value.trim() !== savedAmount.trim() ||
     currentFileIds !== savedFileIds
@@ -882,6 +984,10 @@ function save(submit: boolean) {
       number: number.value, amountYuan: amount.value, fileIds: attachments.value.map(file => file.fileId)
     }, selected.value);
     selected.value = saved;
+    editingOriginProjectId.value = projectId.value;
+    lastSelectedProjectId = projectId.value;
+    lastSelectedContractKey = `${saved.contractKind}:${saved.contractId}`;
+    attachments.value = [...(saved.attachments ?? [])];
     if (submit) {
       selected.value = await submitSignedSettlement(projectId.value, saved);
       settlementLeaveGuard.markSubmitted();

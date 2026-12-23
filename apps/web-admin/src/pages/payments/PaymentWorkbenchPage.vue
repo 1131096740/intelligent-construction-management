@@ -67,9 +67,15 @@
       <header class="section-heading">
         <div>
           <h2 id="create-payment-title">
-            新建付款申请
+            {{ editingPayment ? `编辑付款申请草稿（${editingPayment.code}）` : "新建付款申请" }}
           </h2>
-          <p>带 * 的字段为必填项；提交失败不会清空已录入内容。</p>
+          <p>
+            {{
+              editingPayment
+                ? "可修改项目、合同、付款来源、结算依据、金额与说明；可先保存草稿，核对无误后再提交审批。"
+                : "带 * 的字段为必填项；提交失败不会清空已录入内容。"
+            }}
+          </p>
         </div>
         <t-tag variant="outline">
           金额单位：元
@@ -530,6 +536,7 @@
         <span :class="{ 'create-actions__blocked': Boolean(submitDisabledReason) }">{{ submitDisabledReason || "信息已具备，可以提交并完成最终校验。" }}</span>
       </div>
       <t-button
+        v-if="!editingPayment"
         variant="outline"
         :disabled="createBusy"
         @click="requestBackToLedger"
@@ -537,7 +544,24 @@
         放弃填写
       </t-button>
       <t-button
-        v-if="draftEnabled"
+        v-else
+        variant="outline"
+        :disabled="createBusy"
+        @click="router.push(`/付款管理/${encodeURIComponent(editingPayment.code)}`)"
+      >
+        返回付款详情
+      </t-button>
+      <t-button
+        v-if="editingPayment"
+        variant="outline"
+        :loading="draftSaveBusy"
+        :disabled="createBusy || Boolean(submitDisabledReason)"
+        @click="saveEditingPaymentDraft"
+      >
+        保存草稿
+      </t-button>
+      <t-button
+        v-else-if="draftEnabled"
         variant="outline"
         :loading="formDraft.status.value === 'saving'"
         :disabled="createBusy || formDraft.status.value === 'conflict'"
@@ -548,13 +572,25 @@
       <t-button
         theme="primary"
         :loading="createBusy"
-        :disabled="Boolean(submitDisabledReason)"
+        :disabled="draftSaveBusy || Boolean(submitDisabledReason)"
         @click="submitCreatePayment"
       >
-        创建付款申请
+        {{ editingPayment ? "保存并提交审批" : "创建付款申请" }}
       </t-button>
     </footer>
     </template>
+
+    <t-dialog
+      v-model:visible="bindingSwitchDialogVisible"
+      header="确认切换付款绑定依据"
+      :confirm-btn="{ content: '确认切换', theme: 'warning' }"
+      cancel-btn="取消"
+      @confirm="confirmPendingBindingSwitch"
+      @close="cancelPendingBindingSwitch"
+      @cancel="cancelPendingBindingSwitch"
+    >
+      <p>切换项目、合同或付款来源将清空与原绑定冲突的结算、付款阶段或付款主体信息，并按新依据重算可付额度，确认切换？</p>
+    </t-dialog>
 
     <SensitiveActionDialog
       v-model="advanceWarningDialogVisible"
@@ -589,7 +625,10 @@ import {
   fetchContractPaymentApplication,
   fetchPaymentCreateCapability,
   fetchPaymentContractOptions,
+  fetchPaymentDetail,
   fetchProjects,
+  reviseAndSubmitPaymentRequest,
+  savePaymentRequestDraft,
   type AffiliateContractPaymentApplicationReadModel,
   type ProjectOptionReadModel
 } from "../../api/core-flow-read.api";
@@ -616,7 +655,7 @@ import {
 import type { PaymentConfirmationSummaryItem } from "../../components/payment-confirmation-summary.config";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
@@ -670,7 +709,17 @@ const paymentPlanEntryLocation = computed(() => {
   return createForm.projectId ? { path, query: { projectId: createForm.projectId } } : path;
 });
 const createBusy = ref(false);
+const draftSaveBusy = ref(false);
 const previewBusy = ref(false);
+const editPaymentId = computed(
+  () => readSingleRouteQuery(route.query, "editPaymentId") || readSingleRouteQuery(route.query, "resubmitPaymentId")
+);
+const editingPayment = ref<{ id: string; code: string; expectedUpdatedAt: string } | null>(null);
+const bindingSwitchDialogVisible = ref(false);
+const pendingBindingSwitch = ref<{
+  kind: "project" | "contract" | "source";
+  value: string;
+} | null>(null);
 const message = ref("");
 const messageState = ref<"success" | "error" | "info">("info");
 const messageErrorSource = ref<"projects" | "contracts" | "preview" | "submit">("projects");
@@ -691,7 +740,9 @@ const allowNavigation = ref(false);
 const draftListPanelRef = ref<InstanceType<typeof JgFormDraftListPanel> | null>(null);
 const draftRecheckWarnings = ref<string[]>([]);
 const projectsInitialized = ref(false);
-const draftEnabled = computed(() => !readSingleRouteQuery(route.query, "resubmitPaymentId"));
+const draftEnabled = computed(
+  () => !editPaymentId.value
+);
 const createForm = reactive({
   projectId: "",
   contractOptionValue: "",
@@ -1706,7 +1757,19 @@ function clearPaymentPreview() {
   createForm.paymentTermsStageId = "";
 }
 
-function clearContractSelectionState() {
+function clearContractSelectionState(bypassConfirmOrEvent?: unknown) {
+  const bypassConfirm = bypassConfirmOrEvent === true;
+  if (
+    !bypassConfirm &&
+    editingPayment.value &&
+    lastConfirmedEditContractOption &&
+    createForm.contractOptionValue !== lastConfirmedEditContractOption
+  ) {
+    pendingBindingSwitch.value = { kind: "contract", value: createForm.contractOptionValue };
+    createForm.contractOptionValue = lastConfirmedEditContractOption;
+    bindingSwitchDialogVisible.value = true;
+    return;
+  }
   clearPaymentPreview();
   createForm.paymentMatter = "";
   createForm.amountCalculationExplanation = "";
@@ -1720,6 +1783,7 @@ function clearContractSelectionState() {
       contractPaymentRoute.value === "generic_direct"
         ? "affiliate_direct_payment"
         : "affiliate_settlement_fact";
+    syncConfirmedEditBindings();
     void loadAffiliatePaymentPreview();
     return;
   }
@@ -1731,13 +1795,27 @@ function clearContractSelectionState() {
     : contractPaymentRoute.value === "settlement_required" && !hasPayableLegacySettlement
       ? "signed_settlement"
       : "settlement";
+  syncConfirmedEditBindings();
   void loadSignedSettlementBasis();
 }
 
-function clearSourceState() {
+function clearSourceState(bypassConfirmOrEvent?: unknown) {
+  const bypassConfirm = bypassConfirmOrEvent === true;
+  if (
+    !bypassConfirm &&
+    editingPayment.value &&
+    lastConfirmedEditSourceType &&
+    createForm.sourceType !== lastConfirmedEditSourceType
+  ) {
+    pendingBindingSwitch.value = { kind: "source", value: createForm.sourceType };
+    createForm.sourceType = lastConfirmedEditSourceType;
+    bindingSwitchDialogVisible.value = true;
+    return;
+  }
   clearPaymentPreview();
   createForm.settlementOptionValue = "";
   createForm.paymentTermsStageId = "";
+  syncConfirmedEditBindings();
   if (isAffiliateContractFact.value) {
     if (createForm.sourceType === "signed_settlement") {
       createForm.signedSettlementId =
@@ -1853,11 +1931,23 @@ async function loadProjects() {
   }
 }
 
-async function loadPaymentContracts() {
+async function loadPaymentContracts(bypassConfirmOrEvent?: unknown) {
+  const bypassConfirm = bypassConfirmOrEvent === true;
+  if (
+    !bypassConfirm &&
+    editingPayment.value &&
+    lastConfirmedEditProjectId &&
+    createForm.projectId !== lastConfirmedEditProjectId
+  ) {
+    pendingBindingSwitch.value = { kind: "project", value: createForm.projectId };
+    createForm.projectId = lastConfirmedEditProjectId;
+    bindingSwitchDialogVisible.value = true;
+    return;
+  }
   contracts.value = [];
   contractsLoadError.value = false;
   createForm.contractOptionValue = "";
-  clearContractSelectionState();
+  clearContractSelectionState(true);
   if (!createForm.projectId) return;
   loadingContracts.value = true;
   message.value = "";
@@ -1923,11 +2013,195 @@ async function confirmAdvanceWarningSubmit() {
   await executeCreatePayment();
 }
 
+let lastConfirmedEditProjectId = "";
+let lastConfirmedEditContractOption = "";
+let lastConfirmedEditSourceType: PaymentCreateSourceType = "contract_due";
+
+function syncConfirmedEditBindings() {
+  lastConfirmedEditProjectId = createForm.projectId;
+  lastConfirmedEditContractOption = createForm.contractOptionValue;
+  lastConfirmedEditSourceType = createForm.sourceType;
+}
+
+function cancelPendingBindingSwitch() {
+  bindingSwitchDialogVisible.value = false;
+  pendingBindingSwitch.value = null;
+}
+
+function confirmPendingBindingSwitch() {
+  const pending = pendingBindingSwitch.value;
+  bindingSwitchDialogVisible.value = false;
+  pendingBindingSwitch.value = null;
+  if (!pending) return;
+  if (pending.kind === "project") {
+    createForm.projectId = pending.value;
+    syncConfirmedEditBindings();
+    void loadPaymentContracts(true);
+  } else if (pending.kind === "contract") {
+    createForm.contractOptionValue = pending.value;
+    clearContractSelectionState(true);
+  } else if (pending.kind === "source") {
+    createForm.sourceType = pending.value as PaymentCreateSourceType;
+    clearSourceState(true);
+  }
+}
+
+async function loadEditingPaymentContext(paymentId: string) {
+  try {
+    const detail = await fetchPaymentDetail(paymentId);
+    const rev = detail.revisionSubmissionContext as
+      | (NonNullable<typeof detail.revisionSubmissionContext> & {
+          projectId?: string;
+          sourceType?: PaymentCreateSourceType;
+          paymentSubjectType?: "our_company" | "affiliate";
+          contractId?: string | null;
+          contractVersionId?: string | null;
+          paymentTermsVersionId?: string | null;
+          paymentTermsStageId?: string | null;
+          settlementId?: string | null;
+          signedSettlementId?: string | null;
+          affiliateContractFactId?: string | null;
+          affiliateSettlementFactId?: string | null;
+          contractDueBasis?: string | null;
+        })
+      | undefined;
+    if (!rev) {
+      message.value = "该付款申请当前不在可编辑草稿或退回修订状态，请返回详情核对。";
+      messageState.value = "info";
+      return;
+    }
+    const displayCode =
+      (detail as { code?: string }).code ?? detail.title ?? detail.id;
+    editingPayment.value = {
+      id: detail.id,
+      code: displayCode,
+      expectedUpdatedAt: rev.expectedUpdatedAt
+    };
+    createForm.code = displayCode;
+    if (rev.projectId) {
+      createForm.projectId = rev.projectId;
+      await loadPaymentContracts(true);
+    }
+    const matchedContract = contracts.value.find((item) => {
+      if (rev.contractVersionId && item.contractVersionId === rev.contractVersionId) return true;
+      if (rev.affiliateContractFactId && item.affiliateContractFactId === rev.affiliateContractFactId) return true;
+      if (rev.contractId && item.contractId === rev.contractId) return true;
+      return false;
+    });
+    if (matchedContract) {
+      createForm.contractOptionValue = contractOptionValue(matchedContract);
+      clearContractSelectionState(true);
+      if (rev.sourceType) {
+        createForm.sourceType = rev.sourceType;
+      }
+      if (rev.settlementId) {
+        const matchedSettlement = matchedContract.settlements.find((s) => s.settlementId === rev.settlementId);
+        if (matchedSettlement) {
+          createForm.settlementOptionValue = matchedSettlement.settlementId;
+        }
+      }
+      if (rev.signedSettlementId) {
+        createForm.signedSettlementId = rev.signedSettlementId;
+      }
+      if (rev.paymentTermsStageId) {
+        createForm.paymentTermsStageId = rev.paymentTermsStageId;
+      }
+      if (rev.affiliateContractFactId) {
+        createForm.affiliateContractFactId = rev.affiliateContractFactId;
+      }
+      if (rev.affiliateSettlementFactId) {
+        createForm.affiliateSettlementFactId = rev.affiliateSettlementFactId;
+      }
+      if (isAffiliateContractFact.value) {
+        await loadAffiliatePaymentPreview({ preserveSelection: true });
+      } else {
+        await loadSignedSettlementBasis();
+      }
+    }
+    createForm.requestedAmountYuan = centsTextToInputYuanText(rev.requestedAmountCents);
+    createForm.paymentMatter = rev.paymentMatter ?? "";
+    createForm.amountCalculationExplanation = rev.amountCalculationExplanation ?? "";
+    syncConfirmedEditBindings();
+  } catch (error) {
+    message.value = formatUnknownApiError(error, "读取待编辑付款申请草稿失败");
+    messageState.value = "error";
+  }
+}
+
+function buildEditingPaymentMutationPayload() {
+  if (!editingPayment.value) return null;
+  const invoiceSummary = formatInvoiceSlotSummary(invoiceSlotDraft.value);
+  const baseExplanation = createForm.amountCalculationExplanation.trim();
+  const mergedExplanation =
+    invoiceSummary && !baseExplanation.includes(invoiceSummary)
+      ? [baseExplanation, invoiceSummary].filter(Boolean).join("；")
+      : createForm.amountCalculationExplanation;
+  const createPayload = buildPaymentCreatePayload(selectedContract.value, selectedSettlement.value, {
+    ...createForm,
+    amountCalculationExplanation: mergedExplanation,
+    textAgreement: textAgreement.value ?? undefined
+  });
+  return {
+    expectedUpdatedAt: editingPayment.value.expectedUpdatedAt,
+    projectId: createForm.projectId,
+    sourceType: createPayload.sourceType,
+    paymentSubjectType: createPayload.paymentSubjectType,
+    contractVersionId: createPayload.contractVersionId ?? null,
+    paymentTermsVersionId: createPayload.paymentTermsVersionId ?? null,
+    paymentTermsStageId: createPayload.paymentTermsStageId ?? null,
+    settlementId: createPayload.settlementId ?? null,
+    signedSettlementId: createPayload.signedSettlementId ?? null,
+    affiliateContractFactId: createPayload.affiliateContractFactId ?? null,
+    affiliateSettlementFactId: createPayload.affiliateSettlementFactId ?? null,
+    expectedAgreementFingerprint: createPayload.expectedAgreementFingerprint,
+    requestedAmountCents: createPayload.requestedAmountCents,
+    paymentMatter: createPayload.paymentMatter,
+    amountCalculationExplanation: createPayload.amountCalculationExplanation
+  };
+}
+
+async function saveEditingPaymentDraft() {
+  if (!editingPayment.value || submitDisabledReason.value || draftSaveBusy.value || createBusy.value) return;
+  const payload = buildEditingPaymentMutationPayload();
+  if (!payload) return;
+  draftSaveBusy.value = true;
+  message.value = "";
+  try {
+    await savePaymentRequestDraft(editingPayment.value.id, payload);
+    const refreshed = await fetchPaymentDetail(editingPayment.value.id);
+    if (refreshed.revisionSubmissionContext?.expectedUpdatedAt) {
+      editingPayment.value = {
+        ...editingPayment.value,
+        expectedUpdatedAt: refreshed.revisionSubmissionContext.expectedUpdatedAt
+      };
+    }
+    messageState.value = "success";
+    message.value = "付款申请草稿已保存，可继续编辑或点击「保存并提交审批」。";
+    await toastSuccess("付款申请草稿已保存");
+  } catch (error) {
+    const reason = formatUnknownApiError(error, "未知错误");
+    messageErrorSource.value = "submit";
+    message.value = `付款申请草稿未保存：${reason}。已保留本页填写内容，请修正后重试。`;
+    messageState.value = "error";
+  } finally {
+    draftSaveBusy.value = false;
+  }
+}
+
 async function executeCreatePayment() {
   if (submitDisabledReason.value) return;
   createBusy.value = true;
   message.value = "";
   try {
+    if (editingPayment.value) {
+      const payload = buildEditingPaymentMutationPayload();
+      if (!payload) return;
+      const revised = await reviseAndSubmitPaymentRequest(editingPayment.value.id, payload);
+      allowNavigation.value = true;
+      await toastSuccess(`付款申请已修改并重新提交审批；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
+      await router.push(`/付款管理/${revised.code}`);
+      return;
+    }
     const invoiceSummary = formatInvoiceSlotSummary(invoiceSlotDraft.value);
     const baseExplanation = createForm.amountCalculationExplanation.trim();
     const mergedExplanation =
@@ -1950,7 +2224,9 @@ async function executeCreatePayment() {
   } catch (error) {
     const reason = formatUnknownApiError(error, "未知错误");
     messageErrorSource.value = "submit";
-    message.value = `付款申请未创建：${reason}。已保留本页填写内容，请修正后再次提交。`;
+    message.value = editingPayment.value
+      ? `付款申请重提失败：${reason}。已保留本页填写内容，请修正后再次提交。`
+      : `付款申请未创建：${reason}。已保留本页填写内容，请修正后再次提交。`;
     messageState.value = "error";
   } finally {
     createBusy.value = false;
@@ -1978,6 +2254,10 @@ onMounted(async () => {
   if (!canCreatePayment.value) return;
   await loadProjects();
   projectsInitialized.value = true;
+  if (editPaymentId.value) {
+    await loadEditingPaymentContext(editPaymentId.value);
+    return;
+  }
   const initialDraftId = readSingleRouteQuery(route.query, "draftId");
   if (initialDraftId && draftEnabled.value) {
     await formDraft.restoreFromDraftId(initialDraftId);

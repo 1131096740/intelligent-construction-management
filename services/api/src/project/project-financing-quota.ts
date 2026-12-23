@@ -7,6 +7,7 @@ import {
 import { Prisma, type ProjectFinancingQuota } from "@prisma/client";
 import { canPerform } from "@jiangkong/shared-domain";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
+import { assertCanWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import {
@@ -14,6 +15,12 @@ import {
   hasAnyBusinessFileBinding
 } from "../file/file-business-binding";
 import { dbMoneyToBigInt, moneyCentsToApi } from "../money/decimal-money";
+import type {
+  AbandonProjectQuotaDto,
+  ResubmitProjectFinancingQuotaDto,
+  UpdateProjectFinancingQuotaDraftDto,
+  WithdrawProjectQuotaDto
+} from "./dto/project-quota-draft.dto";
 import type { RequestProjectFinancingQuotaDto } from "./dto/request-project-financing-quota.dto";
 import type { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-financing-quota.dto";
 import {
@@ -616,4 +623,367 @@ export async function terminateProjectFinancingQuota(
     }
     throw error;
   }
+}
+
+export async function withdrawProjectFinancingQuota(
+  deps: Pick<ProjectDependencies, "audit" | "prisma">,
+  projectId: string,
+  quotaId: string,
+  actorUserId: string,
+  input: WithdrawProjectQuotaDto = {}
+) {
+  const reason = input?.reason?.trim() || null;
+  return deps.prisma.$transaction(async (tx) => {
+    const project = await lockActiveProjectForFinancingQuotaMutation(tx, projectId);
+    if (!project) {
+      throw new NotFoundException("项目不存在或已停用");
+    }
+    const quota = await lockProjectFinancingQuotaForReview(tx, projectId, quotaId);
+    if (!quota) {
+      throw new NotFoundException("项目垫资额度不存在");
+    }
+    if (quota.status !== "approval_pending") {
+      throw new ConflictException("当前项目垫资额度状态不可撤回");
+    }
+    if (quota.requestedByUserId !== actorUserId) {
+      throw new ForbiddenException("只有发起人可以撤回项目垫资额度审批");
+    }
+    const approvalInstances = await lockProjectFinancingQuotaApprovalInstances(tx, quota.id);
+    const activeInstance = approvalInstances.find(
+      (item) => item.status === "in_progress" || item.status === "approval_pending"
+    );
+    if (!activeInstance) {
+      throw new ConflictException("项目垫资额度审批实例不存在或已结束");
+    }
+    await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, activeInstance);
+
+    await tx.approvalInstance.update({
+      where: { id: activeInstance.id },
+      data: { status: "withdrawn" }
+    });
+    await tx.approvalActionLog.create({
+      data: {
+        approvalInstanceId: activeInstance.id,
+        actorUserId,
+        action: "withdraw",
+        comment: reason,
+        metadata: {
+          nodeIndex: 0,
+          projectId,
+          quotaId: quota.id
+        } as Prisma.InputJsonValue
+      }
+    });
+    const updated = await tx.projectFinancingQuota.update({
+      where: { id: quota.id },
+      data: { status: "draft" }
+    });
+    await deps.audit.record(tx, {
+      actorUserId,
+      action: "project.financing_quota.withdraw",
+      businessType: "project_financing_quota",
+      businessId: quota.id,
+      metadata: {
+        projectId,
+        approvalInstanceId: activeInstance.id,
+        reason
+      }
+    });
+    return {
+      id: updated.id,
+      projectId: updated.projectId,
+      status: updated.status,
+      approvalInstanceId: activeInstance.id
+    };
+  });
+}
+
+export async function updateProjectFinancingQuotaDraft(
+  deps: Pick<ProjectDependencies, "audit" | "prisma">,
+  projectId: string,
+  quotaId: string,
+  actorUserId: string,
+  input: UpdateProjectFinancingQuotaDraftDto
+) {
+  const amountCents = normalizePositiveMoneyCents(
+    input.amountCents,
+    "项目垫资额度金额必须大于零"
+  );
+  const reason = requiredTrimmed(input.reason, "项目垫资额度申请原因必填");
+  const validUntil =
+    input.validUntil === undefined || input.validUntil === null || input.validUntil === ""
+      ? null
+      : parseProjectFinancingQuotaValidUntil(
+          input.validUntil,
+          "项目垫资额度有效期无效"
+        );
+  return deps.prisma.$transaction(async (tx) => {
+    const project = await lockActiveProjectForFinancingQuotaMutation(tx, projectId);
+    if (!project) {
+      throw new NotFoundException("项目不存在或已停用");
+    }
+    const quota = await lockProjectFinancingQuotaForReview(tx, projectId, quotaId);
+    if (!quota) {
+      throw new NotFoundException("项目垫资额度不存在");
+    }
+    if (quota.status !== "draft") {
+      throw new ConflictException("只有草稿状态的项目垫资额度可以编辑");
+    }
+    if (quota.requestedByUserId !== actorUserId) {
+      throw new ForbiddenException("只有发起人可以编辑项目垫资额度草稿");
+    }
+    if (validUntil && validUntil.getTime() <= Date.now()) {
+      throw new BadRequestException("项目垫资额度有效期必须晚于当前时间");
+    }
+
+    let attachmentFileId = quota.attachmentFileId;
+    let attachmentFileSha256Snapshot = quota.attachmentFileSha256Snapshot ?? "";
+    const nextFileId = input.attachmentFileId?.trim();
+    if (nextFileId && nextFileId !== quota.attachmentFileId) {
+      await acquireFileBusinessBindingTransactionLock(tx);
+      const file = await lockProjectFinancingQuotaAttachment(tx, nextFileId);
+      if (!file) throw new NotFoundException("项目垫资额度附件不存在");
+      if (file.uploadedByUserId !== actorUserId) {
+        throw new BadRequestException("项目垫资额度附件必须由申请人本人上传");
+      }
+      if (file.storageStatus !== "active") {
+        throw new BadRequestException("项目垫资额度附件尚未完成存储");
+      }
+      if (!isLowercaseSha256(file.contentSha256)) {
+        throw new BadRequestException("项目垫资额度附件缺少有效 SHA-256");
+      }
+      if (await hasAnyBusinessFileBinding(tx, [nextFileId])) {
+        throw new ConflictException("项目垫资额度附件已绑定其他业务事实");
+      }
+      attachmentFileId = nextFileId;
+      attachmentFileSha256Snapshot = file.contentSha256;
+    }
+
+    const requestedByRoleKey =
+      quota.requestedByRoleKey === "finance_director" ||
+      quota.requestedByRoleKey === "finance_accountant" ||
+      quota.requestedByRoleKey === "finance_staff"
+        ? quota.requestedByRoleKey
+        : "finance_accountant";
+    const requestFingerprint = projectFinancingQuotaRequestFingerprint({
+      projectId,
+      actorUserId,
+      requestedByRoleKey,
+      amountCents: moneyCentsToApi(amountCents),
+      reason,
+      validUntil: validUntil?.toISOString() ?? null,
+      attachmentFileId,
+      attachmentFileSha256Snapshot
+    });
+
+    const updated = await tx.projectFinancingQuota.update({
+      where: { id: quota.id },
+      data: {
+        amountCents,
+        reason,
+        validUntil,
+        attachmentFileId,
+        attachmentFileSha256Snapshot: attachmentFileSha256Snapshot || quota.attachmentFileSha256Snapshot,
+        requestFingerprint
+      }
+    });
+    await deps.audit.record(tx, {
+      actorUserId,
+      action: "project.financing_quota.draft_update",
+      businessType: "project_financing_quota",
+      businessId: quota.id,
+      metadata: {
+        projectId,
+        amountCents: moneyCentsToApi(amountCents),
+        reason,
+        validUntil: validUntil?.toISOString() ?? null,
+        attachmentFileId
+      }
+    });
+    return {
+      id: updated.id,
+      projectId: updated.projectId,
+      status: updated.status,
+      amountCents: moneyCentsToApi(dbMoneyToBigInt(updated.amountCents, "项目垫资额度")),
+      reason: updated.reason,
+      validUntil: updated.validUntil?.toISOString() ?? null
+    };
+  });
+}
+
+export async function resubmitProjectFinancingQuota(
+  deps: Pick<ProjectDependencies, "approvalNotifications" | "audit" | "prisma">,
+  projectId: string,
+  quotaId: string,
+  actorUserId: string,
+  input: ResubmitProjectFinancingQuotaDto = {}
+) {
+  let noticeQueued = false;
+  const result = await deps.prisma.$transaction(async (tx) => {
+    const project = await lockActiveProjectForFinancingQuotaMutation(tx, projectId);
+    if (!project) {
+      throw new NotFoundException("项目不存在或已停用");
+    }
+    const quota = await lockProjectFinancingQuotaForReview(tx, projectId, quotaId);
+    if (!quota) {
+      throw new NotFoundException("项目垫资额度不存在");
+    }
+    if (quota.status !== "draft") {
+      throw new ConflictException("只有草稿状态的项目垫资额度可以重新提交");
+    }
+    if (quota.requestedByUserId !== actorUserId) {
+      throw new ForbiddenException("只有发起人可以重新提交项目垫资额度");
+    }
+
+    const amountCents =
+      input.amountCents !== undefined
+        ? normalizePositiveMoneyCents(input.amountCents, "项目垫资额度金额必须大于零")
+        : dbMoneyToBigInt(quota.amountCents, "项目垫资额度");
+    const reason =
+      input.reason !== undefined
+        ? requiredTrimmed(input.reason, "项目垫资额度申请原因必填")
+        : quota.reason;
+    const validUntil =
+      input.validUntil === undefined
+        ? quota.validUntil
+        : input.validUntil === null || input.validUntil === ""
+          ? null
+          : parseProjectFinancingQuotaValidUntil(input.validUntil, "项目垫资额度有效期无效");
+    if (validUntil && validUntil.getTime() <= Date.now()) {
+      throw new BadRequestException("项目垫资额度有效期必须晚于当前时间");
+    }
+
+    let attachmentFileId = quota.attachmentFileId;
+    let attachmentFileSha256Snapshot = quota.attachmentFileSha256Snapshot ?? "";
+    const nextFileId = input.attachmentFileId?.trim();
+    if (nextFileId && nextFileId !== quota.attachmentFileId) {
+      await acquireFileBusinessBindingTransactionLock(tx);
+      const file = await lockProjectFinancingQuotaAttachment(tx, nextFileId);
+      if (!file) throw new NotFoundException("项目垫资额度附件不存在");
+      if (file.uploadedByUserId !== actorUserId) {
+        throw new BadRequestException("项目垫资额度附件必须由申请人本人上传");
+      }
+      if (file.storageStatus !== "active") {
+        throw new BadRequestException("项目垫资额度附件尚未完成存储");
+      }
+      if (!isLowercaseSha256(file.contentSha256)) {
+        throw new BadRequestException("项目垫资额度附件缺少有效 SHA-256");
+      }
+      if (await hasAnyBusinessFileBinding(tx, [nextFileId])) {
+        throw new ConflictException("项目垫资额度附件已绑定其他业务事实");
+      }
+      attachmentFileId = nextFileId;
+      attachmentFileSha256Snapshot = file.contentSha256;
+    }
+
+    const requestedByRoleKey =
+      quota.requestedByRoleKey === "finance_director" ||
+      quota.requestedByRoleKey === "finance_accountant" ||
+      quota.requestedByRoleKey === "finance_staff"
+        ? quota.requestedByRoleKey
+        : "finance_accountant";
+    const requestFingerprint = projectFinancingQuotaRequestFingerprint({
+      projectId,
+      actorUserId,
+      requestedByRoleKey,
+      amountCents: moneyCentsToApi(amountCents),
+      reason,
+      validUntil: validUntil?.toISOString() ?? null,
+      attachmentFileId,
+      attachmentFileSha256Snapshot
+    });
+
+    const updated = await tx.projectFinancingQuota.update({
+      where: { id: quota.id },
+      data: {
+        status: "approval_pending",
+        amountCents,
+        reason,
+        validUntil,
+        attachmentFileId,
+        attachmentFileSha256Snapshot: attachmentFileSha256Snapshot || quota.attachmentFileSha256Snapshot,
+        requestFingerprint
+      }
+    });
+    const round = await tx.approvalInstance.create({
+      data: {
+        flowType: "project_financing_quota.approve",
+        businessType: "project_financing_quota",
+        businessId: quota.id,
+        status: "in_progress",
+        currentNodeIndex: 0,
+        frozenNodes:
+          PROJECT_FINANCING_QUOTA_SERIAL_APPROVAL_NODES as unknown as Prisma.InputJsonValue,
+        applicantUserId: actorUserId
+      }
+    });
+    await deps.audit.record(tx, {
+      actorUserId,
+      action: "project.financing_quota.resubmit",
+      businessType: "project_financing_quota",
+      businessId: quota.id,
+      metadata: {
+        projectId,
+        approvalInstanceId: round.id,
+        amountCents: moneyCentsToApi(amountCents),
+        reason,
+        validUntil: validUntil?.toISOString() ?? null,
+        attachmentFileId
+      }
+    });
+    noticeQueued = (await deps.approvalNotifications?.queue(tx, round.id, actorUserId)) ?? false;
+    return {
+      id: updated.id,
+      projectId: updated.projectId,
+      status: updated.status,
+      approvalInstanceId: round.id
+    };
+  });
+  if (noticeQueued) void deps.approvalNotifications?.afterCommit();
+  return result;
+}
+
+export async function abandonProjectFinancingQuota(
+  deps: Pick<ProjectDependencies, "audit" | "prisma">,
+  projectId: string,
+  quotaId: string,
+  actorUserId: string,
+  input: AbandonProjectQuotaDto = {}
+) {
+  const reason = input?.reason?.trim() || null;
+  return deps.prisma.$transaction(async (tx) => {
+    const project = await lockActiveProjectForFinancingQuotaMutation(tx, projectId);
+    if (!project) {
+      throw new NotFoundException("项目不存在或已停用");
+    }
+    const quota = await lockProjectFinancingQuotaForReview(tx, projectId, quotaId);
+    if (!quota) {
+      throw new NotFoundException("项目垫资额度不存在");
+    }
+    if (quota.status !== "draft") {
+      throw new ConflictException("只有草稿状态的项目垫资额度可以放弃");
+    }
+    if (quota.requestedByUserId !== actorUserId) {
+      throw new ForbiddenException("只有发起人可以放弃项目垫资额度草稿");
+    }
+    const updated = await tx.projectFinancingQuota.update({
+      where: { id: quota.id },
+      data: { status: "abandoned" }
+    });
+    await deps.audit.record(tx, {
+      actorUserId,
+      action: "project.financing_quota.abandon",
+      businessType: "project_financing_quota",
+      businessId: quota.id,
+      metadata: {
+        projectId,
+        reason
+      }
+    });
+    return {
+      id: updated.id,
+      projectId: updated.projectId,
+      status: updated.status
+    };
+  });
 }

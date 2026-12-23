@@ -5,23 +5,31 @@ import type { UploadFile } from "tdesign-vue-next";
 import {
   TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS,
   type TemporaryAdvanceExpenseCategoryCode,
+  type TemporaryContractAdvanceCreateOptionsReadModel,
   type TemporaryContractAdvanceDetailReadModel,
   type TemporaryContractAdvancePendingDutyReadModel
 } from "@jiangkong/shared-domain";
 import {
   abandonTemporaryContractAdvance,
+  abandonTemporaryContractAdvanceExpenseConversion,
   bindTemporaryContractAdvanceToContract,
+  fetchTemporaryContractAdvanceCreateOptions,
   fetchTemporaryContractAdvanceDetail,
   recordTemporaryContractAdvanceExecution,
   recordTemporaryContractAdvanceRefund,
   requestTemporaryContractAdvanceExpenseConversion,
+  resubmitTemporaryContractAdvanceExpenseConversion,
   reviewTemporaryContractAdvanceApproval,
   reviewTemporaryContractAdvanceExpenseConversion,
   reviseTemporaryContractAdvance,
+  saveTemporaryContractAdvanceDraft,
+  updateTemporaryContractAdvanceExpenseConversionDraft,
   uploadTemporaryContractAdvanceAttachment,
   uploadTemporaryContractAdvanceVoucher,
-  withdrawTemporaryContractAdvanceApproval
+  withdrawTemporaryContractAdvanceApproval,
+  withdrawTemporaryContractAdvanceExpenseConversion
 } from "../../api/temporary-contract-advance.api";
+import { listBusinessParties } from "../../api/contract-workbench.api";
 import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
@@ -149,6 +157,7 @@ function statusTagTheme(status: string): "default" | "primary" | "warning" | "da
   switch (status) {
     case "approval_pending":
       return "primary";
+    case "draft":
     case "returned_for_revision":
     case "approved_pending_payment":
     case "partially_paid":
@@ -180,6 +189,9 @@ async function loadDetail() {
     const data = await fetchTemporaryContractAdvanceDetail(advanceId.value);
     detail.value = data;
     syncFormDefaults(data);
+    if (data.capabilities?.canRevise && !reviseCreateOptionsLoaded.value) {
+      void loadReviseReferenceOptions();
+    }
   } catch (error) {
     loadError.value = formatUnknownApiError(error, "加载待补合同暂付款详情失败");
   } finally {
@@ -189,7 +201,14 @@ async function loadDetail() {
 
 function syncFormDefaults(data: TemporaryContractAdvanceDetailReadModel) {
   const today = formatBeijingDate(new Date());
-  // Revise defaults
+  // Revise defaults (all fields editable in draft / returned_for_revision)
+  reviseProjectId.value = data.item.projectId;
+  revisePayerCompanyId.value = data.item.payerCompanyEntityId;
+  revisePayeePartyId.value = data.item.payeeBusinessPartyId ?? "";
+  revisePayeeName.value = data.item.payeeNameSnapshot;
+  revisePayeeCreditCode.value = data.item.payeeCreditCodeSnapshot ?? "";
+  revisePayeeBankName.value = data.payeeBankName ?? "";
+  revisePayeeBankAccount.value = data.payeeBankAccount ?? "";
   reviseSummary.value = data.item.expectedContractSummary;
   reviseUrgencyReason.value = data.item.urgencyReason;
   reviseExpectedSignDate.value = data.item.expectedSignDate;
@@ -329,25 +348,142 @@ const refundVoucherGalleryMap = computed<Record<string, InlineFileGalleryItem[]>
 });
 
 // ------------------------------------------------------------------
-// Revise & Abandon (when returned_for_revision)
+// Revise, Save Draft & Abandon (when draft or returned_for_revision)
 // ------------------------------------------------------------------
+const reviseCreateOptions = ref<TemporaryContractAdvanceCreateOptionsReadModel>({ projects: [] });
+const reviseCreateOptionsLoaded = ref(false);
+const revisePartyOptions = ref<Array<{ id: string; name: string; unifiedSocialCreditCode?: string | null }>>([]);
+const reviseProjectId = ref("");
+const revisePayerCompanyId = ref("");
+const revisePayeePartyId = ref("");
+const revisePayeeName = ref("");
+const revisePayeeCreditCode = ref("");
+const revisePayeeBankName = ref("");
+const revisePayeeBankAccount = ref("");
 const reviseSummary = ref("");
 const reviseUrgencyReason = ref("");
 const reviseExpectedSignDate = ref("");
 const reviseAmountYuan = ref("");
 const reviseAttachments = ref<Array<{ id: string; originalName: string }>>([]);
 const reviseUploading = ref(false);
+const reviseSavingDraft = ref(false);
 const reviseSubmitting = ref(false);
+const projectSwitchDialogVisible = ref(false);
+const pendingReviseProjectId = ref("");
+
+const reviseProjectOptions = computed(() => {
+  const options = reviseCreateOptions.value.projects.map((project) => ({
+    label: `${project.code} ${project.name}`,
+    value: project.id
+  }));
+  if (item.value && !options.some((opt) => opt.value === item.value!.projectId)) {
+    options.unshift({
+      label: `${item.value.projectCode} ${item.value.projectName}`.trim(),
+      value: item.value.projectId
+    });
+  }
+  return options;
+});
+
+const reviseCompanyOptions = computed(() => {
+  const targetProject = reviseCreateOptions.value.projects.find(
+    (project) => project.id === reviseProjectId.value
+  );
+  const options = (targetProject?.participatingCompanies ?? []).map((company) => ({
+    label: company.name,
+    value: company.companyEntityId
+  }));
+  if (
+    item.value &&
+    reviseProjectId.value === item.value.projectId &&
+    !options.some((opt) => opt.value === item.value!.payerCompanyEntityId)
+  ) {
+    options.unshift({
+      label: item.value.payerCompanyNameSnapshot,
+      value: item.value.payerCompanyEntityId
+    });
+  }
+  return options;
+});
+
+async function loadReviseReferenceOptions() {
+  try {
+    const [optionsRes, partiesRes] = await Promise.all([
+      fetchTemporaryContractAdvanceCreateOptions().catch(() => ({ projects: [] })),
+      listBusinessParties().catch(() => [])
+    ]);
+    reviseCreateOptions.value = optionsRes;
+    revisePartyOptions.value = Array.isArray(partiesRes)
+      ? partiesRes.flatMap((row) => {
+          if (!row || typeof row !== "object") return [];
+          const record = row as Record<string, unknown>;
+          if (typeof record.id !== "string" || typeof record.name !== "string") return [];
+          return [{
+            id: record.id,
+            name: record.name,
+            unifiedSocialCreditCode:
+              typeof record.unifiedSocialCreditCode === "string"
+                ? record.unifiedSocialCreditCode
+                : null
+          }];
+        })
+      : [];
+    reviseCreateOptionsLoaded.value = true;
+  } catch {
+    // 静默兜底，保留当前字段快照可编辑
+  }
+}
+
+function handleReviseProjectChange(nextValue: string | number | boolean) {
+  const nextProjectId = String(nextValue ?? "");
+  if (!nextProjectId || nextProjectId === reviseProjectId.value) return;
+  pendingReviseProjectId.value = nextProjectId;
+  projectSwitchDialogVisible.value = true;
+}
+
+function cancelReviseProjectSwitch() {
+  projectSwitchDialogVisible.value = false;
+  pendingReviseProjectId.value = "";
+}
+
+function confirmReviseProjectSwitch() {
+  const nextProjectId = pendingReviseProjectId.value;
+  projectSwitchDialogVisible.value = false;
+  pendingReviseProjectId.value = "";
+  if (!nextProjectId) return;
+  reviseProjectId.value = nextProjectId;
+  const targetProject = reviseCreateOptions.value.projects.find(
+    (project) => project.id === nextProjectId
+  );
+  const companies = targetProject?.participatingCompanies ?? [];
+  if (!companies.some((c) => c.companyEntityId === revisePayerCompanyId.value)) {
+    revisePayerCompanyId.value = companies[0]?.companyEntityId ?? "";
+  }
+}
+
+function handleRevisePartySelect(value: string | number | boolean) {
+  const nextId = String(value ?? "");
+  revisePayeePartyId.value = nextId;
+  if (!nextId) return;
+  const party = revisePartyOptions.value.find((item) => item.id === nextId);
+  if (party) {
+    revisePayeeName.value = party.name;
+    if (party.unifiedSocialCreditCode) {
+      revisePayeeCreditCode.value = party.unifiedSocialCreditCode;
+    }
+  }
+}
 
 async function handleReviseAttachmentUpload(files: UploadFile[]) {
   if (!capabilities.value?.canRevise || !files.length || !item.value) return;
   reviseUploading.value = true;
   clearFeedback();
   try {
+    const uploadProjectId = reviseProjectId.value || item.value.projectId;
     for (const file of files) {
       if (!file.raw) continue;
       const uploaded = await uploadTemporaryContractAdvanceAttachment(
-        item.value.projectId,
+        uploadProjectId,
         file.raw,
         file.name || file.raw.name || "急付附件"
       );
@@ -362,27 +498,83 @@ async function handleReviseAttachmentUpload(files: UploadFile[]) {
   }
 }
 
-async function submitRevision() {
-  if (!capabilities.value?.canRevise || !item.value) return;
-  clearFeedback();
+function buildRevisePayload(): {
+  expectedUpdatedAt: string;
+  projectId: string;
+  payerCompanyEntityId: string;
+  payeeBusinessPartyId: string | null;
+  payeeName: string;
+  payeeCreditCode: string | null;
+  payeeBankName: string | null;
+  payeeBankAccount: string | null;
+  expectedContractSummary: string;
+  urgencyReason: string;
+  expectedSignDate: string;
+  requestedAmountCents: string;
+  attachmentFileIds: string[];
+} | null {
+  if (!item.value) return null;
   let requestedAmountCents: string;
   try {
     requestedAmountCents = yuanTextToCentsText(reviseAmountYuan.value.trim());
     if (BigInt(requestedAmountCents) <= 0n) throw new Error("申请金额必须大于 0 元");
   } catch (error) {
     feedbackError.value = formatUnknownApiError(error, "请填写正确的申请金额");
-    return;
+    return null;
   }
+  const projectId = reviseProjectId.value.trim() || item.value.projectId;
+  const payerCompanyEntityId = revisePayerCompanyId.value.trim() || item.value.payerCompanyEntityId;
+  const payeeName = revisePayeeName.value.trim();
+  if (!payerCompanyEntityId) {
+    feedbackError.value = "请选择我方付款主体公司";
+    return null;
+  }
+  if (!payeeName) {
+    feedbackError.value = "请填写收款方名称";
+    return null;
+  }
+  return {
+    expectedUpdatedAt: item.value.updatedAt,
+    projectId,
+    payerCompanyEntityId,
+    payeeBusinessPartyId: revisePayeePartyId.value.trim() || null,
+    payeeName,
+    payeeCreditCode: revisePayeeCreditCode.value.trim() || null,
+    payeeBankName: revisePayeeBankName.value.trim() || null,
+    payeeBankAccount: revisePayeeBankAccount.value.trim() || null,
+    expectedContractSummary: reviseSummary.value.trim(),
+    urgencyReason: reviseUrgencyReason.value.trim(),
+    expectedSignDate: reviseExpectedSignDate.value.trim(),
+    requestedAmountCents,
+    attachmentFileIds: reviseAttachments.value.map((a) => a.id)
+  };
+}
+
+async function saveDraftRevision() {
+  if (!capabilities.value?.canRevise || !item.value) return;
+  clearFeedback();
+  const payload = buildRevisePayload();
+  if (!payload) return;
+  reviseSavingDraft.value = true;
+  try {
+    await saveTemporaryContractAdvanceDraft(item.value.id, payload);
+    feedbackSuccess.value = "待补合同暂付款草稿已保存。";
+    await loadDetail();
+  } catch (error) {
+    feedbackError.value = formatUnknownApiError(error, "保存草稿失败");
+  } finally {
+    reviseSavingDraft.value = false;
+  }
+}
+
+async function submitRevision() {
+  if (!capabilities.value?.canRevise || !item.value) return;
+  clearFeedback();
+  const payload = buildRevisePayload();
+  if (!payload) return;
   reviseSubmitting.value = true;
   try {
-    await reviseTemporaryContractAdvance(item.value.id, {
-      expectedUpdatedAt: item.value.updatedAt,
-      expectedContractSummary: reviseSummary.value.trim(),
-      urgencyReason: reviseUrgencyReason.value.trim(),
-      expectedSignDate: reviseExpectedSignDate.value.trim(),
-      requestedAmountCents,
-      attachmentFileIds: reviseAttachments.value.map((a) => a.id)
-    });
+    await reviseTemporaryContractAdvance(item.value.id, payload);
     feedbackSuccess.value = "已重新提交四级特批审批。";
     await loadDetail();
   } catch (error) {
@@ -539,18 +731,194 @@ async function submitMainApproval(values: { reason: string; password: string }) 
 }
 
 const withdrawSubmitting = ref(false);
+const withdrawDialogVisible = ref(false);
+const withdrawReason = ref("");
+
+function openWithdrawApprovalDialog() {
+  if (!approval.value?.canWithdraw || withdrawSubmitting.value) return;
+  withdrawReason.value = "";
+  withdrawDialogVisible.value = true;
+}
+
 async function handleWithdrawApproval() {
   if (!item.value || !approval.value || !approval.value.canWithdraw) return;
   clearFeedback();
   withdrawSubmitting.value = true;
   try {
-    await withdrawTemporaryContractAdvanceApproval(item.value.id, approval.value.instanceId);
-    feedbackSuccess.value = "已撤回审批，单据退回为待修订状态。";
+    await withdrawTemporaryContractAdvanceApproval(
+      item.value.id,
+      approval.value.instanceId,
+      withdrawReason.value.trim() || undefined
+    );
+    withdrawDialogVisible.value = false;
+    withdrawReason.value = "";
+    feedbackSuccess.value = "已撤回审批并退回草稿，可修改后重新提交。";
     await loadDetail();
   } catch (error) {
     feedbackError.value = formatUnknownApiError(error, "撤回审批失败");
   } finally {
     withdrawSubmitting.value = false;
+  }
+}
+
+type ExpenseConversionItemWithDraftFlags = ExpenseConversionItem & {
+  canWithdrawApproval?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandonDraft?: boolean;
+  approval?: (NonNullable<ExpenseConversionItem["approval"]> & { canWithdraw?: boolean }) | undefined;
+};
+
+const expenseWithdrawDialogVisible = ref(false);
+const expenseWithdrawTarget = ref<ExpenseConversionItemWithDraftFlags | null>(null);
+const expenseWithdrawReason = ref("");
+const expenseDraftDialogVisible = ref(false);
+const expenseDraftTarget = ref<ExpenseConversionItemWithDraftFlags | null>(null);
+const expenseDraftAmountYuan = ref("");
+const expenseDraftCategoryCode = ref<TemporaryAdvanceExpenseCategoryCode>(
+  TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS[0].value
+);
+const expenseDraftReason = ref("");
+const expenseAbandonDialogVisible = ref(false);
+const expenseAbandonTarget = ref<ExpenseConversionItemWithDraftFlags | null>(null);
+const expenseAbandonReason = ref("");
+const expenseDraftActionBusy = ref(false);
+
+function canWithdrawExpenseConversion(conv: ExpenseConversionItem): boolean {
+  const extended = conv as ExpenseConversionItemWithDraftFlags;
+  return Boolean(extended.canWithdrawApproval ?? extended.approval?.canWithdraw);
+}
+
+function canEditExpenseConversionDraft(conv: ExpenseConversionItem): boolean {
+  const extended = conv as ExpenseConversionItemWithDraftFlags;
+  return Boolean(extended.canEditDraft);
+}
+
+function canAbandonExpenseConversionDraft(conv: ExpenseConversionItem): boolean {
+  const extended = conv as ExpenseConversionItemWithDraftFlags;
+  return Boolean(extended.canAbandonDraft);
+}
+
+function openExpenseWithdrawDialog(conv: ExpenseConversionItem) {
+  expenseWithdrawTarget.value = conv as ExpenseConversionItemWithDraftFlags;
+  expenseWithdrawReason.value = "";
+  expenseWithdrawDialogVisible.value = true;
+}
+
+async function confirmExpenseWithdraw() {
+  if (!item.value || !expenseWithdrawTarget.value || expenseDraftActionBusy.value) return;
+  clearFeedback();
+  expenseDraftActionBusy.value = true;
+  try {
+    await withdrawTemporaryContractAdvanceExpenseConversion(
+      item.value.id,
+      expenseWithdrawTarget.value.id,
+      expenseWithdrawReason.value.trim() ? { reason: expenseWithdrawReason.value.trim() } : {}
+    );
+    expenseWithdrawDialogVisible.value = false;
+    expenseWithdrawTarget.value = null;
+    expenseWithdrawReason.value = "";
+    feedbackSuccess.value = "已撤回转无合同费用审批并退回草稿。";
+    await loadDetail();
+  } catch (error) {
+    feedbackError.value = formatUnknownApiError(error, "撤回转无合同费用审批失败");
+  } finally {
+    expenseDraftActionBusy.value = false;
+  }
+}
+
+function openExpenseDraftDialog(conv: ExpenseConversionItem) {
+  expenseDraftTarget.value = conv as ExpenseConversionItemWithDraftFlags;
+  expenseDraftAmountYuan.value = centsToPlainYuan(conv.amountCents);
+  expenseDraftCategoryCode.value = conv.costCategoryCode as TemporaryAdvanceExpenseCategoryCode;
+  expenseDraftReason.value = conv.reason;
+  expenseDraftDialogVisible.value = true;
+}
+
+async function submitExpenseDraftEdit(resubmit: boolean) {
+  if (!item.value || !expenseDraftTarget.value || expenseDraftActionBusy.value) return;
+  clearFeedback();
+  let amountCents: string;
+  try {
+    amountCents = yuanTextToCentsText(expenseDraftAmountYuan.value.trim());
+    if (BigInt(amountCents) <= 0n) throw new Error("转费用金额必须大于 0 元");
+  } catch (error) {
+    feedbackError.value = formatUnknownApiError(error, "请填写正确的转费用金额");
+    return;
+  }
+  const reason = expenseDraftReason.value.trim();
+  if (!reason) {
+    feedbackError.value = "请填写转为无合同费用的原因";
+    return;
+  }
+  expenseDraftActionBusy.value = true;
+  try {
+    if (resubmit) {
+      await resubmitTemporaryContractAdvanceExpenseConversion(
+        item.value.id,
+        expenseDraftTarget.value.id,
+        {
+          expectedConversionUpdatedAt: expenseDraftTarget.value.updatedAt,
+          amountCents,
+          costCategoryCode: expenseDraftCategoryCode.value,
+          reason
+        }
+      );
+      feedbackSuccess.value = "转无合同费用草稿已重新提交审批。";
+    } else {
+      await updateTemporaryContractAdvanceExpenseConversionDraft(
+        item.value.id,
+        expenseDraftTarget.value.id,
+        {
+          expectedConversionUpdatedAt: expenseDraftTarget.value.updatedAt,
+          amountCents,
+          costCategoryCode: expenseDraftCategoryCode.value,
+          reason
+        }
+      );
+      feedbackSuccess.value = "转无合同费用草稿已保存。";
+    }
+    expenseDraftDialogVisible.value = false;
+    expenseDraftTarget.value = null;
+    await loadDetail();
+  } catch (error) {
+    feedbackError.value = formatUnknownApiError(
+      error,
+      resubmit ? "重新提交转无合同费用失败" : "保存转无合同费用草稿失败"
+    );
+  } finally {
+    expenseDraftActionBusy.value = false;
+  }
+}
+
+function openExpenseAbandonDialog(conv: ExpenseConversionItem) {
+  expenseAbandonTarget.value = conv as ExpenseConversionItemWithDraftFlags;
+  expenseAbandonReason.value = "";
+  expenseAbandonDialogVisible.value = true;
+}
+
+async function confirmExpenseAbandon() {
+  if (!item.value || !expenseAbandonTarget.value || expenseDraftActionBusy.value) return;
+  clearFeedback();
+  expenseDraftActionBusy.value = true;
+  try {
+    await abandonTemporaryContractAdvanceExpenseConversion(
+      item.value.id,
+      expenseAbandonTarget.value.id,
+      {
+        expectedConversionUpdatedAt: expenseAbandonTarget.value.updatedAt,
+        ...(expenseAbandonReason.value.trim() ? { reason: expenseAbandonReason.value.trim() } : {})
+      }
+    );
+    expenseAbandonDialogVisible.value = false;
+    expenseAbandonTarget.value = null;
+    expenseAbandonReason.value = "";
+    feedbackSuccess.value = "已放弃该转无合同费用草稿。";
+    await loadDetail();
+  } catch (error) {
+    feedbackError.value = formatUnknownApiError(error, "放弃转无合同费用草稿失败");
+  } finally {
+    expenseDraftActionBusy.value = false;
   }
 }
 
@@ -1370,13 +1738,76 @@ onMounted(() => {
         </div>
       </t-card>
 
-      <!-- Returned for Revision Panel -->
+      <!-- Draft / Returned for Revision Panel (Full-Field Editable) -->
       <t-card
         v-if="capabilities?.canRevise || capabilities?.canAbandon"
         :bordered="true"
-        title="退回修订与重新提交"
+        :title="String(item.status) === 'draft' ? '草稿编辑与重新提交' : '退回修订与重新提交'"
       >
         <div class="panel-form">
+          <div class="two-col">
+            <div class="field-group">
+              <span class="field-label">所属项目 <b aria-hidden="true">*</b></span>
+              <t-select
+                :model-value="reviseProjectId"
+                :options="reviseProjectOptions"
+                :disabled="reviseSavingDraft || reviseSubmitting"
+                @change="handleReviseProjectChange"
+              />
+            </div>
+            <div class="field-group">
+              <span class="field-label">我方付款主体公司 <b aria-hidden="true">*</b></span>
+              <t-select
+                v-model="revisePayerCompanyId"
+                :options="reviseCompanyOptions"
+                :disabled="reviseSavingDraft || reviseSubmitting"
+              />
+            </div>
+          </div>
+          <div class="field-group">
+            <span class="field-label">从合作单位档案选择收款方（可选）</span>
+            <t-select
+              :model-value="revisePayeePartyId"
+              filterable
+              clearable
+              placeholder="可搜索合作单位自动带出，或直接在下方手填"
+              :options="revisePartyOptions.map((party) => ({ label: party.name, value: party.id }))"
+              :disabled="reviseSavingDraft || reviseSubmitting"
+              @change="handleRevisePartySelect"
+            />
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <span class="field-label">收款方名称 <b aria-hidden="true">*</b></span>
+              <t-input
+                v-model="revisePayeeName"
+                :maxlength="120"
+              />
+            </div>
+            <div class="field-group">
+              <span class="field-label">统一社会信用代码（可选）</span>
+              <t-input
+                v-model="revisePayeeCreditCode"
+                :maxlength="64"
+              />
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <span class="field-label">收款开户行（可选）</span>
+              <t-input
+                v-model="revisePayeeBankName"
+                :maxlength="120"
+              />
+            </div>
+            <div class="field-group">
+              <span class="field-label">收款银行账号（可选）</span>
+              <t-input
+                v-model="revisePayeeBankAccount"
+                :maxlength="64"
+              />
+            </div>
+          </div>
           <div class="field-group">
             <span class="field-label">拟签合同事项</span>
             <t-input v-model="reviseSummary" />
@@ -1440,8 +1871,18 @@ onMounted(() => {
           <div class="action-row">
             <t-button
               v-if="capabilities?.canRevise"
+              variant="outline"
+              :loading="reviseSavingDraft"
+              :disabled="reviseSubmitting"
+              @click="saveDraftRevision"
+            >
+              保存草稿
+            </t-button>
+            <t-button
+              v-if="capabilities?.canRevise"
               theme="primary"
               :loading="reviseSubmitting"
+              :disabled="reviseSavingDraft"
               @click="submitRevision"
             >
               保存修改并重新提交四级特批
@@ -1569,18 +2010,14 @@ onMounted(() => {
             v-if="approval.canWithdraw"
             class="action-row"
           >
-            <t-popconfirm
-              content="确认撤回当前审批并退回为待修订状态？"
+            <t-button
               theme="warning"
-              @confirm="handleWithdrawApproval"
+              variant="outline"
+              :loading="withdrawSubmitting"
+              @click="openWithdrawApprovalDialog"
             >
-              <t-button
-                variant="outline"
-                :loading="withdrawSubmitting"
-              >
-                撤回审批（退回修订）
-              </t-button>
-            </t-popconfirm>
+              撤回审批
+            </t-button>
           </div>
         </div>
       </t-card>
@@ -2108,6 +2545,42 @@ onMounted(() => {
                   </t-button>
                 </div>
               </div>
+
+              <div
+                v-if="canWithdrawExpenseConversion(conv) || canEditExpenseConversionDraft(conv) || canAbandonExpenseConversionDraft(conv)"
+                class="action-row"
+              >
+                <t-button
+                  v-if="canWithdrawExpenseConversion(conv)"
+                  theme="warning"
+                  variant="outline"
+                  size="small"
+                  :disabled="expenseDraftActionBusy"
+                  @click="openExpenseWithdrawDialog(conv)"
+                >
+                  撤回审批
+                </t-button>
+                <t-button
+                  v-if="canEditExpenseConversionDraft(conv)"
+                  theme="primary"
+                  variant="outline"
+                  size="small"
+                  :disabled="expenseDraftActionBusy"
+                  @click="openExpenseDraftDialog(conv)"
+                >
+                  编辑草稿
+                </t-button>
+                <t-button
+                  v-if="canAbandonExpenseConversionDraft(conv)"
+                  theme="danger"
+                  variant="outline"
+                  size="small"
+                  :disabled="expenseDraftActionBusy"
+                  @click="openExpenseAbandonDialog(conv)"
+                >
+                  放弃申请
+                </t-button>
+              </div>
             </div>
           </div>
         </div>
@@ -2115,6 +2588,144 @@ onMounted(() => {
     </template>
 
     <!-- Sensitive Confirmation Dialogs -->
+    <t-dialog
+      v-model:visible="projectSwitchDialogVisible"
+      header="确认切换所属项目"
+      :confirm-btn="{ content: '确认切换', theme: 'warning' }"
+      cancel-btn="取消"
+      @confirm="confirmReviseProjectSwitch"
+      @close="cancelReviseProjectSwitch"
+      @cancel="cancelReviseProjectSwitch"
+    >
+      <p>切换所属项目将重置我方付款主体公司并按新项目重验权限，原已上传的急付依据附件将保留，确认切换？</p>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="withdrawDialogVisible"
+      header="撤回待补合同暂付款审批"
+      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: withdrawSubmitting }"
+      cancel-btn="取消"
+      @confirm="handleWithdrawApproval"
+      @close="withdrawDialogVisible = false"
+      @cancel="withdrawDialogVisible = false"
+    >
+      <div class="panel-form">
+        <p>撤回后本申请将退回草稿状态，您可修改项目、收款方、金额等全部信息后重新提交。</p>
+        <div class="field-group">
+          <span class="field-label">撤回原因（选填）</span>
+          <t-textarea
+            v-model="withdrawReason"
+            :maxlength="500"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可留空"
+          />
+        </div>
+      </div>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="expenseWithdrawDialogVisible"
+      header="撤回转无合同费用审批"
+      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: expenseDraftActionBusy }"
+      cancel-btn="取消"
+      @confirm="confirmExpenseWithdraw"
+      @close="expenseWithdrawDialogVisible = false"
+      @cancel="expenseWithdrawDialogVisible = false"
+    >
+      <div class="panel-form">
+        <p>撤回后该转无合同费用申请将退回草稿状态，释放占用的可核销余额，可编辑后重新提交或放弃。</p>
+        <div class="field-group">
+          <span class="field-label">撤回原因（选填）</span>
+          <t-textarea
+            v-model="expenseWithdrawReason"
+            :maxlength="500"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可留空"
+          />
+        </div>
+      </div>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="expenseDraftDialogVisible"
+      header="编辑转无合同费用草稿"
+      :footer="false"
+      @close="expenseDraftDialogVisible = false"
+    >
+      <div class="panel-form">
+        <div class="field-group">
+          <span class="field-label">转费用金额（元） <b aria-hidden="true">*</b></span>
+          <JgMoneyInput
+            v-model="expenseDraftAmountYuan"
+            unit="yuan"
+            aria-label="转费用金额"
+            required
+          />
+        </div>
+        <div class="field-group">
+          <span class="field-label">无合同项目费用类别 <b aria-hidden="true">*</b></span>
+          <t-select
+            v-model="expenseDraftCategoryCode"
+            :options="TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS"
+          />
+        </div>
+        <div class="field-group">
+          <span class="field-label">转无合同费用原因 <b aria-hidden="true">*</b></span>
+          <t-textarea
+            v-model="expenseDraftReason"
+            :maxlength="500"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+          />
+        </div>
+        <div class="action-row">
+          <t-button
+            variant="outline"
+            :loading="expenseDraftActionBusy"
+            @click="submitExpenseDraftEdit(false)"
+          >
+            保存草稿
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="expenseDraftActionBusy"
+            @click="submitExpenseDraftEdit(true)"
+          >
+            保存并重新提交
+          </t-button>
+          <t-button
+            variant="text"
+            :disabled="expenseDraftActionBusy"
+            @click="expenseDraftDialogVisible = false"
+          >
+            取消
+          </t-button>
+        </div>
+      </div>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="expenseAbandonDialogVisible"
+      header="放弃转无合同费用草稿"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: expenseDraftActionBusy }"
+      cancel-btn="取消"
+      @confirm="confirmExpenseAbandon"
+      @close="expenseAbandonDialogVisible = false"
+      @cancel="expenseAbandonDialogVisible = false"
+    >
+      <div class="panel-form">
+        <p>放弃后该转无合同费用草稿将终结，不可再编辑或重新提交，确认放弃？</p>
+        <div class="field-group">
+          <span class="field-label">放弃原因（选填）</span>
+          <t-textarea
+            v-model="expenseAbandonReason"
+            :maxlength="500"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可留空"
+          />
+        </div>
+      </div>
+    </t-dialog>
+
     <SensitiveActionDialog
       v-model="abandonDialogVisible"
       title="确认放弃未签合同急付申请"

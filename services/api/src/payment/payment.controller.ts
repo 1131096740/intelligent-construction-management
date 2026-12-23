@@ -9,6 +9,7 @@ import {
   Get,
   Optional,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -45,7 +46,10 @@ import { RecordFinanceRecordDto } from "./dto/record-finance-record.dto";
 import { RecordPaymentPdfArchiveDto } from "./dto/record-payment-pdf-archive.dto";
 import { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import { ReviewPaymentApprovalDto } from "./dto/review-payment-approval.dto";
-import { RevisePaymentRequestDto } from "./dto/revise-payment-request.dto";
+import {
+  RevisePaymentRequestDto,
+  SavePaymentRequestDraftDto
+} from "./dto/revise-payment-request.dto";
 import { WithdrawPaymentRemainderDto } from "./dto/withdraw-payment-remainder.dto";
 import { WithdrawPaymentApprovalDto } from "./dto/withdraw-payment-approval.dto";
 import { PaymentReadService } from "./payment-read.service";
@@ -200,6 +204,16 @@ export class PaymentController {
     @Body() body: ReviewPaymentApprovalDto
   ) {
     return this.payments.reviewApproval(paymentId, user.id, body);
+  }
+
+  @Patch(":paymentId/draft")
+  @RequireProjectRole("payment.create")
+  saveDraft(
+    @Param("paymentId") paymentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: SavePaymentRequestDraftDto
+  ) {
+    return this.payments.saveDraft(paymentId, user.id, body);
   }
 
   @Post(":paymentId/revision-submission")

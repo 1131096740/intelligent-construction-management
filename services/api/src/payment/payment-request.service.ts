@@ -54,7 +54,10 @@ import type { RecordFinanceRecordDto } from "./dto/record-finance-record.dto";
 import type { RecordPaymentPdfArchiveDto } from "./dto/record-payment-pdf-archive.dto";
 import type { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import type { ReviewPaymentApprovalDto } from "./dto/review-payment-approval.dto";
-import type { RevisePaymentRequestDto } from "./dto/revise-payment-request.dto";
+import type {
+  RevisePaymentRequestDto,
+  SavePaymentRequestDraftDto
+} from "./dto/revise-payment-request.dto";
 import {
   OperationalWriteFreezeService
 } from "../operational-write-freeze/operational-write-freeze.service";
@@ -81,7 +84,12 @@ import { getOutboundLoanOffsetOptions } from "./payment-outbound-loan-offset";
 import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { BankFeeService } from "../fund-account/bank-fee.service";
 import { paymentPrismaErrorCode } from "./payment-request-execution-receipt";
-import { createPaymentRequest, reviseAndSubmit, withdrawRemainder } from "./payment-request-submission";
+import {
+  createPaymentRequest,
+  reviseAndSubmit,
+  savePaymentRequestDraft,
+  withdrawRemainder
+} from "./payment-request-submission";
 
 @Injectable()
 export class PaymentRequestService {
@@ -155,6 +163,10 @@ export class PaymentRequestService {
 
   async create(input: CreatePaymentRequestDto, applicantUserId?: string) {
     return createPaymentRequest(this.dependencies, input, applicantUserId);
+  }
+
+  async saveDraft(paymentId: string, actorUserId: string, input: SavePaymentRequestDraftDto) {
+    return savePaymentRequestDraft(this.dependencies, paymentId, actorUserId, input);
   }
 
   async reviseAndSubmit(paymentId: string, actorUserId: string, input: RevisePaymentRequestDto) {

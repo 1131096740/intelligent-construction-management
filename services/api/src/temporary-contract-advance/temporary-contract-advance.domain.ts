@@ -95,6 +95,7 @@ export const ACTIVE_CONTRACT_ADVANCE_BINDABLE_STATUSES: readonly TemporaryContra
 ];
 
 export function statusLabelOfTemporaryAdvance(status: string): string {
+  if (status === "draft") return "草稿";
   return (
     TEMPORARY_CONTRACT_ADVANCE_STATUS_LABELS[status as TemporaryContractAdvanceStatus] ?? status
   );

@@ -84,14 +84,19 @@ import { lockContractAdvancePaymentRows } from "../payment/payment-request-capac
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import type {
   AbandonTemporaryContractAdvanceDto,
+  AbandonTemporaryContractAdvanceExpenseConversionDto,
   BindTemporaryContractAdvanceContractDto,
   CreateTemporaryContractAdvanceDto,
   RecordTemporaryContractAdvanceExecutionDto,
   RecordTemporaryContractAdvanceRefundDto,
   RequestTemporaryContractAdvanceExpenseConversionDto,
+  ResubmitTemporaryContractAdvanceExpenseConversionDto,
   ReviewTemporaryContractAdvanceApprovalDto,
   ReviewTemporaryContractAdvanceExpenseConversionDto,
-  ReviseTemporaryContractAdvanceDto
+  ReviseTemporaryContractAdvanceDto,
+  SaveTemporaryContractAdvanceDraftDto,
+  UpdateTemporaryContractAdvanceExpenseConversionDraftDto,
+  WithdrawTemporaryContractAdvanceExpenseConversionDto
 } from "./dto/temporary-contract-advance.dto";
 import {
   ACTIVE_CONTRACT_ADVANCE_BINDABLE_STATUSES,
@@ -1140,6 +1145,15 @@ export class TemporaryContractAdvanceService {
           allowReturn: false,
           allowAmountAdjustment: false
         });
+        const isConvApplicant = conv.requestedByUserId === actorUserId;
+        const statusLabel =
+          conv.status === "draft"
+            ? "草稿"
+            : conv.status === "abandoned"
+              ? "已放弃"
+              : (TEMPORARY_ADVANCE_EXPENSE_CONVERSION_STATUS_LABELS[
+                  conv.status as keyof typeof TEMPORARY_ADVANCE_EXPENSE_CONVERSION_STATUS_LABELS
+                ] ?? conv.status);
         return {
           id: conv.id,
           code: conv.code,
@@ -1148,15 +1162,16 @@ export class TemporaryContractAdvanceService {
           costCategoryLabel: expenseCategoryLabelOf(conv.costCategoryCode),
           reason: conv.reason,
           status: conv.status,
-          statusLabel:
-            TEMPORARY_ADVANCE_EXPENSE_CONVERSION_STATUS_LABELS[
-              conv.status as keyof typeof TEMPORARY_ADVANCE_EXPENSE_CONVERSION_STATUS_LABELS
-            ] ?? conv.status,
+          statusLabel,
           requestedByUserId: conv.requestedByUserId,
           requestedByName: userById.get(conv.requestedByUserId) ?? "未知经办人",
           approvedAt: conv.approvedAt ? conv.approvedAt.toISOString() : null,
           createdAt: conv.createdAt.toISOString(),
           updatedAt: conv.updatedAt.toISOString(),
+          canWithdrawApproval: conv.status === "approval_pending" && Boolean(expApproval?.canWithdraw),
+          canEditDraft: conv.status === "draft" && isConvApplicant,
+          canResubmit: conv.status === "draft" && isConvApplicant,
+          canAbandonDraft: conv.status === "draft" && isConvApplicant,
           ...(expApproval
             ? {
                 approval: {
@@ -1168,6 +1183,7 @@ export class TemporaryContractAdvanceService {
                   updatedAt: expApproval.updatedAt,
                   canApprove: expApproval.canApprove,
                   canReject: expApproval.canReject,
+                  canWithdraw: expApproval.canWithdraw,
                   requiresSelfReviewConfirmation: expApproval.requiresSelfReviewConfirmation,
                   pendingDuties: expApproval.pendingDuties,
                   nodes: expApproval.nodes,
@@ -1180,11 +1196,12 @@ export class TemporaryContractAdvanceService {
       approval: approvalView,
       capabilities: {
         canRevise:
-          row.status === "returned_for_revision" &&
+          (row.status === "draft" || row.status === "returned_for_revision") &&
           row.applicantUserId === actorUserId &&
           canPerform("temporary_contract_advance.create", actorRoles),
         canAbandon:
-          row.status === "returned_for_revision" && row.applicantUserId === actorUserId,
+          (row.status === "draft" || row.status === "returned_for_revision") &&
+          row.applicantUserId === actorUserId,
         canExecute,
         executionMode: canExecute ? companyExecutionCapability.executionMode : null,
         requiresDirectorProxyReason: canExecute
@@ -1386,21 +1403,282 @@ export class TemporaryContractAdvanceService {
     });
   }
 
+  private async resolveMutableAdvanceFields(
+    tx: Prisma.TransactionClient,
+    current: {
+      id: string;
+      projectId: string;
+      payerCompanyEntityId: string;
+      payerCompanyEntityVersionId: string;
+      payerCompanyNameSnapshot: string;
+      payerCompanyCreditCodeSnapshot: string;
+      payeeBusinessPartyId: string | null;
+      payeeBusinessPartyVersionId: string | null;
+      payeeNameSnapshot: string;
+      payeeNormalizedName: string;
+      payeeCreditCodeSnapshot: string | null;
+      payeeBankName: string | null;
+      payeeBankAccount: string | null;
+    },
+    actorUserId: string,
+    input: ReviseTemporaryContractAdvanceDto,
+    options: { requireFutureSignDate: boolean }
+  ) {
+    const requestedAmountCents = parsePositiveCents(input.requestedAmountCents, "申请金额");
+    const expectedSignDate = options.requireFutureSignDate
+      ? parseExpectedSignDateForSubmission(input.expectedSignDate)
+      : (() => {
+          try {
+            return parseChinaDateOnlyToUtcMidnight(input.expectedSignDate);
+          } catch (error) {
+            throw new BadRequestException(
+              error instanceof Error ? error.message : "预计补签合同日期格式不正确"
+            );
+          }
+        })();
+
+    const targetProjectId = input.projectId?.trim() || current.projectId;
+    const projectChanged = targetProjectId !== current.projectId;
+    const targetPayerCompanyEntityId =
+      input.payerCompanyEntityId?.trim() || current.payerCompanyEntityId;
+    const payerCompanyChanged =
+      projectChanged || targetPayerCompanyEntityId !== current.payerCompanyEntityId;
+
+    if (projectChanged) {
+      const targetScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+        tx,
+        actorUserId,
+        targetProjectId
+      );
+      const targetRoles = resolveEffectiveRoleKeys(
+        targetScopes.globalRoleKeys,
+        targetScopes.projectRoleKeys
+      );
+      if (!canPerform("temporary_contract_advance.create", targetRoles)) {
+        throw new ForbiddenException("当前账号没有在目标项目发起待补合同暂付款的权限");
+      }
+    }
+
+    const [project] = await tx.$queryRaw<Array<{ id: string; isActive: boolean }>>(Prisma.sql`
+      SELECT "id", "isActive" FROM "Project" WHERE "id" = ${targetProjectId} FOR UPDATE
+    `);
+    if (project && !project.isActive) {
+      throw new BadRequestException("目标所属项目不存在或已停用");
+    }
+
+    let payerCompanyEntityId = current.payerCompanyEntityId;
+    let payerCompanyEntityVersionId = current.payerCompanyEntityVersionId;
+    let payerCompanyNameSnapshot = current.payerCompanyNameSnapshot;
+    let payerCompanyCreditCodeSnapshot = current.payerCompanyCreditCodeSnapshot;
+
+    if (payerCompanyChanged) {
+      const company = await tx.projectParticipatingCompany.findFirst({
+        where: {
+          projectId: targetProjectId,
+          companyEntityId: targetPayerCompanyEntityId,
+          endedAt: null
+        },
+        orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
+      });
+      if (!company || !company.companyCreditCodeSnapshot?.trim()) {
+        throw new BadRequestException("所选我方付款主体公司不是目标项目的有效参与公司");
+      }
+      payerCompanyEntityId = company.companyEntityId;
+      payerCompanyEntityVersionId = company.companyEntityVersionId;
+      payerCompanyNameSnapshot = company.companyNameSnapshot;
+      payerCompanyCreditCodeSnapshot = company.companyCreditCodeSnapshot;
+    }
+
+    let payeeBusinessPartyId = current.payeeBusinessPartyId;
+    let payeeBusinessPartyVersionId = current.payeeBusinessPartyVersionId;
+    let payeeNameSnapshot =
+      input.payeeName !== undefined ? input.payeeName.trim() : current.payeeNameSnapshot;
+    let payeeCreditCodeSnapshot =
+      input.payeeCreditCode !== undefined
+        ? input.payeeCreditCode?.trim().toUpperCase() || null
+        : current.payeeCreditCodeSnapshot;
+
+    if (input.payeeBusinessPartyId !== undefined) {
+      const trimmedPartyId = input.payeeBusinessPartyId?.trim() || "";
+      if (!trimmedPartyId) {
+        payeeBusinessPartyId = null;
+        payeeBusinessPartyVersionId = null;
+      } else {
+        const party = await tx.businessParty.findUnique({
+          where: { id: trimmedPartyId }
+        });
+        if (!party || party.status !== "active") {
+          throw new BadRequestException("所选收款方合作单位不存在或已停用");
+        }
+        const latestVersion = await tx.businessPartyVersion.findFirst({
+          where: { businessPartyId: party.id },
+          orderBy: [{ versionNo: "desc" }]
+        });
+        payeeBusinessPartyId = party.id;
+        payeeBusinessPartyVersionId = latestVersion?.id ?? null;
+        payeeNameSnapshot = party.name;
+        payeeCreditCodeSnapshot =
+          party.unifiedSocialCreditCode?.trim().toUpperCase() || payeeCreditCodeSnapshot;
+      }
+    }
+    if (!payeeNameSnapshot) {
+      throw new BadRequestException("请填写收款方名称");
+    }
+    const payeeNormalizedName = normalizeTemporaryAdvanceCounterpartyName(payeeNameSnapshot);
+    const payeeBankName =
+      input.payeeBankName !== undefined
+        ? input.payeeBankName?.trim() || null
+        : current.payeeBankName;
+    const payeeBankAccount =
+      input.payeeBankAccount !== undefined
+        ? input.payeeBankAccount?.trim() || null
+        : current.payeeBankAccount;
+
+    if (input.attachmentFileIds !== undefined) {
+      const nextIds = Array.from(
+        new Set(input.attachmentFileIds.map((fileId) => fileId.trim()).filter(Boolean))
+      );
+      if (!nextIds.length) {
+        throw new BadRequestException("请至少保留 1 份急付依据附件");
+      }
+      const existingAttachments = await tx.temporaryContractAdvanceAttachment.findMany({
+        where: { temporaryAdvanceId: current.id },
+        select: { fileId: true }
+      });
+      const existingSet = new Set(existingAttachments.map((item) => item.fileId));
+      const addedIds = nextIds.filter((fileId) => !existingSet.has(fileId));
+      if (addedIds.length) {
+        await this.assertAttachmentsOwnedAndAvailable(tx, addedIds, actorUserId);
+        await tx.temporaryContractAdvanceAttachment.createMany({
+          data: addedIds.map((fileId) => ({
+            temporaryAdvanceId: current.id,
+            fileId,
+            uploadedByUserId: actorUserId
+          }))
+        });
+      }
+      const removedIds = [...existingSet].filter((fileId) => !nextIds.includes(fileId));
+      if (removedIds.length) {
+        await tx.temporaryContractAdvanceAttachment.deleteMany({
+          where: { temporaryAdvanceId: current.id, fileId: { in: removedIds } }
+        });
+      }
+    }
+
+    return {
+      targetProjectId,
+      projectChanged,
+      payerCompanyEntityId,
+      payerCompanyEntityVersionId,
+      payerCompanyNameSnapshot,
+      payerCompanyCreditCodeSnapshot,
+      payeeBusinessPartyId,
+      payeeBusinessPartyVersionId,
+      payeeNameSnapshot,
+      payeeNormalizedName,
+      payeeCreditCodeSnapshot,
+      payeeBankName,
+      payeeBankAccount,
+      expectedContractSummary: input.expectedContractSummary.trim(),
+      urgencyReason: input.urgencyReason.trim(),
+      expectedSignDate,
+      requestedAmountCents
+    };
+  }
+
+  async saveDraft(
+    id: string,
+    actorUserId: string,
+    input: SaveTemporaryContractAdvanceDraftDto
+  ) {
+    const expectedUpdatedAt = parseExpectedDate(input.expectedUpdatedAt, "单据更新时间");
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const current = await this.lockAdvanceForUpdate(tx, id);
+        if (current.status !== "draft" && current.status !== "returned_for_revision") {
+          throw new ConflictException("只有草稿或退回待修订状态的待补合同暂付款才可以保存草稿");
+        }
+        if (current.applicantUserId !== actorUserId) {
+          throw new ForbiddenException("只有原经办申请人可以编辑草稿");
+        }
+        if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+          throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
+        }
+
+        const resolved = await this.resolveMutableAdvanceFields(
+          tx,
+          current,
+          actorUserId,
+          input,
+          { requireFutureSignDate: false }
+        );
+
+        const updated = await tx.temporaryContractAdvance.update({
+          where: { id: current.id },
+          data: {
+            status: "draft",
+            projectId: resolved.targetProjectId,
+            payerCompanyEntityId: resolved.payerCompanyEntityId,
+            payerCompanyEntityVersionId: resolved.payerCompanyEntityVersionId,
+            payerCompanyNameSnapshot: resolved.payerCompanyNameSnapshot,
+            payerCompanyCreditCodeSnapshot: resolved.payerCompanyCreditCodeSnapshot,
+            payeeBusinessPartyId: resolved.payeeBusinessPartyId,
+            payeeBusinessPartyVersionId: resolved.payeeBusinessPartyVersionId,
+            payeeNameSnapshot: resolved.payeeNameSnapshot,
+            payeeNormalizedName: resolved.payeeNormalizedName,
+            payeeCreditCodeSnapshot: resolved.payeeCreditCodeSnapshot,
+            payeeBankName: resolved.payeeBankName,
+            payeeBankAccount: resolved.payeeBankAccount,
+            expectedContractSummary: resolved.expectedContractSummary,
+            urgencyReason: resolved.urgencyReason,
+            expectedSignDate: resolved.expectedSignDate,
+            requestedAmountCents: resolved.requestedAmountCents,
+            approvedAmountCents: null
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "temporary_contract_advance.save_draft",
+          businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+          businessId: current.id,
+          metadata: {
+            code: current.code,
+            projectId: resolved.targetProjectId,
+            projectChanged: resolved.projectChanged,
+            payerCompanyEntityId: resolved.payerCompanyEntityId,
+            payeeName: resolved.payeeNameSnapshot,
+            requestedAmountCents: moneyCentsToApi(resolved.requestedAmountCents),
+            expectedSignDate: dateOnlyStringFromDbDate(resolved.expectedSignDate)
+          }
+        });
+
+        return {
+          id: updated.id,
+          code: updated.code,
+          status: updated.status,
+          updatedAt: updated.updatedAt.toISOString()
+        };
+      },
+      { label: "temporary_contract_advance.save_draft" }
+    );
+  }
+
   async reviseAndSubmit(
     id: string,
     actorUserId: string,
     input: ReviseTemporaryContractAdvanceDto
   ) {
     const expectedUpdatedAt = parseExpectedDate(input.expectedUpdatedAt, "单据更新时间");
-    const requestedAmountCents = parsePositiveCents(input.requestedAmountCents, "申请金额");
-    const expectedSignDate = parseExpectedSignDateForSubmission(input.expectedSignDate);
 
     return withSerializableRetry(
       this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
-        if (current.status !== "returned_for_revision") {
-          throw new ConflictException("只有退回待修订状态的待补合同暂付款才可以修改重提");
+        if (current.status !== "draft" && current.status !== "returned_for_revision") {
+          throw new ConflictException("只有草稿或退回待修订状态的待补合同暂付款才可以修改重提");
         }
         if (current.applicantUserId !== actorUserId) {
           throw new ForbiddenException("只有原经办申请人可以修改并重新提交");
@@ -1409,50 +1687,24 @@ export class TemporaryContractAdvanceService {
           throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
         }
 
-        await tx.$queryRaw(
-          Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${current.projectId} FOR UPDATE`
+        const resolved = await this.resolveMutableAdvanceFields(
+          tx,
+          current,
+          actorUserId,
+          input,
+          { requireFutureSignDate: true }
         );
+
         await this.assertNoSameProjectOverdueForCounterparty(
           tx,
-          current.projectId,
+          resolved.targetProjectId,
           {
-            payeeBusinessPartyId: current.payeeBusinessPartyId,
-            payeeCreditCodeSnapshot: current.payeeCreditCodeSnapshot,
-            payeeNormalizedName: current.payeeNormalizedName
+            payeeBusinessPartyId: resolved.payeeBusinessPartyId,
+            payeeCreditCodeSnapshot: resolved.payeeCreditCodeSnapshot,
+            payeeNormalizedName: resolved.payeeNormalizedName
           },
           current.id
         );
-
-        if (input.attachmentFileIds !== undefined) {
-          const nextIds = Array.from(
-            new Set(input.attachmentFileIds.map((fileId) => fileId.trim()).filter(Boolean))
-          );
-          if (!nextIds.length) {
-            throw new BadRequestException("请至少保留 1 份急付依据附件");
-          }
-          const existingAttachments = await tx.temporaryContractAdvanceAttachment.findMany({
-            where: { temporaryAdvanceId: current.id },
-            select: { fileId: true }
-          });
-          const existingSet = new Set(existingAttachments.map((item) => item.fileId));
-          const addedIds = nextIds.filter((fileId) => !existingSet.has(fileId));
-          if (addedIds.length) {
-            await this.assertAttachmentsOwnedAndAvailable(tx, addedIds, actorUserId);
-            await tx.temporaryContractAdvanceAttachment.createMany({
-              data: addedIds.map((fileId) => ({
-                temporaryAdvanceId: current.id,
-                fileId,
-                uploadedByUserId: actorUserId
-              }))
-            });
-          }
-          const removedIds = [...existingSet].filter((fileId) => !nextIds.includes(fileId));
-          if (removedIds.length) {
-            await tx.temporaryContractAdvanceAttachment.deleteMany({
-              where: { temporaryAdvanceId: current.id, fileId: { in: removedIds } }
-            });
-          }
-        }
 
         const frozenNodes = buildSerialTemporaryAdvanceNodes(
           this.approvalFreeze.freeze(
@@ -1461,19 +1713,36 @@ export class TemporaryContractAdvanceService {
               mode: node.mode,
               roleKeys: [...node.roleKeys]
             })),
-            requestedAmountCents
+            resolved.requestedAmountCents
           )
         );
-        await assertProjectApprovalNodesConfigured(tx, current.projectId, frozenNodes, actorUserId);
+        await assertProjectApprovalNodesConfigured(
+          tx,
+          resolved.targetProjectId,
+          frozenNodes,
+          actorUserId
+        );
 
         const updated = await tx.temporaryContractAdvance.update({
           where: { id: current.id },
           data: {
             status: "approval_pending",
-            expectedContractSummary: input.expectedContractSummary.trim(),
-            urgencyReason: input.urgencyReason.trim(),
-            expectedSignDate,
-            requestedAmountCents,
+            projectId: resolved.targetProjectId,
+            payerCompanyEntityId: resolved.payerCompanyEntityId,
+            payerCompanyEntityVersionId: resolved.payerCompanyEntityVersionId,
+            payerCompanyNameSnapshot: resolved.payerCompanyNameSnapshot,
+            payerCompanyCreditCodeSnapshot: resolved.payerCompanyCreditCodeSnapshot,
+            payeeBusinessPartyId: resolved.payeeBusinessPartyId,
+            payeeBusinessPartyVersionId: resolved.payeeBusinessPartyVersionId,
+            payeeNameSnapshot: resolved.payeeNameSnapshot,
+            payeeNormalizedName: resolved.payeeNormalizedName,
+            payeeCreditCodeSnapshot: resolved.payeeCreditCodeSnapshot,
+            payeeBankName: resolved.payeeBankName,
+            payeeBankAccount: resolved.payeeBankAccount,
+            expectedContractSummary: resolved.expectedContractSummary,
+            urgencyReason: resolved.urgencyReason,
+            expectedSignDate: resolved.expectedSignDate,
+            requestedAmountCents: resolved.requestedAmountCents,
             approvedAmountCents: null
           }
         });
@@ -1497,8 +1766,12 @@ export class TemporaryContractAdvanceService {
           businessId: current.id,
           metadata: {
             code: current.code,
-            requestedAmountCents: moneyCentsToApi(requestedAmountCents),
-            expectedSignDate: dateOnlyStringFromDbDate(expectedSignDate),
+            projectId: resolved.targetProjectId,
+            projectChanged: resolved.projectChanged,
+            payerCompanyEntityId: resolved.payerCompanyEntityId,
+            payeeName: resolved.payeeNameSnapshot,
+            requestedAmountCents: moneyCentsToApi(resolved.requestedAmountCents),
+            expectedSignDate: dateOnlyStringFromDbDate(resolved.expectedSignDate),
             approvalInstanceId: approval.id
           }
         });
@@ -1530,8 +1803,8 @@ export class TemporaryContractAdvanceService {
       this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
-        if (current.status !== "returned_for_revision") {
-          throw new ConflictException("只有退回待修订状态的单据可以放弃");
+        if (current.status !== "draft" && current.status !== "returned_for_revision") {
+          throw new ConflictException("只有草稿或退回待修订状态的单据可以放弃");
         }
         if (current.applicantUserId !== actorUserId) {
           throw new ForbiddenException("只有原经办申请人可以放弃该申请");
@@ -1605,7 +1878,7 @@ export class TemporaryContractAdvanceService {
         });
         const updated = await tx.temporaryContractAdvance.update({
           where: { id: current.id },
-          data: { status: "returned_for_revision", approvedAmountCents: null }
+          data: { status: "draft", approvedAmountCents: null }
         });
         await this.audit.record(tx, {
           actorUserId,
@@ -3479,6 +3752,373 @@ export class TemporaryContractAdvanceService {
       if (noticeQueued) void this.notifications?.afterCommit();
       return result;
     });
+  }
+
+  async withdrawExpenseConversionById(
+    conversionId: string,
+    actorUserId: string,
+    input: WithdrawTemporaryContractAdvanceExpenseConversionDto = {}
+  ) {
+    const conversion = await this.prisma.temporaryContractAdvanceExpenseConversion.findUnique({
+      where: { id: conversionId },
+      select: { temporaryAdvanceId: true }
+    });
+    if (!conversion) {
+      throw new NotFoundException("未找到对应的转无合同费用申请");
+    }
+    return this.withdrawExpenseConversion(
+      conversion.temporaryAdvanceId,
+      conversionId,
+      actorUserId,
+      input
+    );
+  }
+
+  async withdrawExpenseConversion(
+    advanceId: string,
+    conversionId: string,
+    actorUserId: string,
+    input: WithdrawTemporaryContractAdvanceExpenseConversionDto = {}
+  ) {
+    const reason = input?.reason?.trim() || null;
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const current = await this.lockAdvanceForUpdate(tx, advanceId);
+        const conversion = await tx.temporaryContractAdvanceExpenseConversion.findUnique({
+          where: { id: conversionId }
+        });
+        if (!conversion || conversion.temporaryAdvanceId !== current.id) {
+          throw new NotFoundException("未找到对应的转无合同费用申请");
+        }
+        if (conversion.status !== "approval_pending") {
+          throw new ConflictException("当前转无合同费用申请不在审批中，无法撤回");
+        }
+        if (conversion.requestedByUserId !== actorUserId) {
+          throw new ForbiddenException("只有原发起人可以撤回转无合同费用审批");
+        }
+        const approval = await tx.approvalInstance.findFirst({
+          where: {
+            businessType: TEMPORARY_CONTRACT_ADVANCE_EXPENSE_BUSINESS_TYPE,
+            businessId: conversion.id,
+            status: { in: ["in_progress", "approval_pending"] }
+          },
+          orderBy: [{ createdAt: "desc" }]
+        });
+        if (!approval) {
+          throw new ConflictException("未找到进行中的转无合同费用审批轮次");
+        }
+        await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approval);
+
+        await tx.approvalInstance.update({
+          where: { id: approval.id },
+          data: { status: "withdrawn" }
+        });
+        await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: approval.id,
+            actorUserId,
+            approvedRoleKey: "applicant",
+            representedUserId: actorUserId,
+            action: "withdraw",
+            comment: reason ?? "申请人主动撤回转无合同费用审批",
+            metadata: { nodeIndex: approval.currentNodeIndex }
+          }
+        });
+        const updated = await tx.temporaryContractAdvanceExpenseConversion.update({
+          where: { id: conversion.id },
+          data: { status: "draft" }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "temporary_contract_advance.expense_conversion.withdraw",
+          businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+          businessId: current.id,
+          metadata: {
+            code: current.code,
+            conversionId: conversion.id,
+            conversionCode: conversion.code,
+            approvalInstanceId: approval.id,
+            reason
+          }
+        });
+        return {
+          id: updated.id,
+          code: updated.code,
+          status: updated.status,
+          approvalInstanceId: approval.id
+        };
+      },
+      { label: "temporary_contract_advance.withdraw_expense_conversion" }
+    );
+  }
+
+  async updateExpenseConversionDraft(
+    advanceId: string,
+    conversionId: string,
+    actorUserId: string,
+    input: UpdateTemporaryContractAdvanceExpenseConversionDraftDto
+  ) {
+    const amountCents = parsePositiveCents(input.amountCents, "转费用金额");
+    const expectedUpdatedAt = input.expectedConversionUpdatedAt
+      ? parseExpectedDate(input.expectedConversionUpdatedAt, "转费用申请版本")
+      : null;
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const current = await this.lockAdvanceForUpdate(tx, advanceId);
+        const conversion = await tx.temporaryContractAdvanceExpenseConversion.findUnique({
+          where: { id: conversionId }
+        });
+        if (!conversion || conversion.temporaryAdvanceId !== current.id) {
+          throw new NotFoundException("未找到对应的转无合同费用申请");
+        }
+        if (conversion.status !== "draft") {
+          throw new ConflictException("只有草稿状态的转无合同费用申请可以编辑");
+        }
+        if (conversion.requestedByUserId !== actorUserId) {
+          throw new ForbiddenException("只有原发起人可以编辑转无合同费用草稿");
+        }
+        if (expectedUpdatedAt && conversion.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+          throw new ConflictException("转无合同费用申请状态已变化，请刷新后重试");
+        }
+        if (
+          !ACTIVE_CONTRACT_ADVANCE_BINDABLE_STATUSES.includes(
+            current.status as TemporaryContractAdvanceStatus
+          )
+        ) {
+          throw new ConflictException("只有已实付且未核销完的暂付款才能编辑转无合同费用草稿");
+        }
+
+        const pendingExpenseCents = await this.sumPendingExpenseConversionCents(tx, current.id);
+        const balances = computeTemporaryAdvanceBalances(current, pendingExpenseCents);
+        if (amountCents > balances.availableForClosureCents) {
+          throw new BadRequestException(
+            `转费用金额超过当前可用未核销余额，最多可申请 ${formatYuanFromCents(balances.availableForClosureCents)} 元`
+          );
+        }
+
+        const updated = await tx.temporaryContractAdvanceExpenseConversion.update({
+          where: { id: conversion.id },
+          data: {
+            amountCents,
+            costCategoryCode: input.costCategoryCode,
+            reason: input.reason.trim()
+          }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "temporary_contract_advance.expense_conversion.draft_update",
+          businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+          businessId: current.id,
+          metadata: {
+            code: current.code,
+            conversionId: conversion.id,
+            conversionCode: conversion.code,
+            amountCents: moneyCentsToApi(amountCents),
+            costCategoryCode: updated.costCategoryCode
+          }
+        });
+        return {
+          id: updated.id,
+          code: updated.code,
+          status: updated.status,
+          amountCents: moneyCentsToApi(updated.amountCents),
+          costCategoryCode: updated.costCategoryCode,
+          reason: updated.reason,
+          updatedAt: updated.updatedAt.toISOString()
+        };
+      },
+      { label: "temporary_contract_advance.update_expense_conversion_draft" }
+    );
+  }
+
+  async resubmitExpenseConversion(
+    advanceId: string,
+    conversionId: string,
+    actorUserId: string,
+    input: ResubmitTemporaryContractAdvanceExpenseConversionDto = {}
+  ) {
+    const expectedUpdatedAt = input.expectedConversionUpdatedAt
+      ? parseExpectedDate(input.expectedConversionUpdatedAt, "转费用申请版本")
+      : null;
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const current = await this.lockAdvanceForUpdate(tx, advanceId);
+        const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+          tx,
+          actorUserId,
+          current.projectId
+        );
+        const actorRoles = resolveEffectiveRoleKeys(
+          actorScopes.globalRoleKeys,
+          actorScopes.projectRoleKeys
+        );
+        if (!canPerform("temporary_contract_advance.convert_expense", actorRoles)) {
+          throw new ForbiddenException("当前账号没有发起转为无合同费用的权限");
+        }
+        const conversion = await tx.temporaryContractAdvanceExpenseConversion.findUnique({
+          where: { id: conversionId }
+        });
+        if (!conversion || conversion.temporaryAdvanceId !== current.id) {
+          throw new NotFoundException("未找到对应的转无合同费用申请");
+        }
+        if (conversion.status !== "draft") {
+          throw new ConflictException("只有草稿状态的转无合同费用申请可以重新提交");
+        }
+        if (conversion.requestedByUserId !== actorUserId) {
+          throw new ForbiddenException("只有原发起人可以重新提交转无合同费用申请");
+        }
+        if (expectedUpdatedAt && conversion.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+          throw new ConflictException("转无合同费用申请状态已变化，请刷新后重试");
+        }
+        if (
+          !ACTIVE_CONTRACT_ADVANCE_BINDABLE_STATUSES.includes(
+            current.status as TemporaryContractAdvanceStatus
+          )
+        ) {
+          throw new ConflictException("只有已实付且未核销完的暂付款才能重新提交转为无合同费用");
+        }
+
+        const amountCents =
+          input.amountCents !== undefined
+            ? parsePositiveCents(input.amountCents, "转费用金额")
+            : conversion.amountCents;
+        const costCategoryCode = input.costCategoryCode ?? conversion.costCategoryCode;
+        const reason = input.reason !== undefined ? input.reason.trim() : conversion.reason;
+
+        const pendingExpenseCents = await this.sumPendingExpenseConversionCents(tx, current.id);
+        const balances = computeTemporaryAdvanceBalances(current, pendingExpenseCents);
+        if (amountCents > balances.availableForClosureCents) {
+          throw new BadRequestException(
+            `转费用金额超过当前可用未核销余额，最多可申请 ${formatYuanFromCents(balances.availableForClosureCents)} 元`
+          );
+        }
+
+        const frozenNodes = buildSerialTemporaryAdvanceNodes(
+          this.approvalFreeze.freeze(
+            TEMPORARY_ADVANCE_EXPENSE_CONVERSION_NODES.map((node) => ({
+              name: node.name,
+              mode: node.mode,
+              roleKeys: [...node.roleKeys]
+            })),
+            amountCents
+          )
+        );
+        await assertProjectApprovalNodesConfigured(tx, current.projectId, frozenNodes, actorUserId);
+
+        const updated = await tx.temporaryContractAdvanceExpenseConversion.update({
+          where: { id: conversion.id },
+          data: {
+            status: "approval_pending",
+            amountCents,
+            costCategoryCode,
+            reason
+          }
+        });
+        const approval = await tx.approvalInstance.create({
+          data: {
+            businessType: TEMPORARY_CONTRACT_ADVANCE_EXPENSE_BUSINESS_TYPE,
+            businessId: conversion.id,
+            flowType: TEMPORARY_CONTRACT_ADVANCE_EXPENSE_FLOW_TYPE,
+            applicantUserId: actorUserId,
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: frozenNodes as unknown as Prisma.InputJsonValue
+          }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "temporary_contract_advance.expense_conversion.resubmit",
+          businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+          businessId: current.id,
+          metadata: {
+            code: current.code,
+            conversionId: conversion.id,
+            conversionCode: conversion.code,
+            amountCents: moneyCentsToApi(amountCents),
+            costCategoryCode,
+            approvalInstanceId: approval.id
+          }
+        });
+        const noticeQueued = this.notifications
+          ? await this.notifications.queueDuty(tx, { roundId: approval.id, actorUserId })
+          : false;
+        return {
+          result: {
+            id: updated.id,
+            code: updated.code,
+            status: updated.status,
+            amountCents: moneyCentsToApi(updated.amountCents),
+            approvalInstanceId: approval.id
+          },
+          noticeQueued
+        };
+      },
+      { label: "temporary_contract_advance.resubmit_expense_conversion" }
+    ).then(({ result, noticeQueued }) => {
+      if (noticeQueued) void this.notifications?.afterCommit();
+      return result;
+    });
+  }
+
+  async abandonExpenseConversion(
+    advanceId: string,
+    conversionId: string,
+    actorUserId: string,
+    input: AbandonTemporaryContractAdvanceExpenseConversionDto = {}
+  ) {
+    const reason = input?.reason?.trim() || null;
+    const expectedUpdatedAt = input.expectedConversionUpdatedAt
+      ? parseExpectedDate(input.expectedConversionUpdatedAt, "转费用申请版本")
+      : null;
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const current = await this.lockAdvanceForUpdate(tx, advanceId);
+        const conversion = await tx.temporaryContractAdvanceExpenseConversion.findUnique({
+          where: { id: conversionId }
+        });
+        if (!conversion || conversion.temporaryAdvanceId !== current.id) {
+          throw new NotFoundException("未找到对应的转无合同费用申请");
+        }
+        if (conversion.status !== "draft") {
+          throw new ConflictException("只有草稿状态的转无合同费用申请可以放弃");
+        }
+        if (conversion.requestedByUserId !== actorUserId) {
+          throw new ForbiddenException("只有原发起人可以放弃转无合同费用草稿");
+        }
+        if (expectedUpdatedAt && conversion.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+          throw new ConflictException("转无合同费用申请状态已变化，请刷新后重试");
+        }
+        const updated = await tx.temporaryContractAdvanceExpenseConversion.update({
+          where: { id: conversion.id },
+          data: { status: "abandoned" }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "temporary_contract_advance.expense_conversion.abandon",
+          businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+          businessId: current.id,
+          metadata: {
+            code: current.code,
+            conversionId: conversion.id,
+            conversionCode: conversion.code,
+            reason
+          }
+        });
+        return {
+          id: updated.id,
+          code: updated.code,
+          status: updated.status
+        };
+      },
+      { label: "temporary_contract_advance.abandon_expense_conversion" }
+    );
   }
 
   private async lockAdvanceForUpdate(tx: Prisma.TransactionClient, id: string) {

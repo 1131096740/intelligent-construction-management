@@ -23,6 +23,7 @@ import {
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma, type PaymentRequest } from "@prisma/client";
 import {
+  canPerform,
   directPaymentAmountNature,
   isContractSettlementMode,
   isDirectPaymentContract,
@@ -36,7 +37,10 @@ import {
   parseMoneyCentsInput
 } from "../money/decimal-money";
 import type { CreatePaymentRequestDto } from "./dto/create-payment-request.dto";
-import type { RevisePaymentRequestDto } from "./dto/revise-payment-request.dto";
+import type {
+  RevisePaymentRequestDto,
+  SavePaymentRequestDraftDto
+} from "./dto/revise-payment-request.dto";
 import { hasPaymentRevisionBasis, paymentRevisionAction } from "./payment-revision-basis";
 import { ordinaryPaymentSerialNodes } from "./ordinary-payment-parallel";
 import { PaymentCapacity } from "./payment-amount.service";
@@ -100,7 +104,14 @@ type NormalizedCreatePaymentRequest = Omit<CreatePaymentRequestDto, "requestedAm
   requestedAmountCents: bigint;
 };
 
-type PaymentRevision = { draft: PaymentRequest; previousRoundId: string };
+type PaymentRevision = {
+  draft: PaymentRequest;
+  previousRoundId: string | null;
+  mode: "submit" | "save_draft";
+  basisChanged: boolean;
+  expectedProjectId?: string;
+  actorUserId: string;
+};
 
 const MATERIAL_MECHANICAL_PAYMENT_CONTRACT_TYPES = new Set([
   "material_purchase",
@@ -259,17 +270,43 @@ export async function createPaymentRequest(
   return paymentPostResponseToApi(payment);
 }
 
-export async function reviseAndSubmit(
+const EDITABLE_PAYMENT_DRAFT_STATUSES = new Set([
+  "draft",
+  "approval_rejected",
+  "withdrawn"
+]);
+
+function normalizeOptionalIdField(
+  incoming: string | null | undefined,
+  fallback: string | null | undefined
+): string | undefined {
+  if (incoming === undefined) return fallback ?? undefined;
+  const trimmed = incoming?.trim() ?? "";
+  return trimmed || undefined;
+}
+
+async function executePaymentDraftMutation(
   deps: SubmissionDependencies,
   paymentId: string,
   actorUserId: string,
-  input: RevisePaymentRequestDto
+  input: RevisePaymentRequestDto | SavePaymentRequestDraftDto,
+  mode: "submit" | "save_draft"
 ) {
-  if (!deps.prisma) throw new BadRequestException("付款申请重提服务暂不可用");
+  if (!deps.prisma) {
+    throw new BadRequestException(
+      mode === "save_draft" ? "付款申请草稿保存服务暂不可用" : "付款申请重提服务暂不可用"
+    );
+  }
   const expectedUpdatedAt = new Date(input.expectedUpdatedAt);
-  if (Number.isNaN(expectedUpdatedAt.getTime())) throw new BadRequestException("付款申请更新时间不正确，请刷新后重试");
-  const requestedAmountCents = positiveMoneyCents(input.requestedAmountCents, "付款申请金额必须大于 0，请核对后重新填写");
-  const payment = await deps.prisma.$transaction(async tx => {
+  if (Number.isNaN(expectedUpdatedAt.getTime())) {
+    throw new BadRequestException("付款申请更新时间不正确，请刷新后重试");
+  }
+  const requestedAmountCents = positiveMoneyCents(
+    input.requestedAmountCents,
+    "付款申请金额必须大于 0，请核对后重新填写"
+  );
+
+  const payment = await deps.prisma.$transaction(async (tx) => {
     // Match review and execution: lock the payment before the contract capacity path.
     const matches = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "PaymentRequest" WHERE id = ${paymentId} OR code = ${paymentId} ORDER BY id FOR UPDATE
@@ -279,8 +316,14 @@ export async function reviseAndSubmit(
     if (draft?.paymentPlanId) {
       throw new ConflictException("该付款申请属于项目资金计划表统一编报，请在对应项目资金计划表内修改重提");
     }
-    if (!draft || draft.status !== "draft" ||
-        draft.updatedAt.getTime() !== expectedUpdatedAt.getTime() || !hasPaymentRevisionBasis(draft)) {
+    if (
+      !draft ||
+      !EDITABLE_PAYMENT_DRAFT_STATUSES.has(draft.status) ||
+      draft.approvedAmountCents !== null ||
+      draft.paidAmountCents !== 0n ||
+      draft.updatedAt.getTime() !== expectedUpdatedAt.getTime() ||
+      !hasPaymentRevisionBasis(draft)
+    ) {
       throw new ConflictException("付款申请状态、版本或原付款依据已变化，请刷新后重试");
     }
     await tx.$queryRaw`SELECT id FROM "ApprovalInstance" WHERE "businessType" = 'payment_request'
@@ -289,46 +332,173 @@ export async function reviseAndSubmit(
       where: { businessType: "payment_request", businessId: draft.id, flowType: "payment.approve" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }]
     });
-    const revisionAction = paymentRevisionAction(previous);
-    if (!previous || !revisionAction ||
-        await tx.approvalInstance.count({ where: {
-          businessType: "payment_request", businessId: draft.id, flowType: "payment.approve", status: "in_progress"
-        } }) !== 0 ||
-        !await tx.approvalActionLog.findFirst({
+    const inProgressCount = await tx.approvalInstance.count({
+      where: {
+        businessType: "payment_request",
+        businessId: draft.id,
+        flowType: "payment.approve",
+        status: "in_progress"
+      }
+    });
+    if (inProgressCount !== 0) {
+      throw new ConflictException("付款申请当前仍在审批中，请先撤回或等待退回后再修改");
+    }
+    if (!previous) {
+      throw new ConflictException("付款申请缺少退回或撤回待修改记录，请刷新后重试");
+    }
+    if (draft.status === "draft") {
+      const revisionAction = paymentRevisionAction(previous);
+      if (
+        !revisionAction ||
+        !(await tx.approvalActionLog.findFirst({
           where: {
-            approvalInstanceId: previous.id, action: revisionAction,
+            approvalInstanceId: previous.id,
+            action: revisionAction,
             ...(revisionAction === "withdraw" ? { actorUserId: previous.applicantUserId } : {})
           },
           select: { id: true }
-        })) {
-      throw new ConflictException("付款申请缺少退回或撤回待修改记录，请刷新后重试");
+        }))
+      ) {
+        throw new ConflictException("付款申请缺少退回或撤回待修改记录，请刷新后重试");
+      }
+    } else if (draft.status === "approval_rejected" && previous.status !== "rejected" && previous.status !== "returned_to_applicant") {
+      throw new ConflictException("付款申请缺少退回或驳回记录，请刷新后重试");
+    } else if (draft.status === "withdrawn" && previous.status !== "withdrawn") {
+      throw new ConflictException("付款申请缺少撤回记录，请刷新后重试");
     }
-    if (previous.applicantUserId !== actorUserId) throw new ForbiddenException("只有原申请人可以修改并重提付款申请");
+    if (previous.applicantUserId !== actorUserId) {
+      throw new ForbiddenException(
+        mode === "save_draft" ? "只有原申请人可以编辑付款申请草稿" : "只有原申请人可以修改并重提付款申请"
+      );
+    }
     if (await tx.paymentExecution.findFirst({ where: { paymentRequestId: draft.id }, select: { id: true } })) {
-      throw new ConflictException("付款申请已有实付记录，不能作为草稿重提");
+      throw new ConflictException("付款申请已有实付记录，不能作为草稿修改或重提");
     }
     const holds = await financingUsageTotals(tx, draft.id);
     if (holds.occupied > 0n || holds.used > 0n) {
-      throw new ConflictException("原付款申请仍有垫资额度占用或实付，请核对后重提");
+      throw new ConflictException("原付款申请仍有垫资额度占用或实付，请核对后再修改");
     }
 
-    return submitPaymentRequest(deps, tx, {
-      sourceType: draft.sourceType as CreatePaymentRequestDto["sourceType"],
-      code: draft.code, requestedAmountCents,
-      paymentSubjectType: draft.paymentSubjectType as CreatePaymentRequestDto["paymentSubjectType"],
-      settlementId: draft.settlementId ?? undefined,
-      signedSettlementId: draft.signedSettlementId ?? undefined,
-      affiliateContractFactId: draft.affiliateContractFactId ?? undefined,
-      affiliateSettlementFactId: draft.affiliateSettlementFactId ?? undefined,
-      contractVersionId: draft.contractVersionId ?? undefined,
-      paymentTermsVersionId: draft.paymentTermsVersionId ?? undefined,
-      paymentTermsStageId: draft.paymentTermsStageId ?? undefined,
-      paymentMatter: input.paymentMatter ?? draft.paymentMatter ?? undefined,
-      amountCalculationExplanation: input.amountCalculationExplanation ?? draft.amountCalculationExplanation ?? undefined
-    }, actorUserId, { draft, previousRoundId: previous.id });
+    const nextSourceType = (input.sourceType ?? draft.sourceType) as CreatePaymentRequestDto["sourceType"];
+    const sameSourceType = nextSourceType === draft.sourceType;
+    const nextContractVersionId = sameSourceType
+      ? normalizeOptionalIdField(input.contractVersionId, draft.contractVersionId)
+      : normalizeOptionalIdField(input.contractVersionId, null);
+    const contractVersionChanged = (nextContractVersionId ?? null) !== draft.contractVersionId;
+
+    const nextSettlementId =
+      nextSourceType === "settlement"
+        ? normalizeOptionalIdField(input.settlementId, sameSourceType ? draft.settlementId : null)
+        : undefined;
+    const nextSignedSettlementId =
+      nextSourceType === "signed_settlement"
+        ? normalizeOptionalIdField(input.signedSettlementId, sameSourceType ? draft.signedSettlementId : null)
+        : undefined;
+    const nextPaymentTermsVersionId =
+      nextSourceType === "contract_due" || nextSourceType === "contract_advance"
+        ? normalizeOptionalIdField(
+            input.paymentTermsVersionId,
+            sameSourceType && !contractVersionChanged ? draft.paymentTermsVersionId : null
+          )
+        : undefined;
+    const nextPaymentTermsStageId =
+      nextSourceType === "contract_due"
+        ? normalizeOptionalIdField(
+            input.paymentTermsStageId,
+            sameSourceType && !contractVersionChanged ? draft.paymentTermsStageId : null
+          )
+        : undefined;
+    const nextAffiliateContractFactId =
+      nextSourceType === "affiliate_settlement_fact" || nextSourceType === "affiliate_direct_payment"
+        ? normalizeOptionalIdField(
+            input.affiliateContractFactId,
+            sameSourceType ? draft.affiliateContractFactId : null
+          )
+        : undefined;
+    const nextAffiliateSettlementFactId =
+      nextSourceType === "affiliate_settlement_fact"
+        ? normalizeOptionalIdField(
+            input.affiliateSettlementFactId,
+            sameSourceType ? draft.affiliateSettlementFactId : null
+          )
+        : undefined;
+    const nextPaymentSubjectType = (
+      input.paymentSubjectType !== undefined
+        ? input.paymentSubjectType
+        : sameSourceType && !contractVersionChanged
+          ? draft.paymentSubjectType
+          : undefined
+    ) as CreatePaymentRequestDto["paymentSubjectType"];
+
+    const basisChanged =
+      !sameSourceType ||
+      contractVersionChanged ||
+      (input.projectId !== undefined && input.projectId.trim() !== draft.projectId) ||
+      (input.paymentSubjectType !== undefined && input.paymentSubjectType !== draft.paymentSubjectType) ||
+      (nextSettlementId ?? null) !== draft.settlementId ||
+      (nextSignedSettlementId ?? null) !== draft.signedSettlementId ||
+      (nextPaymentTermsVersionId ?? null) !== draft.paymentTermsVersionId ||
+      (nextPaymentTermsStageId ?? null) !== draft.paymentTermsStageId ||
+      (nextAffiliateContractFactId ?? null) !== draft.affiliateContractFactId ||
+      (nextAffiliateSettlementFactId ?? null) !== draft.affiliateSettlementFactId ||
+      (input.contractDueBasis !== undefined && (input.contractDueBasis ?? null) !== (draft.contractDueBasis ?? null));
+
+    const expectedProjectId = input.projectId?.trim() || undefined;
+
+    return submitPaymentRequest(
+      deps,
+      tx,
+      {
+        sourceType: nextSourceType,
+        code: draft.code,
+        requestedAmountCents,
+        paymentSubjectType: nextPaymentSubjectType,
+        settlementId: nextSettlementId,
+        signedSettlementId: nextSignedSettlementId,
+        affiliateContractFactId: nextAffiliateContractFactId,
+        affiliateSettlementFactId: nextAffiliateSettlementFactId,
+        contractVersionId: nextContractVersionId,
+        paymentTermsVersionId: nextPaymentTermsVersionId,
+        paymentTermsStageId: nextPaymentTermsStageId,
+        expectedAgreementFingerprint: input.expectedAgreementFingerprint,
+        paymentMatter: input.paymentMatter ?? draft.paymentMatter ?? undefined,
+        amountCalculationExplanation:
+          input.amountCalculationExplanation ?? draft.amountCalculationExplanation ?? undefined
+      },
+      actorUserId,
+      {
+        draft,
+        previousRoundId: previous.id,
+        mode,
+        basisChanged,
+        expectedProjectId,
+        actorUserId
+      }
+    );
   });
-  await deps.approvalNotifications?.afterCommit(payment.id);
+
+  if (mode === "submit") {
+    await deps.approvalNotifications?.afterCommit(payment.id);
+  }
   return paymentPostResponseToApi(payment);
+}
+
+export async function savePaymentRequestDraft(
+  deps: SubmissionDependencies,
+  paymentId: string,
+  actorUserId: string,
+  input: SavePaymentRequestDraftDto
+) {
+  return executePaymentDraftMutation(deps, paymentId, actorUserId, input, "save_draft");
+}
+
+export async function reviseAndSubmit(
+  deps: SubmissionDependencies,
+  paymentId: string,
+  actorUserId: string,
+  input: RevisePaymentRequestDto
+) {
+  return executePaymentDraftMutation(deps, paymentId, actorUserId, input, "submit");
 }
 
 export async function withdrawRemainder(deps: SubmissionDependencies, paymentId: string, actorUserId: string, input: WithdrawPaymentRemainderDto) {
@@ -524,35 +694,48 @@ async function createReducedRemainderRequest(
   }, actorUserId);
 }
 
-function persistPaymentSubmission(
+async function persistPaymentSubmission(
   tx: Prisma.TransactionClient,
   data: Prisma.PaymentRequestUncheckedCreateInput,
   revision?: PaymentRevision
 ) {
   if (!revision) return tx.paymentRequest.create({ data });
-  const { draft } = revision;
-  if (data.projectId !== draft.projectId || (data.contractId ?? null) !== draft.contractId ||
-      (data.contractVersionId ?? null) !== draft.contractVersionId || (data.paymentTermsVersionId ?? null) !== draft.paymentTermsVersionId ||
-      (data.affiliateContractFactId ?? null) !== draft.affiliateContractFactId ||
-      (data.affiliateContractLedgerId ?? null) !== draft.affiliateContractLedgerId ||
-      (data.affiliateSettlementFactId ?? null) !== draft.affiliateSettlementFactId ||
-      (data.paymentTermsStageId ?? null) !== draft.paymentTermsStageId || data.paymentSubjectType !== draft.paymentSubjectType ||
-      (data.settlementId ?? null) !== draft.settlementId || (data.signedSettlementId ?? null) !== draft.signedSettlementId ||
-      data.sourceType !== draft.sourceType || (data.contractDueBasis ?? null) !== (draft.contractDueBasis ?? null)) {
-    throw new ConflictException("原合同、结算、付款阶段或付款主体已变化，请核对原付款依据");
+  const { draft, mode, expectedProjectId, actorUserId } = revision;
+  if (expectedProjectId && data.projectId !== expectedProjectId) {
+    throw new BadRequestException("所选业务单据与目标项目归属不一致，请重新选择");
+  }
+  if (data.projectId !== draft.projectId) {
+    const targetRoles = await loadActorRoleKeys(tx, actorUserId, data.projectId);
+    if (!canPerform("payment.create", targetRoles)) {
+      throw new ForbiddenException("当前账号没有在目标项目发起付款申请的权限");
+    }
   }
   return tx.paymentRequest.update({
     where: { id: draft.id },
     data: {
-      status: "approval_pending",
+      status: mode === "save_draft" ? "draft" : "approval_pending",
+      projectId: data.projectId,
+      sourceType: data.sourceType,
+      paymentSubjectType: data.paymentSubjectType,
+      contractId: data.contractId ?? null,
+      contractVersionId: data.contractVersionId ?? null,
+      paymentTermsVersionId: data.paymentTermsVersionId ?? null,
+      paymentTermsStageId: data.paymentTermsStageId ?? null,
+      settlementId: data.settlementId ?? null,
+      signedSettlementId: data.signedSettlementId ?? null,
+      signedSettlementConfirmationNo: data.signedSettlementConfirmationNo ?? null,
+      signedSettlementConfirmedYuan: data.signedSettlementConfirmedYuan ?? null,
+      signedSettlementContractConfirmedYuan: data.signedSettlementContractConfirmedYuan ?? null,
+      signedSettlementOccupiedCents: data.signedSettlementOccupiedCents ?? null,
+      signedSettlementBasisAt: data.signedSettlementBasisAt ?? null,
+      affiliateContractFactId: data.affiliateContractFactId ?? null,
+      affiliateContractLedgerId: data.affiliateContractLedgerId ?? null,
+      affiliateSettlementFactId: data.affiliateSettlementFactId ?? null,
+      contractDueBasis: data.contractDueBasis ?? null,
       requestedAmountCents: data.requestedAmountCents,
-      paymentMatter: data.paymentMatter,
-      amountCalculationExplanation: data.amountCalculationExplanation,
-      signedSettlementConfirmationNo: data.signedSettlementConfirmationNo,
-      signedSettlementConfirmedYuan: data.signedSettlementConfirmedYuan,
-      signedSettlementContractConfirmedYuan: data.signedSettlementContractConfirmedYuan,
-      signedSettlementOccupiedCents: data.signedSettlementOccupiedCents,
-      signedSettlementBasisAt: data.signedSettlementBasisAt
+      approvedAmountCents: null,
+      paymentMatter: data.paymentMatter ?? null,
+      amountCalculationExplanation: data.amountCalculationExplanation ?? null
     }
   });
 }
@@ -605,6 +788,27 @@ async function finishPaymentSubmission(
 ) {
   if (!applicantUserId) return payment;
   await assertOperatingLedgerCounterpartySnapshot(tx, payment.projectId, payment.contractVersionId);
+  if (revision?.mode === "save_draft") {
+    await deps.audit.record(tx, {
+      actorUserId: applicantUserId,
+      action: "payment.request.save_draft",
+      businessType: "payment_request",
+      businessId: payment.id,
+      metadata: {
+        previousProjectId: revision.draft.projectId,
+        projectId: payment.projectId,
+        previousSourceType: revision.draft.sourceType,
+        sourceType: payment.sourceType,
+        previousContractId: revision.draft.contractId,
+        contractId: payment.contractId,
+        previousRequestedAmountCents: revision.draft.requestedAmountCents.toString(),
+        requestedAmountCents: payment.requestedAmountCents.toString(),
+        basisChanged: revision.basisChanged,
+        ...(extraAuditMetadata ?? {})
+      }
+    });
+    return payment;
+  }
   let contractTypeKey: string | null | undefined;
   if (payment.contractId && typeof tx.contract?.findUnique === "function") {
     const contract = await tx.contract.findUnique({
@@ -1031,8 +1235,9 @@ async function createContractDuePaymentRequest(
   ) {
     throw new BadRequestException("该合同类型应从生效结算发起付款");
   }
+  const basisChanged = Boolean(revision?.basisChanged);
   const textAgreement = !input.paymentTermsStageId &&
-    (revision ? revision.draft.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
+    (revision && !basisChanged ? revision.draft.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
       : isConfirmedTextAgreementContract(contract, contractVersion));
   if (!input.paymentTermsStageId && !textAgreement) {
     throw new BadRequestException("请选择合同已冻结的付款阶段");
@@ -1047,7 +1252,7 @@ async function createContractDuePaymentRequest(
 
   const paymentTermsVersion = await tx.paymentTermsVersion.findFirst({
     where: {
-      ...((!textAgreement || revision) && input.paymentTermsVersionId ? { id: input.paymentTermsVersionId } : {}),
+      ...((!textAgreement || (revision && !basisChanged)) && input.paymentTermsVersionId ? { id: input.paymentTermsVersionId } : {}),
       contractVersionId: contractVersion.id,
       status: "effective"
     },
@@ -1057,14 +1262,14 @@ async function createContractDuePaymentRequest(
     throw new BadRequestException("未找到已生效的付款条款，请先补齐合同付款条款");
   }
 
-  if (textAgreement && !input.paymentTermsVersionId) {
+  if (textAgreement && !revision && !input.paymentTermsVersionId) {
     throw new BadRequestException("请传入合同当前生效的付款条款版本编号，或刷新合同后重试");
   }
 
-  if (textAgreement && paymentTermsVersion.id !== input.paymentTermsVersionId) {
+  if (textAgreement && input.paymentTermsVersionId && paymentTermsVersion.id !== input.paymentTermsVersionId) {
     throw new ConflictException("合同付款约定已变化，请重新核对后再申请");
   }
-  if (textAgreement && !revision) {
+  if (textAgreement && (!revision || basisChanged)) {
     const actualStage = await tx.paymentTermsStage.findFirst({
       where: { paymentTermsVersionId: paymentTermsVersion.id }, select: { id: true }
     });
@@ -1076,7 +1281,11 @@ async function createContractDuePaymentRequest(
       contractId: contractVersion.contractId,
       projectId: contract.projectId
     });
-    if (!agreement || agreement.fingerprint !== input.expectedAgreementFingerprint) {
+    if (
+      !agreement ||
+      ((!revision || input.expectedAgreementFingerprint) &&
+        agreement.fingerprint !== input.expectedAgreementFingerprint)
+    ) {
       throw new ConflictException("合同付款约定已变化，请重新核对后再申请");
     }
   }

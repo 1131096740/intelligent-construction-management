@@ -146,6 +146,18 @@ type PaymentDetailLifecycleProjection = {
   delegationApprovalContext?: PaymentDelegationApprovalContext;
   revisionSubmissionContext?: {
     expectedUpdatedAt: string;
+    projectId: string;
+    sourceType: string;
+    paymentSubjectType: string;
+    contractId: string | null;
+    contractVersionId: string | null;
+    paymentTermsVersionId: string | null;
+    paymentTermsStageId: string | null;
+    settlementId: string | null;
+    signedSettlementId: string | null;
+    affiliateContractFactId: string | null;
+    affiliateSettlementFactId: string | null;
+    contractDueBasis: string | null;
     requestedAmountCents: string;
     paymentMatter: string | null;
     amountCalculationExplanation: string | null;
@@ -2097,11 +2109,27 @@ export class PaymentReadService {
             requiresDirectorProxyReason: !isCurrentProjectCashier
           }
         : null;
-    const revisionSubmissionContext = !payment.paymentPlanId && returnedForRevision && actorUserId &&
+    const editableByStatus =
+      returnedForRevision ||
+      ((payment.status === "approval_rejected" || payment.status === "withdrawn") &&
+        payment.approvedAmountCents === null);
+    const revisionSubmissionContext = !payment.paymentPlanId && editableByStatus && actorUserId &&
       latestApproval?.applicantUserId === actorUserId && payment.updatedAt instanceof Date &&
       executions.length === 0 && hasPaymentRevisionBasis(payment) && canPerform("payment.create", roleKeys)
       ? {
           expectedUpdatedAt: payment.updatedAt.toISOString(),
+          projectId: payment.projectId,
+          sourceType: payment.sourceType,
+          paymentSubjectType: payment.paymentSubjectType,
+          contractId: payment.contractId,
+          contractVersionId: payment.contractVersionId,
+          paymentTermsVersionId: payment.paymentTermsVersionId,
+          paymentTermsStageId: payment.paymentTermsStageId,
+          settlementId: payment.settlementId,
+          signedSettlementId: payment.signedSettlementId,
+          affiliateContractFactId: payment.affiliateContractFactId,
+          affiliateSettlementFactId: payment.affiliateSettlementFactId,
+          contractDueBasis: payment.contractDueBasis ?? null,
           requestedAmountCents: moneyCentsToApi(payment.requestedAmountCents),
           paymentMatter: payment.paymentMatter,
           amountCalculationExplanation: payment.amountCalculationExplanation

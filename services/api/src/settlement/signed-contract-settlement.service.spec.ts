@@ -958,4 +958,71 @@ describe("已签结算金额边界与草稿删除/待复核撤回", () => {
       "当前数据库权限暂不支持直接撤回待复核结算"
     );
   });
+
+  it("Wave 2: draft/returned 同项目换合同保留附件，跨项目换项目自动清空旧项目路径附件并提示重传", async () => {
+    const previousKey = process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+    process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = "b".repeat(64);
+    try {
+      const { svc, tx } = fixture();
+      (tx.signedContractSettlement as Record<string, unknown>).findUnique = jest
+        .fn()
+        .mockResolvedValueOnce({
+          id: "s-1",
+          projectId: "proj-a",
+          attachments: [{ fileId: "old-file-1" }]
+        })
+        .mockResolvedValueOnce({
+          id: "s-1",
+          projectId: "proj-a",
+          attachments: [{ fileId: "old-file-1" }]
+        });
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ database: "db", role: "jiangkong_runtime", xid: "1", backend: "1", expires: "9999999999" }])
+        .mockResolvedValueOnce([{ draft: { id: "s-1", projectId: "proj-a", contractKind: "downstream", contractId: "contract-2", state: "draft", revision: 2 } }])
+        .mockResolvedValueOnce([{ database: "db", role: "jiangkong_runtime", xid: "2", backend: "1", expires: "9999999999" }])
+        .mockResolvedValueOnce([{ draft: { id: "s-1", projectId: "proj-b", contractKind: "downstream", contractId: "contract-3", state: "draft", revision: 3 } }]);
+
+      // Same-project contract switch keeps attachments
+      const sameProjectRes = await svc.save(
+        "proj-a",
+        "staff",
+        { contractKind: "downstream", contractId: "contract-2", number: "JS-02", amountYuan: "100.0000", fileIds: ["old-file-1"] },
+        "s-1",
+        1
+      );
+      expect(sameProjectRes).toMatchObject({ id: "s-1", contractId: "contract-2", revision: 2 });
+      const sameProjectCallValues = tx.$queryRaw.mock.calls[1].slice(1);
+      expect(sameProjectCallValues).toContain(JSON.stringify(["old-file-1"]));
+
+      // Cross-project move strips old-project attachments and returns reupload hint
+      const crossProjectRes = await svc.save(
+        "proj-a",
+        "staff",
+        {
+          targetProjectId: "proj-b",
+          contractKind: "downstream",
+          contractId: "contract-3",
+          number: "JS-02",
+          amountYuan: "100.0000",
+          fileIds: ["old-file-1"]
+        },
+        "s-1",
+        2
+      );
+      expect(crossProjectRes).toMatchObject({
+        id: "s-1",
+        projectId: "proj-b",
+        projectChanged: true,
+        attachmentsClearedOnProjectSwitch: true,
+        clearedAttachmentCount: 1,
+        reuploadAttachmentsRequired: true
+      });
+      const crossProjectCallValues = tx.$queryRaw.mock.calls[3].slice(1);
+      expect(crossProjectCallValues).toContain("proj-b");
+      expect(crossProjectCallValues).toContain(JSON.stringify([]));
+    } finally {
+      if (previousKey === undefined) delete process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY;
+      else process.env.SIGNED_SETTLEMENT_DRAFT_WITNESS_KEY = previousKey;
+    }
+  });
 });

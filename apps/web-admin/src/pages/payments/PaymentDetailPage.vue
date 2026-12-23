@@ -322,12 +322,27 @@
             </div>
             <div class="action-buttons">
               <t-button
+                variant="outline"
+                :loading="actionBusy === 'saveDraft'"
+                :disabled="Boolean(actionBusy)"
+                @click="savePaymentDraft"
+              >
+                保存草稿
+              </t-button>
+              <t-button
                 theme="primary"
                 :loading="actionBusy === 'revision'"
                 :disabled="Boolean(actionBusy)"
                 @click="submitPaymentRevision"
               >
-                重新提交审批
+                保存并提交审批
+              </t-button>
+              <t-button
+                variant="outline"
+                :disabled="Boolean(actionBusy)"
+                @click="openFullPaymentDraftEditor"
+              >
+                修改项目 / 合同 / 付款来源
               </t-button>
             </div>
           </div>
@@ -1002,6 +1017,7 @@ import {
   recordPaymentFinance,
   recordPaymentPdfArchive,
   reviseAndSubmitPaymentRequest,
+  savePaymentRequestDraft,
   saveBlob,
   transferPaymentApproval,
   uploadPaymentPdfArchivePrivateFile,
@@ -1725,6 +1741,32 @@ async function executePaymentDraftAction(request: BusinessDraftActionRequest) {
     })
   );
   if (!succeeded) throw new Error(actionMessage.value || "放弃付款申请失败，请重试");
+}
+
+async function savePaymentDraft() {
+  const detail = paymentDetail.value;
+  const context = detail?.revisionSubmissionContext;
+  if (!detail || !context || actionBusy.value || !isPaymentActionEnabled("revise_and_submit")) return;
+  try {
+    const requestedAmountCents = parseYuanAmount(paymentRevisionForm.amountYuan, "申请金额");
+    await runPaymentAction("saveDraft", () => savePaymentDraftWithCapability(detail.id, {
+      expectedUpdatedAt: context.expectedUpdatedAt,
+      requestedAmountCents,
+      paymentMatter: paymentRevisionForm.paymentMatter.trim() || undefined,
+      amountCalculationExplanation: paymentRevisionForm.amountCalculationExplanation.trim() || undefined
+    }));
+  } catch (error) {
+    setActionError(error, "付款申请草稿信息不完整");
+  }
+}
+
+function openFullPaymentDraftEditor() {
+  const detail = paymentDetail.value;
+  if (!detail) return;
+  void router.push({
+    path: "/付款工作台",
+    query: { editPaymentId: detail.id }
+  });
 }
 
 async function submitPaymentRevision() {
@@ -2753,6 +2795,18 @@ async function withdrawPaymentRemainderWithCapability(
   const operationAllowed = capability.availableActions.includes("withdraw_remainder");
   if (!operationAllowed) throw new Error("当前申请的余款调整权限已变化，请刷新详情");
   return withdrawPaymentRemainder(paymentId, body);
+}
+
+async function savePaymentDraftWithCapability(
+  paymentId: string,
+  body: Parameters<typeof savePaymentRequestDraft>[1]
+) {
+  const capability = await fetchPaymentActionCapability(paymentId);
+  const matchesRequestedPayment = capability.paymentId === paymentId;
+  if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
+  const operationAllowed = capability.availableActions.includes("revise_and_submit");
+  if (!operationAllowed) throw new Error("当前用户不能编辑该付款申请草稿");
+  return savePaymentRequestDraft(paymentId, body);
 }
 
 async function reviseAndSubmitPaymentWithCapability(
