@@ -58,8 +58,8 @@ export async function freezeExpenseClaimEntryInTransaction(
       requestedAmountYuan: claim.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsYuan(claim.requestedAmountCents).replace(/,/g, ""),
       ...(claim.requestedAmountYuan == null ? {} : { numericProtocolVersion: 2 }),
       paymentMethod: claim.paymentMethod, payeeName: claim.payeeNameSnapshot, payeeAccountName: claim.payeeAccountNameSnapshot, payeeBankName: claim.payeeBankNameSnapshot, payeeBankAccount: claim.payeeBankAccountSnapshot, loanExpectedClearanceOn: claim.loanExpectedClearanceAt?.toISOString().slice(0, 10) ?? null, incidentalExpenseCategory: claim.incidentalExpenseCategory,
-      ...(draftOptions?.allowGeneralLoanOffset ? { allowGeneralLoanOffset: true } : {}),
-      ...(draftOptions?.closeProcurementOnApprove ? { closeProcurementOnApprove: true } : {}),
+      ...(draftOptions?.allowGeneralLoanOffset !== undefined ? { allowGeneralLoanOffset: draftOptions.allowGeneralLoanOffset } : {}),
+      ...(draftOptions?.closeProcurementOnApprove !== undefined ? { closeProcurementOnApprove: draftOptions.closeProcurementOnApprove } : {}),
       lines: lines.map((line) => ({ expenseCategory: line.expenseCategory, occurredOn: line.occurredOn.toISOString().slice(0, 10), purpose: line.purpose, quantity: line.quantity?.toFixed() ?? null, receiptCount: line.receiptCount, amountCents: line.amountCents.toString(), amountYuan: line.amountYuan?.toFixed(4) ?? formatMoneyCentsAsYuan(line.amountCents).replace(/,/g, ""), evidenceType: line.evidenceType, noEvidenceReason: line.noEvidenceReason, remark: line.remark })),
       attachments
     }

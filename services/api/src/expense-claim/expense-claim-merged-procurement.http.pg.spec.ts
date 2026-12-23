@@ -1093,7 +1093,7 @@ acceptance(
         ).status
       ).toBe(409);
 
-      // Submit lcGpId -> Withdraw -> keeps occupation!
+      // Submit lcGpId -> Withdraw -> immediately releases procurement occupation (Wave 1 Requirement 4)!
       const subLcGp1 = await request(`/expense-claims/${lcGpId}/submission`, "POST", {}, users.employee.token);
       expect(subLcGp1.status).toBe(201);
       const wdRes = await request(
@@ -1107,9 +1107,33 @@ acceptance(
         await ownerDb.expenseClaimProcurementLink.count({
           where: { expenseClaimId: lcGpId, isActive: true }
         })
-      ).toBe(2);
+      ).toBe(0);
+      expect(
+        (await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: lcGpId } })).linkedProcurementKind
+      ).toBeNull();
+      // Both gpLc1 & gpLc2 are immediately selectable again after withdraw
+      const selAfterWithdraw = await request(
+        `/expense-claims/selectable-procurements?projectId=${project.id}&kind=general`,
+        "GET",
+        undefined,
+        users.employee.token
+      );
+      const selAfterWithdrawIds = ((selAfterWithdraw.body.items as Array<{ id: string }>) ?? []).map((i) => i.id);
+      expect(selAfterWithdrawIds).toEqual(expect.arrayContaining([gpLc1.id, gpLc2.id]));
 
-      // Re-submit -> comprehensive_director returns to draft -> keeps occupation!
+      // Re-link [gpLc1, gpLc2] in draft, re-submit -> comprehensive_director returns to draft -> keeps occupation!
+      const detAfterWithdraw = await request(`/expense-claims/${lcGpId}`, "GET", undefined, users.employee.token);
+      const relinkRes = await request(
+        `/expense-claims/${lcGpId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: detAfterWithdraw.body.updatedAt,
+          reason: "撤回后重新关联两笔采购单",
+          generalProcurementIds: [gpLc1.id, gpLc2.id]
+        },
+        users.employee.token
+      );
+      expect(relinkRes.status).toBe(200);
       const subLcGp2 = await request(`/expense-claims/${lcGpId}/submission`, "POST", {}, users.employee.token);
       expect(subLcGp2.status).toBe(201);
       const lcApprovalId2 = String(subLcGp2.body.approvalInstanceId);
@@ -1148,7 +1172,8 @@ acceptance(
       );
       expect(editRes.status).toBe(200);
       const releasedGp2 = await ownerDb.expenseClaimProcurementLink.findFirstOrThrow({
-        where: { expenseClaimId: lcGpId, generalProcurementId: gpLc2.id }
+        where: { expenseClaimId: lcGpId, generalProcurementId: gpLc2.id },
+        orderBy: [{ createdAt: "desc" }]
       });
       expect(releasedGp2.isActive).toBe(false);
       expect(releasedGp2.releasedAt).not.toBeNull();
@@ -1469,41 +1494,14 @@ acceptance(
       expect(gpEditLinks[0]?.isActive).toBe(true);
       expect(gpEditLinks[0]?.generalProcurementId).toBe(gpEdit.id);
 
-      // Direct cross-kind switch (general -> spot_material) MUST be rejected with 400 (Spec Decision 1)
-      const directCrossKind = await request(
-        `/expense-claims/${editClaimId}/draft`,
-        "PATCH",
-        {
-          expectedUpdatedAt: editUpdatedAt,
-          reason: "禁止直接跨类型切换为零星材料报销",
-          spotProcurementIds: [spEdit.id]
-        },
-        users.employee.token
-      );
-      expect(directCrossKind.status).toBe(400);
-
-      // Clear general link first (general -> null), then attach spot_material (null -> spot_material)
-      const clearGp = await request(
-        `/expense-claims/${editClaimId}/draft`,
-        "PATCH",
-        {
-          expectedUpdatedAt: editUpdatedAt,
-          reason: "先清空一般采购关联",
-          generalProcurementIds: []
-        },
-        users.employee.token
-      );
-      expect(clearGp.status).toBe(200);
-      const afterClearGp = await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: editClaimId } });
-      expect(afterClearGp.linkedProcurementKind).toBeNull();
-      editUpdatedAt = afterClearGp.updatedAt.toISOString();
-
+      // Direct cross-kind switch (general -> spot_material) is allowed in Wave 1 Requirement 5
+      // (3-phase: release old general link -> update linkedProcurementKind -> insert new spot_material link)
       const switchToSp = await request(
         `/expense-claims/${editClaimId}/draft`,
         "PATCH",
         {
           expectedUpdatedAt: editUpdatedAt,
-          reason: "清空后关联零星材料报销",
+          reason: "直接跨类型切换为零星材料报销",
           spotProcurementIds: [spEdit.id]
         },
         users.employee.token

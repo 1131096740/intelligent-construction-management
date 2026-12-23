@@ -731,14 +731,12 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
       const newRound = await db.approvalInstance.findUniqueOrThrow({ where: { id: newId } });
       expect(newRound.frozenNodes).toHaveLength(5);
       expect(await db.approvalActionLog.count({ where: { approvalInstanceId: newId, action: "approve" } })).toBe(0);
-      const newSigned = await parallelReviewCoordinates(path, approvalTokens[2]!);
-      expect((await request(`${path}/approval`, { decision: "approve", ...newSigned }, approvalTokens[2]!)).status).toBe(201);
       expect((await request(`${path}/withdrawal`, { approvalInstanceId: newId }, approvalTokens[2]!)).status).toBe(403);
       expect((await request(`${path}/withdrawal`, { approvalInstanceId: oldId })).status).toBe(409);
       expect(await request(`${path}/withdrawal`, { approvalInstanceId: newId })).toMatchObject({ status: 201, body: { status: "draft" } });
       expect(await request(capability(newId))).toMatchObject({ status: 200, body: { available: false } });
       expect((await db.approvalInstance.findUniqueOrThrow({ where: { id: newId } })).status).toBe("withdrawn");
-      expect(await db.approvalActionLog.count({ where: { approvalInstanceId: newId, action: "approve" } })).toBe(1);
+      expect(await db.approvalActionLog.count({ where: { approvalInstanceId: newId, action: "approve" } })).toBe(0);
       const afterWithdrawal = await request(`${path}/submission`, {});
       expect(afterWithdrawal).toMatchObject({ status: 201, body: { status: "approval_pending", companyPayableAmountCents: "8" } });
       expect(await request(path)).toMatchObject({ status: 200, body: { requestedAmountCents: "8" } });
@@ -754,10 +752,15 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
       expect((await request(`${formPath}/download`, downloadInput(newId))).status).toBe(409);
       expect(await downloadAudits()).toBe(2);
       await expectPdfSignatures(finalId, 0);
-      for (const reviewer of approvalTokens) {
+      for (let i = 0; i < approvalTokens.length; i += 1) {
+        const reviewer = approvalTokens[i]!;
         const input = { decision: "approve", ...await parallelReviewCoordinates(path, reviewer) };
         expect(input.approvalInstanceId).toBe(finalId);
         expect((await request(`${path}/approval`, input, reviewer)).status).toBe(201);
+        if (i === 0) {
+          // Once the first approver approves, withdrawal is forbidden (409)
+          expect((await request(`${path}/withdrawal`, { approvalInstanceId: finalId })).status).toBe(409);
+        }
       }
       expect(await db.approvalActionLog.count({ where: { approvalInstanceId: finalId, action: "approve" } })).toBe(5);
       await expectPdfSignatures(finalId, 5);

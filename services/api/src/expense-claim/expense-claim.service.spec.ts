@@ -1723,31 +1723,41 @@ describe("ExpenseClaimService", () => {
     expect(tx.approvalActionLog.create.mock.calls[0]?.[0].data).not.toHaveProperty("signatureFileIdSnapshot");
   });
 
-  it("withdraws a partially signed expense round and releases its reserved loan amount", async () => {
+  it("withdraws an unsigned expense round, releases reserved loan amount, and blocks withdrawal once any approver approves", async () => {
     const claim = { id: "claim-r", claimType: "reimbursement", status: "approval_pending", projectId: "project-1",
-      approvalInstanceId: "approval-old", handledByUserId: "user-a", fundedAmountCents: 0n };
-    const round = { id: "approval-old", applicantUserId: "user-a", frozenNodes: [
+      approvalInstanceId: "approval-old", handledByUserId: "user-a", applicantUserId: "user-a", fundedAmountCents: 0n, linkedProcurementKind: null };
+    const unsignedRound = { id: "approval-old", currentNodeIndex: 0, applicantUserId: "user-a", frozenNodes: [
+      { roleKeys: ["project_manager"], mode: "any", approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" },
+      { roleKeys: ["finance_director"], mode: "any", approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }
+    ] };
+    const partiallyApprovedRound = { id: "approval-old", currentNodeIndex: 1, applicantUserId: "user-a", frozenNodes: [
       { roleKeys: ["project_manager"], mode: "any", approvedRoleKeys: ["project_manager"], protocolVersion: 1, executionMode: "parallel" },
       { roleKeys: ["finance_director"], mode: "any", approvedRoleKeys: [], protocolVersion: 1, executionMode: "parallel" }
     ] };
     const { service, tx, audit } = createHarness();
     tx.expenseClaim.findUnique.mockResolvedValue(claim);
-    tx.$queryRaw.mockImplementation(async (query: { sql: string }) => query.sql.includes('"ApprovalInstance"') ? [round]
+    tx.$queryRaw.mockImplementation(async (query: { sql: string }) => query.sql.includes('"ApprovalInstance"') ? [partiallyApprovedRound]
       : query.sql.includes('"EmployeeProjectLoanAccount"') ? [{ id: "loan-1", reservedOffsetAmountCents: 900n }]
       : query.sql.includes('"User"') ? [{ isActive: true }] : [claim]);
     tx.expenseLoanOffsetReservation.findMany.mockResolvedValue([{ id: "reserved-1", loanAccountId: "loan-1", amountCents: 600n }]);
 
-    await expect(service.withdrawApproval(claim.id, "user-foreign", round.id)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.withdrawApproval(claim.id, "user-foreign", partiallyApprovedRound.id)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.withdrawApproval(claim.id, "user-a", "stale")).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.withdrawApproval(claim.id, "user-a", partiallyApprovedRound.id))
+      .rejects.toThrow("已有审批人同意，当前不可自行撤回，请联系后续审批人退回");
     expect(tx.approvalInstance.update).not.toHaveBeenCalled();
-    await expect(service.withdrawApproval(claim.id, "user-a", round.id)).resolves.toEqual({ id: claim.id, status: "draft" });
+
+    tx.$queryRaw.mockImplementation(async (query: { sql: string }) => query.sql.includes('"ApprovalInstance"') ? [unsignedRound]
+      : query.sql.includes('"EmployeeProjectLoanAccount"') ? [{ id: "loan-1", reservedOffsetAmountCents: 900n }]
+      : query.sql.includes('"User"') ? [{ isActive: true }] : [claim]);
+    await expect(service.withdrawApproval(claim.id, "user-a", unsignedRound.id, "金额填错重改")).resolves.toEqual({ id: claim.id, status: "draft" });
 
     expect(tx.expenseClaim.update).toHaveBeenCalledWith({ where: { id: claim.id }, data: {
       status: "draft", approvalInstanceId: null, loanOffsetAmountCents: 0n, companyPayableAmountCents: 0n
     } });
-    expect(tx.approvalInstance.update).toHaveBeenCalledWith({ where: { id: round.id }, data: { status: "withdrawn" } });
+    expect(tx.approvalInstance.update).toHaveBeenCalledWith({ where: { id: unsignedRound.id }, data: { status: "withdrawn" } });
     expect(tx.approvalActionLog.create).toHaveBeenCalledWith({
-      data: { approvalInstanceId: round.id, action: "withdraw", actorUserId: "user-a" }
+      data: { approvalInstanceId: unsignedRound.id, action: "withdraw", actorUserId: "user-a", comment: "金额填错重改" }
     });
     expect(tx.expenseLoanOffsetReservation.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ["reserved-1"] }, status: "reserved" },
@@ -1755,11 +1765,12 @@ describe("ExpenseClaimService", () => {
     });
     expect(tx.employeeProjectLoanAccount.update).toHaveBeenCalledWith({ where: { id: "loan-1" }, data: { reservedOffsetAmountCents: 300n } });
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
-      action: "expense_claim.approval.withdraw", metadata: { approvalInstanceId: round.id, releasedAmountCents: "600" }
+      action: "expense_claim.approval.withdraw",
+      metadata: { approvalInstanceId: unsignedRound.id, releasedAmountCents: "600", reason: "金额填错重改" }
     }));
 
     tx.expenseClaim.findUnique.mockResolvedValue({ ...claim, status: "approved_pending_payment" });
-    await expect(service.withdrawApproval(claim.id, "user-a", round.id)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.withdrawApproval(claim.id, "user-a", unsignedRound.id)).rejects.toBeInstanceOf(ConflictException);
     expect(tx.approvalInstance.update).toHaveBeenCalledTimes(1);
   });
 
@@ -1793,14 +1804,14 @@ describe("ExpenseClaimService", () => {
     tx.generalProcurement.findUnique.mockResolvedValue({ status: "archived", category: "construction_tools", requestProtocolVersion: 1,
       requestedAmountCents: 10n, projectId: claim.projectId, companyEntityId: "company-1" });
     const input = { reason: "按电热取暖器实际金额更正请款", expectedUpdatedAt: updatedAt.toISOString() };
-    tx.expenseClaim.update.mockResolvedValue({ id: claim.id, status: "draft", updatedAt, requestedAmountCents: 8050n });
+    tx.expenseClaim.update.mockResolvedValue({ id: claim.id, code: "LXFY-1", claimType: "incidental_expense", status: "draft", updatedAt, requestedAmountCents: 8050n });
     await expect(service.editReturnedDraft(claim.id, "user-a", { ...input, requestedAmountCents: "8050" }))
-      .resolves.toEqual({ id: claim.id, status: "draft", updatedAt, requestedAmountCents: "8050" });
+      .resolves.toEqual({ id: claim.id, code: "LXFY-1", claimType: "incidental_expense", status: "draft", updatedAt, requestedAmountCents: "8050" });
     expect(tx.expenseClaim.aggregate).not.toHaveBeenCalled();
     expect(tx.expenseClaim.update).toHaveBeenCalledWith({
       where: { id: claim.id },
       data: expect.objectContaining({ reason: input.reason, requestedAmountCents: 8050n, updatedAt: expect.any(Date) }),
-      select: { id: true, status: true, updatedAt: true, requestedAmountCents: true, requestedAmountYuan: true }
+      select: { id: true, code: true, claimType: true, status: true, updatedAt: true, requestedAmountCents: true, requestedAmountYuan: true }
     });
 
     // Once the V1 procurement is closed, editing the draft is blocked even if amount stays unchanged
