@@ -114,7 +114,7 @@ import { freezeExpenseClaimEntryInTransaction } from "./expense-claim-entry.adap
 import { assertEmployeeAdvanceBatchSource } from "./expense-claim-batch-source";
 import { DEFAULT_EXPENSE_CATEGORIES, expenseCategoryKey, mergeExpenseCategories, resolveExpenseCategoryName } from "./expense-claim-category";
 import { parseExpenseQuantity } from "./expense-claim-quantity";
-import { exactReimbursementAmounts } from "./expense-claim-amount";
+import { exactReimbursementAmounts, parseNonReimbursementAmountYuanToCents } from "./expense-claim-amount";
 import { projectClaimPaymentCapacity } from "./other-project-payment";
 import { expenseCashCostBudgetCents } from "./expense-public-cash-cost-link";
 import { recordExpensePublicCashVoucher } from "./expense-public-cash-voucher";
@@ -3343,8 +3343,19 @@ export class ExpenseClaimService {
             requestedAmountYuan = null;
           }
         }
-        if (input.requestedAmountCents !== undefined && input.requestedAmountCents !== null) {
-          requestedAmountCents = positiveCents(input.requestedAmountCents, "申请金额必须大于零");
+        const hasCents = input.requestedAmountCents !== undefined && input.requestedAmountCents !== null;
+        const hasYuan = input.requestedAmountYuan !== undefined && input.requestedAmountYuan !== null;
+        if (hasCents && hasYuan) {
+          const centsFromCents = positiveCents(input.requestedAmountCents!, "申请金额必须大于零");
+          const centsFromYuan = parseNonReimbursementAmountYuanToCents(input.requestedAmountYuan!, "申请金额");
+          if (centsFromCents !== centsFromYuan) {
+            throw new BadRequestException("申请金额（元）与申请金额（分）不一致");
+          }
+          requestedAmountCents = centsFromCents;
+        } else if (hasCents) {
+          requestedAmountCents = positiveCents(input.requestedAmountCents!, "申请金额必须大于零");
+        } else if (hasYuan) {
+          requestedAmountCents = parseNonReimbursementAmountYuanToCents(input.requestedAmountYuan!, "申请金额");
         }
       }
 

@@ -108,6 +108,7 @@ acceptance(
         { key: "comprehensive_staff", name: "综合员", projectIds: [null] },
         { key: "comprehensive_director", name: "综合部主管", projectIds: [null] },
         { key: "project_manager", name: "项目经理", projectIds: [projectA.id, projectB.id] },
+        { key: "project_manager_a_only", roleKey: "project_manager", name: "项目A专属经理", projectIds: [projectA.id] },
         { key: "contract_staff", name: "合约员", projectIds: [projectA.id] },
         { key: "contract_director", name: "合约主管", projectIds: [null] },
         { key: "finance_director", name: "财务主管", projectIds: [null] },
@@ -471,7 +472,7 @@ acceptance(
       expect(dailyDetail.body.factWitnessUserId).toBe(users.finance_director.id);
       expect((dailyDetail.body.attachments as unknown[]).length).toBe(1);
 
-      // Switch Company Daily -> Project B: attachment still readable & downloadable!
+      // Switch Company Daily -> Project B: attachment download ticket succeeds for handler AND Project A-only manager is blocked (403)!
       const toProjectB = await request(
         `/expense-claims/${claimId}/draft`,
         "PATCH",
@@ -490,6 +491,32 @@ acceptance(
       expect(projBDetail.body.factWitnessUserId).toBeNull();
       expect((projBDetail.body.attachments as unknown[]).length).toBe(1);
 
+      // Handler CAN obtain private download ticket and download original attachment after project switch
+      const uploadedFileId = String(uploadRes.body.id);
+      const handlerTicket = await request(
+        `/files/${uploadedFileId}/download-ticket`,
+        "POST",
+        { downloadReason: "换项目后核对原发票" },
+        users.employee.token
+      );
+      expect(handlerTicket.status).toBe(201);
+      const ticketDownloadRes = await fetch(`${base}${String(handlerTicket.body.downloadUrl)}`, {
+        headers: { authorization: `Bearer ${users.employee.token}` }
+      });
+      expect(ticketDownloadRes.status).toBe(200);
+      expect(Buffer.from(await ticketDownloadRes.arrayBuffer())).toEqual(ONE_PIXEL_PNG);
+
+      // Project A-only project_manager CANNOT read the claim (now on Project B) or download its attachment!
+      const pmAClaimRead = await request(`/expense-claims/${claimId}`, "GET", undefined, users.project_manager_a_only.token);
+      expect([403, 404]).toContain(pmAClaimRead.status);
+      const pmAFileTicket = await request(
+        `/files/${uploadedFileId}/download-ticket`,
+        "POST",
+        { downloadReason: "跨项目越权尝试" },
+        users.project_manager_a_only.token
+      );
+      expect([403, 404]).toContain(pmAFileTicket.status);
+
       // Switch claimType: reimbursement (BX-) -> loan (JK-)
       const toLoan = await request(
         `/expense-claims/${claimId}/draft`,
@@ -499,16 +526,30 @@ acceptance(
           claimType: "loan",
           reason: "改作员工暂支借款",
           loanFundingChannel: "company",
-          requestedAmountCents: "50000"
+          requestedAmountYuan: "345.60"
         },
         users.employee.token
       );
       expect(toLoan.status).toBe(200);
       expect(String(toLoan.body.code)).toMatch(/^JK-/);
       expect(toLoan.body.claimType).toBe("loan");
+      expect(toLoan.body.requestedAmountCents).toBe("34560");
       expect(await ownerDb.expenseClaimLine.count({ where: { expenseClaimId: claimId } })).toBe(0);
 
-      // Switch claimType: loan (JK-) -> incidental_expense (LXFY-)
+      // >2 decimals on non-reimbursement requestedAmountYuan MUST fail 400
+      const loanTooPrecise = await request(
+        `/expense-claims/${claimId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: toLoan.body.updatedAt,
+          reason: "非法四位小数借款",
+          requestedAmountYuan: "345.678"
+        },
+        users.employee.token
+      );
+      expect(loanTooPrecise.status).toBe(400);
+
+      // Switch claimType: loan (JK-) -> incidental_expense (LXFY-) using requestedAmountYuan
       const toIncidental = await request(
         `/expense-claims/${claimId}/draft`,
         "PATCH",
@@ -520,12 +561,66 @@ acceptance(
           companyEntityId: company.id,
           incidentalExpenseCategory: "temporary_service",
           payeeName: "物业公司",
-          requestedAmountCents: "40000"
+          requestedAmountYuan: "412.30"
         },
         users.employee.token
       );
       expect(toIncidental.status).toBe(200);
       expect(String(toIncidental.body.code)).toMatch(/^LXFY-/);
+      expect(toIncidental.body.requestedAmountCents).toBe("41230");
+
+      // Direct-pay generalProcurementId incidental_expense draft edit (without incidentalExpenseCategory -> 200; with it -> 400)
+      const gpDirect = await seedGp("DIRECT");
+      const gpDirectDraft = await ownerDb.expenseClaim.create({
+        data: {
+          code: `LXFY-GP-${suffix}`,
+          claimType: "incidental_expense",
+          incidentalExpenseCategory: "procurement_office_supplies",
+          generalProcurementId: gpDirect.id,
+          generalProcurementRequestKey: randomUUID(),
+          generalProcurementFingerprint: "a".repeat(64),
+          projectId: projectA.id,
+          companyEntityId: company.id,
+          companyEntityNameSnapshot: company.name,
+          paymentSubject: "company",
+          paymentSubjectCompanyEntityId: company.id,
+          paymentSubjectNameSnapshot: company.name,
+          applicantUserId: users.employee.id,
+          applicantNameSnapshot: users.employee.name,
+          handledByUserId: users.employee.id,
+          handledByNameSnapshot: users.employee.name,
+          payeeNameSnapshot: "办公供应商",
+          reason: "对公采购直付初始草稿",
+          requestedAmountCents: 20000n,
+          status: "draft"
+        }
+      });
+      const gpDirectEditOk = await request(
+        `/expense-claims/${gpDirectDraft.id}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: gpDirectDraft.updatedAt.toISOString(),
+          reason: "对公采购直付修改事由与金额",
+          payeeName: "办公供应商",
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          requestedAmountYuan: "188.50"
+        },
+        users.employee.token
+      );
+      expect(gpDirectEditOk.status).toBe(200);
+      expect(gpDirectEditOk.body.requestedAmountCents).toBe("18850");
+      const gpDirectEditCatBlocked = await request(
+        `/expense-claims/${gpDirectDraft.id}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: gpDirectEditOk.body.updatedAt,
+          reason: "尝试传分类",
+          incidentalExpenseCategory: "temporary_service"
+        },
+        users.employee.token
+      );
+      expect(gpDirectEditCatBlocked.status).toBe(400);
 
       // Switch back to reimbursement (BX-) for round 2 approval tests
       const backToReimb = await request(

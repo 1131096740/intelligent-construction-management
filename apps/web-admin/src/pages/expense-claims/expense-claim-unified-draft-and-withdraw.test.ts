@@ -853,4 +853,152 @@ describe("Wave 1：费用草稿合页全字段编辑、切类型/切项目二次
     );
     scopeB.stop();
   });
+
+  it("handles Wave 1 verifier regressions: generalProcurementId direct-pay edit, cost-bearing semantics, actualPurchaseBatchId lock, and 4-decimal loan hydration", async () => {
+    runtime.fetchCapability.mockResolvedValue({
+      claimId: "claim-edit-1",
+      availableActions: ["edit_returned_expense_claim", "submit_expense_claim"],
+      removableAttachmentIds: ["att-1"]
+    });
+
+    // (1) generalProcurementId incidental_expense: omits incidentalExpenseCategory & passes validation
+    const gpDirectDetail = makeDetail({
+      claimType: "incidental_expense",
+      incidentalExpenseCategory: "procurement_office_supplies",
+      generalProcurementId: "gp-direct-1",
+      generalProcurement: {
+        id: "gp-direct-1",
+        code: "ZHCG-DIRECT-001",
+        scope: "project",
+        reason: "对公采购直付"
+      },
+      linkedProcurements: [],
+      lines: [],
+      requestedAmountCents: "50000",
+      requestedAmountYuan: "500.0000",
+      payeeNameSnapshot: "办公供应商"
+    });
+    runtime.fetchDetail.mockResolvedValueOnce(gpDirectDetail);
+    runtime.editReturnedDraft.mockResolvedValueOnce({
+      id: "claim-edit-1",
+      code: "LXFY-20261223-001",
+      claimType: "incidental_expense",
+      status: "draft",
+      updatedAt: "2026-12-23T09:15:00.000Z",
+      requestedAmountCents: "50000"
+    });
+    const scopeGp = effectScope();
+    const vmGp = scopeGp.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        { mode: "edit-draft" },
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      loadOptions: () => Promise<void>;
+      isSpecialSourceLocked: { value: boolean };
+      isLinkedIncidentalCategoryLocked: { value: boolean };
+      form: { requestedAmountYuan: string; reason: string };
+      save: (submitImmediately?: boolean) => Promise<void>;
+    };
+    await vmGp.loadOptions();
+    expect(vmGp.isSpecialSourceLocked.value).toBe(true);
+    expect(vmGp.isLinkedIncidentalCategoryLocked.value).toBe(true);
+    // (4b) 4-decimal requestedAmountYuan hydrated as 2-decimal "500.00"
+    expect(vmGp.form.requestedAmountYuan).toBe("500.00");
+    vmGp.form.reason = "修改对公直付事由";
+    await vmGp.save(false);
+    expect(runtime.editReturnedDraft).toHaveBeenCalledTimes(1);
+    const gpPayload = runtime.editReturnedDraft.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(gpPayload).not.toHaveProperty("incidentalExpenseCategory");
+    expect(gpPayload.requestedAmountCents).toBe("50000");
+    scopeGp.stop();
+
+    // (2) Cost-bearing company semantics: normal specified-null draft -> "pending" ("归属本项目"),
+    //     deactivated costBearingCompanyEntityId preserved, and project switch resets to "pending"
+    runtime.editReturnedDraft.mockClear();
+    const normalProjectDetail = makeDetail({
+      linkedProcurements: [],
+      generalProcurement: null,
+      spotProcurement: null,
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: null,
+      costBearingCompanyName: null,
+      bearingCompanyOptions: [
+        { projectId: "proj-1", companyEntityId: "comp-1", companyNameSnapshot: "甲建筑公司" }
+      ]
+    });
+    runtime.fetchDetail.mockResolvedValueOnce(normalProjectDetail);
+    const scopeCost = effectScope();
+    const vmCost = scopeCost.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        { mode: "edit-draft" },
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      loadOptions: () => Promise<void>;
+      form: { costBearingCompany: string };
+      editBearingCompanyOptions: { value: Array<{ label: string; value: string }> };
+      handleProjectSelect: (val: unknown) => void;
+    };
+    await vmCost.loadOptions();
+    expect(vmCost.form.costBearingCompany).toBe("pending");
+    expect(vmCost.editBearingCompanyOptions.value[0]).toEqual({ label: "归属本项目", value: "pending" });
+    expect(vmCost.editBearingCompanyOptions.value.some((o) => o.value === "organization")).toBe(false);
+    vmCost.handleProjectSelect("proj-2");
+    expect(vmCost.form.costBearingCompany).toBe("pending");
+    scopeCost.stop();
+
+    // Deactivated bearing company fallback preserved on same project
+    const deactivatedBearingDetail = makeDetail({
+      linkedProcurements: [],
+      generalProcurement: null,
+      spotProcurement: null,
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: "comp-deactivated",
+      costBearingCompanyName: "已停用老公司",
+      bearingCompanyOptions: [
+        { projectId: "proj-1", companyEntityId: "comp-1", companyNameSnapshot: "甲建筑公司" }
+      ]
+    });
+    runtime.fetchDetail.mockResolvedValueOnce(deactivatedBearingDetail);
+    const scopeDeact = effectScope();
+    const vmDeact = scopeDeact.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        { mode: "edit-draft" },
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      loadOptions: () => Promise<void>;
+      form: { costBearingCompany: string };
+      editBearingCompanyOptions: { value: Array<{ label: string; value: string }> };
+    };
+    await vmDeact.loadOptions();
+    expect(vmDeact.form.costBearingCompany).toBe("comp-deactivated");
+    expect(vmDeact.editBearingCompanyOptions.value).toEqual(
+      expect.arrayContaining([{ label: "已停用老公司", value: "comp-deactivated" }])
+    );
+    scopeDeact.stop();
+
+    // (3) actualPurchaseBatchId draft locks source and hides LinkedProcurementMultiSelect
+    const batchDetail = makeDetail({
+      actualPurchaseBatchId: "batch-locked-1",
+      linkedProcurements: []
+    });
+    runtime.fetchDetail.mockResolvedValueOnce(batchDetail);
+    const scopeBatch = effectScope();
+    const vmBatch = scopeBatch.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        { mode: "edit-draft" },
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      loadOptions: () => Promise<void>;
+      isSpecialSourceLocked: { value: boolean };
+      editDetail: { value: ExpenseClaimDetailReadModel | null };
+    };
+    await vmBatch.loadOptions();
+    expect(vmBatch.isSpecialSourceLocked.value).toBe(true);
+    expect(vmBatch.editDetail.value?.actualPurchaseBatchId).toBe("batch-locked-1");
+    scopeBatch.stop();
+  });
 });

@@ -839,6 +839,64 @@ describe("Wave 1 ExpenseClaim withdrawal and full-field draft edit", () => {
         })
       ).rejects.toThrow("关联综合采购对公付款单不允许修改所属项目");
     });
+
+    it("applies requestedAmountYuan on loan/incidental_expense edits, rejects >2 decimals and mismatched cents", async () => {
+      const { service, tx } = createWave1Harness();
+      tx.expenseClaim.findUnique.mockResolvedValue({
+        id: "claim-loan-yuan",
+        code: "JK-1",
+        claimType: "loan",
+        loanFundingChannel: "company",
+        status: "draft",
+        submittedAt: null,
+        approvalInstanceId: null,
+        approvedAt: null,
+        voidedAt: null,
+        projectId: null,
+        handledByUserId: "handler-1",
+        applicantUserId: "handler-1",
+        requestedAmountCents: 10000n,
+        fundedAmountCents: 0n,
+        generalProcurementId: null,
+        spotProcurementId: null,
+        linkedProcurementKind: null,
+        actualPurchaseBatchId: null,
+        updatedAt
+      });
+      tx.expenseClaim.update.mockImplementation(async (args: { data: { requestedAmountCents?: bigint } }) => ({
+        id: "claim-loan-yuan",
+        code: "JK-1",
+        claimType: "loan",
+        status: "draft",
+        updatedAt: new Date(updatedAt.getTime() + 1000),
+        requestedAmountCents: args.data.requestedAmountCents ?? 10000n,
+        requestedAmountYuan: null
+      }));
+
+      const saved = await service.editReturnedDraft("claim-loan-yuan", "handler-1", {
+        expectedUpdatedAt: updatedAt.toISOString(),
+        reason: "按元修改借款金额",
+        requestedAmountYuan: "234.50"
+      });
+      expect(saved.requestedAmountCents).toBe("23450");
+
+      await expect(
+        service.editReturnedDraft("claim-loan-yuan", "handler-1", {
+          expectedUpdatedAt: updatedAt.toISOString(),
+          reason: "四位小数拒绝",
+          requestedAmountYuan: "234.5678"
+        })
+      ).rejects.toThrow("最多保留两位小数");
+
+      await expect(
+        service.editReturnedDraft("claim-loan-yuan", "handler-1", {
+          expectedUpdatedAt: updatedAt.toISOString(),
+          reason: "元分不一致拒绝",
+          requestedAmountYuan: "234.50",
+          requestedAmountCents: "23400"
+        })
+      ).rejects.toThrow("申请金额（元）与申请金额（分）不一致");
+    });
   });
 
   describe("DTO validation", () => {

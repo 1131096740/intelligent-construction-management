@@ -119,8 +119,16 @@ const isSpecialSourceLocked = computed(() => Boolean(
   isEditMode.value &&
   editDetail.value &&
   (editDetail.value.actualPurchaseBatchId ||
-    (editDetail.value.claimType === "incidental_expense" &&
-      (editDetail.value.generalProcurementId || editDetail.value.generalProcurement)))
+    editDetail.value.generalProcurementId ||
+    (editDetail.value.claimType === "incidental_expense" && editDetail.value.generalProcurement))
+));
+const isLinkedIncidentalCategoryLocked = computed(() => Boolean(
+  isEditMode.value &&
+  editDetail.value &&
+  form.claimType === "incidental_expense" &&
+  (editDetail.value.generalProcurementId ||
+    editDetail.value.generalProcurement ||
+    editDetail.value.actualPurchaseBatchId)
 ));
 const editStatusLabel = computed(() => {
   const row = editDetail.value;
@@ -211,7 +219,9 @@ function validatePaymentSubjectOnBlur() {
 
 function validateCategoryOnBlur() {
   fieldErrors.incidentalExpenseCategory =
-    form.claimType === "incidental_expense" && !form.incidentalExpenseCategory
+    form.claimType === "incidental_expense" &&
+    !isLinkedIncidentalCategoryLocked.value &&
+    !form.incidentalExpenseCategory
       ? "请选择费用分类"
       : "";
 }
@@ -243,7 +253,7 @@ const form = reactive({
   incidentalExpenseCategory: "" as IncidentalExpenseCategory | "",
   paymentSubjectChoice: "",
   companyEntityId: "",
-  costBearingCompany: "organization",
+  costBearingCompany: "pending",
   factWitnessUserId: "",
   projectId: "",
   applicantMode: "self" as ApplicantMode,
@@ -541,22 +551,42 @@ const companyOptions = computed(() => {
 });
 const editBearingCompanyOptions = computed(() => {
   if (!form.projectId) return [];
+  const row = editDetail.value;
   const source = options.value?.bearingCompanyOptions?.length
     ? options.value.bearingCompanyOptions
-    : (editDetail.value?.bearingCompanyOptions ?? []);
+    : (row?.bearingCompanyOptions ?? []);
   const seen = new Set<string>();
-  const scoped = source
+  const choices = source
     .filter((item) => item.projectId === form.projectId)
     .filter((item) => {
       if (seen.has(item.companyEntityId)) return false;
       seen.add(item.companyEntityId);
       return true;
+    })
+    .map((item) => ({ label: item.companyNameSnapshot, value: item.companyEntityId }));
+  const sameProjectAsDetail = Boolean(row && form.projectId === (row.projectId ?? ""));
+  if (
+    sameProjectAsDetail &&
+    row?.costBearingCompanyEntityId &&
+    !choices.some((option) => option.value === row.costBearingCompanyEntityId)
+  ) {
+    choices.push({
+      label: row.costBearingCompanyName ?? "原承担公司（待核对）",
+      value: row.costBearingCompanyEntityId
     });
-  if (!scoped.length) return [];
+  }
+  const hasLegacyOrgChoice = Boolean(
+    sameProjectAsDetail &&
+    !row?.costBearingCompanySpecified &&
+    row?.companyEntityNameSnapshot
+  );
+  if (!choices.length && !hasLegacyOrgChoice) return [];
   return [
-    { label: "归属本项目（默认，不指定单一公司）", value: "organization" },
-    { label: "成本归属待定", value: "pending" },
-    ...scoped.map((item) => ({ label: item.companyNameSnapshot, value: item.companyEntityId }))
+    { label: "归属本项目", value: "pending" },
+    ...(hasLegacyOrgChoice
+      ? [{ label: `沿用原使用单位（${row!.companyEntityNameSnapshot}）`, value: "organization" }]
+      : []),
+    ...choices
   ];
 });
 const showEditCostBearingField = computed(() => Boolean(
@@ -849,7 +879,7 @@ function resetForm(initialType: ClaimType = "reimbursement") {
   const firstCompanyId = options.value?.companyEntities[0]?.id ?? "";
   form.companyEntityId = firstCompanyId;
   form.paymentSubjectChoice = firstCompanyId ? `company:${firstCompanyId}` : "public_cash";
-  form.costBearingCompany = "organization";
+  form.costBearingCompany = "pending";
   form.factWitnessUserId = "";
   form.projectId = "";
   form.applicantMode = "self";
@@ -931,7 +961,9 @@ function hydrateFormFromEditDetail(
   form.companyEntityId = resolvedPaymentSubject.value.companyEntityId ?? "";
   form.costBearingCompany = detail.costBearingCompanySpecified
     ? (detail.costBearingCompanyEntityId ?? "pending")
-    : "organization";
+    : detail.companyEntityNameSnapshot
+      ? "organization"
+      : "pending";
   form.factWitnessUserId = detail.factWitnessUserId ?? "";
   if (detail.applicantUserId === null) {
     form.applicantMode = "no_account";
@@ -951,8 +983,9 @@ function hydrateFormFromEditDetail(
   }
   form.reason = detail.reason ?? "";
   form.requestedAmountYuan =
-    detail.requestedAmountYuan ??
-    centsTextToYuanText(detail.requestedAmountCents).replaceAll(",", "");
+    detail.claimType === "reimbursement"
+      ? (detail.requestedAmountYuan ?? centsTextToYuanText(detail.requestedAmountCents).replaceAll(",", ""))
+      : centsTextToYuanText(detail.requestedAmountCents).replaceAll(",", "");
   form.paymentMethod = normalizeExpensePaymentMethod(
     detail.paymentMethod,
     detail.claimType === "loan" && form.loanFundingChannel === "public_cash" ? "cash" : "bank_transfer"
@@ -1261,7 +1294,7 @@ function applyProjectChange(nextProjectId: string) {
   form.linkedProcurementKeys = [];
   form.actualPurchaseBatchId = "";
   form.closeProcurementOnApprove = false;
-  form.costBearingCompany = "organization";
+  form.costBearingCompany = "pending";
   if (form.reason.trim() && form.reason.trim() === lastAutoProcurementReason.value) {
     form.reason = "";
   }
@@ -1359,7 +1392,7 @@ watch(() => form.companyEntityId, () => {
 watch(() => form.projectId, () => {
   if (hydratingOptions) return;
   form.actualPurchaseBatchId = "";
-  form.costBearingCompany = "organization";
+  form.costBearingCompany = "pending";
   if (form.projectId) {
     form.factWitnessUserId = "";
   } else {
@@ -1557,7 +1590,7 @@ function validateAll(): string {
   if (form.claimType === "loan" && form.loanFundingChannel !== "public_cash" && form.loanFundingChannel !== "company") {
     return "请选择放款渠道（现金或公司）";
   }
-  if (form.claimType === "incidental_expense" && !form.incidentalExpenseCategory) {
+  if (form.claimType === "incidental_expense" && !isLinkedIncidentalCategoryLocked.value && !form.incidentalExpenseCategory) {
     return "请选择费用分类";
   }
   if (form.claimType !== "loan" && !resolvedPaymentSubject.value.kind) {
@@ -1800,7 +1833,9 @@ function buildEditDraftPayload(): EditReturnedExpenseClaimDraftInput {
       : null;
     draftPayload.requestedAmountCents = yuanTextToCentsText(form.requestedAmountYuan.trim());
   } else {
-    draftPayload.incidentalExpenseCategory = form.incidentalExpenseCategory || null;
+    if (!isLinkedIncidentalCategoryLocked.value) {
+      draftPayload.incidentalExpenseCategory = form.incidentalExpenseCategory || null;
+    }
     draftPayload.requestedAmountCents = yuanTextToCentsText(form.requestedAmountYuan.trim());
   }
   return draftPayload;
@@ -2185,41 +2220,53 @@ onBeforeUnmount(() => {
 
               <t-form-item
                 v-if="form.claimType === 'reimbursement'"
-                label="关联原采购申请（选填）"
+                :label="isEditMode && Boolean(editDetail?.actualPurchaseBatchId) ? '关联原采购批次（不可变更）' : '关联原采购申请（选填）'"
               >
-                <LinkedProcurementMultiSelect
-                  v-model="form.linkedProcurementKeys"
-                  :options="selectableProcurements"
-                  :loading="selectableBatchLoading"
-                />
-                <p class="expense-claim-create__hint">
-                  {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
-                </p>
-                <t-alert
-                  v-if="excludedQueryProcurementIds.length > 0"
-                  theme="warning"
-                  :message="`以下传入的采购单当前已被占用、已存在有效付款或状态不可合并，已自动剔除：${excludedQueryProcurementIds.join('、')}`"
-                  close
-                  @close="excludedQueryProcurementIds = []"
-                />
-                <t-alert
-                  v-if="selectedProcurements.length > 0"
-                  theme="info"
-                  :message="
-                    selectedProcurements.length === 1
-                      ? `已关联${selectedProcurements[0]!.kind === 'general' ? '综合采购' : '零星材料采购'} ${selectedProcurements[0]!.code}（${selectedProcurements[0]!.projectName} · ${selectedProcurements[0]!.categoryLabel}）${selectedProcurements[0]!.kind === 'general' ? '，审批流含副总经理节点' : ''}`
-                      : `已合并关联 ${selectedProcurements.length} 张${selectedProcurementKind === 'general' ? '综合采购' : '零星材料采购'}（${selectedProcurements.map((item) => item.code).join('、')}）${selectedProcurementKind === 'general' ? '，审批流含副总经理审批' : '，走 4 岗多人审批'}`
-                  "
-                />
-                <t-alert
-                  v-else-if="selectedPurchaseBatch"
-                  theme="info"
-                  :message="`原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}；剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元`"
-                />
+                <template v-if="isEditMode && Boolean(editDetail?.actualPurchaseBatchId)">
+                  <t-alert
+                    theme="info"
+                    :message="
+                      selectedPurchaseBatch
+                        ? `当前草稿已绑定实际采购批次（原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}，剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元），批次绑定关系不可变更。`
+                        : '当前草稿已绑定实际采购批次，批次绑定关系与所属项目/业务类型锁定不可变更。'
+                    "
+                  />
+                </template>
+                <template v-else>
+                  <LinkedProcurementMultiSelect
+                    v-model="form.linkedProcurementKeys"
+                    :options="selectableProcurements"
+                    :loading="selectableBatchLoading"
+                  />
+                  <p class="expense-claim-create__hint">
+                    {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
+                  </p>
+                  <t-alert
+                    v-if="excludedQueryProcurementIds.length > 0"
+                    theme="warning"
+                    :message="`以下传入的采购单当前已被占用、已存在有效付款或状态不可合并，已自动剔除：${excludedQueryProcurementIds.join('、')}`"
+                    close
+                    @close="excludedQueryProcurementIds = []"
+                  />
+                  <t-alert
+                    v-if="selectedProcurements.length > 0"
+                    theme="info"
+                    :message="
+                      selectedProcurements.length === 1
+                        ? `已关联${selectedProcurements[0]!.kind === 'general' ? '综合采购' : '零星材料采购'} ${selectedProcurements[0]!.code}（${selectedProcurements[0]!.projectName} · ${selectedProcurements[0]!.categoryLabel}）${selectedProcurements[0]!.kind === 'general' ? '，审批流含副总经理节点' : ''}`
+                        : `已合并关联 ${selectedProcurements.length} 张${selectedProcurementKind === 'general' ? '综合采购' : '零星材料采购'}（${selectedProcurements.map((item) => item.code).join('、')}）${selectedProcurementKind === 'general' ? '，审批流含副总经理审批' : '，走 4 岗多人审批'}`
+                    "
+                  />
+                  <t-alert
+                    v-else-if="selectedPurchaseBatch"
+                    theme="info"
+                    :message="`原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}；剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元`"
+                  />
+                </template>
               </t-form-item>
 
               <t-form-item
-                v-if="form.claimType === 'incidental_expense'"
+                v-if="form.claimType === 'incidental_expense' && !isLinkedIncidentalCategoryLocked"
                 label="费用分类"
                 required-mark
                 :status="fieldErrors.incidentalExpenseCategory ? 'error' : undefined"
