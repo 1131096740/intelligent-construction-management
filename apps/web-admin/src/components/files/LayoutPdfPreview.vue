@@ -72,11 +72,23 @@
     >
       正在读取 PDF…
     </p>
-    <t-alert
+    <div
       v-if="error"
-      :theme="errorKind === 'invalid' || errorKind === 'password' ? 'warning' : 'error'"
-      :message="error"
-    />
+      class="pdf-preview__error"
+    >
+      <t-alert
+        :theme="errorKind === 'invalid' || errorKind === 'password' ? 'warning' : 'error'"
+        :message="error"
+      />
+      <t-button
+        v-if="errorKind !== 'invalid' && errorKind !== 'password'"
+        size="small"
+        variant="outline"
+        @click="load"
+      >
+        重试
+      </t-button>
+    </div>
     <div
       ref="shell"
       class="pdf-canvas-shell"
@@ -100,23 +112,25 @@
 </template>
 
 <script setup lang="ts">
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   buildPdfDocumentInit,
   classifyPdfPreviewError,
   isRenderingCancelledError,
+  logPdfPreviewError,
+  type PdfDocumentInitOptions,
   type PdfPreviewErrorKind
 } from "./pdf-preview-helpers";
 
-type PdfjsModule = typeof import("pdfjs-dist");
+type PdfjsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let pdfjsPromise: Promise<PdfjsModule> | undefined;
 
 function loadPdfjs(): Promise<PdfjsModule> {
   if (!pdfjsPromise) {
-    pdfjsPromise = import("pdfjs-dist")
+    pdfjsPromise = import("pdfjs-dist/legacy/build/pdf.mjs")
       .then((module) => {
-        module.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+        module.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
         return module;
       })
       .catch((cause) => {
@@ -126,8 +140,8 @@ function loadPdfjs(): Promise<PdfjsModule> {
   }
   return pdfjsPromise;
 }
-const props = withDefaults(defineProps<{ url: string; contextLabel?: string; allowZoom?: boolean; fullHeight?: boolean }>(), {
-  contextLabel: "版式样张", allowZoom: false, fullHeight: false
+const props = withDefaults(defineProps<{ url: string; blob?: Blob | null; contextLabel?: string; allowZoom?: boolean; fullHeight?: boolean }>(), {
+  blob: null, contextLabel: "版式样张", allowZoom: false, fullHeight: false
 });
 const previewLabel = computed(() => props.contextLabel.trim() || "版式样张");
 const zoomMode = ref<"fit" | "manual">("fit");
@@ -147,22 +161,42 @@ let document: PDFDocumentProxy | undefined;
 let renderTask: RenderTask | undefined;
 let generation = 0;
 let renderGeneration = 0;
+let isUnmounted = false;
 let observer: ResizeObserver | undefined;
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 let renderedWidth = 0;
+
+function disposePdfDocument(doc: PDFDocumentProxy | undefined) {
+  if (!doc) return;
+  void doc.cleanup?.(false).catch(() => undefined);
+  const destroyable = doc as PDFDocumentProxy & { destroy?: () => Promise<void> };
+  void destroyable.destroy?.().catch(() => undefined);
+}
 
 function release() {
   generation += 1;
   renderGeneration += 1;
   renderTask?.cancel();
   renderTask = undefined;
+  const docToDestroy = document;
   document = undefined;
+  disposePdfDocument(docToDestroy);
   void loadingTask?.destroy().catch(() => undefined);
   loadingTask = undefined;
+  if (canvas.value) {
+    canvas.value.width = 0;
+    canvas.value.height = 0;
+  }
 }
 
 async function load() {
   release();
+  const sourceBlob = props.blob;
+  const sourceUrl = props.url;
+  if (!sourceBlob && !sourceUrl) {
+    busy.value = false;
+    return;
+  }
   const current = generation;
   zoomMode.value = "fit";
   requestedScale.value = 1;
@@ -176,17 +210,32 @@ async function load() {
   errorKind.value = "";
   try {
     const { getDocument } = await loadPdfjs();
-    if (current !== generation) return;
-    loadingTask = getDocument(buildPdfDocumentInit(props.url));
-    const pdf = await loadingTask.promise;
-    if (current !== generation) return;
+    if (current !== generation || isUnmounted) return;
+    let initOptions: PdfDocumentInitOptions;
+    if (sourceBlob) {
+      const buffer = await sourceBlob.arrayBuffer();
+      if (current !== generation || isUnmounted) return;
+      initOptions = buildPdfDocumentInit({ data: new Uint8Array(buffer) });
+    } else {
+      initOptions = buildPdfDocumentInit({ url: sourceUrl });
+    }
+    const task = getDocument(initOptions);
+    loadingTask = task;
+    const pdf = await task.promise;
+    if (current !== generation || isUnmounted) {
+      disposePdfDocument(pdf);
+      void task.destroy?.().catch(() => undefined);
+      return;
+    }
     document = pdf;
     pageCount.value = pdf.numPages;
     await nextTick();
+    if (current !== generation || isUnmounted) return;
     await showPage(1);
   } catch (cause) {
-    if (current !== generation) return;
+    if (current !== generation || isUnmounted) return;
     const classified = classifyPdfPreviewError(cause, previewLabel.value, "load");
+    logPdfPreviewError("load", classified, cause);
     errorKind.value = classified.kind;
     error.value = classified.message;
     busy.value = false;
@@ -236,6 +285,7 @@ async function showPage(number: number) {
     if (current !== renderGeneration || pdf !== document) return;
     if (isRenderingCancelledError(cause)) return;
     const classified = classifyPdfPreviewError(cause, previewLabel.value, "page");
+    logPdfPreviewError("page", classified, cause);
     errorKind.value = classified.kind;
     error.value = classified.message;
     busy.value = false;
@@ -252,7 +302,7 @@ function fitPage() {
   zoomMode.value = "fit";
   void showPage(renderedPage.value);
 }
-watch(() => props.url, () => void load(), { immediate: true, flush: "post" });
+watch(() => [props.blob, props.url] as const, () => void load(), { immediate: true, flush: "post" });
 onMounted(() => {
   if (!props.fullHeight || !shell.value) return;
   observer = new ResizeObserver(() => {
@@ -267,6 +317,7 @@ onMounted(() => {
   observer.observe(shell.value);
 });
 onBeforeUnmount(() => {
+  isUnmounted = true;
   if (resizeTimer) {
     clearTimeout(resizeTimer);
     resizeTimer = undefined;
@@ -278,6 +329,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .pdf-preview { min-width: 0; }
+.pdf-preview__error { display: grid; justify-items: start; gap: var(--jg-space-xs); margin-bottom: var(--jg-space-sm); }
 .pdf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); margin-bottom: var(--jg-space-sm); }
 .pdf-pagination, .pdf-zoom { display: flex; align-items: center; gap: var(--jg-space-sm); }
 .pdf-canvas-shell { max-height: 65vh; overflow: auto; background: var(--jg-color-bg-document-tray); padding: var(--jg-space-md); border-radius: var(--jg-radius-panel); }

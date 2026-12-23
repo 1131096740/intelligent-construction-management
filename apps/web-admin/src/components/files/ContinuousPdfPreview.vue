@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import JgNavIcon from "../JgNavIcon.vue";
 import { openBlobInNewTab } from "../../lib/new-tab-navigation";
@@ -11,18 +11,20 @@ import {
   buildPdfDocumentInit,
   classifyPdfPreviewError,
   isRenderingCancelledError,
+  logPdfPreviewError,
+  type PdfDocumentInitOptions,
   type PdfPreviewErrorKind
 } from "./pdf-preview-helpers";
 
-type PdfjsModule = typeof import("pdfjs-dist");
+type PdfjsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let pdfjsPromise: Promise<PdfjsModule> | undefined;
 
 function loadPdfjs(): Promise<PdfjsModule> {
   if (!pdfjsPromise) {
-    pdfjsPromise = import("pdfjs-dist")
+    pdfjsPromise = import("pdfjs-dist/legacy/build/pdf.mjs")
       .then((module) => {
         module.GlobalWorkerOptions.workerSrc = new URL(
-          "pdfjs-dist/build/pdf.worker.min.mjs",
+          "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
           import.meta.url
         ).toString();
         return module;
@@ -43,13 +45,15 @@ const props = withDefaults(defineProps<{
   allowDownload?: boolean;
   downloadLabel?: string;
   downloading?: boolean;
+  showOpenInNewTab?: boolean;
 }>(), {
   blob: null,
   contextLabel: "PDF 文档",
   autoExpandMaxPages: PDF_AUTO_EXPAND_MAX_PAGES,
   allowDownload: false,
   downloadLabel: "下载",
-  downloading: false
+  downloading: false,
+  showOpenInNewTab: true
 });
 
 const emit = defineEmits<{
@@ -85,6 +89,7 @@ const renderedPageSet = new Set<number>();
 const renderingPageGeneration = new Map<number, number>();
 let loadGeneration = 0;
 let renderGeneration = 0;
+let isUnmounted = false;
 let resizeObserver: ResizeObserver | undefined;
 let intersectionObserver: IntersectionObserver | undefined;
 let pageWrapMap = new Map<number, HTMLDivElement>();
@@ -108,10 +113,23 @@ const estimatedPageStyle = computed(() => {
   };
 });
 
+function resetCanvasSurface(canvas: HTMLCanvasElement | undefined) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function clearRenderedCanvases() {
+  for (const canvas of canvasMap.values()) {
+    resetCanvasSurface(canvas);
+  }
+}
+
 function setPageCanvas(pageNo: number, el: unknown) {
   if (typeof HTMLCanvasElement !== "undefined" && el instanceof HTMLCanvasElement) {
     canvasMap.set(pageNo, el);
   } else {
+    resetCanvasSurface(canvasMap.get(pageNo));
     canvasMap.delete(pageNo);
   }
 }
@@ -168,6 +186,7 @@ function releaseDocument() {
   loadingTask = undefined;
   disposePdfDocument(docToDestroy);
   void taskToDestroy?.destroy?.().catch(() => undefined);
+  clearRenderedCanvases();
   canvasMap.clear();
   pageWrapMap.clear();
   renderedPageSet.clear();
@@ -281,6 +300,7 @@ async function flushLazyQueue(pdf: PDFDocumentProxy, generation: number) {
     failed = true;
     disconnectLazyObserver();
     const classified = classifyPdfPreviewError(cause, previewLabel.value, "render");
+    logPdfPreviewError("render", classified, cause);
     errorKind.value = classified.kind;
     error.value = classified.message;
     emit("error", error.value);
@@ -349,6 +369,7 @@ async function renderAllPages() {
   busy.value = true;
   error.value = "";
   errorKind.value = "";
+  clearRenderedCanvases();
   renderedPageSet.clear();
   renderedPages.value = [];
 
@@ -386,6 +407,7 @@ async function renderAllPages() {
     if (generation !== renderGeneration || pdf !== pdfDoc) return;
     if (isRenderingCancelledError(cause)) return;
     const classified = classifyPdfPreviewError(cause, previewLabel.value, "render");
+    logPdfPreviewError("render", classified, cause);
     errorKind.value = classified.kind;
     error.value = classified.message;
     busy.value = false;
@@ -395,7 +417,9 @@ async function renderAllPages() {
 
 async function loadDocument() {
   releaseDocument();
-  if (!props.url) {
+  const sourceBlob = props.blob;
+  const sourceUrl = props.url;
+  if (!sourceBlob && !sourceUrl) {
     busy.value = false;
     return;
   }
@@ -412,11 +436,19 @@ async function loadDocument() {
 
   try {
     const { getDocument } = await loadPdfjs();
-    if (current !== loadGeneration) return;
-    const task = getDocument(buildPdfDocumentInit(props.url));
+    if (current !== loadGeneration || isUnmounted) return;
+    let initOptions: PdfDocumentInitOptions;
+    if (sourceBlob) {
+      const buffer = await sourceBlob.arrayBuffer();
+      if (current !== loadGeneration || isUnmounted) return;
+      initOptions = buildPdfDocumentInit({ data: new Uint8Array(buffer) });
+    } else {
+      initOptions = buildPdfDocumentInit({ url: sourceUrl });
+    }
+    const task = getDocument(initOptions);
     loadingTask = task;
     const pdf = await task.promise;
-    if (current !== loadGeneration) {
+    if (current !== loadGeneration || isUnmounted) {
       disposePdfDocument(pdf);
       void task.destroy?.().catch(() => undefined);
       return;
@@ -425,15 +457,21 @@ async function loadDocument() {
     pageCount.value = pdf.numPages;
     emit("loaded", { numPages: pdf.numPages });
     await nextTick();
+    if (current !== loadGeneration || isUnmounted) return;
     await renderAllPages();
   } catch (cause) {
-    if (current !== loadGeneration) return;
+    if (current !== loadGeneration || isUnmounted) return;
     const classified = classifyPdfPreviewError(cause, previewLabel.value, "load");
+    logPdfPreviewError("load", classified, cause);
     errorKind.value = classified.kind;
     error.value = classified.message;
     busy.value = false;
     emit("error", error.value);
   }
+}
+
+function retryLoad() {
+  void loadDocument();
 }
 
 function jumpToPage(pageNo: number) {
@@ -501,7 +539,7 @@ function openFullTab() {
 }
 
 watch(
-  () => props.url,
+  () => [props.blob, props.url] as const,
   () => {
     void loadDocument();
   },
@@ -530,6 +568,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
   if (resizeTimer) {
     clearTimeout(resizeTimer);
     resizeTimer = undefined;
@@ -636,7 +675,7 @@ onBeforeUnmount(() => {
           适页
         </t-button>
         <t-button
-          v-if="blob"
+          v-if="blob && showOpenInNewTab"
           size="small"
           variant="outline"
           @click="openFullTab"
@@ -674,11 +713,23 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <t-alert
+    <div
       v-if="error"
-      :theme="errorKind === 'invalid' || errorKind === 'password' ? 'warning' : 'error'"
-      :message="error"
-    />
+      class="jg-continuous-pdf__error"
+    >
+      <t-alert
+        :theme="errorKind === 'invalid' || errorKind === 'password' ? 'warning' : 'error'"
+        :message="error"
+      />
+      <t-button
+        v-if="errorKind !== 'invalid' && errorKind !== 'password'"
+        size="small"
+        variant="outline"
+        @click="retryLoad"
+      >
+        重试
+      </t-button>
+    </div>
 
     <div
       ref="trayRef"
@@ -759,6 +810,12 @@ onBeforeUnmount(() => {
   min-height: 120px;
   background: var(--jg-color-bg-document-tray);
   border-radius: var(--jg-radius-control);
+}
+
+.jg-continuous-pdf__error {
+  display: grid;
+  justify-items: start;
+  gap: var(--jg-space-xs);
 }
 
 .jg-continuous-pdf__tray {

@@ -716,6 +716,7 @@ onBeforeUnmount(() => {
           >
             <LayoutPdfPreview
               :url="fullscreenPreview.objectUrl"
+              :blob="fullscreenPreview.blob"
               :context-label="fullscreenAttachment.fileName"
               allow-zoom
               full-height

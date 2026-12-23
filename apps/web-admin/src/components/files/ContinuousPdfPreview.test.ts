@@ -123,7 +123,7 @@ function compileContinuousPdf(deps: {
   const exports = {} as { default: Vue.Component };
   new Function("require", "exports", compiled)((name: string) => {
     if (name === "vue") return Vue;
-    if (name === "pdfjs-dist") return deps.pdfjs;
+    if (name === "pdfjs-dist/legacy/build/pdf.mjs") return deps.pdfjs;
     if (name === "../../lib/new-tab-navigation") return { openBlobInNewTab: deps.openBlobInNewTab };
     if (name === "../../lib/inline-file-gallery") return inlineGalleryHelpers;
     if (name === "./pdf-preview-helpers") return pdfPreviewHelpers;
@@ -176,7 +176,7 @@ async function flush() {
 }
 
 describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () => {
-  const pdfjs = { getDocument: vi.fn(), GlobalWorkerOptions: {} };
+  const pdfjs = { getDocument: vi.fn(), GlobalWorkerOptions: {} as Record<string, unknown> };
   const openBlobInNewTab = vi.fn();
 
   beforeEach(() => {
@@ -1042,6 +1042,135 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     const netAlert = await mountWithRejection(new Error("Network error"), "扫描件.pdf");
     expect(netAlert.theme).toBe("error");
     expect(netAlert.text).toContain("加载失败，请重试");
+    expect(netAlert.text).toContain("（诊断码：PDF_NETWORK_STREAM）");
     expect(onError).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses pdfjs legacy worker, passes Uint8Array from props.blob, survives detached buffer on retry, and clears canvas dimensions on unmount", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const pdfBytes = new TextEncoder().encode("%PDF-1.4\nhello");
+    const pdfBlob = new Blob([pdfBytes], { type: "application/pdf" });
+    const transferredBuffers: ArrayBufferLike[] = [];
+
+    const successFixture = makePdfFixture(2);
+    pdfjs.getDocument
+      .mockImplementationOnce((init: { data?: Uint8Array; url?: string }) => {
+        expect(init.data).toBeInstanceOf(Uint8Array);
+        expect("url" in init).toBe(false);
+        expect(Array.from(init.data!)).toEqual(Array.from(pdfBytes));
+        transferredBuffers.push(init.data!.buffer);
+        // Simulate pdf.js worker transferring/detaching the ArrayBuffer on the first attempt.
+        structuredClone(init.data!, { transfer: [init.data!.buffer] });
+        expect(init.data!.buffer.byteLength).toBe(0);
+        return {
+          promise: Promise.reject(new Error("Setting up fake worker failed for https://cdn.example.com/a.pdf?ticket=secret-123")),
+          destroy: vi.fn().mockResolvedValue(undefined)
+        };
+      })
+      .mockImplementationOnce((init: { data?: Uint8Array; url?: string }) => {
+        expect(init.data).toBeInstanceOf(Uint8Array);
+        expect("url" in init).toBe(false);
+        expect(init.data!.buffer).not.toBe(transferredBuffers[0]);
+        expect(init.data!.byteLength).toBe(pdfBytes.byteLength);
+        expect(Array.from(init.data!)).toEqual(Array.from(pdfBytes));
+        return successFixture.loadingTask;
+      });
+
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Comp, {
+            url: "blob:ignored-when-blob-present",
+            blob: pdfBlob,
+            contextLabel: "施工合同.pdf"
+          })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({
+      props: ["message", "theme"],
+      render() { return h("div", { class: "pdf-alert", "data-theme": String(this.theme ?? "") }, String(this.message ?? "")); }
+    }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(walk(root).find((node) => node.props.class === "pdf-alert")).toBeDefined();
+    });
+
+    expect(String(pdfjs.GlobalWorkerOptions.workerSrc)).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs");
+    const alertNode = walk(root).find((node) => node.props.class === "pdf-alert")!;
+    expect(textOf(alertNode)).toContain("（诊断码：PDF_WORKER_INIT）");
+    expect(errSpy).toHaveBeenCalledWith("[pdf-preview]", {
+      stage: "load",
+      code: "PDF_WORKER_INIT",
+      errorName: "Error",
+      errorMessage: "Setting up fake worker failed for https://cdn.example.com/a.pdf?<redacted>"
+    });
+
+    // Click retry button: must re-read fresh ArrayBuffer from props.blob (not detached) and render both pages.
+    const retryBtn = walk(root).find((node) => node.tag === "button" && textOf(node).trim() === "重试");
+    expect(retryBtn).toBeDefined();
+    (retryBtn!.props.onClick as () => void)();
+    await vi.waitFor(() => {
+      expect(successFixture.renderCalls).toEqual([1, 2]);
+    });
+    await flush();
+
+    // New-tab fullscreen button still receives intact props.blob.
+    const newTabBtn = walk(root).find((node) => node.tag === "button" && textOf(node).includes("新标签页全屏阅读"));
+    expect(newTabBtn).toBeDefined();
+    (newTabBtn!.props.onClick as () => void)();
+    expect(openBlobInNewTab).toHaveBeenCalledWith(pdfBlob);
+    expect(await pdfBlob.arrayBuffer()).toHaveProperty("byteLength", pdfBytes.byteLength);
+
+    // Rendered canvases have non-zero GPU dimensions before unmount, and reset to 0x0 on unmount.
+    const canvases = walk(root).filter((node) => node.tag === "canvas");
+    expect(canvases).toHaveLength(2);
+    expect(canvases.every((canvas) => canvas.width > 0 && canvas.height > 0)).toBe(true);
+
+    app.unmount();
+    await flush();
+    expect(canvases.every((canvas) => canvas.width === 0 && canvas.height === 0)).toBe(true);
+    errSpy.mockRestore();
+  });
+
+  it("aborts stale blob.arrayBuffer() load if component unmounts before arrayBuffer resolves", async () => {
+    let resolveBuffer!: (buf: ArrayBuffer) => void;
+    const slowBlob = {
+      arrayBuffer: vi.fn(() => new Promise<ArrayBuffer>((resolve) => { resolveBuffer = resolve; }))
+    } as unknown as Blob;
+
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:slow", blob: slowBlob, contextLabel: "延迟附件.pdf" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(slowBlob.arrayBuffer).toHaveBeenCalledTimes(1);
+    });
+
+    app.unmount();
+    resolveBuffer(new Uint8Array([1, 2, 3, 4]).buffer);
+    await flush();
+
+    expect(pdfjs.getDocument).not.toHaveBeenCalled();
   });
 });
