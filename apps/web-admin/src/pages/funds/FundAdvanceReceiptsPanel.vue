@@ -10,13 +10,18 @@ import {
 } from "../../api/core-flow-read.api";
 import type { FundAccount } from "../../api/fund-account.api";
 import {
+  cancelFundAdvance,
+  fetchFundAdvanceDetail,
   fetchFundAdvances,
+  resubmitFundAdvance,
+  withdrawFundAdvance,
   type FundAdvanceRecord,
   type FundReceiptEvidenceFile,
   type FundReceiptOpeningTreatment,
   type FundReceiptStatus
 } from "../../api/fund-account-advance.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import {
   buildUserFormDraftRoutePath,
   type UserFormDraftSummary
@@ -26,6 +31,9 @@ import {
   useTablePreferences,
   type JgLedgerColumnDefinition
 } from "../../app/use-table-preferences";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -33,6 +41,7 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { toastSuccess } from "../../lib/feedback-toast";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import {
@@ -58,6 +67,18 @@ const records = ref<FundAdvanceRecord[]>([]);
 const previewDialogVisible = ref(false);
 const previewRecord = ref<FundAdvanceRecord | null>(null);
 const expandedEvidenceIds = ref<Record<string, boolean>>({});
+const rowActionBusyId = ref<string | null>(null);
+
+const withdrawDialogVisible = ref(false);
+const withdrawTarget = ref<FundAdvanceRecord | null>(null);
+const withdrawSubmitting = ref(false);
+const withdrawError = ref("");
+
+const cancelDialogVisible = ref(false);
+const cancelTarget = ref<FundAdvanceRecord | null>(null);
+const cancelReason = ref("");
+const cancelSubmitting = ref(false);
+const cancelError = ref("");
 
 const filters = reactive({
   scopeKey: "",
@@ -85,8 +106,22 @@ const projectOptions = computed(() => [
   ...props.projects.map(project => ({ label: project.name, value: project.id }))
 ]);
 
+const STATUS_LABELS: Record<FundReceiptStatus, string> = {
+  draft: "草稿",
+  pending_review: "待财务主管复核",
+  returned: "已退回待修改",
+  confirmed: "已生效",
+  reversed: "已冲销",
+  cancelled: "已作废放弃"
+};
+
+function statusLabelText(row: FundAdvanceRecord): string {
+  return row.statusLabel || STATUS_LABELS[row.status] || row.status;
+}
+
 const statusOptions = [
   { label: "全部状态", value: "" },
+  { label: "草稿", value: "draft" },
   { label: "待财务主管复核", value: "pending_review" },
   { label: "已退回待修改", value: "returned" },
   { label: "已生效", value: "confirmed" },
@@ -276,6 +311,134 @@ function openResubmit(id: string) {
   void router.push(`/资金账户/垫资借款/${encodeURIComponent(id)}/修改`);
 }
 
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = withdrawTarget.value;
+  if (!row) return [];
+  return [
+    { label: "单据编号", value: row.code },
+    { label: "收款账户", value: row.accountName },
+    { label: "实际出资方", value: row.contributorNameSnapshot || "出资方待核对" },
+    { label: "借入本金金额", value: formatLedgerMoney(row.amountYuan), emphasis: true },
+    { label: "实际到账日期", value: row.receivedOn }
+  ];
+});
+
+function openWithdrawDialog(row: FundAdvanceRecord) {
+  withdrawTarget.value = row;
+  withdrawError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function withdrawFundAdvanceWithCapability(
+  id: string,
+  payload: Parameters<typeof withdrawFundAdvance>[1]
+) {
+  const capability = await fetchFundAdvanceDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回");
+  return withdrawFundAdvance(id, payload);
+}
+
+async function resubmitFundAdvanceWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitFundAdvance>[1]
+) {
+  const capability = await fetchFundAdvanceDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权重新提交");
+  return resubmitFundAdvance(id, payload);
+}
+
+async function cancelFundAdvanceWithCapability(
+  id: string,
+  payload: Parameters<typeof cancelFundAdvance>[1]
+) {
+  const capability = await fetchFundAdvanceDetail(id);
+  const operationAllowed = capability.canCancel;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃");
+  return cancelFundAdvance(id, payload);
+}
+
+async function confirmWithdraw(reason: string) {
+  const target = withdrawTarget.value;
+  if (!target) return;
+  withdrawSubmitting.value = true;
+  withdrawError.value = "";
+  try {
+    await withdrawFundAdvanceWithCapability(target.id, {
+      expectedRevision: target.revision,
+      ...(reason ? { reason } : {})
+    });
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    broadcastWorkItemsMutated(auth.user?.id, `/fund-account-advance-receipts/${target.id}/withdraw`);
+    toastSuccess("已撤回至草稿，可继续编辑、重新提交或放弃");
+    await load();
+  } catch (failure) {
+    withdrawError.value = formatUnknownApiError(failure, "撤回失败，请刷新后重试");
+  } finally {
+    withdrawSubmitting.value = false;
+  }
+}
+
+async function resubmitDraftRow(row: FundAdvanceRecord) {
+  rowActionBusyId.value = row.id;
+  error.value = "";
+  try {
+    await resubmitFundAdvanceWithCapability(row.id, {
+      expectedRevision: row.revision,
+      scopeKey: row.scopeKey,
+      openingTreatment: "included_in_opening",
+      contributorKind: row.contributorKind,
+      contributorId: ["company", "construction_enterprise"].includes(row.contributorKind) ? row.contributorId : null,
+      contributorName: ["person", "other"].includes(row.contributorKind) ? row.contributorNameSnapshot : null,
+      projectId: row.projectId,
+      amountYuan: row.amountYuan,
+      receivedOn: row.receivedOn,
+      evidenceReference: row.evidenceReference,
+      evidenceFileId: row.evidenceFile?.id ?? null,
+      note: row.note
+    });
+    broadcastWorkItemsMutated(auth.user?.id, `/fund-account-advance-receipts/${row.id}/resubmit`);
+    toastSuccess("已重新提交财务主管复核");
+    await load();
+  } catch (failure) {
+    error.value = formatUnknownApiError(failure, "重新提交失败，请先点击编辑草稿核对内容");
+  } finally {
+    rowActionBusyId.value = null;
+  }
+}
+
+function openCancelDialog(row: FundAdvanceRecord) {
+  cancelTarget.value = row;
+  cancelReason.value = "";
+  cancelError.value = "";
+  cancelDialogVisible.value = true;
+}
+
+async function confirmCancel() {
+  const target = cancelTarget.value;
+  if (!target) return;
+  cancelSubmitting.value = true;
+  cancelError.value = "";
+  try {
+    const trimmed = cancelReason.value.trim();
+    await cancelFundAdvanceWithCapability(target.id, {
+      expectedRevision: target.revision,
+      ...(trimmed ? { cancelReason: trimmed } : {})
+    });
+    cancelDialogVisible.value = false;
+    cancelTarget.value = null;
+    broadcastWorkItemsMutated(auth.user?.id, `/fund-account-advance-receipts/${target.id}/cancel`);
+    toastSuccess("已放弃该草稿");
+    await load();
+  } catch (failure) {
+    cancelError.value = formatUnknownApiError(failure, "放弃草稿失败，请刷新后重试");
+  } finally {
+    cancelSubmitting.value = false;
+  }
+}
+
 function resumeDraft(draft: UserFormDraftSummary) {
   void router.push(buildUserFormDraftRoutePath("fund_advance", draft.id));
 }
@@ -456,7 +619,7 @@ onMounted(load);
             variant="light"
             size="small"
           >
-            {{ row.statusLabel }}
+            {{ statusLabelText(row) }}
           </t-tag>
           <t-tag
             :theme="row.openingTreatment === 'included_in_opening' ? 'default' : 'primary'"
@@ -481,7 +644,47 @@ onMounted(load);
             {{ row.canConfirm ? '去复核' : '详情' }}
           </t-button>
           <t-button
-            v-if="row.canResubmit"
+            v-if="row.canWithdraw"
+            variant="text"
+            theme="warning"
+            size="small"
+            :disabled="rowActionBusyId === row.id"
+            @click="openWithdrawDialog(row)"
+          >
+            撤回
+          </t-button>
+          <t-button
+            v-if="row.canEditDraft"
+            variant="text"
+            theme="primary"
+            size="small"
+            :disabled="rowActionBusyId === row.id"
+            @click="openResubmit(row.id)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="row.status === 'draft' && row.canResubmit"
+            variant="text"
+            theme="primary"
+            size="small"
+            :loading="rowActionBusyId === row.id"
+            @click="resubmitDraftRow(row)"
+          >
+            重新提交
+          </t-button>
+          <t-button
+            v-if="row.status === 'draft' && row.canCancel"
+            variant="text"
+            theme="danger"
+            size="small"
+            :disabled="rowActionBusyId === row.id"
+            @click="openCancelDialog(row)"
+          >
+            放弃
+          </t-button>
+          <t-button
+            v-if="row.status !== 'draft' && row.canResubmit"
             variant="text"
             theme="warning"
             size="small"
@@ -522,7 +725,7 @@ onMounted(load);
             variant="light"
             size="small"
           >
-            {{ row.statusLabel }}
+            {{ statusLabelText(row) }}
           </t-tag>
         </header>
         <div class="fund-receipt-panel__card-meta">
@@ -544,7 +747,46 @@ onMounted(load);
             {{ row.canConfirm ? '去复核' : '查看详情' }}
           </t-button>
           <t-button
-            v-if="row.canResubmit"
+            v-if="row.canWithdraw"
+            theme="warning"
+            variant="outline"
+            size="small"
+            :disabled="rowActionBusyId === row.id"
+            @click="openWithdrawDialog(row)"
+          >
+            撤回
+          </t-button>
+          <t-button
+            v-if="row.canEditDraft"
+            theme="primary"
+            variant="outline"
+            size="small"
+            :disabled="rowActionBusyId === row.id"
+            @click="openResubmit(row.id)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="row.status === 'draft' && row.canResubmit"
+            theme="primary"
+            size="small"
+            :loading="rowActionBusyId === row.id"
+            @click="resubmitDraftRow(row)"
+          >
+            重新提交
+          </t-button>
+          <t-button
+            v-if="row.status === 'draft' && row.canCancel"
+            theme="danger"
+            variant="outline"
+            size="small"
+            :disabled="rowActionBusyId === row.id"
+            @click="openCancelDialog(row)"
+          >
+            放弃
+          </t-button>
+          <t-button
+            v-if="row.status !== 'draft' && row.canResubmit"
             theme="warning"
             variant="outline"
             size="small"
@@ -573,6 +815,37 @@ onMounted(load);
         </div>
       </article>
     </div>
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="确认撤回垫资/借款复核"
+      :facts="withdrawFacts"
+      extra-hint="撤回后该单据将回到草稿状态，可继续编辑草稿、重新提交复核或放弃。"
+      :loading="withdrawSubmitting"
+      :error="withdrawError || null"
+      @confirm="confirmWithdraw"
+    />
+
+    <t-dialog
+      v-model:visible="cancelDialogVisible"
+      header="放弃垫资/借款草稿"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: cancelSubmitting }"
+      @confirm="confirmCancel"
+    >
+      <div class="fund-receipt-panel__dialog-body">
+        <t-alert
+          v-if="cancelError"
+          theme="error"
+          :message="cancelError"
+        />
+        <p>放弃后草稿将转为已作废放弃并留痕归档，不可再修改或重新提交。</p>
+        <t-textarea
+          v-model="cancelReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="放弃原因（选填，留空将自动记为「发起人放弃草稿」）"
+        />
+      </div>
+    </t-dialog>
 
     <t-dialog
       v-model:visible="previewDialogVisible"
@@ -663,5 +936,11 @@ onMounted(load);
 
 .fund-receipt-panel__card-gallery {
   margin-top: var(--jg-space-xs);
+}
+
+.fund-receipt-panel__dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
 }
 </style>

@@ -23,7 +23,14 @@ import {
 import { fundReviewerAvailable, fundReviewNodes, FUND_REVIEW_BUSINESS_TYPE, fundReviewDutyId, loadFundReviewDuty, resolveFundReviewIdentity } from "./fund-account-duty";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { CorrectFundBalanceDto, ConfirmFundBalanceDto, RegisterFundBalanceDto } from "./fund-account.dto";
+import {
+  AbandonFundBalanceCorrectionDto,
+  ConfirmFundBalanceDto,
+  CorrectFundBalanceDto,
+  RegisterFundBalanceDto,
+  ResubmitFundBalanceCorrectionDto,
+  UpdateFundBalanceCorrectionDraftDto
+} from "./fund-account.dto";
 import { ExportFundAccountLedgerQueryDto } from "./fund-account-ledger.dto";
 import {
   FUND_ACCOUNT_LEDGER_BUSINESS_KIND_FILTER_VALUES,
@@ -525,7 +532,9 @@ export class FundAccountService {
               ? payments.filter(payment => coveredSet.has(payment.executionId))
               : [];
             const rowLogs = row.approvalInstanceId ? (approvalLogsByInstanceId.get(row.approvalInstanceId) ?? []) : [];
-            return { ...this.registrationView(row), coveredPayments, pendingConfiguration: row.status === "pending_review" && !reviewerAvailable, approvalEvidence: rowLogs.map(log => ({ actorUserId: log.actorUserId, representedUserId: log.representedUserId, action: log.action, signed: Boolean(log.signatureVersionIdSnapshot && log.signatureSha256Snapshot && log.signatureFileIdSnapshot), signatureVersionId: log.signatureVersionIdSnapshot, signedAt: log.createdAt.toISOString(), metadata: log.metadata })), createdByName: actorName(row.createdByUserId), confirmedByName: row.confirmedByUserId ? actorName(row.confirmedByUserId) : null, closedByName: row.closedByUserId ? actorName(row.closedByUserId) : null, canWithdraw: validPending.has(row.id) && row.createdByUserId === actorUserId && roles.some(role => role === "finance_staff" || role === "finance_director"), canConfirm: reviewable.has(row.id), requiresSelfPassword: row.createdByUserId === actorUserId };
+            const canOperateCorrection = roles.some(role => role === "finance_staff" || role === "finance_director");
+            const isOwnDraftCorrection = row.kind === "correction" && row.status === "draft" && row.createdByUserId === actorUserId && canOperateCorrection;
+            return { ...this.registrationView(row), coveredPayments, pendingConfiguration: row.status === "pending_review" && !reviewerAvailable, approvalEvidence: rowLogs.map(log => ({ actorUserId: log.actorUserId, representedUserId: log.representedUserId, action: log.action, signed: Boolean(log.signatureVersionIdSnapshot && log.signatureSha256Snapshot && log.signatureFileIdSnapshot), signatureVersionId: log.signatureVersionIdSnapshot, signedAt: log.createdAt.toISOString(), metadata: log.metadata })), createdByName: actorName(row.createdByUserId), confirmedByName: row.confirmedByUserId ? actorName(row.confirmedByUserId) : null, closedByName: row.closedByUserId ? actorName(row.closedByUserId) : null, canWithdraw: validPending.has(row.id) && row.createdByUserId === actorUserId && canOperateCorrection, canEditDraft: isOwnDraftCorrection, canResubmit: isOwnDraftCorrection && !pendingReview && current?.id === row.previousRegistrationId, canAbandon: isOwnDraftCorrection, canConfirm: reviewable.has(row.id), requiresSelfPassword: row.createdByUserId === actorUserId };
           }),
           isPublicCashCustodian,
           canRegisterBalance: !pendingReview && (roles.includes("finance_director") || (current ? roles.includes("finance_staff") : normalizedOpeningPermission(scope.kind, roles))),
@@ -768,18 +777,196 @@ export class FundAccountService {
       const priorReceipt = await readFundReviewReceipt(tx, actorUserId, registrationId, input, "withdraw");
       if (priorReceipt) return priorReceipt;
       await this.authorize(tx, actorUserId, ["finance_staff", "finance_director"]);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "FundAccountBalanceRegistration" WHERE "id" = ${registrationId} FOR UPDATE`);
       const row = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: registrationId }, include: { sources: true } });
       if (!row || row.kind !== "correction") throw new ConflictException("该更正登记不存在，请刷新账户");
-      if (row.approvalInstanceId !== input.expectedApprovalInstanceId) throw new ConflictException("复核轮次不匹配，请刷新后重试");
       if (row.createdByUserId !== actorUserId) throw new ForbiddenException("仅原发起人可撤回尚未复核的更正");
       if (row.status !== "pending_review") throw new ConflictException("只能撤回尚未复核的更正登记");
+      if (row.approvalInstanceId !== input.expectedApprovalInstanceId) throw new ConflictException("复核轮次不匹配，请刷新后重试");
       const receipt = await this.recordWithdrawal(tx, row, actorUserId, input);
-      const closedAt = new Date();
-      const updated = await tx.fundAccountBalanceRegistration.updateMany({ where: { id: row.id, status: "pending_review" }, data: { status: "withdrawn", closedByUserId: actorUserId, closedAt, closeReason: withdrawNote } });
+      const updated = await tx.fundAccountBalanceRegistration.updateMany({
+        where: { id: row.id, status: "pending_review" },
+        data: { status: "draft", approvalInstanceId: null, closedByUserId: null, closedAt: null, closeReason: null }
+      });
       if (updated.count !== 1) throw new ConflictException("该更正已处理，请刷新账户");
-      await this.audit(tx, actorUserId, "fund_account.correction.withdraw", row.id, { reason: withdrawNote, previousRegistrationId: row.previousRegistrationId });
+      await this.audit(tx, actorUserId, "fund_account.correction.withdraw", row.id, {
+        reason: withdrawNote,
+        previousRegistrationId: row.previousRegistrationId,
+        status: "draft"
+      });
       return receipt;
     });
+  }
+  async updateCorrectionDraft(actorUserId: string, registrationId: string, input: UpdateFundBalanceCorrectionDraftDto) {
+    return this.command(async tx => {
+      await this.authorize(tx, actorUserId, ["finance_staff", "finance_director"]);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "FundAccountBalanceRegistration" WHERE "id" = ${registrationId} FOR UPDATE`);
+      const row = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: registrationId }, include: { sources: true } });
+      if (!row || row.kind !== "correction") throw new NotFoundException("该余额更正记录不存在，请刷新账户");
+      if (row.createdByUserId !== actorUserId) throw new ForbiddenException("仅原发起人可编辑该余额更正草稿");
+      if (row.status !== "draft") throw new ConflictException("仅草稿状态的余额更正可编辑");
+      const account = await tx.registeredFundAccount.findUnique({ where: { id: row.accountId } });
+      if (!account) throw new ConflictException("资金账户不存在，请刷新账户");
+      const updated = await this.applyCorrectionDraftFields(tx, account, row, input);
+      await this.audit(tx, actorUserId, "fund_account.correction.draft.update", row.id, {
+        previousRegistrationId: row.previousRegistrationId,
+        balanceYuan: updated.balanceYuan?.toFixed(4) ?? null,
+        asOfDate: updated.asOfDate,
+        reason: updated.reason,
+        evidenceReference: updated.evidenceReference
+      });
+      return this.registrationView(updated);
+    });
+  }
+  async resubmitCorrectionDraft(actorUserId: string, registrationId: string, input: ResubmitFundBalanceCorrectionDto = {}) {
+    const result = await this.command(async tx => {
+      await this.authorize(tx, actorUserId, ["finance_staff", "finance_director"]);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "FundAccountBalanceRegistration" WHERE "id" = ${registrationId} FOR UPDATE`);
+      let row = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: registrationId }, include: { sources: true } });
+      if (!row || row.kind !== "correction") throw new NotFoundException("该余额更正记录不存在，请刷新账户");
+      if (row.createdByUserId !== actorUserId) throw new ForbiddenException("仅原发起人可重新提交该余额更正草稿");
+      if (row.status !== "draft") throw new ConflictException("仅草稿状态的余额更正可重新提交复核");
+      const account = await tx.registeredFundAccount.findUnique({ where: { id: row.accountId } });
+      if (!account) throw new ConflictException("资金账户不存在，请刷新账户");
+      const versions = await tx.fundAccountBalanceRegistration.findMany({ where: { accountId: account.id }, include: { sources: true }, orderBy: { version: "desc" } });
+      const current = versions.find(v => v.status === "confirmed");
+      if (!current || current.id !== row.previousRegistrationId) throw new ConflictException("原有效登记已变化，请放弃本草稿并重新发起余额核对更正");
+      if (versions.some(v => v.status === "pending_review")) throw new ConflictException("该账户已有待复核更正，请先完成复核");
+      const hasEdits = input.asOfDate !== undefined || input.evidenceReference !== undefined || input.reconciliationNote !== undefined || input.reason !== undefined || input.sources !== undefined || input.balanceYuan !== undefined || input.coveredExecutionIds !== undefined;
+      if (hasEdits) {
+        row = await this.applyCorrectionDraftFields(tx, account, row, {
+          balanceYuan: input.balanceYuan !== undefined ? input.balanceYuan : (row.balanceYuan?.toFixed(4) ?? null),
+          asOfDate: input.asOfDate ?? row.asOfDate,
+          evidenceReference: input.evidenceReference ?? row.evidenceReference,
+          reconciliationNote: input.reconciliationNote ?? row.reconciliationNote,
+          reason: input.reason ?? row.reason,
+          sources: input.sources ?? row.sources.map(s => ({
+            amountYuan: s.amountYuan.toFixed(4),
+            sourceStatus: s.sourceStatus as "pending" | "known",
+            sourceName: s.sourceName,
+            projectStatus: s.projectStatus as "pending" | "project" | "company_daily",
+            projectId: s.projectId,
+            previousSourceBatchId: s.previousSourceBatchId
+          })),
+          coveredExecutionIds: input.coveredExecutionIds ?? row.coveredExecutionIds
+        });
+      } else if (row.asOfDate < current.asOfDate) {
+        throw new BadRequestException("核对日期不能早于原有效登记，请修改草稿后再重提");
+      }
+      const round = await tx.approvalInstance.create({
+        data: {
+          flowType: "fund_account_balance_correction",
+          businessType: FUND_REVIEW_BUSINESS_TYPE,
+          businessId: row.id,
+          status: "in_progress",
+          currentNodeIndex: 0,
+          frozenNodes: fundReviewNodes(),
+          applicantUserId: actorUserId
+        }
+      });
+      const updated = await tx.fundAccountBalanceRegistration.updateMany({
+        where: { id: row.id, status: "draft" },
+        data: { status: "pending_review", approvalInstanceId: round.id, closedByUserId: null, closedAt: null, closeReason: null }
+      });
+      if (updated.count !== 1) throw new ConflictException("该余额更正草稿状态已变化，请刷新后重试");
+      await this.audit(tx, actorUserId, "fund_account.correction.resubmit", row.id, {
+        previousRegistrationId: row.previousRegistrationId,
+        approvalInstanceId: round.id,
+        balanceYuan: row.balanceYuan?.toFixed(4) ?? null,
+        asOfDate: row.asOfDate,
+        reason: row.reason,
+        evidenceReference: row.evidenceReference
+      });
+      await this.balanceReviewNotifications?.queue(tx, row.id, round.id, actorUserId, false);
+      return this.registrationView({ ...row, status: "pending_review", approvalInstanceId: round.id, closedByUserId: null, closedAt: null, closeReason: null });
+    });
+    void this.balanceReviewNotifications?.afterCommit();
+    return result;
+  }
+  async abandonCorrectionDraft(actorUserId: string, registrationId: string, input: AbandonFundBalanceCorrectionDto = {}) {
+    const abandonReason = input.reason?.trim() || null;
+    return this.command(async tx => {
+      await this.authorize(tx, actorUserId, ["finance_staff", "finance_director"]);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "FundAccountBalanceRegistration" WHERE "id" = ${registrationId} FOR UPDATE`);
+      const row = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: registrationId }, include: { sources: true } });
+      if (!row || row.kind !== "correction") throw new NotFoundException("该余额更正记录不存在，请刷新账户");
+      if (row.createdByUserId !== actorUserId) throw new ForbiddenException("仅原发起人可放弃该余额更正草稿");
+      if (row.status !== "draft") throw new ConflictException("仅草稿状态的余额更正可放弃");
+      const closedAt = new Date();
+      const updated = await tx.fundAccountBalanceRegistration.updateMany({
+        where: { id: row.id, status: "draft" },
+        data: { status: "abandoned", approvalInstanceId: null, closedByUserId: actorUserId, closedAt, closeReason: abandonReason }
+      });
+      if (updated.count !== 1) throw new ConflictException("该余额更正草稿状态已变化，请刷新后重试");
+      await this.audit(tx, actorUserId, "fund_account.correction.abandon", row.id, {
+        previousRegistrationId: row.previousRegistrationId,
+        reason: abandonReason
+      });
+      return this.registrationView({ ...row, status: "abandoned", approvalInstanceId: null, closedByUserId: actorUserId, closedAt, closeReason: abandonReason });
+    });
+  }
+  private async applyCorrectionDraftFields(
+    tx: Prisma.TransactionClient,
+    account: { id: string; scopeKey: string },
+    row: Registration,
+    input: UpdateFundBalanceCorrectionDraftDto
+  ): Promise<Registration> {
+    const normalized = this.normalize({
+      scopeKey: account.scopeKey,
+      balanceYuan: input.balanceYuan ?? null,
+      asOfDate: input.asOfDate,
+      evidenceReference: input.evidenceReference,
+      reconciliationNote: input.reconciliationNote,
+      reason: input.reason,
+      idempotencyKey: row.idempotencyKey,
+      sources: input.sources
+    });
+    const coveredExecutionIds = [...(input.coveredExecutionIds ?? row.coveredExecutionIds ?? [])].sort();
+    if (new Set(coveredExecutionIds).size !== coveredExecutionIds.length) {
+      throw new BadRequestException("核对已包含实付清单不能重复");
+    }
+    const recorded = await tx.registeredPaymentFunding.findMany({ where: { accountId: account.id } });
+    const recordedIds = new Set(recorded.map(item => item.executionId));
+    if (coveredExecutionIds.some(id => !recordedIds.has(id))) {
+      throw new BadRequestException("核对清单只能选择此资金账户已有的正式实付，不能添加来源成员");
+    }
+    const previous = row.previousRegistrationId
+      ? await tx.fundAccountBalanceRegistration.findUnique({ where: { id: row.previousRegistrationId }, include: { sources: true } })
+      : null;
+    if (!previous || previous.status !== "confirmed") {
+      throw new ConflictException("原有效登记已变化，请刷新账户");
+    }
+    if (normalized.asOfDate < previous.asOfDate) {
+      throw new BadRequestException("核对日期不能早于原有效登记，请核对资料");
+    }
+    const previousSourceIds = new Set(previous.sources.map(item => item.id));
+    for (const source of normalized.sources) {
+      if (previousSourceIds.size ? !source.previousSourceBatchId || !previousSourceIds.has(source.previousSourceBatchId) : source.previousSourceBatchId !== null) {
+        throw new BadRequestException("更正来源快照必须关联原登记来源，不得当作新到账或新本金");
+      }
+    }
+    await this.validateProjects(tx, normalized.sources);
+    const fingerprint = this.fingerprint({
+      ...normalized,
+      kind: "correction",
+      previousRegistrationId: row.previousRegistrationId,
+      coveredExecutionIds
+    });
+    const updatedRow = await tx.fundAccountBalanceRegistration.update({
+      where: { id: row.id },
+      data: {
+        balanceYuan: normalized.balanceYuan === null ? null : new Prisma.Decimal(normalized.balanceYuan),
+        asOfDate: normalized.asOfDate,
+        evidenceReference: normalized.evidenceReference,
+        reconciliationNote: normalized.reconciliationNote,
+        reason: normalized.reason,
+        coveredExecutionIds,
+        payloadFingerprint: fingerprint
+      }
+    });
+    await tx.fundAccountSourceBatch.deleteMany({ where: { registrationId: row.id } });
+    const sources = await this.writeSources(tx, row.id, normalized.sources);
+    return { ...updatedRow, sources };
   }
   private async recordWithdrawal(tx: Prisma.TransactionClient, row: Registration, actorUserId: string, input: ConfirmFundBalanceDto) {
     if (!row.approvalInstanceId || row.approvalInstanceId !== input.expectedApprovalInstanceId) throw new ConflictException("撤回轮次不匹配，请刷新后重试");

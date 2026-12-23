@@ -93,6 +93,11 @@ export interface HistoryExpenseBatchReadModel {
   canConfirm: boolean;
   canActivate: boolean;
   canCorrect: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
+  withdrawReason?: string | null;
   rows: HistoryExpenseRowReadModel[];
 }
 
@@ -344,5 +349,92 @@ export function activateHistoryExpenseBatch(
     "POST",
     input,
     "历史费用核实入账失败"
+  );
+}
+
+async function sendCompany<T>(
+  scope: HistoryExpenseScope,
+  path: string,
+  method: "POST" | "PATCH",
+  body: unknown,
+  fallback: string
+): Promise<T> {
+  if (typeof scope === "string" || !("companyEntityId" in scope)) {
+    throw new Error("当前操作仅支持公司日常历史费用批次");
+  }
+  const response = await apiFetch(
+    `/company-entities/${encodeURIComponent(scope.companyEntityId)}/history-expenses${path}`,
+    {
+      method,
+      headers: { "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    }
+  );
+  await ensureOk(response, fallback);
+  return response.json() as Promise<T>;
+}
+
+export function withdrawHistoryExpenseBatch(
+  scope: HistoryExpenseScope,
+  batchId: string,
+  input: { expectedRevision?: number; reason?: string } = {}
+) {
+  const trimmed = typeof input.reason === "string" ? input.reason.trim() : "";
+  return sendCompany<HistoryExpenseBatchReadModel>(
+    scope,
+    `/batches/${encodeURIComponent(batchId)}/withdraw`,
+    "POST",
+    {
+      ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
+      ...(trimmed ? { reason: trimmed } : {})
+    },
+    "撤回历史费用批次失败"
+  );
+}
+
+export function updateHistoryExpenseDraftRow(
+  scope: HistoryExpenseScope,
+  batchId: string,
+  rowId: string,
+  input: { expectedRevision: number; values: Record<string, unknown> }
+) {
+  return sendCompany<HistoryExpenseBatchReadModel>(
+    scope,
+    `/batches/${encodeURIComponent(batchId)}/draft-rows/${encodeURIComponent(rowId)}`,
+    "PATCH",
+    input,
+    "保存历史费用草稿行失败"
+  );
+}
+
+export function resubmitHistoryExpenseBatch(
+  scope: HistoryExpenseScope,
+  batchId: string,
+  input: { expectedRevision?: number; note?: string } = {}
+) {
+  return sendCompany<HistoryExpenseBatchReadModel>(
+    scope,
+    `/batches/${encodeURIComponent(batchId)}/resubmit`,
+    "POST",
+    input,
+    "重新提交历史费用批次失败"
+  );
+}
+
+export function abandonHistoryExpenseBatch(
+  scope: HistoryExpenseScope,
+  batchId: string,
+  input: { expectedRevision?: number; reason?: string } = {}
+) {
+  const trimmed = typeof input.reason === "string" ? input.reason.trim() : "";
+  return sendCompany<HistoryExpenseBatchReadModel>(
+    scope,
+    `/batches/${encodeURIComponent(batchId)}/abandon`,
+    "POST",
+    {
+      ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
+      ...(trimmed ? { reason: trimmed } : {})
+    },
+    "放弃历史费用草稿批次失败"
   );
 }

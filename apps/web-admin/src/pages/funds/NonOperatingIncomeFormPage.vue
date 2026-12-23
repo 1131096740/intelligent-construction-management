@@ -18,11 +18,14 @@ import {
   NON_OPERATING_INCOME_CATEGORY_OPTIONS,
   registerNonOperatingIncome,
   resubmitNonOperatingIncome,
+  updateNonOperatingIncomeDraft,
   uploadNonOperatingIncomeEvidence,
   type NonOperatingIncomeCategory,
-  type NonOperatingIncomeOptions
+  type NonOperatingIncomeOptions,
+  type NonOperatingIncomeStatus
 } from "../../api/non-operating-income.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
@@ -60,6 +63,10 @@ const submitError = ref("");
 
 const editRevision = ref(1);
 const editCode = ref("");
+const editStatus = ref<NonOperatingIncomeStatus>("returned");
+const editCanEditDraft = ref(false);
+const savingEntityDraft = ref(false);
+const isEntityDraft = computed(() => isResubmit.value && editStatus.value === "draft");
 const returnReasonBanner = ref("");
 const options = ref<NonOperatingIncomeOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
@@ -348,6 +355,16 @@ async function registerNonOperatingIncomeWithCapability(
   return registerNonOperatingIncome(payload);
 }
 
+async function updateNonOperatingIncomeDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof updateNonOperatingIncomeDraft>[1]
+) {
+  const capability = await fetchNonOperatingIncomeDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许编辑草稿");
+  return updateNonOperatingIncomeDraft(id, payload);
+}
+
 async function resubmitNonOperatingIncomeWithCapability(
   id: string,
   payload: Parameters<typeof resubmitNonOperatingIncome>[1]
@@ -384,6 +401,67 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
 
 function clearEvidenceFile() {
   evidenceFile.value = null;
+}
+
+async function saveEntityDraft() {
+  if (!isEntityDraft.value || !editId.value) return;
+  submitError.value = "";
+  if (!selectedAccountMeta.value) {
+    submitError.value = "请选择收款资金账户";
+    return;
+  }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
+    return;
+  }
+  if (!form.incomeCategory) {
+    submitError.value = "请选择营业外收入分类";
+    return;
+  }
+  if (!form.payerName.trim()) {
+    submitError.value = "请填写付款方或收入来源名称";
+    return;
+  }
+  const cents = parsePositiveCents(form.amountYuan);
+  if (!cents) {
+    submitError.value = "请填写正数的实收金额（元），最多保留两位小数";
+    return;
+  }
+  if (!form.receivedOn) {
+    submitError.value = "请选择实际到账日期";
+    return;
+  }
+  if (!form.evidenceReference.trim()) {
+    submitError.value = "请填写实际到账核对依据";
+    return;
+  }
+
+  savingEntityDraft.value = true;
+  try {
+    const updated = await updateNonOperatingIncomeDraftWithCapability(editId.value, {
+      expectedRevision: editRevision.value,
+      scopeKey: form.scopeKey,
+      openingTreatment: "included_in_opening",
+      projectId: form.projectId || null,
+      incomeCategory: form.incomeCategory,
+      payerName: form.payerName.trim(),
+      amountYuan: centsToYuanInput(cents),
+      receivedOn: form.receivedOn,
+      evidenceReference: form.evidenceReference.trim(),
+      evidenceFileId: evidenceFile.value?.id ?? null,
+      note: form.note.trim() || null
+    });
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    editCanEditDraft.value = Boolean(updated.canEditDraft);
+    initialFormSnapshot.value = serializeFormSnapshot();
+    broadcastWorkItemsMutated(auth.user?.id, `/non-operating-incomes/${updated.id}/draft`);
+    toastSuccess("草稿已保存");
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "草稿保存失败，请核对后重试");
+  } finally {
+    savingEntityDraft.value = false;
+  }
 }
 
 async function submit() {
@@ -439,6 +517,7 @@ async function submit() {
         note: form.note.trim() || null
       });
       unsavedGuard.markSubmitted();
+      broadcastWorkItemsMutated(auth.user?.id, `/non-operating-incomes/${updated.id}/resubmit`);
       toastSuccess("已修改并重新提交财务主管复核");
       await router.replace(`/资金账户/营业外收入/${encodeURIComponent(updated.id)}`);
       return;
@@ -491,6 +570,8 @@ async function initPage() {
       const detail = await fetchNonOperatingIncomeDetail(editId.value);
       editRevision.value = detail.revision;
       editCode.value = detail.code;
+      editStatus.value = detail.status;
+      editCanEditDraft.value = Boolean(detail.canEditDraft);
       returnReasonBanner.value = detail.returnReason ?? "";
       form.scopeKey = detail.scopeKey;
       form.receivedOn = detail.receivedOn;
@@ -498,7 +579,9 @@ async function initPage() {
       form.projectId = detail.projectId ?? "";
       form.incomeCategory = detail.incomeCategory;
       form.payerName = detail.payerName;
-      form.amountYuan = detail.amountYuan;
+      form.amountYuan = /^\d+$/u.test(detail.amountCents)
+        ? centsToYuanInput(BigInt(detail.amountCents))
+        : detail.amountYuan;
       form.evidenceReference = detail.evidenceReference;
       form.note = detail.note ?? "";
       evidenceFile.value = detail.evidenceFile;
@@ -543,7 +626,7 @@ onMounted(initPage);
 
 <template>
   <JgActionPageShell
-    :title="isResubmit ? '修改并重新提交营业外收入' : '登记营业外收入'"
+    :title="isEntityDraft ? '编辑营业外收入草稿' : isResubmit ? '修改并重新提交营业外收入' : '登记营业外收入'"
     subtitle="用于记录废料/废钢变卖、违约金/罚款、保险理赔、政府补贴/退税、利息及其他杂项收入。支持归属具体项目（同步计入项目营业外收入与综合经营盈亏）或公司日常。"
     :business-code="editCode"
     back-to="/资金账户?tab=non-operating-income"
@@ -555,7 +638,13 @@ onMounted(initPage);
       :message="loadError"
     />
     <t-alert
-      v-if="isResubmit && returnReasonBanner"
+      v-if="isEntityDraft"
+      theme="info"
+      title="当前处于草稿编辑状态"
+      message="您可随时点击「保存草稿」暂存本次修改，或确认无误后点击「重新提交复核」提交财务主管复核。"
+    />
+    <t-alert
+      v-if="isResubmit && !isEntityDraft && returnReasonBanner"
       theme="warning"
       :title="`财务主管退回原因：${returnReasonBanner}`"
       message="退回单仅支持按「已含当前核对余额（不动余额）」修改重提；若实为核对日后到账，请返回详情页先点「作废放弃」再新建实时入账单。"
@@ -810,17 +899,29 @@ onMounted(initPage);
             存稿并录下一笔
           </t-button>
           <t-button
+            v-if="isEntityDraft && editCanEditDraft"
+            variant="outline"
+            theme="primary"
+            :loading="savingEntityDraft"
+            :disabled="submitting || uploading || savingEntityDraft || Boolean(openingPolicy.datePolicyError.value)"
+            @click="saveEntityDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button
             theme="primary"
             :loading="submitting"
-            :disabled="uploading || Boolean(openingPolicy.datePolicyError.value)"
+            :disabled="uploading || savingEntityDraft || Boolean(openingPolicy.datePolicyError.value)"
             @click="submit"
           >
             {{
-              isResubmit
-                ? '保存并重新提交复核'
-                : openingPolicy.willDirectConfirm.value
-                  ? '确认登记并生效'
-                  : '提交财务主管复核'
+              isEntityDraft
+                ? '重新提交复核'
+                : isResubmit
+                  ? '保存并重新提交复核'
+                  : openingPolicy.willDirectConfirm.value
+                    ? '确认登记并生效'
+                    : '提交财务主管复核'
             }}
           </t-button>
         </div>

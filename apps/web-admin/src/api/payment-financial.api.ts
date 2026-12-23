@@ -120,7 +120,7 @@ export interface PaymentExecutionCorrectionItem {
   paymentId: string;
   code: string;
   executionId: string;
-  status: "pending_confirm" | "confirmed" | "rejected";
+  status: "draft" | "pending_confirm" | "confirmed" | "rejected" | "abandoned" | "cancelled";
   originalAmountCents: string;
   correctedAmountCents: string;
   amountDeltaCents: string;
@@ -147,6 +147,10 @@ export interface PaymentExecutionCorrectionItem {
   requiresSelfReview: boolean;
   canConfirm: boolean;
   canReject: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
   fundRegistrationId: string | null;
   netPaidCents: string;
   paymentStatus: string;
@@ -201,6 +205,26 @@ export interface ConfirmPaymentCorrectionInput {
 export interface RejectPaymentCorrectionInput {
   rejectionReason: string;
   idempotencyKey: string;
+}
+
+export interface WithdrawPaymentCorrectionInput {
+  reason?: string;
+}
+
+export interface UpdatePaymentCorrectionDraftInput {
+  correctedAmountCents: string;
+  correctedPaidAt: string;
+  correctionReason: string;
+}
+
+export interface ResubmitPaymentCorrectionInput {
+  correctedAmountCents?: string;
+  correctedPaidAt?: string;
+  correctionReason?: string;
+}
+
+export interface AbandonPaymentCorrectionInput {
+  reason?: string;
 }
 
 export interface RecordPaymentRefundInput {
@@ -330,6 +354,58 @@ export async function rejectPaymentCorrection(
 ) {
   return json<PaymentExecutionCorrectionItem>(
     await apiFetch(`/payment-financial/corrections/${encodeURIComponent(correctionId)}/rejection`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    })
+  );
+}
+
+export async function withdrawPaymentCorrection(
+  correctionId: string,
+  input: WithdrawPaymentCorrectionInput = {}
+) {
+  return json<PaymentExecutionCorrectionItem>(
+    await apiFetch(`/payment-financial/corrections/${encodeURIComponent(correctionId)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    })
+  );
+}
+
+export async function updatePaymentCorrectionDraft(
+  correctionId: string,
+  input: UpdatePaymentCorrectionDraftInput
+) {
+  return json<PaymentExecutionCorrectionItem>(
+    await apiFetch(`/payment-financial/corrections/${encodeURIComponent(correctionId)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    })
+  );
+}
+
+export async function resubmitPaymentCorrection(
+  correctionId: string,
+  input: ResubmitPaymentCorrectionInput = {}
+) {
+  return json<PaymentExecutionCorrectionItem>(
+    await apiFetch(`/payment-financial/corrections/${encodeURIComponent(correctionId)}/resubmit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    })
+  );
+}
+
+export async function abandonPaymentCorrection(
+  correctionId: string,
+  input: AbandonPaymentCorrectionInput = {}
+) {
+  return json<PaymentExecutionCorrectionItem>(
+    await apiFetch(`/payment-financial/corrections/${encodeURIComponent(correctionId)}/abandon`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input)

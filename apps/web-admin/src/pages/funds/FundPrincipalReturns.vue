@@ -20,7 +20,12 @@ import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input"
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import {
+  buildUserFormDraftRoutePath,
+  type UserFormDraftSummary
+} from "../../api/user-form-draft.api";
 import { useAuthStore } from "../../auth/auth.store";
+import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import {
   canExecuteFundAccount,
   normalizeDirectorProxyReason,
@@ -55,6 +60,10 @@ const canBackfillRepayment = computed(() => {
   const globalRoles = auth.user?.globalRoleKeys ?? [];
   return globalRoles.some((role) => BACKFILL_WRITE_ROLES.has(role));
 });
+
+function resumeBackfillDraft(draft: UserFormDraftSummary) {
+  void router.push(buildUserFormDraftRoutePath(draft.formKey, draft.id));
+}
 
 const visibleSources = computed(() => {
   const selectedId = props.applicationId;
@@ -650,6 +659,13 @@ async function submitReversePayment() {
         </t-button>
       </div>
     </div>
+
+    <JgFormDraftListPanel
+      v-if="canBackfillRepayment && !applicationId"
+      form-key="principal_repayment_backfill"
+      title="我的已归还本金补录草稿"
+      @resume="resumeBackfillDraft"
+    />
 
     <t-alert
       v-if="error && !selected"

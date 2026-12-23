@@ -1,4 +1,4 @@
-import { IsInt, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
+import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
 
 export class ClaimInitialPublicCashCustodyDto {
   @IsUUID("4") idempotencyKey!: string;
@@ -16,4 +16,11 @@ export class StartPublicCashHandoverDto {
 export class ConfirmPublicCashHandoverDto {
   @IsUUID("4") idempotencyKey!: string;
   @IsString() @MaxLength(25) receivedYuan!: string;
+}
+
+export class WithdrawPublicCashHandoverDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须为文本" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
 }

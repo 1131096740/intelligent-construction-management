@@ -43,8 +43,13 @@ import { DeactivateProjectParticipatingCompanyDto } from "./dto/deactivate-proje
 import { ConfirmProjectAffiliateBusinessFactDto } from "./dto/confirm-project-affiliate-business-fact.dto";
 import { ConfirmProjectOwnerContractDto } from "./dto/confirm-project-owner-contract.dto";
 import {
+  AbandonProjectOwnerContractDto,
   RecordProjectOwnerContractSupplementDto,
+  ResubmitProjectOwnerContractDto,
+  ResubmitProjectOwnerContractSupplementDto,
   ReturnProjectOwnerContractDto,
+  UpdateProjectOwnerContractDraftDto,
+  UpdateProjectOwnerContractSupplementDraftDto,
   VoidProjectOwnerContractDto,
   WithdrawProjectOwnerContractDto
 } from "./dto/project-owner-contract-actions.dto";
@@ -1060,6 +1065,39 @@ export class ProjectController {
     return this.ownerContractService().withdrawOwnerContract(projectId, ownerContractId, user.id, body);
   }
 
+  @Patch(":projectId/owner-contracts/:ownerContractId/draft")
+  @RequireProjectRole("project.owner_contract.record")
+  updateOwnerContractDraft(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateProjectOwnerContractDraftDto
+  ) {
+    return this.ownerContractService().updateOwnerContractDraft(projectId, ownerContractId, user.id, body);
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/resubmit")
+  @RequireProjectRole("project.owner_contract.record")
+  resubmitOwnerContract(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ResubmitProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().resubmitOwnerContract(projectId, ownerContractId, user.id, body);
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/abandon")
+  @RequireProjectRole("project.owner_contract.record")
+  abandonOwnerContract(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AbandonProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().abandonOwnerContract(projectId, ownerContractId, user.id, body);
+  }
+
   @Post(":projectId/owner-contracts/:ownerContractId/void")
   @RequireProjectRole("project.owner_contract.confirm")
   voidOwnerContract(
@@ -1128,6 +1166,60 @@ export class ProjectController {
     @Body() body: WithdrawProjectOwnerContractDto
   ) {
     return this.ownerContractService().withdrawSupplement(
+      projectId,
+      ownerContractId,
+      supplementId,
+      user.id,
+      body
+    );
+  }
+
+  @Patch(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/draft")
+  @RequireProjectRole("project.owner_contract.record")
+  updateOwnerContractSupplementDraft(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @Param("supplementId") supplementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateProjectOwnerContractSupplementDraftDto
+  ) {
+    return this.ownerContractService().updateSupplementDraft(
+      projectId,
+      ownerContractId,
+      supplementId,
+      user.id,
+      body
+    );
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/resubmit")
+  @RequireProjectRole("project.owner_contract.record")
+  resubmitOwnerContractSupplement(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @Param("supplementId") supplementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ResubmitProjectOwnerContractSupplementDto
+  ) {
+    return this.ownerContractService().resubmitSupplement(
+      projectId,
+      ownerContractId,
+      supplementId,
+      user.id,
+      body
+    );
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/abandon")
+  @RequireProjectRole("project.owner_contract.record")
+  abandonOwnerContractSupplement(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @Param("supplementId") supplementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AbandonProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().abandonSupplement(
       projectId,
       ownerContractId,
       supplementId,

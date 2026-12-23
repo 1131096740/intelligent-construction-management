@@ -93,6 +93,9 @@ export interface ProjectCloseDecisionSubmissionReadModel {
   basisSnapshot: unknown;
   preparedAt: string;
   submittedAt: string;
+  canWithdraw?: boolean;
+  withdrawnAt?: string | null;
+  withdrawReason?: string | null;
 }
 
 export interface ProjectCloseProfitWorkbenchReadModel {
@@ -265,6 +268,26 @@ export function submitProjectProfitDistribution(
   }
 ) {
   return post(`${path(projectId)}/distributions/submissions`, body, "提交项目盈亏分配失败");
+}
+
+export function withdrawProjectCloseSubmission(
+  projectId: string,
+  submissionId: string,
+  reason?: string
+) {
+  const trimmed = typeof reason === "string" ? reason.trim() : "";
+  return post<{
+    id: string;
+    projectId: string;
+    decisionKind: "final_profit" | "distribution";
+    revision: number;
+    status: "withdrawn";
+    reason: string | null;
+  }>(
+    `${path(projectId)}/submissions/${encodeURIComponent(submissionId)}/withdraw`,
+    trimmed ? { reason: trimmed } : {},
+    "撤回项目收口与分润提交单失败"
+  );
 }
 
 function path(projectId: string) {

@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -23,7 +24,9 @@ import {
   RegisterCompanyPoolReceiptDto,
   ResubmitCompanyPoolReceiptDto,
   ReturnCompanyPoolReceiptDto,
-  ReverseCompanyPoolReceiptDto
+  ReverseCompanyPoolReceiptDto,
+  UpdateCompanyPoolReceiptDraftDto,
+  WithdrawCompanyPoolReceiptDto
 } from "./company-pool-receipt.dto";
 import { CompanyPoolReceiptService } from "./company-pool-receipt.service";
 
@@ -128,6 +131,34 @@ export class CompanyPoolReceiptController {
     @Body() body: ReturnCompanyPoolReceiptDto
   ) {
     return this.receipts.returnRecord(actor.id, id, body);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions(
+    "comprehensive_director",
+    "finance_staff",
+    "finance_director"
+  )
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawCompanyPoolReceiptDto = new WithdrawCompanyPoolReceiptDto()
+  ) {
+    return this.receipts.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions(
+    "comprehensive_director",
+    "finance_staff",
+    "finance_director"
+  )
+  updateDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UpdateCompanyPoolReceiptDraftDto
+  ) {
+    return this.receipts.updateDraft(actor.id, id, body);
   }
 
   @Post(":id/resubmit")

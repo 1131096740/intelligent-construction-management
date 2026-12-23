@@ -289,6 +289,23 @@
               <span class="helper-text">{{ detail.batchNo }} · {{ batchStatusLabel(detail.status) }} · 修订 {{ detail.revision }}</span>
             </div>
             <div class="detail-head__actions">
+              <t-button
+                v-if="detail.canWithdraw"
+                theme="warning"
+                variant="outline"
+                :disabled="actionSubmitting"
+                @click="openWithdrawBatchDialog"
+              >
+                撤回至草稿
+              </t-button>
+              <t-button
+                v-if="detail.canResubmit"
+                theme="primary"
+                :loading="actionSubmitting"
+                @click="resubmitBatchDraft"
+              >
+                重新提交复核
+              </t-button>
               <t-popconfirm
                 v-if="detail.canDeleteDraft"
                 content="彻底删除此未确认接管草稿及其明细、附件关联？审计记录保留，删除后无法恢复。"
@@ -644,12 +661,25 @@
       />
     </div>
   </t-dialog>
+
+  <ApprovalWithdrawDialog
+    v-model:visible="withdrawDialogVisible"
+    title="撤回历史经营接管批次"
+    :facts="withdrawDialogFacts"
+    extra-hint="撤回后批次将回到草稿状态，您可继续编辑行明细并重新提交复核，或删除该草稿批次。"
+    :loading="actionSubmitting"
+    :error="withdrawError"
+    confirm-text="确认撤回"
+    cancel-text="继续等待确认"
+    @confirm="confirmWithdrawBatch"
+  />
 </template>
 
 <script setup lang="ts">
 import { useRoute } from "vue-router";
 import { getActivePinia } from "pinia";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
@@ -689,8 +719,10 @@ import {
   deleteOperatingTakeoverDraft,
   fetchHistoricalFinancialTakeoverBatches,
   precheckOperatingTakeoverXlsx,
+  submitOperatingTakeoverBatch,
   updateOperatingTakeoverRow,
   uploadOperatingTakeoverSourceFile,
+  withdrawOperatingTakeoverBatch,
   type OperatingTakeoverBatchReadModel,
   type OperatingTakeoverConfirmedProfessionReadModel,
   type OperatingTakeoverDetailReadModel,
@@ -1452,6 +1484,84 @@ async function deleteBatchDraft() {
   } catch (error) {
     if (detail.value?.id === context.batchId) deleteBatchError.value = formatUnknownApiError(error, "删除接管草稿失败，请刷新后重试");
   } finally { actionSubmitting.value = false; }
+}
+
+const withdrawDialogVisible = ref(false);
+const withdrawError = ref("");
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  if (!detail.value) return [];
+  return [
+    { label: "接管批次", value: detail.value.batchNo, emphasis: true },
+    { label: "当前状态", value: batchStatusLabel(detail.value.status) },
+    { label: "总行数", value: `${detail.value.totalRows} 行` }
+  ];
+});
+
+function openWithdrawBatchDialog() {
+  if (!detail.value?.canWithdraw || actionSubmitting.value) return;
+  withdrawError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function withdrawOperatingTakeoverBatchWithCapability(
+  projectId: string,
+  batchId: string,
+  payload: Parameters<typeof withdrawOperatingTakeoverBatch>[2]
+) {
+  const capability = await fetchOperatingTakeoverDetail(projectId, batchId);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前历史经营接管批次不允许撤回");
+  return withdrawOperatingTakeoverBatch(projectId, batchId, payload);
+}
+
+async function submitOperatingTakeoverBatchWithCapability(
+  projectId: string,
+  batchId: string,
+  payload: Parameters<typeof submitOperatingTakeoverBatch>[2]
+) {
+  const capability = await fetchOperatingTakeoverDetail(projectId, batchId);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前历史经营接管批次不允许重新提交");
+  return submitOperatingTakeoverBatch(projectId, batchId, payload);
+}
+
+async function confirmWithdrawBatch(reason: string) {
+  if (!detail.value?.canWithdraw || actionSubmitting.value) return;
+  const projectId = selectedProjectId.value;
+  const batchId = detail.value.id;
+  actionSubmitting.value = true;
+  withdrawError.value = "";
+  try {
+    detail.value = await withdrawOperatingTakeoverBatchWithCapability(projectId, batchId, {
+      expectedRevision: detail.value.revision,
+      reason
+    });
+    withdrawDialogVisible.value = false;
+    batches.value = await fetchOperatingTakeoverBatches(projectId);
+  } catch (error) {
+    withdrawError.value = formatUnknownApiError(error, "撤回历史经营接管批次失败");
+  } finally {
+    actionSubmitting.value = false;
+  }
+}
+
+async function resubmitBatchDraft() {
+  if (!detail.value?.canResubmit || actionSubmitting.value) return;
+  const projectId = selectedProjectId.value;
+  const batchId = detail.value.id;
+  actionSubmitting.value = true;
+  deleteBatchError.value = "";
+  try {
+    detail.value = await submitOperatingTakeoverBatchWithCapability(projectId, batchId, {
+      expectedRevision: detail.value.revision
+    });
+    batches.value = await fetchOperatingTakeoverBatches(projectId);
+  } catch (error) {
+    deleteBatchError.value = formatUnknownApiError(error, "重新提交历史经营接管批次失败");
+  } finally {
+    actionSubmitting.value = false;
+  }
 }
 
 function openBatch(context: unknown) {

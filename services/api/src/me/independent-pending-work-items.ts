@@ -525,15 +525,23 @@ export async function independentPendingWorkItems(
           fromCustodianId: true,
           toCustodianId: true,
           startedByUserId: true,
+          startedRevision: true,
           deliveredYuan: true,
           evidenceReference: true,
           createdAt: true,
           receipt: { select: { handoverId: true } },
-          account: { select: { publicCashCustody: { select: { currentCustodianId: true } } } }
+          account: { select: { writeRevision: true, publicCashCustody: { select: { currentCustodianId: true } } } }
         }
       });
       for (const row of rows) {
         if (row.receipt) continue;
+        if (
+          typeof row.account?.writeRevision === "number" &&
+          typeof row.startedRevision === "number" &&
+          row.account.writeRevision > row.startedRevision
+        ) {
+          continue;
+        }
         const currentCustodianId = row.account?.publicCashCustody?.currentCustodianId;
         if (currentCustodianId && currentCustodianId !== row.fromCustodianId) continue;
         pushItem(
@@ -1250,7 +1258,7 @@ export async function independentPendingWorkItems(
                 nextSubmissions: { none: {} },
                 OR: [
                   { decisionKind: "final_profit", profitConfirmation: null },
-                  { decisionKind: "profit_distribution", distribution: null }
+                  { decisionKind: { in: ["distribution", "profit_distribution"] }, distribution: null }
                 ]
               }
             : {
@@ -1259,7 +1267,7 @@ export async function independentPendingWorkItems(
                 nextSubmissions: { none: {} },
                 OR: [
                   { decisionKind: "final_profit", profitConfirmation: null },
-                  { decisionKind: "profit_distribution", distribution: null }
+                  { decisionKind: { in: ["distribution", "profit_distribution"] }, distribution: null }
                 ]
               },
         orderBy: { submittedAt: "desc" },
@@ -1274,9 +1282,25 @@ export async function independentPendingWorkItems(
           distribution: { select: { id: true } }
         }
       });
+      const withdrawnSubmissionIds = new Set<string>();
+      if (rows.length && hasFindMany(prisma, "auditLog")) {
+        const withdrawLogs = await prisma.auditLog.findMany({
+          where: {
+            businessType: "project_close_decision_submission",
+            action: "project_close.submission.withdraw",
+            businessId: { in: rows.map((row) => row.id) }
+          },
+          select: { businessId: true }
+        });
+        for (const log of withdrawLogs) {
+          if (typeof log.businessId === "string") withdrawnSubmissionIds.add(log.businessId);
+        }
+      }
       for (const row of rows) {
+        if (withdrawnSubmissionIds.has(row.id)) continue;
         const isProfit = row.decisionKind === "final_profit";
-        const isDistribution = row.decisionKind === "profit_distribution";
+        const isDistribution =
+          row.decisionKind === "distribution" || row.decisionKind === "profit_distribution";
         if (isProfit && row.profitConfirmation) continue;
         if (isDistribution && row.distribution) continue;
         if (!isProfit && !isDistribution) continue;
@@ -1862,9 +1886,59 @@ export async function independentPendingWorkItems(
           rows: { where: { reviewStatus: "verified" }, take: 1, select: { id: true } }
         }
       });
+      const batchLifecycleById = new Map<string, string>();
+      if (rows.length && hasFindMany(prisma, "auditLog")) {
+        const lifecycleLogs = await prisma.auditLog.findMany({
+          where: {
+            businessType: "company_history_expense_batch",
+            businessId: { in: rows.map((row) => row.id) },
+            action: {
+              in: [
+                "company_history_expense.withdraw",
+                "company_history_expense.resubmit",
+                "company_history_expense.abandon"
+              ]
+            }
+          },
+          orderBy: { createdAt: "desc" },
+          select: { businessId: true, action: true, createdAt: true, metadata: true }
+        });
+        const actionPriority: Record<string, number> = {
+          "company_history_expense.withdraw": 1,
+          "company_history_expense.resubmit": 2,
+          "company_history_expense.abandon": 3
+        };
+        const readPrevRevision = (metadata: unknown): number => {
+          if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return -1;
+          const raw = (metadata as Record<string, unknown>).previousRevision;
+          if (raw === null || raw === undefined || raw === "") return -1;
+          const parsed = Number(raw);
+          return Number.isFinite(parsed) ? parsed : -1;
+        };
+        const sortedLifecycleLogs = [...lifecycleLogs].sort((a, b) => {
+          const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+          if (timeA !== timeB) return timeB - timeA;
+          const revDiff = readPrevRevision(b.metadata) - readPrevRevision(a.metadata);
+          if (revDiff !== 0) return revDiff;
+          return (actionPriority[b.action] ?? 0) - (actionPriority[a.action] ?? 0);
+        });
+        for (const log of sortedLifecycleLogs) {
+          if (typeof log.businessId === "string" && !batchLifecycleById.has(log.businessId)) {
+            batchLifecycleById.set(log.businessId, log.action);
+          }
+        }
+      }
       for (const row of rows) {
         if (row.activatedAt) continue;
         if (row.confirmedRevision !== null && row.confirmedRevision >= row.revision) continue;
+        const latestLifecycleAction = batchLifecycleById.get(row.id);
+        if (
+          latestLifecycleAction === "company_history_expense.withdraw" ||
+          latestLifecycleAction === "company_history_expense.abandon"
+        ) {
+          continue;
+        }
         if (Array.isArray(row.rows) && row.rows.length === 0) continue;
         pushItem(
           {

@@ -19,9 +19,12 @@ import {
   BANK_FEE_STATUSES,
   type BankFeeCategory,
   type BankFeeEntryMode,
-  type BankFeeOpeningTreatment,
-  type BankFeeStatus
+  type BankFeeOpeningTreatment
 } from "@jiangkong/shared-domain";
+
+export const BANK_FEE_RECORD_STATUSES = ["draft", ...BANK_FEE_STATUSES] as const;
+
+export type BankFeeRecordStatus = (typeof BANK_FEE_RECORD_STATUSES)[number];
 
 export class BankFeeSourceAllocationInputDto {
   @IsString({ message: "资金来源批次标识格式不正确" })
@@ -104,10 +107,85 @@ export class RegisterBankFeeDto {
   confirmationPassword?: string;
 }
 
-export class ResubmitBankFeeDto {
+export class WithdrawBankFeeDto {
+  @IsOptional()
+  @Type(() => Number)
   @IsInt({ message: "单据版本号异常，请刷新后重试" })
   @Min(1, { message: "单据版本号异常，请刷新后重试" })
-  expectedRevision!: number;
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因请控制在五百字以内" })
+  @MaxLength(500, { message: "撤回原因请控制在五百字以内" })
+  reason?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "撤回备注请控制在五百字以内" })
+  @MaxLength(500, { message: "撤回备注请控制在五百字以内" })
+  note?: string | null;
+}
+
+export class UpdateBankFeeDraftDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "单据版本号异常，请刷新后重试" })
+  @Min(1, { message: "单据版本号异常，请刷新后重试" })
+  expectedRevision?: number;
+
+  @IsString({ message: "请选择我方公司对公资金账户" })
+  @IsNotEmpty({ message: "请选择我方公司对公资金账户" })
+  @MaxLength(200, { message: "资金账户选择异常，请刷新后重选" })
+  scopeKey!: string;
+
+  @IsOptional()
+  @IsIn(BANK_FEE_OPENING_TREATMENTS, {
+    message: "请选择是否已含在当前核对余额内"
+  })
+  openingTreatment?: BankFeeOpeningTreatment;
+
+  @IsIn(BANK_FEE_CATEGORIES, { message: "请选择银行扣费费用类别" })
+  feeCategory!: BankFeeCategory;
+
+  @IsString({ message: "请填写银行扣费金额（元），最多保留两位小数" })
+  @IsNotEmpty({ message: "请填写银行扣费金额（元）" })
+  @MaxLength(40, { message: "银行扣费金额长度异常" })
+  amountYuan!: string;
+
+  @IsString({ message: "请填写实际扣费日期" })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, {
+    message: "实际扣费日期格式须为 YYYY-MM-DD"
+  })
+  occurredOn!: string;
+
+  @IsString({ message: "请填写银行扣费摘要或核对说明" })
+  @IsNotEmpty({ message: "请填写银行扣费摘要或核对说明" })
+  @MaxLength(1000, { message: "扣费说明请控制在一千字以内" })
+  evidenceReference!: string;
+
+  @IsOptional()
+  @IsString({ message: "凭证附件编号格式不正确" })
+  @MaxLength(200, { message: "凭证附件编号格式不正确" })
+  evidenceFileId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "备注说明请控制在五百字以内" })
+  @MaxLength(500, { message: "备注说明请控制在五百字以内" })
+  note?: string | null;
+
+  @IsOptional()
+  @IsArray({ message: "资金来源分摊须为明细数组" })
+  @ArrayMaxSize(200, { message: "资金来源分摊最多支持两百条明细" })
+  @ValidateNested({ each: true, message: "资金来源分摊明细格式不正确" })
+  @Type(() => BankFeeSourceAllocationInputDto)
+  feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
+}
+
+export class ResubmitBankFeeDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "单据版本号异常，请刷新后重试" })
+  @Min(1, { message: "单据版本号异常，请刷新后重试" })
+  expectedRevision?: number;
 
   @IsString({ message: "请选择我方公司对公资金账户" })
   @IsNotEmpty({ message: "请选择我方公司对公资金账户" })
@@ -185,14 +263,16 @@ export class ReturnBankFeeDto {
 }
 
 export class CancelBankFeeDto {
+  @IsOptional()
+  @Type(() => Number)
   @IsInt({ message: "单据版本号异常，请刷新后重试" })
   @Min(1, { message: "单据版本号异常，请刷新后重试" })
-  expectedRevision!: number;
+  expectedRevision?: number;
 
-  @IsString({ message: "请填写作废放弃原因" })
-  @IsNotEmpty({ message: "请填写作废放弃原因" })
+  @IsOptional()
+  @IsString({ message: "作废放弃原因请控制在五百字以内" })
   @MaxLength(500, { message: "作废放弃原因请控制在五百字以内" })
-  cancelReason!: string;
+  cancelReason?: string | null;
 }
 
 export class ReverseBankFeeDto {
@@ -229,8 +309,8 @@ export class ListBankFeesQueryDto {
   companyEntityId?: string;
 
   @IsOptional()
-  @IsIn(BANK_FEE_STATUSES, { message: "单据状态筛选参数不正确" })
-  status?: BankFeeStatus;
+  @IsIn(BANK_FEE_RECORD_STATUSES, { message: "单据状态筛选参数不正确" })
+  status?: BankFeeRecordStatus;
 
   @IsOptional()
   @IsIn(BANK_FEE_ENTRY_MODES, { message: "登记来源筛选参数不正确" })

@@ -15,6 +15,7 @@ import { useAuthStore } from "../../auth/auth.store";
 import { fetchCompanyEntityManagement, type CompanyEntityModel } from "../../api/company-entity.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  abandonHistoryExpenseBatch,
   activateHistoryExpenseBatch,
   confirmHistoryExpenseBatch,
   correctHistoryExpenseRow,
@@ -26,7 +27,11 @@ import {
   fetchHistoryExpenseCapability,
   precheckHistoryExpenseExcel,
   precheckHistoryExpenses,
+  resubmitHistoryExpenseBatch,
+  updateHistoryExpenseDraftRow,
   verifyHistoryExpenseRow,
+  withdrawHistoryExpenseBatch,
+  type HistoryExpenseScope,
   type CompanyHistoryExpenseLedger,
   type HistoryExpenseBatchListItem,
   type HistoryExpenseBatchReadModel,
@@ -45,6 +50,7 @@ import {
 } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -842,6 +848,171 @@ const historyActionMode = ref<"confirm" | "activate" | null>(null);
 const historyActionError = ref("");
 const verifyError = ref("");
 const correctionError = ref("");
+const withdrawDialogVisible = ref(false);
+const withdrawDialogError = ref("");
+const draftEditDialogVisible = ref(false);
+const draftEditTarget = ref<HistoryExpenseRowReadModel | null>(null);
+const draftEditError = ref("");
+const draftEditAmount = ref("");
+const draftEditPaymentStatus = ref<HistoryExpensePaymentStatus>("paid");
+const draftEditPaidAmount = ref("");
+const draftEditPayee = ref("");
+const draftEditSource = ref("");
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  if (!detail.value) return [];
+  return [
+    { label: "补录批次", value: detail.value.batchNo, emphasis: true },
+    { label: "费用归属", value: currentScopeLabel.value },
+    { label: "总行数", value: `${detail.value.totalRows} 行` }
+  ];
+});
+
+function openWithdrawDialog() {
+  if (!detail.value?.canWithdraw || actionLoading.value) return;
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function withdrawHistoryExpenseBatchWithCapability(
+  scope: HistoryExpenseScope,
+  batchId: string,
+  payload: Parameters<typeof withdrawHistoryExpenseBatch>[2]
+) {
+  const capability = await fetchHistoryExpenseBatch(scope, batchId);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前历史费用批次状态或岗位无权撤回");
+  return withdrawHistoryExpenseBatch(scope, batchId, payload);
+}
+
+async function updateHistoryExpenseDraftRowWithCapability(
+  scope: HistoryExpenseScope,
+  batchId: string,
+  rowId: string,
+  payload: Parameters<typeof updateHistoryExpenseDraftRow>[3]
+) {
+  const capability = await fetchHistoryExpenseBatch(scope, batchId);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前历史费用批次状态或岗位不允许编辑草稿");
+  return updateHistoryExpenseDraftRow(scope, batchId, rowId, payload);
+}
+
+async function resubmitHistoryExpenseBatchWithCapability(
+  scope: HistoryExpenseScope,
+  batchId: string,
+  payload: Parameters<typeof resubmitHistoryExpenseBatch>[2]
+) {
+  const capability = await fetchHistoryExpenseBatch(scope, batchId);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前历史费用批次状态或岗位不允许重新提交");
+  return resubmitHistoryExpenseBatch(scope, batchId, payload);
+}
+
+async function abandonHistoryExpenseBatchWithCapability(
+  scope: HistoryExpenseScope,
+  batchId: string,
+  payload: Parameters<typeof abandonHistoryExpenseBatch>[2]
+) {
+  const capability = await fetchHistoryExpenseBatch(scope, batchId);
+  const operationAllowed = capability.canAbandon;
+  if (!operationAllowed) throw new Error("当前历史费用批次状态或岗位不允许放弃草稿");
+  return abandonHistoryExpenseBatch(scope, batchId, payload);
+}
+
+async function submitWithdraw(reason: string) {
+  if (!detail.value?.canWithdraw || actionLoading.value) return;
+  actionLoading.value = true;
+  withdrawDialogError.value = "";
+  try {
+    detail.value = await withdrawHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
+      expectedRevision: detail.value.revision,
+      reason
+    });
+    withdrawDialogVisible.value = false;
+    toastSuccess("公司历史费用批次已撤回至草稿，可修改明细后重新提交或放弃");
+    await loadProject();
+  } catch (error) {
+    withdrawDialogError.value = formatUnknownApiError(error, "撤回历史费用批次失败");
+  } finally {
+    actionLoading.value = false;
+  }
+}
+
+function openDraftRowEdit(row: HistoryExpenseRowReadModel) {
+  if (!detail.value?.canEditDraft || actionLoading.value) return;
+  draftEditTarget.value = row;
+  draftEditError.value = "";
+  draftEditAmount.value = row.amountCents ? centsTextToYuanText(row.amountCents).replaceAll(",", "") : "";
+  draftEditPaymentStatus.value = row.paymentStatus;
+  draftEditPaidAmount.value = row.paidAmountCents ? centsTextToYuanText(row.paidAmountCents).replaceAll(",", "") : "";
+  draftEditPayee.value = String(row.values.payeeName ?? "");
+  draftEditSource.value = String(row.values.sourceDescription ?? "");
+  draftEditDialogVisible.value = true;
+}
+
+async function submitDraftRowEdit() {
+  if (!detail.value?.canEditDraft || !draftEditTarget.value || actionLoading.value) return;
+  actionLoading.value = true;
+  draftEditError.value = "";
+  try {
+    detail.value = await updateHistoryExpenseDraftRowWithCapability(
+      selectedScope.value,
+      detail.value.id,
+      draftEditTarget.value.id,
+      {
+        expectedRevision: draftEditTarget.value.revision,
+        values: {
+          amountYuan: draftEditAmount.value,
+          paymentStatus: draftEditPaymentStatus.value,
+          paidAmountYuan: draftEditPaidAmount.value || null,
+          payeeName: draftEditPayee.value || null,
+          sourceDescription: draftEditSource.value
+        }
+      }
+    );
+    draftEditDialogVisible.value = false;
+    toastSuccess("草稿行已更新");
+    await loadProject();
+  } catch (error) {
+    draftEditError.value = formatUnknownApiError(error, "保存历史费用草稿行失败");
+  } finally {
+    actionLoading.value = false;
+  }
+}
+
+async function submitResubmit() {
+  if (!detail.value?.canResubmit || actionLoading.value) return;
+  actionLoading.value = true;
+  message.value = "";
+  try {
+    detail.value = await resubmitHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
+      expectedRevision: detail.value.revision
+    });
+    toastSuccess("公司历史费用批次已重新提交复核");
+    await loadProject();
+  } catch (error) {
+    message.value = formatUnknownApiError(error, "重新提交历史费用批次失败");
+  } finally {
+    actionLoading.value = false;
+  }
+}
+
+async function submitAbandon() {
+  if (!detail.value?.canAbandon || actionLoading.value) return;
+  actionLoading.value = true;
+  message.value = "";
+  try {
+    detail.value = await abandonHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
+      expectedRevision: detail.value.revision
+    });
+    toastSuccess("公司历史费用草稿批次已放弃");
+    await loadProject();
+  } catch (error) {
+    message.value = formatUnknownApiError(error, "放弃历史费用草稿批次失败");
+  } finally {
+    actionLoading.value = false;
+  }
+}
 
 const currentScopeLabel = computed(() => {
   if (scopeKind.value === "company") {
@@ -1218,6 +1389,32 @@ onMounted(loadProjects);
               <t-button variant="outline" @click="closeBatchDetail">
                 关闭批次详情
               </t-button>
+              <t-button
+                v-if="detail.canWithdraw"
+                theme="warning"
+                variant="outline"
+                :loading="actionLoading"
+                @click="openWithdrawDialog"
+              >
+                撤回至草稿
+              </t-button>
+              <t-button
+                v-if="detail.canResubmit"
+                theme="primary"
+                :loading="actionLoading"
+                @click="submitResubmit"
+              >
+                重新提交复核
+              </t-button>
+              <t-popconfirm
+                v-if="detail.canAbandon"
+                content="确认放弃该历史费用草稿批次？放弃后将不可继续核实或入账。"
+                @confirm="submitAbandon"
+              >
+                <t-button theme="danger" variant="outline" :disabled="actionLoading">
+                  放弃批次
+                </t-button>
+              </t-popconfirm>
               <t-button v-if="detail.canConfirm" theme="primary" :loading="actionLoading" @click="openHistoryActionDialog('confirm')">
                 主管复核
               </t-button>
@@ -1269,6 +1466,14 @@ onMounted(loadProjects);
           </template>
           <template #actions="{ row }">
             <t-space size="small">
+              <t-button
+                v-if="detail.canEditDraft && !row.generatedFactId"
+                size="small"
+                variant="outline"
+                @click="openDraftRowEdit(row)"
+              >
+                编辑草稿行
+              </t-button>
               <t-button
                 v-if="detail.canVerify && !row.generatedFactId"
                 size="small"
@@ -1414,6 +1619,58 @@ onMounted(loadProjects);
       @cancel="closeHistoryActionDialog"
       @confirm="submitActivate"
     />
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="撤回公司历史费用批次"
+      :facts="withdrawDialogFacts"
+      extra-hint="撤回后批次将回到草稿状态，您可继续编辑费用行明细并重新提交复核，或放弃本批次。"
+      :loading="actionLoading"
+      :error="withdrawDialogError"
+      confirm-text="确认撤回"
+      cancel-text="继续等待复核"
+      @confirm="submitWithdraw"
+    />
+
+    <t-dialog
+      v-model:visible="draftEditDialogVisible"
+      header="编辑历史费用草稿行"
+      :confirm-btn="{ loading: actionLoading }"
+      @confirm="submitDraftRowEdit"
+    >
+      <t-alert v-if="draftEditError" theme="error" :message="draftEditError" />
+      <p v-if="draftEditTarget" class="helper-text">
+        第 {{ draftEditTarget.rowNo }} 行 {{ draftEditTarget.businessRef }}
+      </p>
+      <label class="field">
+        <span>金额（元）</span>
+        <t-input v-model="draftEditAmount" placeholder="例如 700.00" />
+      </label>
+      <label class="field">
+        <span>付款情况</span>
+        <t-select
+          v-model="draftEditPaymentStatus"
+          :options="[
+            { value: 'paid', label: '已付款' },
+            { value: 'unpaid', label: '未付款' },
+            { value: 'partially_paid', label: '部分付款' },
+            { value: 'unknown', label: '付款状态待核对' }
+          ]"
+        />
+      </label>
+      <label class="field">
+        <span>已付金额（元）</span>
+        <t-input v-model="draftEditPaidAmount" placeholder="付款状态待核对时留空" />
+      </label>
+      <label class="field">
+        <span>收款方</span>
+        <t-input v-model="draftEditPayee" />
+      </label>
+      <label class="field">
+        <span>依据说明</span>
+        <t-textarea v-model="draftEditSource" />
+      </label>
+    </t-dialog>
   </section>
 </template>
 

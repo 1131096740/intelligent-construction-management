@@ -263,9 +263,9 @@ describe("registered fund accounts public HTTP (synthetic database)", () => {
     const pending = await post(payload, "finance", "/fund-accounts/corrections");
     const path = `/fund-accounts/registrations/${pending.body.id}/withdraw`;
     expect((await post({ reviewNote: "主动补正", confirmationPassword: "Synthetic15Password!" }, "director", path)).status).toBe(403);
-    expect(await post({ reviewNote: "主动补正" }, "finance", path)).toMatchObject({ status: 201, body: { status: "withdrawn", closeReason: "主动补正" } });
-    expect((await post({ reviewNote: "旧请求不允许确认" }, "director", `/fund-accounts/registrations/${pending.body.id}/confirm`)).status).toBe(409);
-    expect((await post(payload, "finance", "/fund-accounts/corrections")).body.status).toBe("withdrawn");
+    expect(await post({ reviewNote: "主动补正" }, "finance", path)).toMatchObject({ status: 201, body: { status: "draft", reviewNote: "主动补正", closeReason: null } });
+    expect((await post({ expectedApprovalInstanceId: pending.body.approvalInstanceId, reviewNote: "旧请求不允许确认" }, "director", `/fund-accounts/registrations/${pending.body.id}/confirm`)).status).toBe(409);
+    expect((await post(payload, "finance", "/fund-accounts/corrections")).body.status).toBe("draft");
     const next = await post({ ...payload, idempotencyKey: "withdrawn-resubmit" }, "finance", "/fund-accounts/corrections");
     expect(next.body.version).toBe(3);
     expect((await get()).body.accounts[1].balanceYuan).toBe("0.0000");

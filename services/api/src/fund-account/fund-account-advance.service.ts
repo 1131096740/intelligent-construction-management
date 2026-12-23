@@ -40,12 +40,15 @@ import type {
   ConfirmFundAccountAdvanceDto,
   FundAdvanceContributorKind,
   FundAdvanceHistoricalRepaymentStatus,
+  FundAdvanceStatus,
   ListFundAccountAdvancesQueryDto,
   RegisterCompanyOwnedFundReceiptDto,
   RegisterFundAccountAdvanceDto,
   ResubmitFundAccountAdvanceDto,
   ReturnFundAccountAdvanceDto,
-  ReverseFundAccountAdvanceDto
+  ReverseFundAccountAdvanceDto,
+  UpdateFundAccountAdvanceDraftDto,
+  WithdrawFundAccountAdvanceDto
 } from "./fund-account-advance.dto";
 import {
   FUND_RECEIPT_OPENING_TREATMENT_LABELS,
@@ -82,6 +85,11 @@ const HISTORICAL_REPAYMENT_LABELS: Readonly<
   unrepaid: "未归还（全额挂待归还本金）",
   partial: "核对基准日前已部分归还（剩余挂待归还本金）",
   full: "核对基准日前已全额还清（仅留档不挂待还）"
+};
+
+const FUND_ADVANCE_STATUS_LABELS: Readonly<Record<FundAdvanceStatus, string>> = {
+  ...FUND_RECEIPT_STATUS_LABELS,
+  draft: "草稿"
 };
 
 const ADVANCE_DETAIL_INCLUDE = {
@@ -362,6 +370,7 @@ export class FundAccountAdvanceService {
       if (!roles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以复核确认待审的历史垫资/借款单据");
       }
+      await this.lockRecordForUpdate(tx, id);
       const existing = await tx.registeredFundAdvanceReceipt.findUnique({
         where: { id },
         include: { companyOwned: { select: { receiptId: true } } }
@@ -425,6 +434,7 @@ export class FundAccountAdvanceService {
       if (!roles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以退回待复核的历史垫资/借款单据");
       }
+      await this.lockRecordForUpdate(tx, id);
       const existing = await tx.registeredFundAdvanceReceipt.findUnique({
         where: { id },
         include: { companyOwned: { select: { receiptId: true } } }
@@ -488,6 +498,227 @@ export class FundAccountAdvanceService {
     return result;
   }
 
+  async withdraw(
+    actorId: string,
+    receiptId: string,
+    input?: WithdrawFundAccountAdvanceDto
+  ) {
+    const id = receiptId.trim();
+    if (!id) throw new BadRequestException("请提供有效的垫资/借款记录编号");
+    const withdrawReason = input?.reason?.trim() || input?.note?.trim() || null;
+
+    return this.prisma.$transaction(async tx => {
+      const roles = await this.activeRoles(tx, actorId);
+      if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
+        throw new ForbiddenException("当前账号无权撤回垫资/借款单据");
+      }
+      await this.lockRecordForUpdate(tx, id);
+      const existing = await tx.registeredFundAdvanceReceipt.findUnique({
+        where: { id },
+        include: { companyOwned: { select: { receiptId: true } } }
+      });
+      if (!existing) throw new NotFoundException("垫资/借款记录不存在");
+      if (existing.companyOwned) {
+        throw new ConflictException("公司自有本金记录受银行核验闭环保护，不可撤回");
+      }
+      if (existing.createdByUserId !== actorId) {
+        throw new ForbiddenException("仅原提交人可以撤回待复核的垫资/借款记录");
+      }
+      if (existing.status !== "pending_review") {
+        throw new ConflictException("只有待财务主管复核状态的垫资/借款记录可以撤回");
+      }
+      if (
+        input?.expectedRevision !== undefined &&
+        existing.revision !== input.expectedRevision
+      ) {
+        throw new ConflictException("单据版本已变化，请刷新后再处理");
+      }
+
+      await tx.registeredFundAdvanceReceipt.update({
+        where: { id: existing.id },
+        data: { status: "draft" }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.advance.withdraw",
+        businessType: "registered_fund_advance_receipt",
+        businessId: existing.id,
+        metadata: {
+          code: existing.code,
+          revision: existing.revision,
+          reason: withdrawReason
+        }
+      });
+
+      const updated = await tx.registeredFundAdvanceReceipt.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: ADVANCE_DETAIL_INCLUDE
+      });
+      const [contextsByAccountId, activeReturnSourceIds] = await Promise.all([
+        this.loadAccountReversalContexts(tx, [updated.accountId], actorId, roles),
+        this.loadActivePrincipalReturnReceiptIds(tx, [updated.id])
+      ]);
+      return this.formatRowView(
+        updated,
+        actorId,
+        roles,
+        contextsByAccountId.get(updated.accountId),
+        activeReturnSourceIds.has(updated.id)
+      );
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async updateDraft(
+    actorId: string,
+    receiptId: string,
+    input: UpdateFundAccountAdvanceDraftDto
+  ) {
+    const id = receiptId.trim();
+    if (!id) throw new BadRequestException("请提供有效的垫资/借款记录编号");
+    const normalized = this.normalizeDraft(input);
+
+    return this.prisma.$transaction(async tx => {
+      const roles = await this.activeRoles(tx, actorId);
+      if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
+        throw new ForbiddenException("当前账号无权编辑垫资/借款草稿");
+      }
+      await this.lockRecordForUpdate(tx, id);
+      const existing = await tx.registeredFundAdvanceReceipt.findUnique({
+        where: { id },
+        include: { companyOwned: { select: { receiptId: true } } }
+      });
+      if (!existing) throw new NotFoundException("垫资/借款记录不存在");
+      if (existing.companyOwned) {
+        throw new ConflictException("公司自有本金记录不可修改");
+      }
+      if (existing.createdByUserId !== actorId) {
+        throw new ForbiddenException("仅原制单人可以编辑草稿态的垫资/借款记录");
+      }
+      if (existing.status !== "draft") {
+        throw new ConflictException("只有草稿状态的垫资/借款记录允许保存草稿修改");
+      }
+      if (
+        input.expectedRevision !== undefined &&
+        existing.revision !== input.expectedRevision
+      ) {
+        throw new ConflictException("单据版本已变化，请刷新后重试");
+      }
+
+      const account = await tx.registeredFundAccount.findUnique({
+        where: { scopeKey: normalized.scopeKey },
+        include: {
+          company: { select: { isActive: true, name: true } },
+          publicCashCustody: { select: { currentCustodianId: true } }
+        }
+      });
+      if (!account || (account.kind === "company" && !account.company?.isActive)) {
+        throw rejectedFundAdvanceWithoutWrite("所选资金账户不可用");
+      }
+      const accountKind = account.kind as "public_cash" | "company";
+      const isCustodian =
+        accountKind === "public_cash" &&
+        resolvePublicCashCustodianFlag(
+          roles,
+          account.publicCashCustody?.currentCustodianId,
+          actorId,
+          false
+        );
+      resolveReceiptCreateGovernance({
+        accountKind,
+        openingTreatment: "included_in_opening",
+        roles,
+        isCustodian,
+        receiptLabel: "垫资/借款"
+      });
+      const current = await tx.fundAccountBalanceRegistration.findFirst({
+        where: { accountId: account.id, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      if (!current) {
+        throw rejectedFundAdvanceWithoutWrite("所选资金账户尚未完成期初登记");
+      }
+
+      validateReceiptOpeningDatePolicy({
+        receivedOn: normalized.receivedOn,
+        openingTreatment: normalized.openingTreatment,
+        anchorAsOfDate: current.asOfDate,
+        currentBalanceKnown: current.balanceYuan !== null,
+        isResubmit: true,
+        receiptLabel: "垫资/借款"
+      });
+
+      if (normalized.projectId && !await tx.project.findFirst({ where: { id: normalized.projectId, isActive: true }, select: { id: true } })) {
+        throw new BadRequestException("所选项目不可用，请重新选择");
+      }
+
+      if (normalized.evidenceFileId) {
+        await assertFundVoucherFileBindable({
+          tx,
+          files: this.files,
+          fileId: normalized.evidenceFileId,
+          actorUserId: actorId,
+          receiptLabel: "垫资/借款",
+          keepExistingFileId: existing.evidenceFileId,
+          excludeSelf: { table: "RegisteredFundAdvanceReceipt", id: existing.id }
+        });
+      }
+
+      const contributor = await this.resolveContributor(tx, normalized);
+      const fingerprint = createHash("sha256").update(JSON.stringify({
+        draftOf: existing.id,
+        revision: existing.revision,
+        ...normalized
+      })).digest("hex");
+
+      await tx.registeredFundAdvanceReceipt.update({
+        where: { id: existing.id },
+        data: {
+          status: "draft",
+          openingTreatment: "included_in_opening",
+          anchorAsOfDate: current.asOfDate,
+          revision: existing.revision,
+          accountId: account.id,
+          contributorKind: normalized.contributorKind,
+          ...contributor,
+          projectId: normalized.projectId,
+          amountYuan: normalized.amountYuan,
+          historicalRepaymentStatus: normalized.historicalRepaymentStatus,
+          historicalRepaidYuan: normalized.historicalRepaidYuan,
+          receivedOn: normalized.receivedOn,
+          evidenceReference: normalized.evidenceReference,
+          evidenceFileId: normalized.evidenceFileId,
+          note: normalized.note,
+          payloadFingerprint: fingerprint
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.advance.update_draft",
+        businessType: "registered_fund_advance_receipt",
+        businessId: existing.id,
+        metadata: { code: existing.code, revision: existing.revision }
+      });
+
+      const updated = await tx.registeredFundAdvanceReceipt.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: ADVANCE_DETAIL_INCLUDE
+      });
+      const [contextsByAccountId, activeReturnSourceIds] = await Promise.all([
+        this.loadAccountReversalContexts(tx, [updated.accountId], actorId, roles),
+        this.loadActivePrincipalReturnReceiptIds(tx, [updated.id])
+      ]);
+      return this.formatRowView(
+        updated,
+        actorId,
+        roles,
+        contextsByAccountId.get(updated.accountId),
+        activeReturnSourceIds.has(updated.id)
+      );
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async resubmit(actorId: string, receiptId: string, input: ResubmitFundAccountAdvanceDto) {
     const id = receiptId.trim();
     if (!id) throw new BadRequestException("请提供有效的垫资/借款记录编号");
@@ -500,7 +731,7 @@ export class FundAccountAdvanceService {
       if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
         throw new ForbiddenException("当前账号无权修改重提垫资/借款单据");
       }
-
+      await this.lockRecordForUpdate(tx, id);
       const existing = await tx.registeredFundAdvanceReceipt.findUnique({
         where: { id },
         include: { companyOwned: { select: { receiptId: true } } }
@@ -509,11 +740,11 @@ export class FundAccountAdvanceService {
       if (existing.companyOwned) {
         throw new ConflictException("公司自有本金记录不可修改");
       }
-      if (existing.status !== "returned") {
-        throw new ConflictException("只有已退回状态的垫资/借款记录允许修改重提");
-      }
       if (existing.createdByUserId !== actorId) {
-        throw new ForbiddenException("仅原制单人可以修改重提被退回的垫资/借款记录");
+        throw new ForbiddenException("仅原制单人可以修改重提垫资/借款记录");
+      }
+      if (existing.status !== "returned" && existing.status !== "draft") {
+        throw new ConflictException("只有草稿或已退回状态的垫资/借款记录允许修改重提");
       }
       if (existing.revision !== input.expectedRevision) {
         throw new ConflictException("单据版本已变化，请刷新后重试");
@@ -616,7 +847,7 @@ export class FundAccountAdvanceService {
         action: "fund_account.advance.resubmit",
         businessType: "registered_fund_advance_receipt",
         businessId: existing.id,
-        metadata: { code: existing.code, revision: nextRevision }
+        metadata: { code: existing.code, revision: nextRevision, previousStatus: existing.status }
       });
 
       if (this.reviewNotifications) {
@@ -648,16 +879,17 @@ export class FundAccountAdvanceService {
     return result;
   }
 
-  async cancel(actorId: string, receiptId: string, input: CancelFundAccountAdvanceDto) {
+  async cancel(actorId: string, receiptId: string, input?: CancelFundAccountAdvanceDto) {
     const id = receiptId.trim();
-    const cancelReason = input.cancelReason?.trim() ?? "";
-    if (!id || !cancelReason) throw new BadRequestException("请填写作废放弃原因");
+    if (!id) throw new BadRequestException("请提供有效的垫资/借款记录编号");
+    const rawCancelReason = input?.cancelReason?.trim() || input?.reason?.trim() || "";
 
     return this.prisma.$transaction(async tx => {
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
         throw new ForbiddenException("当前账号无权作废放弃垫资/借款单据");
       }
+      await this.lockRecordForUpdate(tx, id);
       const existing = await tx.registeredFundAdvanceReceipt.findUnique({
         where: { id },
         include: { companyOwned: { select: { receiptId: true } } }
@@ -666,15 +898,22 @@ export class FundAccountAdvanceService {
       if (existing.companyOwned) {
         throw new ConflictException("公司自有本金记录不可作废");
       }
-      if (existing.status !== "returned") {
-        throw new ConflictException("只有已退回状态的垫资/借款记录可以作废放弃");
-      }
       if (existing.createdByUserId !== actorId) {
-        throw new ForbiddenException("仅原制单人可以作废放弃被退回的垫资/借款记录");
+        throw new ForbiddenException("仅原制单人可以作废放弃垫资/借款记录");
       }
-      if (existing.revision !== input.expectedRevision) {
+      if (existing.status !== "returned" && existing.status !== "draft") {
+        throw new ConflictException("只有草稿或已退回状态的垫资/借款记录可以作废放弃");
+      }
+      if (
+        input?.expectedRevision !== undefined &&
+        existing.revision !== input.expectedRevision
+      ) {
         throw new ConflictException("单据版本已变化，请刷新后再处理");
       }
+
+      const cancelReason =
+        rawCancelReason ||
+        (existing.status === "draft" ? "发起人放弃草稿" : "发起人作废放弃");
 
       await tx.registeredFundAdvanceReceipt.update({
         where: { id: existing.id },
@@ -691,7 +930,12 @@ export class FundAccountAdvanceService {
         action: "fund_account.advance.cancel",
         businessType: "registered_fund_advance_receipt",
         businessId: existing.id,
-        metadata: { code: existing.code, revision: existing.revision, cancelReason }
+        metadata: {
+          code: existing.code,
+          revision: existing.revision,
+          previousStatus: existing.status,
+          cancelReason
+        }
       });
 
       const updated = await tx.registeredFundAdvanceReceipt.findUniqueOrThrow({
@@ -1513,11 +1757,12 @@ export class FundAccountAdvanceService {
     context: AccountReversalContext | undefined,
     hasActivePrincipalReturn: boolean
   ) {
-    const status = row.status as FundReceiptStatus;
+    const status = row.status as FundAdvanceStatus;
     const openingTreatment = row.openingTreatment as FundReceiptOpeningTreatment;
     const historicalRepaymentStatus = row.historicalRepaymentStatus as FundAdvanceHistoricalRepaymentStatus;
     const isCompanyOwned = Boolean(row.companyOwned);
     const isFinanceDirector = roles.includes("finance_director");
+    const isCreator = row.createdByUserId === actorId;
     const accountKind = row.account.kind as "public_cash" | "company";
     const hasReverseRole = canActorReverseReceipt({
       accountKind,
@@ -1566,7 +1811,7 @@ export class FundAccountAdvanceService {
       id: row.id,
       code: row.code,
       status,
-      statusLabel: FUND_RECEIPT_STATUS_LABELS[status] ?? status,
+      statusLabel: FUND_ADVANCE_STATUS_LABELS[status] ?? status,
       openingTreatment,
       openingTreatmentLabel: FUND_RECEIPT_OPENING_TREATMENT_LABELS[openingTreatment] ?? openingTreatment,
       anchorAsOfDate: row.anchorAsOfDate,
@@ -1621,8 +1866,10 @@ export class FundAccountAdvanceService {
       reversalReason: row.reversalReason,
       canConfirm: !isCompanyOwned && status === "pending_review" && isFinanceDirector,
       canReturn: !isCompanyOwned && status === "pending_review" && isFinanceDirector,
-      canResubmit: !isCompanyOwned && status === "returned" && row.createdByUserId === actorId,
-      canCancel: !isCompanyOwned && status === "returned" && row.createdByUserId === actorId,
+      canWithdraw: !isCompanyOwned && status === "pending_review" && isCreator,
+      canEditDraft: !isCompanyOwned && status === "draft" && isCreator,
+      canResubmit: !isCompanyOwned && (status === "draft" || status === "returned") && isCreator,
+      canCancel: !isCompanyOwned && (status === "draft" || status === "returned") && isCreator,
       canReverse: !isCompanyOwned && status === "confirmed" && hasReverseRole,
       reversible,
       reverseBlockedReason
@@ -1772,6 +2019,22 @@ export class FundAccountAdvanceService {
       ...input,
       openingTreatment
     });
+  }
+
+  private normalizeDraft(input: UpdateFundAccountAdvanceDraftDto) {
+    const openingTreatment: FundReceiptOpeningTreatment = input.openingTreatment ?? "included_in_opening";
+    return this.normalizeCommonAdvanceFields({
+      ...input,
+      openingTreatment
+    });
+  }
+
+  private async lockRecordForUpdate(tx: Tx, id: string): Promise<void> {
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM public."RegisteredFundAdvanceReceipt" WHERE id = ${id} FOR UPDATE
+      `);
+    }
   }
 
   private async resolveContributor(

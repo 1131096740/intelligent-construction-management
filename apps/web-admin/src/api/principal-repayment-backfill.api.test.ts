@@ -10,7 +10,9 @@ import {
   resubmitPrincipalRepaymentBackfill,
   returnPrincipalRepaymentBackfill,
   reversePrincipalRepaymentBackfill,
-  uploadPrincipalRepaymentBackfillEvidence
+  updatePrincipalRepaymentBackfillDraft,
+  uploadPrincipalRepaymentBackfillEvidence,
+  withdrawPrincipalRepaymentBackfill
 } from "./principal-repayment-backfill.api";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -175,6 +177,35 @@ describe("principal-repayment-backfill.api", () => {
     expect(apiFetch).toHaveBeenLastCalledWith(
       "/principal-repayment-backfills/bf-1/reverse",
       expect.objectContaining({ method: "POST", body: JSON.stringify(reversePayload) })
+    );
+
+    apiFetch.mockResolvedValueOnce(Response.json({ id: "bf-1", status: "draft" }));
+    await withdrawPrincipalRepaymentBackfill("bf-1", { reason: "修改分摊" });
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/principal-repayment-backfills/bf-1/withdraw",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ reason: "修改分摊" })
+      })
+    );
+
+    const draftPayload = {
+      expectedRevision: 1,
+      contributorKind: "person" as const,
+      contributorName: "张三",
+      amountYuan: "49000.0000",
+      paidOn: "2026-12-01",
+      paymentChannel: "external_channel" as const,
+      openingTreatment: "included_in_opening" as const,
+      externalChannelLabel: "原现金手工账",
+      thirdPartyPayeeEnabled: false,
+      evidenceReference: "草稿更新依据"
+    };
+    apiFetch.mockResolvedValueOnce(Response.json({ id: "bf-1", status: "draft" }));
+    await updatePrincipalRepaymentBackfillDraft("bf-1", draftPayload);
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/principal-repayment-backfills/bf-1/draft",
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify(draftPayload) })
     );
   });
 

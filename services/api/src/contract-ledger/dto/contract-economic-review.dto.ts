@@ -173,3 +173,63 @@ export class DecideEconomicReviewDto {
   @MaxLength(256, { message: "确认密码超出长度限制" })
   confirmationPassword!: string;
 }
+
+export class WithdrawEconomicReviewDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文本" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
+}
+
+export class UpdateEconomicReviewDraftDto {
+  @IsOptional()
+  @IsString({ message: "目标生效文书引用必须是文本" })
+  @MaxLength(200, { message: "目标生效文书引用超出长度限制" })
+  targetSourceRef?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "被替代复核标识必须是文本" })
+  @MaxLength(128, { message: "被替代复核标识超出长度限制" })
+  supersedesReviewId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "左侧文书引用必须是文本" })
+  @MaxLength(200, { message: "左侧文书引用超出长度限制" })
+  leftSourceRef?: string;
+
+  @IsOptional()
+  @IsString({ message: "右侧文书引用必须是文本" })
+  @MaxLength(200, { message: "右侧文书引用超出长度限制" })
+  rightSourceRef?: string;
+
+  @IsOptional()
+  @IsString({ message: "履约覆盖关系必须是文本" })
+  @MaxLength(64, { message: "履约覆盖关系超出长度限制" })
+  relation?: string;
+
+  @IsOptional()
+  @IsArray({ message: "履约覆盖明细必须是数组" })
+  @ArrayMaxSize(200, { message: "履约覆盖明细不能超过二百条" })
+  @ValidateNested({ each: true })
+  @Type(() => EconomicReviewCoverageLineDto)
+  coverage?: EconomicReviewCoverageLineDto[];
+
+  @IsOptional()
+  @IsString({ message: "复核说明必须是文本" })
+  @MaxLength(1000, { message: "复核说明超出长度限制" })
+  reason?: string;
+
+  @IsOptional()
+  @IsArray({ message: "直签核对基线列表必须是数组" })
+  @ArrayMaxSize(10, { message: "直签核对基线列表超出限制" })
+  @ValidateNested({ each: true })
+  @Type(() => ExpectedDirectSourcePinDto)
+  expectedDirectSources?: ExpectedDirectSourcePinDto[];
+}
+
+export class AbandonEconomicReviewDto {
+  @IsOptional()
+  @IsString({ message: "放弃原因必须是文本" })
+  @MaxLength(500, { message: "放弃原因不能超过 500 字" })
+  reason?: string;
+}

@@ -5,8 +5,20 @@ import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import {useRouter} from "vue-router";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "./ApprovalWithdrawDialog.vue";
+import { broadcastWorkItemsMutated } from "../app/work-item-sync";
 import { computed,onBeforeUnmount,ref,watch } from "vue";
-import { fetchContractProxyExecutions,prepareContractProxyExecution,decideContractProxyExecution,type ProxyData,type ProxyEntry } from "../api/contract-proxy-execution.api";
+import {
+  abandonContractProxyExecutionDraft,
+  decideContractProxyExecution,
+  fetchContractProxyExecutions,
+  prepareContractProxyExecution,
+  resubmitContractProxyExecutionDraft,
+  updateContractProxyExecutionDraft,
+  withdrawContractProxyExecution,
+  type ProxyData,
+  type ProxyEntry
+} from "../api/contract-proxy-execution.api";
 import { uploadPrivateFile } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText,yuanTextToCentsText } from "../lib/money";
@@ -19,17 +31,33 @@ const source=ref(""),payer=ref(""),kind=ref("payment"),original=ref<ProxyEntry|n
 const bankObservation=ref(""),receivingBankObservation=ref("");
 const amount=ref(""),date=ref(chinaDateOnly(new Date())),bank=ref(""),reason=ref(""),password=ref("");
 const file=ref<File|null>(null),fileId=ref<string|null>(null),decision=ref<{id:string;action:"confirm"|"return"}|null>(null);
+const editingDraftId=ref<string|null>(null);
+const withdrawTarget=ref<ProxyEntry|null>(null);
+const withdrawVisible=ref(false);
+const withdrawBusy=ref(false);
+const withdrawError=ref<string|null>(null);
+const withdrawFacts=computed<ApprovalWithdrawFact[]>(()=>withdrawTarget.value?[
+ {label:"往来类型",value:kinds[withdrawTarget.value.entryKind]??withdrawTarget.value.entryKind},
+ {label:"关联结算",value:withdrawTarget.value.frozenSource.reference},
+ {label:"金额",value:`${centsTextToYuanText(withdrawTarget.value.amountCents)} 元`,emphasis:true}
+]:[]);
 const proxyFileInput = ref<HTMLInputElement>();
 const allocations=ref<Array<{sourceRef:string;amountYuan:string}>>([]),requestId=ref("");
 const requestOptions=computed(()=>(data.value?.requests??[]).filter(r=>r.sourceRef===source.value).map(r=>({value:r.id,label:`${r.label} · 未执行 ${centsTextToYuanText(r.remainingCents)} 元`})));
 let sequence=0,key=crypto.randomUUID();
 const kinds:Record<string,string>={payment:"实际代付",refund:"原代付款退款",repayment:"归还代付款"};
-const statuses:Record<string,string>={pending_confirm:"待财务主管核对",confirmed:"已确认",returned:"已退回"};
+const statuses:Record<string,string>={draft:"草稿（已撤回）",pending_confirm:"待财务主管核对",confirmed:"已确认",returned:"已退回",abandoned:"已放弃",cancelled:"已取消"};
 async function load(){const current=++sequence;data.value=null;error.value="";try{const result=await fetchContractProxyExecutions(props.projectId);if(current===sequence)data.value=result;}catch(cause){if(current===sequence)error.value=formatUnknownApiError(cause,"代付往来读取失败");}}
-function start(entryKind="payment",entry:ProxyEntry|null=null){if(entryKind==="repayment"&&entry?.frozenSource.debtor.kind==="participating_company"&&entry.frozenSource.actualPayer.kind==="participating_company"){openRouteInNewTab(router,{path:"/公司互转台账",query:{projectId:props.projectId,originalProxyId:entry.id}});return;}allocations.value=entry?.frozenSource.allocations?.map(a=>({sourceRef:a.sourceRef,amountYuan:""}))??[];bankObservation.value="";receivingBankObservation.value="";requestId.value="";kind.value=entryKind;original.value=entry;source.value="";payer.value="";amount.value="";bank.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
-function decide(entry:ProxyEntry,action:"confirm"|"return"){decision.value={id:entry.id,action};password.value="";show.value=true;}
+function start(entryKind="payment",entry:ProxyEntry|null=null){if(entryKind==="repayment"&&entry?.frozenSource.debtor.kind==="participating_company"&&entry.frozenSource.actualPayer.kind==="participating_company"){openRouteInNewTab(router,{path:"/公司互转台账",query:{projectId:props.projectId,originalProxyId:entry.id}});return;}editingDraftId.value=null;allocations.value=entry?.frozenSource.allocations?.map(a=>({sourceRef:a.sourceRef,amountYuan:""}))??[];bankObservation.value="";receivingBankObservation.value="";requestId.value="";kind.value=entryKind;original.value=entry;source.value="";payer.value="";amount.value="";bank.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
+function startEditDraft(entry:ProxyEntry){editingDraftId.value=entry.id;decision.value=null;kind.value=entry.entryKind;original.value=entry.originalId?data.value?.entries.find(e=>e.id===entry.originalId)??null:null;source.value=entry.sourceRef??"";payer.value=entry.actualPayerKey??"";amount.value=centsTextToYuanText(entry.amountCents);date.value=chinaDateOnly(new Date(entry.occurredAt));bank.value=entry.bankReference??"";bankObservation.value=entry.bankObservationId??"";receivingBankObservation.value=entry.receivingBankObservationId??"";requestId.value=entry.paymentRequestId??"";reason.value=entry.reason;allocations.value=entry.frozenSource.allocations?.map(a=>({sourceRef:a.sourceRef,amountYuan:centsTextToYuanText(a.amountCents)}))??[];password.value="";file.value=null;fileId.value=null;show.value=true;}
+function decide(entry:ProxyEntry,action:"confirm"|"return"){editingDraftId.value=null;decision.value={id:entry.id,action};password.value="";show.value=true;}
+function openWithdraw(entry:ProxyEntry){withdrawTarget.value=entry;withdrawError.value=null;withdrawVisible.value=true;}
+async function confirmWithdraw(withdrawReason:string){const entry=withdrawTarget.value;if(!entry||withdrawBusy.value)return;withdrawBusy.value=true;withdrawError.value=null;try{await withdrawContractProxyExecutionWithCapability(entry.id,withdrawReason?{reason:withdrawReason}:{});withdrawVisible.value=false;withdrawTarget.value=null;broadcastWorkItemsMutated(auth.user?.id,`/contract-proxy-executions/${entry.id}/withdraw`);await load();emit("changed");}catch(cause){withdrawError.value=formatUnknownApiError(cause,"撤回代付往来失败");}finally{withdrawBusy.value=false;}}
+async function saveDraft(resubmit:boolean){if(busy.value||!editingDraftId.value)return;const projectId=props.projectId,context=sequence;busy.value=true;error.value="";try{if(file.value&&!fileId.value){fileId.value=(await uploadPrivateFileWithCapability(file.value,file.value.name)).id;if(projectId!==props.projectId||context!==sequence)return;}const payload={receivingBankObservationId:receivingBankObservation.value||null,bankObservationId:bankObservation.value||null,paymentRequestId:requestId.value||null,...(allocations.value.length?{allocations:allocations.value.map(a=>({sourceRef:a.sourceRef,amountCents:yuanTextToCentsText(a.amountYuan)}))}:{}),sourceRef:source.value,entryKind:kind.value,originalId:original.value?.id??null,amountCents:yuanTextToCentsText(amount.value),occurredAt:`${date.value}T00:00:00+08:00`,actualPayerKey:payer.value,bankReference:bank.value,...(fileId.value?{evidenceFileId:fileId.value}:{}),reason:reason.value};if(resubmit){await resubmitContractProxyExecutionDraftWithCapability(editingDraftId.value,payload);broadcastWorkItemsMutated(auth.user?.id,`/contract-proxy-executions/${editingDraftId.value}/resubmit`);}else{await updateContractProxyExecutionDraftWithCapability(editingDraftId.value,payload);}if(projectId!==props.projectId||context!==sequence)return;editingDraftId.value=null;show.value=false;await load();emit("changed");}catch(cause){error.value=formatUnknownApiError(cause,resubmit?"重新提交代付往来失败":"保存代付往来草稿失败");}finally{busy.value=false;}}
+async function resubmitDirect(entry:ProxyEntry){if(busy.value)return;busy.value=true;error.value="";try{await resubmitContractProxyExecutionDraftWithCapability(entry.id,{});broadcastWorkItemsMutated(auth.user?.id,`/contract-proxy-executions/${entry.id}/resubmit`);await load();emit("changed");}catch(cause){error.value=formatUnknownApiError(cause,"重新提交代付往来失败");}finally{busy.value=false;}}
+async function abandonDraft(entry:ProxyEntry){if(busy.value)return;busy.value=true;error.value="";try{await abandonContractProxyExecutionDraftWithCapability(entry.id,{});await load();emit("changed");}catch(cause){error.value=formatUnknownApiError(cause,"放弃代付往来草稿失败");}finally{busy.value=false;}}
 function selectFile(event:Event){file.value=(event.target as HTMLInputElement).files?.[0]??null;fileId.value=null;}
-async function save(){if(busy.value)return;const projectId=props.projectId,context=sequence;busy.value=true;error.value="";try{
+async function save(){if(busy.value)return;if(editingDraftId.value){await saveDraft(true);return;}const projectId=props.projectId,context=sequence;busy.value=true;error.value="";try{
  if(decision.value)await decideContractProxyExecutionWithCapability(decision.value.id,decision.value.action,password.value);
  else {
   if(!file.value)throw new Error("请上传本次银行收付凭证");
@@ -47,6 +75,30 @@ async function prepareContractProxyExecutionWithCapability(arg0: Parameters<type
   const operationAllowed = capability.canPrepare;
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
   return prepareContractProxyExecution(arg0);
+}
+async function withdrawContractProxyExecutionWithCapability(arg0: Parameters<typeof withdrawContractProxyExecution>[0], arg1?: Parameters<typeof withdrawContractProxyExecution>[1]) {
+  const capability = await fetchContractProxyExecutions(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return withdrawContractProxyExecution(arg0, arg1);
+}
+async function updateContractProxyExecutionDraftWithCapability(arg0: Parameters<typeof updateContractProxyExecutionDraft>[0], arg1: Parameters<typeof updateContractProxyExecutionDraft>[1]) {
+  const capability = await fetchContractProxyExecutions(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return updateContractProxyExecutionDraft(arg0, arg1);
+}
+async function resubmitContractProxyExecutionDraftWithCapability(arg0: Parameters<typeof resubmitContractProxyExecutionDraft>[0], arg1?: Parameters<typeof resubmitContractProxyExecutionDraft>[1]) {
+  const capability = await fetchContractProxyExecutions(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return resubmitContractProxyExecutionDraft(arg0, arg1);
+}
+async function abandonContractProxyExecutionDraftWithCapability(arg0: Parameters<typeof abandonContractProxyExecutionDraft>[0], arg1?: Parameters<typeof abandonContractProxyExecutionDraft>[1]) {
+  const capability = await fetchContractProxyExecutions(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return abandonContractProxyExecutionDraft(arg0, arg1);
 }
 async function decideContractProxyExecutionWithCapability(arg0: Parameters<typeof decideContractProxyExecution>[0], arg1: Parameters<typeof decideContractProxyExecution>[1], arg2: Parameters<typeof decideContractProxyExecution>[2]) {
   const capability = await fetchContractProxyExecutions(props.projectId);
@@ -99,6 +151,48 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
         >
           退回补充
         </t-button>
+      </template>
+      <t-button
+        v-if="entry.canWithdraw"
+        variant="outline"
+        theme="warning"
+        :disabled="busy"
+        @click="openWithdraw(entry)"
+      >
+        撤回申请
+      </t-button>
+      <template v-if="entry.status==='draft' && (entry.canEditDraft || entry.canResubmit || entry.canAbandon)">
+        <t-button
+          v-if="entry.canEditDraft"
+          variant="outline"
+          :disabled="busy"
+          @click="startEditDraft(entry)"
+        >
+          编辑草稿
+        </t-button>
+        <t-button
+          v-if="entry.canResubmit"
+          theme="primary"
+          :disabled="busy"
+          @click="resubmitDirect(entry)"
+        >
+          重新提交
+        </t-button>
+        <t-popconfirm
+          v-if="entry.canAbandon"
+          content="确认放弃该代付及往来草稿？放弃后将保留历史且不可再提交。"
+          :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+          cancel-btn="取消"
+          @confirm="abandonDraft(entry)"
+        >
+          <t-button
+            variant="outline"
+            theme="danger"
+            :disabled="busy"
+          >
+            放弃草稿
+          </t-button>
+        </t-popconfirm>
       </template>
       <template v-if="data?.canPrepare && entry.status==='confirmed' && entry.entryKind==='payment'">
         <t-button
@@ -254,26 +348,50 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
             <t-textarea v-model="reason" />
           </t-form-item>
         </template>
-        <t-form-item label="当前登录密码">
+        <t-form-item
+          v-if="!editingDraftId"
+          label="当前登录密码"
+        >
           <t-input
             v-model="password"
             type="password"
             autocomplete="current-password"
           />
         </t-form-item>
-        <t-button
-          :loading="busy"
-          @click="save"
-        >
-          {{ decision?'确认本次处理':'提交财务复核' }}
-        </t-button>
+        <div class="proxy-panel__form-actions">
+          <t-button
+            v-if="editingDraftId"
+            variant="outline"
+            :loading="busy"
+            @click="saveDraft(false)"
+          >
+            保存草稿
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="busy"
+            @click="save"
+          >
+            {{ decision ? '确认本次处理' : editingDraftId ? '保存并重新提交复核' : '提交财务复核' }}
+          </t-button>
+        </div>
         </t-form>
       </section>
     </JgFullscreenActionPage>
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawVisible"
+      title="确认撤回代付及往来记录"
+      :facts="withdrawFacts"
+      extra-hint="撤回后将释放银行流水号占用并转为草稿，可修改后重新提交或放弃。"
+      :loading="withdrawBusy"
+      :error="withdrawError"
+      @confirm="confirmWithdraw"
+    />
   </section>
 </template>
 <style scoped>
 .proxy-panel { margin-block:var(--jg-space-lg,16px); }
 .proxy-panel__row { padding:var(--jg-space-md,12px); border-bottom:1px solid var(--jg-color-border); overflow-wrap:anywhere; }
 .proxy-panel__action { padding:var(--jg-space-xl); display:grid; gap:var(--jg-space-md); }
+.proxy-panel__form-actions { display:flex; flex-wrap:wrap; gap:var(--jg-space-sm); }
 </style>

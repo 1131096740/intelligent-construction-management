@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -22,7 +23,9 @@ import {
   RegisterFundAccountAdvanceDto,
   ResubmitFundAccountAdvanceDto,
   ReturnFundAccountAdvanceDto,
-  ReverseFundAccountAdvanceDto
+  ReverseFundAccountAdvanceDto,
+  UpdateFundAccountAdvanceDraftDto,
+  WithdrawFundAccountAdvanceDto
 } from "./fund-account-advance.dto";
 import { FundAccountAdvanceService } from "./fund-account-advance.service";
 
@@ -127,6 +130,26 @@ export class FundAccountAdvanceController {
     @Body() body: ReturnFundAccountAdvanceDto
   ) {
     return this.advances.returnRecord(actor.id, id, body);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawFundAccountAdvanceDto = new WithdrawFundAccountAdvanceDto()
+  ) {
+    return this.advances.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions("finance_staff", "finance_director", "comprehensive_director")
+  updateDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UpdateFundAccountAdvanceDraftDto
+  ) {
+    return this.advances.updateDraft(actor.id, id, body);
   }
 
   @Post(":id/resubmit")

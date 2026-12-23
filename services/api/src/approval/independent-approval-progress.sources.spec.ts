@@ -649,4 +649,60 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     });
     expect(financeOnly?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
   });
+
+  it("excludes Wave 3 withdrawn/draft records from active approval progress across V2 archive, takeover, close-profit, and history-expense", async () => {
+    // 1. Contract V2 archive review withdrawn leaves no phantom in_progress archive progress
+    const withdrawnV2Archive = await load("contract_archive", {
+      contractVersion: [row({ contractId: "c-1", status: "seal_approved_pending_archive", numericProtocolVersion: 2 })],
+      contract: [row({ id: "c-1", projectId: "p-1", code: "HT-V2", ownerUserId: "u-staff" })],
+      contractV2ArchiveReview: [row({ contractVersionId: "item", status: "withdrawn", submittedByUserId: "u-staff" })]
+    });
+    expect(withdrawnV2Archive).toBeNull();
+
+    // 2. ContractTakeover withdrawn to draft is excluded
+    const draftTakeover = await load("takeover_review", {
+      contractTakeover: [row({ contractId: "c-1", takeoverStatus: "draft", submittedAt: at, createdByUserId: "u-staff" })],
+      contract: [row({ id: "c-1", projectId: "p-1", code: "HT-TK", ownerUserId: "u-staff" })]
+    });
+    expect(draftTakeover).toBeNull();
+
+    // 3. ProjectCloseDecisionSubmission withdrawn via auditLog becomes cancelled (not in_progress)
+    const withdrawnClose = await load("project_close_profit", {
+      projectCloseDecisionSubmission: [row({ decisionKind: "final_profit", preparedByUserId: "prep", submittedByUserId: "sub", submittedAt: at })],
+      auditLog: [row({ businessType: "project_close_decision_submission", businessId: "item", action: "project_close.submission.withdraw", actorUserId: "sub", createdAt: at })]
+    });
+    expect(withdrawnClose?.status).toBe("cancelled");
+
+    // 4. CompanyHistoryExpenseBatch withdrawn to draft returns null; abandoned returns cancelled
+    const draftHistBatch = await load("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [row({ batchNo: "HE-W3-1", revision: 1, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })],
+      auditLog: [row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.withdraw", actorUserId: "creator", createdAt: at })]
+    });
+    expect(draftHistBatch).toBeNull();
+
+    const abandonedHistBatch = await load("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [row({ batchNo: "HE-W3-2", revision: 1, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })],
+      auditLog: [row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.abandon", actorUserId: "creator", createdAt: at })]
+    });
+    expect(abandonedHistBatch?.status).toBe("cancelled");
+
+    // 5. Same-millisecond out-of-order AuditLog tiebreaker on CompanyHistoryExpenseBatch
+    const resubmittedSameMs = await load("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [row({ batchNo: "HE-W3-3", revision: 3, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })],
+      auditLog: [
+        row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.withdraw", actorUserId: "creator", createdAt: at, metadata: { previousRevision: 1 } }),
+        row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.resubmit", actorUserId: "creator", createdAt: at, metadata: { previousRevision: 2 } })
+      ]
+    });
+    expect(resubmittedSameMs?.status).toBe("in_progress");
+
+    const abandonedSameMs = await load("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [row({ batchNo: "HE-W3-4", revision: 3, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })],
+      auditLog: [
+        row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.withdraw", actorUserId: "creator", createdAt: at, metadata: { previousRevision: 1 } }),
+        row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.abandon", actorUserId: "creator", createdAt: at, metadata: { previousRevision: 2 } })
+      ]
+    });
+    expect(abandonedSameMs?.status).toBe("cancelled");
+  });
 });

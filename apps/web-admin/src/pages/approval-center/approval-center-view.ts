@@ -142,6 +142,8 @@ export const approvalStatusLabels: Record<string, string> = {
   returned_to_applicant: "已退回",
   approval_rejected: "已退回",
   withdrawn: "已撤回",
+  draft: "草稿",
+  abandoned: "已放弃",
   voided: "已作废",
   cancelled: "已作废",
   canceled: "已作废",
@@ -184,7 +186,7 @@ export const approvalBusinessTypeLabels: Record<string, string> = {
 
 const REJECTED_STATUSES = new Set(["rejected", "returned", "returned_to_applicant", "approval_rejected"]);
 const APPROVED_STATUSES = new Set(["approved", "completed", "effective"]);
-const MUTED_STATUSES = new Set(["withdrawn", "voided", "cancelled", "canceled", "terminated"]);
+const MUTED_STATUSES = new Set(["draft", "withdrawn", "abandoned", "voided", "cancelled", "canceled", "terminated"]);
 const WARNING_STATUSES = new Set([
   "pending_review",
   "pending_confirm",

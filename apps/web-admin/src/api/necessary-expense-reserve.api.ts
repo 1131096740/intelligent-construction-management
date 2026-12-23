@@ -23,7 +23,7 @@ export interface NecessaryExpenseReserveEntryReadModel {
   evidenceLevel: "A" | "B";
   evidenceFileId: string;
   evidenceSha256: string;
-  status: "draft" | "submitted" | "attested" | "confirmed" | "returned";
+  status: "draft" | "submitted" | "attested" | "confirmed" | "returned" | "abandoned" | "cancelled";
   fingerprint: string;
   preparedByUserId: string;
   preparedByName?: string | null;
@@ -33,6 +33,8 @@ export interface NecessaryExpenseReserveEntryReadModel {
   confirmedAt: string | null;
   returnReason: string | null;
   canDeleteDraft?: boolean;
+  canWithdraw?: boolean;
+  canAbandon?: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
   projectName?: string | null;
@@ -159,5 +161,49 @@ export function deleteNecessaryExpenseReserveDraft(entryId: string, expectedRevi
   ).then((response) => readResponse<{ id: string; deleted: boolean }>(
     response,
     "删除收尾与质保预留金草稿失败"
+  ));
+}
+
+export function withdrawNecessaryExpenseReserveEntry(
+  entryId: string,
+  body: {
+    expectedRevision?: number;
+    expectedFingerprint?: string;
+    idempotencyKey?: string;
+    reason?: string;
+  }
+) {
+  return apiFetch(
+    `/necessary-expense-reserves/entries/${encodeURIComponent(entryId)}/withdraw`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  ).then((response) => readResponse<NecessaryExpenseReserveEntryReadModel>(
+    response,
+    "撤回收尾与质保预留金失败"
+  ));
+}
+
+export function abandonNecessaryExpenseReserveEntry(
+  entryId: string,
+  body: {
+    expectedRevision?: number;
+    expectedFingerprint?: string;
+    idempotencyKey?: string;
+    reason?: string;
+  }
+) {
+  return apiFetch(
+    `/necessary-expense-reserves/entries/${encodeURIComponent(entryId)}/abandon`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  ).then((response) => readResponse<NecessaryExpenseReserveEntryReadModel>(
+    response,
+    "放弃收尾与质保预留金草稿失败"
   ));
 }

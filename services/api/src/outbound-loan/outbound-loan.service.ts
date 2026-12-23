@@ -136,8 +136,10 @@ import type {
   ReturnOutboundLoanBackfillDto,
   ReverseOutboundLoanBackfillDto,
   ReverseOutboundLoanDisbursementDto,
+  SaveOutboundLoanBackfillDraftDto,
   SaveOutboundLoanDraftDto,
-  UploadDisbursementVoucherDto
+  UploadDisbursementVoucherDto,
+  WithdrawOutboundLoanBackfillDto
 } from "./outbound-loan.dto";
 
 type Tx = Prisma.TransactionClient;
@@ -3521,6 +3523,402 @@ export class OutboundLoanService {
     );
   }
 
+  async withdrawBackfill(
+    actorId: string,
+    recordId: string,
+    input: WithdrawOutboundLoanBackfillDto
+  ) {
+    const id = requiredTrimmedText(recordId, "请提供有效的补录已出借单据编号");
+    const reason = optionalTrimmedText(input?.reason) ?? "发起人主动撤回";
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        if (!roles.some((role) => OUTBOUND_LOAN_BACKFILL_WRITE_ROLES.includes(role))) {
+          throw new ForbiddenException("当前账号无权撤回补录已出借单据");
+        }
+
+        const header = await tx.outboundLoan.findUnique({
+          where: { id },
+          select: { id: true, entryMode: true, counterpartyKey: true }
+        });
+        if (!header) throw new NotFoundException("补录已出借记录不存在");
+        if (header.entryMode !== "backfill") {
+          throw new ConflictException("该单据不是补录已出借记录");
+        }
+
+        await acquireContributorLock(tx, header.counterpartyKey);
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原制单人可撤回待复核的补录已出借记录");
+        }
+        if (existing.status === "confirmed") {
+          throw new ConflictException("该补录已出借记录已复核生效，不可撤回");
+        }
+        if (existing.status !== "pending_review") {
+          throw new ConflictException("只有待财务主管复核状态的补录记录可以撤回");
+        }
+        if (existing.revision !== input.expectedRevision) {
+          throw new ConflictException("单据版本已变化，请刷新后再撤回");
+        }
+
+        await tx.outboundLoan.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft"
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "outbound_loan.backfill.withdraw",
+          businessType: OUTBOUND_LOAN_BUSINESS_TYPE,
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: existing.revision,
+            previousStatus: existing.status,
+            nextStatus: "draft",
+            reason
+          }
+        });
+
+        const updated = await tx.outboundLoan.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: LOAN_DETAIL_INCLUDE
+        });
+        const [contexts, rollingData, attachedBankFees] = await Promise.all([
+          updated.accountId
+            ? this.loadAccountReversalContexts(tx, [updated.accountId], actorId, roles)
+            : Promise.resolve(new Map()),
+          loadAllOutboundLoanRollingData(tx, { filterCounterpartyKey: updated.counterpartyKey }),
+          this.loadAttachedBankFeesByLoanRows(tx, [updated])
+        ]);
+        return this.formatLoanView(
+          tx,
+          updated,
+          actorId,
+          roles,
+          contexts,
+          rollingData,
+          attachedBankFees
+        );
+      },
+      { label: "outbound_loan.withdraw_backfill", rethrowRawOnExhausted: true }
+    );
+  }
+
+  async saveBackfillDraft(
+    actorId: string,
+    recordId: string,
+    input: SaveOutboundLoanBackfillDraftDto
+  ) {
+    const id = requiredTrimmedText(recordId, "请提供有效的补录已出借单据编号");
+    const amountYuan = normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "出借金额");
+    const expectedRepayOn = normalizeOptionalExpectedRepayOn(input.expectedRepayOn);
+    const reason = requiredTrimmedText(input.reason, "请填写借款事由");
+    const evidenceReference = requiredTrimmedText(input.evidenceReference, "请填写核对文字依据");
+    const interestNote = optionalTrimmedText(input.interestNote);
+    const note = optionalTrimmedText(input.note);
+    const evidenceFileId = optionalTrimmedText(input.evidenceFileId);
+    const projectId = optionalTrimmedText(input.projectId);
+    const scopeKey = optionalTrimmedText(input.scopeKey);
+    const externalChannelLabel = optionalTrimmedText(input.externalChannelLabel);
+    const expectedRegistrationId = optionalTrimmedText(input.expectedRegistrationId);
+
+    const borrowerInput = normalizeBorrowerSelectionInput({
+      borrowerKind: input.borrowerKind,
+      borrowerBusinessPartyId: input.borrowerBusinessPartyId,
+      borrowerUserId: input.borrowerUserId,
+      borrowerName: input.borrowerName
+    });
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        if (!roles.some((role) => OUTBOUND_LOAN_BACKFILL_WRITE_ROLES.includes(role))) {
+          throw new ForbiddenException("当前账号无权编辑补录已出借草稿");
+        }
+
+        const header = await tx.outboundLoan.findUnique({
+          where: { id },
+          select: { id: true, entryMode: true, counterpartyKey: true }
+        });
+        if (!header) throw new NotFoundException("补录已出借记录不存在");
+        if (header.entryMode !== "backfill") {
+          throw new ConflictException("该单据不是补录已出借记录");
+        }
+
+        const borrower = await resolveBorrowerIdentity(tx, borrowerInput);
+
+        // Fixed lock order: #1 sorted counterparty keys -> #2 OutboundLoan -> #3 RegisteredFundAccount
+        await acquireContributorLocksInOrder(tx, [
+          header.counterpartyKey,
+          borrower.counterpartyKey
+        ]);
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原制单人可以编辑补录已出借草稿");
+        }
+        if (existing.status !== "draft") {
+          throw new ConflictException("只有草稿状态的补录记录支持直接保存草稿");
+        }
+        if (existing.revision !== input.expectedRevision) {
+          throw new ConflictException("单据版本已变化，请刷新后再保存");
+        }
+
+        let projectNameSnapshot: string | null = null;
+        if (projectId) {
+          const project = await tx.project.findFirst({
+            where: { id: projectId, isActive: true },
+            select: { id: true, name: true }
+          });
+          if (!project) {
+            throw new BadRequestException("所选关联项目不存在或已停用");
+          }
+          projectNameSnapshot = project.name;
+        }
+
+        let account: {
+          id: string;
+          scopeKey: string;
+          kind: "public_cash" | "company";
+          companyEntityId: string | null;
+          company: { id: string; isActive: boolean; name: string } | null;
+          publicCashCustody: { currentCustodianId: string } | null;
+        } | null = null;
+
+        if (input.fundingChannel !== "external_channel") {
+          if (!scopeKey) {
+            throw new BadRequestException("请选择实际放款的系统资金账户");
+          }
+          const found = await tx.registeredFundAccount.findUnique({
+            where: { scopeKey },
+            include: {
+              company: { select: { id: true, isActive: true, name: true } },
+              publicCashCustody: { select: { currentCustodianId: true } }
+            }
+          });
+          if (!found || (found.kind === "company" && !found.company?.isActive)) {
+            throw new ConflictException("所选系统资金账户不存在或已停用");
+          }
+          await lockFundAccountsInOrder(tx, [found.id]);
+          account = {
+            id: found.id,
+            scopeKey: found.scopeKey,
+            kind: found.kind as "public_cash" | "company",
+            companyEntityId: found.companyEntityId,
+            company: found.company,
+            publicCashCustody: found.publicCashCustody
+          };
+        }
+
+        const isCustodian =
+          account?.kind === "public_cash" &&
+          resolvePublicCashCustodianFlag(
+            roles,
+            account.publicCashCustody?.currentCustodianId,
+            actorId,
+            false
+          );
+        resolveOutboundLoanBackfillCreateGovernance({
+          fundingChannel: input.fundingChannel,
+          openingTreatment: input.openingTreatment,
+          roles,
+          isCustodian
+        });
+
+        let currentRegistration: RegistrationWithSources | null = null;
+        let normalizedDraftAllocations: NormalizedOutboundLoanAllocationLine[] = [];
+        if (account) {
+          const snapshot = await this.loadAccountSnapshot(tx, account.id);
+          currentRegistration = snapshot.current;
+
+          const validated = validateOutboundLoanBackfillChannelAndDatePolicy({
+            fundingChannel: input.fundingChannel,
+            openingTreatment: input.openingTreatment,
+            disbursedOn: input.disbursedOn,
+            scopeKey,
+            externalChannelLabel,
+            expectedRegistrationId,
+            sourceAllocations: input.autoAllocateSources === true ? undefined : input.sourceAllocations,
+            amountYuan,
+            systemAccountKind: account.kind,
+            anchorAsOfDate: currentRegistration?.asOfDate ?? null,
+            currentBalanceKnown: currentRegistration?.balanceYuan != null,
+            hasPendingCorrection: snapshot.hasPendingCorrection,
+            isResubmit: true,
+            previousOpeningTreatment:
+              existing.openingTreatment as OutboundLoanDeductOpeningTreatment
+          });
+          if (
+            input.openingTreatment === "post_opening_deduct" &&
+            input.autoAllocateSources !== true &&
+            validated.normalizedAllocations.length > 0
+          ) {
+            if (!currentRegistration) {
+              throw new ConflictException("所选资金账户尚未完成期初余额核对登记");
+            }
+            const validSourceIds = new Set(currentRegistration.sources.map((s) => s.id));
+            if (validated.normalizedAllocations.some((line) => !validSourceIds.has(line.sourceBatchId))) {
+              throw new ConflictException("所选资金来源批次不属于当前账户最新余额登记，请刷新后重选");
+            }
+            normalizedDraftAllocations = validated.normalizedAllocations;
+          }
+        } else {
+          validateOutboundLoanBackfillChannelAndDatePolicy({
+            fundingChannel: input.fundingChannel,
+            openingTreatment: input.openingTreatment,
+            disbursedOn: input.disbursedOn,
+            scopeKey,
+            externalChannelLabel,
+            expectedRegistrationId,
+            sourceAllocations: input.sourceAllocations,
+            amountYuan,
+            isResubmit: true,
+            previousOpeningTreatment:
+              existing.openingTreatment as OutboundLoanDeductOpeningTreatment
+          });
+        }
+
+        if (evidenceFileId) {
+          await assertFundVoucherFileBindable({
+            tx,
+            files: this.files,
+            fileId: evidenceFileId,
+            actorUserId: actorId,
+            receiptLabel: "补录已出借",
+            keepExistingFileId: existing.evidenceFileId,
+            excludeSelf: { table: "OutboundLoan", id: existing.id }
+          });
+        }
+
+        const nextRevision = existing.revision + 1;
+        const payloadFingerprint = sha256Hex({
+          draftOf: existing.id,
+          revision: nextRevision,
+          borrowerInput,
+          projectId,
+          amountYuan,
+          disbursedOn: input.disbursedOn,
+          expectedRepayOn,
+          fundingChannel: input.fundingChannel,
+          openingTreatment: input.openingTreatment,
+          scopeKey,
+          externalChannelLabel,
+          reason,
+          interestNote,
+          evidenceReference,
+          evidenceFileId,
+          note,
+          sourceAllocations: normalizedDraftAllocations
+        });
+        const accountNameSnapshot = account
+          ? account.kind === "public_cash"
+            ? "公共现金"
+            : (account.company?.name ?? account.scopeKey)
+          : null;
+
+        await tx.outboundLoan.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft",
+            revision: nextRevision,
+            counterpartyKey: borrower.counterpartyKey,
+            borrowerKind: borrower.borrowerKind,
+            borrowerNameSnapshot: borrower.borrowerNameSnapshot,
+            borrowerBusinessPartyId: borrower.borrowerBusinessPartyId,
+            borrowerUserId: borrower.borrowerUserId,
+            projectId,
+            projectNameSnapshot,
+            amountYuan,
+            disbursedOn: input.disbursedOn,
+            expectedRepayOn,
+            fundingChannel: input.fundingChannel,
+            openingTreatment: input.openingTreatment,
+            anchorAsOfDate: currentRegistration?.asOfDate ?? null,
+            accountId: account?.id ?? null,
+            scopeKey: account?.scopeKey ?? null,
+            accountNameSnapshot,
+            companyEntityId: account?.companyEntityId ?? null,
+            externalChannelLabel,
+            reason,
+            interestNote,
+            evidenceReference,
+            evidenceFileId,
+            note,
+            payloadFingerprint
+          }
+        });
+
+        // Rebuild OutboundLoanBackfillSourceAllocation child rows for draft persistence
+        if (typeof tx.outboundLoanBackfillSourceAllocation?.deleteMany === "function") {
+          await tx.outboundLoanBackfillSourceAllocation.deleteMany({
+            where: { outboundLoanId: existing.id }
+          });
+        }
+        if (
+          normalizedDraftAllocations.length > 0 &&
+          typeof tx.outboundLoanBackfillSourceAllocation?.createMany === "function"
+        ) {
+          await tx.outboundLoanBackfillSourceAllocation.createMany({
+            data: normalizedDraftAllocations.map((line) => ({
+              id: randomUUID(),
+              outboundLoanId: existing.id,
+              sourceBatchId: line.sourceBatchId,
+              amountYuan: line.amountYuan
+            }))
+          });
+        }
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "outbound_loan.backfill.draft.save",
+          businessType: OUTBOUND_LOAN_BUSINESS_TYPE,
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: nextRevision,
+            counterpartyKey: borrower.counterpartyKey,
+            allocationCount: normalizedDraftAllocations.length
+          }
+        });
+
+        const updated = await tx.outboundLoan.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: LOAN_DETAIL_INCLUDE
+        });
+        const [contexts, rollingData, attachedBankFees] = await Promise.all([
+          updated.accountId
+            ? this.loadAccountReversalContexts(tx, [updated.accountId], actorId, roles)
+            : Promise.resolve(new Map()),
+          loadAllOutboundLoanRollingData(tx, { filterCounterpartyKey: updated.counterpartyKey }),
+          this.loadAttachedBankFeesByLoanRows(tx, [updated])
+        ]);
+        return this.formatLoanView(
+          tx,
+          updated,
+          actorId,
+          roles,
+          contexts,
+          rollingData,
+          attachedBankFees
+        );
+      },
+      { label: "outbound_loan.save_backfill_draft", rethrowRawOnExhausted: true }
+    );
+  }
+
   async resubmitBackfill(
     actorId: string,
     recordId: string,
@@ -3575,11 +3973,11 @@ export class OutboundLoanService {
         );
 
         const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的补录记录允许修改重提");
+        if (!["draft", "returned"].includes(existing.status)) {
+          throw new ConflictException("只有草稿或已退回状态的补录记录允许修改重提");
         }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原制单人可以修改重提被退回的补录记录");
+          throw new ForbiddenException("仅原制单人可以修改重提该补录记录");
         }
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
@@ -3721,6 +4119,14 @@ export class OutboundLoanService {
             : (account.company?.name ?? account.scopeKey)
           : null;
 
+        // Clear any draft-saved source allocations before transitioning to pending_review;
+        // confirmed deduction & source allocations are finalized by finance_director at confirmBackfill.
+        if (typeof tx.outboundLoanBackfillSourceAllocation?.deleteMany === "function") {
+          await tx.outboundLoanBackfillSourceAllocation.deleteMany({
+            where: { outboundLoanId: existing.id }
+          });
+        }
+
         await tx.outboundLoan.update({
           where: { id: existing.id },
           data: {
@@ -3763,6 +4169,7 @@ export class OutboundLoanService {
           businessId: existing.id,
           metadata: {
             code: existing.code,
+            previousStatus: existing.status,
             revision: nextRevision,
             counterpartyKey: borrower.counterpartyKey
           }
@@ -3799,7 +4206,6 @@ export class OutboundLoanService {
     input: CancelOutboundLoanBackfillDto
   ) {
     const id = requiredTrimmedText(recordId, "请提供有效的补录已出借单据编号");
-    const cancelReason = requiredTrimmedText(input.cancelReason, "请填写作废放弃原因");
 
     return withSerializableRetry(
       this.prisma,
@@ -3824,14 +4230,25 @@ export class OutboundLoanService {
         );
 
         const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的补录记录可以作废放弃");
+        if (!["draft", "returned"].includes(existing.status)) {
+          throw new ConflictException("只有草稿或已退回状态的补录记录可以作废放弃");
         }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原制单人可以作废放弃被退回的补录记录");
+          throw new ForbiddenException("仅原制单人可以作废放弃该补录记录");
         }
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
+        }
+
+        const cancelReason =
+          existing.status === "draft"
+            ? (optionalTrimmedText(input.cancelReason) ?? "制单人主动放弃草稿")
+            : requiredTrimmedText(input.cancelReason, "请填写作废放弃原因");
+
+        if (typeof tx.outboundLoanBackfillSourceAllocation?.deleteMany === "function") {
+          await tx.outboundLoanBackfillSourceAllocation.deleteMany({
+            where: { outboundLoanId: existing.id }
+          });
         }
 
         await tx.outboundLoan.update({
@@ -3849,7 +4266,12 @@ export class OutboundLoanService {
           action: "outbound_loan.backfill.cancel",
           businessType: OUTBOUND_LOAN_BUSINESS_TYPE,
           businessId: existing.id,
-          metadata: { code: existing.code, revision: existing.revision, cancelReason }
+          metadata: {
+            code: existing.code,
+            previousStatus: existing.status,
+            revision: existing.revision,
+            cancelReason
+          }
         });
 
         const updated = await tx.outboundLoan.findUniqueOrThrow({
@@ -4969,13 +5391,21 @@ export class OutboundLoanService {
         row.entryMode === "backfill" && row.status === "pending_review" && isFinanceDirector,
       canReturnBackfill:
         row.entryMode === "backfill" && row.status === "pending_review" && isFinanceDirector,
+      canWithdrawBackfill:
+        row.entryMode === "backfill" &&
+        row.status === "pending_review" &&
+        row.createdByUserId === actorId,
+      canEditBackfillDraft:
+        row.entryMode === "backfill" &&
+        row.status === "draft" &&
+        row.createdByUserId === actorId,
       canResubmitBackfill:
         row.entryMode === "backfill" &&
-        row.status === "returned" &&
+        ["draft", "returned"].includes(row.status) &&
         row.createdByUserId === actorId,
       canCancelBackfill:
         row.entryMode === "backfill" &&
-        row.status === "returned" &&
+        ["draft", "returned"].includes(row.status) &&
         row.createdByUserId === actorId,
       canReverseBackfill,
       backfillReversalBlockedReason,

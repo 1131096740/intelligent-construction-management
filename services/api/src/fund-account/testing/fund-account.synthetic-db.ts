@@ -124,6 +124,11 @@ export function createFundAccountSyntheticDb() {
         return next;
       });
       return { count };
+    },
+    deleteMany: async (args: Args = {}) => {
+      const before = tables[table].length;
+      tables[table] = tables[table].filter(row => !matches(row, args.where));
+      return { count: before - tables[table].length };
     }
   });
   const db = {
@@ -176,6 +181,7 @@ export function createFundAccountSyntheticDb() {
       if (sql.includes('FROM "UserPosition"')) return []; // Synthetic adapter does not claim real row-lock acceptance.
       if (sql.includes('FROM "ApprovalDelegation"')) return tables.approvalDelegation.filter(row => row.id === id);
       if (sql.includes('FROM "ApprovalInstance"')) return tables.approvalInstance.filter(row => row.id === id);
+      if (sql.includes('FROM "FundAccountBalanceRegistration"')) return tables.fundAccountBalanceRegistration.filter(row => row.id === id);
       if (sql.includes('FROM "User"')) return roles[id] ? [{ id, name: id === "director" ? "财务主管" : id === "delegate" ? "代办同事" : "合成人员", isActive: !inactiveUsers.has(id) }] : [];
       throw new Error("Synthetic database received an unexpected SQL boundary query");
     },

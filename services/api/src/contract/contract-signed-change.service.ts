@@ -13,7 +13,14 @@ import { ContractFormalFileService } from "./contract-formal-file.service";
 import { CONTRACT_SIGNED_CHANGE_SOURCE_TYPE } from "../operating-ledger/contract-signed-change-operating-source.adapter";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { ContractSignedChangeNotificationService } from "./contract-signed-change-notification.service";
-import type { ReviewSignedContractChangeDto, SubmitSignedContractChangeDto } from "./dto/signed-contract-change.dto";
+import { acquireFileBusinessBindingTransactionLock, hasNonReceiptBusinessFileBinding } from "../file/file-business-binding";
+import type {
+  AbandonSignedContractChangeDto,
+  ReviewSignedContractChangeDto,
+  SubmitSignedContractChangeDto,
+  UpdateSignedContractChangeDraftDto,
+  WithdrawSignedContractChangeDto
+} from "./dto/signed-contract-change.dto";
 
 type SignedChangeListRow = Pick<ContractSignedChange,
   "id" | "baseVersionId" | "sequenceNo" | "status" | "summary" | "paymentAgreementText" |
@@ -64,7 +71,11 @@ export class ContractSignedChangeService {
         changes: changes.map(row => ({
           ...this.readRow(row),
           appendixFileId: row.appendixFileId,
-          requiresSelfReview: row.submittedByUserId === actorUserId
+          requiresSelfReview: row.submittedByUserId === actorUserId,
+          canWithdraw: row.status === "pending_review" && row.submittedByUserId === actorUserId && access.canUpload,
+          canEditDraft: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload,
+          canResubmit: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload,
+          canAbandon: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload
         }))
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -222,6 +233,293 @@ export class ContractSignedChangeService {
     }, { timeout: 15_000 });
     if (noticeQueued) void this.notifications?.afterCommit();
     return row;
+  }
+
+  async withdraw(versionId: string, changeId: string, actorUserId: string, input?: WithdrawSignedContractChangeDto) {
+    const reason = input?.reason?.trim() || null;
+    return withSerializableRetry(this.prisma, async tx => {
+      const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
+      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以撤回补充协议");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${contract.id} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSignedChange" WHERE "id" = ${changeId} FOR UPDATE`);
+      const row = await tx.contractSignedChange.findUnique({ where: { id: changeId } });
+      if (!row || row.contractId !== contract.id || row.baseVersionId !== version.id) {
+        throw new NotFoundException("未找到该合同的补充协议");
+      }
+      if (row.submittedByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原提交人可以撤回待复核的补充协议");
+      }
+      if (row.status !== "pending_review") {
+        throw new ConflictException("该补充协议已被复核或状态已变化，无法撤回");
+      }
+      const updated = await tx.contractSignedChange.update({
+        where: { id: changeId },
+        data: { status: "draft", reviewReason: reason }
+      });
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "contract.signed_change.withdraw",
+          businessType: "contract_version",
+          businessId: version.id,
+          metadata: { changeId, contractId: contract.id, reason }
+        }
+      });
+      return this.readRow(updated);
+    }, { timeout: 15_000 });
+  }
+
+  async updateDraft(versionId: string, changeId: string, actorUserId: string, input: UpdateSignedContractChangeDraftDto) {
+    return withSerializableRetry(this.prisma, async tx => {
+      const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
+      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以编辑补充协议草稿");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${contract.id} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSignedChange" WHERE "id" = ${changeId} FOR UPDATE`);
+      const row = await tx.contractSignedChange.findUnique({ where: { id: changeId } });
+      if (!row || row.contractId !== contract.id || row.baseVersionId !== version.id) {
+        throw new NotFoundException("未找到该合同的补充协议草稿");
+      }
+      if (row.submittedByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原提交人可以编辑该补充协议草稿");
+      }
+      if (row.status !== "draft") {
+        throw new ConflictException("仅草稿状态的补充协议可编辑");
+      }
+      const nextSummary = input.summary !== undefined ? input.summary.trim() : row.summary;
+      if (!nextSummary) throw new BadRequestException("请填写补充协议的变更说明");
+      const nextDeltaText = input.amountDeltaYuan !== undefined ? this.amount(input.amountDeltaYuan) : row.amountDeltaYuan.toFixed(4);
+      const nextAgreement = input.paymentAgreementText !== undefined
+        ? (input.paymentAgreementText?.trim() || null)
+        : row.paymentAgreementText;
+      const { precedingAmountYuan, effectiveAmountYuan } = await this.computeChangeAmounts(tx, contract.id, version, nextDeltaText);
+      const nextAppendixFormalFileId = await this.resolveDraftAppendix(tx, version, row.appendixFormalFileId, actorUserId, input.fileId);
+      const updated = await tx.contractSignedChange.update({
+        where: { id: changeId },
+        data: {
+          summary: nextSummary,
+          paymentAgreementText: nextAgreement,
+          amountDeltaYuan: new Prisma.Decimal(nextDeltaText),
+          precedingAmountYuan,
+          effectiveAmountYuan,
+          ...(nextAppendixFormalFileId !== row.appendixFormalFileId ? { appendixFormalFileId: nextAppendixFormalFileId } : {})
+        }
+      });
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "contract.signed_change.update_draft",
+          businessType: "contract_version",
+          businessId: version.id,
+          metadata: {
+            changeId,
+            contractId: contract.id,
+            amountDeltaYuan: nextDeltaText,
+            appendixFormalFileId: nextAppendixFormalFileId
+          }
+        }
+      });
+      return this.readRow(updated);
+    }, { timeout: 15_000 });
+  }
+
+  async resubmitDraft(versionId: string, changeId: string, actorUserId: string, input?: UpdateSignedContractChangeDraftDto) {
+    const { row, noticeQueued } = await withSerializableRetry(this.prisma, async tx => {
+      const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
+      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以重新提交补充协议");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${contract.id} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${version.id} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSignedChange" WHERE "id" = ${changeId} FOR UPDATE`);
+      const latestVersion = await tx.contractVersion.findFirst({
+        where: { contractId: contract.id, status: "effective" },
+        orderBy: { versionNo: "desc" }
+      });
+      if (!latestVersion || latestVersion.id !== version.id) {
+        throw new ConflictException("当前生效合同版本已变化，请刷新后核对");
+      }
+      const existing = await tx.contractSignedChange.findUnique({ where: { id: changeId } });
+      if (!existing || existing.contractId !== contract.id || existing.baseVersionId !== version.id) {
+        throw new NotFoundException("未找到该合同的补充协议草稿");
+      }
+      if (existing.submittedByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原提交人可以重新提交该补充协议草稿");
+      }
+      if (existing.status !== "draft") {
+        throw new ConflictException("仅草稿状态的补充协议可重新提交");
+      }
+      const pendingOther = await tx.contractSignedChange.findFirst({
+        where: { contractId: contract.id, status: "pending_review" }
+      });
+      if (pendingOther) {
+        throw new ConflictException("合同已有待复核补充协议，请刷新后查看");
+      }
+      const nextSummary = input?.summary !== undefined ? input.summary.trim() : existing.summary;
+      if (!nextSummary) throw new BadRequestException("请填写补充协议的变更说明");
+      const nextDeltaText = input?.amountDeltaYuan !== undefined ? this.amount(input.amountDeltaYuan) : existing.amountDeltaYuan.toFixed(4);
+      const nextAgreement = input?.paymentAgreementText !== undefined
+        ? (input.paymentAgreementText?.trim() || null)
+        : existing.paymentAgreementText;
+      const { precedingAmountYuan, effectiveAmountYuan } = await this.computeChangeAmounts(tx, contract.id, version, nextDeltaText);
+      const nextAppendixFormalFileId = await this.resolveDraftAppendix(tx, version, existing.appendixFormalFileId, actorUserId, input?.fileId);
+      const updated = await tx.contractSignedChange.update({
+        where: { id: changeId },
+        data: {
+          status: "pending_review",
+          reviewReason: null,
+          summary: nextSummary,
+          paymentAgreementText: nextAgreement,
+          amountDeltaYuan: new Prisma.Decimal(nextDeltaText),
+          precedingAmountYuan,
+          effectiveAmountYuan,
+          ...(nextAppendixFormalFileId !== existing.appendixFormalFileId ? { appendixFormalFileId: nextAppendixFormalFileId } : {})
+        }
+      });
+      const effectiveStr = updated.effectiveAmountYuan?.toFixed(4) ?? null;
+      const balance = await readContractBalancePosition(tx, contract.id);
+      const balanceAssessment = assessContractBalance(effectiveStr, balance);
+      if (balanceAssessment.belowSettled || balanceAssessment.belowPaid) {
+        await tx.auditLog.create({
+          data: {
+            actorUserId,
+            action: "contract.signed_change.balance_check",
+            businessType: "contract_version",
+            businessId: version.id,
+            metadata: {
+              changeId: updated.id,
+              contractId: contract.id,
+              effectiveAmountYuan: effectiveStr,
+              totalEffectiveSettlementYuan: formatContractBalanceYuan(balance.totalEffectiveSettlementCents),
+              cumulativePaidYuan: formatContractBalanceYuan(balance.cumulativePaidCents),
+              belowSettled: balanceAssessment.belowSettled,
+              belowPaid: balanceAssessment.belowPaid
+            }
+          }
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "contract.signed_change.resubmit",
+          businessType: "contract_version",
+          businessId: version.id,
+          metadata: {
+            changeId: updated.id,
+            contractId: contract.id,
+            amountDeltaYuan: nextDeltaText,
+            appendixFormalFileId: nextAppendixFormalFileId
+          }
+        }
+      });
+      let queued = false;
+      if (this.notifications) {
+        queued = await this.notifications.queueDuty(tx, {
+          changeId: updated.id,
+          contractId: contract.id,
+          projectId: contract.projectId,
+          baseVersionId: version.id,
+          sequenceNo: updated.sequenceNo,
+          actorUserId
+        });
+      }
+      return { row: this.readRow(updated), noticeQueued: queued };
+    }, { timeout: 15_000 });
+    if (noticeQueued) void this.notifications?.afterCommit();
+    return row;
+  }
+
+  async abandonDraft(versionId: string, changeId: string, actorUserId: string, input?: AbandonSignedContractChangeDto) {
+    const reason = input?.reason?.trim() || null;
+    return withSerializableRetry(this.prisma, async tx => {
+      const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
+      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以放弃补充协议草稿");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${contract.id} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSignedChange" WHERE "id" = ${changeId} FOR UPDATE`);
+      const row = await tx.contractSignedChange.findUnique({ where: { id: changeId } });
+      if (!row || row.contractId !== contract.id || row.baseVersionId !== version.id) {
+        throw new NotFoundException("未找到该合同的补充协议草稿");
+      }
+      if (row.submittedByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原提交人可以放弃该补充协议草稿");
+      }
+      if (row.status !== "draft") {
+        throw new ConflictException("仅草稿状态的补充协议可放弃");
+      }
+      const updated = await tx.contractSignedChange.update({
+        where: { id: changeId },
+        data: { status: "abandoned", reviewReason: reason }
+      });
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "contract.signed_change.abandon_draft",
+          businessType: "contract_version",
+          businessId: version.id,
+          metadata: { changeId, contractId: contract.id, reason }
+        }
+      });
+      return this.readRow(updated);
+    }, { timeout: 15_000 });
+  }
+
+  private async computeChangeAmounts(
+    tx: Prisma.TransactionClient,
+    contractId: string,
+    version: ContractVersion,
+    deltaText: string
+  ): Promise<{ precedingAmountYuan: Prisma.Decimal | null; effectiveAmountYuan: Prisma.Decimal | null }> {
+    const latestApproved = await tx.contractSignedChange.findFirst({
+      where: { contractId, baseVersionId: version.id, status: "approved" },
+      orderBy: { sequenceNo: "desc" }
+    });
+    const baseText = this.baseAmount(version);
+    const precedingAmountYuan = latestApproved
+      ? latestApproved.effectiveAmountYuan
+      : baseText !== null
+        ? new Prisma.Decimal(baseText)
+        : null;
+    if (precedingAmountYuan === null) {
+      return { precedingAmountYuan: null, effectiveAmountYuan: null };
+    }
+    const effectiveAmountYuan = precedingAmountYuan.plus(new Prisma.Decimal(deltaText));
+    if (effectiveAmountYuan.lt(0) || effectiveAmountYuan.gte(new Prisma.Decimal("100000000000000000000"))) {
+      throw new ConflictException("变更后的合同金额超出可保存范围，请核对后重试");
+    }
+    return { precedingAmountYuan, effectiveAmountYuan };
+  }
+
+  private async resolveDraftAppendix(
+    tx: Prisma.TransactionClient,
+    version: ContractVersion,
+    currentAppendixFormalFileId: string,
+    actorUserId: string,
+    nextFileId?: string
+  ): Promise<string> {
+    const trimmedFileId = nextFileId?.trim();
+    if (!trimmedFileId) return currentAppendixFormalFileId;
+    const currentAppendix = await tx.contractFormalFile.findUnique({ where: { id: currentAppendixFormalFileId } });
+    if (currentAppendix && currentAppendix.fileId === trimmedFileId) {
+      return currentAppendixFormalFileId;
+    }
+    const pdf = await this.formalFiles.inspectOwnedStoredPdf(trimmedFileId, actorUserId);
+    await acquireFileBusinessBindingTransactionLock(tx);
+    if (await hasNonReceiptBusinessFileBinding(tx, [trimmedFileId])) {
+      throw new ConflictException("补充协议原件已绑定其他业务，请重新上传原件");
+    }
+    const created = await tx.contractFormalFile.create({
+      data: {
+        contractVersionId: version.id,
+        purpose: "signed_change_appendix",
+        fileId: trimmedFileId,
+        contentSha256: pdf.sha256,
+        pageCount: pdf.pageCount,
+        sourceRevision: version.draftRevision,
+        status: "active",
+        uploadedByUserId: actorUserId,
+        declaredByUserId: actorUserId,
+        declaredAt: new Date(),
+        declarationSnapshot: { includesMutualSignatures: true, baseVersionId: version.id }
+      }
+    });
+    return created.id;
   }
 
   private async loadScope(tx: Prisma.TransactionClient, versionId: string, actorUserId: string) {

@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -20,7 +21,9 @@ import {
   ListLoanBilateralOffsetsQueryDto,
   ResubmitLoanBilateralOffsetDto,
   ReturnLoanBilateralOffsetDto,
-  ReverseLoanBilateralOffsetDto
+  ReverseLoanBilateralOffsetDto,
+  SaveLoanBilateralOffsetDraftDto,
+  WithdrawLoanBilateralOffsetDto
 } from "./loan-bilateral-offset.dto";
 import { LoanBilateralOffsetService } from "./loan-bilateral-offset.service";
 
@@ -109,6 +112,26 @@ export class LoanBilateralOffsetController {
     @Body() body: ReturnLoanBilateralOffsetDto
   ) {
     return this.bilateralOffsets.returnRecord(actor.id, id, body);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions("finance_director", "finance_staff")
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawLoanBilateralOffsetDto
+  ) {
+    return this.bilateralOffsets.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions("finance_director", "finance_staff")
+  saveDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: SaveLoanBilateralOffsetDraftDto
+  ) {
+    return this.bilateralOffsets.saveDraft(actor.id, id, body);
   }
 
   @Post(":id/resubmit")

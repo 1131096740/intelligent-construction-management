@@ -66,10 +66,13 @@ import {
   type ConfirmNonOperatingIncomeDto,
   type ListNonOperatingIncomesQueryDto,
   type NonOperatingIncomeCategory,
+  type NonOperatingIncomeStatus,
   type RegisterNonOperatingIncomeDto,
   type ResubmitNonOperatingIncomeDto,
   type ReturnNonOperatingIncomeDto,
-  type ReverseNonOperatingIncomeDto
+  type ReverseNonOperatingIncomeDto,
+  type UpdateNonOperatingIncomeDraftDto,
+  type WithdrawNonOperatingIncomeDto
 } from "./non-operating-income.dto";
 import { assertPublicCashCustodian } from "./public-cash-custodian";
 import { nextDailySequentialCode } from "./fund-account-code";
@@ -801,6 +804,7 @@ export class NonOperatingIncomeService {
           );
         }
 
+        await this.lockNonOperatingIncomeRow(tx, id);
         const existing = await tx.nonOperatingIncomeRegistration.findUnique({
           where: { id }
         });
@@ -897,6 +901,7 @@ export class NonOperatingIncomeService {
           );
         }
 
+        await this.lockNonOperatingIncomeRow(tx, id);
         const existing = await tx.nonOperatingIncomeRegistration.findUnique({
           where: { id }
         });
@@ -968,6 +973,282 @@ export class NonOperatingIncomeService {
     return result;
   }
 
+  async withdraw(
+    actorId: string,
+    recordId: string,
+    input: WithdrawNonOperatingIncomeDto = {}
+  ) {
+    const id = recordId.trim();
+    if (!id) throw new BadRequestException("请提供有效的营业外收入记录编号");
+    const withdrawReason = input.reason?.trim() || input.note?.trim() || null;
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        await this.lockNonOperatingIncomeRow(tx, id);
+        const existing = await tx.nonOperatingIncomeRegistration.findUnique({
+          where: { id }
+        });
+        if (!existing) throw new NotFoundException("营业外收入记录不存在");
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException(
+            "仅原制单人可以撤回待复核的营业外收入记录"
+          );
+        }
+        if (existing.status !== "pending_review") {
+          throw new ConflictException(
+            "只有待财务主管复核状态的营业外收入记录可以撤回"
+          );
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
+          throw new ConflictException("单据版本已变化，请刷新后再处理");
+        }
+
+        await tx.nonOperatingIncomeRegistration.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft"
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "fund_account.non_operating_income.withdraw",
+          businessType: "non_operating_income",
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: existing.revision,
+            reason: withdrawReason
+          }
+        });
+
+        await bumpProjectLedgerWatermarks(tx, [existing.projectId]);
+
+        const updated =
+          await tx.nonOperatingIncomeRegistration.findUniqueOrThrow({
+            where: { id: existing.id },
+            include: NON_OPERATING_INCOME_DETAIL_INCLUDE
+          });
+        const contextsByAccountId = await this.loadAccountReversalContexts(
+          tx,
+          [updated.accountId],
+          actorId,
+          roles
+        );
+        return this.formatRowView(
+          updated,
+          actorId,
+          roles,
+          contextsByAccountId.get(updated.accountId)
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    );
+  }
+
+  async updateDraft(
+    actorId: string,
+    recordId: string,
+    input: UpdateNonOperatingIncomeDraftDto
+  ) {
+    const id = recordId.trim();
+    if (!id) throw new BadRequestException("请提供有效的营业外收入记录编号");
+    const normalized = this.normalizeResubmit(input);
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        if (!roles.some((role) => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
+          throw new ForbiddenException("当前账号无权编辑营业外收入草稿单据");
+        }
+
+        await this.lockNonOperatingIncomeRow(tx, id);
+        const existing = await tx.nonOperatingIncomeRegistration.findUnique({
+          where: { id }
+        });
+        if (!existing) throw new NotFoundException("营业外收入记录不存在");
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException(
+            "仅原制单人可以编辑草稿状态的营业外收入记录"
+          );
+        }
+        if (existing.status !== "draft") {
+          throw new ConflictException(
+            "只有草稿状态的营业外收入记录允许保存草稿修改"
+          );
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
+          throw new ConflictException("单据版本已变化，请刷新后重试");
+        }
+
+        const account = await tx.registeredFundAccount.findUnique({
+          where: { scopeKey: normalized.scopeKey },
+          include: {
+            company: { select: { id: true, name: true, isActive: true } },
+            publicCashCustody: { select: { currentCustodianId: true } }
+          }
+        });
+        if (
+          !account ||
+          (account.kind === "company" && !account.company?.isActive)
+        ) {
+          throw rejectedNonOperatingIncomeWithoutWrite("所选资金账户不可用");
+        }
+        const accountKind = account.kind as "public_cash" | "company";
+        const accountNameSnapshot =
+          accountKind === "public_cash"
+            ? "公共现金"
+            : (account.company?.name ?? account.scopeKey);
+        const isCustodian =
+          accountKind === "public_cash" &&
+          isActivePublicCashCustodian(
+            roles,
+            account.publicCashCustody?.currentCustodianId,
+            actorId
+          );
+
+        resolveReceiptCreateGovernance({
+          accountKind,
+          openingTreatment: "included_in_opening",
+          roles,
+          isCustodian,
+          receiptLabel: "营业外收入"
+        });
+
+        const current = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: account.id, status: "confirmed" },
+          orderBy: { version: "desc" }
+        });
+        if (!current) {
+          throw rejectedNonOperatingIncomeWithoutWrite(
+            "所选资金账户尚未完成期初登记"
+          );
+        }
+
+        validateReceiptOpeningDatePolicy({
+          receivedOn: normalized.receivedOn,
+          openingTreatment: normalized.openingTreatment,
+          anchorAsOfDate: current.asOfDate,
+          currentBalanceKnown: current.balanceYuan !== null,
+          isResubmit: true,
+          receiptLabel: "营业外收入"
+        });
+
+        let projectNameSnapshot: string | null = null;
+        if (normalized.projectId) {
+          const project = await tx.project.findFirst({
+            where: { id: normalized.projectId, isActive: true },
+            select: { id: true, name: true }
+          });
+          if (!project) {
+            throw new BadRequestException("所选项目不可用，请重新选择");
+          }
+          projectNameSnapshot = project.name;
+        }
+
+        if (normalized.evidenceFileId) {
+          await assertFundVoucherFileBindable({
+            tx,
+            files: this.files,
+            fileId: normalized.evidenceFileId,
+            actorUserId: actorId,
+            receiptLabel: "营业外收入",
+            keepExistingFileId: existing.evidenceFileId,
+            excludeSelf: {
+              table: "NonOperatingIncomeRegistration",
+              id: existing.id
+            }
+          });
+        }
+
+        const fingerprint = createHash("sha256")
+          .update(
+            JSON.stringify({
+              draftEditOf: existing.id,
+              revision: existing.revision,
+              scopeKey: normalized.scopeKey,
+              openingTreatment: "included_in_opening",
+              projectId: normalized.projectId,
+              incomeCategory: normalized.incomeCategory,
+              payerName: normalized.payerName,
+              amountCents: normalized.amountCents.toString(),
+              receivedOn: normalized.receivedOn,
+              evidenceReference: normalized.evidenceReference,
+              evidenceFileId: normalized.evidenceFileId,
+              note: normalized.note
+            })
+          )
+          .digest("hex");
+
+        await tx.nonOperatingIncomeRegistration.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft",
+            openingTreatment: "included_in_opening",
+            anchorAsOfDate: current.asOfDate,
+            accountId: account.id,
+            scopeKey: account.scopeKey,
+            accountKind,
+            accountNameSnapshot,
+            companyEntityId:
+              accountKind === "company" ? account.companyEntityId : null,
+            projectId: normalized.projectId,
+            projectNameSnapshot,
+            incomeCategory: normalized.incomeCategory,
+            payerName: normalized.payerName,
+            amountCents: normalized.amountCents,
+            receivedOn: normalized.receivedOn,
+            evidenceReference: normalized.evidenceReference,
+            evidenceFileId: normalized.evidenceFileId,
+            note: normalized.note,
+            custodianUserId:
+              accountKind === "public_cash" && isCustodian ? actorId : null,
+            payloadFingerprint: fingerprint
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "fund_account.non_operating_income.update_draft",
+          businessType: "non_operating_income",
+          businessId: existing.id,
+          metadata: { code: existing.code, revision: existing.revision }
+        });
+
+        await bumpProjectLedgerWatermarks(tx, [
+          existing.projectId,
+          normalized.projectId
+        ]);
+
+        const updated =
+          await tx.nonOperatingIncomeRegistration.findUniqueOrThrow({
+            where: { id: existing.id },
+            include: NON_OPERATING_INCOME_DETAIL_INCLUDE
+          });
+        const contextsByAccountId = await this.loadAccountReversalContexts(
+          tx,
+          [updated.accountId],
+          actorId,
+          roles
+        );
+        return this.formatRowView(
+          updated,
+          actorId,
+          roles,
+          contextsByAccountId.get(updated.accountId)
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    );
+  }
+
   async resubmit(
     actorId: string,
     recordId: string,
@@ -986,21 +1267,25 @@ export class NonOperatingIncomeService {
           throw new ForbiddenException("当前账号无权修改重提营业外收入单据");
         }
 
+        await this.lockNonOperatingIncomeRow(tx, id);
         const existing = await tx.nonOperatingIncomeRegistration.findUnique({
           where: { id }
         });
         if (!existing) throw new NotFoundException("营业外收入记录不存在");
-        if (existing.status !== "returned") {
-          throw new ConflictException(
-            "只有已退回状态的营业外收入记录允许修改重提"
-          );
-        }
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException(
-            "仅原制单人可以修改重提被退回的营业外收入记录"
+            "仅原制单人可以修改重提营业外收入记录"
           );
         }
-        if (existing.revision !== input.expectedRevision) {
+        if (existing.status !== "returned" && existing.status !== "draft") {
+          throw new ConflictException(
+            "只有草稿或已退回状态的营业外收入记录允许修改重提"
+          );
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
         }
 
@@ -1177,12 +1462,11 @@ export class NonOperatingIncomeService {
   async cancel(
     actorId: string,
     recordId: string,
-    input: CancelNonOperatingIncomeDto
+    input: CancelNonOperatingIncomeDto = {}
   ) {
     const id = recordId.trim();
-    const cancelReason = input.cancelReason?.trim() ?? "";
-    if (!id || !cancelReason) {
-      throw new BadRequestException("请填写作废放弃原因");
+    if (!id) {
+      throw new BadRequestException("请提供有效的营业外收入记录编号");
     }
 
     return this.prisma.$transaction(
@@ -1192,23 +1476,31 @@ export class NonOperatingIncomeService {
           throw new ForbiddenException("当前账号无权作废放弃营业外收入单据");
         }
 
+        await this.lockNonOperatingIncomeRow(tx, id);
         const existing = await tx.nonOperatingIncomeRegistration.findUnique({
           where: { id }
         });
         if (!existing) throw new NotFoundException("营业外收入记录不存在");
-        if (existing.status !== "returned") {
-          throw new ConflictException(
-            "只有已退回状态的营业外收入记录可以作废放弃"
-          );
-        }
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException(
-            "仅原制单人可以作废放弃被退回的营业外收入记录"
+            "仅原制单人可以作废放弃营业外收入记录"
           );
         }
-        if (existing.revision !== input.expectedRevision) {
+        if (existing.status !== "returned" && existing.status !== "draft") {
+          throw new ConflictException(
+            "只有草稿或已退回状态的营业外收入记录可以作废放弃"
+          );
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
           throw new ConflictException("单据版本已变化，请刷新后再处理");
         }
+
+        const cancelReason =
+          input.cancelReason?.trim() ||
+          (existing.status === "draft" ? "发起人放弃草稿" : "发起人作废放弃");
 
         await tx.nonOperatingIncomeRegistration.update({
           where: { id: existing.id },
@@ -1227,6 +1519,7 @@ export class NonOperatingIncomeService {
           businessId: existing.id,
           metadata: {
             code: existing.code,
+            fromStatus: existing.status,
             revision: existing.revision,
             cancelReason
           }
@@ -1660,16 +1953,25 @@ export class NonOperatingIncomeService {
     return result;
   }
 
+  private async lockNonOperatingIncomeRow(tx: Tx, id: string): Promise<void> {
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM public."NonOperatingIncomeRegistration" WHERE id = ${id} FOR UPDATE
+      `);
+    }
+  }
+
   private formatRowView(
     row: NonOperatingIncomeRowWithRelations,
     actorId: string,
     roles: readonly RoleKey[],
     context: AccountReversalContext | undefined
   ) {
-    const status = row.status as FundReceiptStatus;
+    const status = row.status as NonOperatingIncomeStatus;
     const openingTreatment =
       row.openingTreatment as FundReceiptOpeningTreatment;
     const isFinanceDirector = roles.includes("finance_director");
+    const isCreator = row.createdByUserId === actorId;
     const accountKind = row.accountKind as "public_cash" | "company";
     const hasReverseRole = canActorReverseReceipt({
       accountKind,
@@ -1711,7 +2013,10 @@ export class NonOperatingIncomeService {
       id: row.id,
       code: row.code,
       status,
-      statusLabel: FUND_RECEIPT_STATUS_LABELS[status] ?? status,
+      statusLabel:
+        status === "draft"
+          ? "草稿"
+          : (FUND_RECEIPT_STATUS_LABELS[status] ?? status),
       openingTreatment,
       openingTreatmentLabel:
         FUND_RECEIPT_OPENING_TREATMENT_LABELS[openingTreatment] ??
@@ -1756,8 +2061,10 @@ export class NonOperatingIncomeService {
       reversalReason: row.reversalReason,
       canConfirm: status === "pending_review" && isFinanceDirector,
       canReturn: status === "pending_review" && isFinanceDirector,
-      canResubmit: status === "returned" && row.createdByUserId === actorId,
-      canCancel: status === "returned" && row.createdByUserId === actorId,
+      canWithdraw: status === "pending_review" && isCreator,
+      canEditDraft: status === "draft" && isCreator,
+      canResubmit: (status === "returned" || status === "draft") && isCreator,
+      canCancel: (status === "returned" || status === "draft") && isCreator,
       canReverse: status === "confirmed" && hasReverseRole,
       reversible,
       reverseBlockedReason

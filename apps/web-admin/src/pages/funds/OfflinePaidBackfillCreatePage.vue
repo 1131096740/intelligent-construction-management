@@ -14,14 +14,17 @@ import {
   fetchOfflinePaidBackfillDetail,
   fetchOfflinePaidBackfillOptions,
   resubmitOfflinePaidBackfill,
+  updateOfflinePaidBackfillDraft,
   uploadOfflinePaidBackfillProofFile,
   type OfflineBackfillBusinessType,
   type OfflineBackfillFileMeta,
   type OfflineBackfillLoanOffsetStatus,
   type OfflineBackfillOpeningTreatment,
-  type OfflineBackfillOptionsReadModel
+  type OfflineBackfillOptionsReadModel,
+  type OfflineBackfillStatus
 } from "../../api/offline-paid-backfill.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
@@ -65,8 +68,11 @@ const runAttachmentMutation = async (task: () => Promise<void>) => { await task(
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
+const editStatus = ref<OfflineBackfillStatus | null>(null);
+const isDraftEdit = computed(() => Boolean(editId.value) && editStatus.value === "draft");
 const loading = ref(true);
 const submitting = ref(false);
+const savingEntityDraft = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 const options = ref<OfflineBackfillOptionsReadModel | null>(null);
@@ -622,6 +628,16 @@ async function resubmitOfflinePaidBackfillWithCapability(
   return resubmitOfflinePaidBackfill(id, payload);
 }
 
+async function updateOfflinePaidBackfillDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof updateOfflinePaidBackfillDraft>[1]
+) {
+  const capability = await fetchOfflinePaidBackfillDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许保存草稿");
+  return updateOfflinePaidBackfillDraft(id, payload);
+}
+
 async function handleSlotFilesChange(
   slot: "approval" | "payment" | "invoice" | "repayment",
   files: UploadFile[]
@@ -656,35 +672,35 @@ async function handleSlotFilesChange(
   }
 }
 
-async function submit() {
+function buildBackfillSubmissionPayload(requirePassword: boolean) {
   submitError.value = "";
   if (!selectedAccount.value) {
     submitError.value = "请选择付款账户";
-    return;
+    return null;
   }
   if (!paidAmountCents.value || paidAmountCents.value <= 0n) {
     submitError.value = "请填写有效的实际付款金额（最多两位小数）";
-    return;
+    return null;
   }
   if (form.businessType === "employee_loan") {
     if (form.loanBorrowerMode === "system_user" && !form.loanBorrowerUserId) {
       submitError.value = "请选择借款员工";
-      return;
+      return null;
     }
     if (form.loanBorrowerMode === "no_account" && !form.loanBorrowerName.trim()) {
       submitError.value = "请填写非系统内借款人姓名";
-      return;
+      return null;
     }
   }
   if (!approvalProofFile.value) {
     submitError.value = form.combinedApprovalAndPaymentProof
       ? "请上传签批与付款合并单据"
       : "请上传线下已签批依据";
-    return;
+    return null;
   }
   if (!form.combinedApprovalAndPaymentProof && !paymentVoucherFile.value) {
     submitError.value = "请上传实际付款凭证，或勾选「签批与付款/领款在同一张单据上（合并上传）」";
-    return;
+    return null;
   }
 
   let sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }> | undefined;
@@ -693,7 +709,7 @@ async function submit() {
     if (!manualSourceMode.value) {
       if (eligibleSources.value.length === 0) {
         submitError.value = "当前账户下暂无可用资金来源，请先核对资金账户余额";
-        return;
+        return null;
       }
       autoAllocateSources = true;
     } else {
@@ -703,14 +719,14 @@ async function submit() {
       });
       if (!sourceAllocations.length || totalAllocatedCents.value !== paidAmountCents.value) {
         submitError.value = "请填写资金来源池扣减金额，且合计必须等于实际付款金额";
-        return;
+        return null;
       }
     }
   }
 
-  if (selectedAccount.value.requiresPasswordOnSubmit && !isResubmit.value && !form.confirmationPassword.trim()) {
+  if (requirePassword && selectedAccount.value.requiresPasswordOnSubmit && !isResubmit.value && !form.confirmationPassword.trim()) {
     submitError.value = "公共现金保管人直接生效补录须输入本人当前密码二次确认";
-    return;
+    return null;
   }
 
   let bankFeeCents: string | undefined;
@@ -721,52 +737,79 @@ async function submit() {
     );
   } catch (failure) {
     submitError.value = failure instanceof Error ? failure.message : "银行手续费金额格式不正确";
-    return;
+    return null;
   }
+
+  return {
+    businessType: form.businessType,
+    scopeKey: form.scopeKey,
+    openingTreatment: form.openingTreatment,
+    paidOn: form.paidOn,
+    paidAmountCents: paidAmountCents.value.toString(),
+    ...(bankFeeCents ? { bankFeeCents } : {}),
+    projectId: form.projectId || null,
+    expenseCategory: form.expenseCategory || null,
+    costCategoryCode: form.costCategoryCode || null,
+    payeeName: form.businessType === "employee_loan" ? null : form.payeeName.trim(),
+    loanBorrowerUserId:
+      form.businessType === "employee_loan" && form.loanBorrowerMode === "system_user"
+        ? (form.loanBorrowerUserId || null)
+        : null,
+    loanBorrowerName:
+      form.businessType === "employee_loan" && form.loanBorrowerMode === "no_account"
+        ? (form.loanBorrowerName.trim() || null)
+        : null,
+    loanBorrowerPhone:
+      form.businessType === "employee_loan" && form.loanBorrowerMode === "no_account"
+        ? (form.loanBorrowerPhone.trim() || null)
+        : null,
+    loanOffsetStatus: form.businessType === "employee_loan" ? form.loanOffsetStatus : null,
+    loanOffsetAmountCents: form.businessType === "employee_loan" ? loanOffsetCents.value.toString() : null,
+    loanRepaidAmountCents: form.businessType === "employee_loan" ? loanRepaidCents.value.toString() : null,
+    summary: form.summary.trim(),
+    reason: form.reason.trim() || undefined,
+    offlineDocumentNo: form.offlineDocumentNo.trim() || null,
+    note: form.note.trim() || null,
+    combinedApprovalAndPaymentProof: form.combinedApprovalAndPaymentProof,
+    approvalProofFileId: approvalProofFile.value.id,
+    paymentVoucherFileId: form.combinedApprovalAndPaymentProof ? null : (paymentVoucherFile.value?.id ?? null),
+    invoiceFileId: invoiceFile.value?.id ?? null,
+    repaymentVoucherFileId: repaymentVoucherFile.value?.id ?? null,
+    expectedRegistrationId: selectedAccount.value.currentRegistrationId,
+    ...(autoAllocateSources ? { autoAllocateSources: true } : { sourceAllocations }),
+    confirmationPassword: form.confirmationPassword.trim() || undefined,
+    idempotencyKey: form.idempotencyKey
+  };
+}
+
+async function saveEntityDraft() {
+  if (!isDraftEdit.value || !editId.value) return;
+  const payload = buildBackfillSubmissionPayload(false);
+  if (!payload) return;
+  savingEntityDraft.value = true;
+  try {
+    const updated = await updateOfflinePaidBackfillDraftWithCapability(editId.value, {
+      ...payload,
+      expectedRevision: editRevision.value
+    });
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    initialBackfillSignature.value = currentBackfillSignature.value;
+    broadcastWorkItemsMutated(auth.user?.id, `/offline-paid-backfills/${updated.id}/draft`);
+    toastSuccess("补录草稿已保存");
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "保存草稿失败，请核对信息后重试");
+  } finally {
+    savingEntityDraft.value = false;
+  }
+}
+
+async function submit() {
+  const payload = buildBackfillSubmissionPayload(true);
+  if (!payload) return;
 
   submitting.value = true;
   try {
-    const payload = {
-      businessType: form.businessType,
-      scopeKey: form.scopeKey,
-      openingTreatment: form.openingTreatment,
-      paidOn: form.paidOn,
-      paidAmountCents: paidAmountCents.value.toString(),
-      ...(bankFeeCents ? { bankFeeCents } : {}),
-      projectId: form.projectId || null,
-      expenseCategory: form.expenseCategory || null,
-      costCategoryCode: form.costCategoryCode || null,
-      payeeName: form.businessType === "employee_loan" ? null : form.payeeName.trim(),
-      loanBorrowerUserId:
-        form.businessType === "employee_loan" && form.loanBorrowerMode === "system_user"
-          ? (form.loanBorrowerUserId || null)
-          : null,
-      loanBorrowerName:
-        form.businessType === "employee_loan" && form.loanBorrowerMode === "no_account"
-          ? (form.loanBorrowerName.trim() || null)
-          : null,
-      loanBorrowerPhone:
-        form.businessType === "employee_loan" && form.loanBorrowerMode === "no_account"
-          ? (form.loanBorrowerPhone.trim() || null)
-          : null,
-      loanOffsetStatus: form.businessType === "employee_loan" ? form.loanOffsetStatus : null,
-      loanOffsetAmountCents: form.businessType === "employee_loan" ? loanOffsetCents.value.toString() : null,
-      loanRepaidAmountCents: form.businessType === "employee_loan" ? loanRepaidCents.value.toString() : null,
-      summary: form.summary.trim(),
-      reason: form.reason.trim() || undefined,
-      offlineDocumentNo: form.offlineDocumentNo.trim() || null,
-      note: form.note.trim() || null,
-      combinedApprovalAndPaymentProof: form.combinedApprovalAndPaymentProof,
-      approvalProofFileId: approvalProofFile.value.id,
-      paymentVoucherFileId: form.combinedApprovalAndPaymentProof ? null : (paymentVoucherFile.value?.id ?? null),
-      invoiceFileId: invoiceFile.value?.id ?? null,
-      repaymentVoucherFileId: repaymentVoucherFile.value?.id ?? null,
-      expectedRegistrationId: selectedAccount.value.currentRegistrationId,
-      ...(autoAllocateSources ? { autoAllocateSources: true } : { sourceAllocations }),
-      confirmationPassword: form.confirmationPassword.trim() || undefined,
-      idempotencyKey: form.idempotencyKey
-    };
-
     const result = isResubmit.value && editId.value
       ? await resubmitOfflinePaidBackfillWithCapability(editId.value, { ...payload, expectedRevision: editRevision.value })
       : await createOfflinePaidBackfillWithCapability(payload);
@@ -774,6 +817,8 @@ async function submit() {
     form.confirmationPassword = "";
     if (!isResubmit.value) {
       await formDraft.consumeDraft();
+    } else {
+      broadcastWorkItemsMutated(auth.user?.id, `/offline-paid-backfills/${result.id}/resubmissions`);
     }
     toastSuccess(
       result.status === "confirmed"
@@ -808,6 +853,7 @@ onMounted(async () => {
       const detail = await fetchOfflinePaidBackfillDetail(editId.value);
       editRevision.value = detail.revision;
       editCode.value = detail.code;
+      editStatus.value = detail.status;
       form.businessType = detail.businessType;
       form.scopeKey = detail.scopeKey;
       form.openingTreatment = detail.openingTreatment;
@@ -841,8 +887,14 @@ onMounted(async () => {
       paymentVoucherFile.value = detail.paymentVoucherFile;
       invoiceFile.value = detail.invoiceFile;
       repaymentVoucherFile.value = detail.repaymentVoucherFile;
-      for (const alloc of detail.plannedSourceAllocations ?? []) {
+      const savedAllocs = detail.allocations?.length
+        ? detail.allocations
+        : (detail.plannedSourceAllocations ?? []);
+      for (const alloc of savedAllocs) {
         allocationInputs[alloc.sourceBatchId] = centsTextToInputYuanText(alloc.amountCents);
+      }
+      if (detail.openingTreatment === "post_opening_deduct" && savedAllocs.length > 0) {
+        manualSourceMode.value = true;
       }
     } else {
       const queryDraftId = readSingleRouteQuery(route.query, "draftId");
@@ -915,7 +967,7 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
 
 <template>
   <JgActionPageShell
-    :title="isResubmit ? '修改并重新提交线下已付补录单' : '补录线下已审批已付款单据'"
+    :title="isDraftEdit ? '编辑线下已付补录草稿' : isResubmit ? '修改并重新提交线下已付补录单' : '补录线下已审批已付款单据'"
     subtitle="适用于已完成线下签批并已实际付款的无合同费用报销、零星支出与员工暂支备用金；正式合同付款请仍走合同与结算付款链路。"
     :business-code="editCode"
     :back-label="typeof route.query.account === 'string' ? '返回资金账户' : '返回费用与报销'"
@@ -1436,12 +1488,23 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
           存稿并录下一笔
         </t-button>
         <t-button
+          v-if="isDraftEdit"
+          variant="outline"
+          theme="primary"
+          :loading="savingEntityDraft"
+          :disabled="submitting || uploadingSlot !== null"
+          data-testid="offline-backfill-save-draft-btn"
+          @click="saveEntityDraft"
+        >
+          保存草稿
+        </t-button>
+        <t-button
           theme="primary"
           :loading="submitting"
-          :disabled="uploadingSlot !== null"
+          :disabled="uploadingSlot !== null || savingEntityDraft"
           @click="submit"
         >
-          {{ isResubmit ? '保存并重新提交复核' : selectedAccount?.directConfirm ? '密码确认并直接生效入账' : '提交财务主管复核' }}
+          {{ isDraftEdit ? '重新提交' : isResubmit ? '保存并重新提交复核' : selectedAccount?.directConfirm ? '密码确认并直接生效入账' : '提交财务主管复核' }}
         </t-button>
       </div>
     </div>

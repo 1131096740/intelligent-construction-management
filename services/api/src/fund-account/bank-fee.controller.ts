@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -24,7 +25,9 @@ import {
   RegisterBankFeeDto,
   ResubmitBankFeeDto,
   ReturnBankFeeDto,
-  ReverseBankFeeDto
+  ReverseBankFeeDto,
+  UpdateBankFeeDraftDto,
+  WithdrawBankFeeDto
 } from "./bank-fee.dto";
 import { BankFeeService } from "./bank-fee.service";
 
@@ -134,6 +137,26 @@ export class BankFeeController {
     @Body() body: ReturnBankFeeDto
   ) {
     return this.bankFees.returnRecord(actor.id, id, body);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawBankFeeDto = new WithdrawBankFeeDto()
+  ) {
+    return this.bankFees.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  updateDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UpdateBankFeeDraftDto
+  ) {
+    return this.bankFees.updateDraft(actor.id, id, body);
   }
 
   @Post(":id/resubmit")

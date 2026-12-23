@@ -5,6 +5,7 @@ import {
   ListUserFormDraftsQueryDto,
   UpdateUserFormDraftDto
 } from "./dto/user-form-draft.dto";
+import { USER_FORM_DRAFT_FORM_KEYS } from "./user-form-draft.constants";
 
 describe("UserFormDraft DTO validation with ApiValidationPipe", () => {
   const pipe = createApiValidationPipe();
@@ -74,5 +75,22 @@ describe("UserFormDraft DTO validation with ApiValidationPipe", () => {
       { type: "query", metatype: ListUserFormDraftsQueryDto }
     );
     expect(queryResult).toEqual({ formKey: "", scopeKey: "" });
+  });
+
+  it("accepts all 15 whitelisted formKeys in create DTO and list query DTO", async () => {
+    expect(USER_FORM_DRAFT_FORM_KEYS).toHaveLength(15);
+    for (const formKey of USER_FORM_DRAFT_FORM_KEYS) {
+      const created = await pipe.transform(
+        { formKey, title: "测试草稿", payload: { field: formKey } },
+        { type: "body", metatype: CreateUserFormDraftDto }
+      );
+      expect(created.formKey).toBe(formKey);
+
+      const query = await pipe.transform(
+        { formKey },
+        { type: "query", metatype: ListUserFormDraftsQueryDto }
+      );
+      expect(query.formKey).toBe(formKey);
+    }
   });
 });

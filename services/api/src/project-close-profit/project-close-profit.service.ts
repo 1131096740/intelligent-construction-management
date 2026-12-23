@@ -5,7 +5,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  Injectable
+  Injectable,
+  NotFoundException
 } from "@nestjs/common";
 import { Prisma, type ProjectCloseStageVersion } from "@prisma/client";
 import {
@@ -287,6 +288,7 @@ export class ProjectCloseProfitService {
           select: {
             id: true,
             stageVersionId: true,
+            submissionId: true,
             revision: true,
             finalProfitCents: true,
             projectionFingerprint: true,
@@ -374,8 +376,48 @@ export class ProjectCloseProfitService {
         latestByStage,
         "final_profit_confirmed"
       );
+      const withdrawnById = new Map<string, { withdrawnAt: string; reason: string | null }>();
+      const submissionIds = decisionSubmissions.map((row) => row.id);
+      if (
+        submissionIds.length > 0 &&
+        typeof (tx as unknown as { auditLog?: { findMany?: unknown } }).auditLog?.findMany === "function"
+      ) {
+        const withdrawLogs = await tx.auditLog.findMany({
+          where: {
+            businessType: "project_close_decision_submission",
+            action: "project_close.submission.withdraw",
+            businessId: { in: submissionIds }
+          },
+          orderBy: { createdAt: "desc" },
+          select: { businessId: true, metadata: true, createdAt: true }
+        });
+        for (const log of withdrawLogs) {
+          if (typeof log.businessId !== "string" || withdrawnById.has(log.businessId)) continue;
+          const meta =
+            log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+              ? (log.metadata as Record<string, unknown>)
+              : {};
+          withdrawnById.set(log.businessId, {
+            withdrawnAt: log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt),
+            reason: typeof meta.reason === "string" && meta.reason.trim() ? meta.reason.trim() : null
+          });
+        }
+      }
+      const confirmedSubmissionIds = new Set<string>([
+        ...profitConfirmations.flatMap((row) =>
+          typeof (row as { submissionId?: unknown }).submissionId === "string"
+            ? [(row as { submissionId: string }).submissionId]
+            : []
+        ),
+        ...distributions.flatMap((row) =>
+          typeof (row as { submissionId?: unknown }).submissionId === "string"
+            ? [(row as { submissionId: string }).submissionId]
+            : []
+        )
+      ]);
       const currentFinalProfitSubmission = decisionSubmissions.find(
         (row) => row.decisionKind === "final_profit" &&
+          !withdrawnById.has(row.id) &&
           row.projectionFingerprint === projection?.fingerprint &&
           currentFinalProfitPrerequisites !== null &&
           frozenPrerequisitesMatch(
@@ -385,6 +427,7 @@ export class ProjectCloseProfitService {
       );
       const currentDistributionSubmission = decisionSubmissions.find(
         (row) => row.decisionKind === "distribution" &&
+          !withdrawnById.has(row.id) &&
           row.projectionFingerprint === projection?.fingerprint &&
           currentProfitConfirmation !== undefined &&
           row.profitConfirmationId === currentProfitConfirmation.id &&
@@ -453,10 +496,26 @@ export class ProjectCloseProfitService {
           : null,
         currentDecisionSubmissions: {
           finalProfit: currentFinalProfitSubmission
-            ? decisionSubmissionReadModel(currentFinalProfitSubmission)
+            ? {
+                ...decisionSubmissionReadModel(currentFinalProfitSubmission),
+                canWithdraw:
+                  !technicalAdministrator &&
+                  roleKeys.includes("finance_director") &&
+                  currentFinalProfitSubmission.submittedByUserId === actorUserId &&
+                  !confirmedSubmissionIds.has(currentFinalProfitSubmission.id) &&
+                  latestByStage.get("final_profit_confirmed")?.status !== "completed"
+              }
             : null,
           distribution: currentDistributionSubmission
-            ? decisionSubmissionReadModel(currentDistributionSubmission)
+            ? {
+                ...decisionSubmissionReadModel(currentDistributionSubmission),
+                canWithdraw:
+                  !technicalAdministrator &&
+                  roleKeys.includes("finance_director") &&
+                  currentDistributionSubmission.submittedByUserId === actorUserId &&
+                  !confirmedSubmissionIds.has(currentDistributionSubmission.id) &&
+                  latestByStage.get("profit_distribution_completed")?.status !== "completed"
+              }
             : null
         },
         temporaryDistributions: temporaryDistributions.map((row) => ({
@@ -491,7 +550,18 @@ export class ProjectCloseProfitService {
             confirmedAt: row.confirmedAt.toISOString()
           })),
           distributions: distributions.map(distributionReadModel),
-          decisionSubmissions: decisionSubmissions.map(decisionSubmissionReadModel)
+          decisionSubmissions: decisionSubmissions.map((row) => {
+            const withdrawn = withdrawnById.get(row.id);
+            return {
+              ...decisionSubmissionReadModel(row),
+              ...(withdrawn
+                ? {
+                    withdrawnAt: withdrawn.withdrawnAt,
+                    withdrawReason: withdrawn.reason
+                  }
+                : {})
+            };
+          })
         }
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -1000,6 +1070,7 @@ export class ProjectCloseProfitService {
         "final_profit",
         projection.fingerprint
       );
+      await assertSubmissionNotWithdrawn(tx, submission!.id);
       assertFrozenPrerequisites(
         submission!.prerequisiteStageVersionIds,
         prerequisiteStageVersionIds(
@@ -1944,6 +2015,80 @@ export class ProjectCloseProfitService {
     }, { timeout: 20_000 });
   }
 
+  async withdrawDecisionSubmission(
+    actorUserId: string,
+    projectId: string,
+    submissionId: string,
+    input?: { reason?: string }
+  ) {
+    const normalizedSubmissionId = requiredUuid(submissionId);
+    const rawReason = typeof input?.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) {
+      throw new BadRequestException("撤回原因不能超过 500 字");
+    }
+    const reason = rawReason || null;
+    return withSerializableRetry(this.prisma, async (tx) => {
+      await this.assertExactProjectCommandRole(
+        tx,
+        actorUserId,
+        projectId,
+        ["finance_director"],
+        "仅财务负责人可以撤回项目收口与分润提交单"
+      );
+      await lockProjectCloseAggregate(tx, projectId);
+      const submission = await tx.projectCloseDecisionSubmission.findUnique({
+        where: { id: normalizedSubmissionId }
+      });
+      if (!submission || submission.projectId !== projectId) {
+        throw new NotFoundException("项目收口或分润提交单不存在，请刷新后重试");
+      }
+      if (submission.submittedByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原提交发起人本人可撤回该确认单");
+      }
+      if (submission.decisionKind === "final_profit") {
+        const confirmed = await tx.projectCloseProfitConfirmation.findFirst({
+          where: { projectId, submissionId: submission.id },
+          select: { id: true }
+        });
+        if (confirmed) {
+          throw new ConflictException("该最终盈亏确认单已完成最终确认，不可撤回");
+        }
+      } else if (submission.decisionKind === "distribution") {
+        const confirmed = await tx.projectCloseDistribution.findFirst({
+          where: { projectId, submissionId: submission.id },
+          select: { id: true }
+        });
+        if (confirmed) {
+          throw new ConflictException("该盈亏分配确认单已完成最终确认，不可撤回");
+        }
+      }
+      const alreadyWithdrawn = await findSubmissionWithdrawAudit(tx, submission.id);
+      if (alreadyWithdrawn) {
+        throw new ConflictException("该确认单已撤回，请勿重复操作");
+      }
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project_close.submission.withdraw",
+        businessType: "project_close_decision_submission",
+        businessId: submission.id,
+        metadata: {
+          projectId,
+          decisionKind: submission.decisionKind,
+          revision: submission.revision,
+          reason
+        }
+      });
+      return {
+        id: submission.id,
+        projectId,
+        decisionKind: submission.decisionKind,
+        revision: submission.revision,
+        status: "withdrawn" as const,
+        reason
+      };
+    }, { timeout: 20_000 });
+  }
+
   async confirmDistribution(
     actorUserId: string,
     projectId: string,
@@ -2037,6 +2182,7 @@ export class ProjectCloseProfitService {
         "distribution",
         projection.fingerprint
       );
+      await assertSubmissionNotWithdrawn(tx, submission!.id);
       if (
         submission!.profitConfirmationId !== profitConfirmation.id ||
         submission!.profitStageVersionId !== profitConfirmation.stageVersionId
@@ -2785,6 +2931,39 @@ function decisionSubmissionReadModel(row: DecisionSubmissionLike) {
     submittedByUserId: row.submittedByUserId,
     submittedAt: row.submittedAt.toISOString()
   };
+}
+
+async function findSubmissionWithdrawAudit(
+  tx: Prisma.TransactionClient,
+  submissionId: string
+): Promise<{ id: string } | null> {
+  const auditClient = (tx as unknown as {
+    auditLog?: {
+      findFirst?: (args: {
+        where: { businessType: string; businessId: string; action: string };
+        select: { id: true };
+      }) => Promise<{ id: string } | null>;
+    };
+  }).auditLog;
+  if (typeof auditClient?.findFirst !== "function") return null;
+  return auditClient.findFirst({
+    where: {
+      businessType: "project_close_decision_submission",
+      businessId: submissionId,
+      action: "project_close.submission.withdraw"
+    },
+    select: { id: true }
+  });
+}
+
+async function assertSubmissionNotWithdrawn(
+  tx: Prisma.TransactionClient,
+  submissionId: string
+): Promise<void> {
+  const withdrawn = await findSubmissionWithdrawAudit(tx, submissionId);
+  if (withdrawn) {
+    throw new ConflictException("该确认单已被提交人撤回，不可确认，请等待财务重新提交");
+  }
 }
 
 function assertDecisionSubmission(

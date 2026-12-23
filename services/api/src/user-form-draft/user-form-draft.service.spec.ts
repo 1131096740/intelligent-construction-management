@@ -12,9 +12,13 @@ import {
 } from "../me/me-read-cache";
 import { sanitizeUserFormDraftPayload } from "./user-form-draft-sanitizer";
 import {
+  USER_FORM_DRAFT_FORM_KEYS,
+  USER_FORM_DRAFT_FORM_META,
   USER_FORM_DRAFT_MAX_PER_USER,
   USER_FORM_DRAFT_REVISION_CONFLICT_CODE,
-  USER_FORM_DRAFT_REVISION_CONFLICT_MESSAGE
+  USER_FORM_DRAFT_REVISION_CONFLICT_MESSAGE,
+  getUserFormDraftFormMeta,
+  isSupportedUserFormDraftFormKey
 } from "./user-form-draft.constants";
 import { UserFormDraftService } from "./user-form-draft.service";
 
@@ -469,5 +473,50 @@ describe("UserFormDraftService", () => {
         payload: {}
       })
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("supports all 15 whitelisted formKeys across create, read, update, target path, and delete", async () => {
+    expect(USER_FORM_DRAFT_FORM_KEYS).toHaveLength(15);
+    const expectedWave3Routes: Record<string, string> = {
+      company_pool_receipt: "/资金账户/统筹资金入账/新建?draftId=d-test",
+      principal_repayment_backfill: "/资金账户/已归还本金补录/新建?draftId=d-test",
+      bank_fee: "/资金账户/银行扣费/新建?draftId=d-test",
+      contract_legacy_debt_offset: "/合同管理/老项目旧欠抵扣/新建?draftId=d-test",
+      outbound_loan: "/借款总台账/对外出借/新建?draftId=d-test",
+      outbound_loan_repayment: "/借款总台账/收回本金/新建?draftId=d-test",
+      outbound_loan_backfill: "/借款总台账/补录已出借/新建?draftId=d-test",
+      loan_bilateral_offset: "/借款总台账/双向互抵/新建?draftId=d-test"
+    };
+
+    const prisma = createInMemoryDraftPrisma();
+    const service = new UserFormDraftService(prisma as never);
+
+    for (const formKey of USER_FORM_DRAFT_FORM_KEYS) {
+      expect(isSupportedUserFormDraftFormKey(formKey)).toBe(true);
+      const meta = getUserFormDraftFormMeta(formKey);
+      expect(meta).not.toBeNull();
+      expect(meta?.label).toBe(USER_FORM_DRAFT_FORM_META[formKey].label);
+      if (expectedWave3Routes[formKey]) {
+        expect(meta?.buildTargetPath("d-test")).toBe(expectedWave3Routes[formKey]);
+      }
+
+      const created = await service.create("user-wave3", {
+        formKey,
+        title: "",
+        payload: { sampleField: formKey, confirmationPassword: "never-persist" }
+      });
+      expect(created.formKey).toBe(formKey);
+      expect(created.title).toBe(USER_FORM_DRAFT_FORM_META[formKey].label);
+      expect(created.payload).toEqual({ sampleField: formKey });
+
+      const restored = await service.getById("user-wave3", created.id);
+      expect(restored.payload).toEqual({ sampleField: formKey });
+
+      const deleted = await service.remove("user-wave3", created.id);
+      expect(deleted).toEqual({ deleted: true, id: created.id });
+    }
+
+    expect(isSupportedUserFormDraftFormKey("unsupported_form_key")).toBe(false);
+    expect(getUserFormDraftFormMeta("unsupported_form_key")).toBeNull();
   });
 });

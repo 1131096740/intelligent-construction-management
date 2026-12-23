@@ -39,12 +39,15 @@ import {
   type CancelContractLegacyDebtOffsetDto,
   type ConfirmContractLegacyDebtOffsetDto,
   type ContractLegacyDebtOffsetSourceKind,
+  type ContractLegacyDebtOffsetStatus,
   type ContractLegacyDebtOffsetSummaryQueryDto,
   type CreateContractLegacyDebtOffsetDto,
   type ListContractLegacyDebtOffsetsQueryDto,
   type ResubmitContractLegacyDebtOffsetDto,
   type ReturnContractLegacyDebtOffsetDto,
-  type ReverseContractLegacyDebtOffsetDto
+  type ReverseContractLegacyDebtOffsetDto,
+  type UpdateContractLegacyDebtOffsetDraftDto,
+  type WithdrawContractLegacyDebtOffsetDto
 } from "./contract-legacy-debt-offset.dto";
 import { nextDailySequentialCode } from "./fund-account-code";
 import {
@@ -53,6 +56,11 @@ import {
   type FundReceiptStatus
 } from "./fund-receipt-opening-policy";
 import { FundReceiptReviewNotificationService } from "./fund-receipt-review-notification.service";
+
+const OFFSET_STATUS_LABELS: Readonly<Record<string, string>> = {
+  ...FUND_RECEIPT_STATUS_LABELS,
+  draft: "草稿"
+};
 
 type Tx = Prisma.TransactionClient;
 
@@ -885,6 +893,7 @@ export class ContractLegacyDebtOffsetService {
             "只有财务主管可以复核确认老项目旧欠抵扣核销单"
           );
         }
+        await this.lockOffsetRecord(tx, id);
         const existing = await tx.contractLegacyDebtOffset.findUnique({
           where: { id }
         });
@@ -975,6 +984,7 @@ export class ContractLegacyDebtOffsetService {
             "只有财务主管可以退回待复核的老项目旧欠抵扣核销单"
           );
         }
+        await this.lockOffsetRecord(tx, id);
         const existing = await tx.contractLegacyDebtOffset.findUnique({
           where: { id }
         });
@@ -1031,6 +1041,188 @@ export class ContractLegacyDebtOffsetService {
     return result;
   }
 
+  async withdraw(
+    actorId: string,
+    recordId: string,
+    input: WithdrawContractLegacyDebtOffsetDto = {}
+  ) {
+    const id = recordId.trim();
+    if (!id) throw new BadRequestException("请提供有效的核销单编号");
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        await this.lockOffsetRecord(tx, id);
+        const existing = await tx.contractLegacyDebtOffset.findUnique({
+          where: { id }
+        });
+        if (!existing) {
+          throw new NotFoundException("老项目旧欠抵扣核销记录不存在");
+        }
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException(
+            "仅原提交人可以撤回待复核的老项目旧欠抵扣核销单"
+          );
+        }
+        if (existing.status !== "pending_review") {
+          throw new ConflictException(
+            "只有待财务主管复核状态的核销记录允许撤回"
+          );
+        }
+
+        const reason = input.reason?.trim() || input.note?.trim() || null;
+
+        const updated = await tx.contractLegacyDebtOffset.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft"
+          },
+          include: OFFSET_DETAIL_INCLUDE
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "contract_legacy_debt_offset.withdraw",
+          businessType: "contract_legacy_debt_offset",
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: existing.revision,
+            reason
+          }
+        });
+
+        return this.formatRowView(updated, actorId, roles);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    );
+  }
+
+  async updateDraft(
+    actorId: string,
+    recordId: string,
+    input: UpdateContractLegacyDebtOffsetDraftDto
+  ) {
+    const id = recordId.trim();
+    if (!id) throw new BadRequestException("请提供有效的核销单编号");
+    const normalized = this.normalizeCommonFields(input);
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const roles = await this.requireSubmitRole(tx, actorId);
+        await this.lockOffsetRecord(tx, id);
+        const existing = await tx.contractLegacyDebtOffset.findUnique({
+          where: { id }
+        });
+        if (!existing) {
+          throw new NotFoundException("老项目旧欠抵扣核销记录不存在");
+        }
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原提交人可以编辑老项目旧欠抵扣草稿");
+        }
+        if (existing.status !== "draft") {
+          throw new ConflictException("只有草稿状态的核销单允许编辑保存草稿");
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
+          throw new ConflictException("单据版本已变化，请刷新后重试");
+        }
+
+        const project = await tx.project.findFirst({
+          where: { id: normalized.projectId, isActive: true },
+          select: { id: true, code: true, name: true }
+        });
+        if (!project) {
+          throw new BadRequestException("所选新项目不可用，请重新选择");
+        }
+
+        const resolved = await this.resolveContractLink(
+          tx,
+          project.id,
+          normalized
+        );
+
+        await this.lockTargetContract(tx, {
+          contractId: resolved.contractId,
+          affiliateContractFactId: resolved.affiliateContractFactId
+        });
+        await this.assertNonNegativeCostGuard(tx, {
+          contractId: resolved.contractId,
+          affiliateContractFactId: resolved.affiliateContractFactId,
+          candidateAmountCents: normalized.amountCents,
+          excludeOffsetId: existing.id
+        });
+
+        if (normalized.evidenceFileId) {
+          await assertFundVoucherFileBindable({
+            tx,
+            files: this.files,
+            fileId: normalized.evidenceFileId,
+            actorUserId: actorId,
+            receiptLabel: "老项目旧欠抵扣核销",
+            keepExistingFileId: existing.evidenceFileId,
+            excludeSelf: {
+              table: "ContractLegacyDebtOffset",
+              id: existing.id
+            }
+          });
+        }
+
+        const fingerprint = createHash("sha256")
+          .update(
+            JSON.stringify({
+              ...normalized,
+              amountCents: normalized.amountCents.toString(),
+              revision: existing.revision
+            })
+          )
+          .digest("hex");
+
+        const updated = await tx.contractLegacyDebtOffset.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft",
+            projectId: project.id,
+            sourceKind: normalized.sourceKind,
+            contractId: resolved.contractId,
+            affiliateContractFactId: resolved.affiliateContractFactId,
+            linkedCompanyEntityId: resolved.linkedCompanyEntityId,
+            linkedCompanyNameSnapshot: resolved.linkedCompanyNameSnapshot,
+            contractCodeSnapshot: resolved.contractCodeSnapshot,
+            contractNameSnapshot: resolved.contractNameSnapshot,
+            supplierName: resolved.supplierName,
+            legacyProjectName: normalized.legacyProjectName,
+            amountCents: normalized.amountCents,
+            occurredOn: normalized.occurredOn,
+            evidenceReference: normalized.evidenceReference,
+            evidenceFileId: normalized.evidenceFileId,
+            note: normalized.note,
+            payloadFingerprint: fingerprint
+          },
+          include: OFFSET_DETAIL_INCLUDE
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "contract_legacy_debt_offset.update_draft",
+          businessType: "contract_legacy_debt_offset",
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: existing.revision,
+            amountCents: normalized.amountCents.toString(),
+            legacyProjectName: normalized.legacyProjectName
+          }
+        });
+
+        return this.formatRowView(updated, actorId, roles);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    );
+  }
+
   async resubmit(
     actorId: string,
     recordId: string,
@@ -1045,17 +1237,18 @@ export class ContractLegacyDebtOffsetService {
       async (tx) => {
         noticeQueued = false;
         const roles = await this.requireSubmitRole(tx, actorId);
+        await this.lockOffsetRecord(tx, id);
         const existing = await tx.contractLegacyDebtOffset.findUnique({
           where: { id }
         });
         if (!existing) {
           throw new NotFoundException("老项目旧欠抵扣核销记录不存在");
         }
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的核销单允许修改重提");
-        }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原提交人可以修改重提被退回的核销单");
+          throw new ForbiddenException("仅原提交人可以修改重提核销单");
+        }
+        if (existing.status !== "returned" && existing.status !== "draft") {
+          throw new ConflictException("只有草稿或已退回状态的核销单允许修改重提");
         }
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
@@ -1173,30 +1366,38 @@ export class ContractLegacyDebtOffsetService {
   async cancel(
     actorId: string,
     recordId: string,
-    input: CancelContractLegacyDebtOffsetDto
+    input: CancelContractLegacyDebtOffsetDto = {}
   ) {
     const id = recordId.trim();
-    const cancelReason = input.cancelReason?.trim() ?? "";
-    if (!id || !cancelReason) {
-      throw new BadRequestException("请填写作废放弃原因");
+    if (!id) {
+      throw new BadRequestException("请提供有效的核销单编号");
     }
+    const cancelReason =
+      input.cancelReason?.trim() ||
+      input.reason?.trim() ||
+      input.note?.trim() ||
+      "发起人放弃核销草稿";
 
     return this.prisma.$transaction(
       async (tx) => {
         const roles = await this.requireSubmitRole(tx, actorId);
+        await this.lockOffsetRecord(tx, id);
         const existing = await tx.contractLegacyDebtOffset.findUnique({
           where: { id }
         });
         if (!existing) {
           throw new NotFoundException("老项目旧欠抵扣核销记录不存在");
         }
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的核销单允许作废放弃");
-        }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原提交人可以作废放弃被退回的核销单");
+          throw new ForbiddenException("仅原提交人可以作废放弃核销单");
         }
-        if (existing.revision !== input.expectedRevision) {
+        if (existing.status !== "returned" && existing.status !== "draft") {
+          throw new ConflictException("只有草稿或已退回状态的核销单允许作废放弃");
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
           throw new ConflictException("单据版本已变化，请刷新后再操作");
         }
 
@@ -1319,6 +1520,11 @@ export class ContractLegacyDebtOffsetService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
+  }
+
+  private async lockOffsetRecord(tx: Tx, id: string) {
+    if (typeof tx.$queryRaw !== "function") return;
+    await tx.$queryRaw`SELECT "id" FROM public."ContractLegacyDebtOffset" WHERE "id" = ${id} FOR UPDATE`;
   }
 
   private async lockTargetContract(
@@ -1780,7 +1986,7 @@ export class ContractLegacyDebtOffsetService {
     actorId: string,
     roles: readonly RoleKey[]
   ) {
-    const status = row.status as FundReceiptStatus;
+    const status = row.status as ContractLegacyDebtOffsetStatus;
     const sourceKind = row.sourceKind as ContractLegacyDebtOffsetSourceKind;
     const isFinanceDirector = roles.includes("finance_director");
 
@@ -1788,7 +1994,7 @@ export class ContractLegacyDebtOffsetService {
       id: row.id,
       code: row.code,
       status,
-      statusLabel: FUND_RECEIPT_STATUS_LABELS[status] ?? status,
+      statusLabel: OFFSET_STATUS_LABELS[status] ?? status,
       revision: row.revision,
       project: row.project,
       sourceKind,
@@ -1825,8 +2031,10 @@ export class ContractLegacyDebtOffsetService {
       reversalReason: row.reversalReason,
       canConfirm: status === "pending_review" && isFinanceDirector,
       canReturn: status === "pending_review" && isFinanceDirector,
-      canResubmit: status === "returned" && row.createdByUserId === actorId,
-      canCancel: status === "returned" && row.createdByUserId === actorId,
+      canWithdraw: status === "pending_review" && row.createdByUserId === actorId,
+      canEditDraft: status === "draft" && row.createdByUserId === actorId,
+      canResubmit: (status === "returned" || status === "draft") && row.createdByUserId === actorId,
+      canCancel: (status === "returned" || status === "draft") && row.createdByUserId === actorId,
       canReverse: status === "confirmed" && isFinanceDirector
     };
   }

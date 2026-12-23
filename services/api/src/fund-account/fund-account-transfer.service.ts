@@ -34,23 +34,36 @@ export class FundAccountTransferService {
     return this.transaction(async tx => {
       const roles = await this.authorize(tx, actorId, [...CASH, ...FINANCE, "finance_accountant", "chairman", "general_manager", "deputy_general_manager"]);
       const rows = await tx.registeredFundTransfer.findMany({
-        include: { sourceAccount: true, destinationAccount: true, actions: { orderBy: { revision: "asc" } } },
+        include: { sourceAccount: true, destinationAccount: true, lines: true, actions: { orderBy: { revision: "asc" } } },
         orderBy: { createdAt: "desc" }
       });
       const cashAccount = await tx.registeredFundAccount.findUnique({ where: { scopeKey: "public_cash" }, select: { id: true } });
       const cashAccess = await fundTransferCashAccess(tx, actorId, cashAccount?.id ?? null);
       const canRegisterCash = roles.some(role => role === "comprehensive_director") && (!cashAccess.custodian || cashAccess.custodian === actorId);
-      return { canRegisterCash, canRegisterCompany: roles.some(role => role === "finance_staff" || role === "finance_director"),
+      const canRegisterCompany = roles.some(role => role === "finance_staff" || role === "finance_director");
+      return { canRegisterCash, canRegisterCompany,
         transfers: rows.map(row => {
           const duty = currentFundTransferDuty(row, actorId, roles, cashAccess);
+          const canOperateOrigin = row.sourceAccount.kind === "public_cash" ? canRegisterCash : canRegisterCompany;
+          const isCreatorOrigin = row.createdByUserId === actorId && canOperateOrigin;
           return {
             id: row.id, sourceScopeKey: row.sourceAccount.scopeKey, destinationScopeKey: row.destinationAccount.scopeKey,
             amountYuan: row.amountYuan.toFixed(4), status: row.status, revision: row.revision, transferredOn: row.transferredOn,
-            evidenceReference: row.evidenceReference, actions: row.actions.map(action => ({
+            evidenceReference: row.evidenceReference,
+            createdByUserId: row.createdByUserId,
+            lines: (row.lines ?? []).map(line => ({
+              sourceBatchId: line.sourceBatchId,
+              amountYuan: line.amountYuan.toFixed(4)
+            })),
+            actions: row.actions.map(action => ({
               action: action.action, evidenceReference: action.evidenceReference, createdAt: action.createdAt
             })),
             canReceive: duty === "receive",
-            canResolveRejection: duty === "resolve_rejection"
+            canResolveRejection: duty === "resolve_rejection",
+            canWithdraw: row.status === "pending_receipt" && isCreatorOrigin,
+            canEditDraft: row.status === "draft" && isCreatorOrigin,
+            canResubmit: row.status === "draft" && isCreatorOrigin,
+            canAbandon: row.status === "draft" && isCreatorOrigin
           };
         })
       };
@@ -166,26 +179,87 @@ export class FundAccountTransferService {
   }
 
   async act(actorId: string, transferId: string, input: ActOnFundAccountTransferDto) {
-    const evidence = this.evidence(input.evidenceReference);
-    const requestHash = fingerprint({ transferId, actorId, action: input.action, expectedRevision: input.expectedRevision, evidence });
-    const forOrigin = input.action === "resubmit" || input.action === "return";
+    const isOptionalReasonAction = input.action === "withdraw" || input.action === "abandon" || input.action === "cancel";
+    const defaultReasonByAction: Partial<Record<ActOnFundAccountTransferDto["action"], string>> = {
+      withdraw: "发起人撤回至草稿",
+      abandon: "发起人放弃草稿",
+      cancel: "发起人取消草稿"
+    };
+    const rawEvidence = input.evidenceReference?.trim() ?? "";
+    const evidence = isOptionalReasonAction
+      ? (rawEvidence || defaultReasonByAction[input.action]!)
+      : this.evidence(rawEvidence);
+
+    let parsedTransferredOn: string | undefined;
+    let parsedLines: Array<{ sourceBatchId: string; amountYuan: string }> | undefined;
+    let parsedAmountYuan: string | undefined;
+    if (input.transferredOn !== undefined || input.lines !== undefined) {
+      if (input.action !== "edit_draft" && input.action !== "resubmit") {
+        throw new BadRequestException("仅草稿编辑或重提时允许修改转款日期与来源明细");
+      }
+      if (input.transferredOn !== undefined) {
+        try {
+          if (!/^\d{4}-\d{2}-\d{2}$/u.test(input.transferredOn)) throw new Error();
+          requiredPastChinaDate(input.transferredOn, "转款日期");
+          parsedTransferredOn = input.transferredOn;
+        } catch {
+          throw new BadRequestException("请核对实际转款日期");
+        }
+      }
+      if (input.lines !== undefined) {
+        try {
+          parsedLines = input.lines.map(line => {
+            const amount = normalizeBusinessAmount(line.amountYuan);
+            if (amount === null || amount === "0.0000") throw new Error();
+            return { sourceBatchId: line.sourceBatchId, amountYuan: amount };
+          }).sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId));
+          if (!parsedLines.length || new Set(parsedLines.map(line => line.sourceBatchId)).size !== parsedLines.length) throw new Error();
+          parsedAmountYuan = sumBusinessAmounts(parsedLines.map(line => line.amountYuan))!;
+        } catch {
+          throw new BadRequestException("请核对每项正数来源金额且不可重复选择同一来源");
+        }
+      }
+    }
+
+    const requestHash = fingerprint({
+      transferId,
+      actorId,
+      action: input.action,
+      expectedRevision: input.expectedRevision,
+      evidence,
+      ...(parsedTransferredOn !== undefined ? { transferredOn: parsedTransferredOn } : {}),
+      ...(parsedLines !== undefined ? { lines: parsedLines } : {})
+    });
+    const isDraftLifecycle = input.action === "withdraw" || input.action === "edit_draft" || input.action === "abandon" || input.action === "cancel";
+    const forOrigin = input.action === "resubmit" || input.action === "return" || isDraftLifecycle;
     const authorizeAction = async (tx: Transaction, transfer: { sourceAccount: { kind: string }; destinationAccount: { kind: string } }) => {
       await this.authorize(tx, actorId, rolesFor(forOrigin ? transfer.sourceAccount.kind : transfer.destinationAccount.kind));
     };
     const result = await this.transaction(async tx => {
+      const initial = await tx.registeredFundTransfer.findUnique({
+        where: { id: transferId }, include: { sourceAccount: true, destinationAccount: true }
+      });
+      if (!initial) throw new NotFoundException("转款记录不存在");
+      await authorizeAction(tx, initial);
+      const replay = await this.replay(tx, actorId, input.idempotencyKey, requestHash);
+      if (replay) return replay;
+      await this.lockAccounts(tx, initial.sourceAccountId, initial.destinationAccountId);
       const transfer = await tx.registeredFundTransfer.findUnique({
         where: { id: transferId }, include: { sourceAccount: true, destinationAccount: true, lines: { include: { sourceBatch: true } } }
       });
       if (!transfer) throw new NotFoundException("转款记录不存在");
-      await authorizeAction(tx, transfer);
-      const replay = await this.replay(tx, actorId, input.idempotencyKey, requestHash);
-      if (replay) return replay;
-      await this.lockAccounts(tx, transfer.sourceAccountId, transfer.destinationAccountId);
       if (!forOrigin && transfer.destinationAccount.kind === "public_cash") {
         await assertPublicCashCustodian(tx, transfer.destinationAccountId, actorId);
       }
+      if (forOrigin && transfer.sourceAccount.kind === "public_cash" && isDraftLifecycle) {
+        await assertPublicCashCustodian(tx, transfer.sourceAccountId, actorId);
+      }
       let handoverId: string | undefined;
-      if (forOrigin && transfer.createdByUserId !== actorId) {
+      if (isDraftLifecycle || (input.action === "resubmit" && transfer.status === "draft")) {
+        if (transfer.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原发起人可以撤回、编辑、重提或放弃该转款");
+        }
+      } else if (forOrigin && transfer.createdByUserId !== actorId) {
         if (transfer.sourceAccount.kind === "public_cash" &&
             await currentPublicCashCustodian(tx, transfer.sourceAccountId) === actorId) {
           const handover = await tx.publicCashHandover.findFirst({
@@ -203,7 +277,48 @@ export class FundAccountTransferService {
       if (transfer.revision !== input.expectedRevision) throw rejectedTransferWithoutWrite("转款已更新，请刷新后核对");
       const status = transferStateAfterAction(transfer.status as FundAccountTransferState, input.action);
       const revision = transfer.revision + 1;
-      const touched = await tx.registeredFundTransfer.updateMany({ where: { id: transferId, revision: transfer.revision }, data: { status, revision } });
+      const isEditingDraftFacts = transfer.status === "draft" && (input.action === "edit_draft" || input.action === "resubmit");
+      let updateData: Prisma.RegisteredFundTransferUpdateManyMutationInput = { status, revision };
+      if (isEditingDraftFacts) {
+        const effectiveLines = parsedLines ?? (transfer.lines ?? []).map(line => ({
+          sourceBatchId: line.sourceBatchId,
+          amountYuan: line.amountYuan.toFixed(4)
+        }));
+        const effectiveAmountYuan = parsedAmountYuan ?? transfer.amountYuan.toFixed(4);
+        const effectiveTransferredOn = parsedTransferredOn ?? transfer.transferredOn;
+
+        if (parsedLines !== undefined || status === "pending_receipt") {
+          const source = await this.current(tx, transfer.sourceAccountId);
+          await this.current(tx, transfer.destinationAccountId);
+          const available = await availableRegisteredBalance(tx, source);
+          if (available.balanceYuan?.lt(effectiveAmountYuan) || available.heldTransferAllocations.some(hold => hold.candidateSourceIds.length !== 1)) {
+            throw rejectedTransferWithoutWrite("可用资金不足或已有转款来源待核对");
+          }
+          for (const line of effectiveLines) {
+            const sourceLine = available.sources.find(row => row.id === line.sourceBatchId);
+            if (!sourceLine || sourceLine.amountYuan.lt(line.amountYuan) || available.pendingAllocations.some(row => row.candidateSourceIds.includes(line.sourceBatchId))) {
+              throw rejectedTransferWithoutWrite("所选资金来源可用余额不足或待核对");
+            }
+          }
+        }
+
+        // Trigger jg_registered_fund_transfer_line_insert requires transfer.status = 'draft' when rewriting lines
+        if (parsedLines !== undefined) {
+          await tx.registeredFundTransferLine.deleteMany({ where: { transferId } });
+          await tx.registeredFundTransferLine.createMany({
+            data: parsedLines.map(line => ({ transferId, sourceBatchId: line.sourceBatchId, amountYuan: line.amountYuan }))
+          });
+        }
+
+        updateData = {
+          status,
+          revision,
+          amountYuan: effectiveAmountYuan,
+          transferredOn: effectiveTransferredOn,
+          evidenceReference: evidence
+        };
+      }
+      const touched = await tx.registeredFundTransfer.updateMany({ where: { id: transferId, revision: transfer.revision }, data: updateData });
       if (touched.count !== 1) throw new ConflictException("转款已更新，请刷新后核对");
       if (status === "received") {
         const source = await this.current(tx, transfer.sourceAccountId);

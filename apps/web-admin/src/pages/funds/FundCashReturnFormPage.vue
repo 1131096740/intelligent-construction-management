@@ -14,19 +14,23 @@ import {
 } from "../../api/project-operating-profile.api";
 import type {
   FundReceiptEvidenceFile,
-  FundReceiptOpeningTreatment
+  FundReceiptOpeningTreatment,
+  FundReceiptStatus
 } from "../../api/fund-account-advance.api";
 import {
   fetchProjectCashReturnDetail,
   fetchProjectCashReturnOptions,
   registerProjectCashReturn,
   resubmitProjectCashReturn,
+  updateProjectCashReturnDraft,
   uploadProjectCashReturnEvidence,
   type ProjectCashReturnAttributionScope,
   type ProjectCashReturnOptions,
-  type ProjectCashReturnSourceKind
+  type ProjectCashReturnSourceKind,
+  type UpdateProjectCashReturnDraftInput
 } from "../../api/fund-account-cash-return.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
@@ -58,9 +62,12 @@ const runAttachmentMutation = async (task: () => Promise<void>) => { await task(
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
+const editStatus = ref<FundReceiptStatus | null>(null);
+const isDraftEntityEdit = computed(() => isResubmit.value && editStatus.value === "draft");
 const loading = ref(true);
 const loadingOptions = ref(false);
 const submitting = ref(false);
+const savingEntityDraft = ref(false);
 const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
@@ -574,6 +581,111 @@ async function resubmitCashReturnWithCapability(
   return resubmitProjectCashReturn(id, payload);
 }
 
+async function updateCashReturnDraftWithCapability(
+  id: string,
+  payload: UpdateProjectCashReturnDraftInput
+) {
+  const capability = await fetchProjectCashReturnDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许保存草稿修改");
+  return updateProjectCashReturnDraft(id, payload);
+}
+
+function buildValidatedCashReturnBody(): {
+  isCompanyPool: boolean;
+  gross: bigint;
+  net: bigint;
+  fee: bigint;
+  contractId: string | null;
+  affiliateContractFactId: string | null;
+} | null {
+  const isCompanyPool = form.attributionScope === "company_pool";
+  if (!isCompanyPool && !form.projectId) {
+    submitError.value = "请选择所属项目";
+    return null;
+  }
+  if (!options.value?.publicCash.currentRegistrationId) {
+    submitError.value = "公共现金账户尚未完成期初核对登记，暂不可办理现金回流";
+    return null;
+  }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
+    return null;
+  }
+  const gross = parseCentsOrNull(form.grossReturnedAmountYuan);
+  const net = parseCentsOrNull(form.netCashReceivedYuan);
+  const fee = parseCentsOrNull(form.handlingFeeYuan);
+  if (gross === null || net === null || fee === null || gross <= 0n || net <= 0n) {
+    submitError.value = "请填写正数的回流对应金额、实收现金金额以及非负手续费（最多两位小数）";
+    return null;
+  }
+  if (gross !== net + fee) {
+    submitError.value = "金额不平衡：回流对应金额必须等于实收现金金额加上手续费";
+    return null;
+  }
+  if (!form.receivedOn) {
+    submitError.value = "请选择实际到账日期";
+    return null;
+  }
+  if (!form.evidenceReference.trim()) {
+    submitError.value = "请填写实际到账核对文字依据";
+    return null;
+  }
+  let contractId: string | null = null;
+  let affiliateContractFactId: string | null = null;
+  if (!isCompanyPool) {
+    if (form.sourceKind === "inside_contract") {
+      contractId = form.contractId || null;
+    } else if (form.sourceKind === "outside_contract" && selectedOutsideContract.value) {
+      if (selectedOutsideContract.value.linkType === "affiliate_contract" || selectedOutsideContract.value.contractId) {
+        contractId = selectedOutsideContract.value.contractId ?? selectedOutsideContract.value.id;
+      } else {
+        affiliateContractFactId = selectedOutsideContract.value.affiliateContractFactId ?? selectedOutsideContract.value.id;
+      }
+    }
+  }
+  return { isCompanyPool, gross, net, fee, contractId, affiliateContractFactId };
+}
+
+async function saveEntityDraft() {
+  if (!isDraftEntityEdit.value || !editId.value || submitting.value || savingEntityDraft.value) return;
+  submitError.value = "";
+  const validated = buildValidatedCashReturnBody();
+  if (!validated) return;
+  const { isCompanyPool, gross, net, fee, contractId, affiliateContractFactId } = validated;
+  savingEntityDraft.value = true;
+  try {
+    const updated = await updateCashReturnDraftWithCapability(editId.value, {
+      expectedRevision: editRevision.value,
+      openingTreatment: "included_in_opening",
+      attributionScope: form.attributionScope,
+      projectId: isCompanyPool ? null : form.projectId,
+      sourceKind: isCompanyPool ? "other" : form.sourceKind,
+      contractId,
+      affiliateContractFactId,
+      linkedCompanyEntityId: !isCompanyPool && form.sourceKind === "inside_contract" ? (form.linkedCompanyEntityId || null) : null,
+      counterpartyName: form.counterpartyName.trim() || null,
+      grossReturnedAmountYuan: centsToInput(gross),
+      netCashReceivedYuan: centsToInput(net),
+      handlingFeeYuan: centsToInput(fee),
+      receivedOn: form.receivedOn,
+      reduceOriginalCost: isCompanyPool ? false : form.reduceOriginalCost,
+      evidenceReference: form.evidenceReference.trim(),
+      evidenceFileId: evidenceFile.value?.id ?? null,
+      note: form.note.trim() || null
+    });
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    initialFormSnapshot.value = serializeFormSnapshot();
+    broadcastWorkItemsMutated(auth.user?.id, `/project-cash-returns/${updated.id}/draft`);
+    toastSuccess("草稿已保存");
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "保存草稿失败，请核对后重试");
+  } finally {
+    savingEntityDraft.value = false;
+  }
+}
+
 async function onEvidenceFilesChange(files: UploadFile[]) {
   stagedEvidenceFiles.value = files;
   const latest = files[files.length - 1];
@@ -608,55 +720,12 @@ function clearEvidenceFile() {
 
 async function submit() {
   submitError.value = "";
-  const isCompanyPool = form.attributionScope === "company_pool";
-  if (!isCompanyPool && !form.projectId) {
-    submitError.value = "请选择所属项目";
-    return;
-  }
-  if (!options.value?.publicCash.currentRegistrationId) {
-    submitError.value = "公共现金账户尚未完成期初核对登记，暂不可办理现金回流";
-    return;
-  }
-  if (openingPolicy.datePolicyError.value) {
-    submitError.value = openingPolicy.datePolicyError.value;
-    return;
-  }
-  const gross = parseCentsOrNull(form.grossReturnedAmountYuan);
-  const net = parseCentsOrNull(form.netCashReceivedYuan);
-  const fee = parseCentsOrNull(form.handlingFeeYuan);
-  if (gross === null || net === null || fee === null || gross <= 0n || net <= 0n) {
-    submitError.value = "请填写正数的回流对应金额、实收现金金额以及非负手续费（最多两位小数）";
-    return;
-  }
-  if (gross !== net + fee) {
-    submitError.value = "金额不平衡：回流对应金额必须等于实收现金金额加上手续费";
-    return;
-  }
-  if (!form.receivedOn) {
-    submitError.value = "请选择实际到账日期";
-    return;
-  }
-  if (!form.evidenceReference.trim()) {
-    submitError.value = "请填写实际到账核对文字依据";
-    return;
-  }
+  const validated = buildValidatedCashReturnBody();
+  if (!validated || !options.value?.publicCash.currentRegistrationId) return;
+  const { isCompanyPool, gross, net, fee, contractId, affiliateContractFactId } = validated;
   if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
     submitError.value = "该笔历史补录将一步生效，请输入本人当前密码二次确认";
     return;
-  }
-
-  let contractId: string | null = null;
-  let affiliateContractFactId: string | null = null;
-  if (!isCompanyPool) {
-    if (form.sourceKind === "inside_contract") {
-      contractId = form.contractId || null;
-    } else if (form.sourceKind === "outside_contract" && selectedOutsideContract.value) {
-      if (selectedOutsideContract.value.linkType === "affiliate_contract" || selectedOutsideContract.value.contractId) {
-        contractId = selectedOutsideContract.value.contractId ?? selectedOutsideContract.value.id;
-      } else {
-        affiliateContractFactId = selectedOutsideContract.value.affiliateContractFactId ?? selectedOutsideContract.value.id;
-      }
-    }
   }
 
   submitting.value = true;
@@ -682,6 +751,7 @@ async function submit() {
         note: form.note.trim() || null
       });
       unsavedGuard.markSubmitted();
+      broadcastWorkItemsMutated(auth.user?.id, `/project-cash-returns/${updated.id}/resubmit`);
       toastSuccess("已修改并重新提交财务主管复核");
       await router.replace(`/资金账户/项目现金回流/${encodeURIComponent(updated.id)}`);
       return;
@@ -739,6 +809,7 @@ async function initPage() {
     projects.value = accountsModel.projects;
     if (editId.value) {
       const detail = await fetchProjectCashReturnDetail(editId.value);
+      editStatus.value = detail.status;
       editRevision.value = detail.revision;
       editCode.value = detail.code;
       returnReasonBanner.value = detail.returnReason ?? "";
@@ -828,7 +899,7 @@ onMounted(initPage);
 
 <template>
   <JgActionPageShell
-    :title="isResubmit ? '修改并重新提交项目现金回流' : '登记项目现金回流'"
+    :title="isDraftEntityEdit ? '编辑项目现金回流草稿' : isResubmit ? '修改并重新提交项目现金回流' : '登记项目现金回流'"
     subtitle="用于记录下游或表外合同款项回流至公共现金。系统以公共现金最近余额核对日自动锁定口径，防止历史回流重复增加当前余额。"
     :business-code="editCode"
     back-to="/资金账户?tab=cash-returns"
@@ -840,7 +911,13 @@ onMounted(initPage);
       :message="loadError"
     />
     <t-alert
-      v-if="isResubmit && returnReasonBanner"
+      v-if="isDraftEntityEdit"
+      theme="info"
+      title="当前单据为草稿状态"
+      message="您可随时点击「保存草稿」暂存本次修改，或完善后点击「重新提交」送财务主管复核。"
+    />
+    <t-alert
+      v-if="isResubmit && !isDraftEntityEdit && returnReasonBanner"
       theme="warning"
       :title="`财务主管退回原因：${returnReasonBanner}`"
       message="退回单仅支持按「已含当前核对余额（不动余额）」修改重提；若实为核对日后到账，请返回详情页先点「作废放弃」再新建实时入账单。"
@@ -1205,6 +1282,16 @@ onMounted(initPage);
             取消返回
           </t-button>
           <t-button
+            v-if="isDraftEntityEdit"
+            variant="outline"
+            theme="primary"
+            :loading="savingEntityDraft"
+            :disabled="submitting || uploading || Boolean(openingPolicy.datePolicyError.value)"
+            @click="saveEntityDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button
             v-if="!isResubmit"
             variant="outline"
             theme="primary"
@@ -1226,15 +1313,17 @@ onMounted(initPage);
           <t-button
             theme="primary"
             :loading="submitting"
-            :disabled="uploading || Boolean(openingPolicy.datePolicyError.value)"
+            :disabled="savingEntityDraft || uploading || Boolean(openingPolicy.datePolicyError.value)"
             @click="submit"
           >
             {{
-              isResubmit
-                ? '保存并重新提交复核'
-                : openingPolicy.willDirectConfirm.value
-                  ? '确认登记并生效'
-                  : '提交财务主管复核'
+              isDraftEntityEdit
+                ? '重新提交'
+                : isResubmit
+                  ? '保存并重新提交复核'
+                  : openingPolicy.willDirectConfirm.value
+                    ? '确认登记并生效'
+                    : '提交财务主管复核'
             }}
           </t-button>
         </div>

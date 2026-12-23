@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -21,7 +22,9 @@ import {
   RegisterProjectCashReturnDto,
   ResubmitProjectCashReturnDto,
   ReturnProjectCashReturnDto,
-  ReverseProjectCashReturnDto
+  ReverseProjectCashReturnDto,
+  UpdateProjectCashReturnDraftDto,
+  WithdrawProjectCashReturnDto
 } from "./fund-account-cash-return.dto";
 import { FundAccountCashReturnService } from "./fund-account-cash-return.service";
 
@@ -114,6 +117,26 @@ export class FundAccountCashReturnController {
     @Body() body: ReturnProjectCashReturnDto
   ) {
     return this.cashReturns.returnRecord(actor.id, id, body);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawProjectCashReturnDto = new WithdrawProjectCashReturnDto()
+  ) {
+    return this.cashReturns.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  updateDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UpdateProjectCashReturnDraftDto
+  ) {
+    return this.cashReturns.updateDraft(actor.id, id, body);
   }
 
   @Post(":id/resubmit")

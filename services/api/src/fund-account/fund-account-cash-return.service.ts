@@ -34,10 +34,13 @@ import {
   type ListProjectCashReturnsQueryDto,
   type ProjectCashReturnAttributionScope,
   type ProjectCashReturnSourceKind,
+  type ProjectCashReturnStatus,
   type RegisterProjectCashReturnDto,
   type ResubmitProjectCashReturnDto,
   type ReturnProjectCashReturnDto,
-  type ReverseProjectCashReturnDto
+  type ReverseProjectCashReturnDto,
+  type UpdateProjectCashReturnDraftDto,
+  type WithdrawProjectCashReturnDto
 } from "./fund-account-cash-return.dto";
 import {
   FUND_RECEIPT_OPENING_TREATMENT_LABELS,
@@ -75,6 +78,11 @@ export const PROJECT_CASH_RETURN_SOURCE_KIND_LABELS: Readonly<Record<ProjectCash
 export const PROJECT_CASH_RETURN_ATTRIBUTION_SCOPE_LABELS: Readonly<Record<ProjectCashReturnAttributionScope, string>> = {
   project: "归属具体项目",
   company_pool: "多项目混池（公司统筹）"
+};
+
+const PROJECT_CASH_RETURN_STATUS_LABELS: Readonly<Record<ProjectCashReturnStatus, string>> = {
+  ...FUND_RECEIPT_STATUS_LABELS,
+  draft: "草稿"
 };
 
 function rejectedCashReturnWithoutWrite(message: string) {
@@ -949,6 +957,7 @@ export class FundAccountCashReturnService {
       if (!roles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以复核确认待审的历史项目现金回流单据");
       }
+      await this.lockRecordForUpdate(tx, id);
       const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException("项目现金回流记录不存在");
       if (existing.status !== "pending_review") {
@@ -1014,6 +1023,7 @@ export class FundAccountCashReturnService {
       if (!roles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以退回待复核的历史项目现金回流单据");
       }
+      await this.lockRecordForUpdate(tx, id);
       const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException("项目现金回流记录不存在");
       if (existing.status !== "pending_review") {
@@ -1062,6 +1072,203 @@ export class FundAccountCashReturnService {
     return result;
   }
 
+  async withdraw(
+    actorId: string,
+    cashReturnId: string,
+    input?: WithdrawProjectCashReturnDto
+  ) {
+    const id = cashReturnId.trim();
+    if (!id) throw new BadRequestException("请提供有效的项目现金回流记录编号");
+    const withdrawReason = input?.reason?.trim() || input?.note?.trim() || null;
+
+    return this.prisma.$transaction(async tx => {
+      const roles = await this.requireWriteRole(tx, actorId);
+      await this.lockRecordForUpdate(tx, id);
+      const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException("项目现金回流记录不存在");
+      if (existing.createdByUserId !== actorId) {
+        throw new ForbiddenException("仅原提交人可以撤回待复核的项目现金回流记录");
+      }
+      if (existing.status !== "pending_review") {
+        throw new ConflictException("只有待财务主管复核状态的现金回流记录可以撤回");
+      }
+      if (
+        input?.expectedRevision !== undefined &&
+        existing.revision !== input.expectedRevision
+      ) {
+        throw new ConflictException("单据版本已变化，请刷新后再处理");
+      }
+
+      await tx.projectCashReturnRegistration.update({
+        where: { id: existing.id },
+        data: { status: "draft" }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.project_cash_return.withdraw",
+        businessType: "project_cash_return",
+        businessId: existing.id,
+        metadata: {
+          code: existing.code,
+          revision: existing.revision,
+          reason: withdrawReason
+        }
+      });
+
+      const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: CASH_RETURN_DETAIL_INCLUDE
+      });
+      const context = await this.loadPublicCashContext(tx, actorId, roles);
+      return this.formatRowView(updated, actorId, roles, context);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async updateDraft(
+    actorId: string,
+    cashReturnId: string,
+    input: UpdateProjectCashReturnDraftDto
+  ) {
+    const id = cashReturnId.trim();
+    if (!id) throw new BadRequestException("请提供有效的项目现金回流记录编号");
+    const normalized = this.normalizeDraftInput(input);
+
+    return this.prisma.$transaction(async tx => {
+      const roles = await this.requireWriteRole(tx, actorId);
+      await this.lockRecordForUpdate(tx, id);
+      const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException("项目现金回流记录不存在");
+      if (existing.createdByUserId !== actorId) {
+        throw new ForbiddenException("仅原制单人可以编辑草稿态的现金回流记录");
+      }
+      if (existing.status !== "draft") {
+        throw new ConflictException("只有草稿状态的现金回流记录允许保存草稿修改");
+      }
+      if (
+        input.expectedRevision !== undefined &&
+        existing.revision !== input.expectedRevision
+      ) {
+        throw new ConflictException("单据版本已变化，请刷新后重试");
+      }
+
+      const publicCashContext = await this.loadPublicCashContext(tx, actorId, roles);
+      resolveReceiptCreateGovernance({
+        accountKind: "public_cash",
+        openingTreatment: "included_in_opening",
+        roles,
+        isCustodian: publicCashContext.isCustodian,
+        receiptLabel: "项目现金回流"
+      });
+
+      const current = await tx.fundAccountBalanceRegistration.findFirst({
+        where: { accountId: existing.accountId, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      if (!current) {
+        throw rejectedCashReturnWithoutWrite("公共现金账户尚未完成期初登记");
+      }
+
+      validateReceiptOpeningDatePolicy({
+        receivedOn: normalized.receivedOn,
+        openingTreatment: normalized.openingTreatment,
+        anchorAsOfDate: current.asOfDate,
+        currentBalanceKnown: current.balanceYuan !== null,
+        isResubmit: true,
+        receiptLabel: "项目现金回流"
+      });
+
+      const project =
+        normalized.attributionScope === "project"
+          ? await tx.project.findFirst({
+              where: { id: normalized.projectId!, isActive: true },
+              select: { id: true, code: true, name: true }
+            })
+          : null;
+      if (normalized.attributionScope === "project" && !project) {
+        throw new BadRequestException("所选所属项目不可用，请重新选择");
+      }
+
+      const resolvedLink =
+        normalized.attributionScope === "project" && project
+          ? await this.resolveSourceLink(tx, project.id, normalized)
+          : {
+              contractId: null,
+              affiliateContractFactId: null,
+              linkedCompanyEntityId: null,
+              linkedCompanyNameSnapshot: null,
+              contractCodeSnapshot: null,
+              contractNameSnapshot: null,
+              counterpartyName: normalized.counterpartyName
+            };
+
+      if (normalized.evidenceFileId) {
+        await assertFundVoucherFileBindable({
+          tx,
+          files: this.files,
+          fileId: normalized.evidenceFileId,
+          actorUserId: actorId,
+          receiptLabel: "项目现金回流",
+          keepExistingFileId: existing.evidenceFileId,
+          excludeSelf: { table: "ProjectCashReturnRegistration", id: existing.id }
+        });
+      }
+
+      const fingerprint = createHash("sha256").update(JSON.stringify({
+        draftOf: existing.id,
+        revision: existing.revision,
+        ...normalized,
+        grossReturnedAmountCents: normalized.grossReturnedAmountCents.toString(),
+        netCashReceivedCents: normalized.netCashReceivedCents.toString(),
+        handlingFeeAmountCents: normalized.handlingFeeAmountCents.toString()
+      })).digest("hex");
+
+      await tx.projectCashReturnRegistration.update({
+        where: { id: existing.id },
+        data: {
+          status: "draft",
+          openingTreatment: "included_in_opening",
+          anchorAsOfDate: current.asOfDate,
+          revision: existing.revision,
+          attributionScope: normalized.attributionScope,
+          projectId: project?.id ?? null,
+          sourceKind: normalized.sourceKind,
+          contractId: resolvedLink.contractId,
+          affiliateContractFactId: resolvedLink.affiliateContractFactId,
+          linkedCompanyEntityId: resolvedLink.linkedCompanyEntityId,
+          linkedCompanyNameSnapshot: resolvedLink.linkedCompanyNameSnapshot,
+          contractCodeSnapshot: resolvedLink.contractCodeSnapshot,
+          contractNameSnapshot: resolvedLink.contractNameSnapshot,
+          counterpartyName: resolvedLink.counterpartyName,
+          grossReturnedAmountCents: normalized.grossReturnedAmountCents,
+          handlingFeeAmountCents: normalized.handlingFeeAmountCents,
+          netCashReceivedCents: normalized.netCashReceivedCents,
+          receivedOn: normalized.receivedOn,
+          reduceOriginalCost: normalized.reduceOriginalCost,
+          evidenceReference: normalized.evidenceReference,
+          evidenceFileId: normalized.evidenceFileId,
+          note: normalized.note,
+          payloadFingerprint: fingerprint
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.project_cash_return.update_draft",
+        businessType: "project_cash_return",
+        businessId: existing.id,
+        metadata: { code: existing.code, revision: existing.revision }
+      });
+
+      const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: CASH_RETURN_DETAIL_INCLUDE
+      });
+      const context = await this.loadPublicCashContext(tx, actorId, roles);
+      return this.formatRowView(updated, actorId, roles, context);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async resubmit(actorId: string, cashReturnId: string, input: ResubmitProjectCashReturnDto) {
     const id = cashReturnId.trim();
     if (!id) throw new BadRequestException("请提供有效的项目现金回流记录编号");
@@ -1071,13 +1278,14 @@ export class FundAccountCashReturnService {
     const result = await this.prisma.$transaction(async tx => {
       noticeQueued = false;
       const roles = await this.requireWriteRole(tx, actorId);
+      await this.lockRecordForUpdate(tx, id);
       const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException("项目现金回流记录不存在");
-      if (existing.status !== "returned") {
-        throw new ConflictException("只有已退回状态的现金回流记录允许修改重提");
-      }
       if (existing.createdByUserId !== actorId) {
-        throw new ForbiddenException("仅原制单人可以修改重提被退回的现金回流记录");
+        throw new ForbiddenException("仅原制单人可以修改重提现金回流记录");
+      }
+      if (existing.status !== "returned" && existing.status !== "draft") {
+        throw new ConflictException("只有草稿或已退回状态的现金回流记录允许修改重提");
       }
       if (existing.revision !== input.expectedRevision) {
         throw new ConflictException("单据版本已变化，请刷新后重试");
@@ -1192,7 +1400,7 @@ export class FundAccountCashReturnService {
         action: "fund_account.project_cash_return.resubmit",
         businessType: "project_cash_return",
         businessId: existing.id,
-        metadata: { code: existing.code, revision: nextRevision }
+        metadata: { code: existing.code, revision: nextRevision, previousStatus: existing.status }
       });
 
       if (this.reviewNotifications) {
@@ -1215,25 +1423,33 @@ export class FundAccountCashReturnService {
     return result;
   }
 
-  async cancel(actorId: string, cashReturnId: string, input: CancelProjectCashReturnDto) {
+  async cancel(actorId: string, cashReturnId: string, input?: CancelProjectCashReturnDto) {
     const id = cashReturnId.trim();
-    const cancelReason = input.cancelReason?.trim() ?? "";
-    if (!id || !cancelReason) {
-      throw new BadRequestException("请填写作废放弃原因");
+    if (!id) {
+      throw new BadRequestException("请提供有效的项目现金回流记录编号");
     }
+    const rawCancelReason = input?.cancelReason?.trim() || input?.reason?.trim() || "";
     return this.prisma.$transaction(async tx => {
       const roles = await this.requireWriteRole(tx, actorId);
+      await this.lockRecordForUpdate(tx, id);
       const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException("项目现金回流记录不存在");
-      if (existing.status !== "returned") {
-        throw new ConflictException("只有已退回状态的现金回流记录可以作废放弃");
-      }
       if (existing.createdByUserId !== actorId) {
-        throw new ForbiddenException("仅原制单人可以作废放弃被退回的现金回流记录");
+        throw new ForbiddenException("仅原制单人可以作废放弃现金回流记录");
       }
-      if (existing.revision !== input.expectedRevision) {
+      if (existing.status !== "returned" && existing.status !== "draft") {
+        throw new ConflictException("只有草稿或已退回状态的现金回流记录可以作废放弃");
+      }
+      if (
+        input?.expectedRevision !== undefined &&
+        existing.revision !== input.expectedRevision
+      ) {
         throw new ConflictException("单据版本已变化，请刷新后再处理");
       }
+
+      const cancelReason =
+        rawCancelReason ||
+        (existing.status === "draft" ? "发起人放弃草稿" : "发起人作废放弃");
 
       await tx.projectCashReturnRegistration.update({
         where: { id: existing.id },
@@ -1250,7 +1466,12 @@ export class FundAccountCashReturnService {
         action: "fund_account.project_cash_return.cancel",
         businessType: "project_cash_return",
         businessId: existing.id,
-        metadata: { code: existing.code, revision: existing.revision, cancelReason }
+        metadata: {
+          code: existing.code,
+          revision: existing.revision,
+          previousStatus: existing.status,
+          cancelReason
+        }
       });
 
       const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
@@ -1583,9 +1804,10 @@ export class FundAccountCashReturnService {
     roles: readonly RoleKey[],
     context: Awaited<ReturnType<FundAccountCashReturnService["loadPublicCashContext"]>>
   ) {
-    const status = row.status as FundReceiptStatus;
+    const status = row.status as ProjectCashReturnStatus;
     const openingTreatment = row.openingTreatment as FundReceiptOpeningTreatment;
     const isFinanceDirector = roles.includes("finance_director");
+    const isCreator = row.createdByUserId === actorId;
     const hasReverseRole = canActorReverseReceipt({
       accountKind: "public_cash",
       roles,
@@ -1620,15 +1842,17 @@ export class FundAccountCashReturnService {
 
     const canConfirm = status === "pending_review" && isFinanceDirector;
     const canReturn = status === "pending_review" && isFinanceDirector;
-    const canResubmit = status === "returned" && row.createdByUserId === actorId;
-    const canCancel = status === "returned" && row.createdByUserId === actorId;
+    const canWithdraw = status === "pending_review" && isCreator;
+    const canEditDraft = status === "draft" && isCreator;
+    const canResubmit = (status === "draft" || status === "returned") && isCreator;
+    const canCancel = (status === "draft" || status === "returned") && isCreator;
     const canReverse = status === "confirmed" && hasReverseRole;
 
     return {
       id: row.id,
       code: row.code,
       status,
-      statusLabel: FUND_RECEIPT_STATUS_LABELS[status] ?? status,
+      statusLabel: PROJECT_CASH_RETURN_STATUS_LABELS[status] ?? status,
       openingTreatment,
       openingTreatmentLabel: FUND_RECEIPT_OPENING_TREATMENT_LABELS[openingTreatment] ?? openingTreatment,
       anchorAsOfDate: row.anchorAsOfDate,
@@ -1684,6 +1908,8 @@ export class FundAccountCashReturnService {
       reversalReason: row.reversalReason,
       canConfirm,
       canReturn,
+      canWithdraw,
+      canEditDraft,
       canResubmit,
       canCancel,
       canReverse,
@@ -1814,6 +2040,21 @@ export class FundAccountCashReturnService {
       openingTreatment: (input.openingTreatment ?? "included_in_opening") as FundReceiptOpeningTreatment,
       ...this.normalizeCommonFields(input)
     };
+  }
+
+  private normalizeDraftInput(input: UpdateProjectCashReturnDraftDto) {
+    return {
+      openingTreatment: (input.openingTreatment ?? "included_in_opening") as FundReceiptOpeningTreatment,
+      ...this.normalizeCommonFields(input)
+    };
+  }
+
+  private async lockRecordForUpdate(tx: Tx, id: string): Promise<void> {
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM public."ProjectCashReturnRegistration" WHERE id = ${id} FOR UPDATE
+      `);
+    }
   }
 
   private async resolveSourceLink(

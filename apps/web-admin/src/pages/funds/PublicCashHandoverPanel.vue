@@ -6,8 +6,10 @@ import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchPublicCashHandovers, PublicCashHandoverError, assertPublicCashHandoverReceipt,
   claimInitialPublicCashCustody, startPublicCashHandover, confirmPublicCashHandover,
+  withdrawPublicCashHandover,
   type PublicCashHandover, type PublicCashHandoverCommand, type PublicCashHandoverReadModel
 } from "../../api/public-cash-handover.api";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { formatYuanDisplay } from "../../lib/money";
@@ -31,12 +33,28 @@ const receivedYuan = ref("");
 const handoverDialogMode = ref<"start" | "confirm" | null>(null);
 const handoverDialogError = ref("");
 const handoverDialogBusy = ref(false);
+const withdrawTarget = ref<PublicCashHandover | null>(null);
+const withdrawDialogVisible = ref(false);
+const withdrawDialogBusy = ref(false);
+const withdrawDialogError = ref("");
+const restoredFromWithdraw = ref(false);
 const storageKey = (actorId: string) => `jg:public-cash-handover:${actorId}`;
 const amount = (value: string | null) => value === null ? "待核对" : formatYuanDisplay(value);
 const statusText: Record<PublicCashHandover["status"], string> = {
-  pending: "待新保管人确认", superseded: "有新现金记录，须重新盘点",
-  confirmed: "交接完成", awaiting_reconciliation: "交接完成，差额待核对"
+  pending: "待新保管人确认",
+  withdrawn: "已撤回（可修改重提）",
+  superseded: "有新现金记录，须重新盘点",
+  confirmed: "交接完成",
+  awaiting_reconciliation: "交接完成，差额待核对"
 };
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  if (!withdrawTarget.value) return [];
+  return [
+    { label: "交接方向", value: `${withdrawTarget.value.fromName} → ${withdrawTarget.value.toName}`, emphasis: true },
+    { label: "交出金额", value: amount(withdrawTarget.value.deliveredYuan) },
+    { label: "交付依据", value: withdrawTarget.value.evidenceReference }
+  ];
+});
 const options = computed(() => model.value?.candidates.map(user => ({ value: user.id, label: user.name })) ?? []);
 
 const claimAllowed = computed(() => model.value?.canClaimInitial === true && !pending.value);
@@ -172,6 +190,51 @@ function closeHandoverDialog() {
   handoverDialogError.value = "";
   handoverDialogMode.value = null;
 }
+function openWithdrawDialog(row: PublicCashHandover) {
+  if (!row.canWithdraw || saving.value || withdrawDialogBusy.value) return;
+  withdrawTarget.value = row;
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+function abandonWithdrawnDraft() {
+  toCustodianId.value = "";
+  deliveredYuan.value = "";
+  evidence.value = "";
+  restoredFromWithdraw.value = false;
+  success.value = "已放弃本次公共现金交接草稿。";
+}
+async function withdrawPublicCashHandoverWithCapability(
+  handoverId: string,
+  reason: string
+) {
+  const capability = await fetchPublicCashHandovers();
+  const operationAllowed = capability.canStart;
+  if (!operationAllowed) throw new Error("当前岗位无权撤回公共现金交接");
+  return withdrawPublicCashHandover(handoverId, reason);
+}
+
+async function handleWithdrawConfirm(reason: string) {
+  if (!withdrawTarget.value || withdrawDialogBusy.value || saving.value) return;
+  withdrawDialogBusy.value = true;
+  withdrawDialogError.value = "";
+  error.value = "";
+  success.value = "";
+  try {
+    const res = await withdrawPublicCashHandoverWithCapability(withdrawTarget.value.id, reason);
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    toCustodianId.value = res.draft.toCustodianId;
+    deliveredYuan.value = res.draft.deliveredYuan;
+    evidence.value = res.draft.evidenceReference;
+    restoredFromWithdraw.value = true;
+    success.value = "已撤回公共现金交接，原内容已回填至草稿表单，可修改后重新发起或放弃。";
+    await load();
+  } catch (failure) {
+    withdrawDialogError.value = formatUnknownApiError(failure, "撤回公共现金交接失败");
+  } finally {
+    withdrawDialogBusy.value = false;
+  }
+}
 async function start(values: { password: string }) {
   if (handoverDialogMode.value !== "start" || handoverDialogBusy.value || saving.value) return;
   handoverDialogBusy.value = true;
@@ -258,6 +321,11 @@ watch(actor, owner => {
       <t-alert v-if="canOperate && pending" theme="warning" message="有一笔交接结果尚未确认，请按原内容重试。" />
       <t-button v-if="canOperate && recoveryAllowed" :loading="saving" @click="retryPending">按原凭据重试</t-button>
       <t-space v-if="canOperate && startAllowed" direction="vertical">
+        <t-alert
+          v-if="restoredFromWithdraw"
+          theme="info"
+          message="已从撤回记录回填草稿，可修改后重新发起交接或放弃草稿。"
+        />
         <label>
           新保管人
           <t-select v-model="toCustodianId" :options="options" placeholder="选择新保管人" />
@@ -270,7 +338,10 @@ watch(actor, owner => {
           交付和盘点依据
           <t-textarea v-model="evidence" :maxlength="1000" />
         </label>
-        <t-button :loading="saving" :disabled="!toCustodianId || !deliveredYuan.trim() || !evidence.trim()" @click="openStartConfirm">发起现金交接</t-button>
+        <t-space>
+          <t-button :loading="saving" :disabled="!toCustodianId || !deliveredYuan.trim() || !evidence.trim()" @click="openStartConfirm">发起现金交接</t-button>
+          <t-button v-if="restoredFromWithdraw" variant="outline" :disabled="saving" @click="abandonWithdrawnDraft">放弃草稿</t-button>
+        </t-space>
       </t-space>
       <t-space v-if="canOperate && selected && confirmAllowed" direction="vertical">
         <p>原交出 {{ amount(selected.deliveredYuan) }}。请填写你实际点收的金额。</p>
@@ -297,16 +368,42 @@ watch(actor, owner => {
         <p v-if="row.status === 'awaiting_reconciliation'">
           余额沿用原账，差额请由财务在公共现金发起余额核对更正。
         </p>
-        <t-button
-          v-if="canOperate && row.canConfirm && !pending"
-          variant="outline"
-          :disabled="saving"
-          @click="selected = row; receivedYuan = ''"
-        >
-          核对并接收
-        </t-button>
+        <p v-if="row.withdrawReason">
+          撤回原因：{{ row.withdrawReason }}
+        </p>
+        <t-space>
+          <t-button
+            v-if="canOperate && row.canConfirm && !pending"
+            variant="outline"
+            :disabled="saving"
+            @click="selected = row; receivedYuan = ''"
+          >
+            核对并接收
+          </t-button>
+          <t-button
+            v-if="canOperate && row.canWithdraw && !pending"
+            theme="warning"
+            variant="outline"
+            :disabled="saving || withdrawDialogBusy"
+            @click="openWithdrawDialog(row)"
+          >
+            撤回
+          </t-button>
+        </t-space>
       </t-card>
     </t-space>
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="撤回公共现金交接"
+      :facts="withdrawDialogFacts"
+      extra-hint="撤回后接收方将无法再确认本笔交接，原交接内容将回填至草稿表单供修改重提或放弃。"
+      :loading="withdrawDialogBusy"
+      :error="withdrawDialogError"
+      confirm-text="确认撤回"
+      cancel-text="继续等待确认"
+      @confirm="handleWithdrawConfirm"
+    />
 
     <SensitiveActionDialog
       :model-value="handoverDialogMode === 'start'"

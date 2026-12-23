@@ -4,14 +4,20 @@ import { getActivePinia } from "pinia";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
+  abandonProjectOwnerContract,
+  abandonProjectOwnerContractSupplement,
   confirmProjectOwnerContract,
   confirmProjectOwnerContractSupplement,
   fetchProjectOwnerContractDetail,
   fetchProjectOwnerContracts,
   recordProjectOwnerContract,
   recordProjectOwnerContractSupplement,
+  resubmitProjectOwnerContract,
+  resubmitProjectOwnerContractSupplement,
   returnProjectOwnerContract,
   returnProjectOwnerContractSupplement,
+  updateProjectOwnerContractDraft,
+  updateProjectOwnerContractSupplementDraft,
   uploadProjectOwnerContractFile,
   voidProjectOwnerContract,
   voidProjectOwnerContractSupplement,
@@ -19,7 +25,9 @@ import {
   withdrawProjectOwnerContractSupplement,
   type ProjectOwnerContractItemReadModel,
   type ProjectOwnerContractsListResponse,
-  type ProjectOwnerContractSupplementReadModel
+  type ProjectOwnerContractSupplementReadModel,
+  type UpdateProjectOwnerContractDraftPayload,
+  type UpdateProjectOwnerContractSupplementDraftPayload
 } from "../../../api/project-owner-contract.api";
 import {
   downloadPrivateFileByTicket,
@@ -32,6 +40,9 @@ import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature
 } from "../../../lib/contract-pricing-mode";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../../components/ApprovalWithdrawDialog.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
@@ -84,29 +95,31 @@ const recordBusy = ref(false);
 const recordError = ref("");
 const uploadedFiles = ref<UploadFile[]>([]);
 const contractForm = ref(createContractForm());
+const editingContract = ref<ProjectOwnerContractItemReadModel | null>(null);
+const contractFormInitialSnapshot = ref(JSON.stringify(createContractForm()));
 
 const supplementVisible = ref(false);
 const supplementBusy = ref(false);
 const supplementError = ref("");
 const supplementTarget = ref<ProjectOwnerContractItemReadModel | null>(null);
+const editingSupplement = ref<ProjectOwnerContractSupplementReadModel | null>(null);
 const supplementFiles = ref<UploadFile[]>([]);
 const supplementForm = ref(createSupplementForm());
+const supplementFormInitialSnapshot = ref(JSON.stringify(createSupplementForm()));
 
-const initialContractFormSnapshot = JSON.stringify(createContractForm());
-const initialSupplementFormSnapshot = JSON.stringify(createSupplementForm());
 const hasUnsavedRecordChanges = computed(
   () =>
     recordVisible.value &&
     !recordBusy.value &&
     (uploadedFiles.value.length > 0 ||
-      JSON.stringify(contractForm.value) !== initialContractFormSnapshot)
+      JSON.stringify(contractForm.value) !== contractFormInitialSnapshot.value)
 );
 const hasUnsavedSupplementChanges = computed(
   () =>
     supplementVisible.value &&
     !supplementBusy.value &&
     (supplementFiles.value.length > 0 ||
-      JSON.stringify(supplementForm.value) !== initialSupplementFormSnapshot)
+      JSON.stringify(supplementForm.value) !== supplementFormInitialSnapshot.value)
 );
 const recordUnsavedGuard = useUnsavedChangesGuard({
   isDirty: () => hasUnsavedRecordChanges.value || hasUnsavedSupplementChanges.value,
@@ -117,6 +130,7 @@ async function closeRecordModal() {
   const allow = await recordUnsavedGuard.requestClose();
   if (!allow) return;
   recordVisible.value = false;
+  editingContract.value = null;
 }
 function handleRecordVisibleChange(nextVisible: boolean) {
   if (!nextVisible) {
@@ -130,6 +144,7 @@ async function closeSupplementModal() {
   const allow = await recordUnsavedGuard.requestClose();
   if (!allow) return;
   supplementVisible.value = false;
+  editingSupplement.value = null;
 }
 function handleSupplementVisibleChange(nextVisible: boolean) {
   if (!nextVisible) {
@@ -142,17 +157,26 @@ function handleSupplementVisibleChange(nextVisible: boolean) {
 type ActionModalState =
   | { kind: "confirm_contract"; contract: ProjectOwnerContractItemReadModel }
   | { kind: "return_contract"; contract: ProjectOwnerContractItemReadModel }
-  | { kind: "withdraw_contract"; contract: ProjectOwnerContractItemReadModel }
+  | { kind: "abandon_contract"; contract: ProjectOwnerContractItemReadModel }
   | { kind: "void_contract"; contract: ProjectOwnerContractItemReadModel }
   | { kind: "confirm_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel }
   | { kind: "return_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel }
-  | { kind: "withdraw_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel }
+  | { kind: "abandon_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel }
   | { kind: "void_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel };
+
+type WithdrawModalState =
+  | { kind: "withdraw_contract"; contract: ProjectOwnerContractItemReadModel }
+  | { kind: "withdraw_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel };
 
 const actionModal = ref<ActionModalState | null>(null);
 const actionVisible = ref(false);
 const actionBusy = ref(false);
 const actionError = ref("");
+
+const withdrawModal = ref<WithdrawModalState | null>(null);
+const withdrawVisible = ref(false);
+const withdrawBusy = ref(false);
+const withdrawError = ref("");
 
 const resolvedFileMeta = ref<Record<string, { fileName?: string; mimeType?: string }>>({});
 const previewCache = new Map<string, { blob: Blob; fileName: string; mimeType?: string }>();
@@ -277,15 +301,15 @@ const actionDialogMeta = computed(() => {
         requireReason: true,
         reasonLabel: "退回原因"
       };
-    case "withdraw_contract":
+    case "abandon_contract":
       return {
-        title: "撤回待确认业主主合同",
-        description: "撤回后将释放当前编号和文件占用，需要时可重新登记。",
-        confirmText: "确认撤回",
+        title: "放弃业主主合同草稿",
+        description: "放弃后该业主主合同将归档为「已放弃」状态，不再可编辑或重新提交，原记录与审计日志完整保留。",
+        confirmText: "确认放弃",
         confirmTheme: "danger" as const,
         requirePassword: false,
         requireReason: false,
-        reasonLabel: "撤回说明（选填）"
+        reasonLabel: "放弃原因（选填）"
       };
     case "void_contract":
       return {
@@ -319,15 +343,15 @@ const actionDialogMeta = computed(() => {
         requireReason: true,
         reasonLabel: "退回原因"
       };
-    case "withdraw_supplement":
+    case "abandon_supplement":
       return {
-        title: "撤回待确认补充协议",
-        description: "撤回后释放编号和文件占用。",
-        confirmText: "确认撤回",
+        title: "放弃补充协议草稿",
+        description: "放弃后该补充协议将归档为「已放弃」状态，不再可编辑或重新提交，原记录与审计日志完整保留。",
+        confirmText: "确认放弃",
         confirmTheme: "danger" as const,
         requirePassword: false,
         requireReason: false,
-        reasonLabel: "撤回说明（选填）"
+        reasonLabel: "放弃原因（选填）"
       };
     case "void_supplement":
       return {
@@ -389,16 +413,98 @@ async function load() {
   }
 }
 
+const withdrawDialogMeta = computed<{
+  title: string;
+  facts: ApprovalWithdrawFact[];
+  extraHint: string;
+  confirmText: string;
+  cancelText: string;
+}>(() => {
+  const modal = withdrawModal.value;
+  if (!modal) {
+    return {
+      title: "确认撤回",
+      facts: [],
+      extraHint: "",
+      confirmText: "确认撤回至草稿",
+      cancelText: "暂不撤回"
+    };
+  }
+  if (modal.kind === "withdraw_contract") {
+    return {
+      title: "撤回待确认业主主合同",
+      facts: [
+        { label: "业主主合同编号", value: modal.contract.contractCode, emphasis: true },
+        { label: "合同名称", value: modal.contract.contractName },
+        { label: "业主单位（甲方）", value: modal.contract.ownerName },
+        { label: "合同金额", value: formatMoney(modal.contract.effectiveAmountCents ?? modal.contract.amountCents) }
+      ],
+      extraHint: "撤回后将释放编号与原件占用，单据回到草稿态，可编辑后重新提交或放弃。",
+      confirmText: "确认撤回至草稿",
+      cancelText: "暂不撤回"
+    };
+  }
+  return {
+    title: "撤回待确认补充协议",
+    facts: [
+      { label: "所属主合同", value: `${modal.contract.contractName}（${modal.contract.contractCode}）` },
+      { label: "补充协议编号", value: modal.supplement.supplementCode, emphasis: true },
+      { label: "补充协议名称", value: modal.supplement.supplementName },
+      {
+        label: "调整金额",
+        value:
+          modal.supplement.changeDirection === "unchanged"
+            ? "金额不变"
+            : `${directionLabel(modal.supplement.changeDirection)} ${centsTextToYuanText(modal.supplement.amountDeltaCents)} 元`
+      }
+    ],
+    extraHint: "撤回后将释放补充协议编号与原件占用，单据回到草稿态，可编辑后重新提交或放弃。",
+    confirmText: "确认撤回至草稿",
+    cancelText: "暂不撤回"
+  };
+});
+
 function openRecord() {
-  contractForm.value = createContractForm();
+  editingContract.value = null;
+  const fresh = createContractForm();
+  contractForm.value = fresh;
+  contractFormInitialSnapshot.value = JSON.stringify(fresh);
+  uploadedFiles.value = [];
+  recordError.value = "";
+  recordVisible.value = true;
+}
+
+function openEditContractDraft(contract: ProjectOwnerContractItemReadModel) {
+  editingContract.value = contract;
+  const nextForm = {
+    ownerName: contract.ownerName,
+    contractName: contract.contractName,
+    contractCode: contract.contractCode,
+    signedAt: formatBeijingDate(contract.signedAt),
+    amountNature: contract.amountNature,
+    amountYuan: contract.amountCents ? centsToPlainYuan(contract.amountCents) : "",
+    estimatedAmountYuan: contract.estimatedAmountCents ? centsToPlainYuan(contract.estimatedAmountCents) : "",
+    taxRatePercent: String((contract.taxRateBps ?? 0) / 100),
+    pricingMethod: contract.pricingMethod || "固定总价",
+    paymentTermsSummary: contract.paymentTermsSummary || "",
+    retentionSummary: contract.retentionSummary || "",
+    confirmImmediately: false,
+    confirmationPassword: "",
+    selfConfirmReason: ""
+  };
+  contractForm.value = nextForm;
+  contractFormInitialSnapshot.value = JSON.stringify(nextForm);
   uploadedFiles.value = [];
   recordError.value = "";
   recordVisible.value = true;
 }
 
 async function openSupplement(contract: ProjectOwnerContractItemReadModel) {
+  editingSupplement.value = null;
   supplementTarget.value = contract;
-  supplementForm.value = createSupplementForm();
+  const fresh = createSupplementForm();
+  supplementForm.value = fresh;
+  supplementFormInitialSnapshot.value = JSON.stringify(fresh);
   supplementFiles.value = [];
   supplementError.value = "";
   supplementVisible.value = true;
@@ -409,28 +515,72 @@ async function openSupplement(contract: ProjectOwnerContractItemReadModel) {
   }
 }
 
+function openEditSupplementDraft(
+  contract: ProjectOwnerContractItemReadModel,
+  supplement: ProjectOwnerContractSupplementReadModel
+) {
+  supplementTarget.value = contract;
+  editingSupplement.value = supplement;
+  const nextForm = {
+    supplementCode: supplement.supplementCode,
+    supplementName: supplement.supplementName,
+    signedAt: formatBeijingDate(supplement.signedAt),
+    changeDirection: supplement.changeDirection,
+    amountDeltaYuan:
+      supplement.changeDirection === "unchanged" || !supplement.amountDeltaCents
+        ? ""
+        : centsToPlainYuan(supplement.amountDeltaCents),
+    summary: supplement.summary,
+    confirmImmediately: false,
+    confirmationPassword: "",
+    selfConfirmReason: ""
+  };
+  supplementForm.value = nextForm;
+  supplementFormInitialSnapshot.value = JSON.stringify(nextForm);
+  supplementFiles.value = [];
+  supplementError.value = "";
+  supplementVisible.value = true;
+}
+
 function openAction(modal: ActionModalState) {
   actionModal.value = modal;
   actionError.value = "";
   actionVisible.value = true;
 }
 
-async function submitRecord() {
-  if (recordBusy.value) return;
-  recordError.value = "";
+function openWithdraw(modal: WithdrawModalState) {
+  withdrawModal.value = modal;
+  withdrawError.value = "";
+  withdrawVisible.value = true;
+}
+
+async function buildContractMutationPayload(requireFile: boolean): Promise<{
+  ownerName: string;
+  contractName: string;
+  contractCode: string;
+  signedAt: string;
+  amountNature: "fixed" | "uncapped";
+  amountCents?: string;
+  estimatedAmountCents?: string | null;
+  taxRateBps: number;
+  pricingMethod: string;
+  paymentTermsSummary: string;
+  retentionSummary: string;
+  fileId?: string;
+} | null> {
   const f = contractForm.value;
   if (!f.ownerName.trim() || !f.contractName.trim() || !f.contractCode.trim()) {
     recordError.value = "请完整填写业主单位名称、合同名称与合同编号";
-    return;
+    return null;
   }
   const rawFile = uploadedFiles.value[0]?.raw;
-  if (!rawFile) {
+  if (requireFile && !rawFile) {
     recordError.value = "请先上传已签业主主合同扫描件（PDF 或图片）";
-    return;
+    return null;
   }
   const derivedAmountNature = pricingModeToAmountNature(f.pricingMethod);
   let amountCents: string | undefined;
-  let estimatedAmountCents: string | undefined;
+  let estimatedAmountCents: string | null | undefined;
   try {
     if (derivedAmountNature === "fixed") {
       amountCents = yuanTextToCentsText(f.amountYuan);
@@ -438,16 +588,43 @@ async function submitRecord() {
     } else if (f.estimatedAmountYuan.trim()) {
       estimatedAmountCents = yuanTextToCentsText(f.estimatedAmountYuan);
       if (BigInt(estimatedAmountCents) <= 0n) throw new Error("预估参考金额必须大于零");
+    } else if (!requireFile) {
+      estimatedAmountCents = null;
     }
   } catch (error) {
     recordError.value = formatUnknownApiError(error, "请填写正确的金额数字");
-    return;
+    return null;
   }
   const taxPercent = Number(f.taxRatePercent);
   if (!Number.isFinite(taxPercent) || taxPercent < 0 || taxPercent > 100) {
     recordError.value = "税率须填写 0 到 100 之间的数字";
-    return;
+    return null;
   }
+  let fileId: string | undefined;
+  if (rawFile) {
+    const uploaded = await uploadProjectOwnerContractFile(props.projectId, rawFile);
+    fileId = uploaded.id;
+  }
+  return {
+    ownerName: f.ownerName.trim(),
+    contractName: f.contractName.trim(),
+    contractCode: f.contractCode.trim(),
+    signedAt: f.signedAt,
+    amountNature: derivedAmountNature,
+    ...(amountCents !== undefined ? { amountCents } : {}),
+    ...(estimatedAmountCents !== undefined ? { estimatedAmountCents } : {}),
+    taxRateBps: Math.round(taxPercent * 100),
+    pricingMethod: f.pricingMethod.trim() || "固定总价",
+    paymentTermsSummary: f.paymentTermsSummary.trim() || "按业主主合同约定进度付款",
+    retentionSummary: f.retentionSummary.trim() || "按业主主合同约定质保金条款执行",
+    ...(fileId ? { fileId } : {})
+  };
+}
+
+async function submitRecord() {
+  if (recordBusy.value) return;
+  recordError.value = "";
+  const f = contractForm.value;
   if (f.confirmImmediately) {
     if (!f.confirmationPassword.trim()) {
       recordError.value = "勾选「保存并立即自确认」时必须输入当前登录密码";
@@ -461,20 +638,12 @@ async function submitRecord() {
 
   recordBusy.value = true;
   try {
-    const uploaded = await uploadProjectOwnerContractFile(props.projectId, rawFile);
+    const payload = await buildContractMutationPayload(true);
+    if (!payload || !payload.fileId) return;
     await recordProjectOwnerContract(props.projectId, {
-      ownerName: f.ownerName.trim(),
-      contractName: f.contractName.trim(),
-      contractCode: f.contractCode.trim(),
-      signedAt: f.signedAt,
-      amountNature: derivedAmountNature,
-      ...(amountCents ? { amountCents } : {}),
-      ...(estimatedAmountCents ? { estimatedAmountCents } : {}),
-      taxRateBps: Math.round(taxPercent * 100),
-      pricingMethod: f.pricingMethod.trim() || "固定总价",
-      paymentTermsSummary: f.paymentTermsSummary.trim() || "按业主主合同约定进度付款",
-      retentionSummary: f.retentionSummary.trim() || "按业主主合同约定质保金条款执行",
-      fileId: uploaded.id,
+      ...payload,
+      ...(payload.estimatedAmountCents ? { estimatedAmountCents: payload.estimatedAmountCents } : { estimatedAmountCents: undefined }),
+      fileId: payload.fileId,
       ...(f.confirmImmediately
         ? {
             confirmImmediately: true,
@@ -484,6 +653,7 @@ async function submitRecord() {
         : {})
     });
     recordVisible.value = false;
+    editingContract.value = null;
     notice.value = f.confirmImmediately
       ? "业主主合同已登记并由合同部主管自确认生效。"
       : "业主主合同已登记，待合同部主管密码确认后生效。";
@@ -496,18 +666,72 @@ async function submitRecord() {
   }
 }
 
-async function submitSupplement() {
-  if (supplementBusy.value || !supplementTarget.value) return;
-  supplementError.value = "";
+async function saveContractDraft() {
+  if (recordBusy.value || !editingContract.value) return;
+  recordError.value = "";
+  recordBusy.value = true;
+  try {
+    const payload = await buildContractMutationPayload(false);
+    if (!payload) return;
+    await updateProjectOwnerContractDraft(
+      props.projectId,
+      editingContract.value.id,
+      payload as UpdateProjectOwnerContractDraftPayload
+    );
+    recordVisible.value = false;
+    editingContract.value = null;
+    notice.value = "业主主合同草稿已保存。";
+    await load();
+    emit("changed");
+  } catch (error) {
+    recordError.value = formatUnknownApiError(error, "保存业主主合同草稿失败");
+  } finally {
+    recordBusy.value = false;
+  }
+}
+
+async function submitContractResubmit() {
+  if (recordBusy.value || !editingContract.value) return;
+  recordError.value = "";
+  recordBusy.value = true;
+  try {
+    const payload = await buildContractMutationPayload(false);
+    if (!payload) return;
+    await resubmitProjectOwnerContract(
+      props.projectId,
+      editingContract.value.id,
+      payload as UpdateProjectOwnerContractDraftPayload
+    );
+    recordVisible.value = false;
+    editingContract.value = null;
+    notice.value = "业主主合同已重新提交，待合同部主管确认后生效。";
+    await load();
+    emit("changed");
+  } catch (error) {
+    recordError.value = formatUnknownApiError(error, "重新提交业主主合同失败");
+  } finally {
+    recordBusy.value = false;
+  }
+}
+
+async function buildSupplementMutationPayload(requireFile: boolean): Promise<{
+  supplementCode: string;
+  supplementName: string;
+  signedAt: string;
+  changeDirection: "increase" | "decrease" | "unchanged";
+  amountDeltaCents?: string;
+  summary: string;
+  fileId?: string;
+} | null> {
   const f = supplementForm.value;
   if (!f.supplementCode.trim() || !f.supplementName.trim() || !f.summary.trim()) {
     supplementError.value = "请完整填写补充协议编号、名称与变更说明";
-    return;
+    return null;
   }
   const rawFile = supplementFiles.value[0]?.raw;
-  if (!rawFile) {
+  if (requireFile && !rawFile) {
     supplementError.value = "请先上传已签补充协议扫描件";
-    return;
+    return null;
   }
   let amountDeltaCents: string | undefined;
   try {
@@ -517,8 +741,28 @@ async function submitSupplement() {
     }
   } catch (error) {
     supplementError.value = formatUnknownApiError(error, "请填写正确的调整金额");
-    return;
+    return null;
   }
+  let fileId: string | undefined;
+  if (rawFile) {
+    const uploaded = await uploadProjectOwnerContractFile(props.projectId, rawFile);
+    fileId = uploaded.id;
+  }
+  return {
+    supplementCode: f.supplementCode.trim(),
+    supplementName: f.supplementName.trim(),
+    signedAt: f.signedAt,
+    changeDirection: f.changeDirection,
+    ...(amountDeltaCents !== undefined ? { amountDeltaCents } : {}),
+    summary: f.summary.trim(),
+    ...(fileId ? { fileId } : {})
+  };
+}
+
+async function submitSupplement() {
+  if (supplementBusy.value || !supplementTarget.value) return;
+  supplementError.value = "";
+  const f = supplementForm.value;
   if (f.confirmImmediately && (!f.confirmationPassword.trim() || !f.selfConfirmReason.trim())) {
     supplementError.value = "主管立即自确认时必须填写登录密码和自确认说明";
     return;
@@ -526,15 +770,11 @@ async function submitSupplement() {
 
   supplementBusy.value = true;
   try {
-    const uploaded = await uploadProjectOwnerContractFile(props.projectId, rawFile);
+    const payload = await buildSupplementMutationPayload(true);
+    if (!payload || !payload.fileId) return;
     await recordProjectOwnerContractSupplement(props.projectId, supplementTarget.value.id, {
-      supplementCode: f.supplementCode.trim(),
-      supplementName: f.supplementName.trim(),
-      signedAt: f.signedAt,
-      changeDirection: f.changeDirection,
-      ...(amountDeltaCents ? { amountDeltaCents } : {}),
-      summary: f.summary.trim(),
-      fileId: uploaded.id,
+      ...payload,
+      fileId: payload.fileId,
       ...(f.confirmImmediately
         ? {
             confirmImmediately: true,
@@ -544,6 +784,7 @@ async function submitSupplement() {
         : {})
     });
     supplementVisible.value = false;
+    editingSupplement.value = null;
     notice.value = f.confirmImmediately
       ? "业主主合同补充协议已登记并生效。"
       : "业主主合同补充协议已登记，待合同部主管确认后生效。";
@@ -553,6 +794,85 @@ async function submitSupplement() {
     supplementError.value = formatUnknownApiError(error, "登记补充协议失败");
   } finally {
     supplementBusy.value = false;
+  }
+}
+
+async function saveSupplementDraft() {
+  if (supplementBusy.value || !supplementTarget.value || !editingSupplement.value) return;
+  supplementError.value = "";
+  supplementBusy.value = true;
+  try {
+    const payload = await buildSupplementMutationPayload(false);
+    if (!payload) return;
+    await updateProjectOwnerContractSupplementDraft(
+      props.projectId,
+      supplementTarget.value.id,
+      editingSupplement.value.id,
+      payload as UpdateProjectOwnerContractSupplementDraftPayload
+    );
+    supplementVisible.value = false;
+    editingSupplement.value = null;
+    notice.value = "补充协议草稿已保存。";
+    await load();
+    emit("changed");
+  } catch (error) {
+    supplementError.value = formatUnknownApiError(error, "保存补充协议草稿失败");
+  } finally {
+    supplementBusy.value = false;
+  }
+}
+
+async function submitSupplementResubmit() {
+  if (supplementBusy.value || !supplementTarget.value || !editingSupplement.value) return;
+  supplementError.value = "";
+  supplementBusy.value = true;
+  try {
+    const payload = await buildSupplementMutationPayload(false);
+    if (!payload) return;
+    await resubmitProjectOwnerContractSupplement(
+      props.projectId,
+      supplementTarget.value.id,
+      editingSupplement.value.id,
+      payload as UpdateProjectOwnerContractSupplementDraftPayload
+    );
+    supplementVisible.value = false;
+    editingSupplement.value = null;
+    notice.value = "业主主合同补充协议已重新提交，待合同部主管确认后生效。";
+    await load();
+    emit("changed");
+  } catch (error) {
+    supplementError.value = formatUnknownApiError(error, "重新提交补充协议失败");
+  } finally {
+    supplementBusy.value = false;
+  }
+}
+
+async function submitWithdraw(reason: string) {
+  const modal = withdrawModal.value;
+  if (!modal || withdrawBusy.value) return;
+  withdrawBusy.value = true;
+  withdrawError.value = "";
+  try {
+    if (modal.kind === "withdraw_contract") {
+      await withdrawProjectOwnerContract(props.projectId, modal.contract.id, reason || undefined);
+      notice.value = "待确认业主主合同已撤回至草稿，可编辑后重新提交或放弃。";
+    } else {
+      await withdrawProjectOwnerContractSupplement(
+        props.projectId,
+        modal.contract.id,
+        modal.supplement.id,
+        reason || undefined
+      );
+      notice.value = "待确认补充协议已撤回至草稿，可编辑后重新提交或放弃。";
+    }
+    withdrawVisible.value = false;
+    withdrawModal.value = null;
+    await load();
+    emit("changed");
+  } catch (error) {
+    withdrawError.value = formatUnknownApiError(error, "撤回失败，请核对后重试");
+  } finally {
+    withdrawBusy.value = false;
   }
 }
 
@@ -574,9 +894,13 @@ async function submitAction(values: { reason: string; password: string }) {
         await returnProjectOwnerContract(props.projectId, modal.contract.id, values.reason);
         notice.value = "业主主合同已退回。";
         break;
-      case "withdraw_contract":
-        await withdrawProjectOwnerContract(props.projectId, modal.contract.id, values.reason || undefined);
-        notice.value = "待确认业主主合同已撤回。";
+      case "abandon_contract":
+        await abandonProjectOwnerContract(
+          props.projectId,
+          modal.contract.id,
+          values.reason || undefined
+        );
+        notice.value = "业主主合同草稿已放弃。";
         break;
       case "void_contract":
         await voidProjectOwnerContract(props.projectId, modal.contract.id, {
@@ -606,14 +930,14 @@ async function submitAction(values: { reason: string; password: string }) {
         );
         notice.value = "业主主合同补充协议已退回。";
         break;
-      case "withdraw_supplement":
-        await withdrawProjectOwnerContractSupplement(
+      case "abandon_supplement":
+        await abandonProjectOwnerContractSupplement(
           props.projectId,
           modal.contract.id,
           modal.supplement.id,
           values.reason || undefined
         );
-        notice.value = "待确认补充协议已撤回。";
+        notice.value = "补充协议草稿已放弃。";
         break;
       case "void_supplement":
         await voidProjectOwnerContractSupplement(
@@ -787,10 +1111,12 @@ const previewDialogGalleryItems = computed<InlineFileGalleryItem[]>(() => {
 function statusLabel(status: string) {
   return (
     {
+      draft: "草稿",
       pending_confirm: "待确认",
       effective: "已生效",
       returned: "已退回",
       withdrawn: "已撤回",
+      abandoned: "已放弃",
       voided: "已作废"
     }[status] ?? "其他状态"
   );
@@ -799,8 +1125,22 @@ function statusLabel(status: string) {
 function statusTheme(status: string) {
   if (status === "effective") return "success";
   if (status === "pending_confirm") return "warning";
+  if (status === "draft") return "primary";
   if (status === "voided" || status === "returned") return "danger";
   return "default";
+}
+
+function centsToPlainYuan(centsText: string): string {
+  try {
+    const raw = BigInt(centsText);
+    const negative = raw < 0n;
+    const abs = negative ? -raw : raw;
+    const yuan = abs / 100n;
+    const frac = (abs % 100n).toString().padStart(2, "0");
+    return `${negative ? "-" : ""}${yuan.toString()}.${frac}`;
+  } catch {
+    return "";
+  }
 }
 
 function directionLabel(direction: string) {
@@ -971,9 +1311,31 @@ defineExpose({ openRecord, reload: load });
               </t-link>
               <t-link
                 v-if="row.availableActions.includes('withdraw')"
-                @click="openAction({ kind: 'withdraw_contract', contract: row })"
+                theme="warning"
+                @click="openWithdraw({ kind: 'withdraw_contract', contract: row })"
               >
                 撤回
+              </t-link>
+              <t-link
+                v-if="row.availableActions.includes('edit_draft')"
+                theme="primary"
+                @click="openEditContractDraft(row)"
+              >
+                编辑草稿
+              </t-link>
+              <t-link
+                v-if="row.availableActions.includes('resubmit')"
+                theme="primary"
+                @click="openEditContractDraft(row)"
+              >
+                重新提交
+              </t-link>
+              <t-link
+                v-if="row.availableActions.includes('abandon')"
+                theme="danger"
+                @click="openAction({ kind: 'abandon_contract', contract: row })"
+              >
+                放弃
               </t-link>
               <t-link
                 v-if="row.availableActions.includes('record_supplement')"
@@ -1069,9 +1431,31 @@ defineExpose({ openRecord, reload: load });
             </t-link>
             <t-link
               v-if="row.availableActions.includes('withdraw')"
-              @click="openAction({ kind: 'withdraw_contract', contract: row })"
+              theme="warning"
+              @click="openWithdraw({ kind: 'withdraw_contract', contract: row })"
             >
               撤回
+            </t-link>
+            <t-link
+              v-if="row.availableActions.includes('edit_draft')"
+              theme="primary"
+              @click="openEditContractDraft(row)"
+            >
+              编辑草稿
+            </t-link>
+            <t-link
+              v-if="row.availableActions.includes('resubmit')"
+              theme="primary"
+              @click="openEditContractDraft(row)"
+            >
+              重新提交
+            </t-link>
+            <t-link
+              v-if="row.availableActions.includes('abandon')"
+              theme="danger"
+              @click="openAction({ kind: 'abandon_contract', contract: row })"
+            >
+              放弃
             </t-link>
             <t-link
               v-if="row.availableActions.includes('record_supplement')"
@@ -1147,9 +1531,31 @@ defineExpose({ openRecord, reload: load });
               </t-link>
               <t-link
                 v-if="supp.availableActions?.includes('withdraw')"
-                @click="openAction({ kind: 'withdraw_supplement', contract, supplement: supp })"
+                theme="warning"
+                @click="openWithdraw({ kind: 'withdraw_supplement', contract, supplement: supp })"
               >
                 撤回
+              </t-link>
+              <t-link
+                v-if="supp.availableActions?.includes('edit_draft')"
+                theme="primary"
+                @click="openEditSupplementDraft(contract, supp)"
+              >
+                编辑草稿
+              </t-link>
+              <t-link
+                v-if="supp.availableActions?.includes('resubmit')"
+                theme="primary"
+                @click="openEditSupplementDraft(contract, supp)"
+              >
+                重新提交
+              </t-link>
+              <t-link
+                v-if="supp.availableActions?.includes('abandon')"
+                theme="danger"
+                @click="openAction({ kind: 'abandon_supplement', contract, supplement: supp })"
+              >
+                放弃
               </t-link>
               <t-link
                 v-if="supp.availableActions?.includes('void')"
@@ -1172,11 +1578,19 @@ defineExpose({ openRecord, reload: load });
 
     <JgFullscreenActionPage
       :visible="recordVisible"
-      title="登记业主主合同"
+      :title="
+        editingContract
+          ? editingContract.status === 'draft'
+            ? '编辑业主主合同草稿'
+            : '重新提交业主主合同'
+          : '登记业主主合同'
+      "
       :subtitle="
-        isSelfOperated
-          ? '登记业主与我方自营总包公司已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。'
-          : '登记业主与施工企业已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。'
+        editingContract
+          ? `主合同编号：${editingContract.contractCode} · 状态：${statusLabel(editingContract.status)}（可直接保存草稿或修改后重新提交待确认）`
+          : isSelfOperated
+            ? '登记业主与我方自营总包公司已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。'
+            : '登记业主与施工企业已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。'
       "
       back-label="返回业主主合同"
       :busy="recordBusy"
@@ -1227,17 +1641,27 @@ defineExpose({ openRecord, reload: load });
           />
         </label>
         <div>
-          <p class="owner-contract-panel__upload-label">已签业主主合同扫描件（必填，存入私有桶）</p>
+          <p class="owner-contract-panel__upload-label">
+            {{
+              editingContract
+                ? "已签业主主合同扫描件（默认沿用原件；如需更换请重新上传）"
+                : "已签业主主合同扫描件（必填，存入私有桶）"
+            }}
+          </p>
           <t-upload
             v-model="uploadedFiles"
             theme="file-input"
             :auto-upload="false"
             :max="1"
             accept=".pdf,.jpg,.jpeg,.png"
-            placeholder="上传已签业主主合同 PDF 或清晰扫描件"
+            :placeholder="
+              editingContract
+                ? '如需更换扫描件请上传新文件，留空将沿用原文件'
+                : '上传已签业主主合同 PDF 或清晰扫描件'
+            "
           />
         </div>
-        <template v-if="canSelfConfirm">
+        <template v-if="!editingContract && canSelfConfirm">
           <t-checkbox v-model="contractForm.confirmImmediately">
             保存并由合同部主管立即自确认生效（记入「主管自录自认」审计）
           </t-checkbox>
@@ -1268,7 +1692,20 @@ defineExpose({ openRecord, reload: load });
         <t-button variant="outline" :disabled="recordBusy" @click="closeRecordModal">
           取消
         </t-button>
-        <t-button theme="primary" :loading="recordBusy" @click="submitRecord">
+        <template v-if="editingContract">
+          <t-button
+            v-if="editingContract.status === 'draft'"
+            variant="outline"
+            :loading="recordBusy"
+            @click="saveContractDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button theme="primary" :loading="recordBusy" @click="submitContractResubmit">
+            重新提交待确认
+          </t-button>
+        </template>
+        <t-button v-else theme="primary" :loading="recordBusy" @click="submitRecord">
           {{ contractForm.confirmImmediately ? "保存并确认生效" : "保存提交待确认" }}
         </t-button>
       </template>
@@ -1276,7 +1713,13 @@ defineExpose({ openRecord, reload: load });
 
     <JgFullscreenActionPage
       :visible="supplementVisible"
-      title="登记业主主合同补充协议"
+      :title="
+        editingSupplement
+          ? editingSupplement.status === 'draft'
+            ? '编辑业主主合同补充协议草稿'
+            : '重新提交业主主合同补充协议'
+          : '登记业主主合同补充协议'
+      "
       :subtitle="supplementTarget ? `主合同：${supplementTarget.contractName}（${supplementTarget.contractCode}）` : ''"
       back-label="返回业主主合同"
       :busy="supplementBusy"
@@ -1306,17 +1749,27 @@ defineExpose({ openRecord, reload: load });
           />
         </label>
         <div>
-          <p class="owner-contract-panel__upload-label">已签补充协议扫描件（必填，存入私有桶）</p>
+          <p class="owner-contract-panel__upload-label">
+            {{
+              editingSupplement
+                ? "已签补充协议扫描件（默认沿用原件；如需更换请重新上传）"
+                : "已签补充协议扫描件（必填，存入私有桶）"
+            }}
+          </p>
           <t-upload
             v-model="supplementFiles"
             theme="file-input"
             :auto-upload="false"
             :max="1"
             accept=".pdf,.jpg,.jpeg,.png"
-            placeholder="上传已签补充协议 PDF 或图片"
+            :placeholder="
+              editingSupplement
+                ? '如需更换扫描件请上传新文件，留空将沿用原文件'
+                : '上传已签补充协议 PDF 或图片'
+            "
           />
         </div>
-        <template v-if="canSelfConfirm">
+        <template v-if="!editingSupplement && canSelfConfirm">
           <t-checkbox v-model="supplementForm.confirmImmediately">
             保存并由合同部主管立即自确认生效
           </t-checkbox>
@@ -1343,7 +1796,20 @@ defineExpose({ openRecord, reload: load });
         <t-button variant="outline" :disabled="supplementBusy" @click="closeSupplementModal">
           取消
         </t-button>
-        <t-button theme="primary" :loading="supplementBusy" @click="submitSupplement">
+        <template v-if="editingSupplement">
+          <t-button
+            v-if="editingSupplement.status === 'draft'"
+            variant="outline"
+            :loading="supplementBusy"
+            @click="saveSupplementDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button theme="primary" :loading="supplementBusy" @click="submitSupplementResubmit">
+            重新提交待确认
+          </t-button>
+        </template>
+        <t-button v-else theme="primary" :loading="supplementBusy" @click="submitSupplement">
           {{ supplementForm.confirmImmediately ? "保存并确认生效" : "保存提交待确认" }}
         </t-button>
       </template>
@@ -1364,6 +1830,19 @@ defineExpose({ openRecord, reload: load });
         :download-reason="`下载${previewDialogTarget?.label || '业主主合同原件'}`"
       />
     </t-dialog>
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawVisible"
+      :title="withdrawDialogMeta.title"
+      :facts="withdrawDialogMeta.facts"
+      :extra-hint="withdrawDialogMeta.extraHint"
+      :confirm-text="withdrawDialogMeta.confirmText"
+      :cancel-text="withdrawDialogMeta.cancelText"
+      :loading="withdrawBusy"
+      :error="withdrawError || null"
+      @confirm="submitWithdraw"
+      @cancel="withdrawModal = null"
+    />
 
     <SensitiveActionDialog
       v-model="actionVisible"

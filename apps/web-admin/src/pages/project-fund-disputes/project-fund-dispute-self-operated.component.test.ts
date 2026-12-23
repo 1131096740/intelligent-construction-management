@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   fetchWorkbench: vi.fn(),
   fetchCapabilities: vi.fn(),
   saveDraft: vi.fn(),
+  withdrawEntry: vi.fn(),
+  abandonEntry: vi.fn(),
   uploadPrivateFile: vi.fn(),
   messageSuccess: vi.fn()
 }));
@@ -56,7 +58,9 @@ vi.mock("../../api/project-fund-dispute.api", () => ({
   fetchProjectFundDisputeCapabilities: mocks.fetchCapabilities,
   saveProjectFundDisputeDraft: mocks.saveDraft,
   transitionProjectFundDispute: vi.fn(),
-  deleteProjectFundDisputeDraft: vi.fn()
+  deleteProjectFundDisputeDraft: vi.fn(),
+  withdrawProjectFundDisputeEntry: mocks.withdrawEntry,
+  abandonProjectFundDisputeEntry: mocks.abandonEntry
 }));
 
 interface DisputeSetupBindings {
@@ -64,9 +68,13 @@ interface DisputeSetupBindings {
   disputeKindOptions: Ref<Array<{ value: string; label: string }>>;
   holderOptions: Ref<Array<{ value: string; label: string }>>;
   errorMessage: Ref<string>;
+  withdrawVisible: Ref<boolean>;
   draft: Record<string, unknown>;
   openCreate: () => void;
   saveDraft: () => Promise<void>;
+  openWithdrawDialog: (row: Record<string, unknown>) => void;
+  confirmWithdrawEntry: (reason: string) => Promise<void>;
+  handleAbandonEntry: (row: Record<string, unknown>) => Promise<void>;
 }
 
 async function flush() {
@@ -209,6 +217,56 @@ describe("ProjectFundDisputeWorkbenchPage self-operated project support", () => 
     expect(vm.draftErrorMessage.value).toBe("请填写外部案号或内部依据编号");
     expect(mocks.uploadPrivateFile).not.toHaveBeenCalled();
     expect(mocks.saveDraft).not.toHaveBeenCalled();
+
+    scope.stop();
+  });
+
+  it("supports withdraw via ApprovalWithdrawDialog and abandon draft actions", async () => {
+    mocks.withdrawEntry.mockResolvedValue({ id: "disp-entry-1", status: "draft" });
+    mocks.abandonEntry.mockResolvedValue({ id: "disp-entry-1", status: "abandoned" });
+
+    const scope = effectScope();
+    const setupFn = (
+      ProjectFundDisputeWorkbenchPage as unknown as {
+        setup: (props: Record<string, never>, ctx: { expose: () => void }) => DisputeSetupBindings;
+      }
+    ).setup;
+    const vm = scope.run(() => setupFn({}, { expose: () => undefined }))!;
+    for (const hook of mountedHooks) await hook();
+    await flush();
+
+    const row = {
+      id: "disp-entry-1",
+      businessCode: "DISP-ZY-001",
+      sequenceNo: 1,
+      counterpartyNameSnapshot: "甲分包方",
+      amountCents: "2000000",
+      revision: 1,
+      fingerprint: "b".repeat(64)
+    };
+    vm.openWithdrawDialog(row);
+    expect(vm.withdrawVisible.value).toBe(true);
+    await vm.confirmWithdrawEntry("核对争议金额");
+    await flush();
+    expect(vm.withdrawVisible.value).toBe(false);
+    expect(mocks.withdrawEntry).toHaveBeenCalledWith(
+      "disp-entry-1",
+      expect.objectContaining({
+        expectedRevision: 1,
+        expectedFingerprint: "b".repeat(64),
+        reason: "核对争议金额"
+      })
+    );
+
+    await vm.handleAbandonEntry(row);
+    await flush();
+    expect(mocks.abandonEntry).toHaveBeenCalledWith(
+      "disp-entry-1",
+      expect.objectContaining({
+        expectedRevision: 1,
+        expectedFingerprint: "b".repeat(64)
+      })
+    );
 
     scope.stop();
   });

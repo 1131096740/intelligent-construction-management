@@ -752,6 +752,184 @@ describe("independentPendingWorkItems", () => {
     ]);
   });
 
+  it("excludes withdrawn publicCashHandover, projectCloseDecisionSubmission, and companyHistoryExpenseBatch from pending work items", async () => {
+    const prisma = {
+      publicCashHandover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pch-withdrawn",
+            fromCustodianId: "u-old",
+            toCustodianId: "u-reviewer",
+            startedByUserId: "u-old",
+            startedRevision: 3,
+            deliveredYuan: "5000.0000",
+            evidenceReference: "HO-W3",
+            createdAt: T1,
+            receipt: null,
+            account: { writeRevision: 4, publicCashCustody: { currentCustodianId: "u-old" } }
+          }
+        ])
+      },
+      projectCloseDecisionSubmission: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pcs-withdrawn",
+            projectId: "p-1",
+            decisionKind: "final_profit",
+            revision: 1,
+            submittedByUserId: "u-fin",
+            submittedAt: T1,
+            profitConfirmation: null,
+            distribution: null
+          }
+        ])
+      },
+      companyHistoryExpenseBatch: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "che-draft",
+            batchNo: "HE-DRAFT-1",
+            revision: 1,
+            confirmedRevision: null,
+            activatedAt: null,
+            createdByUserId: "u-staff",
+            createdAt: T1,
+            company: { name: "甲公司" },
+            rows: [{ id: "r-1" }]
+          },
+          {
+            id: "che-abandoned",
+            batchNo: "HE-ABANDON-1",
+            revision: 1,
+            confirmedRevision: null,
+            activatedAt: null,
+            createdByUserId: "u-staff",
+            createdAt: T1,
+            company: { name: "甲公司" },
+            rows: [{ id: "r-2" }]
+          }
+        ])
+      },
+      auditLog: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where: { businessType: string } }) => {
+          if (where.businessType === "project_close_decision_submission") {
+            return [{ businessId: "pcs-withdrawn" }];
+          }
+          if (where.businessType === "company_history_expense_batch") {
+            return [
+              { businessId: "che-draft", action: "company_history_expense.withdraw" },
+              { businessId: "che-abandoned", action: "company_history_expense.abandon" }
+            ];
+          }
+          return [];
+        })
+      },
+      user: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const items = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-reviewer",
+      scopes: [{ projectId: "p-1", roleKeys: ["chairman", "finance_director"] }],
+      globalRoleKeys: ["comprehensive_director", "finance_director", "chairman"],
+      projectNameById: new Map([["p-1", "测试项目"]]),
+      evaluatedAt: T1,
+      mode: "pending"
+    });
+    expect(items).toEqual([]);
+  });
+
+  it("shows ProjectCloseDecisionSubmission with decisionKind='distribution' when pending and hides it after withdraw; resolves same-ms CompanyHistoryExpenseBatch ties deterministically", async () => {
+    const sameMs = new Date("2026-12-23T12:00:00.555Z");
+    const prisma = {
+      projectCloseDecisionSubmission: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pcs-dist-active",
+            projectId: "p-1",
+            decisionKind: "distribution",
+            revision: 1,
+            submittedByUserId: "u-fin",
+            submittedAt: sameMs,
+            profitConfirmation: null,
+            distribution: null
+          },
+          {
+            id: "pcs-dist-withdrawn",
+            projectId: "p-1",
+            decisionKind: "distribution",
+            revision: 2,
+            submittedByUserId: "u-fin",
+            submittedAt: sameMs,
+            profitConfirmation: null,
+            distribution: null
+          }
+        ])
+      },
+      companyHistoryExpenseBatch: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "che-resubmitted-same-ms",
+            batchNo: "HE-SAME-MS-1",
+            revision: 3,
+            confirmedRevision: null,
+            activatedAt: null,
+            createdByUserId: "u-staff",
+            createdAt: sameMs,
+            company: { name: "甲公司" },
+            rows: [{ id: "r-1" }]
+          },
+          {
+            id: "che-abandoned-same-ms",
+            batchNo: "HE-SAME-MS-2",
+            revision: 3,
+            confirmedRevision: null,
+            activatedAt: null,
+            createdByUserId: "u-staff",
+            createdAt: sameMs,
+            company: { name: "甲公司" },
+            rows: [{ id: "r-2" }]
+          }
+        ])
+      },
+      auditLog: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where: { businessType: string } }) => {
+          if (where.businessType === "project_close_decision_submission") {
+            return [{ businessId: "pcs-dist-withdrawn" }];
+          }
+          if (where.businessType === "company_history_expense_batch") {
+            // Deliberately put older withdraw (previousRevision: 1) BEFORE newer resubmit/abandon (previousRevision: 2) at the exact same millisecond
+            return [
+              { businessId: "che-resubmitted-same-ms", action: "company_history_expense.withdraw", createdAt: sameMs, metadata: { previousRevision: 1 } },
+              { businessId: "che-resubmitted-same-ms", action: "company_history_expense.resubmit", createdAt: sameMs, metadata: { previousRevision: 2 } },
+              { businessId: "che-abandoned-same-ms", action: "company_history_expense.withdraw", createdAt: sameMs, metadata: { previousRevision: 1 } },
+              { businessId: "che-abandoned-same-ms", action: "company_history_expense.abandon", createdAt: sameMs, metadata: { previousRevision: 2 } }
+            ];
+          }
+          return [];
+        })
+      },
+      user: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const items = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-reviewer",
+      scopes: [{ projectId: "p-1", roleKeys: ["chairman", "finance_director"] }],
+      globalRoleKeys: ["finance_director", "chairman"],
+      projectNameById: new Map([["p-1", "测试项目"]]),
+      evaluatedAt: sameMs,
+      mode: "pending"
+    });
+
+    expect(items.map((item) => item.businessId).sort()).toEqual([
+      "che-resubmitted-same-ms",
+      "pcs-dist-active"
+    ]);
+    const distItem = items.find((item) => item.businessId === "pcs-dist-active");
+    expect(distItem?.businessCode).toBe("项目利润分配确认");
+  });
+
   it("formats stayed duration accurately across seconds, minutes, hours, and days", () => {
     const now = new Date("2026-12-20T12:00:00.000Z");
     expect(formatStayedDuration(new Date("2026-12-20T12:00:30.000Z"), now)).toBe("刚刚");

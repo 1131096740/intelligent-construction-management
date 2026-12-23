@@ -15,6 +15,8 @@ export type SimpleTakeoverStatus =
   | "voided"
   | "abandoned";
 
+export type SimpleTakeoverWithdrawStage = "applicant" | "cashier" | "finance_director";
+
 export interface SimpleTakeoverListItem {
   takeoverId: string;
   contractId: string;
@@ -48,6 +50,8 @@ export interface SimpleTakeoverListItem {
   canFinanceReview: boolean;
   canContractReview?: boolean;
   canReview: boolean;
+  canWithdraw?: boolean;
+  withdrawStage?: SimpleTakeoverWithdrawStage | null;
   pendingOpeningPaidCorrectionCount?: number;
   canReviewOpeningPaidCorrection?: boolean;
   createdAt: string;
@@ -111,6 +115,8 @@ export interface SimpleTakeoverSnapshot {
   canFinanceReview: boolean;
   canContractReview?: boolean;
   canReview: boolean;
+  canWithdraw?: boolean;
+  withdrawStage?: SimpleTakeoverWithdrawStage | null;
   pendingOpeningPaidCorrectionCount?: number;
   canSubmitOpeningPaidCorrection?: boolean;
   canReviewOpeningPaidCorrection?: boolean;
@@ -574,5 +580,17 @@ export async function abandonSimpleTakeover(
       body: JSON.stringify(payload)
     }),
     payload.action === "delete_pristine_draft" ? "删除历史合同接管草稿失败" : "放弃历史合同接管申请失败"
+  );
+}
+
+export async function withdrawSimpleTakeover(takeoverId: string, reason?: string) {
+  const trimmed = typeof reason === "string" ? reason.trim() : "";
+  return json<SimpleTakeoverSnapshot>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(trimmed ? { reason: trimmed } : {})
+    }),
+    "撤回历史合同接管失败"
   );
 }

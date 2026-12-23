@@ -6,6 +6,8 @@ import type {
   FundReceiptStatus
 } from "./fund-account-advance.api";
 
+export type CompanyPoolReceiptStatus = FundReceiptStatus | "draft";
+
 export type CompanyPoolReceiptCategory =
   | "legacy_project_collection"
   | "company_pool_injection"
@@ -52,7 +54,7 @@ export interface CompanyPoolReceiptOptions {
 export interface CompanyPoolReceiptRecord {
   id: string;
   code: string;
-  status: FundReceiptStatus;
+  status: CompanyPoolReceiptStatus;
   statusLabel: string;
   revision: number;
   openingTreatment: FundReceiptOpeningTreatment;
@@ -93,6 +95,8 @@ export interface CompanyPoolReceiptRecord {
   reversalReason: string | null;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw: boolean;
+  canEditDraft: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -120,8 +124,28 @@ export interface RegisterCompanyPoolReceiptInput {
   idempotencyKey: string;
 }
 
+export interface WithdrawCompanyPoolReceiptInput {
+  expectedRevision?: number;
+  reason?: string | null;
+  note?: string | null;
+}
+
+export interface UpdateCompanyPoolReceiptDraftInput {
+  expectedRevision?: number;
+  scopeKey: string;
+  openingTreatment?: FundReceiptOpeningTreatment;
+  receiptCategory: CompanyPoolReceiptCategory;
+  sourceLabel: string;
+  payerName: string;
+  amountYuan: string;
+  receivedOn: string;
+  evidenceReference: string;
+  evidenceFileId?: string | null;
+  note?: string | null;
+}
+
 export interface ResubmitCompanyPoolReceiptInput {
-  expectedRevision: number;
+  expectedRevision?: number;
   scopeKey: string;
   openingTreatment?: FundReceiptOpeningTreatment;
   receiptCategory: CompanyPoolReceiptCategory;
@@ -137,7 +161,7 @@ export interface ResubmitCompanyPoolReceiptInput {
 export interface CompanyPoolReceiptMutationResponse {
   id: string;
   code: string;
-  status: FundReceiptStatus;
+  status: CompanyPoolReceiptStatus;
   openingTreatment: FundReceiptOpeningTreatment;
   anchorAsOfDate: string;
   revision: number;
@@ -188,7 +212,7 @@ export async function fetchCompanyPoolReceiptOptions(): Promise<CompanyPoolRecei
 
 export async function fetchCompanyPoolReceipts(query?: {
   scopeKey?: string;
-  status?: FundReceiptStatus;
+  status?: CompanyPoolReceiptStatus;
   openingTreatment?: FundReceiptOpeningTreatment;
   receiptCategory?: CompanyPoolReceiptCategory;
   includeReversed?: boolean;
@@ -248,6 +272,37 @@ export async function registerCompanyPoolReceipt(
   );
 }
 
+export async function withdrawCompanyPoolReceipt(
+  id: string,
+  input: WithdrawCompanyPoolReceiptInput = {}
+): Promise<CompanyPoolReceiptRecord> {
+  return parseJsonOrThrow<CompanyPoolReceiptRecord>(
+    await apiFetch(
+      `/company-pool-receipts/${encodeURIComponent(id)}/withdraw`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input)
+      }
+    ),
+    "统筹资金入账撤回失败，请刷新后重试"
+  );
+}
+
+export async function updateCompanyPoolReceiptDraft(
+  id: string,
+  input: UpdateCompanyPoolReceiptDraftInput
+): Promise<CompanyPoolReceiptRecord> {
+  return parseJsonOrThrow<CompanyPoolReceiptRecord>(
+    await apiFetch(`/company-pool-receipts/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "统筹资金入账草稿保存失败"
+  );
+}
+
 export async function resubmitCompanyPoolReceipt(
   id: string,
   input: ResubmitCompanyPoolReceiptInput
@@ -302,7 +357,7 @@ export async function returnCompanyPoolReceipt(
 
 export async function cancelCompanyPoolReceipt(
   id: string,
-  input: { expectedRevision: number; cancelReason: string }
+  input: { expectedRevision?: number; cancelReason?: string | null } = {}
 ): Promise<CompanyPoolReceiptRecord> {
   return parseJsonOrThrow<CompanyPoolReceiptRecord>(
     await apiFetch(`/company-pool-receipts/${encodeURIComponent(id)}/cancel`, {

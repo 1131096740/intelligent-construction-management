@@ -13,13 +13,16 @@ import {
   fetchFundAdvanceDetail,
   registerFundAdvance,
   resubmitFundAdvance,
+  updateFundAdvanceDraft,
   uploadFundAdvanceEvidence,
   type FundAdvanceContributorKind,
   type FundAdvanceContributorOptions,
   type FundReceiptEvidenceFile,
-  type FundReceiptOpeningTreatment
+  type FundReceiptOpeningTreatment,
+  type FundReceiptStatus
 } from "../../api/fund-account-advance.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
@@ -49,8 +52,11 @@ const runAttachmentMutation = async (task: () => Promise<void>) => { await task(
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
+const editStatus = ref<FundReceiptStatus | null>(null);
+const isDraftEntityEdit = computed(() => isResubmit.value && editStatus.value === "draft");
 const loading = ref(true);
 const submitting = ref(false);
+const savingEntityDraft = ref(false);
 const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
@@ -404,6 +410,95 @@ async function resubmitAdvanceWithCapability(
   return resubmitFundAdvance(id, payload);
 }
 
+async function updateAdvanceDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof updateFundAdvanceDraft>[1]
+) {
+  const capability = await fetchFundAdvanceDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许保存草稿修改");
+  return updateFundAdvanceDraft(id, payload);
+}
+
+function validateCommonPayload(): { normalizedAmount: string } | null {
+  if (!selectedAccountMeta.value) {
+    submitError.value = "请选择收款资金账户";
+    return null;
+  }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
+    return null;
+  }
+  let normalizedAmount: string | null = null;
+  try {
+    normalizedAmount = normalizeBusinessAmount(form.amountYuan.trim());
+  } catch {
+    normalizedAmount = null;
+  }
+  if (!normalizedAmount || normalizedAmount === "0.0000") {
+    submitError.value = "请填写正数的到账本金金额（最多保留四位小数）";
+    return null;
+  }
+  if (!form.contributorKind) {
+    submitError.value = "请选择实际出资方类型";
+    return null;
+  }
+  if (disallowUnknownContributor.value && form.contributorKind === "unknown") {
+    submitError.value = "历史垫资/借款须全额记账并纳入出资方滚动待还台账，必须明确实际出资方";
+    return null;
+  }
+  if (["company", "construction_enterprise"].includes(form.contributorKind) && !form.contributorId) {
+    submitError.value = "请从列表选择实际出资单位";
+    return null;
+  }
+  if (["person", "other"].includes(form.contributorKind) && !form.contributorName.trim()) {
+    submitError.value = "请填写实际出资方姓名或名称";
+    return null;
+  }
+  if (!form.receivedOn) {
+    submitError.value = "请选择实际到账日期";
+    return null;
+  }
+  if (!form.evidenceReference.trim()) {
+    submitError.value = "请填写实际到账核对依据";
+    return null;
+  }
+  return { normalizedAmount };
+}
+
+async function saveEntityDraft() {
+  if (!isDraftEntityEdit.value || !editId.value || submitting.value || savingEntityDraft.value) return;
+  submitError.value = "";
+  const validated = validateCommonPayload();
+  if (!validated || !form.contributorKind) return;
+  savingEntityDraft.value = true;
+  try {
+    const updated = await updateAdvanceDraftWithCapability(editId.value, {
+      expectedRevision: editRevision.value,
+      scopeKey: form.scopeKey,
+      openingTreatment: "included_in_opening",
+      contributorKind: form.contributorKind,
+      contributorId: ["company", "construction_enterprise"].includes(form.contributorKind) ? form.contributorId : null,
+      contributorName: ["person", "other"].includes(form.contributorKind) ? form.contributorName.trim() : null,
+      projectId: form.projectId || null,
+      amountYuan: validated.normalizedAmount,
+      receivedOn: form.receivedOn,
+      evidenceReference: form.evidenceReference.trim(),
+      evidenceFileId: evidenceFile.value?.id ?? null,
+      note: form.note.trim() || null
+    });
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    initialFormSnapshot.value = serializeFormSnapshot();
+    broadcastWorkItemsMutated(auth.user?.id, `/fund-account-advance-receipts/${updated.id}/draft`);
+    toastSuccess("草稿已保存");
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "保存草稿失败，请核对后重试");
+  } finally {
+    savingEntityDraft.value = false;
+  }
+}
+
 async function onEvidenceFilesChange(files: UploadFile[]) {
   stagedEvidenceFiles.value = files;
   const latest = files[files.length - 1];
@@ -434,49 +529,9 @@ function clearEvidenceFile() {
 
 async function submit() {
   submitError.value = "";
-  if (!selectedAccountMeta.value) {
-    submitError.value = "请选择收款资金账户";
-    return;
-  }
-  if (openingPolicy.datePolicyError.value) {
-    submitError.value = openingPolicy.datePolicyError.value;
-    return;
-  }
-  let normalizedAmount: string | null = null;
-  try {
-    normalizedAmount = normalizeBusinessAmount(form.amountYuan.trim());
-  } catch {
-    normalizedAmount = null;
-  }
-  if (!normalizedAmount || normalizedAmount === "0.0000") {
-    submitError.value = "请填写正数的到账本金金额（最多保留四位小数）";
-    return;
-  }
-  if (!form.contributorKind) {
-    submitError.value = "请选择实际出资方类型";
-    return;
-  }
-  if (disallowUnknownContributor.value && form.contributorKind === "unknown") {
-    submitError.value = "历史垫资/借款须全额记账并纳入出资方滚动待还台账，必须明确实际出资方";
-    return;
-  }
-  if (["company", "construction_enterprise"].includes(form.contributorKind) && !form.contributorId) {
-    submitError.value = "请从列表选择实际出资单位";
-    return;
-  }
-  if (["person", "other"].includes(form.contributorKind) && !form.contributorName.trim()) {
-    submitError.value = "请填写实际出资方姓名或名称";
-    return;
-  }
-
-  if (!form.receivedOn) {
-    submitError.value = "请选择实际到账日期";
-    return;
-  }
-  if (!form.evidenceReference.trim()) {
-    submitError.value = "请填写实际到账核对依据";
-    return;
-  }
+  const validated = validateCommonPayload();
+  if (!validated || !selectedAccountMeta.value || !form.contributorKind) return;
+  const { normalizedAmount } = validated;
   if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
     submitError.value = "该笔历史补录将一步生效，请输入本人当前密码二次确认";
     return;
@@ -500,6 +555,7 @@ async function submit() {
         note: form.note.trim() || null
       });
       unsavedGuard.markSubmitted();
+      broadcastWorkItemsMutated(auth.user?.id, `/fund-account-advance-receipts/${updated.id}/resubmit`);
       toastSuccess("已修改并重新提交财务主管复核");
       await router.replace(`/资金账户/垫资借款/${encodeURIComponent(updated.id)}`);
       return;
@@ -551,6 +607,7 @@ async function initPage() {
     options.value = await fetchFundAdvanceContributorOptions();
     if (editId.value) {
       const detail = await fetchFundAdvanceDetail(editId.value);
+      editStatus.value = detail.status;
       editRevision.value = detail.revision;
       editCode.value = detail.code;
       returnReasonBanner.value = detail.returnReason ?? "";
@@ -611,7 +668,7 @@ onMounted(initPage);
 
 <template>
   <JgActionPageShell
-    :title="isResubmit ? '修改并重新提交垫资/借款记录' : '登记项目垫资与借款'"
+    :title="isDraftEntityEdit ? '编辑垫资/借款草稿' : isResubmit ? '修改并重新提交垫资/借款记录' : '登记项目垫资与借款'"
     subtitle="支持公共现金与启用中的公司资金账户。仅管理本金与出资方明细，不涉及利息；历史垫资按基准核对日自动防错，绝不重复增加账户余额。"
     :business-code="editCode"
     back-to="/资金账户?tab=advance-receipts"
@@ -623,7 +680,13 @@ onMounted(initPage);
       :message="loadError"
     />
     <t-alert
-      v-if="isResubmit && returnReasonBanner"
+      v-if="isDraftEntityEdit"
+      theme="info"
+      title="当前单据为草稿状态"
+      message="您可随时点击「保存草稿」暂存本次修改，或完善后点击「重新提交」送财务主管复核。"
+    />
+    <t-alert
+      v-if="isResubmit && !isDraftEntityEdit && returnReasonBanner"
       theme="warning"
       :title="`财务主管退回原因：${returnReasonBanner}`"
       message="退回单仅支持按「已含当前核对余额（不动余额）」修改重提；若实为核对日后到账，请返回详情页先点「作废放弃」再新建实时入账单。"
@@ -889,6 +952,16 @@ onMounted(initPage);
             取消返回
           </t-button>
           <t-button
+            v-if="isDraftEntityEdit"
+            variant="outline"
+            theme="primary"
+            :loading="savingEntityDraft"
+            :disabled="submitting || uploading || Boolean(openingPolicy.datePolicyError.value)"
+            @click="saveEntityDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button
             v-if="!isResubmit"
             variant="outline"
             theme="primary"
@@ -910,15 +983,17 @@ onMounted(initPage);
           <t-button
             theme="primary"
             :loading="submitting"
-            :disabled="uploading || Boolean(openingPolicy.datePolicyError.value)"
+            :disabled="savingEntityDraft || uploading || Boolean(openingPolicy.datePolicyError.value)"
             @click="submit"
           >
             {{
-              isResubmit
-                ? '保存并重新提交复核'
-                : openingPolicy.willDirectConfirm.value
-                  ? '确认登记并生效'
-                  : '提交财务主管复核'
+              isDraftEntityEdit
+                ? '重新提交'
+                : isResubmit
+                  ? '保存并重新提交复核'
+                  : openingPolicy.willDirectConfirm.value
+                    ? '确认登记并生效'
+                    : '提交财务主管复核'
             }}
           </t-button>
         </div>

@@ -9,6 +9,8 @@ export type ContractLegacyDebtOffsetSourceKind =
   | "inside_contract"
   | "outside_contract";
 
+export type ContractLegacyDebtOffsetStatus = FundReceiptStatus | "draft";
+
 export interface LegacyDebtOffsetInsideContractOption {
   id: string;
   code: string;
@@ -47,7 +49,7 @@ export interface ContractLegacyDebtOffsetOptions {
 export interface ContractLegacyDebtOffsetRecord {
   id: string;
   code: string;
-  status: FundReceiptStatus;
+  status: ContractLegacyDebtOffsetStatus;
   statusLabel: string;
   revision: number;
   project: { id: string; code: string; name: string };
@@ -84,6 +86,8 @@ export interface ContractLegacyDebtOffsetRecord {
   reversalReason: string | null;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -176,6 +180,25 @@ export interface ResubmitContractLegacyDebtOffsetInput {
   note?: string | null;
 }
 
+export type UpdateContractLegacyDebtOffsetDraftInput = Omit<
+  ResubmitContractLegacyDebtOffsetInput,
+  "expectedRevision"
+> & {
+  expectedRevision?: number;
+};
+
+export interface WithdrawContractLegacyDebtOffsetInput {
+  reason?: string;
+  note?: string;
+}
+
+export interface CancelContractLegacyDebtOffsetInput {
+  expectedRevision?: number;
+  cancelReason?: string;
+  reason?: string;
+  note?: string;
+}
+
 async function parseJsonOrThrow<T>(
   response: Response,
   fallback: string
@@ -208,7 +231,7 @@ export async function fetchContractLegacyDebtOffsets(query?: {
   affiliateContractFactId?: string;
   supplierName?: string;
   legacyProjectName?: string;
-  status?: FundReceiptStatus;
+  status?: ContractLegacyDebtOffsetStatus;
   includeReversed?: boolean;
 }): Promise<ContractLegacyDebtOffsetListResponse> {
   const params = new URLSearchParams();
@@ -283,6 +306,40 @@ export async function createContractLegacyDebtOffset(
   );
 }
 
+export async function withdrawContractLegacyDebtOffset(
+  id: string,
+  input?: WithdrawContractLegacyDebtOffsetInput
+): Promise<ContractLegacyDebtOffsetRecord> {
+  return parseJsonOrThrow<ContractLegacyDebtOffsetRecord>(
+    await apiFetch(
+      `/contract-legacy-debt-offsets/${encodeURIComponent(id)}/withdraw`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input ?? {})
+      }
+    ),
+    "撤回核销单失败"
+  );
+}
+
+export async function updateContractLegacyDebtOffsetDraft(
+  id: string,
+  input: UpdateContractLegacyDebtOffsetDraftInput
+): Promise<ContractLegacyDebtOffsetRecord> {
+  return parseJsonOrThrow<ContractLegacyDebtOffsetRecord>(
+    await apiFetch(
+      `/contract-legacy-debt-offsets/${encodeURIComponent(id)}/draft`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input)
+      }
+    ),
+    "保存核销草稿失败"
+  );
+}
+
 export async function resubmitContractLegacyDebtOffset(
   id: string,
   input: ResubmitContractLegacyDebtOffsetInput
@@ -336,7 +393,7 @@ export async function returnContractLegacyDebtOffset(
 
 export async function cancelContractLegacyDebtOffset(
   id: string,
-  input: { expectedRevision: number; cancelReason: string }
+  input?: CancelContractLegacyDebtOffsetInput
 ): Promise<ContractLegacyDebtOffsetRecord> {
   return parseJsonOrThrow<ContractLegacyDebtOffsetRecord>(
     await apiFetch(
@@ -344,7 +401,7 @@ export async function cancelContractLegacyDebtOffset(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input)
+        body: JSON.stringify(input ?? {})
       }
     ),
     "作废放弃失败"

@@ -123,6 +123,25 @@ export class AuthorityLifecycleDto extends AffiliateClearingAuthorityCommandDto 
   reason?: string;
 }
 
+export class WithdrawAffiliateClearingAuthorityDto {
+  @IsOptional()
+  @IsString({ message: "幂等键必须是文字" })
+  idempotencyKey?: string;
+
+  @IsOptional()
+  @IsInt({ message: "期望修订版本号必须是整数" })
+  @Min(0, { message: "期望修订版本号不能小于 0" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "委托人编号必须是文字" })
+  delegatorUserId?: string;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  reason?: string;
+}
+
 export class AuthorityClearingCaseSelectionDto extends AffiliateClearingAuthorityCommandDto {
   @IsString({ message: "清分来源选择标识必须是文字" })
   @IsNotEmpty({ message: "清分来源选择标识不能为空" })

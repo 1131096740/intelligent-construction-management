@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -14,12 +15,15 @@ import { RequireGlobalPositions } from "../auth/decorators/require-positions.dec
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import {
+  CancelOfflinePaidBackfillDto,
   ConfirmOfflinePaidBackfillDto,
   CreateOfflinePaidBackfillDto,
   ListOfflinePaidBackfillsQueryDto,
   ResubmitOfflinePaidBackfillDto,
   ReturnOfflinePaidBackfillDto,
-  ReverseOfflinePaidBackfillDto
+  ReverseOfflinePaidBackfillDto,
+  UpdateOfflinePaidBackfillDraftDto,
+  WithdrawOfflinePaidBackfillDto
 } from "./offline-paid-backfill.dto";
 import {
   OFFLINE_BACKFILL_CREATE_ROLES,
@@ -74,6 +78,36 @@ export class OfflinePaidBackfillController {
     @Body() body: CreateOfflinePaidBackfillDto
   ) {
     return this.backfills.create(actor.id, body);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_CREATE_ROLES)
+  withdraw(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("id") id: string,
+    @Body() body: WithdrawOfflinePaidBackfillDto = new WithdrawOfflinePaidBackfillDto()
+  ) {
+    return this.backfills.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_CREATE_ROLES)
+  updateDraft(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("id") id: string,
+    @Body() body: UpdateOfflinePaidBackfillDraftDto
+  ) {
+    return this.backfills.updateDraft(actor.id, id, body);
+  }
+
+  @Post(":id/cancel")
+  @RequireGlobalPositions(...OFFLINE_BACKFILL_CREATE_ROLES)
+  cancel(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("id") id: string,
+    @Body() body: CancelOfflinePaidBackfillDto = new CancelOfflinePaidBackfillDto()
+  ) {
+    return this.backfills.cancel(actor.id, id, body);
   }
 
   @Post(":id/resubmissions")

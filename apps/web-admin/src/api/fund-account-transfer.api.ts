@@ -1,9 +1,9 @@
 import { apiFetch } from "./api-fetch";
 import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
-const transferStatuses = ["pending_receipt", "rejected_held", "received", "returned"] as const;
+const transferStatuses = ["draft", "pending_receipt", "rejected_held", "received", "returned", "abandoned", "cancelled"] as const;
 export type FundTransferStatus = typeof transferStatuses[number];
-export type FundTransferAction = "confirm" | "reject" | "resubmit" | "return";
+export type FundTransferAction = "confirm" | "reject" | "resubmit" | "return" | "withdraw" | "edit_draft" | "abandon" | "cancel";
 export interface FundTransferReceipt {
   id: string;
   revision: number;
@@ -15,9 +15,15 @@ export interface FundTransfer extends FundTransferReceipt {
   amountYuan: string;
   transferredOn: string;
   evidenceReference: string;
+  createdByUserId?: string;
+  lines?: Array<{ sourceBatchId: string; amountYuan: string }>;
   actions: Array<{ action: FundTransferAction | "register"; evidenceReference: string; createdAt: string }>;
   canReceive: boolean;
   canResolveRejection: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
 }
 export interface FundTransferReadModel {
   canRegisterCash: boolean;
@@ -38,7 +44,9 @@ export interface ActOnFundTransferInput {
   idempotencyKey: string;
   expectedRevision: number;
   action: FundTransferAction;
-  evidenceReference: string;
+  evidenceReference?: string;
+  transferredOn?: string;
+  lines?: Array<{ sourceBatchId: string; amountYuan: string }>;
 }
 
 export class FundTransferApiError extends Error {
@@ -89,7 +97,14 @@ export async function registerFundAccountTransfer(input: RegisterFundTransferInp
 }
 
 const actionStatus: Record<FundTransferAction, FundTransferStatus> = {
-  confirm: "received", reject: "rejected_held", resubmit: "pending_receipt", return: "returned"
+  confirm: "received",
+  reject: "rejected_held",
+  resubmit: "pending_receipt",
+  return: "returned",
+  withdraw: "draft",
+  edit_draft: "draft",
+  abandon: "abandoned",
+  cancel: "cancelled"
 };
 
 export async function actOnFundAccountTransfer(id: string, input: ActOnFundTransferInput) {

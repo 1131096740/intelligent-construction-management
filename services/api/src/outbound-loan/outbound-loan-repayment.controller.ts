@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -21,7 +22,9 @@ import {
   ListOutboundLoanRepaymentsQueryDto,
   ResubmitOutboundLoanRepaymentDto,
   ReturnOutboundLoanRepaymentDto,
-  ReverseOutboundLoanRepaymentDto
+  ReverseOutboundLoanRepaymentDto,
+  SaveOutboundLoanRepaymentDraftDto,
+  WithdrawOutboundLoanRepaymentDto
 } from "./outbound-loan.dto";
 import { OutboundLoanRepaymentService } from "./outbound-loan-repayment.service";
 
@@ -127,6 +130,26 @@ export class OutboundLoanRepaymentController {
     @Body() body: ReturnOutboundLoanRepaymentDto
   ) {
     return this.repayments.returnRecord(actor.id, id, body);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawOutboundLoanRepaymentDto
+  ) {
+    return this.repayments.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  saveDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: SaveOutboundLoanRepaymentDraftDto
+  ) {
+    return this.repayments.saveDraft(actor.id, id, body);
   }
 
   @Post(":id/resubmit")

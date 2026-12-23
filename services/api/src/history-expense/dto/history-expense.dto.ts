@@ -92,3 +92,45 @@ export class HistoryExpenseRowQueryDto {
   })
   paymentStatus?: string;
 }
+
+export class WithdrawHistoryExpenseBatchDto {
+  @IsOptional()
+  @IsInt({ message: "批次版本必须是整数" })
+  @Min(1, { message: "批次版本无效，请刷新后重试" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须为文本" })
+  reason?: string;
+}
+
+export class UpdateCompanyHistoryExpenseDraftRowDto {
+  @IsInt({ message: "行版本必须是整数" })
+  @Min(1, { message: "行版本无效，请刷新后重试" })
+  expectedRevision!: number;
+
+  @IsObject({ message: "历史费用行必须是业务字段对象" })
+  values!: Record<string, unknown>;
+}
+
+export class ResubmitHistoryExpenseBatchDto {
+  @IsOptional()
+  @IsInt({ message: "批次版本必须是整数" })
+  @Min(1, { message: "批次版本无效，请刷新后重试" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "说明必须为文本" })
+  note?: string;
+}
+
+export class AbandonHistoryExpenseBatchDto {
+  @IsOptional()
+  @IsInt({ message: "批次版本必须是整数" })
+  @Min(1, { message: "批次版本无效，请刷新后重试" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "放弃原因必须为文本" })
+  reason?: string;
+}

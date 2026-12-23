@@ -13,6 +13,8 @@ export interface PublicCashHandoverReadModel {
 }
 export interface PublicCashHandover {
   id: string;
+  fromCustodianId?: string;
+  toCustodianId?: string;
   fromName: string;
   toName: string;
   startedByName: string;
@@ -20,11 +22,26 @@ export interface PublicCashHandover {
   expectedBalanceYuan: string | null;
   evidenceReference: string;
   createdAt: string;
-  status: "pending" | "superseded" | "confirmed" | "awaiting_reconciliation";
+  status: "pending" | "withdrawn" | "superseded" | "confirmed" | "awaiting_reconciliation";
+  withdrawReason?: string | null;
+  withdrawnAt?: string | null;
   confirmation: PublicCashHandoverConfirmation | null;
   canConfirm: boolean;
+  canWithdraw?: boolean;
   canRecoverStart: boolean;
   canRecoverConfirmation: boolean;
+}
+
+export interface WithdrawPublicCashHandoverResult {
+  id: string;
+  status: "draft";
+  revision: number;
+  draft: {
+    toCustodianId: string;
+    deliveredYuan: string;
+    evidenceReference: string;
+  };
+  reason: string | null;
 }
 interface PublicCashHandoverConfirmation {
   id: string;
@@ -70,6 +87,16 @@ export async function startPublicCashHandover(input: StartInput) {
 }
 export async function confirmPublicCashHandover(handoverId: string, input: ConfirmInput) {
   return result(await apiFetch(`/public-cash-handovers/${encodeURIComponent(handoverId)}/confirmation`, jsonPost(input)));
+}
+export async function withdrawPublicCashHandover(handoverId: string, reason?: string) {
+  const trimmed = typeof reason === "string" ? reason.trim() : "";
+  return result(
+    await apiFetch(`/public-cash-handovers/${encodeURIComponent(handoverId)}/withdraw`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(trimmed ? { reason: trimmed } : {})
+    })
+  ) as Promise<WithdrawPublicCashHandoverResult>;
 }
 export function assertPublicCashHandoverReceipt(command: PublicCashHandoverCommand, reply: unknown) {
   const receipt = reply as { id?: unknown; amountReceivedYuan?: unknown; startedRevision?: unknown } | null;

@@ -3,20 +3,20 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 1077,
+    "routeCount": 1159,
     "classificationOverrideCount": 214,
-    "derivedProductionPageCount": 863,
-    "classificationOverrideSha256": "3554a7f6b6d1ac409d674a73f3e50447df010746f23c850a2f2d9a9fa00d8165",
-    "consumerSurfaceOverrideSha256": "3cb78486f76cb26a0fe2f3fa90bbc2abdb6a0775861dd1242df53ebd6f21064c",
+    "derivedProductionPageCount": 945,
+    "classificationOverrideSha256": "68edc428e037e506d0d5497831e751b2dd6113eb50984fca3cbc49d55818b509",
+    "consumerSurfaceOverrideSha256": "094c305a99d637e856fe0f6cd9b5ba3b5cff845460ace1cea9d68fc064893fb4",
     "usageCounts": {
-      "page": 882,
+      "page": 964,
       "external_takeover": 74,
       "exit_candidate": 13,
       "internal_task": 108,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 893,
+      "web_api_wrapper": 975,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
@@ -681,12 +681,6 @@
     },
     {
       "method": "POST",
-      "path": "/fund-movements/:movementId/submit",
-      "usage": "internal_task",
-      "reason": "pol_13c_controlled_fund_movement_operator_command"
-    },
-    {
-      "method": "POST",
       "path": "/affiliate-clearing-authorities",
       "usage": "internal_task",
       "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
@@ -706,6 +700,12 @@
     {
       "method": "POST",
       "path": "/affiliate-clearing-authorities/:authorityId/submit",
+      "usage": "internal_task",
+      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
+    },
+    {
+      "method": "POST",
+      "path": "/affiliate-clearing-authorities/:authorityId/withdraw",
       "usage": "internal_task",
       "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
     },
@@ -1387,12 +1387,6 @@
     },
     {
       "method": "POST",
-      "path": "/fund-movements/:movementId/submit",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_13c_controlled_fund_movement_operator_command"
-    },
-    {
-      "method": "POST",
       "path": "/affiliate-clearing-authorities",
       "consumerSurface": "operator_endpoint",
       "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
@@ -1412,6 +1406,12 @@
     {
       "method": "POST",
       "path": "/affiliate-clearing-authorities/:authorityId/submit",
+      "consumerSurface": "operator_endpoint",
+      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
+    },
+    {
+      "method": "POST",
+      "path": "/affiliate-clearing-authorities/:authorityId/withdraw",
       "consumerSurface": "operator_endpoint",
       "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
     },

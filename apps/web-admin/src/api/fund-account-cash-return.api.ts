@@ -110,6 +110,8 @@ export interface ProjectCashReturnRecord {
   reversalReason: string | null;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -189,9 +191,36 @@ export interface ReturnProjectCashReturnInput {
   returnReason: string;
 }
 
+export interface WithdrawProjectCashReturnInput {
+  expectedRevision?: number;
+  reason?: string;
+  note?: string;
+}
+
+export interface UpdateProjectCashReturnDraftInput {
+  expectedRevision?: number;
+  openingTreatment?: FundReceiptOpeningTreatment;
+  attributionScope?: ProjectCashReturnAttributionScope;
+  projectId?: string | null;
+  sourceKind: ProjectCashReturnSourceKind;
+  contractId?: string | null;
+  affiliateContractFactId?: string | null;
+  linkedCompanyEntityId?: string | null;
+  counterpartyName?: string | null;
+  grossReturnedAmountYuan: string;
+  netCashReceivedYuan: string;
+  handlingFeeYuan: string;
+  receivedOn: string;
+  reduceOriginalCost: boolean;
+  evidenceReference: string;
+  evidenceFileId?: string | null;
+  note?: string | null;
+}
+
 export interface CancelProjectCashReturnInput {
-  expectedRevision: number;
-  cancelReason: string;
+  expectedRevision?: number;
+  cancelReason?: string;
+  reason?: string;
 }
 
 export interface ReverseProjectCashReturnInput {
@@ -334,6 +363,34 @@ export async function returnProjectCashReturn(
       body: JSON.stringify(input)
     }),
     "项目现金回流退回失败，请刷新后重试"
+  );
+}
+
+export async function withdrawProjectCashReturn(
+  id: string,
+  input: WithdrawProjectCashReturnInput = {}
+) {
+  return parseJsonOrThrow<ProjectCashReturnRecord>(
+    await apiFetch(`/project-cash-returns/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "项目现金回流撤回失败，请刷新后重试"
+  );
+}
+
+export async function updateProjectCashReturnDraft(
+  id: string,
+  input: UpdateProjectCashReturnDraftInput
+) {
+  return parseJsonOrThrow<ProjectCashReturnRecord>(
+    await apiFetch(`/project-cash-returns/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "项目现金回流草稿保存失败，请核对后重试"
   );
 }
 

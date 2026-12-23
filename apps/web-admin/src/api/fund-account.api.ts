@@ -63,7 +63,7 @@ export interface FundBalanceRegistration {
     | "outbound_loan_disbursement_reversal"
     | "outbound_loan_repayment"
     | "outbound_loan_repayment_reversal";
-  status: "confirmed" | "pending_review" | "returned" | "withdrawn";
+  status: "confirmed" | "pending_review" | "returned" | "withdrawn" | "draft" | "abandoned" | "cancelled";
   previousRegistrationId: string | null;
   balanceYuan: string | null;
   asOfDate: string;
@@ -78,6 +78,9 @@ export interface FundBalanceRegistration {
   requiresSelfPassword?: boolean;
   canConfirm?: boolean;
   canWithdraw?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
   closedByName?: string | null;
   closeReason?: string | null;
   closedAt?: string | null;
@@ -209,7 +212,7 @@ export interface FundAccountLedgerEntry {
   kind: string;
   businessKind: FundAccountLedgerBusinessKind;
   businessKindLabel: string;
-  status: "confirmed" | "pending_review" | "returned" | "withdrawn";
+  status: "confirmed" | "pending_review" | "returned" | "withdrawn" | "draft" | "abandoned" | "cancelled";
   statusLabel: string;
   affectsBalance: boolean;
   includedInOpening: boolean;
@@ -250,6 +253,9 @@ export interface FundAccountLedgerEntry {
   }>;
   canConfirm: boolean;
   canWithdraw: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
   pendingConfiguration: boolean;
 }
 export interface FundAccount {
@@ -313,6 +319,27 @@ export interface RegisterFundOpeningInput {
 export interface RegisterFundBalanceInput extends RegisterFundOpeningInput {
   coveredExecutionIds?: string[];
   previousRegistrationId?: string;
+}
+export interface UpdateFundCorrectionDraftInput {
+  balanceYuan: string | null;
+  asOfDate: string;
+  evidenceReference: string;
+  reconciliationNote: string;
+  reason: string;
+  sources: FundAccountSource[];
+  coveredExecutionIds?: string[];
+}
+export interface ResubmitFundCorrectionInput {
+  balanceYuan?: string | null;
+  asOfDate?: string;
+  evidenceReference?: string;
+  reconciliationNote?: string;
+  reason?: string;
+  sources?: FundAccountSource[];
+  coveredExecutionIds?: string[];
+}
+export interface AbandonFundCorrectionInput {
+  reason?: string;
 }
 export interface UpwardRemittanceCompanyContext {
   companyEntityId: string;
@@ -418,4 +445,7 @@ export async function fetchFundAccount(scopeKey: string) { return result<FundAcc
 export async function fetchFundBalanceRegistration(id: string) { return result<FundBalanceRegistration>(await apiFetch(`/fund-accounts/registrations/${encodeURIComponent(id)}`)); }
 export async function returnFundCorrection(id: string, input: FundReviewCommandInput) { return result<FundBalanceRegistration>(await apiFetch(`/fund-accounts/registrations/${encodeURIComponent(id)}/return`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
 export async function withdrawFundCorrection(id: string, input: FundReviewCommandInput) { return result<FundBalanceRegistration>(await apiFetch(`/fund-accounts/registrations/${encodeURIComponent(id)}/withdraw`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
+export async function updateFundCorrectionDraft(id: string, input: UpdateFundCorrectionDraftInput) { return result<FundBalanceRegistration>(await apiFetch(`/fund-accounts/registrations/${encodeURIComponent(id)}/draft`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
+export async function resubmitFundCorrection(id: string, input: ResubmitFundCorrectionInput = {}) { return result<FundBalanceRegistration>(await apiFetch(`/fund-accounts/registrations/${encodeURIComponent(id)}/resubmit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
+export async function abandonFundCorrection(id: string, input: AbandonFundCorrectionInput = {}) { return result<FundBalanceRegistration>(await apiFetch(`/fund-accounts/registrations/${encodeURIComponent(id)}/abandon`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
 export async function fetchFundReview(id: string) { return result<FundBalanceRegistration>(await apiFetch(`/fund-accounts/registrations/${encodeURIComponent(id)}/review`)); }

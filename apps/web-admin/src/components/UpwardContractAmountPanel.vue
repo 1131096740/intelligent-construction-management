@@ -4,8 +4,19 @@ import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
-import { onBeforeUnmount,ref,watch } from "vue";
-import { fetchUpwardAmounts,prepareUpwardAmount,decideUpwardAmount,type UpwardAmountData } from "../api/upward-contract-amount.api";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "./ApprovalWithdrawDialog.vue";
+import { broadcastWorkItemsMutated } from "../app/work-item-sync";
+import { computed,onBeforeUnmount,ref,watch } from "vue";
+import {
+  abandonUpwardAmountDraft,
+  decideUpwardAmount,
+  fetchUpwardAmounts,
+  prepareUpwardAmount,
+  resubmitUpwardAmountDraft,
+  updateUpwardAmountDraft,
+  withdrawUpwardAmount,
+  type UpwardAmountData
+} from "../api/upward-contract-amount.api";
 import { uploadPrivateFile } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { yuanTextToCentsText,centsTextToYuanText } from "../lib/money";
@@ -16,11 +27,28 @@ const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const data=ref<UpwardAmountData|null>(null),show=ref(false),busy=ref(false),error=ref("");
 const contract=ref(""),pricingMode=ref("固定总价"),amount=ref(""),date=ref(chinaDateOnly(new Date())),reason=ref(""),password=ref("");
 const file=ref<File|null>(null),fileId=ref<string|null>(null),decision=ref<{id:string;action:string}|null>(null);
+const editingDraftId=ref<string|null>(null);
+const withdrawTarget=ref<UpwardAmountData["revisions"][number]|null>(null);
+const withdrawVisible=ref(false);
+const withdrawBusy=ref(false);
+const withdrawError=ref<string|null>(null);
+const withdrawFacts=computed<ApprovalWithdrawFact[]>(()=>withdrawTarget.value?[
+ {label:"对上合同",value:data.value?.contracts.find(c=>c.id===withdrawTarget.value?.contractId)?.label??withdrawTarget.value.contractId},
+ {label:"修订金额",value:withdrawTarget.value.amountCents===null?"无固定总价":`${centsTextToYuanText(withdrawTarget.value.amountCents)} 元`,emphasis:true},
+ {label:"生效日期",value:formatBeijingDate(withdrawTarget.value.effectiveAt)}
+]:[]);
+const statusLabels:Record<string,string>={draft:"草稿（已撤回）",pending_confirm:"待合同主管确认",confirmed:"已确认",returned:"已退回",abandoned:"已放弃",cancelled:"已取消"};
 const amountFileInput = ref<HTMLInputElement>();
 let key=crypto.randomUUID(),generation=0;
 async function load(){const current=++generation;data.value=null;try{const result=await fetchUpwardAmounts(props.projectId);if(current===generation)data.value=result;}catch(cause){if(current===generation)error.value=formatUnknownApiError(cause,"金额修订读取失败");}}
-function start(){contract.value="";pricingMode.value="固定总价";amount.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
-async function save(){if(busy.value)return;const projectId=props.projectId,context=generation;busy.value=true;error.value="";try{
+function start(){editingDraftId.value=null;contract.value="";pricingMode.value="固定总价";amount.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
+function startEditDraft(row:UpwardAmountData["revisions"][number]){editingDraftId.value=row.id;decision.value=null;contract.value=row.contractId;pricingMode.value=row.amountNature==="uncapped"?"按实结算（无固定总价）":"固定总价";amount.value=row.amountCents!==null?centsTextToYuanText(row.amountCents):"";date.value=chinaDateOnly(new Date(row.effectiveAt));reason.value=row.reason;password.value="";file.value=null;fileId.value=null;show.value=true;}
+function openWithdraw(row:UpwardAmountData["revisions"][number]){withdrawTarget.value=row;withdrawError.value=null;withdrawVisible.value=true;}
+async function confirmWithdraw(withdrawReason:string){const row=withdrawTarget.value;if(!row||withdrawBusy.value)return;withdrawBusy.value=true;withdrawError.value=null;try{await withdrawUpwardAmountWithCapability(row.id,withdrawReason?{reason:withdrawReason}:{});withdrawVisible.value=false;withdrawTarget.value=null;broadcastWorkItemsMutated(auth.user?.id,`/upward-contract-amount-revisions/${row.id}/withdraw`);await load();emit("changed");}catch(cause){withdrawError.value=formatUnknownApiError(cause,"撤回金额修订失败");}finally{withdrawBusy.value=false;}}
+async function saveDraft(resubmit:boolean){if(busy.value||!editingDraftId.value)return;const projectId=props.projectId,context=generation;busy.value=true;error.value="";try{if(file.value&&!fileId.value){fileId.value=(await uploadPrivateFileWithCapability(file.value,file.value.name)).id;if(projectId!==props.projectId||context!==generation)return;}const derivedNature=pricingModeToAmountNature(pricingMode.value);const payload={contractId:contract.value,amountNature:derivedNature,amountCents:derivedNature==="fixed"?yuanTextToCentsText(amount.value):null,effectiveAt:`${date.value}T00:00:00+08:00`,reason:reason.value,...(fileId.value?{evidenceFileId:fileId.value}:{})};if(resubmit){await resubmitUpwardAmountDraftWithCapability(editingDraftId.value,payload);broadcastWorkItemsMutated(auth.user?.id,`/upward-contract-amount-revisions/${editingDraftId.value}/resubmit`);}else{await updateUpwardAmountDraftWithCapability(editingDraftId.value,payload);}if(projectId!==props.projectId||context!==generation)return;editingDraftId.value=null;show.value=false;await load();emit("changed");}catch(cause){error.value=formatUnknownApiError(cause,resubmit?"重新提交金额修订失败":"保存金额修订草稿失败");}finally{busy.value=false;}}
+async function resubmitDirect(row:UpwardAmountData["revisions"][number]){if(busy.value)return;busy.value=true;error.value="";try{await resubmitUpwardAmountDraftWithCapability(row.id,{});broadcastWorkItemsMutated(auth.user?.id,`/upward-contract-amount-revisions/${row.id}/resubmit`);await load();emit("changed");}catch(cause){error.value=formatUnknownApiError(cause,"重新提交金额修订失败");}finally{busy.value=false;}}
+async function abandonDraft(row:UpwardAmountData["revisions"][number]){if(busy.value)return;busy.value=true;error.value="";try{await abandonUpwardAmountDraftWithCapability(row.id,{});await load();emit("changed");}catch(cause){error.value=formatUnknownApiError(cause,"放弃金额修订草稿失败");}finally{busy.value=false;}}
+async function save(){if(busy.value)return;if(editingDraftId.value){await saveDraft(true);return;}const projectId=props.projectId,context=generation;busy.value=true;error.value="";try{
  if(decision.value)await decideUpwardAmountWithCapability(decision.value.id,decision.value.action,password.value);
  else {
   if(!file.value)throw new Error("请上传本次金额确认或修订依据");
@@ -34,7 +62,7 @@ async function save(){if(busy.value)return;const projectId=props.projectId,conte
  show.value=false;password.value="";await load();emit("changed");
  }catch(cause){error.value=formatUnknownApiError(cause,"金额修订失败");}finally{busy.value=false;}}
 function chooseFile(event:Event){file.value=(event.target as HTMLInputElement).files?.[0]??null;fileId.value=null;}
-function decide(id:string,action:string){decision.value={id,action};password.value="";show.value=true;}
+function decide(id:string,action:string){editingDraftId.value=null;decision.value={id,action};password.value="";show.value=true;}
 watch(()=>props.projectId,()=>{show.value=false;password.value="";void load();},{immediate:true});onBeforeUnmount(()=>{generation++;password.value="";});
 
 async function prepareUpwardAmountWithCapability(arg0: Parameters<typeof prepareUpwardAmount>[0]) {
@@ -42,6 +70,30 @@ async function prepareUpwardAmountWithCapability(arg0: Parameters<typeof prepare
   const operationAllowed = capability.canPrepare;
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
   return prepareUpwardAmount(arg0);
+}
+async function withdrawUpwardAmountWithCapability(arg0: Parameters<typeof withdrawUpwardAmount>[0], arg1?: Parameters<typeof withdrawUpwardAmount>[1]) {
+  const capability = await fetchUpwardAmounts(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return withdrawUpwardAmount(arg0, arg1);
+}
+async function updateUpwardAmountDraftWithCapability(arg0: Parameters<typeof updateUpwardAmountDraft>[0], arg1: Parameters<typeof updateUpwardAmountDraft>[1]) {
+  const capability = await fetchUpwardAmounts(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return updateUpwardAmountDraft(arg0, arg1);
+}
+async function resubmitUpwardAmountDraftWithCapability(arg0: Parameters<typeof resubmitUpwardAmountDraft>[0], arg1?: Parameters<typeof resubmitUpwardAmountDraft>[1]) {
+  const capability = await fetchUpwardAmounts(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return resubmitUpwardAmountDraft(arg0, arg1);
+}
+async function abandonUpwardAmountDraftWithCapability(arg0: Parameters<typeof abandonUpwardAmountDraft>[0], arg1?: Parameters<typeof abandonUpwardAmountDraft>[1]) {
+  const capability = await fetchUpwardAmounts(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return abandonUpwardAmountDraft(arg0, arg1);
 }
 async function decideUpwardAmountWithCapability(arg0: Parameters<typeof decideUpwardAmount>[0], arg1: Parameters<typeof decideUpwardAmount>[1], arg2: Parameters<typeof decideUpwardAmount>[2]) {
   const capability = await fetchUpwardAmounts(props.projectId);
@@ -76,7 +128,7 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
       v-for="row in data?.revisions ?? []"
       :key="row.id"
     >
-      <p>{{ data?.contracts.find(c=>c.id===row.contractId)?.label }} · {{ row.amountCents===null?'无固定总价':`${centsTextToYuanText(row.amountCents)} 元` }} · {{ row.status==='confirmed'?'已确认':row.status==='returned'?'已退回':'待合同主管确认' }} · 生效日期 {{ formatBeijingDate(row.effectiveAt) }}</p>
+      <p>{{ data?.contracts.find(c=>c.id===row.contractId)?.label }} · {{ row.amountCents===null?'无固定总价':`${centsTextToYuanText(row.amountCents)} 元` }} · {{ statusLabels[row.status] ?? row.status }} · 生效日期 {{ formatBeijingDate(row.effectiveAt) }}</p>
       <p>{{ row.reason }}</p>
       <template v-if="row.canConfirm">
         <t-button @click="decide(row.id,'confirm')">
@@ -87,6 +139,48 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
         >
           退回补充
         </t-button>
+      </template>
+      <t-button
+        v-if="row.canWithdraw"
+        variant="outline"
+        theme="warning"
+        :disabled="busy"
+        @click="openWithdraw(row)"
+      >
+        撤回申请
+      </t-button>
+      <template v-if="row.status==='draft' && (row.canEditDraft || row.canResubmit || row.canAbandon)">
+        <t-button
+          v-if="row.canEditDraft"
+          variant="outline"
+          :disabled="busy"
+          @click="startEditDraft(row)"
+        >
+          编辑草稿
+        </t-button>
+        <t-button
+          v-if="row.canResubmit"
+          theme="primary"
+          :disabled="busy"
+          @click="resubmitDirect(row)"
+        >
+          重新提交
+        </t-button>
+        <t-popconfirm
+          v-if="row.canAbandon"
+          content="确认放弃该对上合同金额修订草稿？放弃后将保留历史且不可再提交。"
+          :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+          cancel-btn="取消"
+          @confirm="abandonDraft(row)"
+        >
+          <t-button
+            variant="outline"
+            theme="danger"
+            :disabled="busy"
+          >
+            放弃草稿
+          </t-button>
+        </t-popconfirm>
       </template>
       <DutySmsStatusPanel
         v-if="auth.user?.id && data?.canReview && row.canConfirm"
@@ -162,22 +256,45 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
               <t-textarea v-model="reason" />
             </t-form-item>
           </template>
-          <t-form-item label="当前登录密码">
+          <t-form-item
+            v-if="!editingDraftId"
+            label="当前登录密码"
+          >
             <t-input
               v-model="password"
               type="password"
               autocomplete="current-password"
             />
           </t-form-item>
-          <t-button
-            :loading="busy"
-            @click="save"
-          >
-            {{ decision?'确认本次处理':'提交合同主管核对' }}
-          </t-button>
+          <div class="upward-amount-form-actions">
+            <t-button
+              v-if="editingDraftId"
+              variant="outline"
+              :loading="busy"
+              @click="saveDraft(false)"
+            >
+              保存草稿
+            </t-button>
+            <t-button
+              theme="primary"
+              :loading="busy"
+              @click="save"
+            >
+              {{ decision ? '确认本次处理' : editingDraftId ? '保存并重新提交核对' : '提交合同主管核对' }}
+            </t-button>
+          </div>
         </t-form>
       </section>
     </JgFullscreenActionPage>
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawVisible"
+      title="确认撤回对上合同金额修订"
+      :facts="withdrawFacts"
+      extra-hint="撤回后该金额修订将转为草稿，可修改后重新提交或放弃。"
+      :loading="withdrawBusy"
+      :error="withdrawError"
+      @confirm="confirmWithdraw"
+    />
   </section>
 </template>
 
@@ -186,5 +303,10 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
   padding: var(--jg-space-xl);
   display: grid;
   gap: var(--jg-space-md);
+}
+.upward-amount-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
 }
 </style>

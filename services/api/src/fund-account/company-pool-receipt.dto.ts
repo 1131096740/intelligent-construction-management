@@ -12,9 +12,16 @@ import {
 import {
   FUND_RECEIPT_OPENING_TREATMENTS,
   FUND_RECEIPT_STATUSES,
-  type FundReceiptOpeningTreatment,
-  type FundReceiptStatus
+  type FundReceiptOpeningTreatment
 } from "./fund-receipt-opening-policy";
+
+export const COMPANY_POOL_RECEIPT_STATUSES = [
+  "draft",
+  ...FUND_RECEIPT_STATUSES
+] as const;
+
+export type CompanyPoolReceiptStatus =
+  (typeof COMPANY_POOL_RECEIPT_STATUSES)[number];
 
 export const COMPANY_POOL_RECEIPT_CATEGORIES = [
   "legacy_project_collection",
@@ -48,8 +55,8 @@ export class ListCompanyPoolReceiptsQueryDto {
   scopeKey?: string;
 
   @IsOptional()
-  @IsIn(FUND_RECEIPT_STATUSES)
-  status?: FundReceiptStatus;
+  @IsIn(COMPANY_POOL_RECEIPT_STATUSES)
+  status?: CompanyPoolReceiptStatus;
 
   @IsOptional()
   @IsIn(FUND_RECEIPT_OPENING_TREATMENTS)
@@ -127,11 +134,85 @@ export class RegisterCompanyPoolReceiptDto {
   idempotencyKey!: string;
 }
 
-export class ResubmitCompanyPoolReceiptDto {
+export class WithdrawCompanyPoolReceiptDto {
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  expectedRevision!: number;
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string | null;
+}
+
+export class UpdateCompanyPoolReceiptDraftDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRevision?: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  scopeKey!: string;
+
+  @IsOptional()
+  @IsIn(FUND_RECEIPT_OPENING_TREATMENTS)
+  openingTreatment?: FundReceiptOpeningTreatment;
+
+  @IsIn(COMPANY_POOL_RECEIPT_CATEGORIES)
+  receiptCategory!: CompanyPoolReceiptCategory;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  sourceLabel!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  payerName!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  amountYuan!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, {
+    message: "实际到账日期格式需为 YYYY-MM-DD"
+  })
+  receivedOn!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  evidenceReference!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  evidenceFileId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string | null;
+}
+
+export class ResubmitCompanyPoolReceiptDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRevision?: number;
 
   @IsString()
   @IsNotEmpty()
@@ -211,15 +292,16 @@ export class ReturnCompanyPoolReceiptDto {
 }
 
 export class CancelCompanyPoolReceiptDto {
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  expectedRevision!: number;
+  expectedRevision?: number;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(500)
-  cancelReason!: string;
+  cancelReason?: string | null;
 }
 
 export class ReverseCompanyPoolReceiptDto {

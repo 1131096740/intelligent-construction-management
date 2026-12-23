@@ -101,3 +101,21 @@ export class DeleteOperatingTakeoverDraftDto {
   @Min(1, { message: "草稿版本无效，请刷新后重试" })
   expectedRevision!: number;
 }
+
+export class WithdrawOperatingTakeoverBatchDto {
+  @IsOptional()
+  @IsInt({ message: "批次版本必须是整数" })
+  @Min(1, { message: "批次版本无效，请刷新后重试" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文本" })
+  reason?: string;
+}
+
+export class SubmitOperatingTakeoverBatchDto {
+  @IsOptional()
+  @IsInt({ message: "批次版本必须是整数" })
+  @Min(1, { message: "批次版本无效，请刷新后重试" })
+  expectedRevision?: number;
+}

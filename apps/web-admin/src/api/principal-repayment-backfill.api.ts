@@ -17,7 +17,7 @@ export type PrincipalRepaymentOpeningTreatment =
   | "post_opening_deduct"
   | "included_in_opening";
 
-export type PrincipalRepaymentBackfillStatus = PrincipalBackfillRecordStatus;
+export type PrincipalRepaymentBackfillStatus = PrincipalBackfillRecordStatus | "draft";
 export type PrincipalRepaymentContributorKind = PrincipalContributorKind;
 
 export interface PrincipalRepaymentEvidenceFile {
@@ -159,6 +159,8 @@ export interface PrincipalRepaymentBackfillRecord {
   currentHandlerSubtitle?: string | null;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -240,9 +242,23 @@ export interface ReturnPrincipalRepaymentBackfillInput {
   returnReason: string;
 }
 
+export type UpdatePrincipalRepaymentBackfillDraftInput = Omit<
+  ResubmitPrincipalRepaymentBackfillInput,
+  "expectedRevision"
+> & {
+  expectedRevision?: number;
+};
+
+export interface WithdrawPrincipalRepaymentBackfillInput {
+  reason?: string;
+  note?: string;
+}
+
 export interface CancelPrincipalRepaymentBackfillInput {
-  expectedRevision: number;
-  cancelReason: string;
+  expectedRevision?: number;
+  cancelReason?: string;
+  reason?: string;
+  note?: string;
 }
 
 export interface ReversePrincipalRepaymentBackfillInput {
@@ -383,6 +399,34 @@ export async function returnPrincipalRepaymentBackfill(
   );
 }
 
+export async function withdrawPrincipalRepaymentBackfill(
+  id: string,
+  input?: WithdrawPrincipalRepaymentBackfillInput
+): Promise<PrincipalRepaymentBackfillRecord> {
+  return parseJson<PrincipalRepaymentBackfillRecord>(
+    await apiFetch(`/principal-repayment-backfills/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input ?? {})
+    }),
+    "撤回已归还本金补录单失败，请刷新后重试"
+  );
+}
+
+export async function updatePrincipalRepaymentBackfillDraft(
+  id: string,
+  input: UpdatePrincipalRepaymentBackfillDraftInput
+): Promise<PrincipalRepaymentBackfillRecord> {
+  return parseJson<PrincipalRepaymentBackfillRecord>(
+    await apiFetch(`/principal-repayment-backfills/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "保存已归还本金补录草稿失败，请核对内容后重试"
+  );
+}
+
 export async function resubmitPrincipalRepaymentBackfill(
   id: string,
   input: ResubmitPrincipalRepaymentBackfillInput
@@ -399,13 +443,13 @@ export async function resubmitPrincipalRepaymentBackfill(
 
 export async function cancelPrincipalRepaymentBackfill(
   id: string,
-  input: CancelPrincipalRepaymentBackfillInput
+  input?: CancelPrincipalRepaymentBackfillInput
 ): Promise<PrincipalRepaymentBackfillRecord> {
   return parseJson<PrincipalRepaymentBackfillRecord>(
     await apiFetch(`/principal-repayment-backfills/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
+      body: JSON.stringify(input ?? {})
     }),
     "作废放弃补录单失败，请刷新后重试"
   );

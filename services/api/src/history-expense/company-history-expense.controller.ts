@@ -21,12 +21,16 @@ import {
 } from "../file/uploaded-file";
 import { CompanyHistoryExpenseService } from "./company-history-expense.service";
 import {
+  AbandonHistoryExpenseBatchDto,
   ActivateHistoryExpenseDto,
   ConfirmHistoryExpenseDto,
   CorrectHistoryExpenseRowDto,
   CreateHistoryExpenseBatchDto,
   PrecheckHistoryExpenseDto,
-  VerifyHistoryExpenseRowDto
+  ResubmitHistoryExpenseBatchDto,
+  UpdateCompanyHistoryExpenseDraftRowDto,
+  VerifyHistoryExpenseRowDto,
+  WithdrawHistoryExpenseBatchDto
 } from "./dto/history-expense.dto";
 
 @Controller("company-entities/:companyEntityId/history-expenses")
@@ -162,5 +166,50 @@ export class CompanyHistoryExpenseController {
     @Body() body: ActivateHistoryExpenseDto
   ) {
     return this.historyExpenses.activate(companyEntityId, batchId, user.id, body);
+  }
+
+  @Post("batches/:batchId/withdraw")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff")
+  withdraw(
+    @Param("companyEntityId") companyEntityId: string,
+    @Param("batchId") batchId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: WithdrawHistoryExpenseBatchDto
+  ) {
+    return this.historyExpenses.withdraw(companyEntityId, batchId, user.id, body);
+  }
+
+  @Patch("batches/:batchId/draft-rows/:rowId")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff")
+  updateDraftRow(
+    @Param("companyEntityId") companyEntityId: string,
+    @Param("batchId") batchId: string,
+    @Param("rowId") rowId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateCompanyHistoryExpenseDraftRowDto
+  ) {
+    return this.historyExpenses.updateDraftRow(companyEntityId, batchId, rowId, user.id, body);
+  }
+
+  @Post("batches/:batchId/resubmit")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff")
+  resubmit(
+    @Param("companyEntityId") companyEntityId: string,
+    @Param("batchId") batchId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: ResubmitHistoryExpenseBatchDto
+  ) {
+    return this.historyExpenses.resubmit(companyEntityId, batchId, user.id, body);
+  }
+
+  @Post("batches/:batchId/abandon")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff")
+  abandon(
+    @Param("companyEntityId") companyEntityId: string,
+    @Param("batchId") batchId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: AbandonHistoryExpenseBatchDto
+  ) {
+    return this.historyExpenses.abandon(companyEntityId, batchId, user.id, body);
   }
 }

@@ -50,7 +50,7 @@
             补充付款约定：{{ row.paymentAgreementText }}
           </p>
           <p v-if="row.reviewReason">
-            驳回原因：{{ row.reviewReason }}
+            {{ row.status === 'draft' ? '撤回原因' : row.status === 'abandoned' ? '放弃原因' : '驳回原因' }}：{{ row.reviewReason }}
           </p>
           <JgInlineFileGallery
             v-if="detail.canDownloadOriginals && row.appendixFileId"
@@ -62,16 +62,61 @@
             @download="downloadOriginal"
           />
           <div
-            v-if="detail.canReview && row.status === 'pending_review'"
+            v-if="(detail.canReview && row.status === 'pending_review') || (row.canWithdraw && row.status === 'pending_review') || (row.status === 'draft' && (row.canEditDraft || row.canResubmit || row.canAbandon))"
             class="signed-change-actions"
           >
             <t-button
+              v-if="detail.canReview && row.status === 'pending_review'"
               size="small"
               variant="outline"
               @click="chooseReview(row)"
             >
               复核
             </t-button>
+            <t-button
+              v-if="row.canWithdraw && row.status === 'pending_review'"
+              size="small"
+              variant="outline"
+              theme="warning"
+              :disabled="busy"
+              @click="openWithdrawDialog(row)"
+            >
+              撤回申请
+            </t-button>
+            <t-button
+              v-if="row.canEditDraft && row.status === 'draft'"
+              size="small"
+              variant="outline"
+              :disabled="busy"
+              @click="chooseEditDraft(row)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="row.canResubmit && row.status === 'draft'"
+              size="small"
+              theme="primary"
+              :disabled="busy"
+              @click="resubmitDraftDirect(row)"
+            >
+              重新提交
+            </t-button>
+            <t-popconfirm
+              v-if="row.canAbandon && row.status === 'draft'"
+              content="确认放弃该补充协议草稿？放弃后记录将保留为历史且不可再提交。"
+              :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+              cancel-btn="取消"
+              @confirm="abandonDraft(row)"
+            >
+              <t-button
+                size="small"
+                variant="outline"
+                theme="danger"
+                :disabled="busy"
+              >
+                放弃草稿
+              </t-button>
+            </t-popconfirm>
           </div>
         </li>
       </ul>
@@ -98,6 +143,48 @@
             type="password"
           /></label>
         </template>
+      </form>
+
+      <form
+        v-else-if="editingDraftTarget"
+        id="signed-change-draft-form"
+        class="signed-change-form"
+        @submit.prevent="saveDraftChanges(true)"
+      >
+        <p>编辑第 {{ editingDraftTarget.sequenceNo }} 次补充协议草稿（可保留原签署附件或重新上传替换）</p>
+        <label>
+          替换双方已签补充协议（PDF，选填）
+          <t-upload
+            v-model="files"
+            theme="file-input"
+            accept=".pdf,application/pdf"
+            :auto-upload="false"
+            :max="1"
+            :disabled="busy"
+            placeholder="留空则沿用原已上传 PDF"
+          />
+        </label>
+        <label>变更说明<t-textarea
+          v-model="summary"
+          :maxlength="1000"
+        /></label>
+        <label>增减金额（元）<t-input
+          v-model="delta"
+          placeholder="增项填正数，减项填负数，无变更填 0"
+        /></label>
+        <label>
+          新付款约定（选填）
+          <t-textarea
+            v-model="agreement"
+            :maxlength="5000"
+            placeholder="仅约定变化时填写，合同部主管复核通过后生效"
+          />
+        </label>
+        <t-alert
+          v-if="balanceWarning"
+          theme="warning"
+          :message="balanceWarning.message"
+        />
       </form>
 
       <form
@@ -166,6 +253,30 @@
         >
           确认复核
         </t-button>
+        <template v-else-if="editingDraftTarget">
+          <t-button
+            variant="outline"
+            :disabled="busy"
+            @click="cancelEditDraft"
+          >
+            退出草稿编辑
+          </t-button>
+          <t-button
+            variant="outline"
+            :loading="busy"
+            @click="saveDraftChanges(false)"
+          >
+            保存草稿
+          </t-button>
+          <t-button
+            theme="primary"
+            type="submit"
+            form="signed-change-draft-form"
+            :loading="busy"
+          >
+            保存并重新提交复核
+          </t-button>
+        </template>
         <t-button
           v-else-if="detail?.canSubmit && !detail.changes.some(row => row.status === 'pending_review')"
           form="signed-change-submit-form"
@@ -178,12 +289,24 @@
       </div>
     </template>
   </t-dialog>
+  <ApprovalWithdrawDialog
+    v-model:visible="withdrawDialogVisible"
+    title="确认撤回补充协议复核"
+    :facts="withdrawFacts"
+    extra-hint="撤回后该补充协议将转为草稿状态，可修改摘要、变更金额、付款约定或附件后重新提交，也可放弃草稿。"
+    :loading="withdrawBusy"
+    :error="withdrawError"
+    @confirm="confirmWithdraw"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
+import { useAuthStore } from "../../auth/auth.store";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -192,17 +315,22 @@ import { formatYuanDisplay } from "../../lib/money";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
+  abandonSignedContractChangeDraft,
   downloadPrivateFileByTicket,
   fetchSignedContractChanges,
+  resubmitSignedContractChangeDraft,
   reviewSignedContractChange,
   submitSignedContractChange,
+  updateSignedContractChangeDraft,
   uploadPrivateFile,
+  withdrawSignedContractChange,
   type SignedContractChange,
   type SignedContractChanges
 } from "../../api/core-flow-read.api";
 import { signedChangeBalanceWarning } from "./signed-change-balance";
 
 const props = defineProps<{ versionId: string; disabled?: boolean; openRequested?: boolean }>();
+const auth = useAuthStore();
 const visible = ref(false);
 const loading = ref(false);
 const busy = ref(false);
@@ -214,6 +342,20 @@ const delta = ref("0");
 const files = ref<UploadFile[]>([]);
 const uploadedFile = ref<{ source: File; id: string }>();
 const reviewTarget = ref<SignedContractChange>();
+const editingDraftTarget = ref<SignedContractChange>();
+const withdrawTarget = ref<SignedContractChange | null>(null);
+const withdrawDialogVisible = ref(false);
+const withdrawBusy = ref(false);
+const withdrawError = ref<string | null>(null);
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = withdrawTarget.value;
+  if (!row) return [];
+  return [
+    { label: "补充协议序号", value: `第 ${row.sequenceNo} 次` },
+    { label: "变更说明", value: row.summary },
+    { label: "增减金额", value: formatDeltaAmount(row.amountDeltaYuan), emphasis: true }
+  ];
+});
 const decision = ref<"approve" | "reject">("approve");
 const reviewReason = ref("");
 const reviewReasonSelf = ref("");
@@ -268,7 +410,14 @@ function handleDialogVisibleChange(nextVisible: boolean) {
   }
   visible.value = true;
 }
-const statusLabels = { pending_review: "待复核", approved: "已生效", rejected: "已驳回" };
+const statusLabels: Record<string, string> = {
+  draft: "草稿（已撤回）",
+  pending_review: "待复核",
+  approved: "已生效",
+  rejected: "已驳回",
+  abandoned: "已放弃",
+  cancelled: "已取消"
+};
 let generation = 0;
 
 function amount(value: string | null) {
@@ -320,6 +469,10 @@ watch(visible, value => {
     loading.value = false;
     busy.value = false;
     reviewTarget.value = undefined;
+    editingDraftTarget.value = undefined;
+    withdrawTarget.value = null;
+    withdrawDialogVisible.value = false;
+    withdrawError.value = null;
     files.value = [];
     uploadedFile.value = undefined;
     summary.value = "";
@@ -332,11 +485,203 @@ watch(() => [props.versionId, props.openRequested, props.disabled], () => {
 }, { immediate: true });
 
 function chooseReview(row: SignedContractChange) {
+  editingDraftTarget.value = undefined;
   reviewTarget.value = row;
   decision.value = "approve";
   reviewReason.value = "";
   reviewReasonSelf.value = "";
   password.value = "";
+}
+
+function openWithdrawDialog(row: SignedContractChange) {
+  withdrawTarget.value = row;
+  withdrawError.value = null;
+  withdrawDialogVisible.value = true;
+}
+
+async function withdrawSignedContractChangeWithCapability(
+  versionId: string,
+  changeId: string,
+  payload: Parameters<typeof withdrawSignedContractChange>[2]
+) {
+  const capability = await fetchSignedContractChanges(versionId);
+  const operationAllowed = capability.canSubmit;
+  if (!operationAllowed) throw new Error("当前岗位无权撤回已签补充协议");
+  return withdrawSignedContractChange(versionId, changeId, payload);
+}
+
+async function updateSignedContractChangeDraftWithCapability(
+  versionId: string,
+  changeId: string,
+  payload: Parameters<typeof updateSignedContractChangeDraft>[2]
+) {
+  const capability = await fetchSignedContractChanges(versionId);
+  const operationAllowed = capability.canSubmit;
+  if (!operationAllowed) throw new Error("当前岗位无权编辑已签补充协议草稿");
+  return updateSignedContractChangeDraft(versionId, changeId, payload);
+}
+
+async function resubmitSignedContractChangeDraftWithCapability(
+  versionId: string,
+  changeId: string,
+  payload: Parameters<typeof resubmitSignedContractChangeDraft>[2]
+) {
+  const capability = await fetchSignedContractChanges(versionId);
+  const operationAllowed = capability.canSubmit;
+  if (!operationAllowed) throw new Error("当前岗位无权重新提交已签补充协议");
+  return resubmitSignedContractChangeDraft(versionId, changeId, payload);
+}
+
+async function abandonSignedContractChangeDraftWithCapability(
+  versionId: string,
+  changeId: string,
+  payload: Parameters<typeof abandonSignedContractChangeDraft>[2]
+) {
+  const capability = await fetchSignedContractChanges(versionId);
+  const operationAllowed = capability.canSubmit;
+  if (!operationAllowed) throw new Error("当前岗位无权放弃已签补充协议草稿");
+  return abandonSignedContractChangeDraft(versionId, changeId, payload);
+}
+
+async function confirmWithdraw(reason: string) {
+  const row = withdrawTarget.value;
+  if (!row || withdrawBusy.value) return;
+  withdrawBusy.value = true;
+  withdrawError.value = null;
+  const token = generation;
+  const versionId = props.versionId;
+  try {
+    await withdrawSignedContractChangeWithCapability(row.baseVersionId, row.id, reason ? { reason } : {});
+    if (token !== generation) return;
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    broadcastWorkItemsMutated(auth.user?.id, `/contracts/${row.baseVersionId}/signed-changes/${row.id}/withdraw`);
+    toastSuccess("已撤回补充协议，转为草稿可修改后重提或放弃");
+    await reload(token, versionId);
+  } catch (cause) {
+    if (token === generation) withdrawError.value = formatUnknownApiError(cause, "撤回补充协议失败");
+  } finally {
+    if (token === generation) withdrawBusy.value = false;
+  }
+}
+
+function chooseEditDraft(row: SignedContractChange) {
+  reviewTarget.value = undefined;
+  editingDraftTarget.value = row;
+  summary.value = row.summary;
+  delta.value = row.amountDeltaYuan;
+  agreement.value = row.paymentAgreementText ?? "";
+  files.value = [];
+  uploadedFile.value = undefined;
+  error.value = "";
+}
+
+function cancelEditDraft() {
+  editingDraftTarget.value = undefined;
+  summary.value = "";
+  delta.value = "0";
+  agreement.value = "";
+  files.value = [];
+  uploadedFile.value = undefined;
+  error.value = "";
+}
+
+async function saveDraftChanges(resubmitAfterSave: boolean) {
+  const row = editingDraftTarget.value;
+  if (!row || busy.value) return;
+  const changeSummary = summary.value.trim();
+  const paymentAgreementText = agreement.value.trim();
+  if (!changeSummary) {
+    error.value = "请填写补充协议变更说明";
+    return;
+  }
+  let amountDeltaYuan: string | null;
+  try {
+    amountDeltaYuan = normalizeBusinessAmount(delta.value.trim(), { allowNegative: true });
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "请输入有效的增减金额");
+    return;
+  }
+  if (amountDeltaYuan === null) {
+    error.value = "请输入增减金额";
+    return;
+  }
+  busy.value = true;
+  error.value = "";
+  const token = generation;
+  const versionId = props.versionId;
+  try {
+    const source = files.value[0]?.raw;
+    let nextFileId: string | undefined;
+    if (source) {
+      nextFileId = uploadedFile.value?.source === source
+        ? uploadedFile.value.id
+        : (await uploadPrivateFile(source, source.name)).id;
+      if (token !== generation) return;
+      uploadedFile.value = { source, id: nextFileId };
+    }
+    const payload = {
+      ...(nextFileId ? { fileId: nextFileId } : {}),
+      summary: changeSummary,
+      amountDeltaYuan,
+      paymentAgreementText: paymentAgreementText || null
+    };
+    if (resubmitAfterSave) {
+      await resubmitSignedContractChangeDraftWithCapability(row.baseVersionId, row.id, payload);
+      broadcastWorkItemsMutated(auth.user?.id, `/contracts/${row.baseVersionId}/signed-changes/${row.id}/resubmit`);
+      toastSuccess("补充协议草稿已重新提交合同部主管复核");
+    } else {
+      await updateSignedContractChangeDraftWithCapability(row.baseVersionId, row.id, payload);
+      toastSuccess("补充协议草稿已保存");
+    }
+    if (token !== generation) return;
+    cancelEditDraft();
+    await reload(token, versionId);
+  } catch (cause) {
+    if (token === generation) {
+      error.value = formatUnknownApiError(cause, resubmitAfterSave ? "重新提交补充协议失败" : "保存补充协议草稿失败");
+    }
+  } finally {
+    if (token === generation) busy.value = false;
+  }
+}
+
+async function resubmitDraftDirect(row: SignedContractChange) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  const token = generation;
+  const versionId = props.versionId;
+  try {
+    await resubmitSignedContractChangeDraftWithCapability(row.baseVersionId, row.id, {});
+    if (token !== generation) return;
+    broadcastWorkItemsMutated(auth.user?.id, `/contracts/${row.baseVersionId}/signed-changes/${row.id}/resubmit`);
+    toastSuccess("补充协议草稿已重新提交合同部主管复核");
+    await reload(token, versionId);
+  } catch (cause) {
+    if (token === generation) error.value = formatUnknownApiError(cause, "重新提交补充协议失败");
+  } finally {
+    if (token === generation) busy.value = false;
+  }
+}
+
+async function abandonDraft(row: SignedContractChange) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  const token = generation;
+  const versionId = props.versionId;
+  try {
+    await abandonSignedContractChangeDraftWithCapability(row.baseVersionId, row.id, {});
+    if (token !== generation) return;
+    if (editingDraftTarget.value?.id === row.id) cancelEditDraft();
+    toastSuccess("补充协议草稿已放弃");
+    await reload(token, versionId);
+  } catch (cause) {
+    if (token === generation) error.value = formatUnknownApiError(cause, "放弃补充协议草稿失败");
+  } finally {
+    if (token === generation) busy.value = false;
+  }
 }
 
 async function submit() {

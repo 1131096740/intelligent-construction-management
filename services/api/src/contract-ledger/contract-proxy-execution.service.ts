@@ -61,7 +61,7 @@ export class ContractProxyExecutionService {
    })
   ]);
   if([normal,external,entries].some(r=>r.length>1000))throw new BadRequestException("项目代付范围过大，请按原业务台账核对后缩小范围");
-  return {canPrepare,canReview:roles.includes("finance_director"),observations:observations.map(o=>({value:o.id,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"入账":"出账"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`})),requests:requests.map(r=>({id:r.id,label:r.code,sourceRef:`settlement:${r.settlementId}`,remainingCents:((r.approvedAmountCents??r.requestedAmountCents)-r.paidAmountCents).toString()})),sources:[...normal.map(s=>({value:`settlement:${s.id}`,label:`表内/原结算 · ${s.code}`})),...external.map(s=>({value:`affiliate_settlement:${s.ledgerId}`,label:`表外结算 · ${s.periodLabel}`}))],payers:payers.map(p=>({value:payerKey(p),label:p.name})),entries:entries.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director")}))};
+  return {canPrepare,canReview:roles.includes("finance_director"),observations:observations.map(o=>({value:o.id,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"入账":"出账"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`})),requests:requests.map(r=>({id:r.id,label:r.code,sourceRef:`settlement:${r.settlementId}`,remainingCents:((r.approvedAmountCents??r.requestedAmountCents)-r.paidAmountCents).toString()})),sources:[...normal.map(s=>({value:`settlement:${s.id}`,label:`表内/原结算 · ${s.code}`})),...external.map(s=>({value:`affiliate_settlement:${s.ledgerId}`,label:`表外结算 · ${s.periodLabel}`}))],payers:payers.map(p=>({value:payerKey(p),label:p.name})),entries:entries.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director"),canWithdraw:r.status==="pending_confirm"&&r.recordedByUserId===actor,canEditDraft:r.status==="draft"&&r.recordedByUserId===actor,canResubmit:r.status==="draft"&&r.recordedByUserId===actor,canAbandon:r.status==="draft"&&r.recordedByUserId===actor}))};
  });}
  async prepare(actor:string,input:PrepareProxyExecution){
   if(!input||typeof input.projectId!=="string"||typeof input.sourceRef!=="string"||typeof input.evidenceFileId!=="string"||typeof input.actualPayerKey!=="string"||typeof input.reason!=="string"||!input.reason.trim()||input.reason.length>2000||typeof input.bankReference!=="string"||!input.bankReference.trim()||input.bankReference.length>160||typeof input.idempotencyKey!=="string"||!input.idempotencyKey.trim()||!["payment","refund","repayment"].includes(input.entryKind))throw new BadRequestException("请完整填写代付、退款或归还依据与银行流水");
@@ -272,6 +272,143 @@ export class ContractProxyExecutionService {
   },{timeout:30000});
   if(result.status==="returned")void this.rejectionNotifications?.afterCommit();
   return result;
+ }
+ async withdraw(actor:string,id:string,input?:{reason?:string}){
+  const reason=input?.reason?.trim()||null;
+  return this.prisma.$transaction(async tx=>{
+   const initial=await tx.contractProxyExecution.findUnique({where:{id}});if(!initial)throw new NotFoundException("代付记录不存在");
+   await this.funding.lockFundingContext(tx,initial.projectId);
+   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractProxyExecution" WHERE "id" = ${id} FOR UPDATE`);
+   const row=await tx.contractProxyExecution.findUniqueOrThrow({where:{id}});
+   if(row.recordedByUserId!==actor)throw new ForbiddenException("仅原提交人可以撤回待确认的代付及往来记录");
+   if(row.status!=="pending_confirm")throw new ConflictException("该代付及往来记录已处理或状态已变化，无法撤回");
+   await tx.contractProxyExecution.update({where:{id},data:{status:"draft"}});
+   await this.audit.record(tx,{actorUserId:actor,action:"contract.proxy_execution.withdraw",businessType:"contract_proxy_execution",businessId:id,metadata:{projectId:row.projectId,entryKind:row.entryKind,reason}});
+   return {id,status:"draft" as const};
+  });
+ }
+ async updateDraft(actor:string,id:string,input:{receivingBankObservationId?:string|null;bankObservationId?:string|null;allocations?:Array<{sourceRef:string;amountCents:string}>;sourceRef?:string;entryKind?:"payment"|"refund"|"repayment";originalId?:string|null;amountCents?:string;occurredAt?:string;actualPayerKey?:string;bankReference?:string;evidenceFileId?:string;reason?:string;paymentRequestId?:string|null}){
+  return this.saveDraftOrResubmit(actor,id,input,false);
+ }
+ async resubmitDraft(actor:string,id:string,input?:{receivingBankObservationId?:string|null;bankObservationId?:string|null;allocations?:Array<{sourceRef:string;amountCents:string}>;sourceRef?:string;entryKind?:"payment"|"refund"|"repayment";originalId?:string|null;amountCents?:string;occurredAt?:string;actualPayerKey?:string;bankReference?:string;evidenceFileId?:string;reason?:string;paymentRequestId?:string|null}){
+  const result=await this.saveDraftOrResubmit(actor,id,input??{},true);
+  void this.notifications?.afterCommit();
+  return result;
+ }
+ private async saveDraftOrResubmit(actor:string,id:string,input:{receivingBankObservationId?:string|null;bankObservationId?:string|null;allocations?:Array<{sourceRef:string;amountCents:string}>;sourceRef?:string;entryKind?:"payment"|"refund"|"repayment";originalId?:string|null;amountCents?:string;occurredAt?:string;actualPayerKey?:string;bankReference?:string;evidenceFileId?:string;reason?:string;paymentRequestId?:string|null},resubmit:boolean){
+  return this.prisma.$transaction(async tx=>{
+   const initial=await tx.contractProxyExecution.findUnique({where:{id}});if(!initial)throw new NotFoundException("代付记录不存在");
+   await this.authorize(tx,actor,initial.projectId);
+   await lockEconomicProject(tx,initial.projectId);
+   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractProxyExecution" WHERE "id" = ${id} FOR UPDATE`);
+   const row=await tx.contractProxyExecution.findUniqueOrThrow({where:{id}});
+   if(row.recordedByUserId!==actor)throw new ForbiddenException("仅原提交人可以编辑或重提该代付及往来草稿");
+   if(row.status!=="draft")throw new ConflictException("仅草稿状态的代付及往来记录可编辑或重提");
+   const entryKind=(input.entryKind??row.entryKind) as "payment"|"refund"|"repayment";
+   let sourceRef=input.sourceRef!==undefined?input.sourceRef.trim():row.sourceRef;
+   const reason=input.reason!==undefined?input.reason.trim():row.reason;
+   const bankReference=input.bankReference!==undefined?input.bankReference.trim():row.bankReference;
+   const amount=input.amountCents!==undefined?money(input.amountCents,"实际金额"):row.amountCents;
+   const occurredAt=input.occurredAt!==undefined?new Date(input.occurredAt):row.occurredAt;
+   const actualPayerKeyInput=input.actualPayerKey!==undefined?input.actualPayerKey.trim():row.actualPayerKey;
+   const trimmedOriginalId=input.originalId!==undefined?(input.originalId?.trim()||""):(row.originalId??"");
+   let requestId=input.paymentRequestId!==undefined?(input.paymentRequestId?.trim()||null):row.paymentRequestId;
+   const bankObservationId=input.bankObservationId!==undefined?(input.bankObservationId?.trim()||undefined):(row.bankObservationId??undefined);
+   const receivingBankObservationId=input.receivingBankObservationId!==undefined?(input.receivingBankObservationId?.trim()||undefined):(row.receivingBankObservationId??undefined);
+   const existingSource=row.frozenSource as unknown as ProxySource;
+   const allocationsInput=input.allocations!==undefined?input.allocations:existingSource?.allocations?.map(a=>({sourceRef:a.sourceRef,amountCents:a.amountCents}));
+   if(!sourceRef||!reason||reason.length>2000||!bankReference||bankReference.length>160||!["payment","refund","repayment"].includes(entryKind))throw new BadRequestException("请完整填写代付、退款或归还依据与银行流水");
+   if(amount<=0n||Number.isNaN(occurredAt.getTime())||occurredAt>new Date())throw new BadRequestException("实际金额或收付日期无效");
+   if(entryKind==="payment"&&trimmedOriginalId)throw new BadRequestException("新的代付不能伪装成原款更正");
+   if(entryKind!=="payment"&&!trimmedOriginalId)throw new BadRequestException("退款或归还须关联原已确认代付款");
+   let source:ProxySource;
+   if(entryKind==="payment"){
+    if(requestId)await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${requestId} FOR UPDATE`);
+    const debt=await loadProxyDebt(tx,row.projectId,sourceRef);
+    const payer=(await proxyPayers(tx,row.projectId,occurredAt)).find(p=>payerKey(p)===actualPayerKeyInput);
+    if(!payer||payerKey(payer)===payerKey(debt.source.debtor))throw new BadRequestException("请选择与原债务人不同且在付款日期有效的实际出款主体；自付使用原付款入口");
+    if(!allocationsInput?.length&&amount>debt.amountCents-debt.paidCents)throw new ConflictException("代付超过原结算未清余额");
+    source={...debt.source,actualPayer:payer};
+    if(allocationsInput?.length){
+     const parts=normalizeProxyAllocations(allocationsInput,amount);
+     if(!parts.some(p=>p.sourceRef===sourceRef))throw new BadRequestException("首笔结算必须包含在本次核销分配中");
+     const allocations=[];
+     for(const part of parts){
+      const item=await loadProxyDebt(tx,row.projectId,part.sourceRef);
+      if(payerKey(item.source.debtor)!==payerKey(source.debtor)||payerKey(item.source.payee)!==payerKey(source.payee)||item.source.contractRelationship!==source.contractRelationship)throw new BadRequestException("一笔银行代付的多笔核销须属于同一债务主体及真实收款方；不同出款不得合并");
+      if(BigInt(part.amountCents)>item.amountCents-item.paidCents)throw new ConflictException("分配金额超过该笔结算未清余额");
+      allocations.push({...part,reference:item.source.reference});
+     }
+     source={...source,allocations,sourceRefs:allocations.map(a=>a.sourceRef),reference:allocations.map(a=>a.reference).join("、")};
+    }
+    if(requestId){
+     if(source.allocations&&source.allocations.length>1)throw new BadRequestException("单笔付款审批只能执行其批准结算，多笔已发生代付须逐项说明依据");
+     const request=await tx.paymentRequest.findFirst({where:{id:requestId,projectId:row.projectId,status:{in:["approved_pending_payment","partially_paid"]}}});
+     if(!request||request.remainingWithdrawnCents!=null||sourceRef!==`settlement:${request.settlementId}`||amount>(request.approvedAmountCents??request.requestedAmountCents)-request.paidAmountCents)throw new ConflictException("付款申请未批准、与原结算不符或超过尚未实付额度");
+     if(request.paymentSubjectType==="affiliate")source.approvedPayer={kind:"construction_enterprise",id:source.affiliate.businessPartyVersionId,name:source.affiliate.name};
+     else {if(!request.contractVersionId)throw new ConflictException("批准付款公司缺少关联合同版本");const version=await tx.contractVersion.findUniqueOrThrow({where:{id:request.contractVersionId}});if(!version.companyEntityIdSnapshot||!version.companyEntityNameSnapshot)throw new ConflictException("批准付款公司缺少冻结身份");source.approvedPayer={kind:"participating_company",id:version.companyEntityIdSnapshot,name:version.companyEntityNameSnapshot};}
+    }
+   }else{
+    const original=await tx.contractProxyExecution.findFirst({where:{id:trimmedOriginalId,projectId:row.projectId,status:"confirmed",entryKind:"payment"}});
+    if(!original)throw new BadRequestException("退款或归还须关联原已确认代付款");
+    if(sourceRef!==original.sourceRef)throw new BadRequestException("退款或归还关联的结算与原代付记录不一致");
+    if(requestId&&requestId!==(original.paymentRequestId??null))throw new BadRequestException("退款或归还关联的付款申请与原代付记录不一致");
+    if(businessDay(occurredAt)<businessDay(original.occurredAt))throw new BadRequestException("退款或归还日期不能早于原代付日期");
+    source=original.frozenSource as unknown as ProxySource;sourceRef=original.sourceRef;requestId=original.paymentRequestId??null;
+    if(entryKind==="refund"&&requestId){
+     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${requestId} FOR UPDATE`);
+     const request=await tx.paymentRequest.findFirst({where:{id:requestId,projectId:row.projectId}});
+     if(!request||sourceRef!==`settlement:${request.settlementId}`||!["approved_pending_payment","partially_paid","paid"].includes(request.status)||amount>request.paidAmountCents)throw new ConflictException("付款申请额度或状态已变化");
+    }
+    if(entryKind==="repayment"){if(source.debtor.kind==="participating_company"&&source.actualPayer.kind==="participating_company")throw new BadRequestException("公司间归还请通过公司互转申请，由董事长或总经理终审后执行");}
+    await this.assertReturnCapacity(tx,original.id,original.amountCents,amount);
+    if(source.allocations){
+     const parts=normalizeProxyAllocations(allocationsInput,amount);
+     const returns=await tx.contractProxyExecution.findMany({where:{originalId:original.id,status:"confirmed"}});
+     const allocations=parts.map(part=>{
+      const originalPart=source.allocations!.find(a=>a.sourceRef===part.sourceRef);
+      const used=returns.reduce((sum,r)=>sum+allocatedProxyAmount(r,part.sourceRef),0n);
+      if(!originalPart||BigInt(part.amountCents)+used>BigInt(originalPart.amountCents))throw new ConflictException("退款或归还分项超过原款该笔核销的未清金额");
+      return {...part,reference:originalPart.reference};
+     });
+     source={...source,allocations,sourceRefs:allocations.map(a=>a.sourceRef)};
+    }
+   }
+   const observation=await validateProxyBank(tx,source,entryKind,amount,occurredAt,bankObservationId,row.projectId);
+   const receivingObservation=await validateProxyReceivingBank(tx,source,entryKind,amount,occurredAt,receivingBankObservationId,row.projectId);
+   const nextEvidenceFileId=input.evidenceFileId!==undefined?input.evidenceFileId.trim():row.evidenceFileId;
+   let evidenceSha256=row.evidenceSha256;
+   if(nextEvidenceFileId!==row.evidenceFileId){
+    await acquireFileBusinessBindingTransactionLock(tx);
+    const file=await tx.fileObject.findUnique({where:{id:nextEvidenceFileId}});
+    if(!file||file.uploadedByUserId!==actor||file.storageStatus!=="active"||!file.contentSha256||await hasNonReceiptBusinessFileBinding(tx,[file.id]))throw new BadRequestException("请使用本人上传、有效且未重复绑定的付款凭证");
+    evidenceSha256=file.contentSha256;
+   }else{
+    const file=await tx.fileObject.findUnique({where:{id:row.evidenceFileId}});
+    if(!file||file.uploadedByUserId!==actor||file.storageStatus!=="active"||file.contentSha256!==row.evidenceSha256)throw new ConflictException("原付款凭证已变化，请重新上传");
+   }
+   const actualKey=entryKind==="repayment"?payerKey(source.debtor):entryKind==="refund"?payerKey(source.payee):payerKey(source.actualPayer);
+   const nextStatus=resubmit?"pending_confirm":"draft";
+   const fingerprint=createHash("sha256").update(JSON.stringify({projectId:row.projectId,sourceRef,entryKind,originalId:entryKind==="payment"?null:trimmedOriginalId,amountCents:amount.toString(),occurredAt:(observation?.occurredAt??occurredAt).toISOString(),actualPayerKey:actualKey,bankReference,evidenceFileId:nextEvidenceFileId,reason,paymentRequestId:requestId,actor})).digest("hex");
+   const updated=await tx.contractProxyExecution.update({where:{id},data:{sourceRef,entryKind,originalId:entryKind==="payment"?null:trimmedOriginalId,amountCents:amount,occurredAt:observation?.occurredAt??occurredAt,bankObservationId:observation?.id??null,receivingBankObservationId:receivingObservation?.id??null,actualPayerKey:actualKey,bankReference,evidenceFileId:nextEvidenceFileId,evidenceSha256,reason,paymentRequestId:requestId,frozenSource:JSON.parse(JSON.stringify(source)),requestFingerprint:fingerprint,status:nextStatus}});
+   await this.audit.record(tx,{actorUserId:actor,action:resubmit?"contract.proxy_execution.resubmit":"contract.proxy_execution.update_draft",businessType:"contract_proxy_execution",businessId:id,metadata:{projectId:row.projectId,entryKind}});
+   if(resubmit)await this.notifications?.queue(tx,updated);
+   return {id:updated.id,status:updated.status};
+  });
+ }
+ async abandonDraft(actor:string,id:string,input?:{reason?:string}){
+  const reason=input?.reason?.trim()||null;
+  return this.prisma.$transaction(async tx=>{
+   const initial=await tx.contractProxyExecution.findUnique({where:{id}});if(!initial)throw new NotFoundException("代付记录不存在");
+   await this.funding.lockFundingContext(tx,initial.projectId);
+   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractProxyExecution" WHERE "id" = ${id} FOR UPDATE`);
+   const row=await tx.contractProxyExecution.findUniqueOrThrow({where:{id}});
+   if(row.recordedByUserId!==actor)throw new ForbiddenException("仅原提交人可以放弃该代付及往来草稿");
+   if(row.status!=="draft")throw new ConflictException("仅草稿状态的代付及往来记录可放弃");
+   await tx.contractProxyExecution.update({where:{id},data:{status:"abandoned"}});
+   await this.audit.record(tx,{actorUserId:actor,action:"contract.proxy_execution.abandon_draft",businessType:"contract_proxy_execution",businessId:id,metadata:{projectId:row.projectId,entryKind:row.entryKind,reason}});
+   return {id,status:"abandoned" as const};
+  });
  }
 }
 

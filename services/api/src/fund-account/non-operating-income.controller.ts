@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -20,7 +21,9 @@ import {
   RegisterNonOperatingIncomeDto,
   ResubmitNonOperatingIncomeDto,
   ReturnNonOperatingIncomeDto,
-  ReverseNonOperatingIncomeDto
+  ReverseNonOperatingIncomeDto,
+  UpdateNonOperatingIncomeDraftDto,
+  WithdrawNonOperatingIncomeDto
 } from "./non-operating-income.dto";
 import { NonOperatingIncomeService } from "./non-operating-income.service";
 
@@ -109,6 +112,26 @@ export class NonOperatingIncomeController {
     @Body() body: ReturnNonOperatingIncomeDto
   ) {
     return this.incomes.returnRecord(actor.id, id, body);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawNonOperatingIncomeDto = new WithdrawNonOperatingIncomeDto()
+  ) {
+    return this.incomes.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  updateDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UpdateNonOperatingIncomeDraftDto
+  ) {
+    return this.incomes.updateDraft(actor.id, id, body);
   }
 
   @Post(":id/resubmit")

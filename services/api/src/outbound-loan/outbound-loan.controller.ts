@@ -31,8 +31,10 @@ import {
   ReturnOutboundLoanBackfillDto,
   ReverseOutboundLoanBackfillDto,
   ReverseOutboundLoanDisbursementDto,
+  SaveOutboundLoanBackfillDraftDto,
   SaveOutboundLoanDraftDto,
-  UploadDisbursementVoucherDto
+  UploadDisbursementVoucherDto,
+  WithdrawOutboundLoanBackfillDto
 } from "./outbound-loan.dto";
 import { OutboundLoanService } from "./outbound-loan.service";
 
@@ -230,6 +232,26 @@ export class OutboundLoanController {
     @Body() body: ReturnOutboundLoanBackfillDto
   ) {
     return this.outboundLoans.returnBackfill(actor.id, id, body);
+  }
+
+  @Post("backfills/:id/withdraw")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  withdrawBackfill(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawOutboundLoanBackfillDto
+  ) {
+    return this.outboundLoans.withdrawBackfill(actor.id, id, body);
+  }
+
+  @Patch("backfills/:id/draft")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  saveBackfillDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: SaveOutboundLoanBackfillDraftDto
+  ) {
+    return this.outboundLoans.saveBackfillDraft(actor.id, id, body);
   }
 
   @Post("backfills/:id/resubmit")

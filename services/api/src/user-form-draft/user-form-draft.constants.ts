@@ -5,7 +5,15 @@ export const USER_FORM_DRAFT_FORM_KEYS = [
   "offline_paid_backfill",
   "payment_request",
   "project_fund_plan",
-  "temporary_contract_advance"
+  "temporary_contract_advance",
+  "company_pool_receipt",
+  "principal_repayment_backfill",
+  "bank_fee",
+  "contract_legacy_debt_offset",
+  "outbound_loan",
+  "outbound_loan_repayment",
+  "outbound_loan_backfill",
+  "loan_bilateral_offset"
 ] as const;
 
 export type UserFormDraftFormKey = (typeof USER_FORM_DRAFT_FORM_KEYS)[number];
@@ -60,6 +68,54 @@ export const USER_FORM_DRAFT_FORM_META: Readonly<
     label: "待补合同暂付款草稿",
     buildTargetPath: (draftId) =>
       `/待补合同暂付款?draftId=${encodeURIComponent(draftId)}`
+  },
+  company_pool_receipt: {
+    formKey: "company_pool_receipt",
+    label: "统筹资金入账草稿",
+    buildTargetPath: (draftId) =>
+      `/资金账户/统筹资金入账/新建?draftId=${encodeURIComponent(draftId)}`
+  },
+  principal_repayment_backfill: {
+    formKey: "principal_repayment_backfill",
+    label: "已归还本金补录草稿",
+    buildTargetPath: (draftId) =>
+      `/资金账户/已归还本金补录/新建?draftId=${encodeURIComponent(draftId)}`
+  },
+  bank_fee: {
+    formKey: "bank_fee",
+    label: "银行扣费草稿",
+    buildTargetPath: (draftId) =>
+      `/资金账户/银行扣费/新建?draftId=${encodeURIComponent(draftId)}`
+  },
+  contract_legacy_debt_offset: {
+    formKey: "contract_legacy_debt_offset",
+    label: "老项目旧欠抵扣草稿",
+    buildTargetPath: (draftId) =>
+      `/合同管理/老项目旧欠抵扣/新建?draftId=${encodeURIComponent(draftId)}`
+  },
+  outbound_loan: {
+    formKey: "outbound_loan",
+    label: "对外出借草稿",
+    buildTargetPath: (draftId) =>
+      `/借款总台账/对外出借/新建?draftId=${encodeURIComponent(draftId)}`
+  },
+  outbound_loan_repayment: {
+    formKey: "outbound_loan_repayment",
+    label: "收回本金草稿",
+    buildTargetPath: (draftId) =>
+      `/借款总台账/收回本金/新建?draftId=${encodeURIComponent(draftId)}`
+  },
+  outbound_loan_backfill: {
+    formKey: "outbound_loan_backfill",
+    label: "补录已出借草稿",
+    buildTargetPath: (draftId) =>
+      `/借款总台账/补录已出借/新建?draftId=${encodeURIComponent(draftId)}`
+  },
+  loan_bilateral_offset: {
+    formKey: "loan_bilateral_offset",
+    label: "双向互抵草稿",
+    buildTargetPath: (draftId) =>
+      `/借款总台账/双向互抵/新建?draftId=${encodeURIComponent(draftId)}`
   }
 });
 

@@ -28,14 +28,19 @@ import {
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
 import CashRestrictionEntryActions from "./components/CashRestrictionEntryActions.vue";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  abandonNecessaryExpenseReserveEntry,
   deleteNecessaryExpenseReserveDraft,
   fetchNecessaryExpenseReserveCapabilities,
   fetchNecessaryExpenseReserveWorkbench,
   saveNecessaryExpenseReserveDraft,
   transitionNecessaryExpenseReserve,
+  withdrawNecessaryExpenseReserveEntry,
   type NecessaryExpenseReserveCapabilities,
   type NecessaryExpenseReserveEntryReadModel,
   type NecessaryExpenseReserveReadModel
@@ -127,9 +132,12 @@ const sortQueryParam = computed(() =>
 );
 const draftVisible = ref(false);
 const actionVisible = ref(false);
+const withdrawVisible = ref(false);
+const withdrawErrorMessage = ref("");
 const evidenceFiles = ref<Array<{ raw?: File; name?: string }>>([]);
 const editingEntry = ref<NecessaryExpenseReserveEntryReadModel | null>(null);
 const actionEntry = ref<NecessaryExpenseReserveEntryReadModel | null>(null);
+const withdrawEntryTarget = ref<NecessaryExpenseReserveTableRow | null>(null);
 const pendingAction = ref<"submit" | "attest" | "confirm" | "return">("submit");
 
 const draft = reactive({
@@ -210,7 +218,8 @@ const selectedProjectName = computed(
 const rows = computed(() =>
   buildNecessaryExpenseReserveRows(reserves.value, capabilities.value, {
     projectName: selectedProjectName.value,
-    profile: profile.value
+    profile: profile.value,
+    currentUserId: auth.user?.id
   })
 );
 const selectedEntryId = ref("");
@@ -347,11 +356,108 @@ watch(routeRecordId, (nextRecordId) => {
 
 function selectEntryAction(
   row: typeof rows.value[number],
-  action: "edit" | "increase" | "submit" | "attest" | "confirm" | "return"
+  action: "edit" | "increase" | "submit" | "withdraw" | "abandon" | "attest" | "confirm" | "return"
 ) {
   if (action === "edit") openEdit(row);
   else if (action === "increase") openIncrease(reserves.value.find((item) => item.id === row.reserveId)!);
+  else if (action === "withdraw") openWithdrawDialog(row);
+  else if (action === "abandon") void handleAbandonEntry(row);
   else openAction(row, action);
+}
+
+function statusTagTheme(
+  status: NecessaryExpenseReserveEntryReadModel["status"]
+): "success" | "danger" | "warning" | "default" {
+  if (status === "confirmed") return "success";
+  if (status === "returned") return "danger";
+  if (status === "abandoned" || status === "cancelled") return "default";
+  return "warning";
+}
+
+function broadcastWorkItemsSync() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+  }
+}
+
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = withdrawEntryTarget.value;
+  if (!row) return [];
+  return [
+    { label: "业务编号", value: `${row.businessCode} · 第 ${row.sequenceNo} 笔` },
+    { label: "事项名称", value: row.title || "—" },
+    { label: "金额（元）", value: formatCentsDisplay(row.amountCents), emphasis: true }
+  ];
+});
+
+function openWithdrawDialog(row: NecessaryExpenseReserveTableRow) {
+  withdrawErrorMessage.value = "";
+  withdrawEntryTarget.value = row;
+  withdrawVisible.value = true;
+}
+
+async function withdrawNecessaryExpenseReserveEntryWithCapability(
+  entryId: string,
+  payload: Parameters<typeof withdrawNecessaryExpenseReserveEntry>[1]
+) {
+  const capability = await fetchNecessaryExpenseReserveCapabilities(selectedProjectId.value);
+  const operationAllowed = capability.prepare;
+  if (!operationAllowed) throw new Error("当前岗位没有撤回收尾与质保预留金权限");
+  return withdrawNecessaryExpenseReserveEntry(entryId, payload);
+}
+
+async function abandonNecessaryExpenseReserveEntryWithCapability(
+  entryId: string,
+  payload: Parameters<typeof abandonNecessaryExpenseReserveEntry>[1]
+) {
+  const capability = await fetchNecessaryExpenseReserveCapabilities(selectedProjectId.value);
+  const operationAllowed = capability.prepare;
+  if (!operationAllowed) throw new Error("当前岗位没有放弃收尾与质保预留金草稿权限");
+  return abandonNecessaryExpenseReserveEntry(entryId, payload);
+}
+
+async function confirmWithdrawEntry(reason: string) {
+  const row = withdrawEntryTarget.value;
+  if (!row || submitting.value) return;
+  withdrawErrorMessage.value = "";
+  submitting.value = true;
+  try {
+    await withdrawNecessaryExpenseReserveEntryWithCapability(row.id, {
+      expectedRevision: row.revision,
+      expectedFingerprint: row.fingerprint,
+      idempotencyKey: crypto.randomUUID(),
+      ...(reason ? { reason } : {})
+    });
+    withdrawVisible.value = false;
+    withdrawEntryTarget.value = null;
+    await loadWorkbench();
+    broadcastWorkItemsSync();
+    await toastSuccess("收尾与质保预留金已撤回至草稿，可修改后重新提交或放弃");
+  } catch (error) {
+    withdrawErrorMessage.value = formatUnknownApiError(error, "撤回收尾与质保预留金失败");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function handleAbandonEntry(row: NecessaryExpenseReserveEntryReadModel) {
+  if (submitting.value) return;
+  submitting.value = true;
+  errorMessage.value = "";
+  try {
+    await abandonNecessaryExpenseReserveEntryWithCapability(row.id, {
+      expectedRevision: row.revision,
+      expectedFingerprint: row.fingerprint,
+      idempotencyKey: crypto.randomUUID()
+    });
+    await loadWorkbench();
+    broadcastWorkItemsSync();
+    await toastSuccess("收尾与质保预留金草稿已放弃");
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "放弃收尾与质保预留金草稿失败");
+  } finally {
+    submitting.value = false;
+  }
 }
 
 const actionTitle = computed(() => ({
@@ -943,7 +1049,7 @@ async function sha256File(file: File) {
             <t-tag
               size="small"
               variant="light"
-              :theme="row.status === 'confirmed' ? 'success' : row.status === 'returned' ? 'danger' : 'warning'"
+              :theme="statusTagTheme(row.status)"
             >
               {{ necessaryExpenseReserveStatusLabels[row.status as keyof typeof necessaryExpenseReserveStatusLabels] }}
             </t-tag>
@@ -1028,7 +1134,7 @@ async function sha256File(file: File) {
       :title="selectedRow ? `收尾与质保预留金：${selectedRow.title || selectedRow.businessCode}` : '收尾与质保预留金详情'"
       :business-code="selectedRow?.businessCode"
       :status-label="selectedRow ? necessaryExpenseReserveStatusLabels[selectedRow.status] : ''"
-      :status-tone="selectedRow?.status === 'confirmed' ? 'success' : selectedRow?.status === 'returned' ? 'danger' : 'warning'"
+      :status-tone="selectedRow ? statusTagTheme(selectedRow.status) : 'default'"
       back-label="返回收尾与质保预留金台账"
       @close="closeEntryDetail"
     >
@@ -1099,9 +1205,9 @@ async function sha256File(file: File) {
         :message="draftErrorMessage"
       />
       <t-form label-align="top" class="draft-form">
-        <t-form-item label="业务编号" required-mark><t-input v-model="draft.businessCode" placeholder="例如 ZY-202612-001" /></t-form-item>
+        <t-form-item label="业务编号" required-mark><t-input v-model="draft.businessCode" :disabled="Boolean(draft.entryId)" placeholder="例如 ZY-202612-001" /></t-form-item>
         <t-form-item label="准备原因类型" required-mark>
-          <t-select v-model="draft.reasonKind" :options="[
+          <t-select v-model="draft.reasonKind" :disabled="Boolean(draft.entryId)" :options="[
             { value: 'warranty_or_remediation', label: '质保、返修或缺陷整改' },
             { value: 'legal_or_compliance', label: '法律、合规或行政事项' },
             { value: 'mandatory_closeout', label: '项目收尾必要支出' },
@@ -1112,12 +1218,13 @@ async function sha256File(file: File) {
         <t-form-item label="资金当前持有主体" required-mark>
           <t-select
             :value="`${draft.fundHolderKind}:${draft.fundHolderId}`"
+            :disabled="Boolean(draft.entryId)"
             :options="holderOptions"
             @change="(value: unknown) => chooseHolder(String(value))"
           />
         </t-form-item>
         <t-form-item label="本次变化" required-mark>
-          <t-select v-model="draft.entryKind" :disabled="!draft.reserveId" :options="[
+          <t-select v-model="draft.entryKind" :disabled="!draft.reserveId || Boolean(draft.entryId)" :options="[
             { value: 'establish', label: '建立准备' },
             { value: 'increase', label: '增加准备' },
             { value: 'release', label: '释放准备' },
@@ -1125,7 +1232,7 @@ async function sha256File(file: File) {
           ]" />
         </t-form-item>
         <t-form-item v-if="draft.entryKind === 'release' || draft.entryKind === 'technical_reversal'" label="所调整的已确认准备" required-mark>
-          <t-select v-model="draft.adjustsEntryId" :options="confirmedIncreaseOptions" />
+          <t-select v-model="draft.adjustsEntryId" :disabled="Boolean(draft.entryId)" :options="confirmedIncreaseOptions" />
         </t-form-item>
         <t-form-item label="金额（元）" required-mark>
           <JgMoneyInput
@@ -1138,11 +1245,12 @@ async function sha256File(file: File) {
         <t-form-item label="依据类型" required-mark>
           <t-select
             v-model="draft.basisKind"
+            :disabled="Boolean(draft.entryId)"
             :options="basisKindOptions"
             placeholder="请选择依据类型"
           />
         </t-form-item>
-        <t-form-item label="关联业务单号（没有可留空，以所传附件为准）"><t-input v-model="draft.basisBusinessIdOrEvidenceSha256" placeholder="选填" /></t-form-item>
+        <t-form-item label="关联业务单号（没有可留空，以所传附件为准）"><t-input v-model="draft.basisBusinessIdOrEvidenceSha256" :disabled="Boolean(draft.entryId)" placeholder="选填" /></t-form-item>
         <t-form-item label="依据摘要" required-mark class="draft-form__full"><t-textarea v-model="draft.basisSummary" placeholder="请简述预留依据与核对要点" /></t-form-item>
         <t-form-item label="本次登记原因" required-mark class="draft-form__full"><t-textarea v-model="draft.reason" placeholder="请说明本次建立或调整预留金的原因" /></t-form-item>
         <t-form-item label="上传依据附件（合同/凭证/照片）" required-mark class="draft-form__full">
@@ -1161,6 +1269,19 @@ async function sha256File(file: File) {
       :require-reason="pendingAction === 'return'"
       @confirm="executeAction"
       @cancel="actionErrorMessage = ''"
+    />
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawVisible"
+      title="撤回收尾与质保预留金"
+      :facts="withdrawFacts"
+      extra-hint="撤回后记录将落回草稿态，可修改金额、说明或依据后重新提交，或直接放弃。"
+      :loading="submitting"
+      :error="withdrawErrorMessage"
+      confirm-text="确认撤回"
+      cancel-text="暂不撤回"
+      @confirm="confirmWithdrawEntry"
+      @cancel="withdrawErrorMessage = ''"
     />
   </section>
 </template>

@@ -1,12 +1,16 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
 import { IsNotEmpty, IsString } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import {
+  AbandonPaymentCorrectionDto,
   ConfirmPaymentCorrectionDto,
   RejectPaymentCorrectionDto,
-  RequestPaymentCorrectionDto
+  RequestPaymentCorrectionDto,
+  ResubmitPaymentCorrectionDto,
+  UpdatePaymentCorrectionDraftDto,
+  WithdrawPaymentCorrectionDto
 } from "./dto/request-payment-correction.dto";
 import { RecordPaymentRefundDto } from "./dto/record-payment-refund.dto";
 import { PaymentCorrectionService } from "./payment-correction.service";
@@ -83,6 +87,42 @@ export class PaymentFinancialController {
     @Body() input: RejectPaymentCorrectionDto
   ) {
     return this.corrections.reject(correctionId, actor.id, input);
+  }
+
+  @Post("corrections/:correctionId/withdraw")
+  withdrawCorrection(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("correctionId", new ParseUUIDPipe({ version: "4" })) correctionId: string,
+    @Body() input: WithdrawPaymentCorrectionDto
+  ) {
+    return this.corrections.withdraw(correctionId, actor.id, input);
+  }
+
+  @Patch("corrections/:correctionId/draft")
+  updateCorrectionDraft(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("correctionId", new ParseUUIDPipe({ version: "4" })) correctionId: string,
+    @Body() input: UpdatePaymentCorrectionDraftDto
+  ) {
+    return this.corrections.updateDraft(correctionId, actor.id, input);
+  }
+
+  @Post("corrections/:correctionId/resubmit")
+  resubmitCorrectionDraft(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("correctionId", new ParseUUIDPipe({ version: "4" })) correctionId: string,
+    @Body() input: ResubmitPaymentCorrectionDto
+  ) {
+    return this.corrections.resubmit(correctionId, actor.id, input);
+  }
+
+  @Post("corrections/:correctionId/abandon")
+  abandonCorrectionDraft(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("correctionId", new ParseUUIDPipe({ version: "4" })) correctionId: string,
+    @Body() input: AbandonPaymentCorrectionDto
+  ) {
+    return this.corrections.abandon(correctionId, actor.id, input);
   }
 
   @Get("entry/capability")

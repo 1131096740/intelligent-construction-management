@@ -3,6 +3,7 @@ import { extractApiErrorMessage, extractResponseRequestId } from "./error-messag
 
 export type FundReceiptOpeningTreatment = "post_opening_add" | "included_in_opening";
 export type FundReceiptStatus =
+  | "draft"
   | "pending_review"
   | "returned"
   | "confirmed"
@@ -84,9 +85,31 @@ export interface ReturnFundAdvanceInput {
   returnReason: string;
 }
 
+export interface WithdrawFundAdvanceInput {
+  expectedRevision?: number;
+  reason?: string;
+  note?: string;
+}
+
+export interface UpdateFundAdvanceDraftInput {
+  expectedRevision?: number;
+  scopeKey: string;
+  openingTreatment?: FundReceiptOpeningTreatment;
+  contributorKind: FundAdvanceContributorKind;
+  contributorId?: string | null;
+  contributorName?: string | null;
+  projectId?: string | null;
+  amountYuan: string;
+  receivedOn: string;
+  evidenceReference: string;
+  evidenceFileId?: string | null;
+  note?: string | null;
+}
+
 export interface CancelFundAdvanceInput {
-  expectedRevision: number;
-  cancelReason: string;
+  expectedRevision?: number;
+  cancelReason?: string;
+  reason?: string;
 }
 
 export interface ReverseFundAdvanceInput {
@@ -161,6 +184,8 @@ export interface FundAdvanceRecord {
   reversalReason: string | null;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -349,6 +374,34 @@ export async function returnFundAdvance(
       body: JSON.stringify(input)
     }),
     "垫资/借款退回失败，请刷新后重试"
+  );
+}
+
+export async function withdrawFundAdvance(
+  id: string,
+  input: WithdrawFundAdvanceInput = {}
+): Promise<FundAdvanceRecord> {
+  return result<FundAdvanceRecord>(
+    await apiFetch(`/fund-account-advance-receipts/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "垫资/借款撤回失败，请刷新后重试"
+  );
+}
+
+export async function updateFundAdvanceDraft(
+  id: string,
+  input: UpdateFundAdvanceDraftInput
+): Promise<FundAdvanceRecord> {
+  return result<FundAdvanceRecord>(
+    await apiFetch(`/fund-account-advance-receipts/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "垫资/借款草稿保存失败，请核对后重试"
   );
 }
 

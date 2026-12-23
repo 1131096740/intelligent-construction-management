@@ -119,6 +119,17 @@
       <div v-if="latestFinalProfitSubmission" class="submitted-decision">
         <strong>待高管确认：最终盈亏第 {{ latestFinalProfitSubmission.revision }} 版</strong>
         <span>财务已于 {{ formatDateTime(latestFinalProfitSubmission.submittedAt) }} 提交；高管只能确认本次提交内容。</span>
+        <div v-if="latestFinalProfitSubmission.canWithdraw" class="stage-actions">
+          <t-button
+            size="small"
+            theme="warning"
+            variant="outline"
+            :disabled="busyAction !== ''"
+            @click="openWithdrawSubmissionDialog(latestFinalProfitSubmission)"
+          >
+            撤回至草稿
+          </t-button>
+        </div>
       </div>
 
       <section
@@ -219,6 +230,17 @@
         <div v-if="latestDistributionSubmission" class="submitted-decision">
           <strong>待高管确认：公司分配第 {{ latestDistributionSubmission.revision }} 版</strong>
           <span>财务已于 {{ formatDateTime(latestDistributionSubmission.submittedAt) }} 提交；高管只能确认本次提交内容。</span>
+          <div v-if="latestDistributionSubmission.canWithdraw" class="stage-actions">
+            <t-button
+              size="small"
+              theme="warning"
+              variant="outline"
+              :disabled="busyAction !== ''"
+              @click="openWithdrawSubmissionDialog(latestDistributionSubmission)"
+            >
+              撤回至草稿
+            </t-button>
+          </div>
         </div>
         <div
           v-if="visibleDistribution && isMobile"
@@ -296,6 +318,18 @@
       @cancel="closeActionConfirm"
       @confirm="confirmPendingCloseAction"
     />
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      :title="withdrawTarget?.decisionKind === 'distribution' ? '撤回公司盈亏分配提交' : '撤回最终盈亏确认提交'"
+      :facts="withdrawDialogFacts"
+      extra-hint="撤回后高管将无法再确认该提交版本，原填报依据与分配方案将回填至草稿表单，您可修改后重新提交或放弃本次编辑。"
+      :loading="busyAction === 'withdraw'"
+      :error="withdrawDialogError"
+      confirm-text="确认撤回"
+      cancel-text="继续等待确认"
+      @confirm="handleWithdrawSubmissionConfirm"
+    />
   </section>
 </template>
 
@@ -305,6 +339,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useMobileViewport } from "../../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../../components/ApprovalWithdrawDialog.vue";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
 import {
@@ -324,7 +359,9 @@ import {
   submitProjectProfitDistribution,
   postTemporaryProfitDistribution,
   fetchProjectCloseProfitWorkbench,
+  withdrawProjectCloseSubmission,
   type ProjectCloseAction,
+  type ProjectCloseDecisionSubmissionReadModel,
   type ProjectCloseDistributionLineReadModel,
   type ProjectCloseProfitWorkbenchReadModel,
   type ProjectCloseStageStatus
@@ -363,6 +400,75 @@ type PendingCloseConfirmation =
   | { kind: "temporary_distribution" };
 const pendingCloseAction = ref<PendingCloseConfirmation | null>(null);
 const confirmDialogError = ref("");
+const withdrawDialogVisible = ref(false);
+const withdrawTarget = ref<ProjectCloseDecisionSubmissionReadModel | null>(null);
+const withdrawDialogError = ref("");
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const target = withdrawTarget.value;
+  if (!target) return [];
+  return [
+    {
+      label: "提交类型",
+      value: target.decisionKind === "distribution" ? "公司盈亏分配" : "最终盈亏确认",
+      emphasis: true
+    },
+    { label: "版本号", value: `第 ${target.revision} 版` },
+    { label: "提交时间", value: formatDateTime(target.submittedAt) }
+  ];
+});
+
+function openWithdrawSubmissionDialog(submission: ProjectCloseDecisionSubmissionReadModel) {
+  if (!submission.canWithdraw || busyAction.value) return;
+  withdrawTarget.value = submission;
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function withdrawProjectCloseSubmissionWithCapability(
+  projectId: string,
+  submissionId: string,
+  reason: string
+) {
+  const capability = await fetchProjectCloseProfitWorkbench(projectId);
+  const operationAllowed = capability.canReconcileImpacts;
+  if (!operationAllowed) throw new Error("当前用户不能撤回项目收口与分润提交单");
+  return withdrawProjectCloseSubmission(projectId, submissionId, reason);
+}
+
+async function handleWithdrawSubmissionConfirm(reason: string) {
+  const target = withdrawTarget.value;
+  if (!target || busyAction.value) return;
+  busyAction.value = "withdraw";
+  withdrawDialogError.value = "";
+  message.value = "";
+  try {
+    await withdrawProjectCloseSubmissionWithCapability(props.projectId, target.id, reason);
+    const prevSummary =
+      target.basisSnapshot &&
+      typeof target.basisSnapshot === "object" &&
+      typeof (target.basisSnapshot as { summary?: unknown }).summary === "string"
+        ? (target.basisSnapshot as { summary: string }).summary
+        : "";
+    if (prevSummary) basisSummary.value = prevSummary;
+    if (target.decisionKind === "distribution" && Array.isArray(target.proposalSnapshot.lines)) {
+      const restored: Record<string, string> = { ...distributionYuanByParticipant.value };
+      for (const line of target.proposalSnapshot.lines) {
+        restored[line.projectParticipatingCompanyId] = centsTextToYuanText(line.finalShareCents).replaceAll(",", "");
+      }
+      distributionYuanByParticipant.value = restored;
+    }
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    messageTone.value = "success";
+    message.value = "提交单已撤回至草稿，原内容已回填，可修改后重新提交";
+    emit("updated");
+  } catch (error) {
+    withdrawDialogError.value = formatUnknownApiError(error, "撤回项目收口与分润提交单失败");
+  } finally {
+    busyAction.value = "";
+  }
+}
 
 const basisEntryPayload = computed<BusinessEntryDraftPayload>({
   get: () => ({

@@ -8,7 +8,15 @@ export type UserFormDraftFormKey =
   | "offline_paid_backfill"
   | "payment_request"
   | "temporary_contract_advance"
-  | "project_fund_plan";
+  | "project_fund_plan"
+  | "company_pool_receipt"
+  | "principal_repayment_backfill"
+  | "bank_fee"
+  | "contract_legacy_debt_offset"
+  | "outbound_loan"
+  | "outbound_loan_repayment"
+  | "outbound_loan_backfill"
+  | "loan_bilateral_offset";
 
 export const USER_FORM_DRAFT_FORM_KEYS: readonly UserFormDraftFormKey[] = [
   "fund_cash_return",
@@ -17,7 +25,15 @@ export const USER_FORM_DRAFT_FORM_KEYS: readonly UserFormDraftFormKey[] = [
   "offline_paid_backfill",
   "payment_request",
   "temporary_contract_advance",
-  "project_fund_plan"
+  "project_fund_plan",
+  "company_pool_receipt",
+  "principal_repayment_backfill",
+  "bank_fee",
+  "contract_legacy_debt_offset",
+  "outbound_loan",
+  "outbound_loan_repayment",
+  "outbound_loan_backfill",
+  "loan_bilateral_offset"
 ] as const;
 
 export const USER_FORM_DRAFT_FORM_LABELS: Record<UserFormDraftFormKey, string> = {
@@ -27,7 +43,15 @@ export const USER_FORM_DRAFT_FORM_LABELS: Record<UserFormDraftFormKey, string> =
   offline_paid_backfill: "线下已付补录草稿",
   payment_request: "付款申请草稿",
   temporary_contract_advance: "待补合同暂付款草稿",
-  project_fund_plan: "项目资金计划草稿"
+  project_fund_plan: "项目资金计划草稿",
+  company_pool_receipt: "统筹资金入账草稿",
+  principal_repayment_backfill: "已归还本金补录草稿",
+  bank_fee: "银行扣费草稿",
+  contract_legacy_debt_offset: "老项目旧欠抵扣草稿",
+  outbound_loan: "对外出借草稿",
+  outbound_loan_repayment: "收回本金草稿",
+  outbound_loan_backfill: "补录已出借草稿",
+  loan_bilateral_offset: "双向互抵草稿"
 };
 
 export const USER_FORM_DRAFT_TARGET_PATHS: Record<UserFormDraftFormKey, string> = {
@@ -37,7 +61,15 @@ export const USER_FORM_DRAFT_TARGET_PATHS: Record<UserFormDraftFormKey, string> 
   offline_paid_backfill: "/线下已付补录/新建",
   payment_request: "/付款工作台",
   temporary_contract_advance: "/待补合同暂付款",
-  project_fund_plan: "/项目资金计划/新建"
+  project_fund_plan: "/项目资金计划/新建",
+  company_pool_receipt: "/资金账户/统筹资金入账/新建",
+  principal_repayment_backfill: "/资金账户/已归还本金补录/新建",
+  bank_fee: "/资金账户/银行扣费/新建",
+  contract_legacy_debt_offset: "/合同管理/老项目旧欠抵扣/新建",
+  outbound_loan: "/借款总台账/对外出借/新建",
+  outbound_loan_repayment: "/借款总台账/收回本金/新建",
+  outbound_loan_backfill: "/借款总台账/补录已出借/新建",
+  loan_bilateral_offset: "/借款总台账/双向互抵/新建"
 };
 
 export interface UserFormDraftAttachmentInput {

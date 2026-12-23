@@ -85,7 +85,11 @@ export class ContractEconomicReviewService {
      };
      return {pendingSettlements,...directCandidates,documents:documents.map(d=>({...d,amountCents:d.amountCents?.toString()??null,settledCents:d.settledCents.toString()})),
        reviews:reviews.map(r=>({...presentReview(r),...(directHistory.has(r.id)?{directEvidence:directHistory.get(r.id)}:{}),canContractReview:r.status==="pending_review"&&r.preparedByUserId!==actor&&roles.includes("contract_director"),
-         canFinanceReview:r.status==="pending_finance"&&r.preparedByUserId!==actor&&r.contractReviewedById!==actor&&roles.includes("finance_director")})),
+         canFinanceReview:r.status==="pending_finance"&&r.preparedByUserId!==actor&&r.contractReviewedById!==actor&&roles.includes("finance_director"),
+         canWithdraw:r.status==="pending_review"&&r.preparedByUserId===actor,
+         canEditDraft:r.status==="draft"&&r.preparedByUserId===actor,
+         canResubmit:r.status==="draft"&&r.preparedByUserId===actor,
+         canAbandon:r.status==="draft"&&r.preparedByUserId===actor})),
        canReview:roles.some(r=>["contract_director","finance_director"].includes(r)),candidates,canPrepare:roles.some(r=>PREPARERS.includes(r))};
    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
@@ -349,6 +353,116 @@ export class ContractEconomicReviewService {
        if (!proof.has(id)) throw new ServiceUnavailableException("履约复核原件留存尚未完整核对");
      }
      return presentReview(persisted);
+   });
+ }
+ async withdraw(actor:string,id:string,input?:{reason?:string}){
+   const reason=input?.reason?.trim()||null;
+   return this.prisma.$transaction(async tx=>{
+     const initial=await tx.contractEconomicReview.findUnique({where:{id}});
+     if(!initial)throw new NotFoundException("履约复核不存在");
+     await lockEconomicProject(tx,initial.projectId);
+     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractEconomicReview" WHERE "id" = ${id} FOR UPDATE`);
+     const row=await tx.contractEconomicReview.findUniqueOrThrow({where:{id}});
+     if(row.preparedByUserId!==actor)throw new ForbiddenException("仅原提交人可以撤回待复核的履约范围复核");
+     if(row.status!=="pending_review")throw new ConflictException("该履约范围复核已进入后续审核或状态已变化，无法撤回");
+     const updated=await tx.contractEconomicReview.update({where:{id},data:{status:"draft",returnReason:reason,revision:{increment:1}}});
+     await this.audit.record(tx,{actorUserId:actor,action:"contract.economic_review.withdraw",businessType:"contract_economic_review",businessId:id,metadata:{projectId:row.projectId,reason}});
+     return presentReview(updated);
+   });
+ }
+ async updateDraft(actor:string,id:string,input:{targetSourceRef?:string|null;supersedesReviewId?:string|null;leftSourceRef?:string;rightSourceRef?:string;relation?:string;coverage?:unknown;reason?:string;expectedDirectSources?:unknown}){
+   return this.saveDraftOrResubmit(actor,id,input,false);
+ }
+ async resubmitDraft(actor:string,id:string,input?:{targetSourceRef?:string|null;supersedesReviewId?:string|null;leftSourceRef?:string;rightSourceRef?:string;relation?:string;coverage?:unknown;reason?:string;expectedDirectSources?:unknown}){
+   return this.saveDraftOrResubmit(actor,id,input??{},true);
+ }
+ private async saveDraftOrResubmit(actor:string,id:string,input:{targetSourceRef?:string|null;supersedesReviewId?:string|null;leftSourceRef?:string;rightSourceRef?:string;relation?:string;coverage?:unknown;reason?:string;expectedDirectSources?:unknown},resubmit:boolean){
+   return this.prisma.$transaction(async tx=>{
+     const initial=await tx.contractEconomicReview.findUnique({where:{id}});
+     if(!initial)throw new NotFoundException("履约复核不存在");
+     await this.authorize(tx,actor,initial.projectId,PREPARERS);
+     await lockEconomicProject(tx,initial.projectId);
+     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractEconomicReview" WHERE "id" = ${id} FOR UPDATE`);
+     const row=await tx.contractEconomicReview.findUniqueOrThrow({where:{id}});
+     if(row.preparedByUserId!==actor)throw new ForbiddenException("仅原提交人可以编辑或重提该履约范围复核草稿");
+     if(row.status!=="draft")throw new ConflictException("仅草稿状态的履约范围复核可编辑或重提");
+     const leftInput=input.leftSourceRef!==undefined?input.leftSourceRef.trim():row.leftSourceRef;
+     const rightInput=input.rightSourceRef!==undefined?input.rightSourceRef.trim():row.rightSourceRef;
+     const relation=input.relation!==undefined?input.relation.trim():row.relation;
+     const reason=input.reason!==undefined?input.reason.trim():row.reason;
+     const targetInput=input.targetSourceRef!==undefined?(input.targetSourceRef?.trim()||undefined):(row.targetSourceRef??undefined);
+     const supersedesInput=input.supersedesReviewId!==undefined?(input.supersedesReviewId?.trim()||null):row.supersedesReviewId;
+     if(!reason||reason.length>2000)throw new BadRequestException("请填写履约关系说明");
+     if(!leftInput||!rightInput||leftInput===rightInput)throw new BadRequestException("请选择两份不同的原文书");
+     let documents=await economicDocuments(tx,row.projectId);
+     const refs=[leftInput,rightInput].sort();
+     const existingDirectPins=input.expectedDirectSources===undefined
+       ? await readStoredDirectReviewPins(tx,id,[row.leftSourceRef,row.rightSourceRef]).catch(()=>[])
+       : [];
+     const pins=input.expectedDirectSources!==undefined
+       ? directReviewPins(input.expectedDirectSources,refs)
+       : existingDirectPins.filter(pin=>refs.includes(pin.sourceRef));
+     const qualification=pins.length ? await assertDirectReviewQualification(tx) : null;
+     const directDocuments=await readDirectReviewDocuments(tx,row.projectId,pins);
+     const pendingTargets=documents.filter(d=>refs.includes(d.ref)&&!d.formal&&d.hasFormalHistory);
+     if(targetInput&&!refs.includes(targetInput))throw new BadRequestException("本次生效目标须为所选两份文书之一");
+     if(pendingTargets.length>1&&!targetInput)throw new BadRequestException("两份文书均有待生效变更，请选择本次先确认的文书；另一份按当前有效版本复核");
+     const target=pendingTargets.find(d=>d.ref===targetInput)??(!targetInput?pendingTargets[0]:undefined);
+     if(targetInput&&!target)throw new ConflictException("所选生效目标已经变化，请刷新文书后核对");
+     if(target)documents=await economicDocuments(tx,row.projectId,{targetRef:target.ref,targetVersionId:target.targetVersionId});
+     const available=[...directDocuments,...documents];
+     const left=available.find(d=>d.ref===refs[0]),right=available.find(d=>d.ref===refs[1]);
+     if(!left||!right)throw new NotFoundException("所选文书不存在或不属于该项目");
+     for (const document of [left,right]) if (!("directSourcePin" in document) && document.ref.startsWith("contract:") && document.targetVersionId) await assertNotDirectPendingSource(tx, document.targetVersionId);
+     const rawCoverageSource=input.coverage!==undefined?input.coverage:row.coverage;
+     const raw=leftInput===refs[0]?rawCoverageSource:Array.isArray(rawCoverageSource)?rawCoverageSource.map((r:Record<string,unknown>)=>({...r,leftAmountCents:r.rightAmountCents,rightAmountCents:r.leftAmountCents,leftAmountYuan:r.rightAmountYuan,rightAmountYuan:r.leftAmountYuan,owner:r.owner==="left"?"right":"left"})):rawCoverageSource;
+     const coverage=normalizeCoverage(raw,relation,left,right);
+     const canonical={targetSourceRef:target?.ref??null,targetVersionId:target?.targetVersionId??null,supersedesReviewId:supersedesInput,projectId:row.projectId,leftSourceRef:refs[0],rightSourceRef:refs[1],relation,coverage,reason,leftFingerprint:reviewDocumentFingerprint(left),rightFingerprint:reviewDocumentFingerprint(right)};
+     const fingerprint=createHash("sha256").update(JSON.stringify(pins.length ? { ...canonical, directSourcePins: pins } : canonical)).digest("hex");
+     if(resubmit){
+       const existing=await tx.contractEconomicReview.findFirst({where:{projectId:row.projectId,leftSourceRef:refs[0],rightSourceRef:refs[1],leftFingerprint:canonical.leftFingerprint,rightFingerprint:canonical.rightFingerprint,status:{in:["pending_review","pending_finance"]}}});
+       if(existing)throw new ConflictException("同一版本文书已存在履约复核，请打开原记录继续办理");
+       const previous=await tx.contractEconomicReview.findFirst({where:{projectId:row.projectId,leftSourceRef:refs[0],rightSourceRef:refs[1],status:"confirmed"},orderBy:{confirmedAt:"desc"}});
+       if(previous && supersedesInput!==previous.id)throw new ConflictException("该对文书已有确认复核，请从原复核发起追加更正，保留前后依据");
+       if(!previous && supersedesInput)throw new ConflictException("更正所依据的原复核不存在");
+     }
+     const financeRequired=coverage.length>0&&(left.formal||right.formal||left.hasFormalHistory||right.hasFormalHistory||left.settledCents>0n||right.settledCents>0n);
+     if (qualification && (financeRequired || (pins.length===1 && coverage.length>0))) throw new ConflictException("该复核涉及混合来源的金额分配，当前暂不能办理");
+     const nextStatus=resubmit?"pending_review":"draft";
+     let updated;
+     if (qualification) {
+       await assertDirectReviewContinuity(tx,qualification);
+       await tx.$queryRaw(Prisma.sql`
+         UPDATE public."ContractEconomicReview"
+         SET "leftSourceRef"=${refs[0]},"rightSourceRef"=${refs[1]},"leftFingerprint"=${canonical.leftFingerprint},"rightFingerprint"=${canonical.rightFingerprint},
+             "targetSourceRef"=${canonical.targetSourceRef},"targetVersionId"=${canonical.targetVersionId},"supersedesReviewId"=${canonical.supersedesReviewId},
+             "relation"=${relation},"coverage"=${JSON.stringify(coverage)}::jsonb,"reason"=${reason},"requestFingerprint"=${fingerprint},
+             "financeRequired"=${financeRequired},"directSourcePins"=${JSON.stringify(pins)}::jsonb,
+             "status"=${nextStatus},"returnReason"=${resubmit ? null : row.returnReason},"returnedAt"=NULL,"revision"="revision"+1
+         WHERE "id"=${id} AND "status"='draft'
+       `);
+       updated=await tx.contractEconomicReview.findUniqueOrThrow({where:{id}});
+       await assertDirectReviewContinuity(tx,qualification);
+     } else {
+       updated=await tx.contractEconomicReview.update({where:{id},data:{...canonical,coverage:coverage as unknown as Prisma.InputJsonValue,requestFingerprint:fingerprint,financeRequired,status:nextStatus,returnReason:resubmit?null:row.returnReason,returnedAt:null,revision:{increment:1}}});
+     }
+     await this.audit.record(tx,{actorUserId:actor,action:resubmit?"contract.economic_review.resubmit":"contract.economic_review.update_draft",businessType:"contract_economic_review",businessId:id,metadata:{projectId:row.projectId,relation:updated.relation}});
+     return presentReview(updated);
+   });
+ }
+ async abandonDraft(actor:string,id:string,input?:{reason?:string}){
+   const reason=input?.reason?.trim()||null;
+   return this.prisma.$transaction(async tx=>{
+     const initial=await tx.contractEconomicReview.findUnique({where:{id}});
+     if(!initial)throw new NotFoundException("履约复核不存在");
+     await lockEconomicProject(tx,initial.projectId);
+     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractEconomicReview" WHERE "id" = ${id} FOR UPDATE`);
+     const row=await tx.contractEconomicReview.findUniqueOrThrow({where:{id}});
+     if(row.preparedByUserId!==actor)throw new ForbiddenException("仅原提交人可以放弃该履约范围复核草稿");
+     if(row.status!=="draft")throw new ConflictException("仅草稿状态的履约范围复核可放弃");
+     const updated=await tx.contractEconomicReview.update({where:{id},data:{status:"abandoned",returnReason:reason,returnedAt:new Date(),revision:{increment:1}}});
+     await this.audit.record(tx,{actorUserId:actor,action:"contract.economic_review.abandon_draft",businessType:"contract_economic_review",businessId:id,metadata:{projectId:row.projectId,reason}});
+     return presentReview(updated);
    });
  }
 }

@@ -32,6 +32,7 @@ export type OutboundLoanDeductOpeningTreatment = "post_opening_deduct" | "includ
 export type OutboundLoanAddOpeningTreatment = "post_opening_add" | "included_in_opening";
 export type OutboundLoanApprovalAction = "approve" | "reject" | "withdraw";
 export type OutboundLoanFiveState =
+  | "draft"
   | "pending_review"
   | "returned"
   | "confirmed"
@@ -302,6 +303,8 @@ export interface OutboundLoanRecord {
   canDisburse: boolean;
   canConfirmBackfill: boolean;
   canReturnBackfill: boolean;
+  canWithdrawBackfill?: boolean;
+  canEditBackfillDraft?: boolean;
   canResubmitBackfill: boolean;
   canCancelBackfill: boolean;
   canReverseBackfill: boolean;
@@ -515,9 +518,16 @@ export interface ResubmitOutboundLoanBackfillInput {
   note?: string;
 }
 
+export interface WithdrawOutboundLoanBackfillInput {
+  expectedRevision: number;
+  reason?: string;
+}
+
+export type SaveOutboundLoanBackfillDraftInput = ResubmitOutboundLoanBackfillInput;
+
 export interface CancelOutboundLoanBackfillInput {
   expectedRevision: number;
-  cancelReason: string;
+  cancelReason?: string;
 }
 
 export interface ReverseOutboundLoanBackfillInput {
@@ -640,6 +650,8 @@ export interface OutboundLoanRepaymentRecord {
   currentHandlerSubtitle?: string | null;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -725,9 +737,16 @@ export interface ResubmitOutboundLoanRepaymentInput {
   note?: string;
 }
 
+export interface WithdrawOutboundLoanRepaymentInput {
+  expectedRevision: number;
+  reason?: string;
+}
+
+export type SaveOutboundLoanRepaymentDraftInput = ResubmitOutboundLoanRepaymentInput;
+
 export interface CancelOutboundLoanRepaymentInput {
   expectedRevision: number;
-  cancelReason: string;
+  cancelReason?: string;
 }
 
 export interface ReverseOutboundLoanRepaymentInput {
@@ -941,6 +960,8 @@ export interface LoanBilateralOffsetRecord {
   updatedAt: string;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -990,8 +1011,14 @@ export interface ReturnLoanBilateralOffsetInput {
   returnReason: string;
 }
 
+export interface WithdrawLoanBilateralOffsetInput {
+  expectedRevision: number;
+  reason?: string;
+}
+
 export interface ResubmitLoanBilateralOffsetInput {
   expectedRevision: number;
+  counterpartyKey?: string;
   amountYuan: string;
   offsetOn?: string;
   basisText: string;
@@ -1000,9 +1027,11 @@ export interface ResubmitLoanBilateralOffsetInput {
   keepExistingEvidenceFile?: boolean;
 }
 
+export type SaveLoanBilateralOffsetDraftInput = ResubmitLoanBilateralOffsetInput;
+
 export interface CancelLoanBilateralOffsetInput {
   expectedRevision: number;
-  cancelReason: string;
+  cancelReason?: string;
 }
 
 export interface ReverseLoanBilateralOffsetInput {
@@ -1649,6 +1678,34 @@ export async function returnOutboundLoanBackfill(
   );
 }
 
+export async function withdrawOutboundLoanBackfill(
+  id: string,
+  input: WithdrawOutboundLoanBackfillInput
+): Promise<OutboundLoanRecord> {
+  return parseJson<OutboundLoanRecord>(
+    await apiFetch(`/outbound-loans/backfills/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "撤回补录已出借单失败，请刷新后重试"
+  );
+}
+
+export async function saveOutboundLoanBackfillDraft(
+  id: string,
+  input: SaveOutboundLoanBackfillDraftInput
+): Promise<OutboundLoanRecord> {
+  return parseJson<OutboundLoanRecord>(
+    await apiFetch(`/outbound-loans/backfills/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "保存补录已出借草稿失败，请核对内容后重试"
+  );
+}
+
 export async function resubmitOutboundLoanBackfill(
   id: string,
   input: ResubmitOutboundLoanBackfillInput
@@ -1780,6 +1837,34 @@ export async function returnOutboundLoanRepayment(
       body: JSON.stringify(input)
     }),
     "退回收回本金单据失败，请刷新后重试"
+  );
+}
+
+export async function withdrawOutboundLoanRepayment(
+  id: string,
+  input: WithdrawOutboundLoanRepaymentInput
+): Promise<OutboundLoanRepaymentRecord> {
+  return parseJson<OutboundLoanRepaymentRecord>(
+    await apiFetch(`/outbound-loan-repayments/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "撤回收回本金单据失败，请刷新后重试"
+  );
+}
+
+export async function saveOutboundLoanRepaymentDraft(
+  id: string,
+  input: SaveOutboundLoanRepaymentDraftInput
+): Promise<OutboundLoanRepaymentRecord> {
+  return parseJson<OutboundLoanRepaymentRecord>(
+    await apiFetch(`/outbound-loan-repayments/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "保存收回本金草稿失败，请核对内容后重试"
   );
 }
 
@@ -2020,6 +2105,34 @@ export async function returnLoanBilateralOffset(
       body: JSON.stringify(input)
     }),
     "退回双向显式互抵单据失败，请刷新后重试"
+  );
+}
+
+export async function withdrawLoanBilateralOffset(
+  id: string,
+  input: WithdrawLoanBilateralOffsetInput
+): Promise<LoanBilateralOffsetRecord> {
+  return parseJson<LoanBilateralOffsetRecord>(
+    await apiFetch(`/loan-bilateral-offsets/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "撤回双向显式互抵单据失败，请刷新后重试"
+  );
+}
+
+export async function saveLoanBilateralOffsetDraft(
+  id: string,
+  input: SaveLoanBilateralOffsetDraftInput
+): Promise<LoanBilateralOffsetRecord> {
+  return parseJson<LoanBilateralOffsetRecord>(
+    await apiFetch(`/loan-bilateral-offsets/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "保存双向显式互抵草稿失败，请核对内容后重试"
   );
 }
 

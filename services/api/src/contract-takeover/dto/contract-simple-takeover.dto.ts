@@ -139,3 +139,10 @@ export class ContractReviewRejectSimpleTakeoverDto {
   @IsIn(["applicant", "cashier"], { message: "退回目标仅支持退回合同经办人或退回出纳" })
   returnTarget?: "applicant" | "cashier";
 }
+
+export class WithdrawSimpleTakeoverDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须为文本" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
+}

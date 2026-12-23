@@ -22,6 +22,7 @@ import {
   SignedContractArchiveV2Pipe,
   SignedContractArchiveV2RequestDto,
   SubmitSignedContractArchiveV2Dto,
+  WithdrawSignedContractArchiveV2Dto,
   type SignedContractArchiveV2Request
 } from "./dto/contract-lifecycle-v2.dto";
 import { ContractV2SubmissionService } from "./contract-v2-submission.service";
@@ -75,7 +76,14 @@ import { GenerateContractPdfArchiveDto } from "./dto/generate-contract-pdf-archi
 import { ReviewContractApprovalDto } from "./dto/review-contract-approval.dto";
 import { WithdrawContractApprovalDto } from "./dto/withdraw-contract-approval.dto";
 import { UploadContractArchiveFileDto } from "./dto/upload-contract-archive-file.dto";
-import { ReviewSignedContractChangeDto, SubmitSignedContractChangeDto, SubmitContractTaxRevisionDto } from "./dto/signed-contract-change.dto";
+import {
+  AbandonSignedContractChangeDto,
+  ReviewSignedContractChangeDto,
+  SubmitSignedContractChangeDto,
+  SubmitContractTaxRevisionDto,
+  UpdateSignedContractChangeDraftDto,
+  WithdrawSignedContractChangeDto
+} from "./dto/signed-contract-change.dto";
 import { AbandonContractDraftDto } from "./dto/abandon-contract-draft.dto";
 import {
   ConfirmCounterpartySignedFileDto,
@@ -284,6 +292,54 @@ export class ContractController {
   ) {
     if (!this.signedChanges) throw new InternalServerErrorException("补充协议服务尚未就绪");
     return this.signedChanges.review(versionId, changeId, user.id, body);
+  }
+
+  @Post(":contractVersionId/signed-changes/:changeId/withdraw")
+  @RequireProjectRole("contract.create")
+  withdrawSignedChange(
+    @Param("contractVersionId") versionId: string,
+    @Param("changeId") changeId: string,
+    @Body() body: WithdrawSignedContractChangeDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    if (!this.signedChanges) throw new InternalServerErrorException("补充协议服务尚未就绪");
+    return this.signedChanges.withdraw(versionId, changeId, user.id, body);
+  }
+
+  @Patch(":contractVersionId/signed-changes/:changeId/draft")
+  @RequireProjectRole("contract.create")
+  updateSignedChangeDraft(
+    @Param("contractVersionId") versionId: string,
+    @Param("changeId") changeId: string,
+    @Body() body: UpdateSignedContractChangeDraftDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    if (!this.signedChanges) throw new InternalServerErrorException("补充协议服务尚未就绪");
+    return this.signedChanges.updateDraft(versionId, changeId, user.id, body);
+  }
+
+  @Post(":contractVersionId/signed-changes/:changeId/resubmit")
+  @RequireProjectRole("contract.create")
+  resubmitSignedChangeDraft(
+    @Param("contractVersionId") versionId: string,
+    @Param("changeId") changeId: string,
+    @Body() body: UpdateSignedContractChangeDraftDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    if (!this.signedChanges) throw new InternalServerErrorException("补充协议服务尚未就绪");
+    return this.signedChanges.resubmitDraft(versionId, changeId, user.id, body);
+  }
+
+  @Post(":contractVersionId/signed-changes/:changeId/abandon")
+  @RequireProjectRole("contract.create")
+  abandonSignedChangeDraft(
+    @Param("contractVersionId") versionId: string,
+    @Param("changeId") changeId: string,
+    @Body() body: AbandonSignedContractChangeDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    if (!this.signedChanges) throw new InternalServerErrorException("补充协议服务尚未就绪");
+    return this.signedChanges.abandonDraft(versionId, changeId, user.id, body);
   }
 
   @Post(":contractVersionId/abandonment")
@@ -574,6 +630,18 @@ export class ContractController {
   ) {
     if (!this.signedArchives) throw new InternalServerErrorException("合同归档服务暂不可用");
     return this.signedArchives.returnSubmission(id, reviewId, user.id, body);
+  }
+
+  @Post(":contractVersionId/signed-archive-submissions/:reviewId/withdraw")
+  @RequireProjectRole("contract.submit")
+  withdrawSignedArchiveSubmission(
+    @Param("contractVersionId") id: string,
+    @Param("reviewId", new ParseUUIDPipe({ version: "4" })) reviewId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: WithdrawSignedContractArchiveV2Dto
+  ) {
+    if (!this.signedArchives) throw new InternalServerErrorException("合同归档服务暂不可用");
+    return this.signedArchives.withdrawSubmission(id, reviewId, user.id, body);
   }
 
   @Post(":contractVersionId/seal-confirmation")

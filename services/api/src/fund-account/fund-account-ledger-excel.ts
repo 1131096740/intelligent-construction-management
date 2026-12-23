@@ -104,7 +104,7 @@ export interface FundAccountLedgerExportEntry {
   accountName: string;
   businessKind: FundAccountLedgerExportBusinessKind;
   businessKindLabel: string;
-  status: "confirmed" | "pending_review" | "returned" | "withdrawn";
+  status: "confirmed" | "pending_review" | "returned" | "withdrawn" | "draft" | "abandoned" | "cancelled";
   statusLabel: string;
   affectsBalance: boolean;
   includedInOpening: boolean;

@@ -29,7 +29,9 @@ import {
   ConfirmOperatingTakeoverDto,
   CreateOperatingTakeoverBatchDto,
   PrecheckOperatingTakeoverDto,
-  UpdateOperatingTakeoverRowDto
+  SubmitOperatingTakeoverBatchDto,
+  UpdateOperatingTakeoverRowDto,
+  WithdrawOperatingTakeoverBatchDto
 } from "./operating-takeover.dto";
 import { OperatingTakeoverExcelService, OPERATING_TAKEOVER_XLSX_MIME } from "./operating-takeover-excel.service";
 import { OperatingTakeoverService } from "./operating-takeover.service";
@@ -140,6 +142,28 @@ export class OperatingTakeoverController {
   @RequireProjectRole("operating_takeover.manage")
   deleteDraft(@Param("projectId") projectId: string, @Param("batchId") batchId: string, @CurrentUser() user: AuthenticatedUser, @Body() body: DeleteOperatingTakeoverDraftDto) {
     return this.takeovers.deleteDraft(projectId, batchId, user.id, body.expectedRevision);
+  }
+
+  @Post(":batchId/withdraw")
+  @RequireProjectRole("operating_takeover.manage")
+  withdraw(
+    @Param("projectId") projectId: string,
+    @Param("batchId") batchId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: WithdrawOperatingTakeoverBatchDto
+  ) {
+    return this.takeovers.withdraw(projectId, batchId, user.id, body);
+  }
+
+  @Post(":batchId/submit")
+  @RequireProjectRole("operating_takeover.manage")
+  submit(
+    @Param("projectId") projectId: string,
+    @Param("batchId") batchId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: SubmitOperatingTakeoverBatchDto
+  ) {
+    return this.takeovers.submit(projectId, batchId, user.id, body);
   }
 
   @Post("precheck")

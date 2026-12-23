@@ -16,7 +16,7 @@ import { assertContractV2ArchivePersistentProof } from "./contract-v2-archive-pe
 import { archiveRequestSha } from "./contract-archive-request-digest";
 import { tryAcquireFileBusinessBindingTransactionLock } from "../file/file-business-binding";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -34,6 +34,7 @@ import {
   ConfirmSignedContractArchiveV2Dto,
   ReturnSignedContractArchiveV2Dto,
   SubmitSignedContractArchiveV2Dto,
+  WithdrawSignedContractArchiveV2Dto,
   type ContractArchiveBindingBusyResponse,
   type RegisterDirectSignedContractV2Dto
 } from "./dto/contract-lifecycle-v2.dto";
@@ -246,6 +247,65 @@ export class ContractV2ArchiveService {
         contractVersionId: versionId,
         status: "returned" as const,
         returnReason: reason
+      };
+    });
+  }
+
+  async withdrawSubmission(versionId: string, reviewId: string, actor: string, input?: WithdrawSignedContractArchiveV2Dto) {
+    const reason = input?.reason?.trim() || null;
+    return this.prisma.$transaction(async tx => {
+      const locate = await tx.contractVersion.findUnique({ where: { id: versionId } });
+      if (!locate) conflict("合同不存在，请刷新后重试");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${locate.contractId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${versionId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractV2ArchiveReview" WHERE "id" = ${reviewId} FOR UPDATE`);
+      const version = await tx.contractVersion.findUniqueOrThrow({ where: { id: versionId } });
+      const contract = await tx.contract.findUniqueOrThrow({ where: { id: version.contractId } });
+      if (version.contractId !== locate.contractId || contract.voidedAt) {
+        conflict("合同状态已变化，请刷新后核对");
+      }
+      const review = await tx.contractV2ArchiveReview.findUnique({ where: { id: reviewId } });
+      if (!review || review.contractVersionId !== versionId) {
+        throw new NotFoundException("未找到该合同的归档提交记录");
+      }
+      if (review.submittedByUserId !== actor || contract.ownerUserId !== actor) {
+        throw new ForbiddenException("仅原提交经办人可以撤回待主管确认的归档提交");
+      }
+      const actorAccess = await resolveGovernedFinalArchiveAccess(tx, {
+        actorUserId: actor,
+        projectId: contract.projectId,
+        handlerUserId: contract.ownerUserId,
+        uploadedByUserId: review.submittedByUserId
+      });
+      if (!actorAccess.canUpload) {
+        throw new ForbiddenException("当前账号已无本项目合同经办权限");
+      }
+      if (version.status !== "seal_approved_pending_archive" || review.status !== "pending_confirm") {
+        conflict("该归档提交已被主管处理或合同已生效，无法撤回");
+      }
+      await tx.contractV2ArchiveReview.update({
+        where: { id: reviewId },
+        data: {
+          status: "withdrawn",
+          returnReason: reason
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract.archive.v2.withdraw",
+        businessType: "contract_version",
+        businessId: versionId,
+        metadata: json({
+          reviewId,
+          reason,
+          fileIds: review.fileIds
+        })
+      });
+      return {
+        reviewId,
+        contractVersionId: versionId,
+        status: "withdrawn" as const,
+        reason
       };
     });
   }

@@ -56,7 +56,9 @@ import {
   ConfirmOperatingTakeoverDto,
   CreateOperatingTakeoverBatchDto,
   PrecheckOperatingTakeoverDto,
-  UpdateOperatingTakeoverRowDto
+  SubmitOperatingTakeoverBatchDto,
+  UpdateOperatingTakeoverRowDto,
+  WithdrawOperatingTakeoverBatchDto
 } from "./operating-takeover.dto";
 
 type DbTransaction = Prisma.TransactionClient;
@@ -412,6 +414,8 @@ export class OperatingTakeoverService {
     let activateBlockedReason: string | null = null;
     if (batch.status === "activated" || Boolean(batch.activation)) {
       activateBlockedReason = "批次已完成激活";
+    } else if (batch.status === "draft") {
+      activateBlockedReason = "批次已撤回至草稿状态，请修改并重新提交复核后再激活";
     } else if (missingProfessions.length > 0) {
       activateBlockedReason = `需先完成${missingProfessions.map(professionConfirmLabel).join("、")}后才能激活`;
     } else if (hasOpenBlockingIssue || hasBlockedOrConfirmedDuplicateRow) {
@@ -431,6 +435,8 @@ export class OperatingTakeoverService {
     return {
       ...this.serializeBatch(batch),
       canDeleteDraft: batch.createdByUserId === actorUserId && ["draft", "under_review"].includes(batch.status) && !batch.activatedAt && !batch.confirmations.length && !batch.activation && batch.rows.every(row => !row.generatedFactId),
+      canWithdraw: batch.createdByUserId === actorUserId && batch.status === "under_review" && !batch.activatedAt && !batch.activation && batch.confirmations.length === 0,
+      canResubmit: batch.createdByUserId === actorUserId && batch.status === "draft" && !batch.activatedAt && !batch.activation,
       requiredProfessions,
       confirmedProfessions,
       missingProfessions,
@@ -499,7 +505,7 @@ export class OperatingTakeoverService {
       }
       await tx.operatingTakeoverBatch.update({
         where: { id: batchId },
-        data: { revision: { increment: 1 }, status: "under_review" }
+        data: { revision: { increment: 1 }, status: current.batch.status === "draft" ? "draft" : "under_review" }
       });
       await this.audit.record(tx, { actorUserId, action: "operating_takeover.row.update", businessType: "operating_takeover_row", businessId: rowId, metadata: { expectedRevision: input.expectedRevision } });
     });
@@ -519,6 +525,7 @@ export class OperatingTakeoverService {
       const batch = await tx.operatingTakeoverBatch.findFirst({ where: { id: batchId, projectId }, include: { rows: { orderBy: [{ rowNo: "asc" }, { id: "asc" }] } } });
       if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (batch.status === "activated") throw new ConflictException("批次已激活，不能重复确认");
+      if (batch.status === "draft") throw new ConflictException("批次当前处于草稿状态，请等待发起人重新提交后再确认");
       if (batch.revision !== input.expectedRevision) throw new ConflictException("批次版本已变化，请刷新后再确认");
       const blocked = batch.rows.some((row) => row.reviewStatus === "blocked" || row.duplicateStatus === "confirmed");
       if (blocked) throw new BadRequestException("存在未解决的阻断行或确定重复，不能完成专业确认");
@@ -550,6 +557,7 @@ export class OperatingTakeoverService {
       if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (batch.activation) return batch.activation;
       if (batch.status === "activated") throw new ConflictException("批次已激活，请刷新后重试");
+      if (batch.status === "draft") throw new ConflictException("批次当前处于草稿状态，请等待发起人重新提交并确认后再激活");
       const requiredProfessions = requiredTakeoverProfessions(batch.rows);
       const currentSnapshot = batchRowsSnapshot(batch.rows);
       for (const profession of requiredProfessions) {
@@ -599,6 +607,111 @@ export class OperatingTakeoverService {
       if (!result?.deleted) throw new ConflictException("只能删除本人尚未确认、未生成正式事实且版本未变化的接管草稿，请刷新后核对");
       return { id: batchId, deleted: true };
     }, { timeout: 20_000 });
+  }
+
+  async withdraw(
+    projectId: string,
+    batchId: string,
+    actorUserId: string,
+    input?: WithdrawOperatingTakeoverBatchDto
+  ) {
+    const rawReason = typeof input?.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) throw new BadRequestException("撤回原因不能超过 500 字");
+    const reason = rawReason || null;
+    await this.assertProjectAction(projectId, actorUserId, "operating_takeover.manage");
+    await withSerializableRetry(this.prisma, async (tx) => {
+      if (typeof tx.$queryRaw === "function") {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "OperatingTakeoverBatch"
+          WHERE "id" = ${batchId} AND "projectId" = ${projectId} FOR UPDATE
+        `);
+      }
+      const batch = await tx.operatingTakeoverBatch.findFirst({
+        where: { id: batchId, projectId },
+        include: { confirmations: true, activation: true }
+      });
+      if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+      if (batch.createdByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原历史经营接管批次发起人本人可撤回");
+      }
+      if (input?.expectedRevision !== undefined && batch.revision !== input.expectedRevision) {
+        throw new ConflictException("批次版本已变化，请刷新后再撤回");
+      }
+      if (batch.status === "activated" || batch.activatedAt || batch.activation) {
+        throw new ConflictException("批次已激活，不可撤回");
+      }
+      if (batch.status !== "under_review") {
+        throw new ConflictException("仅待复核（under_review）状态的接管批次可以撤回至草稿");
+      }
+      if (batch.confirmations.length > 0) {
+        throw new ConflictException("已有专业确认记录，不可撤回");
+      }
+      await tx.operatingTakeoverBatch.update({
+        where: { id: batchId },
+        data: { status: "draft", revision: { increment: 1 } }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "operating_takeover.batch.withdraw",
+        businessType: "operating_takeover_batch",
+        businessId: batchId,
+        metadata: { projectId, batchNo: batch.batchNo, previousRevision: batch.revision, reason }
+      });
+    }, { timeout: 20_000 });
+    return this.detail(projectId, batchId, actorUserId);
+  }
+
+  async submit(
+    projectId: string,
+    batchId: string,
+    actorUserId: string,
+    input?: SubmitOperatingTakeoverBatchDto
+  ) {
+    await this.assertProjectAction(projectId, actorUserId, "operating_takeover.manage");
+    await withSerializableRetry(this.prisma, async (tx) => {
+      if (typeof tx.$queryRaw === "function") {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "OperatingTakeoverBatch"
+          WHERE "id" = ${batchId} AND "projectId" = ${projectId} FOR UPDATE
+        `);
+      }
+      const batch = await tx.operatingTakeoverBatch.findFirst({
+        where: { id: batchId, projectId },
+        include: {
+          rows: { orderBy: [{ rowNo: "asc" }, { id: "asc" }] },
+          issues: { where: { status: "open" } },
+          activation: true
+        }
+      });
+      if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+      if (batch.createdByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原历史经营接管批次发起人本人可重新提交复核");
+      }
+      if (input?.expectedRevision !== undefined && batch.revision !== input.expectedRevision) {
+        throw new ConflictException("批次版本已变化，请刷新后再提交");
+      }
+      if (batch.status !== "draft" || batch.activatedAt || batch.activation) {
+        throw new ConflictException("仅草稿状态的历史经营接管批次可以重新提交复核");
+      }
+      const hasBlocking =
+        batch.issues.some((issue) => issue.severity === "error" || issue.severity === "confirmed_duplicate") ||
+        batch.rows.some((row) => row.reviewStatus === "blocked" || row.duplicateStatus === "confirmed");
+      if (hasBlocking) {
+        throw new BadRequestException("存在未解决的阻断行或确定重复，不能重新提交复核");
+      }
+      await tx.operatingTakeoverBatch.update({
+        where: { id: batchId },
+        data: { status: "under_review", revision: { increment: 1 } }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "operating_takeover.batch.submit",
+        businessType: "operating_takeover_batch",
+        businessId: batchId,
+        metadata: { projectId, batchNo: batch.batchNo, previousRevision: batch.revision }
+      });
+    }, { timeout: 20_000 });
+    return this.detail(projectId, batchId, actorUserId);
   }
 
   async addAttachmentGroup(projectId: string, batchId: string, actorUserId: string, input: AddOperatingTakeoverAttachmentGroupDto) {

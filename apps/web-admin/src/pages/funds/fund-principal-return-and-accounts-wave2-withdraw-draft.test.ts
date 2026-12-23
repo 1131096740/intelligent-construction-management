@@ -124,23 +124,17 @@ describe("Wave 2: PrincipalReturn draft/withdraw/abandon & FundAccounts withdraw
     expect(source).toContain("退回「草稿」状态");
   });
 
-  it("FundAccountsPage balance correction withdrawal modal requires no password and makes reason optional", async () => {
+  it("FundAccountsPage balance correction withdrawal modal uses ApprovalWithdrawDialog with optional reason and no password", async () => {
     const source = readFileSync(resolve(__dirname, "FundAccountsPage.vue"), "utf8");
 
-    const dialogStart = source.indexOf('v-if="withdrawal?.canWithdraw"');
-    const dialogEnd = source.indexOf("</t-dialog>", dialogStart);
-    expect(dialogStart).toBeGreaterThan(-1);
-    const dialogBlock = source.slice(dialogStart, dialogEnd);
-
-    expect(dialogBlock).toContain('placeholder="撤回原因（选填）"');
-    expect(dialogBlock).not.toContain('type="password"');
-    expect(dialogBlock).not.toContain("withdrawalPassword");
+    expect(source).toContain("<ApprovalWithdrawDialog");
+    expect(source).toContain(':visible="Boolean(withdrawal?.canWithdraw)"');
     expect(source).not.toContain("withdrawalPassword");
 
     // API helper supports calling withdrawFundCorrection without reviewNote or confirmationPassword
     apiFetchMock.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ id: "reg-2", status: "withdrawn" })
+      json: async () => ({ id: "reg-2", status: "draft" })
     });
     await withdrawFundCorrection("reg-2", {
       expectedApprovalInstanceId: "round-1",

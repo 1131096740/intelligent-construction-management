@@ -29,14 +29,19 @@ import {
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
 import CashRestrictionEntryActions from "../necessary-expense-reserves/components/CashRestrictionEntryActions.vue";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  abandonProjectFundDisputeEntry,
   deleteProjectFundDisputeDraft,
   fetchProjectFundDisputeCapabilities,
   fetchProjectFundDisputeWorkbench,
   saveProjectFundDisputeDraft,
   transitionProjectFundDispute,
+  withdrawProjectFundDisputeEntry,
   type ProjectFundDisputeCapabilities,
   type ProjectFundDisputeEntryReadModel,
   type ProjectFundDisputeReadModel
@@ -92,9 +97,12 @@ const disputes = ref<ProjectFundDisputeReadModel[]>([]);
 const capabilities = ref<ProjectFundDisputeCapabilities>({ ...emptyCapabilities });
 const draftVisible = ref(false);
 const actionVisible = ref(false);
+const withdrawVisible = ref(false);
+const withdrawErrorMessage = ref("");
 const evidenceFiles = ref<Array<{ raw?: File; name?: string }>>([]);
 const editingEntry = ref<ProjectFundDisputeEntryReadModel | null>(null);
 const actionEntry = ref<ProjectFundDisputeEntryReadModel | null>(null);
+const withdrawEntryTarget = ref<ProjectFundDisputeTableRow | null>(null);
 const pendingAction = ref<"submit" | "attest" | "confirm" | "return">("submit");
 
 const draft = reactive({
@@ -195,7 +203,7 @@ const confirmedIncreaseOptions = computed(() => disputes.value.flatMap((dispute)
     }))
 ));
 const rows = computed<ProjectFundDisputeTableRow[]>(() =>
-  buildProjectFundDisputeRows(disputes.value, capabilities.value, profile.value)
+  buildProjectFundDisputeRows(disputes.value, capabilities.value, profile.value, auth?.user?.id)
 );
 const tablePrefs = useTablePreferences<ProjectFundDisputeTableRow>({
   pageId: "project-fund-dispute-ledger",
@@ -351,11 +359,108 @@ watch(routeRecordId, (nextRecordId) => {
 
 function selectEntryAction(
   row: typeof rows.value[number],
-  action: "edit" | "increase" | "submit" | "attest" | "confirm" | "return"
+  action: "edit" | "increase" | "submit" | "withdraw" | "abandon" | "attest" | "confirm" | "return"
 ) {
   if (action === "edit") openEdit(row);
   else if (action === "increase") openIncrease(disputes.value.find((item) => item.id === row.disputeId)!);
+  else if (action === "withdraw") openWithdrawDialog(row);
+  else if (action === "abandon") void handleAbandonEntry(row);
   else openAction(row, action);
+}
+
+function statusTagTheme(
+  status: ProjectFundDisputeEntryReadModel["status"]
+): "success" | "danger" | "warning" | "default" {
+  if (status === "confirmed") return "success";
+  if (status === "returned") return "danger";
+  if (status === "abandoned" || status === "cancelled") return "default";
+  return "warning";
+}
+
+function broadcastWorkItemsSync() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+  }
+}
+
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = withdrawEntryTarget.value;
+  if (!row) return [];
+  return [
+    { label: "业务编号", value: `${row.businessCode} · 第 ${row.sequenceNo} 笔` },
+    { label: "争议相对方", value: row.counterpartyNameSnapshot || "—" },
+    { label: "金额（元）", value: formatCentsDisplay(row.amountCents), emphasis: true }
+  ];
+});
+
+function openWithdrawDialog(row: ProjectFundDisputeTableRow) {
+  withdrawErrorMessage.value = "";
+  withdrawEntryTarget.value = row;
+  withdrawVisible.value = true;
+}
+
+async function withdrawProjectFundDisputeEntryWithCapability(
+  entryId: string,
+  payload: Parameters<typeof withdrawProjectFundDisputeEntry>[1]
+) {
+  const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
+  const operationAllowed = capability.prepare;
+  if (!operationAllowed) throw new Error("当前岗位没有撤回争议冻结资金权限");
+  return withdrawProjectFundDisputeEntry(entryId, payload);
+}
+
+async function abandonProjectFundDisputeEntryWithCapability(
+  entryId: string,
+  payload: Parameters<typeof abandonProjectFundDisputeEntry>[1]
+) {
+  const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
+  const operationAllowed = capability.prepare;
+  if (!operationAllowed) throw new Error("当前岗位没有放弃争议冻结资金草稿权限");
+  return abandonProjectFundDisputeEntry(entryId, payload);
+}
+
+async function confirmWithdrawEntry(reason: string) {
+  const row = withdrawEntryTarget.value;
+  if (!row || submitting.value) return;
+  withdrawErrorMessage.value = "";
+  submitting.value = true;
+  try {
+    await withdrawProjectFundDisputeEntryWithCapability(row.id, {
+      expectedRevision: row.revision,
+      expectedFingerprint: row.fingerprint,
+      idempotencyKey: crypto.randomUUID(),
+      ...(reason ? { reason } : {})
+    });
+    withdrawVisible.value = false;
+    withdrawEntryTarget.value = null;
+    await loadWorkbench();
+    broadcastWorkItemsSync();
+    await toastSuccess("争议冻结资金已撤回至草稿，可修改后重新提交或放弃");
+  } catch (error) {
+    withdrawErrorMessage.value = formatUnknownApiError(error, "撤回争议冻结资金失败");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function handleAbandonEntry(row: ProjectFundDisputeEntryReadModel) {
+  if (submitting.value) return;
+  submitting.value = true;
+  errorMessage.value = "";
+  try {
+    await abandonProjectFundDisputeEntryWithCapability(row.id, {
+      expectedRevision: row.revision,
+      expectedFingerprint: row.fingerprint,
+      idempotencyKey: crypto.randomUUID()
+    });
+    await loadWorkbench();
+    broadcastWorkItemsSync();
+    await toastSuccess("争议冻结资金草稿已放弃");
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "放弃争议冻结资金草稿失败");
+  } finally {
+    submitting.value = false;
+  }
 }
 
 const actionTitle = computed(() => ({
@@ -922,7 +1027,7 @@ async function sha256File(file: File) {
             <t-tag
               size="small"
               variant="light"
-              :theme="row.status === 'confirmed' ? 'success' : row.status === 'returned' ? 'danger' : 'warning'"
+              :theme="statusTagTheme(row.status)"
             >
               {{ projectFundDisputeStatusLabels[row.status as keyof typeof projectFundDisputeStatusLabels] }}
             </t-tag>
@@ -1001,7 +1106,7 @@ async function sha256File(file: File) {
       :title="selectedRow ? `争议冻结资金：${selectedRow.businessCode}` : '争议冻结资金详情'"
       :business-code="selectedRow?.businessCode"
       :status-label="selectedRow ? projectFundDisputeStatusLabels[selectedRow.status] : ''"
-      :status-tone="selectedRow?.status === 'confirmed' ? 'success' : selectedRow?.status === 'returned' ? 'danger' : 'warning'"
+      :status-tone="selectedRow ? statusTagTheme(selectedRow.status) : 'default'"
       back-label="返回争议冻结资金台账"
       @close="closeEntryDetail"
     >
@@ -1075,23 +1180,25 @@ async function sha256File(file: File) {
         class="draft-form"
       >
         <t-form-item label="业务编号" required-mark>
-          <t-input v-model="draft.businessCode" placeholder="例如 DJ-202612-001" />
+          <t-input v-model="draft.businessCode" :disabled="Boolean(draft.entryId)" placeholder="例如 DJ-202612-001" />
         </t-form-item>
         <t-form-item label="争议类型" required-mark>
           <t-select
             v-model="draft.disputeKind"
+            :disabled="Boolean(draft.entryId)"
             :options="disputeKindOptions"
           />
         </t-form-item>
         <t-form-item label="相对方类型" required-mark>
           <t-select
             v-model="draft.counterpartyKind"
+            :disabled="Boolean(draft.entryId)"
             :options="counterpartyKindOptions"
             placeholder="请选择相对方类型"
           />
         </t-form-item>
         <t-form-item label="相对方编号或标识" required-mark>
-          <t-input v-model="draft.counterpartyId" placeholder="合作单位编号或证件/业务标识" />
+          <t-input v-model="draft.counterpartyId" :disabled="Boolean(draft.entryId)" placeholder="合作单位编号或证件/业务标识" />
         </t-form-item>
         <t-form-item label="相对方名称" required-mark>
           <t-input v-model="draft.counterpartyNameSnapshot" placeholder="请输入对方单位或个人全称" />
@@ -1099,6 +1206,7 @@ async function sha256File(file: File) {
         <t-form-item label="资金当前持有主体" required-mark>
           <t-select
             :value="`${draft.fundHolderKind}:${draft.fundHolderId}`"
+            :disabled="Boolean(draft.entryId)"
             :options="holderOptions"
             @change="(value: unknown) => chooseHolder(String(value))"
           />
@@ -1106,7 +1214,7 @@ async function sha256File(file: File) {
         <t-form-item label="本次变化" required-mark>
           <t-select
             v-model="draft.entryKind"
-            :disabled="!draft.disputeId"
+            :disabled="!draft.disputeId || Boolean(draft.entryId)"
             :options="[
               { value: 'establish', label: '建立争议占用' },
               { value: 'increase', label: '增加争议占用' },
@@ -1122,6 +1230,7 @@ async function sha256File(file: File) {
         >
           <t-select
             v-model="draft.adjustsEntryId"
+            :disabled="Boolean(draft.entryId)"
             :options="confirmedIncreaseOptions"
           />
         </t-form-item>
@@ -1138,12 +1247,13 @@ async function sha256File(file: File) {
         <t-form-item label="依据类型" required-mark>
           <t-select
             v-model="draft.basisKind"
+            :disabled="Boolean(draft.entryId)"
             :options="basisKindOptions"
             placeholder="请选择依据类型"
           />
         </t-form-item>
         <t-form-item label="关联业务单号（没有可留空，以所传附件为准）">
-          <t-input v-model="draft.basisBusinessIdOrEvidenceSha256" placeholder="选填" />
+          <t-input v-model="draft.basisBusinessIdOrEvidenceSha256" :disabled="Boolean(draft.entryId)" placeholder="选填" />
         </t-form-item>
         <t-form-item label="外部案号或内部依据编号" required-mark class="draft-form__full">
           <t-input v-model="draft.referenceCode" placeholder="例如（2026）粤01民初123号 或内部依据单号" />
@@ -1183,6 +1293,19 @@ async function sha256File(file: File) {
       :require-reason="pendingAction === 'return'"
       @confirm="executeAction"
       @cancel="actionErrorMessage = ''"
+    />
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawVisible"
+      title="撤回争议冻结资金"
+      :facts="withdrawFacts"
+      extra-hint="撤回后记录将落回草稿态，可修改金额、说明或依据后重新提交，或直接放弃。"
+      :loading="submitting"
+      :error="withdrawErrorMessage"
+      confirm-text="确认撤回"
+      cancel-text="暂不撤回"
+      @confirm="confirmWithdrawEntry"
+      @cancel="withdrawErrorMessage = ''"
     />
   </section>
 </template>

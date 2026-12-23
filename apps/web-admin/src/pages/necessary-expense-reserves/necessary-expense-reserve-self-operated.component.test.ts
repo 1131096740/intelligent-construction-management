@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   fetchWorkbench: vi.fn(),
   fetchCapabilities: vi.fn(),
   saveDraft: vi.fn(),
+  withdrawEntry: vi.fn(),
+  abandonEntry: vi.fn(),
   uploadPrivateFile: vi.fn(),
   messageSuccess: vi.fn()
 }));
@@ -56,17 +58,23 @@ vi.mock("../../api/necessary-expense-reserve.api", () => ({
   fetchNecessaryExpenseReserveCapabilities: mocks.fetchCapabilities,
   saveNecessaryExpenseReserveDraft: mocks.saveDraft,
   transitionNecessaryExpenseReserve: vi.fn(),
-  deleteNecessaryExpenseReserveDraft: vi.fn()
+  deleteNecessaryExpenseReserveDraft: vi.fn(),
+  withdrawNecessaryExpenseReserveEntry: mocks.withdrawEntry,
+  abandonNecessaryExpenseReserveEntry: mocks.abandonEntry
 }));
 
 interface ReserveSetupBindings {
   isSelfOperatedProject: Ref<boolean>;
   holderOptions: Ref<Array<{ value: string; label: string }>>;
   errorMessage: Ref<string>;
+  withdrawVisible: Ref<boolean>;
   draft: Record<string, unknown>;
   evidenceFiles: Ref<Array<{ raw?: File; name?: string }>>;
   openCreate: () => void;
   saveDraft: () => Promise<void>;
+  openWithdrawDialog: (row: Record<string, unknown>) => void;
+  confirmWithdrawEntry: (reason: string) => Promise<void>;
+  handleAbandonEntry: (row: Record<string, unknown>) => Promise<void>;
 }
 
 async function flush() {
@@ -174,6 +182,56 @@ describe("NecessaryExpenseReserveWorkbenchPage self-operated project support", (
     expect(payload.projectId).toBe("proj-self-1");
     expect(payload.fundHolderKind).toBe("participating_company");
     expect(payload.fundHolderId).toBe("co-gc-1");
+
+    scope.stop();
+  });
+
+  it("supports withdraw via ApprovalWithdrawDialog and abandon draft actions", async () => {
+    mocks.withdrawEntry.mockResolvedValue({ id: "entry-1", status: "draft" });
+    mocks.abandonEntry.mockResolvedValue({ id: "entry-1", status: "abandoned" });
+
+    const scope = effectScope();
+    const setupFn = (
+      NecessaryExpenseReserveWorkbenchPage as unknown as {
+        setup: (props: Record<string, never>, ctx: { expose: () => void }) => ReserveSetupBindings;
+      }
+    ).setup;
+    const vm = scope.run(() => setupFn({}, { expose: () => undefined }))!;
+    for (const hook of mountedHooks) await hook();
+    await flush();
+
+    const row = {
+      id: "entry-1",
+      businessCode: "RES-ZY-001",
+      sequenceNo: 1,
+      title: "质保预留",
+      amountCents: "1000000",
+      revision: 1,
+      fingerprint: "a".repeat(64)
+    };
+    vm.openWithdrawDialog(row);
+    expect(vm.withdrawVisible.value).toBe(true);
+    await vm.confirmWithdrawEntry("核对金额后重提");
+    await flush();
+    expect(vm.withdrawVisible.value).toBe(false);
+    expect(mocks.withdrawEntry).toHaveBeenCalledWith(
+      "entry-1",
+      expect.objectContaining({
+        expectedRevision: 1,
+        expectedFingerprint: "a".repeat(64),
+        reason: "核对金额后重提"
+      })
+    );
+
+    await vm.handleAbandonEntry(row);
+    await flush();
+    expect(mocks.abandonEntry).toHaveBeenCalledWith(
+      "entry-1",
+      expect.objectContaining({
+        expectedRevision: 1,
+        expectedFingerprint: "a".repeat(64)
+      })
+    );
 
     scope.stop();
   });

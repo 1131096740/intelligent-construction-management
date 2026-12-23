@@ -5,7 +5,7 @@ import type { ConfirmFundBalanceDto } from "./fund-account.dto";
 export const FUND_REVIEW_COMMAND_KIND = "fund_account_balance_review_v1";
 export type FundReviewDecision = "approve" | "reject" | "withdraw";
 export type FundReviewReceipt = {
-  id: string; version: number; kind: "correction"; status: "confirmed" | "returned" | "withdrawn";
+  id: string; version: number; kind: "correction"; status: "confirmed" | "returned" | "withdrawn" | "draft";
   balanceYuan: string | null; previousRegistrationId: string | null; approvalInstanceId: string;
   commandKey: string; reason: string; reviewNote: string; closeReason: string | null;
   actorUserId: string; representedUserId: string; signed: boolean; signatureVersionId: string | null;
@@ -27,7 +27,8 @@ export function fundReviewFingerprint(id: string, input: ConfirmFundBalanceDto, 
 export function makeFundReviewReceipt(row: FundAccountBalanceRegistration, actorUserId: string, representedUserId: string, input: ConfirmFundBalanceDto, action: FundReviewDecision, signatureVersionId: string | null): FundReviewReceipt {
   if (!row.approvalInstanceId || (action === "approve" && !signatureVersionId)) throw new ConflictException("复核签批证据不完整，不能确认余额");
   const normalizedReviewNote = (input.reviewNote ?? "").trim();
-  return { id: row.id, version: row.version, kind: "correction", status: action === "approve" ? "confirmed" : action === "reject" ? "returned" : "withdrawn", balanceYuan: row.balanceYuan?.toFixed(4) ?? null, previousRegistrationId: row.previousRegistrationId, approvalInstanceId: row.approvalInstanceId, commandKey: input.idempotencyKey, reason: row.reason, reviewNote: normalizedReviewNote, closeReason: action === "approve" ? null : normalizedReviewNote, actorUserId, representedUserId, signed: action === "approve", signatureVersionId };
+  const status = action === "approve" ? "confirmed" : action === "reject" ? "returned" : "draft";
+  return { id: row.id, version: row.version, kind: "correction", status, balanceYuan: row.balanceYuan?.toFixed(4) ?? null, previousRegistrationId: row.previousRegistrationId, approvalInstanceId: row.approvalInstanceId, commandKey: input.idempotencyKey, reason: row.reason, reviewNote: normalizedReviewNote, closeReason: action === "reject" ? normalizedReviewNote : null, actorUserId, representedUserId, signed: action === "approve", signatureVersionId };
 }
 export function fundReviewReceiptMetadata(rowId: string, input: ConfirmFundBalanceDto, action: FundReviewDecision, receipt: FundReviewReceipt): Prisma.InputJsonObject {
   return { fundReviewCommandKind: FUND_REVIEW_COMMAND_KIND, fundReviewCommandKey: input.idempotencyKey, fundReviewPayloadFingerprint: fundReviewFingerprint(rowId, input, action), fundReviewReceipt: receipt as unknown as Prisma.InputJsonObject };
@@ -46,7 +47,27 @@ export async function readFundReviewReceipt(tx: Prisma.TransactionClient, actorU
   const metadata = jsonObject(log.metadata); const receipt = jsonObject(metadata.fundReviewReceipt);
   if (log.actorUserId !== actorUserId || log.approvalInstanceId !== input.expectedApprovalInstanceId || log.action !== action || metadata.fundReviewPayloadFingerprint !== fingerprint || receipt.id !== registrationId || receipt.approvalInstanceId !== input.expectedApprovalInstanceId || receipt.commandKey !== input.idempotencyKey || receipt.actorUserId !== actorUserId || receipt.representedUserId !== log.representedUserId) throw new ConflictException("同一办理凭据不能用于其他人、其他事项或不同内容，请核对原回执");
   const row = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: registrationId } });
-  const status = action === "approve" ? "confirmed" : action === "reject" ? "returned" : "withdrawn";
+  if (action === "withdraw") {
+    const isLegacyWithdrawn =
+      receipt.status === "withdrawn" &&
+      Boolean(row) &&
+      row!.approvalInstanceId === log.approvalInstanceId &&
+      row!.status === "withdrawn" &&
+      row!.closedByUserId === actorUserId &&
+      receipt.version === row!.version &&
+      receipt.balanceYuan === (row!.balanceYuan?.toFixed(4) ?? null);
+    const isDraftWithdrawn =
+      receipt.status === "draft" &&
+      Boolean(row) &&
+      row!.createdByUserId === actorUserId &&
+      receipt.version === row!.version &&
+      (row!.status === "draft" ? row!.approvalInstanceId === null : row!.approvalInstanceId !== log.approvalInstanceId);
+    if (!isLegacyWithdrawn && !isDraftWithdrawn) {
+      throw new ConflictException("办理回执与已提交事实不一致，请停止重试并核对");
+    }
+    return receipt as unknown as FundReviewReceipt;
+  }
+  const status = action === "approve" ? "confirmed" : "returned";
   if (!row || row.approvalInstanceId !== log.approvalInstanceId || row.status !== status || receipt.status !== status || receipt.version !== row.version || receipt.balanceYuan !== (row.balanceYuan?.toFixed(4) ?? null) || (action === "approve" ? row.confirmedByUserId !== actorUserId : row.closedByUserId !== actorUserId) || (action === "approve" && (!log.signatureVersionIdSnapshot || !log.signatureSha256Snapshot || !log.signatureFileIdSnapshot || receipt.signatureVersionId !== log.signatureVersionIdSnapshot))) throw new ConflictException("办理回执与已提交事实不一致，请停止重试并核对");
   return receipt as unknown as FundReviewReceipt;
 }

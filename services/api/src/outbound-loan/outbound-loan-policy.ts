@@ -29,6 +29,7 @@ import {
 import type {
   OutboundLoanAddOpeningTreatment,
   OutboundLoanDeductOpeningTreatment,
+  OutboundLoanFiveState,
   OutboundLoanSourceAllocationDto,
   OutboundLoanStatus
 } from "./outbound-loan.dto";
@@ -61,6 +62,13 @@ export const OUTBOUND_LOAN_REVERSE_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "finance_director"
 ];
+
+export const OUTBOUND_LOAN_DUAL_TRACK_STATUS_LABELS: Readonly<
+  Record<OutboundLoanFiveState, string>
+> = {
+  draft: "草稿",
+  ...FUND_RECEIPT_STATUS_LABELS
+};
 
 export const OUTBOUND_LOAN_STATUS_LABELS: Readonly<Record<OutboundLoanStatus, string>> = {
   draft: "草稿",

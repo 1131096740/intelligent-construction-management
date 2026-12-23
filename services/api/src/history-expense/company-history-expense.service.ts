@@ -8,8 +8,16 @@ import { CompanyRoleResolverService } from "../auth/company-role-resolver.servic
 import { CompanyEntityAccess } from "../company-entity/company-entity-access";
 import { PrismaService } from "../database/prisma.service";
 import type {
-  ActivateHistoryExpenseDto, ConfirmHistoryExpenseDto, CorrectHistoryExpenseRowDto,
-  CreateHistoryExpenseBatchDto, PrecheckHistoryExpenseDto, VerifyHistoryExpenseRowDto
+  AbandonHistoryExpenseBatchDto,
+  ActivateHistoryExpenseDto,
+  ConfirmHistoryExpenseDto,
+  CorrectHistoryExpenseRowDto,
+  CreateHistoryExpenseBatchDto,
+  PrecheckHistoryExpenseDto,
+  ResubmitHistoryExpenseBatchDto,
+  UpdateCompanyHistoryExpenseDraftRowDto,
+  VerifyHistoryExpenseRowDto,
+  WithdrawHistoryExpenseBatchDto
 } from "./dto/history-expense.dto";
 import type { HistoryExpenseBatchRowView, HistoryExpenseBatchView } from "./history-expense.service";
 import {
@@ -27,9 +35,22 @@ type Company = { id: string; name: string; isActive: boolean; currentVersionNo: 
 type Batch = CompanyHistoryExpenseBatch & { rows: CompanyHistoryExpenseRow[] };
 type SealedCompany = Company & { unifiedSocialCreditCode: string };
 type AccountingTotals = { costCents: string; paidCents: string; outstandingCents: string; unknownPaymentCostCents: string };
-type CompanyBatchView = Omit<HistoryExpenseBatchView, "projectId"> & { projectId: null; companyEntityId: string };
+type CompanyBatchView = Omit<HistoryExpenseBatchView, "projectId"> & {
+  projectId: null;
+  companyEntityId: string;
+  canWithdraw: boolean;
+  canEditDraft: boolean;
+  canResubmit: boolean;
+  canAbandon: boolean;
+  withdrawReason: string | null;
+};
+type CompanyBatchLifecycleOverride = "draft" | "abandoned" | null;
 const statusLabels = {
-  under_review: "待核实/复核", partially_activated: "部分入账", activated: "已入账"
+  draft: "草稿（已撤回）",
+  abandoned: "已放弃",
+  under_review: "待核实/复核",
+  partially_activated: "部分入账",
+  activated: "已入账"
 } as const;
 
 @Injectable()
@@ -112,23 +133,38 @@ export class CompanyHistoryExpenseService {
       where: { companyEntityId }, orderBy: { createdAt: "desc" },
       include: { rows: { select: { reviewStatus: true } } }
     });
-    return batches.map(batchView);
+    const lifecycleById = await this.loadLifecycleStates(this.prisma, batches.map(batch => batch.id));
+    return batches.map(batch => batchView(batch, lifecycleById.get(batch.id)?.override ?? null));
   }
 
   async detail(companyEntityId: string, batchId: string, actorUserId: string): Promise<CompanyBatchView> {
-    const { roles, company, batch, activated } = await this.prisma.$transaction(async tx => ({
-      roles: await this.authorize(actorUserId, undefined, tx),
-      company: await this.company(tx, companyEntityId, false),
-      batch: await this.batch(tx, companyEntityId, batchId),
-      activated: await tx.companyHistoryExpenseFact.findMany({
-        where: { batchId, companyEntityId, entryKind: { in: ["original", "replacement"] } },
-        select: { id: true, rowId: true }
-      })
-    }), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-    const view = batchView(batch);
+    const { roles, company, batch, activated, lifecycle } = await this.prisma.$transaction(async tx => {
+      const resolvedRoles = await this.authorize(actorUserId, undefined, tx);
+      const resolvedCompany = await this.company(tx, companyEntityId, false);
+      const resolvedBatch = await this.batch(tx, companyEntityId, batchId);
+      const [resolvedActivated, lifecycleMap] = await Promise.all([
+        tx.companyHistoryExpenseFact.findMany({
+          where: { batchId, companyEntityId, entryKind: { in: ["original", "replacement"] } },
+          select: { id: true, rowId: true }
+        }),
+        this.loadLifecycleStates(tx, [batchId])
+      ]);
+      return {
+        roles: resolvedRoles,
+        company: resolvedCompany,
+        batch: resolvedBatch,
+        activated: resolvedActivated,
+        lifecycle: lifecycleMap.get(batchId) ?? { override: null, withdrawReason: null }
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const view = batchView(batch, lifecycle.override);
     const correctedIds = new Set(batch.rows.flatMap(row => row.correctedRowId ? [row.correctedRowId] : []));
     const factByRow = new Map(activated.map(fact => [fact.rowId, fact.id]));
     const rows = batch.rows.map(row => serializeRow(row, factByRow.get(row.id) ?? null, correctedIds.has(row.id)));
+    const isCreator = batch.createdByUserId === actorUserId && canPerform("history_expense.manage", roles);
+    const untouchedReview = !batch.activatedAt && !batch.confirmedAt && batch.confirmedRevision === null &&
+      batch.rows.every(row => row.reviewStatus === "pending");
+    const reviewActive = view.status !== "draft" && view.status !== "abandoned";
     return {
       ...view, projectId: null, companyEntityId, rows,
       sourceFileId: null, sourceFileName: null, importFingerprint: batch.importFingerprint,
@@ -138,10 +174,15 @@ export class CompanyHistoryExpenseService {
       confirmation: batch.confirmedAt && batch.confirmedByUserId && batch.confirmedRevision !== null
         ? { confirmedAt: batch.confirmedAt.toISOString(), confirmedByUserId: batch.confirmedByUserId, revision: batch.confirmedRevision }
         : null,
-      canVerify: company.isActive && canPerform("history_expense.verify", roles),
-      canConfirm: company.isActive && view.verifiedRows > 0 && canPerform("history_expense.confirm", roles),
-      canActivate: company.isActive && view.verifiedRows > 0 && batch.confirmedRevision === batch.revision && canPerform("history_expense.activate", roles),
-      canCorrect: company.isActive && canPerform("history_expense.correct", roles)
+      canVerify: company.isActive && reviewActive && canPerform("history_expense.verify", roles),
+      canConfirm: company.isActive && reviewActive && view.verifiedRows > 0 && canPerform("history_expense.confirm", roles),
+      canActivate: company.isActive && reviewActive && view.verifiedRows > 0 && batch.confirmedRevision === batch.revision && canPerform("history_expense.activate", roles),
+      canCorrect: company.isActive && reviewActive && canPerform("history_expense.correct", roles),
+      canWithdraw: company.isActive && isCreator && view.status === "under_review" && untouchedReview,
+      canEditDraft: company.isActive && isCreator && view.status === "draft" && untouchedReview,
+      canResubmit: company.isActive && isCreator && view.status === "draft" && untouchedReview,
+      canAbandon: company.isActive && isCreator && view.status === "draft" && untouchedReview,
+      withdrawReason: lifecycle.withdrawReason
     };
   }
 
@@ -164,6 +205,7 @@ export class CompanyHistoryExpenseService {
       await this.authorize(actorUserId, "history_expense.verify", tx);
       const company = await this.lockCompanyRow(tx, companyEntityId);
       const batch = await this.lockBatch(tx, companyEntityId, batchId);
+      await this.assertBatchOpenForReview(tx, batchId);
       const row = requireRow(batch, rowId, input.expectedRevision);
       if (row.reviewStatus === "activated") throw new ConflictException("已入账费用请使用更正");
       const note = textValue(input.note);
@@ -193,6 +235,7 @@ export class CompanyHistoryExpenseService {
     return this.prisma.$transaction(async tx => {
       await this.lockCompany(tx, companyEntityId, actorUserId, "history_expense.confirm");
       const batch = await this.lockBatch(tx, companyEntityId, batchId);
+      await this.assertBatchOpenForReview(tx, batchId);
       const receipt = await tx.companyHistoryExpenseBatch.findUnique({
         where: { confirmationKey: input.idempotencyKey },
         select: { id: true, confirmedRevision: true, confirmedAt: true, confirmedByUserId: true }
@@ -220,6 +263,7 @@ export class CompanyHistoryExpenseService {
     await this.prisma.$transaction(async tx => {
       const company = sealCompany(await this.lockCompany(tx, companyEntityId, actorUserId, "history_expense.activate"));
       const batch = await this.lockBatch(tx, companyEntityId, batchId);
+      await this.assertBatchOpenForReview(tx, batchId);
       requireBatchRevision(batch, input.expectedRevision);
       const verified = batch.rows.filter(row => row.reviewStatus === "verified");
       if (!verified.length || batch.confirmedRevision !== batch.revision) {
@@ -290,6 +334,177 @@ export class CompanyHistoryExpenseService {
     return this.detail(companyEntityId, batchId, actorUserId);
   }
 
+  async withdraw(
+    companyEntityId: string,
+    batchId: string,
+    actorUserId: string,
+    input?: WithdrawHistoryExpenseBatchDto
+  ) {
+    const rawReason = typeof input?.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) throw new BadRequestException("撤回原因不能超过 500 字");
+    const reason = rawReason || null;
+    await this.prisma.$transaction(async tx => {
+      await this.lockCompany(tx, companyEntityId, actorUserId, "history_expense.manage");
+      const batch = await this.lockBatch(tx, companyEntityId, batchId);
+      if (batch.createdByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原批次发起人本人可撤回该公司历史费用批次");
+      }
+      if (input?.expectedRevision !== undefined) {
+        requireBatchRevision(batch, input.expectedRevision);
+      }
+      if (
+        batch.activatedAt ||
+        batch.confirmedAt ||
+        batch.confirmedRevision !== null ||
+        batch.rows.some(row => row.reviewStatus !== "pending")
+      ) {
+        throw new ConflictException("财务主管已开始核实、复核或已入账，不可撤回");
+      }
+      const lifecycle = (await this.loadLifecycleStates(tx, [batchId])).get(batchId);
+      if (lifecycle?.override === "draft") {
+        throw new ConflictException("该批次已在草稿状态，请勿重复撤回");
+      }
+      if (lifecycle?.override === "abandoned") {
+        throw new ConflictException("该批次已放弃，不可撤回");
+      }
+      await tx.companyHistoryExpenseBatch.update({
+        where: { id: batchId },
+        data: { revision: { increment: 1 } }
+      });
+      await this.recordAudit(tx, actorUserId, companyEntityId, batchId, "withdraw", {
+        previousRevision: batch.revision,
+        reason
+      });
+    });
+    return this.detail(companyEntityId, batchId, actorUserId);
+  }
+
+  async updateDraftRow(
+    companyEntityId: string,
+    batchId: string,
+    rowId: string,
+    actorUserId: string,
+    input: UpdateCompanyHistoryExpenseDraftRowDto
+  ) {
+    await this.prisma.$transaction(async tx => {
+      const company = await this.lockCompany(tx, companyEntityId, actorUserId, "history_expense.manage");
+      const batch = await this.lockBatch(tx, companyEntityId, batchId);
+      if (batch.createdByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原批次发起人本人可修改已撤回草稿明细");
+      }
+      const lifecycle = (await this.loadLifecycleStates(tx, [batchId])).get(batchId);
+      if (
+        lifecycle?.override !== "draft" ||
+        batch.activatedAt ||
+        batch.confirmedAt ||
+        batch.rows.some(item => item.reviewStatus !== "pending")
+      ) {
+        throw new ConflictException("仅已撤回至草稿状态的未核实批次允许发起人编辑明细");
+      }
+      const row = requireRow(batch, rowId, input.expectedRevision);
+      const normalized = companyRow(company.name, {
+        ...jsonObject(row.valuesSnapshot),
+        costBearingCompanyName: company.name,
+        ...input.values
+      });
+      const blockers = normalized.issues.filter(issue => issue.severity === "error");
+      if (blockers.length) {
+        throw new BadRequestException({ message: "历史费用草稿行存在未核对字段", issues: blockers });
+      }
+      await tx.companyHistoryExpenseRow.update({
+        where: { id: rowId },
+        data: {
+          ...rowData(normalized),
+          revision: { increment: 1 }
+        }
+      });
+      await tx.companyHistoryExpenseBatch.update({
+        where: { id: batchId },
+        data: { revision: { increment: 1 } }
+      });
+      await this.recordAudit(tx, actorUserId, companyEntityId, batchId, "draft_update", {
+        rowId,
+        expectedRevision: input.expectedRevision,
+        previous: row.valuesSnapshot
+      });
+    });
+    return this.detail(companyEntityId, batchId, actorUserId);
+  }
+
+  async resubmit(
+    companyEntityId: string,
+    batchId: string,
+    actorUserId: string,
+    input?: ResubmitHistoryExpenseBatchDto
+  ) {
+    const note = textValue(input?.note);
+    await this.prisma.$transaction(async tx => {
+      await this.lockCompany(tx, companyEntityId, actorUserId, "history_expense.manage");
+      const batch = await this.lockBatch(tx, companyEntityId, batchId);
+      if (batch.createdByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原批次发起人本人可重新提交该公司历史费用批次");
+      }
+      if (input?.expectedRevision !== undefined) {
+        requireBatchRevision(batch, input.expectedRevision);
+      }
+      const lifecycle = (await this.loadLifecycleStates(tx, [batchId])).get(batchId);
+      if (lifecycle?.override !== "draft") {
+        throw new ConflictException("只有草稿状态的历史费用批次可以重新提交复核");
+      }
+      await tx.companyHistoryExpenseBatch.update({
+        where: { id: batchId },
+        data: { revision: { increment: 1 } }
+      });
+      await this.recordAudit(tx, actorUserId, companyEntityId, batchId, "resubmit", {
+        previousRevision: batch.revision,
+        note
+      });
+    });
+    return this.detail(companyEntityId, batchId, actorUserId);
+  }
+
+  async abandon(
+    companyEntityId: string,
+    batchId: string,
+    actorUserId: string,
+    input?: AbandonHistoryExpenseBatchDto
+  ) {
+    const rawReason = typeof input?.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) throw new BadRequestException("放弃原因不能超过 500 字");
+    const reason = rawReason || null;
+    await this.prisma.$transaction(async tx => {
+      await this.lockCompany(tx, companyEntityId, actorUserId, "history_expense.manage");
+      const batch = await this.lockBatch(tx, companyEntityId, batchId);
+      if (batch.createdByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原批次发起人本人可放弃该公司历史费用草稿");
+      }
+      if (input?.expectedRevision !== undefined) {
+        requireBatchRevision(batch, input.expectedRevision);
+      }
+      if (
+        batch.activatedAt ||
+        batch.confirmedAt ||
+        batch.confirmedRevision !== null ||
+        batch.rows.some(row => row.reviewStatus !== "pending")
+      ) {
+        throw new ConflictException("该批次已有核实、复核或入账记录，不可放弃");
+      }
+      const lifecycle = (await this.loadLifecycleStates(tx, [batchId])).get(batchId);
+      if (lifecycle?.override !== "draft") {
+        throw new ConflictException("请先将待复核批次撤回至草稿后再放弃");
+      }
+      await tx.companyHistoryExpenseBatch.update({
+        where: { id: batchId },
+        data: { revision: { increment: 1 } }
+      });
+      await this.recordAudit(tx, actorUserId, companyEntityId, batchId, "abandon", {
+        previousRevision: batch.revision,
+        reason
+      });
+    });
+    return this.detail(companyEntityId, batchId, actorUserId);
+  }
+
   async precheck(companyEntityId: string, actorUserId: string, input: PrecheckHistoryExpenseDto) {
     await this.authorize(actorUserId, "history_expense.manage");
     const company = await this.company(this.prisma, companyEntityId, true);
@@ -337,8 +552,89 @@ export class CompanyHistoryExpenseService {
     return this.batch(tx, companyEntityId, batchId);
   }
 
+  private async loadLifecycleStates(
+    client: Pick<PrismaService, "auditLog"> | Tx,
+    batchIds: string[]
+  ): Promise<Map<string, { override: CompanyBatchLifecycleOverride; withdrawReason: string | null }>> {
+    const result = new Map<string, { override: CompanyBatchLifecycleOverride; withdrawReason: string | null }>();
+    if (!batchIds.length) return result;
+    const auditClient = (client as unknown as {
+      auditLog?: {
+        findMany?: (args: {
+          where: { businessType: string; businessId: { in: string[] }; action: { in: string[] } };
+          orderBy: { createdAt: "desc" };
+          select: { businessId: true; action: true; createdAt: true; metadata: true };
+        }) => Promise<Array<{ businessId: string; action: string; createdAt?: Date | string | null; metadata: unknown }>>;
+      };
+    }).auditLog;
+    if (typeof auditClient?.findMany !== "function") return result;
+    const logs = await auditClient.findMany({
+      where: {
+        businessType: "company_history_expense_batch",
+        businessId: { in: batchIds },
+        action: {
+          in: [
+            "company_history_expense.withdraw",
+            "company_history_expense.resubmit",
+            "company_history_expense.abandon"
+          ]
+        }
+      },
+      orderBy: { createdAt: "desc" },
+      select: { businessId: true, action: true, createdAt: true, metadata: true }
+    });
+    const actionPriority: Record<string, number> = {
+      "company_history_expense.withdraw": 1,
+      "company_history_expense.resubmit": 2,
+      "company_history_expense.abandon": 3
+    };
+    const readPrevRevision = (metadata: unknown): number => {
+      if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return -1;
+      const raw = (metadata as Record<string, unknown>).previousRevision;
+      if (raw === null || raw === undefined || raw === "") return -1;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : -1;
+    };
+    const sortedLogs = [...logs].sort((a, b) => {
+      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (timeA !== timeB) return timeB - timeA;
+      const revDiff = readPrevRevision(b.metadata) - readPrevRevision(a.metadata);
+      if (revDiff !== 0) return revDiff;
+      return (actionPriority[b.action] ?? 0) - (actionPriority[a.action] ?? 0);
+    });
+    for (const log of sortedLogs) {
+      if (result.has(log.businessId)) continue;
+      const meta = log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+        ? (log.metadata as Record<string, unknown>)
+        : {};
+      if (log.action === "company_history_expense.withdraw") {
+        result.set(log.businessId, {
+          override: "draft",
+          withdrawReason: typeof meta.reason === "string" && meta.reason.trim() ? meta.reason.trim() : null
+        });
+      } else if (log.action === "company_history_expense.abandon") {
+        result.set(log.businessId, { override: "abandoned", withdrawReason: null });
+      } else {
+        result.set(log.businessId, { override: null, withdrawReason: null });
+      }
+    }
+    return result;
+  }
+
+  private async assertBatchOpenForReview(tx: Tx, batchId: string) {
+    const lifecycle = (await this.loadLifecycleStates(tx, [batchId])).get(batchId);
+    if (lifecycle?.override === "draft") {
+      throw new ConflictException("该历史费用批次已由发起人撤回至草稿，待重新提交后再复核或入账");
+    }
+    if (lifecycle?.override === "abandoned") {
+      throw new ConflictException("该历史费用批次已放弃，不可继续办理");
+    }
+  }
+
   private recordAudit(tx: Tx, actorUserId: string, companyEntityId: string, batchId: string,
-    action: "create" | "verify" | "confirm" | "activate" | "correct", metadata: Prisma.InputJsonObject) {
+    action: "create" | "verify" | "confirm" | "activate" | "correct" | "withdraw" | "draft_update" | "resubmit" | "abandon",
+    metadata: Prisma.InputJsonObject) {
     return this.audit.record(tx, {
       actorUserId, action: `company_history_expense.${action}`,
       businessType: "company_history_expense_batch", businessId: batchId,
@@ -442,10 +738,15 @@ function requireBatchRevision(batch: Batch, revision: number) {
   if (batch.revision !== revision) throw new ConflictException("历史费用批次已变化，请刷新后重试");
 }
 
-function batchView(batch: CompanyHistoryExpenseBatch & { rows: Array<{ reviewStatus: string }> }) {
+function batchView(
+  batch: CompanyHistoryExpenseBatch & { rows: Array<{ reviewStatus: string }> },
+  lifecycleOverride: CompanyBatchLifecycleOverride = null
+) {
   const pendingRows = batch.rows.filter(row => row.reviewStatus === "pending").length;
   const verifiedRows = batch.rows.filter(row => row.reviewStatus === "verified").length;
-  const status = batch.activatedAt ? pendingRows + verifiedRows > 0 ? "partially_activated" : "activated" : "under_review";
+  const status = batch.activatedAt
+    ? pendingRows + verifiedRows > 0 ? "partially_activated" : "activated"
+    : lifecycleOverride ?? "under_review";
   return {
     id: batch.id, batchNo: batch.batchNo, status, statusLabel: statusLabels[status], revision: batch.revision,
     totalRows: batch.rows.length, activatedRows: batch.rows.filter(row => row.reviewStatus === "activated").length,

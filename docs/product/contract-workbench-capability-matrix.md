@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 340 条 |
-| Web API 请求 | 已扫描 161 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1077 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| Controller 源码路由 | 已扫描 374 条 |
+| Web API 请求 | 已扫描 166 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1159 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -16,9 +16,9 @@
 
 | 分类 | 数量 |
 | --- | ---: |
-| matched | 84 |
+| matched | 89 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 246 |
+| backend_without_frontend | 275 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -52,10 +52,14 @@
 | GET | `/company-entities/:param/history-expenses/batches` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/company-entities/:param/history-expenses/batches` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/company-entities/:param/history-expenses/batches/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/company-entities/:param/history-expenses/batches/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/company-entities/:param/history-expenses/batches/:param/activation` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/company-entities/:param/history-expenses/batches/:param/confirmations` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/company-entities/:param/history-expenses/batches/:param/draft-rows/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/company-entities/:param/history-expenses/batches/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | PATCH | `/company-entities/:param/history-expenses/batches/:param/rows/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/company-entities/:param/history-expenses/batches/:param/rows/:param/corrections` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/company-entities/:param/history-expenses/batches/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/company-entities/:param/history-expenses/capability` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/company-entities/:param/history-expenses/excel-precheck` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/company-entities/:param/history-expenses/excel-template` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -66,9 +70,13 @@
 | GET | `/company-entities/management-capability` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-bank-verifications` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-bank-verifications` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-bank-verifications/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-bank-verifications/:param/decision` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/contract-bank-verifications/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-bank-verifications/:param/duty-sms` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-bank-verifications/:param/duty-sms/retry` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-bank-verifications/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-bank-verifications/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-bills/:param/excel-template` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-bills/:param/rows/:param/remainder-cancellation` | executeContractBillRemainderCancellation |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-business-scenarios` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -107,9 +115,13 @@
 | POST | `/contract-drafts/simple` | createSimpleContractDraft | apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
 | GET | `/contract-economic-reviews` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-economic-reviews` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-economic-reviews/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-economic-reviews/:param/decision` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/contract-economic-reviews/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-economic-reviews/:param/duty-sms` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-economic-reviews/:param/duty-sms/retry` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-economic-reviews/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-economic-reviews/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-economic-reviews/counterparties` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-economic-reviews/settlement-coverage` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-ended-retention/:param/hold-release` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -137,18 +149,24 @@
 | GET | `/contract-legacy-debt-offsets/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-legacy-debt-offsets/:param/cancel` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-legacy-debt-offsets/:param/confirm` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/contract-legacy-debt-offsets/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-legacy-debt-offsets/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-legacy-debt-offsets/:param/return` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-legacy-debt-offsets/:param/reversals` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-legacy-debt-offsets/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-legacy-debt-offsets/contract-summary` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-legacy-debt-offsets/evidence-file-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-legacy-debt-offsets/options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-number-rules` | listContractNumberRules | apps/web-admin/src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue | matched | 保留 | 否 | — |
 | GET | `/contract-proxy-executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-proxy-executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-proxy-executions/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-proxy-executions/:param/decision` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/contract-proxy-executions/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-proxy-executions/:param/duty-sms` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-proxy-executions/:param/duty-sms/retry` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-proxy-executions/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-proxy-executions/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-proxy-executions/bank-options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-relationship-ledger` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-relationship-ledger/export` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -179,6 +197,7 @@
 | POST | `/contract-takeovers/simple/:param/opening-paid-corrections/files` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/reject-review` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/submit-review` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-takeovers/simple/project-parties` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-templates` | listPublishedContractTemplates | apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue | matched | 保留 | 否 | — |
 | GET | `/contract-templates/:param` | getContractTemplate | apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyDetailPage.vue | matched | 保留 | 否 | — |
@@ -226,9 +245,14 @@
 | POST | `/contracts/:param/signed-archive-submissions` | submitSignedContractArchiveV2 | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-archive-submissions/:param/confirm` | confirmSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-archive-submissions/:param/return` | returnSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
+| POST | `/contracts/:param/signed-archive-submissions/:param/withdraw` | withdrawSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
 | GET | `/contracts/:param/signed-changes` | fetchSignedContractChanges | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-changes` | submitSignedContractChange | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
+| POST | `/contracts/:param/signed-changes/:param/abandon` | abandonSignedContractChangeDraft | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
+| PATCH | `/contracts/:param/signed-changes/:param/draft` | updateSignedContractChangeDraft | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
+| POST | `/contracts/:param/signed-changes/:param/resubmit` | resubmitSignedContractChangeDraft | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-changes/:param/review` | reviewSignedContractChange | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
+| POST | `/contracts/:param/signed-changes/:param/withdraw` | withdrawSignedContractChange | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signing/material-change` | executeContractSigningMaterialChange | apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
 | GET | `/contracts/:param/tax-revisions` | fetchContractTaxRevisions | apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/tax-revisions` | submitContractTaxRevision | apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue | matched | 保留 | 否 | — |
@@ -318,10 +342,16 @@
 | GET | `/projects/:param/owner-contracts` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/owner-contracts/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/confirmation` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/projects/:param/owner-contracts/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/return` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/supplements` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/supplements/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/supplements/:param/confirmation` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/projects/:param/owner-contracts/:param/supplements/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/supplements/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/supplements/:param/return` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/supplements/:param/void` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/supplements/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -372,9 +402,13 @@
 | GET | `/temporary-contract-advances/create-options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/upward-contract-amount-revisions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/upward-contract-amount-revisions` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/upward-contract-amount-revisions/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/upward-contract-amount-revisions/:param/decision` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/upward-contract-amount-revisions/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/upward-contract-amount-revisions/:param/duty-sms` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/upward-contract-amount-revisions/:param/duty-sms/retry` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/upward-contract-amount-revisions/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/upward-contract-amount-revisions/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 
 ## 复核结论
 

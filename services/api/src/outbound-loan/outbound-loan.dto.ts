@@ -66,6 +66,7 @@ export const OUTBOUND_LOAN_ALL_STATUSES = [
 export type OutboundLoanStatus = (typeof OUTBOUND_LOAN_ALL_STATUSES)[number];
 
 export const OUTBOUND_LOAN_FIVE_STATE_LIST = [
+  "draft",
   "pending_review",
   "returned",
   "confirmed",
@@ -719,16 +720,30 @@ export class ResubmitOutboundLoanBackfillDto {
   note?: string;
 }
 
+export class WithdrawOutboundLoanBackfillDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRevision!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export class SaveOutboundLoanBackfillDraftDto extends ResubmitOutboundLoanBackfillDto {}
+
 export class CancelOutboundLoanBackfillDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
   expectedRevision!: number;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(500)
-  cancelReason!: string;
+  cancelReason?: string;
 }
 
 export class ReverseOutboundLoanBackfillDto {
@@ -1022,16 +1037,30 @@ export class ResubmitOutboundLoanRepaymentDto {
   note?: string;
 }
 
+export class WithdrawOutboundLoanRepaymentDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRevision!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export class SaveOutboundLoanRepaymentDraftDto extends ResubmitOutboundLoanRepaymentDto {}
+
 export class CancelOutboundLoanRepaymentDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
   expectedRevision!: number;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(500)
-  cancelReason!: string;
+  cancelReason?: string;
 }
 
 export class ReverseOutboundLoanRepaymentDto {
