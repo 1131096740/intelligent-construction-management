@@ -564,11 +564,24 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
         canClose: true,
         canCancelPayment: false,
         paymentSummary: {
-          paymentCount: 2,
-          totalRequestedAmountCents: "9250",
+          paymentCount: 1,
+          totalRequestedAmountCents: "8050",
           totalPaidAmountCents: "8050",
-          reservedAmountCents: "9250",
+          reservedAmountCents: "8050",
           availableAmountCents: null
+        },
+        settlementSummary: {
+          estimatedAmountCents: "10",
+          remainingAmountCents: "0",
+          directPaymentCount: 1,
+          directPaymentRequestedAmountCents: "8050",
+          reimbursementCount: 0,
+          reimbursementAmountCents: "0",
+          totalOccupiedAmountCents: "8050",
+          draftPaymentCount: 0,
+          draftReimbursementCount: 1,
+          draftTotalCount: 1,
+          draftAmountCents: "1200"
         }
       }
     });
@@ -676,6 +689,109 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
     }
     expect((await harness.request(root, undefined, harness.outsiderId)).status).toBe(403);
     expect((await harness.request("/general-procurements?status=closed", undefined, harness.outsiderId)).body.items).toEqual([]);
+  });
+
+  it("V2 综合采购退回重开草稿后再次发起付款时，详情汇总与台账不重复计入 draft 草稿但列表保留草稿供编辑", async () => {
+    const gpId = randomUUID();
+    const now = new Date("2026-12-23T02:00:00.000Z");
+    (harness.tables.generalProcurement ??= []).push({
+      id: gpId,
+      code: "ZHCG-20261223-009",
+      requestKey: randomUUID(),
+      creationFingerprint: "fp-v2-dedup",
+      requestProtocolVersion: 2,
+      scope: "project",
+      projectId: harness.projectId,
+      companyEntityId: null,
+      companyNameSnapshot: "测试建筑公司",
+      applicantUserId: harness.userId,
+      applicantNameSnapshot: "申请人",
+      category: "office_supplies",
+      reason: "项目部打印耗材",
+      requestedAmountCents: null,
+      estimatedAmount: "1000.00",
+      lines: [{ id: randomUUID(), name: "打印纸", estimatedAmount: "1000.00" }],
+      status: "approved_pending_procurement",
+      revision: 3,
+      approvalInstanceId: null,
+      submissions: [{
+        approvalInstanceId: "round-1",
+        submittedAt: now.toISOString(),
+        definitionSnapshot: { key: "general_procurement.request", version: 2 }
+      }],
+      archiveFileId: null,
+      archivedAt: null,
+      archivedByUserId: null,
+      archiveNote: null,
+      closedAt: null,
+      closedByUserId: null,
+      createdAt: now,
+      updatedAt: now
+    });
+    const draftClaimId = randomUUID();
+    const activeClaimId = randomUUID();
+    (harness.tables.expenseClaim ??= []).push(
+      {
+        id: draftClaimId,
+        code: "LXFY-20261223-001",
+        generalProcurementId: gpId,
+        claimType: "incidental_expense",
+        status: "draft",
+        payeeNameSnapshot: "文具商行",
+        applicantNameSnapshot: "申请人",
+        handledByUserId: harness.userId,
+        applicantUserId: harness.userId,
+        requestedAmountCents: 100_000n,
+        fundedAmountCents: 0n,
+        createdAt: new Date("2026-12-23T02:01:00.000Z"),
+        updatedAt: new Date("2026-12-23T02:01:00.000Z")
+      },
+      {
+        id: activeClaimId,
+        code: "LXFY-20261223-002",
+        generalProcurementId: gpId,
+        claimType: "incidental_expense",
+        status: "approval_pending",
+        payeeNameSnapshot: "文具商行",
+        applicantNameSnapshot: "申请人",
+        handledByUserId: harness.userId,
+        applicantUserId: harness.userId,
+        requestedAmountCents: 100_000n,
+        fundedAmountCents: 0n,
+        createdAt: new Date("2026-12-23T02:05:00.000Z"),
+        updatedAt: new Date("2026-12-23T02:05:00.000Z")
+      }
+    );
+
+    const detail = await harness.request(`/general-procurements/${gpId}`, undefined, harness.userId);
+    expect(detail.status).toBe(200);
+    expect(detail.body.paymentSummary).toMatchObject({
+      paymentCount: 1,
+      totalRequestedAmountCents: "100000",
+      totalPaidAmountCents: "0",
+      reservedAmountCents: "100000"
+    });
+    expect(detail.body.settlementSummary).toMatchObject({
+      estimatedAmountCents: "100000",
+      remainingAmountCents: "0",
+      directPaymentCount: 1,
+      directPaymentRequestedAmountCents: "100000",
+      totalOccupiedAmountCents: "100000",
+      overEstimated: false,
+      draftPaymentCount: 1,
+      draftReimbursementCount: 0,
+      draftTotalCount: 1,
+      draftAmountCents: "100000"
+    });
+    expect(detail.body.payments).toHaveLength(2);
+    expect(detail.body.payments.map((p: { id: string }) => p.id)).toEqual([draftClaimId, activeClaimId]);
+
+    const listRes = await harness.request("/general-procurements?status=all", undefined, harness.userId);
+    const listRow = listRes.body.items.find((item: { id: string }) => item.id === gpId);
+    expect(listRow).toMatchObject({
+      actualAmountCents: "100000",
+      linkedPaymentCount: 1
+    });
   });
 
 });

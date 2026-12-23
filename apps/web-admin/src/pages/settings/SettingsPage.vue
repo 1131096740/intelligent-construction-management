@@ -1306,4 +1306,48 @@ function submitCanvasSignature(signature: File) {
     text-align: left;
   }
 }
+
+@media (max-width: 767px) {
+  .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+  }
+
+  .settings-rail {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--jg-color-border);
+    background: var(--jg-color-bg-panel);
+    padding: var(--jg-space-sm) var(--jg-space-md);
+  }
+
+  .settings-desktop-nav { display: none; }
+  .settings-mobile-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--jg-space-xs);
+  }
+  .settings-mobile-tab {
+    flex: 0 0 auto;
+    min-height: 36px;
+  }
+  .settings-body { padding: var(--jg-space-lg); }
+
+  .account-grid,
+  .dictionary-grid,
+  .config-grid,
+  .dictionary-group dl,
+  .config-group li {
+    grid-template-columns: 1fr;
+  }
+
+  .account-session-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .config-group li em {
+    text-align: left;
+  }
+}
 </style>

@@ -108,7 +108,7 @@ const visibleFacts = computed(() =>
 
 .jg-detail-header__layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(52%);
   align-items: start;
   gap: var(--jg-space-md) var(--jg-space-xl);
   padding: var(--jg-space-lg-plus) var(--jg-space-xl);
@@ -116,6 +116,8 @@ const visibleFacts = computed(() =>
 
 .jg-detail-header__main {
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .jg-detail-header__title-row {
@@ -131,7 +133,7 @@ const visibleFacts = computed(() =>
 }
 
 .jg-detail-header__code {
-  display: inline-block;
+  max-width: 100%;
   margin-bottom: var(--jg-space-xs);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
@@ -202,6 +204,15 @@ const visibleFacts = computed(() =>
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
+  min-width: 0;
+  max-width: 100%;
+}
+
+@container jg-detail-header (max-width: 900px) {
+  .jg-detail-header__layout {
+    grid-template-columns: minmax(0, 1fr) fit-content(46%);
+    gap: var(--jg-space-md) var(--jg-space-lg);
+  }
 }
 
 @container jg-detail-header (max-width: 760px) {
@@ -211,11 +222,51 @@ const visibleFacts = computed(() =>
     padding: var(--jg-space-lg);
   }
 
+  .jg-detail-header__actions {
+    width: 100%;
+  }
+
   .jg-detail-header__facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--jg-space-md) var(--jg-space-lg);
     align-items: start;
+  }
+
+  .jg-detail-header__facts > div {
+    min-width: 0;
+  }
+
+  .jg-detail-header__facts > div + div {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+
+  .jg-detail-header__fact--amount {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  .jg-detail-header__layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-md);
+    padding: var(--jg-space-md);
+  }
+
+  .jg-detail-header__actions {
+    width: 100%;
+  }
+
+  .jg-detail-header__facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-md) var(--jg-space-lg);
+    align-items: start;
+  }
+
+  .jg-detail-header__facts > div {
+    min-width: 0;
   }
 
   .jg-detail-header__facts > div + div {

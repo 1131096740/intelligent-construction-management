@@ -280,6 +280,20 @@ describe("SpotProcurementPaymentArchiveService", () => {
       expect(compact).not.toContain("payment.approve");
       expect(compact).not.toContain(`付款主体${kind}`);
       expect(compact).not.toContain(`拟付款方式${kind}`);
+
+      // Every inserted SpotProcurementPaymentArchiveFile row must satisfy DB CHECK ("sortOrder" > 0)
+      const createdRows = archiveTx.spotProcurementPaymentArchiveFile.createMany.mock.calls[0]?.[0]?.data as Array<{
+        archiveId: string;
+        fileRole: string;
+        sortOrder: number;
+      }>;
+      expect(createdRows.length).toBeGreaterThanOrEqual(3);
+      for (const row of createdRows) {
+        expect(Number.isInteger(row.sortOrder)).toBe(true);
+        expect(row.sortOrder).toBeGreaterThanOrEqual(1);
+      }
+      const uniqueKeys = new Set(createdRows.map((row) => `${row.archiveId}:${row.fileRole}:${row.sortOrder}`));
+      expect(uniqueKeys.size).toBe(createdRows.length);
     }
   });
 });

@@ -9,6 +9,7 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import {
   createDirectSpotPayment,
   fetchSpotProcurementDetail,
+  SpotProcurementApiError,
   uploadSpotProcurementDirectPaymentFile,
   type DirectSpotPaymentLinePayload,
   type SpotPaymentPayerAccountKind,
@@ -16,6 +17,7 @@ import {
   type SpotProcurementPaymentDetailReadModel,
   type SpotProcurementPaymentMethod,
   type SpotProcurementPaymentWriteReadModel,
+  type SpotProcurementSettlementSummary,
   type UpdateSpotProcurementPaymentDraftPayload
 } from "../../../api/spot-procurement.api";
 import {
@@ -23,7 +25,7 @@ import {
   spotProcurementQuotationFileError
 } from "../../../components/file-upload-policy.config";
 import { useAuthStore } from "../../../auth/auth.store";
-import { yuanTextToCentsText } from "../../../lib/money";
+import { formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 
 interface EditableLine {
   materialName: string;
@@ -41,6 +43,7 @@ const props = defineProps<{
   procurementCode: string;
   projectName: string;
   lines: SpotProcurementLineReadModel[];
+  settlementSummary?: SpotProcurementSettlementSummary | null;
   editPayment?: SpotProcurementPaymentDetailReadModel | null;
   uploadDraftFile?: (
     paymentId: string,
@@ -75,6 +78,9 @@ const uploading = ref(false);
 const amountManuallyEdited = ref(false);
 const lastAutoMerchant = ref("");
 const existingBankAccountLast4 = ref("");
+const clientRequestKey = ref("");
+const confirmDuplicateSubmit = ref(false);
+const duplicateConfirmNotice = ref("");
 
 const form = reactive({
   paymentType: "company_direct" as "company_direct" | "handler_reimbursement",
@@ -112,6 +118,107 @@ const showMismatchNote = computed(
     Boolean(form.payeeName.trim()) &&
     form.merchantName.trim() !== form.payeeName.trim()
 );
+
+function parseSafeCents(value: string | null | undefined): bigint {
+  if (!value) return 0n;
+  try {
+    return BigInt(value);
+  } catch {
+    return 0n;
+  }
+}
+
+const settlementContext = computed(() => {
+  const summary = props.settlementSummary;
+  if (!summary) return null;
+  const hasEstimated =
+    summary.estimatedAmountCents !== null &&
+    summary.estimatedAmountCents !== undefined &&
+    summary.estimatedAmountCents.trim() !== "";
+  const estimatedCents = hasEstimated ? parseSafeCents(summary.estimatedAmountCents) : null;
+  const occupiedCents = parseSafeCents(summary.totalOccupiedAmountCents);
+  const hasServerRemaining =
+    summary.remainingAmountCents !== undefined &&
+    summary.remainingAmountCents !== null &&
+    summary.remainingAmountCents.trim() !== "";
+  const remainingCents = hasServerRemaining
+    ? parseSafeCents(summary.remainingAmountCents)
+    : estimatedCents !== null
+      ? (estimatedCents > occupiedCents ? estimatedCents - occupiedCents : 0n)
+      : null;
+  const directPaymentCount = summary.directPaymentCount ?? 0;
+  const reimbursementCount = summary.reimbursementCount ?? 0;
+  const activeCount = directPaymentCount + reimbursementCount;
+  const inProgressCount = summary.inProgressCount ?? 0;
+  const draftPaymentCount = summary.draftPaymentCount ?? 0;
+  const draftReimbursementCount = summary.draftReimbursementCount ?? 0;
+  const draftTotalCount =
+    summary.draftTotalCount ?? (draftPaymentCount + draftReimbursementCount);
+  const draftAmountCents = summary.draftAmountCents ?? "0";
+  const hasPriorActivePayments = activeCount > 0 || occupiedCents > 0n;
+  const isRemainingExhausted =
+    estimatedCents !== null &&
+    (remainingCents === null || remainingCents <= 0n || occupiedCents >= estimatedCents);
+
+  return {
+    estimatedAmountCents: hasEstimated ? summary.estimatedAmountCents : null,
+    estimatedDisplay: hasEstimated ? formatCentsDisplay(summary.estimatedAmountCents) : "待明确",
+    occupiedAmountCents: occupiedCents.toString(),
+    occupiedDisplay: formatCentsDisplay(occupiedCents.toString()),
+    remainingAmountCents: remainingCents !== null ? remainingCents.toString() : null,
+    remainingDisplay:
+      remainingCents === null
+        ? "待明确"
+        : isRemainingExhausted
+          ? "¥0.00（已满额）"
+          : formatCentsDisplay(remainingCents.toString()),
+    activeCount,
+    directPaymentCount,
+    reimbursementCount,
+    inProgressCount,
+    draftPaymentCount,
+    draftTotalCount,
+    draftAmountCents,
+    hasPriorActivePayments,
+    isRemainingExhausted
+  };
+});
+
+const requestedAmountPlaceholder = computed(() => {
+  if (isEditMode.value || !settlementContext.value?.hasPriorActivePayments) {
+    return "例如 1280.50";
+  }
+  if (settlementContext.value.isRemainingExhausted) {
+    return "已达采购参考总额，确需追加请手填";
+  }
+  if (settlementContext.value.remainingAmountCents) {
+    const plain = centsTextToPlainYuan(settlementContext.value.remainingAmountCents);
+    if (plain) return `剩余参考 ${plain} 元，请手动填写本次金额`;
+  }
+  return "已有付款申请，请手动填写本次新增金额";
+});
+
+const existingPaymentWarningMessage = computed(() => {
+  const ctx = settlementContext.value;
+  if (isEditMode.value || !ctx?.hasPriorActivePayments) return "";
+  const inProgressPart = ctx.inProgressCount > 0 ? `（其中在途 ${ctx.inProgressCount} 笔）` : "";
+  if (ctx.isRemainingExhausted) {
+    return `本采购单已有 ${ctx.activeCount} 笔有效付款/报销申请${inProgressPart}，累计已申请 ${ctx.occupiedDisplay}，已达或超过采购参考总额（${ctx.estimatedDisplay}）。为防止重复全额申请，系统已清空默认金额；如确需追加差额，请手动核对填写。`;
+  }
+  const remainingPart =
+    ctx.remainingAmountCents !== null ? `，剩余可申请参考金额 ${ctx.remainingDisplay}` : "";
+  return `本采购单已有 ${ctx.activeCount} 笔有效付款/报销申请${inProgressPart}，累计已申请 ${ctx.occupiedDisplay}${remainingPart}。为防止重复全额申请，系统不再默认带出整单金额，请按本次实际新增金额核对填写。`;
+});
+
+const existingDraftNoticeMessage = computed(() => {
+  const ctx = settlementContext.value;
+  if (isEditMode.value || !ctx || ctx.draftTotalCount <= 0) return "";
+  const draftAmountText =
+    parseSafeCents(ctx.draftAmountCents) > 0n
+      ? `（草稿金额合计 ${formatCentsDisplay(ctx.draftAmountCents)}，不计入已申请总额）`
+      : "";
+  return `本采购单下当前有 ${ctx.draftTotalCount} 笔未提交付款/报销草稿${draftAmountText}，建议优先前往「关联付款与报销」继续编辑或删除旧草稿，避免重复建单。`;
+});
 
 function normalizeYuanText(value: string): string {
   return value.trim().replace(/[¥￥,\s]/gu, "");
@@ -158,6 +265,18 @@ function prefillLineFromProcurement(line: SpotProcurementLineReadModel): Editabl
     quantity,
     unitPrice,
     amountYuan,
+    note: line.note ?? ""
+  };
+}
+
+function blankLineFromProcurement(line: SpotProcurementLineReadModel): EditableLine {
+  return {
+    materialName: line.materialName,
+    specification: line.specification ?? "",
+    unit: line.unit ?? "",
+    quantity: "",
+    unitPrice: "",
+    amountYuan: "",
     note: line.note ?? ""
   };
 }
@@ -218,6 +337,9 @@ function initFromProps() {
   amountManuallyEdited.value = false;
   lastAutoMerchant.value = "";
   existingBankAccountLast4.value = "";
+  clientRequestKey.value = generateIdempotencyKey();
+  confirmDuplicateSubmit.value = false;
+  duplicateConfirmNotice.value = "";
 
   const editing = props.editPayment;
   if (editing) {
@@ -296,8 +418,13 @@ function initFromProps() {
   form.accountNumber = "";
   form.channelNote = "";
   form.paymentNote = "";
-  form.actualLines = props.lines.map(prefillLineFromProcurement);
-  recomputeTotalFromLines();
+  if (settlementContext.value?.hasPriorActivePayments) {
+    form.actualLines = props.lines.map(blankLineFromProcurement);
+    form.requestedAmountYuan = "";
+  } else {
+    form.actualLines = props.lines.map(prefillLineFromProcurement);
+    recomputeTotalFromLines();
+  }
   unsavedGuard.resetSubmitted();
   initialFormSnapshot.value = serializeDialogForm();
 }
@@ -398,6 +525,10 @@ function onMerchantBlur() {
 function onRequestedAmountChange(value: string | number) {
   const text = String(value ?? "");
   amountManuallyEdited.value = Boolean(text.trim());
+  if (duplicateConfirmNotice.value) {
+    duplicateConfirmNotice.value = "";
+    confirmDuplicateSubmit.value = false;
+  }
 }
 
 function addLine() {
@@ -520,6 +651,7 @@ async function close() {
 }
 
 async function submit(submitImmediately: boolean) {
+  if (busy.value || uploading.value) return;
   errorMessage.value = "";
   const merchantName = form.merchantName.trim();
   if (!merchantName) {
@@ -652,7 +784,12 @@ async function submit(submitImmediately: boolean) {
       return;
     }
 
+    if (!clientRequestKey.value) {
+      clientRequestKey.value = generateIdempotencyKey();
+    }
     const created = await createDirectSpotPaymentWithCapability(props.procurementId, {
+      clientRequestKey: clientRequestKey.value,
+      ...(confirmDuplicateSubmit.value ? { confirmDuplicateSubmit: true } : {}),
       requestedAmountCents,
       paymentType: form.paymentType,
       merchantName,
@@ -675,10 +812,35 @@ async function submit(submitImmediately: boolean) {
     emit("update:visible", false);
     emit("created", { id: created.id, code: created.code, status: created.status });
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(
-      error,
-      isEditMode.value ? "保存零星材料付款草稿失败" : "发起零星材料付款失败"
-    );
+    const errorCode =
+      error instanceof SpotProcurementApiError
+        ? error.code
+        : typeof (error as { code?: unknown } | null)?.code === "string"
+          ? ((error as { code: string }).code)
+          : null;
+    if (errorCode === "SPOT_PAYMENT_DUPLICATE_CONFIRM_REQUIRED") {
+      const msg = formatUnknownApiError(
+        error,
+        "检测到本采购单已存在相同金额的有效付款单，如确需重复发起请勾选下方确认后再提交"
+      );
+      duplicateConfirmNotice.value = msg;
+      errorMessage.value = msg;
+      clientRequestKey.value = generateIdempotencyKey();
+    } else if (
+      errorCode === "SPOT_PAYMENT_IDEMPOTENCY_CONFLICT" ||
+      errorCode === "SPOT_PAYMENT_DRAFT_ALREADY_DELETED"
+    ) {
+      clientRequestKey.value = generateIdempotencyKey();
+      errorMessage.value = formatUnknownApiError(
+        error,
+        isEditMode.value ? "保存零星材料付款草稿失败" : "发起零星材料付款失败"
+      );
+    } else {
+      errorMessage.value = formatUnknownApiError(
+        error,
+        isEditMode.value ? "保存零星材料付款草稿失败" : "发起零星材料付款失败"
+      );
+    }
   } finally {
     busy.value = false;
   }
@@ -702,6 +864,45 @@ async function submit(submitImmediately: boolean) {
         theme="info"
         :message="`关联采购：${procurementCode}（${projectName}）。本入口仅用于公司直接付款给商家；自己垫钱或用备用金采购请走「员工垫付报销」（支持自动冲抵备用金与多单合并）。支持分多次发起付款，不限原申请金额/数量及 3000 元上限，提交后由物资部主管、综合部主管、项目经理、财务主管、董事长/总经理 5 岗多人审批。`"
       />
+      <dl
+        v-if="!isEditMode && settlementContext"
+        class="direct-payment-summary"
+        aria-label="采购金额与已申请参考"
+      >
+        <div class="direct-payment-summary__item">
+          <dt>采购参考总额</dt>
+          <dd class="jg-money">
+            {{ settlementContext.estimatedDisplay }}
+          </dd>
+        </div>
+        <div class="direct-payment-summary__item">
+          <dt>已申请金额（{{ settlementContext.activeCount }} 笔）</dt>
+          <dd class="jg-money">
+            {{ settlementContext.occupiedDisplay }}
+          </dd>
+        </div>
+        <div
+          class="direct-payment-summary__item"
+          :class="{ 'direct-payment-summary__item--exhausted': settlementContext.isRemainingExhausted }"
+        >
+          <dt>剩余可申请金额</dt>
+          <dd class="jg-money">
+            {{ settlementContext.remainingDisplay }}
+          </dd>
+        </div>
+      </dl>
+      <t-alert
+        v-if="existingPaymentWarningMessage"
+        theme="warning"
+        :title="settlementContext?.isRemainingExhausted ? '本采购单已满额申请，谨防重复付款' : '本采购单已有付款申请，谨防重复申请'"
+        :message="existingPaymentWarningMessage"
+      />
+      <t-alert
+        v-if="existingDraftNoticeMessage"
+        theme="warning"
+        title="存在未提交的付款草稿"
+        :message="existingDraftNoticeMessage"
+      />
       <t-alert
         v-if="form.paymentType === 'handler_reimbursement'"
         theme="warning"
@@ -712,6 +913,14 @@ async function submit(submitImmediately: boolean) {
         theme="error"
         :message="errorMessage"
       />
+      <div
+        v-if="duplicateConfirmNotice"
+        class="duplicate-confirm-box"
+      >
+        <t-checkbox v-model="confirmDuplicateSubmit">
+          已知悉已有同金额有效付款单，确认本次仍作为新的付款申请提交
+        </t-checkbox>
+      </div>
 
       <div class="form-grid">
         <div class="field">
@@ -727,9 +936,16 @@ async function submit(submitImmediately: boolean) {
           <t-input
             v-model="form.requestedAmountYuan"
             v-input-mode="'decimal'"
-            placeholder="例如 1280.50"
+            :status="!isEditMode && settlementContext?.isRemainingExhausted && !form.requestedAmountYuan.trim() ? 'warning' : undefined"
+            :placeholder="requestedAmountPlaceholder"
             @change="onRequestedAmountChange"
           />
+          <small
+            v-if="!isEditMode && settlementContext?.isRemainingExhausted"
+            class="field-danger-hint"
+          >
+            剩余可申请金额为 ¥0.00，默认已留空；请确认并非重复提交后再手动填写。
+          </small>
         </label>
 
         <label class="field">
@@ -846,7 +1062,13 @@ async function submit(submitImmediately: boolean) {
 
       <section class="lines-section">
         <header class="lines-section__head">
-          <h4>实际采购材料明细（可选，已自动带出申请材料）</h4>
+          <h4>
+            {{
+              !isEditMode && settlementContext?.hasPriorActivePayments
+                ? "实际采购材料明细（可选，已有申请记录，金额已留空请按本次新增填写）"
+                : "实际采购材料明细（可选，已自动带出申请材料）"
+            }}
+          </h4>
           <t-button
             size="small"
             variant="outline"
@@ -1006,6 +1228,48 @@ async function submit(submitImmediately: boolean) {
   display: grid;
   gap: var(--jg-space-md);
 }
+.direct-payment-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+  margin: 0;
+}
+.direct-payment-summary__item {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+.direct-payment-summary__item dt {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.direct-payment-summary__item dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-subtitle);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.direct-payment-summary__item--exhausted {
+  border-color: var(--jg-color-danger);
+  background: var(--jg-color-bg-danger-soft);
+}
+.direct-payment-summary__item--exhausted dd {
+  color: var(--jg-color-danger);
+}
+.duplicate-confirm-box {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-warning);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-warning-soft);
+}
+.field-danger-hint {
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+}
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1066,11 +1330,17 @@ async function submit(submitImmediately: boolean) {
 }
 .attachment-list li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
+}
+.attachment-list li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dialog-actions {
   display: flex;
@@ -1095,6 +1365,7 @@ async function submit(submitImmediately: boolean) {
   font-size: var(--jg-font-size-meta);
 }
 @media (max-width: 767px) {
+  .direct-payment-summary,
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -1813,8 +1813,16 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 767px) {
-  .payable-calculation {
+  .payable-calculation,
+  .overview-grid,
+  .meta-grid,
+  .info-list {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview-section + .overview-section {
+    border-inline-start: 0;
+    border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   }
 }
 </style>

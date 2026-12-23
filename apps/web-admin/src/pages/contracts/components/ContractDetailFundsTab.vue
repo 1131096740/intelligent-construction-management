@@ -340,4 +340,19 @@ defineEmits<{
     border-bottom: 0;
   }
 }
+
+@media (max-width: 767px) {
+  .money-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .money-summary-item {
+    border-right: 0;
+    border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  }
+
+  .money-summary-item:last-child {
+    border-bottom: 0;
+  }
+}
 </style>

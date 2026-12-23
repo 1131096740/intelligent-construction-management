@@ -1500,6 +1500,8 @@ defineExpose({ openRecord, reload: load });
 
 .owner-contract-panel__form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-md);
   padding: var(--jg-space-lg);
 }
@@ -1514,5 +1516,67 @@ defineExpose({ openRecord, reload: load });
   margin: 0 0 6px;
   font-size: 13px;
   color: var(--jg-color-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .owner-contract-panel__form {
+    padding: var(--jg-space-md);
+  }
+
+  .owner-contract-panel__form :deep(.t-input.t-input--prefix) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    padding-block: var(--jg-space-xs);
+    align-items: center;
+  }
+
+  .owner-contract-panel__form :deep(.t-input.t-input--prefix > .t-input__prefix:not(.t-input__prefix-icon)) {
+    flex: 1 0 100%;
+    width: 100%;
+    height: auto;
+    margin-right: 0;
+    margin-bottom: var(--jg-space-xs);
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: var(--jg-line-height-tight);
+    color: var(--jg-color-text-secondary);
+    font-size: var(--jg-font-size-meta);
+  }
+
+  .owner-contract-panel__form :deep(.t-input.t-input--prefix > .t-input__inner) {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  .owner-contract-panel__form :deep(.t-radio-group--filled) {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: var(--jg-space-xs);
+  }
+
+  .owner-contract-panel__form :deep(.t-radio-group--filled .t-radio-group__bg-block) {
+    display: none;
+  }
+
+  .owner-contract-panel__form :deep(.t-radio-group--filled .t-radio-button) {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    white-space: normal;
+    text-align: center;
+  }
+
+  .owner-contract-panel__form :deep(.t-radio-group--filled .t-radio-button::before) {
+    display: none;
+  }
+
+  .owner-contract-panel__form :deep(.t-radio-group--filled .t-radio-button.t-is-checked) {
+    background: var(--jg-color-bg-surface);
+    border-radius: var(--jg-radius-control);
+    color: var(--jg-color-text-primary);
+  }
 }
 </style>

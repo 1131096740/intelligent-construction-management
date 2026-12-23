@@ -61,7 +61,7 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
 
 .business-status-summary :deep(.t-card__body) {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-summary-item-min-width), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--jg-layout-summary-item-min-width), 100%), 1fr));
   gap: var(--jg-space-md);
   padding: var(--jg-space-md);
 }
@@ -70,6 +70,7 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-xs);
+  min-width: 0;
 }
 
 .business-status-summary__label {
@@ -81,7 +82,7 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
 }
 
 .business-status-summary--metrics :deep(.t-card__body) {
-  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-summary-metric-min-width), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--jg-layout-summary-metric-min-width), 100%), 1fr));
   gap: 0;
   padding: 0;
 }
@@ -148,6 +149,22 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
 
   .business-status-summary--metrics .business-status-summary__item:nth-child(odd):nth-last-child(2) {
     border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  }
+}
+
+@media (max-width: 767px) {
+  .business-status-summary--metrics :deep(.t-card__body) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .business-status-summary--metrics .business-status-summary__item {
+    border-right: 0;
+    border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  }
+
+  .business-status-summary--metrics .business-status-summary__item:last-child,
+  .business-status-summary--metrics .business-status-summary__item:nth-child(odd):nth-last-child(2) {
+    border-bottom: 0;
   }
 }
 </style>

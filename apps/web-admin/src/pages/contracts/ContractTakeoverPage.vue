@@ -2676,8 +2676,14 @@ onMounted(async () => {
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 @media (max-width: 767px) {
   .opening-fields, .summary-grid { grid-template-columns: minmax(0, 1fr); }
-  .takeover-header { padding: var(--jg-space-sm); }
+  .takeover-header { flex-direction: column; align-items: stretch; padding: var(--jg-space-sm); }
+  .takeover-title { flex: 0 0 auto; }
+  .takeover-actions { width: 100%; }
   .takeover-header--sticky { position: static; }
+  .takeover-step :deep(.t-card__header) { flex-wrap: wrap; align-items: flex-start; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
+  .takeover-step :deep(.t-card__header-wrapper) { flex: 1 1 100%; min-width: 0; }
+  .takeover-step :deep(.t-card__title) { margin-right: 0; word-break: normal; overflow-wrap: anywhere; }
+  .takeover-step :deep(.t-card__actions) { width: 100%; }
   .filter-select { width: 100%; }
   .takeover-mobile-list { display: grid; gap: var(--jg-space-md); }
   .takeover-mobile-status { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }

@@ -1098,6 +1098,8 @@ export class SpotProcurementReadService {
 
     const settlementSummary = summarizeProcurementSettlement({
       estimatedTotalAmount: currentVersion.estimatedTotalAmount,
+      approvedAmountCents: procurement.approvedAmountCents,
+      lines,
       payments: allPayments,
       actualPaidByPaymentId,
       linkedClaims: linkedAdvanceClaims
@@ -2704,6 +2706,8 @@ export class SpotProcurementReadService {
       const rowClaims = activeClaimsBySpotId.get(row.id) ?? [];
       const rowSettlementSummary = summarizeProcurementSettlement({
         estimatedTotalAmount: version.estimatedTotalAmount,
+        approvedAmountCents: row.approvedAmountCents,
+        lines: rowLines,
         payments: allRowPayments,
         actualPaidByPaymentId,
         linkedClaims: rowClaims
@@ -3311,7 +3315,10 @@ export class SpotProcurementReadService {
             refundAmountCents: rowRefunds.reduce(
               (total, refund) => total + refund.amountCents,
               0n
-            )
+            ),
+            effective:
+              ACTIVE_PAYMENT_STATUSES.has(row.status) &&
+              row.invalidatedAt === null
           },
           id: row.id,
           code: row.code,
@@ -4525,6 +4532,7 @@ function stripPaymentInternalFacts<
       approvalAmountCents: bigint;
       actualPaidAmountCents: bigint;
       refundAmountCents: bigint;
+      effective: boolean;
     };
   }
 >(item: T): {
@@ -4549,11 +4557,17 @@ function paymentAmountSummary(
       approvalAmountCents: bigint;
       actualPaidAmountCents: bigint;
       refundAmountCents: bigint;
+      effective: boolean;
     };
   }>,
   complete: boolean
 ): SpotPaymentListAmountSummary {
-  const totals = items.reduce(
+  // 严格只汇总有效付款单（排除草稿、已撤回、已退回、已驳回、已作废与已失效），
+  // 防止撤回/退回产生克隆单后导致列表顶部合计翻倍。
+  const effectiveItems = items.filter(
+    (item) => item[PAYMENT_AMOUNT_FACTS].effective
+  );
+  const totals = effectiveItems.reduce(
     (sum, item) => ({
       approvalAmountCents:
         sum.approvalAmountCents +
@@ -4757,13 +4771,23 @@ function summarizeRealPaymentFacts(
   actualPaidByPaymentId: ReadonlyMap<string, bigint>,
   refunds: Array<Pick<SpotProcurementRefund, "paymentId" | "amountCents">>
 ) {
+  // 排除草稿与终止态付款，避免未提交草稿或撤回/退回自动克隆草稿重复计入累计审批额
   const captured = payments.filter(
-    (payment) => isCurrentPayment(payment) && Boolean(payment.paymentType)
+    (payment) =>
+      ACTIVE_PAYMENT_STATUSES.has(payment.status) &&
+      payment.invalidatedAt === null &&
+      Boolean(payment.paymentType)
   );
   if (!captured.length) {
+    const hasCapturedDraft = payments.some(
+      (payment) =>
+        payment.status === "draft" &&
+        payment.invalidatedAt === null &&
+        Boolean(payment.paymentType)
+    );
     return {
-      status: "pending_determination",
-      statusLabel: "付款金额待确定",
+      status: hasCapturedDraft ? "draft" : "pending_determination",
+      statusLabel: hasCapturedDraft ? paymentStatusLabel("draft") : "付款金额待确定",
       approvalAmountCents: null,
       actualPaidAmountCents: null,
       refundAmountCents: null,
@@ -5545,13 +5569,47 @@ function decimalYuanToCents(
 ): bigint | null {
   if (value === null || value === undefined) return null;
   const text = String(value).trim();
-  if (!/^\d+(?:\.\d{1,4})?$/u.test(text)) return null;
+  if (!/^\d+(?:\.\d{1,6})?$/u.test(text)) return null;
   const [yuanPart, rawFrac = ""] = text.split(".");
-  return BigInt(yuanPart) * 100n + BigInt(rawFrac.slice(0, 2).padEnd(2, "0"));
+  const padded = rawFrac.padEnd(3, "0");
+  let cents = BigInt(yuanPart) * 100n + BigInt(padded.slice(0, 2));
+  if (Number(padded[2]) >= 5) cents += 1n;
+  return cents;
+}
+
+function sumSpotLineEstimatedCents(
+  lines?: ReadonlyArray<
+    Pick<SpotProcurementLine, "estimatedAmount" | "quantity" | "estimatedUnitPrice">
+  >
+): bigint | null {
+  if (!lines?.length) return null;
+  let total = 0n;
+  let knownCount = 0;
+  for (const line of lines) {
+    const direct = decimalYuanToCents(line.estimatedAmount);
+    if (direct !== null) {
+      total += direct;
+      knownCount += 1;
+      continue;
+    }
+    if (line.quantity != null && line.estimatedUnitPrice != null) {
+      const qty = Number(String(line.quantity));
+      const price = Number(String(line.estimatedUnitPrice));
+      if (Number.isFinite(qty) && Number.isFinite(price) && qty > 0 && price >= 0) {
+        total += BigInt(Math.round(qty * price * 100));
+        knownCount += 1;
+      }
+    }
+  }
+  return knownCount > 0 ? total : null;
 }
 
 function summarizeProcurementSettlement(input: {
   estimatedTotalAmount: Prisma.Decimal | string | null | undefined;
+  approvedAmountCents?: bigint | null;
+  lines?: ReadonlyArray<
+    Pick<SpotProcurementLine, "estimatedAmount" | "quantity" | "estimatedUnitPrice">
+  >;
   payments: SpotProcurementPayment[];
   actualPaidByPaymentId: Map<string, bigint>;
   linkedClaims: Array<{
@@ -5560,10 +5618,28 @@ function summarizeProcurementSettlement(input: {
     linkedProcurementCount?: number;
   }>;
 }) {
-  const estimatedAmountCents = decimalYuanToCents(input.estimatedTotalAmount);
+  const headerEstimatedCents = decimalYuanToCents(input.estimatedTotalAmount);
+  const approvedCents =
+    input.approvedAmountCents !== null &&
+    input.approvedAmountCents !== undefined &&
+    input.approvedAmountCents > 0n
+      ? input.approvedAmountCents
+      : null;
+  const estimatedAmountCents =
+    headerEstimatedCents ??
+    approvedCents ??
+    sumSpotLineEstimatedCents(input.lines);
+  // 严格只统计已提交/在途/已付的有效直付单，排除 draft、withdrawn、returned、rejected、voided、invalidated
   const activeDirectPayments = input.payments.filter(
     (payment) =>
-      !TERMINAL_PAYMENT_STATUSES.has(payment.status) &&
+      ACTIVE_PAYMENT_STATUSES.has(payment.status) &&
+      (payment.invalidatedAt ?? null) === null &&
+      !isUntouchedSpotPlaceholderPayment(payment)
+  );
+  const draftDirectPayments = input.payments.filter(
+    (payment) =>
+      payment.status === "draft" &&
+      (payment.invalidatedAt ?? null) === null &&
       !isUntouchedSpotPlaceholderPayment(payment)
   );
   const directPaymentRequestedAmountCents = activeDirectPayments.reduce(
@@ -5583,7 +5659,13 @@ function summarizeProcurementSettlement(input: {
     0n
   );
   const activeClaims = input.linkedClaims.filter(
-    (claim) => !["rejected", "voided", "withdrawn"].includes(claim.status)
+    (claim) =>
+      !["draft", "rejected", "voided", "withdrawn", "abandoned"].includes(
+        claim.status
+      )
+  );
+  const draftClaims = input.linkedClaims.filter(
+    (claim) => claim.status === "draft"
   );
   const singleLinkedClaims = activeClaims.filter(
     (claim) => (claim.linkedProcurementCount ?? 1) <= 1
@@ -5592,8 +5674,25 @@ function summarizeProcurementSettlement(input: {
     (sum, claim) => sum + claim.requestedAmountCents,
     0n
   );
+  const draftPaymentAmountCents = draftDirectPayments.reduce(
+    (sum, payment) =>
+      sum +
+      (payment.approvalAmountCents > 0n
+        ? payment.approvalAmountCents
+        : payment.settlementAmountCents),
+    0n
+  );
+  const draftReimbursementAmountCents = draftClaims
+    .filter((claim) => (claim.linkedProcurementCount ?? 1) <= 1)
+    .reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
+  const draftAmountCents =
+    draftPaymentAmountCents + draftReimbursementAmountCents;
   const totalOccupiedAmountCents =
     directPaymentRequestedAmountCents + reimbursementAmountCents;
+  const remainingAmountCents =
+    estimatedAmountCents !== null
+      ? nonNegative(estimatedAmountCents - totalOccupiedAmountCents)
+      : null;
   const inProgressDirectCount = activeDirectPayments.filter((payment) =>
     ["approval_pending", "approved_pending_payment", "partially_paid"].includes(
       payment.status
@@ -5608,6 +5707,8 @@ function summarizeProcurementSettlement(input: {
   return {
     estimatedAmountCents:
       estimatedAmountCents !== null ? estimatedAmountCents.toString() : null,
+    remainingAmountCents:
+      remainingAmountCents !== null ? remainingAmountCents.toString() : null,
     directPaymentCount: activeDirectPayments.length,
     directPaymentRequestedAmountCents:
       directPaymentRequestedAmountCents.toString(),
@@ -5620,7 +5721,11 @@ function summarizeProcurementSettlement(input: {
       totalOccupiedAmountCents > estimatedAmountCents,
     inProgressCount,
     hasActiveDirectPayment: activeDirectPayments.length > 0,
-    hasActiveReimbursement: activeClaims.length > 0
+    hasActiveReimbursement: activeClaims.length > 0,
+    draftPaymentCount: draftDirectPayments.length,
+    draftReimbursementCount: draftClaims.length,
+    draftTotalCount: draftDirectPayments.length + draftClaims.length,
+    draftAmountCents: draftAmountCents.toString()
   };
 }
 

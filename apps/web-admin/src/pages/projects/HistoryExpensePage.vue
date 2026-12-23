@@ -1618,4 +1618,10 @@ onMounted(loadProjects);
   .history-form-pane,
   .history-detail-head { padding: var(--jg-space-md); }
 }
+@media (max-width: 767px) {
+  .scope-select { width: 100%; }
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .history-form-pane,
+  .history-detail-head { padding: var(--jg-space-md); }
+}
 </style>

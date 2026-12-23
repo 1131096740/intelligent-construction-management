@@ -34,6 +34,88 @@ const EFFECTIVE_SETTLEMENT_STATUSES = [
 
 const EFFECTIVE_SETTLEMENT_STATUS_SET = new Set<string>(EFFECTIVE_SETTLEMENT_STATUSES);
 
+const SPOT_PAYMENT_INACTIVE_RISK_STATUSES = [
+  "draft",
+  "returned",
+  "withdrawn",
+  "rejected",
+  "voided",
+  "invalidated",
+  "abandoned"
+] as const;
+const SPOT_PAYMENT_INACTIVE_RISK_STATUS_SET = new Set<string>(SPOT_PAYMENT_INACTIVE_RISK_STATUSES);
+const GENERAL_CLAIM_INACTIVE_RISK_STATUSES = [
+  "draft",
+  "voided",
+  "rejected",
+  "withdrawn",
+  "abandoned"
+] as const;
+
+function parseDecimalYuanToCents(value: unknown): bigint | null {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!/^\d+(?:\.\d{1,6})?$/u.test(text)) return null;
+  const [yuanPart, rawFrac = ""] = text.split(".");
+  const padded = rawFrac.padEnd(3, "0");
+  let cents = BigInt(yuanPart) * 100n + BigInt(padded.slice(0, 2));
+  if (Number(padded[2]) >= 5) cents += 1n;
+  return cents;
+}
+
+function sumSpotLineEstimatedCents(
+  lines: ReadonlyArray<{
+    estimatedAmount?: unknown;
+    quantity?: unknown;
+    estimatedUnitPrice?: unknown;
+  }>
+): bigint | null {
+  let total = 0n;
+  let knownCount = 0;
+  for (const line of lines) {
+    const direct = parseDecimalYuanToCents(line.estimatedAmount);
+    if (direct !== null) {
+      total += direct;
+      knownCount += 1;
+      continue;
+    }
+    if (line.quantity != null && line.estimatedUnitPrice != null) {
+      const qty = Number(String(line.quantity));
+      const price = Number(String(line.estimatedUnitPrice));
+      if (Number.isFinite(qty) && Number.isFinite(price) && qty > 0 && price >= 0) {
+        total += BigInt(Math.round(qty * price * 100));
+        knownCount += 1;
+      }
+    }
+  }
+  return knownCount > 0 ? total : null;
+}
+
+function sumGeneralLineEstimatedCents(rawLines: unknown): bigint | null {
+  if (!Array.isArray(rawLines) || rawLines.length === 0) return null;
+  let total = 0n;
+  let knownCount = 0;
+  for (const raw of rawLines) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const line = raw as { estimatedAmount?: unknown; quantity?: unknown; unitPrice?: unknown };
+    const direct = parseDecimalYuanToCents(line.estimatedAmount);
+    if (direct !== null) {
+      total += direct;
+      knownCount += 1;
+      continue;
+    }
+    if (line.quantity != null && line.unitPrice != null) {
+      const qty = Number(String(line.quantity));
+      const price = Number(String(line.unitPrice));
+      if (Number.isFinite(qty) && Number.isFinite(price) && qty > 0 && price >= 0) {
+        total += BigInt(Math.round(qty * price * 100));
+        knownCount += 1;
+      }
+    }
+  }
+  return knownCount > 0 ? total : null;
+}
+
 const SUPPORTED_BUSINESS_TYPES = new Set([
   "contract",
   "contract_version",
@@ -959,21 +1041,27 @@ export class ApprovalRiskSummaryService {
       this.prisma.spotProcurementPayment.findMany({
         where: {
           procurementId: procurement.id,
-          invalidatedAt: null,
           ...(businessType === "spot_procurement_payment"
             ? {
                 OR: [
-                  { status: { notIn: ["draft", "voided", "rejected", "abandoned"] } },
-                  { id, status: "draft", handlerUserId: actorUserId }
+                  {
+                    invalidatedAt: null,
+                    status: { notIn: [...SPOT_PAYMENT_INACTIVE_RISK_STATUSES] }
+                  },
+                  { id }
                 ]
               }
-            : { status: { notIn: ["draft", "voided", "rejected", "abandoned"] } })
+            : {
+                invalidatedAt: null,
+                status: { notIn: [...SPOT_PAYMENT_INACTIVE_RISK_STATUSES] }
+              })
         },
         select: {
           id: true,
           projectId: true,
           procurementId: true,
           status: true,
+          invalidatedAt: true,
           handlerUserId: true,
           settlementAmountCents: true,
           companyPaymentAmountCents: true,
@@ -1003,37 +1091,65 @@ export class ApprovalRiskSummaryService {
           this.spotAccess
         )
       : new Set<string>();
-    const payments = nonForeignDraftPayments.filter((p) => {
+    const visiblePayments = nonForeignDraftPayments.filter((p) => {
       if (!allowedPaymentIds.has(p.id)) return false;
       if (businessType === "spot_procurement_payment" && !canReadProcurement) {
         return p.id === id;
       }
       return true;
     });
+    // 仅统计有效关联付款：严格排除草稿、已退回、已撤回、已驳回、已作废、已失效及已放弃，
+    // 防止退回/撤回克隆草稿或历史撤回单导致累计申请额翻倍。
+    const effectivePayments = visiblePayments.filter(
+      (p) =>
+        (p.invalidatedAt ?? null) === null &&
+        !SPOT_PAYMENT_INACTIVE_RISK_STATUS_SET.has(p.status)
+    );
 
-    const [attachments, invoices] = await Promise.all([
+    const [attachments, versionLines, invoices] = await Promise.all([
       version
         ? this.prisma.spotProcurementAttachment.findMany({
             where: { versionId: version.id },
             select: { id: true }
           })
         : Promise.resolve([]),
-      payments.length
+      version &&
+      (version.estimatedTotalAmount === null || version.estimatedTotalAmount === undefined) &&
+      (procurement.approvedAmountCents === null || procurement.approvedAmountCents === undefined || procurement.approvedAmountCents <= 0n) &&
+      typeof this.prisma.spotProcurementLine?.findMany === "function"
+        ? this.prisma.spotProcurementLine.findMany({
+            where: { versionId: version.id },
+            select: { estimatedAmount: true, quantity: true, estimatedUnitPrice: true }
+          })
+        : Promise.resolve([]),
+      effectivePayments.length
         ? this.prisma.spotProcurementPaymentInvoice.findMany({
-            where: { paymentId: { in: payments.map((p) => p.id) }, status: "active" },
+            where: { paymentId: { in: effectivePayments.map((p) => p.id) }, status: "active" },
             select: { id: true }
           })
         : Promise.resolve([])
     ]);
 
-    const estimatedCents = version?.estimatedTotalAmount !== null && version?.estimatedTotalAmount !== undefined
-      ? BigInt(Math.round(Number(version.estimatedTotalAmount.toString()) * 100))
-      : procurement.approvedAmountCents ?? null;
-    const totalLinkedPaymentCents = payments.reduce((sum, p) => sum + (p.settlementAmountCents || p.companyPaymentAmountCents), 0n);
-    const totalPaidCents = payments.reduce((sum, p) => sum + p.paidAmountCents, 0n);
+    const headerEstimatedCents = parseDecimalYuanToCents(version?.estimatedTotalAmount);
+    const approvedAmountCents =
+      procurement.approvedAmountCents !== null &&
+      procurement.approvedAmountCents !== undefined &&
+      procurement.approvedAmountCents > 0n
+        ? procurement.approvedAmountCents
+        : null;
+    const lineEstimatedCents =
+      headerEstimatedCents === null && approvedAmountCents === null
+        ? sumSpotLineEstimatedCents(versionLines)
+        : null;
+    const estimatedCents = headerEstimatedCents ?? approvedAmountCents ?? lineEstimatedCents;
+    const totalLinkedPaymentCents = effectivePayments.reduce(
+      (sum, p) => sum + (p.settlementAmountCents || p.companyPaymentAmountCents),
+      0n
+    );
+    const totalPaidCents = effectivePayments.reduce((sum, p) => sum + p.paidAmountCents, 0n);
     const primaryPayment = businessType === "spot_procurement_payment"
-      ? payments.find((p) => p.id === id) ?? null
-      : payments[0] ?? null;
+      ? visiblePayments.find((p) => p.id === id) ?? null
+      : effectivePayments[0] ?? null;
 
     const counterparty = buildCounterparty({
       name: primaryPayment?.payeeNameSnapshot ?? primaryPayment?.merchantNameSnapshot ?? procurement.supplierNameSnapshot ?? null,
@@ -1077,7 +1193,7 @@ export class ApprovalRiskSummaryService {
       amountCents: (estimatedCents ?? (totalLinkedPaymentCents > 0n ? totalLinkedPaymentCents : null))?.toString() ?? null,
       amountLabel: estimatedCents !== null ? "预估采购金额" : "关联采购金额",
       metrics: [
-        { key: "linked_payments", label: "关联付款笔数", valueText: `${payments.length} 笔` },
+        { key: "linked_payments", label: "关联付款笔数", valueText: `${effectivePayments.length} 笔` },
         { key: "linked_amount", label: "关联付款总额", valueCents: totalLinkedPaymentCents.toString() },
         { key: "paid_amount", label: "累计已付", valueCents: totalPaidCents.toString() }
       ],
@@ -1093,8 +1209,8 @@ export class ApprovalRiskSummaryService {
       completeness: {
         archiveStatus: attachments.length > 0 ? "complete" : "pending",
         archiveLabel: attachments.length > 0 ? `已附 ${attachments.length} 份申请资料` : "暂未附询价/现场资料",
-        invoiceStatus: invoices.length > 0 ? "complete" : payments.length > 0 ? "missing" : "not_required",
-        invoiceLabel: invoices.length > 0 ? `已传 ${invoices.length} 份发票` : payments.length > 0 ? "暂未上传发票" : "采购付款时补传发票"
+        invoiceStatus: invoices.length > 0 ? "complete" : effectivePayments.length > 0 ? "missing" : "not_required",
+        invoiceLabel: invoices.length > 0 ? `已传 ${invoices.length} 份发票` : effectivePayments.length > 0 ? "暂未上传发票" : "采购付款时补传发票"
       },
       counterparty,
       riskFlags: flags,
@@ -1121,6 +1237,7 @@ export class ApprovalRiskSummaryService {
         reason: true,
         requestedAmountCents: true,
         estimatedAmount: true,
+        lines: true,
         requestProtocolVersion: true,
         status: true,
         archiveFileId: true
@@ -1138,7 +1255,7 @@ export class ApprovalRiskSummaryService {
       throw new ForbiddenException("当前账号无权查看该综合采购申请的风控摘要");
     }
 
-    const [project, linkedClaims, duplicateRadar] = await Promise.all([
+    const [project, rawLinkedClaims, duplicateRadar] = await Promise.all([
       procurement.projectId
         ? this.prisma.project.findUnique({ where: { id: procurement.projectId }, select: { name: true } })
         : Promise.resolve(null),
@@ -1149,19 +1266,47 @@ export class ApprovalRiskSummaryService {
             { procurementLinks: { some: { generalProcurementId: procurement.id, isActive: true } } }
           ],
           voidedAt: null,
-          status: { notIn: ["voided", "rejected", "withdrawn", "abandoned"] }
+          status: { notIn: [...GENERAL_CLAIM_INACTIVE_RISK_STATUSES] }
         },
-        select: { requestedAmountCents: true, fundedAmountCents: true }
+        select: { id: true, status: true, requestedAmountCents: true, fundedAmountCents: true }
       }),
       this.duplicateRadar.check(actorUserId, { businessType: "general_procurement", businessId: procurement.id })
     ]);
 
-    const amountCents = procurement.requestedAmountCents ??
-      (procurement.estimatedAmount !== null && procurement.estimatedAmount !== undefined
-        ? BigInt(Math.round(Number(procurement.estimatedAmount.toString()) * 100))
-        : null);
-    const linkedClaimTotalCents = linkedClaims.reduce((sum, c) => sum + c.requestedAmountCents, 0n);
-    const linkedFundedCents = linkedClaims.reduce((sum, c) => sum + c.fundedAmountCents, 0n);
+    const effectiveLinkedClaims = rawLinkedClaims.filter(
+      (c) => !c.status || !GENERAL_CLAIM_INACTIVE_RISK_STATUSES.includes(c.status as (typeof GENERAL_CLAIM_INACTIVE_RISK_STATUSES)[number])
+    );
+    const linkedClaimIds = effectiveLinkedClaims
+      .map((c) => c.id)
+      .filter((claimId): claimId is string => typeof claimId === "string" && claimId.length > 0);
+    const siblingLinks =
+      linkedClaimIds.length > 0 &&
+      typeof this.prisma.expenseClaimProcurementLink?.findMany === "function"
+        ? await this.prisma.expenseClaimProcurementLink.findMany({
+            where: { expenseClaimId: { in: linkedClaimIds }, isActive: true },
+            select: { expenseClaimId: true }
+          })
+        : [];
+    const linkCountByClaimId = new Map<string, number>();
+    for (const link of siblingLinks) {
+      linkCountByClaimId.set(
+        link.expenseClaimId,
+        (linkCountByClaimId.get(link.expenseClaimId) ?? 0) + 1
+      );
+    }
+    const singleLinkedClaims = effectiveLinkedClaims.filter(
+      (c) => !c.id || (linkCountByClaimId.get(c.id) ?? 1) <= 1
+    );
+    const mergedLinkedClaims = effectiveLinkedClaims.filter(
+      (c) => Boolean(c.id) && (linkCountByClaimId.get(c.id!) ?? 1) > 1
+    );
+
+    const amountCents =
+      procurement.requestedAmountCents ??
+      parseDecimalYuanToCents(procurement.estimatedAmount) ??
+      sumGeneralLineEstimatedCents(procurement.lines);
+    const linkedClaimTotalCents = singleLinkedClaims.reduce((sum, c) => sum + c.requestedAmountCents, 0n);
+    const linkedFundedCents = singleLinkedClaims.reduce((sum, c) => sum + c.fundedAmountCents, 0n);
 
     const flags: RiskSummaryFlag[] = [];
     if (amountCents !== null && amountCents > 0n && linkedClaimTotalCents > amountCents) {
@@ -1192,7 +1337,14 @@ export class ApprovalRiskSummaryService {
       metrics: [
         { key: "applicant", label: "申请人", valueText: procurement.applicantNameSnapshot },
         { key: "linked_claims", label: "关联付款/报销总额", valueCents: linkedClaimTotalCents.toString() },
-        { key: "linked_funded", label: "累计已付", valueCents: linkedFundedCents.toString() }
+        { key: "linked_funded", label: "累计已付", valueCents: linkedFundedCents.toString() },
+        ...(mergedLinkedClaims.length > 0
+          ? [{
+              key: "merged_claims",
+              label: "含多单合并报销",
+              valueText: `${mergedLinkedClaims.length} 笔（不计入单笔占用额）`
+            }]
+          : [])
       ],
       progress: amountCents && amountCents > 0n && linkedClaimTotalCents > 0n
         ? {

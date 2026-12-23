@@ -139,4 +139,10 @@ defineEmits<{
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 767px) {
+  .version-history-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

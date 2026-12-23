@@ -382,6 +382,7 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
 
 .procurement-line-editor > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--jg-space-md);
@@ -441,6 +442,7 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
 
 .procurement-line-editor__card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -451,6 +453,7 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--jg-space-xs) var(--jg-space-sm);
+  min-width: 0;
 }
 
 .procurement-line-editor__subtotal {
@@ -460,6 +463,7 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
 
 .procurement-line-editor__card-ops {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
 }
@@ -513,6 +517,10 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
 
   .procurement-line-editor__mobile-undo {
     display: inline-flex;
+  }
+
+  .procurement-line-editor__field-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

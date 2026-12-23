@@ -1861,4 +1861,210 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
       })
     ).rejects.toThrow(BadRequestException);
   });
+
+  it("enforces clientRequestKey idempotency and same-amount active duplicate confirmation in createDirectPayment", async () => {
+    const existingP001 = {
+      id: "pay-p001",
+      projectId: "project-1",
+      procurementId: "proc-ys",
+      procurementVersionId: "ver-ys-v2",
+      code: "LXCG-20261221-001-V2-P001",
+      status: "approval_pending",
+      settlementAmountCents: 1_096_500n,
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 1_096_500n,
+      paidAmountCents: 0n,
+      executedSupplierBalanceAmountCents: 0n,
+      canceledAmountCents: 0n,
+      canceledCompanyPaymentAmountCents: 0n,
+      canceledSupplierBalanceAmountCents: 0n,
+      approvalAmountCents: 1_096_500n,
+      handlerUserId: "applicant-1",
+      createdByUserId: "applicant-1",
+      draftOrigin: "direct_v2",
+      invalidatedAt: null
+    };
+    const buildHarness = (options: {
+      existingPayments?: Array<Record<string, unknown>>;
+      priorAudit?: Record<string, unknown> | null;
+    } = {}) => {
+      const existingPayments = options.existingPayments ?? [];
+      const createdAudits: Array<Record<string, unknown>> = [];
+      const tx = {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              requestProtocolVersion: 2,
+              id: "ver-ys-v2",
+              procurementId: "proc-ys",
+              projectId: "project-1",
+              procurementCode: "LXCG-20261221-001",
+              currentVersionId: "ver-ys-v2",
+              rootStatus: "approved_in_progress",
+              versionStatus: "approved",
+              versionNo: 2,
+              supplierPartyId: null,
+              supplierKey: "pending",
+              supplierNameSnapshot: "",
+              handlerUserId: "applicant-1",
+              totalAmountCents: null
+            }
+          ])
+          .mockResolvedValueOnce(existingPayments),
+        spotProcurement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "proc-ys",
+            projectId: "project-1",
+            applicantUserId: "applicant-1",
+            handlerUserId: "applicant-1",
+            status: "approved_in_progress",
+            code: "LXCG-20261221-001"
+          })
+        },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ id: "applicant-1", name: "杨帅", isActive: true })
+        },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([{ positionId: "pos-mat", projectId: "project-1" }])
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue([{ id: "pos-mat", key: "material_staff" }])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        auditLog: {
+          findFirst: jest.fn().mockResolvedValue(options.priorAudit ?? null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        spotProcurementPayment: {
+          create: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+            id: "pay-created",
+            ...data
+          })),
+          update: jest.fn().mockResolvedValue({})
+        },
+        spotProcurementPaymentChannel: {
+          create: jest.fn().mockResolvedValue({ id: "ch-1", isPrimary: true })
+        },
+        spotProcurementPaymentMethodOption: {
+          createMany: jest.fn().mockResolvedValue({ count: 1 })
+        },
+        approvalInstance: {
+          create: jest.fn().mockResolvedValue({ id: "appr-new" })
+        }
+      };
+      const audit = {
+        record: jest.fn().mockImplementation(async (_tx: unknown, payload: Record<string, unknown>) => {
+          createdAudits.push(payload);
+        })
+      };
+      const service = new SpotProcurementPaymentService(
+        { $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)) } as never,
+        audit as never,
+        makePilot() as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
+        {} as never,
+        {} as never
+      );
+      return { service, tx, createdAudits };
+    };
+
+    const baseDto = {
+      requestedAmountCents: "1096500",
+      paymentType: "company_direct" as const,
+      merchantName: "云南鸿立鑫有限公司",
+      payeeName: "云南鸿立鑫有限公司",
+      payerAccountKind: "pending" as const,
+      paymentMethods: ["bank_transfer" as const],
+      channels: [
+        {
+          channelType: "bank_transfer" as const,
+          isPrimary: true,
+          accountName: "云南鸿立鑫有限公司",
+          bankName: "建设银行",
+          accountNumber: "622700001111"
+        }
+      ],
+      submitImmediately: false,
+      clientRequestKey: "req-key-001"
+    };
+
+    // 1) First creation stores clientRequestKey & requestFingerprint in audit metadata
+    const first = buildHarness();
+    const created = await first.service.createDirectPayment("proc-ys", "applicant-1", baseDto);
+    expect(created.id).toBe("pay-created");
+    const recordedMeta = first.createdAudits[0]?.metadata as Record<string, unknown>;
+    expect(recordedMeta.clientRequestKey).toBe("req-key-001");
+    expect(typeof recordedMeta.requestFingerprint).toBe("string");
+
+    // 2) Exact retry with same clientRequestKey & fingerprint returns existing payment idempotently
+    const replay = buildHarness({
+      existingPayments: [existingP001],
+      priorAudit: {
+        businessId: existingP001.id,
+        actorUserId: "applicant-1",
+        metadata: {
+          procurementId: "proc-ys",
+          clientRequestKey: "req-key-001",
+          requestFingerprint: recordedMeta.requestFingerprint
+        }
+      }
+    });
+    const replayed = await replay.service.createDirectPayment("proc-ys", "applicant-1", baseDto);
+    expect(replayed.id).toBe(existingP001.id);
+    expect(replay.tx.spotProcurementPayment.create).not.toHaveBeenCalled();
+
+    // 3) Same clientRequestKey with different amount fails with SPOT_PAYMENT_IDEMPOTENCY_CONFLICT
+    const conflict = buildHarness({
+      existingPayments: [existingP001],
+      priorAudit: {
+        businessId: existingP001.id,
+        actorUserId: "applicant-1",
+        metadata: {
+          procurementId: "proc-ys",
+          clientRequestKey: "req-key-001",
+          requestFingerprint: recordedMeta.requestFingerprint
+        }
+      }
+    });
+    await expect(
+      conflict.service.createDirectPayment("proc-ys", "applicant-1", {
+        ...baseDto,
+        requestedAmountCents: "500000"
+      })
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: "SPOT_PAYMENT_IDEMPOTENCY_CONFLICT" })
+    });
+
+    // 4) New request with exact same amount as existing active P001 (without confirmDuplicateSubmit) is blocked
+    const dupBlocked = buildHarness({ existingPayments: [existingP001] });
+    await expect(
+      dupBlocked.service.createDirectPayment("proc-ys", "applicant-1", {
+        ...baseDto,
+        clientRequestKey: "req-key-002",
+        payeeName: "云南鸿立鑫建材有限公司",
+        merchantPayeeMismatchNote: "全称"
+      })
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: "SPOT_PAYMENT_DUPLICATE_CONFIRM_REQUIRED",
+        existingPaymentId: "pay-p001",
+        existingPaymentCode: "LXCG-20261221-001-V2-P001"
+      })
+    });
+    expect(dupBlocked.tx.spotProcurementPayment.create).not.toHaveBeenCalled();
+
+    // 5) Explicit confirmDuplicateSubmit: true allows intentional identical-amount installment
+    const dupConfirmed = buildHarness({ existingPayments: [existingP001] });
+    const confirmed = await dupConfirmed.service.createDirectPayment("proc-ys", "applicant-1", {
+      ...baseDto,
+      clientRequestKey: "req-key-003",
+      confirmDuplicateSubmit: true
+    });
+    expect(confirmed.id).toBe("pay-created");
+    expect(dupConfirmed.tx.spotProcurementPayment.create).toHaveBeenCalledTimes(1);
+  });
 });

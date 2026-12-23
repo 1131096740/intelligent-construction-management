@@ -67,7 +67,23 @@ defineEmits<{
 </script>
 
 <style scoped>
+.section-heading {
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.section-heading > div {
+  min-width: 0;
+}
+
 .chain-links {
   gap: var(--jg-space-md);
+}
+
+@media (max-width: 767px) {
+  .section-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 </style>

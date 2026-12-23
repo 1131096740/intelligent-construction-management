@@ -344,7 +344,7 @@ onMounted(() => {
 }
 .legacy-offset-summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: var(--jg-space-md);
 }
 .summary-label {
@@ -373,10 +373,22 @@ onMounted(() => {
 }
 .summary-breakdown-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--jg-space-sm);
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-primary);
+}
+.summary-breakdown-row > span {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.summary-breakdown-row > strong {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .legacy-offset-filters {
   display: flex;
@@ -404,6 +416,9 @@ onMounted(() => {
   color: var(--jg-color-text-primary);
 }
 @media (max-width: 767px) {
+  .legacy-offset-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .filter-item {
     width: 100%;
   }

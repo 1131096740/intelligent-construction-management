@@ -10,7 +10,7 @@ const projectOverview = readPage("./projects/ProjectOperatingOverviewPage.vue");
 const settings = readPage("./settings/SettingsPage.vue");
 
 describe("responsive forms and detail pages", () => {
-  it("uses content-container reflow instead of viewport media queries", () => {
+  it("uses content-container reflow with paired @media (max-width: 767px) mobile fallbacks", () => {
     expect(partyEditor).toContain("jg-responsive-flow");
     expect(settings).toContain("jg-responsive-flow");
     expect(expenseDetail).toContain("jg-responsive-detail");
@@ -18,7 +18,7 @@ describe("responsive forms and detail pages", () => {
 
     for (const source of [partyEditor, settings, expenseDetail, projectOverview]) {
       expect(source).toContain("@container jg-page");
-      expect(source).not.toContain("@media (max-width:");
+      expect(source).toContain("@media (max-width: 767px)");
       expect(source).not.toMatch(/overflow-x\s*:\s*(?:auto|scroll)/u);
     }
   });

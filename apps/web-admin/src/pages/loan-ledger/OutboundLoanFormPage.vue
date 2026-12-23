@@ -538,14 +538,17 @@ onMounted(initPage);
 
 .outbound-loan-form__file-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .outbound-loan-form__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-md);
   margin-top: var(--jg-space-md);

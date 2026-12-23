@@ -913,8 +913,10 @@ onMounted(load);
 
 .principal-backfill-detail__alloc-list li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--jg-space-md);
+  align-items: baseline;
+  gap: var(--jg-space-xs) var(--jg-space-md);
   font-size: var(--jg-font-size-body);
 }
 

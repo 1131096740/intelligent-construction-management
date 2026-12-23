@@ -1094,8 +1094,10 @@ onMounted(load);
 
 .outbound-loan-backfill-detail__alloc-list li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
   border-radius: var(--jg-radius-control);
   background: var(--jg-color-bg-muted);
@@ -1162,5 +1164,11 @@ onMounted(load);
   margin: 0;
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-muted);
+}
+
+@media (max-width: 767px) {
+  .outbound-loan-backfill-detail__source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

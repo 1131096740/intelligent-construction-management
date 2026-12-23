@@ -341,6 +341,11 @@ export interface SpotProcurementSettlementSummary {
   reimbursementCount: number;
   reimbursementAmountCents: string;
   totalOccupiedAmountCents: string;
+  remainingAmountCents?: string | null;
+  draftPaymentCount?: number;
+  draftReimbursementCount?: number;
+  draftTotalCount?: number;
+  draftAmountCents?: string;
   overEstimated: boolean;
   inProgressCount: number;
   hasActiveDirectPayment: boolean;
@@ -1508,6 +1513,8 @@ export interface DirectSpotPaymentLinePayload {
 }
 
 export interface CreateDirectSpotPaymentPayload {
+  clientRequestKey?: string;
+  confirmDuplicateSubmit?: boolean;
   requestedAmountCents: string;
   paymentType: "company_direct" | "handler_reimbursement";
   merchantName: string;

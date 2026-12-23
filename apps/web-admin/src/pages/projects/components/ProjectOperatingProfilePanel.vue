@@ -756,4 +756,74 @@ async function saveSelfOperatedGeneralContractor() {
 watch(() => props.projectId, () => { projectGeneration += 1; resetProjectForms(); load(); }); onMounted(load);
 </script>
 
-<style scoped>.profile-panel{display:flex;width:100%;padding-top:var(--jg-space-md)}.profile-readonly{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--jg-space-md)}.mode-switch{margin-bottom:var(--jg-space-md)}.construction-form{display:grid;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}.adjust-effective-date-body{width:100%}.protected-participant-note{color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-meta)}.inline-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--jg-space-sm);margin-top:var(--jg-space-md)}@container jg-page (max-width:840px){.inline-form{grid-template-columns:1fr}}</style>
+<style scoped>
+.profile-panel {
+  display: flex;
+  width: 100%;
+  padding-top: var(--jg-space-md);
+}
+.profile-readonly {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+}
+.mode-switch {
+  margin-bottom: var(--jg-space-md);
+  max-width: 100%;
+}
+.construction-form {
+  display: grid;
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-md);
+}
+.adjust-effective-date-body {
+  width: 100%;
+}
+.protected-participant-note {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.inline-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-md);
+}
+@container jg-page (max-width: 840px) {
+  .inline-form {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 767px) {
+  .inline-form {
+    grid-template-columns: 1fr;
+  }
+  .mode-switch {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: var(--jg-space-xs);
+  }
+  .mode-switch :deep(.t-radio-group__bg-block) {
+    display: none;
+  }
+  .mode-switch :deep(.t-radio-button) {
+    width: 100%;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    padding-block: var(--jg-space-xs);
+    white-space: normal;
+    text-align: center;
+  }
+  .mode-switch :deep(.t-radio-button::before) {
+    display: none;
+  }
+  .mode-switch :deep(.t-radio-button.t-is-checked) {
+    background: var(--jg-color-bg-surface);
+    border-radius: var(--jg-radius-control);
+    color: var(--jg-color-text-primary);
+  }
+}
+</style>

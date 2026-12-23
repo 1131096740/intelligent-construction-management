@@ -401,8 +401,15 @@ export class GeneralProcurementRequestService {
         tx,
         linkedClaims.map((claim) => ({ id: claim.id, code: claim.code, status: claim.status }))
       );
-      const activeLinkedClaims = linkedClaims.filter(
-        claim => !["rejected", "voided", "withdrawn"].includes(claim.status)
+      const nonTerminalLinkedClaims = linkedClaims.filter(
+        claim => !["rejected", "voided", "withdrawn", "abandoned"].includes(claim.status)
+      );
+      // 金额占用汇总严格排除草稿（含退回/撤回重开的草稿），避免再次发起付款时重复累计
+      const activeLinkedClaims = nonTerminalLinkedClaims.filter(
+        claim => claim.status !== "draft"
+      );
+      const draftLinkedClaims = nonTerminalLinkedClaims.filter(
+        claim => claim.status === "draft"
       );
       const singleLinkedClaims = activeLinkedClaims.filter(
         claim => claim.linkedProcurementCount <= 1
@@ -418,14 +425,14 @@ export class GeneralProcurementRequestService {
       const hasPendingApprovalPayments = activeLinkedClaims.some(
         claim => claim.status === "approval_pending"
       );
-      const mergedReimbursementClaim = activeLinkedClaims.find(
+      const mergedReimbursementClaim = nonTerminalLinkedClaims.find(
         claim => claim.viaProcurementLink || claim.claimType === "reimbursement"
       );
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
       const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
       const hasSubmittedHistory = Boolean(row.approvalInstanceId) || (Array.isArray(row.submissions) && row.submissions.length > 0);
       const canAbandon =
-        !activeLinkedClaims.length && !activeBatch && (
+        !nonTerminalLinkedClaims.length && !activeBatch && (
           ((row.status === "returned" || (row.status === "draft" && hasSubmittedHistory)) &&
             (row.applicantUserId === actorUserId || isSuperAdmin)) ||
           (isSuperAdmin && row.status === "draft" && row.applicantUserId !== actorUserId)
@@ -444,23 +451,35 @@ export class GeneralProcurementRequestService {
       const canAdvanceReimburse = advanceReimburseBlockedReason === null;
       const directClaims = activeLinkedClaims.filter(claim => claim.claimType === "incidental_expense");
       const reimbursementClaims = activeLinkedClaims.filter(claim => claim.claimType === "reimbursement");
+      const draftDirectClaims = draftLinkedClaims.filter(claim => claim.claimType === "incidental_expense");
+      const draftReimbursementClaims = draftLinkedClaims.filter(claim => claim.claimType === "reimbursement");
       const singleDirectClaims = directClaims.filter(claim => claim.linkedProcurementCount <= 1);
       const singleReimbursementClaims = reimbursementClaims.filter(claim => claim.linkedProcurementCount <= 1);
       const directPaymentRequestedAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
       const directPaymentPaidAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.fundedAmountCents, 0n);
       const reimbursementAmountCents = singleReimbursementClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
+      const draftAmountCents = draftLinkedClaims
+        .filter(claim => claim.linkedProcurementCount <= 1)
+        .reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
       const totalOccupiedAmountCents = directPaymentRequestedAmountCents + reimbursementAmountCents;
-      const estimatedText = generalRequestEstimateText(row.estimatedAmount);
+      const lineSummary = generalRequestLineSummary(row.lines as unknown as GeneralProcurementRequestLine[]);
+      const estimatedText = generalRequestEstimateText(row.estimatedAmount) ?? lineSummary.knownLineEstimatedSubtotal;
       let estimatedAmountCents: bigint | null = null;
-      if (estimatedText && /^\d+(?:\.\d{1,2})?$/u.test(estimatedText.trim())) {
-        const [yuanPart, fracPart = ""] = estimatedText.trim().split(".");
-        estimatedAmountCents = BigInt(yuanPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
+      if (estimatedText && /^\d+(?:\.\d{1,6})?$/u.test(estimatedText.trim())) {
+        const [yuanPart, rawFrac = ""] = estimatedText.trim().split(".");
+        const padded = rawFrac.padEnd(3, "0");
+        estimatedAmountCents = BigInt(yuanPart) * 100n + BigInt(padded.slice(0, 2)) + (Number(padded[2]) >= 5 ? 1n : 0n);
       }
+      const remainingAmountCents =
+        estimatedAmountCents !== null
+          ? (estimatedAmountCents > totalOccupiedAmountCents ? estimatedAmountCents - totalOccupiedAmountCents : 0n)
+          : null;
       const inProgressCount = activeLinkedClaims.filter(claim =>
         ["approval_pending", "approved_pending_payment", "partially_paid"].includes(claim.status)
       ).length;
       const settlementSummary = {
         estimatedAmountCents: estimatedAmountCents !== null ? estimatedAmountCents.toString() : null,
+        remainingAmountCents: remainingAmountCents !== null ? remainingAmountCents.toString() : null,
         directPaymentCount: directClaims.length,
         directPaymentRequestedAmountCents: directPaymentRequestedAmountCents.toString(),
         directPaymentPaidAmountCents: directPaymentPaidAmountCents.toString(),
@@ -470,7 +489,11 @@ export class GeneralProcurementRequestService {
         overEstimated: estimatedAmountCents !== null && totalOccupiedAmountCents > estimatedAmountCents,
         inProgressCount,
         hasActiveDirectPayment: directClaims.length > 0,
-        hasActiveReimbursement: reimbursementClaims.length > 0
+        hasActiveReimbursement: reimbursementClaims.length > 0,
+        draftPaymentCount: draftDirectClaims.length,
+        draftReimbursementCount: draftReimbursementClaims.length,
+        draftTotalCount: draftLinkedClaims.length,
+        draftAmountCents: draftAmountCents.toString()
       };
       const nextStepLabel =
         row.status === "approved_pending_procurement"

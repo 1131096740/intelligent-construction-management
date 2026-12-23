@@ -78,9 +78,14 @@ const missingItems = computed(() => normalizedItems.value.filter((item) => item.
 
 .payment-confirmation-summary header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-md);
+}
+
+.payment-confirmation-summary header > div {
+  min-width: 0;
 }
 
 .payment-confirmation-summary h2,
@@ -137,6 +142,7 @@ const missingItems = computed(() => normalizedItems.value.filter((item) => item.
 
 .payment-confirmation-summary dd {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
   margin-top: var(--jg-space-xs);
@@ -149,6 +155,21 @@ const missingItems = computed(() => normalizedItems.value.filter((item) => item.
 @media (max-width: 1023px) {
   .payment-confirmation-summary dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .payment-confirmation-summary {
+    padding: var(--jg-space-md);
+  }
+
+  .payment-confirmation-summary header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .payment-confirmation-summary dl {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

@@ -800,14 +800,24 @@ async function submitDisbursement() {
 
 .outbound-loan-disbursement__file-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .outbound-loan-disbursement__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
+
+@media (max-width: 767px) {
+  .outbound-loan-disbursement__source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

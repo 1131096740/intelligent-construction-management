@@ -1322,4 +1322,16 @@ defineExpose({ clearReceiptVoucherPicker });
     flex-direction: column;
   }
 }
+
+@media (max-width: 767px) {
+  .expense-action-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .operations-panel__actions,
+  .expense-ledger-switcher {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
 </style>

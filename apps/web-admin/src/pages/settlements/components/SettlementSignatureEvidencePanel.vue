@@ -146,9 +146,15 @@ const generationView = computed(() => ({
 .signature-evidence-slot > header,
 .signature-evidence-panel__timeline > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-lg);
+}
+
+.signature-evidence-panel__header > div {
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .signature-evidence-panel__header h2,
@@ -236,6 +242,19 @@ const generationView = computed(() => ({
   .signature-evidence-slot + .signature-evidence-slot {
     border-top: var(--jg-border-width-base) solid var(--jg-color-border);
     border-left: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  .signature-evidence-panel__header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--jg-space-sm);
+  }
+
+  .signature-evidence-panel__header > div {
+    flex: 0 0 auto;
+    width: 100%;
   }
 }
 </style>

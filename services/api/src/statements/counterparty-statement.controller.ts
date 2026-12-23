@@ -2,7 +2,10 @@ import { Controller, Get, Param, Query, Res, StreamableFile } from "@nestjs/comm
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { CounterpartyStatementService } from "./counterparty-statement.service";
+import {
+  CounterpartyStatementService,
+  resolveIncludeInvoicesFlag
+} from "./counterparty-statement.service";
 
 interface PdfResponseLike {
   setHeader(name: string, value: string): unknown;
@@ -26,11 +29,14 @@ export class CounterpartyStatementController {
   async downloadCounterpartyStatementPdf(
     @Param("contractKey") contractKey: string,
     @Query("asOfDate") asOfDate: string | undefined,
+    @Query("includeInvoices") includeInvoicesRaw: string | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true }) response?: PdfResponseLike
   ) {
+    const includeInvoices = resolveIncludeInvoicesFlag(includeInvoicesRaw);
     const { buffer, filename } = await this.statements.generateStatementPdf(contractKey, user, {
-      asOfDate
+      asOfDate,
+      includeInvoices
     });
     if (response && typeof response.setHeader === "function") {
       response.setHeader("Content-Type", "application/pdf");
