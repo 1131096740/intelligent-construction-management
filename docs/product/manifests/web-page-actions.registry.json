@@ -1582,7 +1582,8 @@
       "id": "expense-claim.create.submit",
       "usage": "background",
       "routePaths": [
-        "/费用与报销工作台/新建"
+        "/费用与报销工作台/新建",
+        "/费用与报销/:claimId/修改草稿"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
       "trigger": {
@@ -1600,6 +1601,85 @@
         {
           "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
           "name": "submitExpenseClaim"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.edit-draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId/修改草稿"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "editExpenseClaimDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "edit_returned_expense_claim"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "editReturnedExpenseClaimDraft"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.edit-draft.attachment-upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId/修改草稿"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadEditDraftAttachmentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "attach_expense_claim_attachment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "uploadExpenseClaimDraftAttachmentFile"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "attachExpenseClaimAttachment"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.edit-draft.attachment-remove",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId/修改草稿"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "removeEditDraftAttachmentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "remove_expense_claim_attachment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "removeExpenseClaimAttachment"
         }
       ]
     },

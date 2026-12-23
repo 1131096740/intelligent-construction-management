@@ -359,9 +359,10 @@ async function uploadExpenseClaimPreCreateAttachmentWithCapability(file: File) {
 
 async function uploadEditDraftAttachmentWithCapability(claimId: string, file: File) {
   const capability = await fetchExpenseClaimActionCapability(claimId);
-  if (capability.claimId !== claimId || !capability.availableActions.includes("attach_expense_claim_attachment")) {
-    throw new Error("当前用户不能上传该草稿附件");
-  }
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("费用草稿已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("attach_expense_claim_attachment");
+  if (!operationAllowed) throw new Error("当前用户不能上传该草稿附件");
   const uploaded = await uploadExpenseClaimDraftAttachmentFile(claimId, file, file.name);
   await attachExpenseClaimAttachment(claimId, {
     fileId: uploaded.id,
@@ -372,11 +373,11 @@ async function uploadEditDraftAttachmentWithCapability(claimId: string, file: Fi
 
 async function removeEditDraftAttachmentWithCapability(claimId: string, attachmentId: string) {
   const capability = await fetchExpenseClaimActionCapability(claimId);
-  if (
-    capability.claimId !== claimId ||
-    !capability.availableActions.includes("remove_expense_claim_attachment") ||
-    !capability.removableAttachmentIds.includes(attachmentId)
-  ) {
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("费用草稿已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("remove_expense_claim_attachment");
+  const matchesRequestedAttachment = capability.removableAttachmentIds.includes(attachmentId);
+  if (!operationAllowed || !matchesRequestedAttachment) {
     throw new Error("当前草稿附件不可移除，请刷新后核对");
   }
   return removeExpenseClaimAttachment(claimId, attachmentId);
@@ -1810,12 +1811,10 @@ async function editExpenseClaimDraftWithCapability(
   body: EditReturnedExpenseClaimDraftInput
 ) {
   const capability = await fetchExpenseClaimActionCapability(claimId);
-  if (
-    capability.claimId !== claimId ||
-    !capability.availableActions.includes("edit_returned_expense_claim")
-  ) {
-    throw new Error("当前费用草稿不能修改，请刷新后核对");
-  }
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("费用草稿已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("edit_returned_expense_claim");
+  if (!operationAllowed) throw new Error("当前费用草稿不能修改，请刷新后核对");
   return editReturnedExpenseClaimDraft(claimId, body);
 }
 

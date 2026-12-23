@@ -156,19 +156,25 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
     expect(after.body.queues.pending.filter((row: { businessId: string; type: string }) => row.businessId === created.body.id && row.type === "approval")).toEqual([]);
   });
 
-  it("本人兼任职责须原因和当前密码，撤回清空本轮已同意状态并阻止迟到动作", async () => {
+  it("首节点同意前可无原因撤回并阻止迟到动作；本人兼任职责须原因和当前密码，同意后禁止自行撤回", async () => {
     const created = await harness.request("/general-procurements", { ...draft(), scope: "project", projectId: harness.projectId }, harness.managerId);
     const root = `/general-procurements/${created.body.id}`;
     expect((await harness.request(`${root}/submission`, { revision: 1 }, harness.managerId)).status).toBe(201);
-    expect((await harness.request(`${root}/review`, { revision: 2, expectedNodeIndex: 0, decision: "approve" }, harness.managerId)).status).toBe(400);
-    expect((await harness.request(`${root}/review`, { revision: 2, expectedNodeIndex: 0, decision: "approve", selfReviewReason: "本人负责项目需求", confirmationPassword: "wrong-password" }, harness.managerId)).status).toBe(400);
-    expect((await harness.request(`${root}/review`, { revision: 2, expectedNodeIndex: 0, decision: "approve", selfReviewReason: "本人负责项目需求", confirmationPassword: "synthetic-current-password" }, harness.managerId)).status).toBe(201);
-    const withdrawn = await harness.request(`${root}/withdrawal`, { revision: 3, reason: "调整需求" }, harness.managerId);
-    expect(withdrawn).toMatchObject({ status: 201, body: { status: "returned", revision: 4 } });
-    expect((await harness.request(`${root}/review`, { revision: 3, expectedNodeIndex: 1, decision: "approve" }, harness.directorId)).status).toBe(409);
-    const detail = await harness.request(root, undefined, harness.managerId);
-    expect(detail.body.approvals[0].nodes.every((node: { approved: boolean }) => !node.approved)).toBe(true);
-    expect(detail.body.canEdit).toBe(true);
+    const withdrawn = await harness.request(`${root}/withdrawal`, { revision: 2 }, harness.managerId);
+    expect(withdrawn).toMatchObject({ status: 201, body: { status: "returned", revision: 3 } });
+    expect((await harness.request(`${root}/review`, { revision: 2, expectedNodeIndex: 0, decision: "approve" }, harness.managerId)).status).toBe(409);
+    const afterWithdrawDetail = await harness.request(root, undefined, harness.managerId);
+    expect(afterWithdrawDetail.body.approvals[0].nodes.every((node: { approved: boolean }) => !node.approved)).toBe(true);
+    expect(afterWithdrawDetail.body.canEdit).toBe(true);
+
+    expect((await harness.request(`${root}/submission`, { revision: 3 }, harness.managerId)).status).toBe(201);
+    expect((await harness.request(`${root}/review`, { revision: 4, expectedNodeIndex: 0, decision: "approve" }, harness.managerId)).status).toBe(400);
+    expect((await harness.request(`${root}/review`, { revision: 4, expectedNodeIndex: 0, decision: "approve", selfReviewReason: "本人负责项目需求", confirmationPassword: "wrong-password" }, harness.managerId)).status).toBe(400);
+    expect((await harness.request(`${root}/review`, { revision: 4, expectedNodeIndex: 0, decision: "approve", selfReviewReason: "本人负责项目需求", confirmationPassword: "synthetic-current-password" }, harness.managerId)).status).toBe(201);
+    const blockedAfterApprove = await harness.request(`${root}/withdrawal`, { revision: 5, reason: "调整需求" }, harness.managerId);
+    expect(blockedAfterApprove).toMatchObject({ status: 409, body: { message: "已有审批人同意，当前不可自行撤回，请联系后续审批人退回" } });
+    const afterApproveDetail = await harness.request(root, undefined, harness.managerId);
+    expect(afterApproveDetail.body.canWithdraw).toBe(false);
   });
 
   it("从未提交的公司日常草稿可删除，重试旧创建请求不能复活它", async () => {
