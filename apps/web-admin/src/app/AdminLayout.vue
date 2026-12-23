@@ -180,7 +180,7 @@
             :key="auth.user.id"
             header
             :pending="pendingNotifications"
-            :count="navigationBadgeCounts['/首页'] ?? 0"
+            :count="pendingNotificationCount"
             :newest="newWorkItemNotices"
             :newest-count="newWorkItemNoticeCount"
             :offset="workItemNoticePage.offset"
@@ -570,12 +570,14 @@ watch(
     if (latest && auth.user?.id && workItemsStore.ownerUserId === auth.user.id && !screenLocked.value) {
       navigationBadgeCounts.value = navigationWorkItemBadgeCounts(latest);
       pendingNotifications.value = latest.queues.pending;
+      pendingNotificationCount.value = latest.queueMeta?.pending?.total ?? latest.queues.pending.length;
     }
   }
 );
 let workItemBadgeRequestId = 0;
 let notificationRefreshTimer: number | undefined;
 const pendingNotifications = ref<WorkItemReadModel[]>([]);
+const pendingNotificationCount = ref(0);
 const workItemNoticePage = ref({ offset: 0, size: 30 });
 const newWorkItemNotices = ref<WorkItemReadModel[]>([]);
 const newWorkItemNoticeCount = ref(0);
@@ -720,6 +722,7 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   navigationBadgeCounts.value = {};
   workItemNoticePage.value = { offset: 0, size: 30 };
   pendingNotifications.value = [];
+  pendingNotificationCount.value = 0;
   dismissWorkItemNotices();
   noticeIndex = null;
   seenNotices.clear();
@@ -1049,6 +1052,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
     if (requestId === workItemBadgeRequestId) {
       navigationBadgeCounts.value = navigationWorkItemBadgeCounts(workItems);
       pendingNotifications.value = workItems.queues.pending;
+      pendingNotificationCount.value = workItems.queueMeta?.pending?.total ?? workItems.queues.pending.length;
       workItemNoticePage.value = workItems.noticePage ?? { offset: 0, size: 30 };
       if (document.visibilityState !== "visible") return;
       let storage: Storage | null = null;
