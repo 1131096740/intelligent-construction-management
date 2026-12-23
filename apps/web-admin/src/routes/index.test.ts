@@ -1106,18 +1106,40 @@ describe("web admin routes", () => {
     ]);
 
     const financeGroups = visibleAdminNavigationGroups(["finance_staff"], ["finance_staff"]);
-    expect(financeGroups[0]?.label).toBe("资金与财务");
+    expect(financeGroups.map((group) => group.label)).toEqual([
+      "工作台与协同",
+      "合同与结算",
+      "资金与财务",
+      "项目与采购",
+      "模板与资料",
+      "组织与运维"
+    ]);
     expect(financeGroups[0]?.defaultCollapsed).toBe(false);
-    expect(financeGroups[1]?.label).toBe("工作台与协同");
-    expect(financeGroups[2]?.defaultCollapsed).toBe(true);
+    expect(financeGroups.find((group) => group.label === "资金与财务")?.defaultCollapsed).toBe(false);
+    expect(financeGroups.find((group) => group.label === "合同与结算")?.defaultCollapsed).toBe(true);
 
     const executiveGroups = visibleAdminNavigationGroups(["chairman"], ["chairman"]);
-    expect(executiveGroups.slice(0, 2).map((group) => group.label)).toEqual(["工作台与协同", "资金与财务"]);
-    expect(executiveGroups.slice(2).every((group) => group.defaultCollapsed)).toBe(true);
+    expect(executiveGroups.map((group) => group.label)).toEqual([
+      "工作台与协同",
+      "合同与结算",
+      "资金与财务",
+      "项目与采购",
+      "模板与资料",
+      "组织与运维"
+    ]);
+    expect(executiveGroups[0]?.defaultCollapsed).toBe(false);
+    expect(executiveGroups.find((group) => group.label === "资金与财务")?.defaultCollapsed).toBe(false);
+    expect(
+      executiveGroups
+        .filter((group) => group.label !== "工作台与协同" && group.label !== "资金与财务")
+        .every((group) => group.defaultCollapsed)
+    ).toBe(true);
 
     const superAdminGroups = visibleAdminNavigationGroups(["super_admin"], ["super_admin"]);
-    expect(superAdminGroups[0]?.label).toBe("组织与运维");
+    expect(superAdminGroups[0]?.label).toBe("工作台与协同");
     expect(superAdminGroups[0]?.defaultCollapsed).toBe(false);
+    expect(superAdminGroups[superAdminGroups.length - 1]?.label).toBe("组织与运维");
+    expect(superAdminGroups[superAdminGroups.length - 1]?.defaultCollapsed).toBe(false);
     const superAdminPaths = superAdminGroups.flatMap((group) => group.items.map((item) => item.path));
     expect(superAdminPaths).toEqual(
       expect.arrayContaining(["/员工管理", "/组织权限", "/审计日志", "/系统配置"])

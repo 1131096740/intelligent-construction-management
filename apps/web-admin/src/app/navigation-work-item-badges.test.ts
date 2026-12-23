@@ -43,9 +43,9 @@ function workItemsFixture(): WorkItemsReadModel {
 }
 
 describe("navigation work-item badges", () => {
-  it("uses authoritative queue totals and pending approval facts", () => {
+  it("computes mutually exclusive counts for /首页 (non-approval) and /审批中心 (approval/review)", () => {
     expect(navigationWorkItemBadgeCounts(workItemsFixture())).toEqual({
-      "/首页": 101,
+      "/首页": 100,
       "/审批中心": 1
     });
   });
@@ -57,7 +57,7 @@ describe("navigation work-item badges", () => {
     });
   });
 
-  it("prefers backend-provided navBadgeCounts including untruncated totals and workbench paths", () => {
+  it("strips all business workbench badges and keeps only mutually exclusive /首页 and /审批中心", () => {
     const fixture = workItemsFixture();
     fixture.approvalCenterMeta = {
       pendingApprovalTotal: 42,
@@ -73,11 +73,20 @@ describe("navigation work-item badges", () => {
       "/员工管理": -1
     };
 
+    // Legacy payload containing workbench keys -> /首页 deducts /审批中心 to stay mutually exclusive
     expect(navigationWorkItemBadgeCounts(fixture)).toEqual({
-      "/首页": 120,
-      "/审批中心": 42,
-      "/合同工作台": 18,
-      "/付款工作台": 12
+      "/首页": 78,
+      "/审批中心": 42
+    });
+
+    // New backend payload with only core mutually exclusive keys -> preserved directly
+    fixture.navBadgeCounts = {
+      "/首页": 19,
+      "/审批中心": 42
+    };
+    expect(navigationWorkItemBadgeCounts(fixture)).toEqual({
+      "/首页": 19,
+      "/审批中心": 42
     });
   });
 
@@ -89,45 +98,36 @@ describe("navigation work-item badges", () => {
       handledByMeTotal: 0
     };
 
-    expect(navigationWorkItemBadgeCounts(fixture)["/审批中心"]).toBe(55);
+    expect(navigationWorkItemBadgeCounts(fixture)).toEqual({
+      "/首页": 46,
+      "/审批中心": 55
+    });
   });
 
-  it("derives workbench badges client-side from queues.pending when navBadgeCounts is omitted", () => {
+  it("never emits duplicate business workbench badges when navBadgeCounts is omitted", () => {
     const fixture = workItemsFixture();
     fixture.queueMeta = {
-      pending: { total: 12, returned: 12, truncated: false },
+      pending: { total: 4, returned: 4, truncated: false },
       blocked: { total: 0, returned: 0, truncated: false },
       started: { total: 0, returned: 0, truncated: false },
       drafts: { total: 0, returned: 0, truncated: false }
     };
+    fixture.approvalCenterMeta = {
+      pendingApprovalTotal: 2,
+      startedByMeTotal: 0,
+      handledByMeTotal: 0
+    };
     fixture.queues.pending = [
-      pendingItem({ id: "1", targetPath: "/合同管理/c-1", businessType: "contract_version" }),
-      pendingItem({ id: "2", targetPath: "/合同工作台/表外对上/ext-1", businessType: "external_contract_application" }),
-      pendingItem({ id: "3", targetPath: "/合同工作台/已签补录", businessType: "contract_signed_change" }),
-      pendingItem({ id: "4", targetPath: "/结算管理/s-1", businessType: "settlement" }),
-      pendingItem({ id: "5", targetPath: "/付款管理/p-1", businessType: "payment_request" }),
-      pendingItem({ id: "6", targetPath: "/零星采购/sp-1", businessType: "spot_procurement_version" }),
-      pendingItem({ id: "7", targetPath: "/零星材料付款/spp-1", businessType: "spot_procurement_payment" }),
-      pendingItem({ id: "8", targetPath: "/费用与报销/ec-1", businessType: "expense_claim" }),
-      pendingItem({ id: "9", targetPath: "/线下已付补录/ob-1", businessType: "offline_paid_backfill" }),
-      pendingItem({ id: "10", targetPath: "/资金余额复核/br-1", businessType: "fund_account_balance_registration" }),
-      pendingItem({ id: "11", targetPath: "/项目支出/p1/e1", businessType: "project_expense_request" }),
-      pendingItem({ id: "12", targetPath: "", businessType: "employee_registration" })
+      pendingItem({ id: "1", targetPath: "/合同管理/c-1", businessType: "contract_version", actionGroup: "approval" }),
+      pendingItem({ id: "2", targetPath: "/历史合同接管", businessType: "contract_takeover", actionGroup: "review" }),
+      pendingItem({ id: "3", targetPath: "/付款管理/p-1", businessType: "payment_request", actionGroup: "payment" }),
+      pendingItem({ id: "4", targetPath: "/历史合同接管", businessType: "contract_takeover", actionGroup: "supplement" })
     ];
 
     const counts = navigationWorkItemBadgeCounts(fixture);
     expect(counts).toEqual({
-      "/首页": 12,
-      "/审批中心": 1,
-      "/合同工作台": 2,
-      "/合同工作台/已签补录": 1,
-      "/结算工作台": 1,
-      "/付款工作台": 1,
-      "/零星采购工作台": 2,
-      "/费用与报销工作台": 2,
-      "/资金账户": 1,
-      "/项目经营": 1,
-      "/员工管理": 1
+      "/首页": 2,
+      "/审批中心": 2
     });
 
     const validSidebarPaths = new Set(adminNavigationItems.map((item) => item.path));

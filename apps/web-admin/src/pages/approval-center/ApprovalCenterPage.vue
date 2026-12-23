@@ -730,6 +730,7 @@ import {
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useUrlTableQuery } from "../../lib/use-url-table-query";
 import { useWorkItemsStore } from "../../stores/work-items.store";
+import { installWorkItemsSync } from "../../app/work-item-sync";
 import {
   APPROVAL_CENTER_COLUMNS,
   APPROVAL_CENTER_DEFAULT_PAGE_SIZE,
@@ -1414,6 +1415,7 @@ function reloadActiveView() {
 }
 
 let returnFocusRefresh: ReturnType<typeof createReturnFocusRefreshController> | null = null;
+let stopWorkItemsSync: (() => void) | null = null;
 
 watch(
   [focusedReview, activeView],
@@ -1438,11 +1440,23 @@ onMounted(() => {
       shouldRefresh: () => !focusedReview.value && !activeLoading.value
     }
   );
+  stopWorkItemsSync = installWorkItemsSync({
+    getUserId: () => auth.user?.id,
+    listenLocalMutations: false,
+    listenBroadcast: true,
+    onRefresh: () => {
+      if (focusedReview.value) return;
+      workItemsStore.invalidate();
+      reloadActiveView();
+    }
+  });
 });
 
 onBeforeUnmount(() => {
   returnFocusRefresh?.dispose();
   returnFocusRefresh = null;
+  stopWorkItemsSync?.();
+  stopWorkItemsSync = null;
   progressGenerations.participated += 1;
   progressGenerations.viewable += 1;
   progressControllers.participated?.abort();

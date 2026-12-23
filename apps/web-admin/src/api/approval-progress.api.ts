@@ -15,14 +15,14 @@ export interface ApprovalNodeRejection {
   id: string;
   actor: ApprovalPerson;
   role: string;
-  action: "reject" | "return_to_applicant";
+  action: "reject" | "return_to_applicant" | "return_to_previous";
   comment: string | null;
   actedAt: string;
 }
 export interface ApprovalRoundRejection {
   nodeName: string;
   actor: ApprovalPerson;
-  action: "reject" | "return_to_applicant";
+  action: "reject" | "return_to_applicant" | "return_to_previous";
   comment: string | null;
   actedAt: string;
   canResubmit: boolean;
@@ -62,6 +62,8 @@ export interface ApprovalProgress {
   remindedCount?: number;
   message?: string;
   parallelCompletion?: { completed: number; total: number };
+  executionMode?: "serial" | "parallel";
+  canReturnToPrevious?: boolean;
   viewerOnly: boolean;
   canHandle: boolean;
   history: Array<{ id: string; actor: ApprovalPerson; action: string; comment: string | null; createdAt: string; isDelegated?: boolean; delegatedByUserId?: string; delegatedByName?: string; delegatedToUserId?: string; delegatedToName?: string; delegationNote?: string }>;

@@ -624,25 +624,25 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     });
 
     const serial = await mountWithProps({ businessType: "external_contract_application", businessId: "biz-1" });
+    // 只展示当前最新一轮，隐藏历史退回轮次折叠与历史卡片
     const lists = findNodes(serial.root, (item) => item.tag === "ol");
-    expect(lists).toHaveLength(2);
+    expect(lists).toHaveLength(1);
     for (const list of lists) {
       expect(String(list.props.class ?? "")).toContain("approval-progress__nodes--diagram");
       expect(list.props["aria-label"]).toBe("审批流程图");
     }
     const serialText = collectText(serial.root);
-    expect(serialText).toContain("查看历史退回轮次（共 1 轮）");
+    expect(serialText).not.toContain("查看历史退回轮次");
     expect(serialText).toContain("提交申请");
     expect(serialText).not.toContain("提交付款申请");
     expect(serialText).toContain("当前办理");
-    expect(serialText).toContain("驳回意见：补充附件");
     expect(serialText).not.toContain("1. 合同部主管审核");
     const activeNodes = findNodes(serial.root, (item) => item.tag === "li" && item.props["aria-current"] === "step");
     expect(activeNodes).toHaveLength(1);
     expect(collectText(activeNodes[0])).toContain("财务主管审核");
     serial.app.unmount();
 
-    // 1b. 委托字段在节点参与者与处理记录中展示「受托代办 · 代 XXX 审批」徽章且保留原岗位
+    // 1b. 委托字段在节点参与者与审批记录中展示「受托代办 · 代 XXX 审批」徽章且保留原岗位，并格式化唯一精简「审批记录」
     fetchApprovalProgress.mockResolvedValueOnce({
       ...baseFlow,
       id: "inst-delegated",
@@ -665,6 +665,20 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
           action: "同意",
           comment: "已复核",
           createdAt: "2026-12-10T02:00:00Z"
+        },
+        {
+          id: "h-prev-2",
+          actor: { id: "u-fin", name: "桂主管" },
+          action: "return_to_previous",
+          comment: "单价待核对",
+          createdAt: "2026-12-10T02:05:00Z"
+        },
+        {
+          id: "h-noise-3",
+          actor: { id: "u-init", name: "林经办" },
+          action: "remind",
+          comment: "请尽快审批",
+          createdAt: "2026-12-10T02:06:00Z"
         }
       ]
     });
@@ -673,6 +687,11 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(delegatedText).toContain("财务主管审核");
     expect(delegatedText).toContain("周代办");
     expect(delegatedText).toContain("受托代办 · 代 桂主管 审批");
+    expect(delegatedText).toContain("审批记录");
+    expect(delegatedText).toContain("2026-12-10 10:00:00");
+    expect(delegatedText).toContain("审批通过");
+    expect(delegatedText).toContain("退回上一节点");
+    expect(delegatedText).not.toContain("请尽快审批");
     delegated.app.unmount();
 
     // 2. 付款单（payment_request）串行流展示「提交付款申请」，且兼容传入 presentation="diagram"
@@ -785,7 +804,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     });
     const proxySerial = await mountWithProps({ instanceId: "inst-expense-proxy-serial" });
     expect(collectText(proxySerial.root)).toContain("丁文锦（路雪娟代办）发起");
-    expect(collectText(proxySerial.root)).toContain("丁文锦（路雪娟代办） ·");
+    expect(collectText(proxySerial.root)).toContain("丁文锦（路雪娟代办）");
     proxySerial.app.unmount();
 
     // 本人提交（applicantName === applicant.name）不重复显示「代办」
@@ -815,7 +834,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(collectText(selfParallel.root)).not.toContain("代办");
     selfParallel.app.unmount();
 
-    // 5. fallbackToViewable：非参与者默认查询为空时自动回退只读 viewable 视图
+    // 5. fallbackToViewable：默认开启（无需显式传参），非参与者查询为空时自动回退只读 viewable 视图
     fetchRelatedApprovals
       .mockResolvedValueOnce({ items: [], nextCursor: null })
       .mockResolvedValueOnce({
@@ -842,8 +861,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       });
     const viewerFallback = await mountWithProps({
       businessType: "settlement",
-      businessId: "s-1",
-      fallbackToViewable: true
+      businessId: "s-1"
     });
     expect(fetchRelatedApprovals).toHaveBeenCalledWith(
       expect.objectContaining({ businessType: "settlement", businessId: "s-1", view: "participant" })

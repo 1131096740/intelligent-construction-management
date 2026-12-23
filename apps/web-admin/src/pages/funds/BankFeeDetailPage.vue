@@ -22,6 +22,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { fetchFundAccount } from "../../api/fund-account.api";
 import { useAuthStore } from "../../auth/auth.store";
 import JgActionButton from "../../components/JgActionButton.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -697,6 +698,12 @@ onMounted(load);
       :secondary-disabled="busy"
       @primary="openConfirmDialog"
       @secondary="openReturnDialog"
+    />
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="bank_fee_registration"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.updatedAt}`"
     />
   </JgActionPageShell>
 </template>

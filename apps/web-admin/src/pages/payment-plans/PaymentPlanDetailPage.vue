@@ -20,6 +20,7 @@ import { downloadApprovalForm } from "../../api/private-file.api";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner, {
   type ApprovalRejectionNotice
 } from "../../components/ApprovalRejectionBanner.vue";
@@ -72,6 +73,7 @@ const actionBusy = ref<"" | "submit" | "withdraw" | "delete" | "approve" | "reje
 const headerApprovalDocAvailable = ref(false);
 const approvalError = ref("");
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const refreshCounter = ref(0);
 
 // Desktop inline expand keys (NO Drawer!)
@@ -392,14 +394,16 @@ async function handleReject(payload: JgInlineApprovalActionPayload) {
   if (!plan.value || !actions.value?.canReject || actionBusy.value) return;
   actionBusy.value = "reject";
   approvalError.value = "";
+  const isPrevious = payload.returnTarget === "previous";
   try {
     detail.value = await rejectPaymentPlanWithCapability(plan.value.id, {
       reason: payload.comment,
-      expectedApprovalInstanceId: plan.value.currentApprovalInstanceId ?? undefined
+      expectedApprovalInstanceId: plan.value.currentApprovalInstanceId ?? undefined,
+      ...(isPrevious ? { decision: "return_to_previous", returnTarget: "previous" } : {})
     });
     refreshCounter.value += 1;
     continuousApprovalSignal.value += 1;
-    toastSuccess("已驳回并退回原制单人修改");
+    toastSuccess(isPrevious ? "已退回上一审批节点重审" : "已驳回并退回原制单人修改");
   } catch (error) {
     approvalError.value = formatUnknownApiError(error, "驳回失败");
   } finally {
@@ -1020,6 +1024,7 @@ onBeforeUnmount(() => {
           reject-label="驳回修改"
           :reject-require-confirm="true"
           reject-confirm-text="驳回将终止本轮多人审批并退回原制单人修改明细，确认驳回吗？"
+          :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
           :requires-self-review="detail.requiresSelfPassword"
           test-id="plan-inline-approval-panel"
           @approve="handleApprove"
@@ -1033,6 +1038,7 @@ onBeforeUnmount(() => {
         :business-id="plan.id"
         :instance-id="plan.currentApprovalInstanceId ?? undefined"
         :refresh-key="`${plan.status}:${refreshCounter}`"
+        @loaded="latestApprovalFlow = $event"
       />
     </template>
 

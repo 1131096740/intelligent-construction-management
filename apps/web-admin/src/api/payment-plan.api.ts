@@ -197,7 +197,7 @@ export async function approvePaymentPlan(
 
 export async function rejectPaymentPlan(
   planId: string,
-  input: RejectPaymentPlanInput
+  input: RejectPaymentPlanInput & { decision?: "reject" | "return_to_previous"; returnTarget?: "applicant" | "previous" }
 ): Promise<PaymentPlanDetailResponse> {
   const response = await apiFetch(`/project-fund-plans/${encodeURIComponent(planId)}/reject`, {
     method: "POST",

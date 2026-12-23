@@ -10,7 +10,7 @@ describe("historical settlement approval", () => {
   });
 
   it("keeps approved evidence and archive duties in the existing detail", () => {
-    expect(detail).toContain("<ApprovalTimeline");
+    expect(detail).not.toContain("<ApprovalTimeline");
     expect(detail).toContain("<ApprovalProgressPanel");
     expect(detail).toContain("requestApprovalFormDownload");
     expect(detail).toContain("<DutySmsStatusPanel");

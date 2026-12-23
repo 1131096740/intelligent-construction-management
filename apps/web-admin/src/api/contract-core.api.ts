@@ -748,7 +748,7 @@ function contractApprovalReviewActionPayload(
 ): ReviewContractApprovalPayload {
   if (
     context.decision !== decision ||
-    (decision === "reject" && !context.comment) ||
+    (decision !== "approve" && !context.comment) ||
     (context.requiresSelfReviewConfirmation &&
       (!context.selfReviewReason ||
         !context.confirmationPassword?.trim())) ||
