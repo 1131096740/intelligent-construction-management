@@ -771,7 +771,7 @@ function unadmittedGroups418(groups) {
 function matchesBaseline418(baseline) {
   return baseline?.expectedDirectoryCount===418&&
     baseline.terminalMigration==='20261223020000_wave2_draft_edit_and_withdraw_alignment'&&
-    baseline.terminalMigrationChecksum==='73da6c17660e52062f103c563353892164f18aa2385ffa2037c59968582ceca3';
+    baseline.terminalMigrationChecksum==='3c78fe38430f8c90985c3f2697eac09fde5841df91693b293996fc49465a7141';
 }
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
   commandFor354,unadmittedGroups354,matchesBaseline354,
