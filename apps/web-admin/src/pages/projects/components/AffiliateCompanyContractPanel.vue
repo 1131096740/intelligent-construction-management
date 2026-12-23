@@ -1015,6 +1015,8 @@ function errorMessage(error: unknown, fallback: string) {
 
 .affiliate-company-contract__form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-lg);
   padding: var(--jg-space-lg);
 }
@@ -1035,6 +1037,37 @@ function errorMessage(error: unknown, fallback: string) {
 @media (max-width: 767px) {
   .affiliate-company-contract__header {
     flex-direction: column;
+  }
+
+  .affiliate-company-contract__form {
+    padding: var(--jg-space-md);
+  }
+
+  .affiliate-company-contract__form :deep(.t-input.t-input--prefix) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    padding-block: var(--jg-space-xs);
+    align-items: center;
+  }
+
+  .affiliate-company-contract__form :deep(.t-input.t-input--prefix > .t-input__prefix:not(.t-input__prefix-icon)) {
+    flex: 1 0 100%;
+    width: 100%;
+    height: auto;
+    margin-right: 0;
+    margin-bottom: var(--jg-space-xs);
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: var(--jg-line-height-tight);
+    color: var(--jg-color-text-secondary);
+    font-size: var(--jg-font-size-meta);
+  }
+
+  .affiliate-company-contract__form :deep(.t-input.t-input--prefix > .t-input__inner) {
+    flex: 1 1 0%;
+    min-width: 0;
   }
 }
 </style>

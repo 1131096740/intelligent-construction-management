@@ -893,6 +893,7 @@ async function refreshPage() {
 .position-tags,
 .readiness-tags {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
 }
@@ -1069,6 +1070,29 @@ async function refreshPage() {
 }
 
 @container jg-page (max-width: 840px) {
+  .organization-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .org-rules-toggle p {
+    left: 0;
+    right: auto;
+  }
+
+  .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .org-filter-keyword,
+  .org-filter-select {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: none;
+  }
+}
+
+@media (max-width: 767px) {
   .organization-grid {
     grid-template-columns: 1fr;
   }

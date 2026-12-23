@@ -2198,7 +2198,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <JgApprovalDetailShell class="spot-procurement-detail">
+  <JgApprovalDetailShell class="spot-procurement-detail jg-responsive-detail">
     <router-link
       class="procurement-detail-back"
       to="/零星采购工作台"
@@ -3236,7 +3236,7 @@ onBeforeUnmount(() => {
 }
 .material-card dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .material-card dd { margin: 0; }
-.version-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
+.version-card__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
 .version-card__wide { grid-column: 1 / -1; }
 .detail-risk-collapse {
   border: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -3344,7 +3344,7 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
   .material-cards,
   .version-cards { display: grid; gap: var(--jg-space-sm); }
-  .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detail-grid { grid-template-columns: minmax(0, 1fr); }
   .edit-form__grid { grid-template-columns: 1fr; }
   .edit-form__grid label:last-child { grid-column: auto; }
 }

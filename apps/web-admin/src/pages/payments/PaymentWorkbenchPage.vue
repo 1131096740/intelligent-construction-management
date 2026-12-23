@@ -2043,10 +2043,15 @@ onMounted(async () => {
 
 .section-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-lg);
   margin-bottom: var(--jg-space-lg);
+}
+
+.section-heading > div {
+  min-width: 0;
 }
 
 .payment-draft-bar,
@@ -2300,6 +2305,30 @@ onMounted(async () => {
 }
 
 @container jg-page (max-width: 580px) {
+  .create-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .create-field--wide {
+    grid-column: auto;
+  }
+
+  .create-actions {
+    flex-wrap: wrap;
+  }
+
+  .create-actions > div {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .section-heading {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--jg-space-sm);
+  }
+
   .create-grid {
     grid-template-columns: minmax(0, 1fr);
   }

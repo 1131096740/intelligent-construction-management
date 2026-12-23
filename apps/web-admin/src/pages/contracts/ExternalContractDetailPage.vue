@@ -984,14 +984,19 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: var(--jg-space-md);
 }
+.ext-detail-header > div {
+  min-width: 0;
+}
 .ext-detail-title {
   margin: 0;
   font-size: 20px;
+  overflow-wrap: anywhere;
 }
 .ext-detail-meta {
   margin: var(--jg-space-xs) 0 0;
   color: var(--jg-color-text-secondary);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .ext-steps {
   margin-top: var(--jg-space-lg);
@@ -1010,6 +1015,7 @@ onMounted(() => {
 }
 .ext-file-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: var(--jg-space-sm);
@@ -1017,9 +1023,14 @@ onMounted(() => {
   background: var(--jg-color-bg-panel);
   border-radius: 4px;
 }
+.ext-file-row > span {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .ext-grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: var(--jg-space-md);
 }
 .ext-upload-trigger {
@@ -1043,5 +1054,46 @@ onMounted(() => {
 }
 .ext-mb {
   margin-bottom: var(--jg-space-sm);
+}
+@media (max-width: 767px) {
+  .ext-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ext-detail-page :deep(.t-radio-group--filled) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    height: auto;
+    gap: var(--jg-space-xs);
+  }
+
+  .ext-detail-page :deep(.t-radio-group--filled .t-radio-group__bg-block) {
+    display: none;
+  }
+
+  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button) {
+    width: 100%;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    padding-block: var(--jg-space-xs);
+    white-space: normal;
+    line-height: var(--jg-line-height-body);
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button__label) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button.t-is-checked) {
+    background: var(--jg-color-bg-panel);
+    color: var(--jg-color-brand);
+    border-radius: var(--jg-radius-control);
+    box-shadow: var(--jg-shadow-card);
+  }
 }
 </style>

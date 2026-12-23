@@ -475,4 +475,11 @@ async function applyOrganizationRoleAdditionWithCapability(body: Parameters<type
     flex-direction: column;
   }
 }
+
+@media (max-width: 767px) {
+  .section-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
 </style>

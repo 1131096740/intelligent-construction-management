@@ -549,4 +549,53 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
     overflow-wrap: anywhere;
   }
 }
+
+@media (max-width: 767px) {
+  .party-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .party-version-mobile-list {
+    display: grid;
+    gap: var(--jg-space-sm);
+    padding: var(--jg-space-sm) var(--jg-space-md) var(--jg-space-md);
+  }
+
+  .party-version-mobile-card {
+    display: grid;
+    gap: var(--jg-space-sm);
+    min-width: 0;
+    padding: var(--jg-space-md);
+    border: 1px solid var(--jg-color-border);
+    border-radius: var(--jg-radius-panel);
+    background: var(--jg-color-bg-surface);
+  }
+
+  .party-version-mobile-card__facts {
+    display: grid;
+    gap: var(--jg-space-xs);
+    margin: 0;
+  }
+
+  .party-version-mobile-card__facts > div {
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    gap: var(--jg-space-sm);
+    font-size: var(--jg-font-size-meta);
+  }
+
+  .party-version-mobile-card__facts dt {
+    color: var(--jg-color-text-tertiary);
+  }
+
+  .party-version-mobile-card__facts dd {
+    margin: 0;
+    color: var(--jg-color-text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .party-version-mobile-card__file {
+    overflow-wrap: anywhere;
+  }
+}
 </style>

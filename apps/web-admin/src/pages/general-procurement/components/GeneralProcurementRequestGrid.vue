@@ -364,15 +364,22 @@ function update(rows: JgBusinessGridRow[]) {
 }
 .request-grid__card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.request-grid__card-head > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .request-grid__card-title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--jg-space-xs) var(--jg-space-sm);
+  min-width: 0;
 }
 .request-grid__subtotal {
   color: var(--jg-color-text-secondary);
@@ -380,6 +387,7 @@ function update(rows: JgBusinessGridRow[]) {
 }
 .request-grid__card-ops {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
 }
@@ -451,5 +459,6 @@ function update(rows: JgBusinessGridRow[]) {
 @media (max-width: 767px) {
   .request-grid__desktop { display: none; }
   .request-grid__mobile { display: grid; }
+  .request-grid__field-row { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

@@ -658,4 +658,15 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 767px) {
+  .diff-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-sm);
+    padding: var(--jg-space-md);
+  }
+  .diff-row__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

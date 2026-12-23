@@ -221,6 +221,7 @@ function confirm() {
 
 .sensitive-action-dialog__fact-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--jg-space-md);
@@ -234,6 +235,7 @@ function confirm() {
 }
 
 .sensitive-action-dialog__fact-row dd {
+  min-width: 0;
   margin: 0;
   color: var(--jg-color-text-primary);
   font-variant-numeric: tabular-nums;
@@ -259,5 +261,17 @@ function confirm() {
 .sensitive-action-dialog__field-error {
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
+}
+
+@media (max-width: 767px) {
+  .sensitive-action-dialog__fact-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--jg-space-xs);
+  }
+
+  .sensitive-action-dialog__fact-row dd {
+    text-align: left;
+  }
 }
 </style>

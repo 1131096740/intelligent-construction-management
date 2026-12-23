@@ -1330,11 +1330,17 @@ async function submit(submitImmediately: boolean) {
 }
 .attachment-list li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
+}
+.attachment-list li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dialog-actions {
   display: flex;

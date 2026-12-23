@@ -1272,4 +1272,9 @@ function statusTagTheme(tone: ArchiveTone) {
   .archive-rules-toggle { margin-inline-start: 0; width: 100%; }
   .archive-rules-body { left: 0; right: auto; }
 }
+@media (max-width: 767px) {
+  .archive-kpi-strip { gap: var(--jg-space-sm) var(--jg-space-lg); }
+  .archive-rules-toggle { margin-inline-start: 0; width: 100%; }
+  .archive-rules-body { left: 0; right: auto; }
+}
 </style>

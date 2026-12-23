@@ -230,6 +230,7 @@ const emit = defineEmits<{
 
 .jg-mobile-record-card__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -244,7 +245,7 @@ const emit = defineEmits<{
 .jg-mobile-record-card__heading {
   display: grid;
   gap: var(--jg-space-xs);
-  flex: 1 1 auto;
+  flex: 1 1 160px;
   min-width: 0;
 }
 
@@ -272,8 +273,8 @@ const emit = defineEmits<{
   justify-content: flex-end;
   align-items: center;
   gap: var(--jg-space-xs);
-  flex: 0 0 auto;
-  max-width: 48%;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .jg-mobile-record-card__subtitle {

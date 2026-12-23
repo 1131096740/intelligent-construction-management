@@ -1686,4 +1686,47 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 767px) {
+  .panel-heading {
+    display: grid;
+  }
+
+  .panel-heading-actions {
+    justify-content: flex-start;
+  }
+
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .review-duty-field :deep(.t-radio-group--filled) {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: var(--jg-space-xs);
+  }
+
+  .review-duty-field :deep(.t-radio-group--filled .t-radio-group__bg-block) {
+    display: none;
+  }
+
+  .review-duty-field :deep(.t-radio-group--filled .t-radio-button) {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    white-space: normal;
+    text-align: center;
+  }
+
+  .review-duty-field :deep(.t-radio-group--filled .t-radio-button::before) {
+    display: none;
+  }
+
+  .review-duty-field :deep(.t-radio-group--filled .t-radio-button.t-is-checked) {
+    background: var(--jg-color-bg-surface);
+    border-radius: var(--jg-radius-control);
+    color: var(--jg-color-text-primary);
+  }
+}
 </style>

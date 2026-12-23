@@ -2559,7 +2559,7 @@ function canInvalidateInvoiceRow(row: {
 
 <template>
   <JgApprovalDetailShell
-    class="spot-payment-detail"
+    class="spot-payment-detail jg-responsive-detail"
     :class="{ 'jg-responsive-flow spot-payment-detail--workbench': workbenchAction }"
   >
     <div class="detail-back-bar jg-responsive-actions">
@@ -3948,8 +3948,22 @@ small {
 
 @media (max-width: 767px) {
   .spot-payment-detail__business-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
-  .payment-facts:not(.payment-workbench-facts) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .payment-facts:not(.payment-workbench-facts) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spot-payment-detail__header :deep(.jg-detail-header__main) {
+    width: 100%;
+  }
+  .spot-payment-detail__header :deep(.jg-detail-header__facts) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-md);
+  }
+  .spot-payment-detail__header :deep(.jg-detail-header__facts div) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
 </style>

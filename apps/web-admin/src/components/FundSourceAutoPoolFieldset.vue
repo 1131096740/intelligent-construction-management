@@ -189,6 +189,7 @@ function updateLine(sourceId: string, value: string) {
 
 .jg-auto-pool-fieldset__summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -201,6 +202,7 @@ function updateLine(sourceId: string, value: string) {
 .jg-auto-pool-fieldset__summary-main {
   display: flex;
   flex-direction: column;
+  flex: 1 1 200px;
   gap: var(--jg-space-xs);
   min-width: 0;
 }
@@ -254,5 +256,20 @@ function updateLine(sourceId: string, value: string) {
 
 .jg-auto-pool-fieldset__grid {
   width: 100%;
+}
+
+@media (max-width: 767px) {
+  .jg-auto-pool-fieldset__summary {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .jg-auto-pool-fieldset__summary-main {
+    flex: 0 1 auto;
+  }
+
+  .jg-auto-pool-fieldset__summary-actions {
+    align-self: flex-start;
+  }
 }
 </style>

@@ -1213,6 +1213,16 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.plan-detail__section > .jg-panel-header {
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.plan-detail__section > .jg-panel-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .plan-detail__empty {
   padding: var(--jg-space-lg);
   color: var(--jg-color-text-tertiary);
@@ -1344,6 +1354,11 @@ onBeforeUnmount(() => {
 
   .plan-detail__meta-panel {
     padding: var(--jg-space-md);
+  }
+
+  .plan-detail__section > .jg-panel-header {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 </style>

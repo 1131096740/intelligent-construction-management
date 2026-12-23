@@ -65,6 +65,11 @@ withDefaults(
 </template>
 
 <style scoped>
+.jg-approval-detail-shell {
+  container-name: jg-page;
+  container-type: inline-size;
+}
+
 .jg-approval-detail-shell__mobile-sticky {
   min-width: 0;
 }

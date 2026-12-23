@@ -360,5 +360,9 @@ const rejectConfirmText = computed(() =>
   .expense-review-evidence {
     padding: var(--jg-space-lg);
   }
+
+  .expense-review-evidence__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

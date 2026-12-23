@@ -705,4 +705,15 @@ onMounted(() => void loadDelegations());
     gap: 6px 12px;
   }
 }
+
+@media (max-width: 767px) {
+  .delegation-head__hint { display: none; }
+  .delegation-filter-bar { grid-template-columns: minmax(0, 1fr); }
+  .delegation-record-row { padding: var(--jg-space-md) !important; }
+  .delegation-record-row :deep(dl) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-xs) var(--jg-space-md);
+  }
+}
 </style>

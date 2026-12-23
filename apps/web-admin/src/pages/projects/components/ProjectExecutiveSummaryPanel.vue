@@ -232,4 +232,10 @@ const executiveTableColumns: PrimaryTableCol<ExecutiveProjectOverviewRow>[] = [
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 767px) {
+  .executive-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>
