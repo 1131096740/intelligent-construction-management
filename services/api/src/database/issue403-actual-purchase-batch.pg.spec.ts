@@ -17,7 +17,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrivateFileStorage } from "../file/file.service";
 import type { AppendOperatingFactInput, OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
-import { paymentApprovalNodes } from "../spot-procurement/spot-procurement-approval-nodes";
+import type { SpotProcurementApprovalNode } from "../spot-procurement/spot-procurement-approval-nodes";
 import { SpotProcurementBalanceService } from "../spot-procurement/spot-procurement-balance.service";
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 import { createApiValidationPipe } from "../validation/api-validation";
@@ -109,8 +109,12 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
         prisma.operatingFact.findMany({ where: { sourceBusinessId: payment.id } })
       ]);
       const fundingBeforeCutover = await loadFunding();
-      const frozenNodes = paymentApprovalNodes();
-      frozenNodes[0].approvedRoleKeys = ["material_director"];
+      const frozenNodes: SpotProcurementApprovalNode[] = [
+        { name: "物资部主管审批", mode: "any", roleKeys: ["material_director"], approvedRoleKeys: ["material_director"] },
+        { name: "项目经理审批", mode: "any", roleKeys: ["project_manager"] },
+        { name: "财务主管审批", mode: "any", roleKeys: ["finance_director"] },
+        { name: "董事长或总经理审批", mode: "any", roleKeys: ["chairman", "general_manager"] }
+      ];
       const round = await prisma.approvalInstance.create({
         data: {
           flowType: "spot_procurement.payment.approve",

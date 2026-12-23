@@ -78,10 +78,18 @@ describe("issue 417 history expense batch PostgreSQL", () => {
         const rows = twentyRows();
         const baseline = await writableFacts(prisma);
 
-        // 1) 权限：只有综合部主管能登记/导入。
+        // 1) 权限：综合部主管与出纳（finance_staff）均可登记/预检，会计（finance_accountant）无权录入。
         await expect(
-          service.precheck(fixture.projectId, fixture.financeStaffUserId, { rows })
+          service.precheck(fixture.projectId, fixture.financeAccountantUserId, { rows })
         ).rejects.toThrow("无权");
+        const cashierChecked = await service.precheck(
+          fixture.projectId,
+          fixture.financeStaffUserId,
+          { rows }
+        );
+        assert.equal(cashierChecked.zeroWrites, true);
+        assert.equal(cashierChecked.rows.length, 20);
+        assert.equal(cashierChecked.blockingRows, 0);
         const checked = await service.precheck(
           fixture.projectId,
           fixture.comprehensiveDirectorUserId,
@@ -144,19 +152,45 @@ describe("issue 417 history expense batch PostgreSQL", () => {
           "同一输入重复导入不得新增批次"
         );
 
-        // 4) 财务逐行核实 18 行；2 行保留待核对，付款状态未知不伪造已付/未付。
+        // 4) 权限与逐行核实：出纳与会计无权核实，由财务主管逐行核实 18 行；2 行保留待核对，付款状态未知不伪造已付/未付。
         let detail: HistoryExpenseBatchView = created;
+        await expect(
+          service.verifyRow(
+            fixture.projectId,
+            detail.id,
+            detail.rows[0]!.id,
+            fixture.financeStaffUserId,
+            {
+              expectedRevision: detail.rows[0]!.revision,
+              reviewOutcome: "verified",
+              note: "出纳不得自核历史费用"
+            }
+          )
+        ).rejects.toThrow("无权");
+        await expect(
+          service.verifyRow(
+            fixture.projectId,
+            detail.id,
+            detail.rows[0]!.id,
+            fixture.financeAccountantUserId,
+            {
+              expectedRevision: detail.rows[0]!.revision,
+              reviewOutcome: "verified",
+              note: "会计无权核实历史费用"
+            }
+          )
+        ).rejects.toThrow("无权");
         for (const target of detail.rows) {
           if (target.rowNo > 18) continue;
           detail = await service.verifyRow(
             fixture.projectId,
             detail.id,
             target.id,
-            fixture.financeStaffUserId,
+            fixture.financeDirectorUserId,
             {
               expectedRevision: target.revision,
               reviewOutcome: "verified",
-              note: "财务核对原始凭据与付款情况"
+              note: "财务主管核对原始凭据与付款情况"
             }
           );
         }
@@ -170,9 +204,15 @@ describe("issue 417 history expense batch PostgreSQL", () => {
         assert.equal(pendingUnknown.paymentStatus, "unknown");
         assert.equal(pendingUnknown.reviewStatus, "pending");
 
-        // 核实后内容变化必须重新主管复核。
+        // 核实后内容变化必须重新主管复核；出纳与会计均无权确认。
         await expect(
           service.confirm(fixture.projectId, detail.id, fixture.financeStaffUserId, {
+            expectedRevision: detail.revision,
+            idempotencyKey: randomUUID()
+          })
+        ).rejects.toThrow("无权");
+        await expect(
+          service.confirm(fixture.projectId, detail.id, fixture.financeAccountantUserId, {
             expectedRevision: detail.revision,
             idempotencyKey: randomUUID()
           })
@@ -300,7 +340,7 @@ describe("issue 417 history expense batch PostgreSQL", () => {
             fixture.projectId,
             detail.id,
             detail.rows[0]!.id,
-            fixture.financeStaffUserId,
+            fixture.financeDirectorUserId,
             {
               expectedRevision: detail.rows[0]!.revision,
               reviewOutcome: "verified",
@@ -315,7 +355,7 @@ describe("issue 417 history expense batch PostgreSQL", () => {
           fixture.projectId,
           replayed.id,
           pendingRow.id,
-          fixture.financeStaffUserId,
+          fixture.financeDirectorUserId,
           {
             expectedRevision: pendingRow.revision,
             reviewOutcome: "not_occurred",
@@ -340,7 +380,7 @@ describe("issue 417 history expense batch PostgreSQL", () => {
           fixture.projectId,
           notOccurred.id,
           pendingRow20.id,
-          fixture.financeStaffUserId,
+          fixture.financeDirectorUserId,
           {
             expectedRevision: pendingRow20.revision,
             reviewOutcome: "verified",
@@ -612,6 +652,7 @@ async function seedFixture(prisma: PrismaClient) {
     projectId
   );
   const financeStaffUserId = await actor(prisma, "finance_staff", projectId);
+  const financeAccountantUserId = await actor(prisma, "finance_accountant", projectId);
   const financeDirectorUserId = await actor(prisma, "finance_director", projectId);
   const company = await prisma.companyEntity.create({
     data: { name: "合成承担公司" }
@@ -679,6 +720,7 @@ async function seedFixture(prisma: PrismaClient) {
     companyName: company.name,
     comprehensiveDirectorUserId,
     financeStaffUserId,
+    financeAccountantUserId,
     financeDirectorUserId
   };
 }
