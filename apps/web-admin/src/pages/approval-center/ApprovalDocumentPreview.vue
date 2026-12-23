@@ -91,6 +91,7 @@
         <LayoutPdfPreview
           v-else-if="url"
           :url="url"
+          :blob="pdfBlob"
           :context-label="item.title"
           allow-zoom
           full-height

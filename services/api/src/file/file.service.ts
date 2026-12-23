@@ -84,12 +84,15 @@ import {
   UNSUPPORTED_PREVIEW_FILE_MESSAGE,
   buildOfficePreviewCacheKey,
   isOfficePreviewMime,
-  isValidCachedPdfBuffer,
   mapOfficePreviewConversionError,
   replaceExtWithPdf,
   resolveOfficePreviewExtension,
   type OfficePreviewPdfConverter
 } from "./office-preview-pdf";
+import {
+  OfficePreviewMemoryCache,
+  type OfficePreviewMemoryCacheStats
+} from "./office-preview-memory-cache";
 import {
   archivePackageFileName,
   assertArchivePackageSelection,
@@ -1532,6 +1535,7 @@ export class FileService {
   private readonly logger = new Logger(FileService.name);
   private readonly consumedDownloadJtis = new Map<string, number>();
   private readonly officePreviewInFlight = new Map<string, Promise<Buffer>>();
+  private readonly officePreviewInFlightEvictionFlags = new Map<string, Set<() => void>>();
   private lastPrunedDownloadJtiAt = 0;
 
   constructor(
@@ -1546,7 +1550,9 @@ export class FileService {
     @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService,
     @Optional()
     @Inject(OFFICE_PREVIEW_PDF_CONVERTER)
-    private readonly officePreviewConverter: OfficePreviewPdfConverter = convertOfficeAttachmentToPdf
+    private readonly officePreviewConverter: OfficePreviewPdfConverter = convertOfficeAttachmentToPdf,
+    @Optional()
+    private readonly officePreviewCache: OfficePreviewMemoryCache = new OfficePreviewMemoryCache()
   ) {
     this.assertDownloadSecret();
   }
@@ -3137,7 +3143,7 @@ export class FileService {
     return { file, buffer: await this.readVerifiedFileBuffer(file) };
   }
 
-  // 内部服务读取 Office（Word/Excel）在线预览 PDF（带对象存储预览缓存与并发去重），调用方须已完成业务鉴权与审计。
+  // 内部服务读取 Office（Word/Excel）在线预览 PDF（带进程内有界内存 LRU 预览缓存与并发去重），调用方须已完成业务鉴权与审计。
   async getOfficePreviewPdfBuffer(
     fileId: string,
     tx: Pick<Prisma.TransactionClient, "fileObject"> = this.prisma
@@ -3248,7 +3254,10 @@ export class FileService {
       });
       return updated.count === 1;
     });
-    if (discarded) await this.storage.delete(object.objectKey);
+    if (discarded) {
+      this.evictOfficePreviewCache(fileId);
+      await this.storage.delete(object.objectKey);
+    }
   }
 
   async discardUnlinkedGeneratedFile(fileId: string, actorUserId: string): Promise<void> {
@@ -3285,6 +3294,7 @@ export class FileService {
       return { objectKey: file.objectKey };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     if (!discarded) return;
+    this.evictOfficePreviewCache(fileId);
     try {
       await this.storage.delete(discarded.objectKey);
     } catch (error) {
@@ -3493,7 +3503,7 @@ export class FileService {
   ): Promise<boolean> {
     if (!fileId.trim() || !actorUserId.trim()) return false;
 
-    return this.prisma.$transaction(async (tx) => {
+    const quarantined = await this.prisma.$transaction(async (tx) => {
       await acquireFileBusinessBindingTransactionLock(tx);
       const rows = await tx.$queryRaw<LockedGeneratedFileRow[]>(Prisma.sql`
         SELECT "id", "uploadedByUserId", "storageStatus"
@@ -3545,6 +3555,10 @@ export class FileService {
       });
       return true;
     });
+    if (quarantined) {
+      this.evictOfficePreviewCache(fileId);
+    }
+    return quarantined;
   }
 
   // 业务绑定前必须在同一事务内调用：文件行锁使“检查+写入绑定”串行化。
@@ -4172,13 +4186,22 @@ export class FileService {
     return buffer;
   }
 
-  private async tryReadCachedOfficePreviewPdf(cacheKey: string): Promise<Buffer | null> {
-    try {
-      const cached = await this.storage.read(cacheKey);
-      return isValidCachedPdfBuffer(cached) ? cached : null;
-    } catch {
-      return null;
+  evictOfficePreviewCache(fileId: string): void {
+    this.officePreviewCache.evictByFileId(fileId);
+    const inFlightFlags = this.officePreviewInFlightEvictionFlags.get(fileId);
+    if (inFlightFlags) {
+      for (const markEvicted of inFlightFlags) {
+        markEvicted();
+      }
     }
+  }
+
+  getOfficePreviewCacheStats(): OfficePreviewMemoryCacheStats {
+    return this.officePreviewCache.stats();
+  }
+
+  private tryReadCachedOfficePreviewPdf(cacheKey: string): Buffer | null {
+    return this.officePreviewCache.get(cacheKey);
   }
 
   private async resolveOfficePreviewPdfBuffer(
@@ -4187,6 +4210,7 @@ export class FileService {
     generation: string | null
   ): Promise<Buffer> {
     if (file.storageStatus !== "active") {
+      this.evictOfficePreviewCache(file.id);
       throw new Error("资料文件当前不可用，请联系管理员核对文件状态");
     }
     if (file.sizeBytes > OFFICE_PREVIEW_MAX_BYTES) {
@@ -4194,17 +4218,28 @@ export class FileService {
     }
 
     const cacheKey = buildOfficePreviewCacheKey(file);
+    const cached = this.tryReadCachedOfficePreviewPdf(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     const inFlight = this.officePreviewInFlight.get(cacheKey);
     if (inFlight) {
       return inFlight;
     }
 
-    const pending = (async () => {
-      const cached = await this.tryReadCachedOfficePreviewPdf(cacheKey);
-      if (cached) {
-        return cached;
-      }
+    let evictedDuringConversion = false;
+    const markEvicted = () => {
+      evictedDuringConversion = true;
+    };
+    let flags = this.officePreviewInFlightEvictionFlags.get(file.id);
+    if (!flags) {
+      flags = new Set<() => void>();
+      this.officePreviewInFlightEvictionFlags.set(file.id, flags);
+    }
+    flags.add(markEvicted);
 
+    const pending = (async () => {
       const sourceBuffer = generation === null
         ? await this.readVerifiedFileBuffer(file)
         : await this.readPinnedArchiveBuffer(file, generation);
@@ -4216,12 +4251,8 @@ export class FileService {
         mapOfficePreviewConversionError(error);
       }
 
-      try {
-        await this.storage.write(cacheKey, pdfBuffer);
-      } catch (error) {
-        this.logger.warn(
-          `Office 附件预览 PDF 缓存写入失败 fileId=${file.id} cacheKey=${this.objectKeyFingerprint(cacheKey)} error=${safeErrorSummary(error, "office_preview_cache_write").name}`
-        );
+      if (!evictedDuringConversion) {
+        this.officePreviewCache.set(file.id, cacheKey, pdfBuffer, file.objectKey);
       }
 
       return pdfBuffer;
@@ -4233,6 +4264,13 @@ export class FileService {
     } finally {
       if (this.officePreviewInFlight.get(cacheKey) === pending) {
         this.officePreviewInFlight.delete(cacheKey);
+      }
+      const currentFlags = this.officePreviewInFlightEvictionFlags.get(file.id);
+      if (currentFlags) {
+        currentFlags.delete(markEvicted);
+        if (currentFlags.size === 0) {
+          this.officePreviewInFlightEvictionFlags.delete(file.id);
+        }
       }
     }
   }

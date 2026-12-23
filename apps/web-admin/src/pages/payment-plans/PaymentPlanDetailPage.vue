@@ -1144,6 +1144,7 @@ onBeforeUnmount(() => {
           <LayoutPdfPreview
             v-else-if="pdfPreviewUrl"
             :url="pdfPreviewUrl"
+            :blob="pdfPreviewBlob"
             context-label="项目资金计划审批单"
             allow-zoom
             full-height
