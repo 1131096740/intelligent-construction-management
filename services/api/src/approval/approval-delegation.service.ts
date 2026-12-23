@@ -6,7 +6,7 @@ import { GENERAL_REQUEST_DUTY_RESOURCE, generalRequestDutyIdentity } from "../ge
 import { GeneralProcurementRequestNotificationService } from "../general-procurement/general-procurement-request-notification.service";
 import {SpotProcurementApprovalNotificationService} from "../spot-procurement/spot-procurement-approval-notification.service";
 import {Prisma} from "@prisma/client";
-import {activeApprovalNodeIndexes, isParallelApprovalRound} from "./parallel-approval-protocol";
+import {activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound} from "./parallel-approval-protocol";
 import {loadEffectiveProjectApprovalAssignments} from "./project-approval-assignments";
 import {SPOT_APPROVAL_DUTY_RESOURCE} from "./spot-approval-duty-access";
 import { BadRequestException, ForbiddenException, Injectable, Optional } from "@nestjs/common";
@@ -158,11 +158,13 @@ export class ApprovalDelegationService {
     const index = Number(match[2]);
     if (lock) await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${match[1]} FOR UPDATE`);
     const round = await tx.approvalInstance.findUnique({where: {id: match[1]}});
-    if (!round || round.businessType !== "spot_procurement_version" || round.status !== "approval_pending" || !isParallelApprovalRound(round.frozenNodes) || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(index)) throw new ForbiddenException("该审批职责已结束或无权委托，请刷新后重试");
+    if (!round || round.businessType !== "spot_procurement_version" || round.status !== "approval_pending" ||
+        (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) ||
+        !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(index)) throw new ForbiddenException("该审批职责已结束或无权委托，请刷新后重试");
     const version = await tx.spotProcurementVersion.findUnique({where: {id: round.businessId}});
     const application = version ? await tx.spotProcurement.findUnique({where: {id: version.procurementId}}) : null;
     if (!application || application.currentVersionId !== round.businessId || application.status !== "approval_pending") throw new ForbiddenException("该审批职责已结束或无权委托，请刷新后重试");
-    const node = round.frozenNodes[index];
+    const node = (round.frozenNodes as Array<Record<string, unknown>>)[index];
     const assignments = await loadEffectiveProjectApprovalAssignments(tx, application.projectId, node.roleKeys as string[], userId);
     if (!assignments.some(row => row.userIsActive && row.userId === userId && row.projectId === application.projectId && (node.roleKeys as string[]).includes(row.roleKey))) throw new ForbiddenException("当前账号不是该职责的有效审批人");
     const project = await tx.project.findUnique({where: {id: application.projectId}, select: {name: true}});
@@ -219,7 +221,7 @@ export class ApprovalDelegationService {
       ...await principalReturnDelegationOptions(this.prisma, userId),
     ];
     for (const round of rounds) {
-      if (!isParallelApprovalRound(round.frozenNodes)) continue;
+      if (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) continue;
       for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
         const value = `${round.id}:${index}`;
         try { const duty = await this.duty(this.prisma as never, userId, value, false); result.push({value, label: duty.label, actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE}); }
@@ -228,7 +230,7 @@ export class ApprovalDelegationService {
     }
     const generalRounds = await this.prisma.approvalInstance.findMany({ where: { businessType: "general_procurement", status: "in_progress" }, orderBy: { createdAt: "desc" } });
     for (const round of generalRounds) {
-      if (!isParallelApprovalRound(round.frozenNodes)) continue;
+      if (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) continue;
       for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
         const value = `${round.id}:${index}`;
         try { const duty = await this.generalDuty(this.prisma as never, userId, value, false); if (duty) result.push({ value, label: duty.label, actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE }); }

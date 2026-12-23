@@ -11,7 +11,7 @@ import LinkedProcurementsSummaryCard from "./LinkedProcurementsSummaryCard.vue";
 import { formatBeijingDate } from "../../../lib/date-display";
 
 export interface ExpenseClaimReviewFormState {
-  decision: "approve" | "reject";
+  decision: "approve" | "reject" | "return_to_previous";
   comment: string;
   selfReviewReason: string;
   confirmationPassword: string;
@@ -40,6 +40,7 @@ const props = defineProps<{
   canSubmitReview?: boolean;
   reviewSubmitDisabledReason?: string;
   extraValidationError?: string;
+  canReturnToPrevious?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -224,6 +225,7 @@ const rejectConfirmText = computed(() =>
       :reject-require-confirm="true"
       :reject-confirm-text="rejectConfirmText"
       reject-confirm-btn="确认驳回"
+      :can-return-to-previous="Boolean(canReturnToPrevious)"
       comment-placeholder="请填写审批意见（驳回时必填）"
       @update:comment="updateReviewField('comment', $event)"
       @update:self-review-reason="updateReviewField('selfReviewReason', $event)"

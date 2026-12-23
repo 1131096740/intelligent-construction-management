@@ -511,6 +511,13 @@
 
     </section>
 
+    <ApprovalProgressPanel
+      v-if="detail?.id"
+      business-type="operating_takeover_batch"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.revision ?? ''}`"
+    />
+
     <ContractRelationshipLedger :project-id="selectedProjectId" />
   </section>
 
@@ -642,6 +649,7 @@
 <script setup lang="ts">
 import { useRoute } from "vue-router";
 import { getActivePinia } from "pinia";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
 import type { TableSort, UploadFile } from "tdesign-vue-next";

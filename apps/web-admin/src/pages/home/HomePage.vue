@@ -420,6 +420,7 @@ import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import { useWorkItemsStore } from "../../stores/work-items.store";
+import { installWorkItemsSync } from "../../app/work-item-sync";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -736,10 +737,13 @@ watch(
 );
 let returnFocusRefresh: ReturnType<typeof createReturnFocusRefreshController> | null = null;
 let draftSyncChannel: BroadcastChannel | null = null;
+let stopWorkItemsSync: (() => void) | null = null;
 onBeforeUnmount(() => {
   window.clearTimeout(keywordQuerySyncTimer);
   returnFocusRefresh?.dispose();
   returnFocusRefresh = null;
+  stopWorkItemsSync?.();
+  stopWorkItemsSync = null;
   if (draftSyncChannel) {
     try {
       draftSyncChannel.close();
@@ -879,6 +883,16 @@ onMounted(() => {
       shouldRefresh: () => !loading.value
     }
   );
+  stopWorkItemsSync = installWorkItemsSync({
+    getUserId: () => auth.user?.id,
+    listenLocalMutations: false,
+    listenBroadcast: true,
+    onRefresh: () => {
+      if (roleHomeProfile.value.isOpsOnly) return;
+      workItemsStore.invalidate();
+      void loadSummary(true);
+    }
+  });
 });
 </script>
 

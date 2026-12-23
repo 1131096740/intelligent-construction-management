@@ -582,6 +582,9 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
     (url) => url.pathname === "/api/contract-takeovers/simple",
     (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify([takeoverListItem]) })
   );
+  await mockApprovalProgress(page, [
+    { businessType: "takeover_review", businessId: "takeover-1", pending: true }
+  ]);
   await loginWithMockedAuth(page, ["contract_staff", "contract_director"]);
 
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
@@ -617,9 +620,9 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
   await expect(page.getByText("极简两步录入 · 财务核对期初 · 主管复核归档")).toBeVisible();
   await expect(page.getByText("E2E 历史材料合同")).toBeVisible();
 
-  await page.getByRole("button", { name: "去复核", exact: true }).click();
+  await page.getByRole("button", { name: "去复核归档", exact: true }).click();
   await expect(page.getByText("复核归档前核对")).toBeVisible();
-  await expect(page.getByText("财务（财务复核员）已于")).toBeVisible();
+  await expect(page.getByText("财务主管（财务复核员）已于")).toBeVisible();
   await expect(page.getByText("¥ 600,000.00 / ¥ 300,000.00")).toBeVisible();
 
   await page.getByRole("button", { name: "复核通过并归档", exact: true }).click();
@@ -653,7 +656,7 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
   await expect(page.locator(".evidence-main").getByText("E2E-盖章合同.pdf", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-盖章合同.pdf", { exact: true })).toBeVisible();
   await page.locator(".detail-navigation").getByText("关联与审计", { exact: true }).click();
-  await expect(page.getByText("审批通过").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "关联记录" })).toBeVisible();
 
   await page.goto("/settlements/JS-E2E-001");
   await expect(page.getByRole("heading", { name: "E2E 结算单" })).toBeVisible();
@@ -677,7 +680,7 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
   await expect(page.locator(".evidence-main").getByText("E2E-付款审批单.pdf", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-付款审批单.pdf", { exact: true })).toBeVisible();
   await page.locator(".detail-navigation").getByText("审计", { exact: true }).click();
-  await expect(page.getByRole("heading", { name: "审批与办理时间线" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "安全审计记录" })).toBeVisible();
 });
 
 test("RC-06 mocked contract detail remains operable on the configured mobile project", async ({
@@ -1468,6 +1471,12 @@ test("independent reviews retry only their own current SMS attempt and balance r
     await route.fulfill({ json: {} });
   });
   await routeCoreDetailMocks(page);
+  await mockApprovalProgress(page, [
+    { businessType: "contract_version", businessId: "contract-version-e2e" },
+    { businessType: "settlement", businessId: "settlement-e2e" },
+    { businessType: "payment_request", businessId: "FK-E2E-001" },
+    { businessType: "fund_account_balance_registration", businessId: "fund-review", pending: true }
+  ]);
   const project = { id: "review-project", name: "合成项目", code: "XM-E2E" };
   await respond("/api/projects", [project]);
   await respond("/api/funds-workbench", { items: [], viewCounts: {} });
@@ -1498,7 +1507,7 @@ test("independent reviews retry only their own current SMS attempt and balance r
   await respond("/api/upward-receipt-matches", { canReview: true, receipts: [], settlements: [], matches: [
     { id: "receipt-review", canConfirm: true, status: "pending_confirm", amountCents: "500", reason: "核销样例" }
   ] });
-  await page.route(url => /^\/api\/approval-forms\/(contract_proxy_execution|upward_contract_amount_revision|contract_economic_review|upward_receipt_match)\/[a-z-]+\/capability$/u.test(url.pathname),
+  await page.route(url => /^\/api\/approval-forms\/(contract_proxy_execution|upward_contract_amount_revision|contract_economic_review|upward_receipt_match|fund_account_balance_registration)\/[a-z-]+\/capability$/u.test(url.pathname),
     route => route.fulfill({ status: 404, json: {} }));
 
   const registration = {

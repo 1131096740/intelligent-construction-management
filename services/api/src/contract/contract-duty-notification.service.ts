@@ -10,7 +10,7 @@ import type { DutyBatchDispatchResult, DutyDigestCandidate, DutyManualRemindMatc
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog, type ApprovalInstance, type Contract, type ContractSealTask, type ContractVersion } from "@prisma/client";
 import { createHash } from "node:crypto";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
@@ -151,7 +151,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
 
   private stage(version: Version, round: ApprovalInstance, task?: Task): Stage | null {
     if (round.businessType !== "contract_version" ||
-        round.businessId !== version.id || round.flowType !== "contract.approve" || !isParallelApprovalRound(round.frozenNodes)) return null;
+        round.businessId !== version.id || round.flowType !== "contract.approve" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) return null;
     if (version.status === "draft" && round.status === "rejected") return "correction";
     if (!ContractDutyNotificationService.supports(version)) return null;
     if (version.status === "in_approval" && round.status === "in_progress") return "approval";
@@ -163,7 +163,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
 
   private async candidates(tx: Prisma.TransactionClient, contract: Contract, round: ApprovalInstance, stage: Stage, index: number) {
     if (stage === "archive") return [round.applicantUserId];
-    const nodes = isParallelApprovalRound(round.frozenNodes) ? round.frozenNodes : [];
+    const nodes = (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes)) ? round.frozenNodes : [];
     const keys = stage === "seal" ? ["comprehensive_director"] : nodes[index]?.roleKeys as string[] ?? [];
     const positions = await tx.position.findMany({ where: { key: { in: keys } }, select: { id: true } });
     const now = new Date();
@@ -206,7 +206,9 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
   async queue(tx: Prisma.TransactionClient, contract: Contract, version: Version, round: ApprovalInstance, code: string, task?: Task, recipientId?: string) {
     const stage = this.stage(version, round, task);
     if (!stage || (stage !== "approval" && contract.ownerUserId !== round.applicantUserId) || contract.voidedAt || !(await tx.project.findUnique({ where: { id: contract.projectId }, select: { isActive: true } }))?.isActive) return;
-    const nodes = isParallelApprovalRound(round.frozenNodes) ? round.frozenNodes : [];
+    const nodes = (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes))
+      ? (round.frozenNodes as Array<Record<string, unknown>>)
+      : [];
     const indexes = stage === "approval" ? activeApprovalNodeIndexes(nodes, round.currentNodeIndex) : [-1];
     const intents: Prisma.AuditLogCreateManyInput[] = [];
     for (const index of indexes) {
@@ -293,7 +295,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
           const rounds=await tx.approvalInstance.findMany({where:{businessType:"contract_version",businessId:version.id,flowType:"contract.approve",status:"in_progress"},select:{id:true},take:2});
           if(rounds.length!==1 || rounds[0].id!==round.id)return null;
         } else {
-          if(!task?.approvedByUserId || !task.approvedAt || activeApprovalNodeIndexes(round.frozenNodes,0).length)return null;
+          if(!task?.approvedByUserId || !task.approvedAt || activeApprovalNodeIndexes(round.frozenNodes,round.currentNodeIndex).length)return null;
           if(stage==="archive" && (version.changeType!=="original" || version.supersedesVersionId || !task.completedByUserId || !task.completedAt))return null;
         }
       }

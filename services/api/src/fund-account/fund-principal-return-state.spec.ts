@@ -22,7 +22,7 @@ describe("registered principal return", () => {
       ["comprehensive_director"],["finance_director"],["general_manager","chairman"],
     ]);
     expect(principalReturnDuties("project").map(node=>node.roleKeys)).toEqual([
-      ["comprehensive_director"],["project_manager"],["finance_director"],["general_manager","chairman"],
+      ["project_manager"],["comprehensive_director"],["finance_director"],["general_manager","chairman"],
     ]);
   });
 });

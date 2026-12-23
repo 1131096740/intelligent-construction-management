@@ -1,6 +1,6 @@
 import { type Prisma } from "@prisma/client";
 import type { FrozenApprovalNode } from "../approval/approval-review-identity";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import {
   formatApprovalNodeName,
   resolvePendingHandlersForInstances
@@ -72,7 +72,7 @@ export async function principalReturnWorkItems(
     const [rounds, projects, creators] = await Promise.all([
       tx.approvalInstance.findMany({
         where: { id: { in: rows.filter(row => row.status === "pending").map(row => row.approvalInstanceId) },
-          status: "approval_pending", businessType: PRINCIPAL_RETURN_BUSINESS_TYPE },
+          status: { in: ["in_progress", "approval_pending"] }, businessType: PRINCIPAL_RETURN_BUSINESS_TYPE },
       }),
       tx.project.findMany({
         where: { id: { in: rows.flatMap(row => row.projectId ? [row.projectId] : []) } },
@@ -132,7 +132,8 @@ export async function principalReturnWorkItems(
         continue;
       }
       const round = roundsById.get(row.approvalInstanceId);
-      if (!round || round.businessId !== row.id || !isParallelApprovalRound(round.frozenNodes)) continue;
+      if (!round || round.businessId !== row.id || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) continue;
+      const nodes = round.frozenNodes as unknown[];
       const approval = { ...base, amountText: `¥${row.requestedYuan.toFixed(4)}`, type: "approval" } as const;
       const resolvedHandlers = pendingHandlersByRoundId.get(round.id);
       const handlerFields = resolvedHandlers
@@ -147,8 +148,8 @@ export async function principalReturnWorkItems(
           currentNode: "多人审批", nextAction: "查看审批进度", tone: "primary", canHandle: false });
         continue;
       }
-      for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
-        const node = round.frozenNodes[index] as FrozenApprovalNode;
+      for (const index of activeApprovalNodeIndexes(nodes, round.currentNodeIndex)) {
+        const node = nodes[index] as FrozenApprovalNode;
         const review = await resolvePrincipalReturnReviewIdentity(tx, actorId, row.projectId, round.id, index, node);
         if (!review || (row.createdByUserId === actorId && review.identity.viaAssignment) ||
             (mode === "delegated" && !review.identity.viaAssignment)) continue;

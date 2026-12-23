@@ -116,4 +116,28 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain(":to=\"takeoverCodeRoute(row)\"");
     expect(page).not.toContain("ellipsis: true");
   });
+
+  it("implements the 4-step serial takeover workflow (contract -> cashier -> finance director -> contract director) with bottom flowchart", () => {
+    expect(api).toContain("pending_cashier");
+    expect(api).toContain("pending_finance_review");
+    expect(api).toContain("/cashier-submit");
+    expect(api).toContain("/cashier-reject");
+    expect(api).toContain("submitSimpleTakeoverCashier");
+    expect(api).toContain("rejectSimpleTakeoverCashier");
+    expect(api).toContain("returnTarget");
+
+    expect(page).toContain("canCashierFill");
+    expect(page).toContain("提交后由出纳填写");
+    expect(page).toContain(':decimal-places="2"');
+    expect(page).toContain("提交财务主管复核");
+    expect(page).toContain("退回合同员");
+    expect(page).toContain("退回出纳重新核填期初已付/已收");
+    expect(page).toContain("财务主管定向退回");
+    expect(page).toContain("合同部主管定向退回");
+    expect(page).toContain("<ApprovalProgressPanel");
+    expect(page).toContain('business-type="takeover_review"');
+    // 桌面端表格与移动端卡片操作按钮保持 4 步状态文案一致（含出纳与合同主管入口）
+    const actionLabelOccurrences = page.match(/row\.canCashierFill \? "去填期初已付" : row\.canFinanceReview \? "去财务复核" : \(row\.canContractReview \|\| row\.canReview\) \? "去复核归档"/g) ?? [];
+    expect(actionLabelOccurrences).toHaveLength(2);
+  });
 });

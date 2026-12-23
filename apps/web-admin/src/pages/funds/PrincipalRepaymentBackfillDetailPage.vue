@@ -27,6 +27,7 @@ import {
 } from "../../api/principal-repayment-backfill.api";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -848,6 +849,12 @@ onMounted(load);
       :secondary-disabled="busy"
       @primary="openConfirmDialog"
       @secondary="openReturnDialog"
+    />
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="principal_repayment_backfill"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.revision}`"
     />
   </JgActionPageShell>
 </template>

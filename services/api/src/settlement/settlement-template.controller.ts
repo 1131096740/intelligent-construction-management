@@ -6,7 +6,7 @@ import { RequireProjectRole } from "../auth/decorators/require-project-role.deco
 import { SettlementTemplateService } from "./settlement-template.service";
 
 @Controller()
-@RequireGlobalPositions("contract_director", "super_admin", "chairman")
+@RequireGlobalPositions("contract_director", "chairman")
 export class SettlementTemplateGovernanceController {
   constructor(private readonly templates: SettlementTemplateService) {}
 

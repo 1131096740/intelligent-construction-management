@@ -2953,7 +2953,7 @@ export class SettlementService {
         if (nodeCompleted) {
           nodeIndex += 1;
         }
-      } else if (log.action === "reject_previous") {
+      } else if (log.action === "reject_previous" || log.action === "return_to_previous") {
         nodeIndex = Math.max(nodeIndex - 1, 0);
         approvedRoleKeysByNode[nodeIndex]?.clear();
       }

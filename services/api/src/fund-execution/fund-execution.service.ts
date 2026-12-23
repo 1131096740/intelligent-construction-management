@@ -93,7 +93,7 @@ export type CreateFundExecutionReversalCaseInput = Readonly<{
 
 export type ReviewFundExecutionApprovalInput = Readonly<{
   caseId: string;
-  action: "approve" | "return_to_applicant";
+  action: "approve" | "return_to_applicant" | "return_to_previous" | "reject_previous";
   comment?: string;
   selfReviewReason?: string;
   confirmationPassword?: string;
@@ -195,7 +195,7 @@ const FUND_EXECUTION_APPROVAL_NODES = [
     roleKeys: ["chairman", "general_manager"],
     approvedRoleKeys: []
   }
-].map((node) => ({ ...node, protocolVersion: 1, executionMode: "parallel" }));
+];
 
 @Injectable()
 export class FundExecutionService {
@@ -1347,6 +1347,35 @@ export class FundExecutionService {
         confirmationPassword: input.confirmationPassword,
         ...(this.auth ? { confirmPassword: (password: string) => this.auth!.confirmPassword(actorUserId, password, tx) } : {})
       });
+      if (input.action === "return_to_previous" || input.action === "reject_previous") {
+        if (parallel || index === 0) {
+          throw new BadRequestException("当前为首节点或并联审批轮次，不能退回上一审批节点，请选择退回发起人");
+        }
+        const comment = requiredText(input.comment, "退回上一审批节点必须填写原因");
+        await tx.approvalActionLog.create({
+          data: {
+            id: randomUUID(),
+            approvalInstanceId: instance.id,
+            action: "return_to_previous",
+            actorUserId,
+            representedUserId: identity.representedUserId,
+            approvedRoleKey: identity.approvedRoleKey,
+            metadata: {
+              fundExecutionApprovalStep: index + 1, ...selfReview.metadata
+            },
+            comment
+          }
+        });
+        await tx.approvalInstance.update({
+          where: { id: instance.id },
+          data: {
+            status: "in_progress",
+            currentNodeIndex: index - 1
+          }
+        });
+        noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId) ?? false;
+        return { caseId, status: "in_progress" };
+      }
       if (input.action === "return_to_applicant") {
         const comment = requiredText(input.comment, "退回审批必须填写原因");
         await tx.approvalActionLog.create({

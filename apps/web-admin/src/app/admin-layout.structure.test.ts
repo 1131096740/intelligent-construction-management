@@ -31,7 +31,7 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain("[auth.user?.id, route.path]");
     expect(layout).not.toContain("[auth.user?.id, route.fullPath]");
     expect(layout.match(/:counts="navigationBadgeCounts"/g)).toHaveLength(2);
-    expect(layout).toContain("navigationBadgeCounts['/首页']");
+    expect(layout).toContain(':count="pendingNotificationCount"');
     expect(navigation).toContain(':max-count="99"');
     expect(navigation).toContain("counts[item.path] > 0");
   });

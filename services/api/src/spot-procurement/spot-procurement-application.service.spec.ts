@@ -2284,14 +2284,14 @@ it("并联申请允许项目经理先同意，仍等待物资主管", async () =
 });
 
 
-it("缺岗仍可提交，新轮冻结并联职责协议", async () => {
+it("缺岗仍可提交，新轮冻结串联职责协议", async () => {
   const { service, tx } = context();
   tx.$queryRaw.mockResolvedValueOnce([procurement()]).mockResolvedValueOnce([version()]);
   mockConfiguredApprovalAssignments(tx);
   await expect(service.submit("procurement-1", "material-1")).resolves.toMatchObject({ status: "approval_pending" });
   expect(tx.approvalInstance.create).toHaveBeenCalledWith({data: expect.objectContaining({ frozenNodes: [
-    { name: "物资部主管审批", mode: "any", roleKeys: ["material_director"], protocolVersion: 1, executionMode: "parallel" },
-    { name: "项目经理审批", mode: "any", roleKeys: ["project_manager"], protocolVersion: 1, executionMode: "parallel" }
+    { name: "项目经理审批", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" },
+    { name: "物资部主管审批", mode: "any", roleKeys: ["material_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }
   ] })});
 });
 

@@ -4,7 +4,7 @@ import { isOrdinaryPaymentParallelRound, loadOrdinaryPaymentDelegationPrincipals
 import { matchesOwnFundReviewReceipt, type FundReviewDecision } from "../../fund-account/fund-account-receipt";
 import { FUND_REVIEW_ACTION, resolveFundReviewIdentity } from "../../fund-account/fund-account-duty";
 import { scopedSpotDutyNodeIndexes } from "../../approval/spot-approval-duty-access";
-import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound, isSerialApprovalRound } from "../../approval/parallel-approval-protocol";
 import { contractParallelDutyIdentity, contractRoundSubmissionSnapshot } from "../../contract/contract-parallel-duty-access";
 import {
   BadRequestException,
@@ -516,7 +516,7 @@ export class PermissionGuard implements CanActivate {
         node, actorUserId: userId, actorRoleScopes: scopes
       })));
     }
-    if (target.businessType === "contract_version" && isParallelApprovalRound(instance.frozenNodes)) {
+    if (target.businessType === "contract_version" && (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes))) {
       const index = request.body?.expectedNodeIndex;
       if (!projectId || typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= instance.frozenNodes.length || request.body?.expectedApprovalInstanceId !== instance.id || instance.flowType !== "contract.approve") return false;
       const version = await this.prisma.contractVersion.findUnique({ where: { id: target.businessId } });

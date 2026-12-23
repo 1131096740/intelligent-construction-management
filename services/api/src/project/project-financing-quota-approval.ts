@@ -8,7 +8,7 @@ export interface ProjectFinancingQuotaApprovalNode {
   roleKeys: RoleKey[];
   approvedRoleKeys?: RoleKey[];
   protocolVersion?: 1;
-  executionMode?: "parallel";
+  executionMode?: "parallel" | "serial";
 }
 
 export interface FinancingQuotaApprovalInstanceSnapshot {
@@ -40,6 +40,14 @@ export const PROJECT_FINANCING_QUOTA_PARALLEL_APPROVAL_NODES: ProjectFinancingQu
     ...node,
     protocolVersion: 1 as const,
     executionMode: "parallel" as const,
+    approvedRoleKeys: [] as RoleKey[]
+  }));
+
+export const PROJECT_FINANCING_QUOTA_SERIAL_APPROVAL_NODES: ProjectFinancingQuotaApprovalNode[] =
+  PROJECT_FINANCING_QUOTA_APPROVAL_NODES.map((node) => ({
+    ...node,
+    protocolVersion: 1 as const,
+    executionMode: "serial" as const,
     approvedRoleKeys: [] as RoleKey[]
   }));
 
@@ -171,6 +179,7 @@ function readProjectFinancingQuotaApprovalNodes(
   if (!Array.isArray(value)) return [];
   const nodes: ProjectFinancingQuotaApprovalNode[] = [];
   let sawParallel = false;
+  let sawSerialV1 = false;
   let sawLegacy = false;
   for (const rawNode of value) {
     if (!rawNode || typeof rawNode !== "object" || Array.isArray(rawNode)) return [];
@@ -179,15 +188,20 @@ function readProjectFinancingQuotaApprovalNodes(
       "protocolVersion" in node || "executionMode" in node;
     const isValidParallelNode =
       node.protocolVersion === 1 && node.executionMode === "parallel";
-    if (hasProtocolMarker && !isValidParallelNode) {
+    const isValidSerialV1Node =
+      node.protocolVersion === 1 && node.executionMode === "serial";
+    if (hasProtocolMarker && !isValidParallelNode && !isValidSerialV1Node) {
       return [];
     }
     if (isValidParallelNode) {
       sawParallel = true;
+    } else if (isValidSerialV1Node) {
+      sawSerialV1 = true;
     } else {
       sawLegacy = true;
     }
-    if (sawParallel && sawLegacy) {
+    const modeCount = Number(sawParallel) + Number(sawSerialV1) + Number(sawLegacy);
+    if (modeCount > 1) {
       return [];
     }
     if (
@@ -212,7 +226,9 @@ function readProjectFinancingQuotaApprovalNodes(
         : undefined,
       ...(isValidParallelNode
         ? { protocolVersion: 1 as const, executionMode: "parallel" as const }
-        : {})
+        : isValidSerialV1Node
+          ? { protocolVersion: 1 as const, executionMode: "serial" as const }
+          : {})
     });
   }
   return nodes;

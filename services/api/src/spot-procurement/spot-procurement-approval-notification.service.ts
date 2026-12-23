@@ -17,7 +17,7 @@ import { PrismaService } from "../database/prisma.service";
 import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
-import { activeApprovalNodeIndexes, isParallelApprovalRound, SPOT_PARALLEL_NOTIFICATION_KIND } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound, SPOT_PARALLEL_NOTIFICATION_KIND } from "../approval/parallel-approval-protocol";
 import { loadProjectApprovalAssignments, loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { currentSpotMaterialRoleKeys } from "./spot-procurement-material-role-scope";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
@@ -140,11 +140,11 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
   }
 
   async queueInTransaction(tx: Prisma.TransactionClient,
-    round: Pick<ApprovalInstance, "id" | "status" | "applicantUserId" | "frozenNodes">,
+    round: Pick<ApprovalInstance, "id" | "status" | "applicantUserId" | "frozenNodes"> & { currentNodeIndex?: number },
     projectId: string, businessCode: string): Promise<boolean> {
-    if (round.status !== "approval_pending" || !isParallelApprovalRound(round.frozenNodes)) return false;
-    const nodes = round.frozenNodes;
-    const indexes = activeApprovalNodeIndexes(nodes, 0);
+    if (round.status !== "approval_pending" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) return false;
+    const nodes = round.frozenNodes as Array<Record<string, unknown>>;
+    const indexes = activeApprovalNodeIndexes(nodes, round.currentNodeIndex ?? 0);
     const assignments = await loadEffectiveProjectApprovalAssignments(tx, projectId, indexes.flatMap(index => nodes[index].roleKeys as string[]));
     const intents: Prisma.ApprovalActionLogCreateManyInput[] = [];
     for (const index of indexes) {
@@ -229,7 +229,7 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
         this.cursor = rounds.length === 100 ? rounds.at(-1)!.id : undefined;
       }
       for (const round of rounds) {
-        if (!isParallelApprovalRound(round.frozenNodes)) continue;
+        if (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) continue;
         await this.prisma.$transaction(async tx => {
           await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${round.id} FOR UPDATE`);
           const current = await tx.approvalInstance.findUnique({where: {id: round.id}});
@@ -451,7 +451,9 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
     if (!snapshot || (!correction && data.projectId !== snapshot.business.projectId)) return null;
     const { business } = snapshot;
     const index = Number(data.nodeIndex);
-    const node = isParallelApprovalRound(round.frozenNodes) ? round.frozenNodes[index] : null;
+    const node = (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes))
+      ? (round.frozenNodes as Array<Record<string, unknown>>)[index]
+      : null;
     const eligible = !correction && (purchase || (node && activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(index)));
     const roles = purchase ? ["material_staff"] : node?.roleKeys as string[] ?? [];
     const assignments = eligible ? purchase
@@ -492,7 +494,8 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
   }
 
   private async currentBusiness(tx: Prisma.TransactionClient, round: ApprovalInstance, purchase = false) {
-    if (round.businessType !== "spot_procurement_version" || round.status !== (purchase ? "approved" : "approval_pending") || !isParallelApprovalRound(round.frozenNodes)) return null;
+    if (round.businessType !== "spot_procurement_version" || round.status !== (purchase ? "approved" : "approval_pending") ||
+        (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) return null;
     const version = await tx.spotProcurementVersion.findUnique({where: {id: round.businessId}});
     const business = version ? await tx.spotProcurement.findUnique({where: {id: version.procurementId}}) : null;
     return version && business && business.currentVersionId === round.businessId && business.status === (purchase ? "approved_in_progress" : "approval_pending") && (!purchase || version.requestProtocolVersion === 2) && (!this.pilot || this.pilot.isEnabled(business.projectId)) ? {business,version} : null;

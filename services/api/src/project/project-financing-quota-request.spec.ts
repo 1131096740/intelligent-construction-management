@@ -290,7 +290,7 @@ describe("ProjectService project financing quota request", () => {
             mode: "any",
             roleKeys: ["finance_director"],
             protocolVersion: 1,
-            executionMode: "parallel",
+            executionMode: "serial",
             approvedRoleKeys: []
           },
           {
@@ -298,7 +298,7 @@ describe("ProjectService project financing quota request", () => {
             mode: "any",
             roleKeys: ["chairman", "general_manager"],
             protocolVersion: 1,
-            executionMode: "parallel",
+            executionMode: "serial",
             approvedRoleKeys: []
           }
         ],

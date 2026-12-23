@@ -9,7 +9,7 @@ describe("OperatingTakeoverService", () => {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", operatingLedgerEffectiveDate: new Date("2026-08-16T00:00:00.000Z") }) },
       operatingTakeoverRow: { findMany: jest.fn().mockResolvedValue([]) }
     };
-    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"]) };
+    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) };
     const definitions = { validateDraft: jest.fn().mockResolvedValue({ valid: true, definitionVersion: 1, errors: [] }) };
     const service = new OperatingTakeoverService(
       prisma as never,
@@ -46,7 +46,7 @@ describe("OperatingTakeoverService", () => {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", operatingLedgerEffectiveDate: new Date("2026-08-16T00:00:00.000Z") }) },
       operatingTakeoverRow: { findMany: jest.fn().mockResolvedValue([]) }
     };
-    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"]) };
+    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) };
     const definitions = { validateDraft: jest.fn().mockResolvedValue({ valid: true, definitionVersion: 1, errors: [] }) };
     const service = new OperatingTakeoverService(
       prisma as never,
@@ -101,7 +101,7 @@ describe("OperatingTakeoverService", () => {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", operatingLedgerEffectiveDate: new Date("2026-08-16T00:00:00.000Z") }) },
       operatingTakeoverRow: { findMany: jest.fn().mockResolvedValue([]) }
     };
-    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"]) };
+    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) };
     const definitions = { validateDraft: jest.fn().mockResolvedValue({ valid: true, definitionVersion: 1, errors: [] }) };
     const service = new OperatingTakeoverService(
       prisma as never,
@@ -155,7 +155,7 @@ describe("OperatingTakeoverService", () => {
     const prisma = {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", operatingLedgerEffectiveDate: new Date("2026-08-16T00:00:00.000Z") }) }
     };
-    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"]) };
+    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) };
     const service = new OperatingTakeoverService(
       prisma as never,
       {} as never,
@@ -186,7 +186,7 @@ describe("OperatingTakeoverService", () => {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", operatingLedgerEffectiveDate: new Date("2026-08-16T00:00:00.000Z") }) },
       operatingTakeoverRow: { findMany: jest.fn().mockResolvedValue([]) }
     };
-    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"]) };
+    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) };
     const definitions = {
       validateDraft: jest.fn().mockResolvedValue({
         valid: false,
@@ -266,7 +266,7 @@ describe("OperatingTakeoverService", () => {
     const audit = { record: jest.fn() };
     const service = new OperatingTakeoverService(
       { project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1" }) }, $transaction: async (fn: (tx: unknown) => unknown) => fn(tx) } as never, {} as never,
-      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"]) } as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
       files as never, {} as never, audit as never
     );
     expect(await service.addAttachmentGroup("project-1","batch-1","user-1",{ rowId: "row-1", purpose: "凭证", fileIds: ["file-2","file-1"] })).toBe(group);

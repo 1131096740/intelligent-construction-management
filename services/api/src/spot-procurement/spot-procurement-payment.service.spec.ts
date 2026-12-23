@@ -20,10 +20,7 @@ import { ReviewSpotProcurementPaymentDto } from "./dto/review-spot-procurement-p
 import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurement-payment-draft.dto";
 import { SpotProcurementPaymentController } from "./spot-procurement-payment.controller";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
-import {
-  batchPaymentApprovalNodes,
-  paymentApprovalNodes
-} from "./spot-procurement-approval-nodes";
+import { paymentApprovalNodes } from "./spot-procurement-approval-nodes";
 
 const version = {
   id: "version-1",
@@ -730,7 +727,7 @@ describe("Spot procurement payment DTOs", () => {
   it("limits payment review decisions and comment shape at runtime", async () => {
     const pipe = createApiValidationPipe();
     const invalidDecision = await validationErrors(
-      { decision: "return_to_previous" },
+      { decision: "invalid_decision" },
       ReviewSpotProcurementPaymentDto
     );
     const invalidCommentType = await validationErrors(
@@ -1693,24 +1690,44 @@ describe("SpotProcurementPaymentService", () => {
         applicantUserId: "material-1",
         frozenNodes: [
           {
-            name: "物资部主管审批",
-            mode: "any",
-            roleKeys: ["material_director"]
-          },
-          {
             name: "项目经理审批",
             mode: "any",
-            roleKeys: ["project_manager"]
+            roleKeys: ["project_manager"],
+            approvedRoleKeys: [],
+            protocolVersion: 1,
+            executionMode: "serial"
+          },
+          {
+            name: "物资部主管审批",
+            mode: "any",
+            roleKeys: ["material_director"],
+            approvedRoleKeys: [],
+            protocolVersion: 1,
+            executionMode: "serial"
+          },
+          {
+            name: "综合部主管审批",
+            mode: "any",
+            roleKeys: ["comprehensive_director"],
+            approvedRoleKeys: [],
+            protocolVersion: 1,
+            executionMode: "serial"
           },
           {
             name: "财务主管审批",
             mode: "any",
-            roleKeys: ["finance_director"]
+            roleKeys: ["finance_director"],
+            approvedRoleKeys: [],
+            protocolVersion: 1,
+            executionMode: "serial"
           },
           {
             name: "董事长或总经理审批",
             mode: "any",
-            roleKeys: ["chairman", "general_manager"]
+            roleKeys: ["chairman", "general_manager"],
+            approvedRoleKeys: [],
+            protocolVersion: 1,
+            executionMode: "serial"
           }
         ]
       })
@@ -3020,7 +3037,13 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
 
   it("retains a signed original duty when a migrated finance duty approves before the earlier project manager duty", async () => {
     const { service, tx } = harness();
-    const frozenNodes = paymentApprovalNodes().map((node, index) => ({
+    const legacyNodes = [
+      { name: "物资部主管审批", mode: "any" as const, roleKeys: ["material_director" as const] },
+      { name: "项目经理审批", mode: "any" as const, roleKeys: ["project_manager" as const] },
+      { name: "财务主管审批", mode: "any" as const, roleKeys: ["finance_director" as const] },
+      { name: "董事长或总经理审批", mode: "any" as const, roleKeys: ["chairman" as const, "general_manager" as const] }
+    ];
+    const frozenNodes = legacyNodes.map((node, index) => ({
       ...node,
       ...(index === 0 ? { approvedRoleKeys: ["material_director"] } : {}),
       protocolVersion: 1,
@@ -5287,9 +5310,16 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
       submittedAt: new Date("2026-07-20T02:00:00.000Z"),
       ...(options.paymentOverrides ?? {})
     };
+    const legacyBatchParallelNodes = () => [
+      { name: "物资部主管审批", mode: "any" as const, roleKeys: ["material_director" as const], protocolVersion: 1 as const, executionMode: "parallel" as const },
+      { name: "综合部主管审批", mode: "any" as const, roleKeys: ["comprehensive_director" as const], protocolVersion: 1 as const, executionMode: "parallel" as const },
+      { name: "项目经理审批", mode: "any" as const, roleKeys: ["project_manager" as const], protocolVersion: 1 as const, executionMode: "parallel" as const },
+      { name: "财务主管审批", mode: "any" as const, roleKeys: ["finance_director" as const], protocolVersion: 1 as const, executionMode: "parallel" as const },
+      { name: "董事长或总经理审批", mode: "any" as const, roleKeys: ["chairman" as const, "general_manager" as const], protocolVersion: 1 as const, executionMode: "parallel" as const }
+    ];
     const frozenNodes =
       options.frozenNodes ??
-      batchPaymentApprovalNodes().map((node) => ({ ...node }));
+      legacyBatchParallelNodes();
     current.tx.$queryRaw
       .mockResolvedValueOnce([version])
       .mockResolvedValueOnce([submitted])
@@ -5362,9 +5392,13 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
   });
 
   it("rejects stale or out-of-range expectedNodeIndex in parallel review without falling back to another owned node", async () => {
-    const staleNodes = batchPaymentApprovalNodes().map((node, index) =>
-      index === 1 ? { ...node, approvedRoleKeys: ["comprehensive_director"] } : { ...node }
-    );
+    const staleNodes = [
+      { name: "物资部主管审批", mode: "any" as const, roleKeys: ["material_director" as const], protocolVersion: 1 as const, executionMode: "parallel" as const },
+      { name: "综合部主管审批", mode: "any" as const, roleKeys: ["comprehensive_director" as const], protocolVersion: 1 as const, executionMode: "parallel" as const, approvedRoleKeys: ["comprehensive_director" as const] },
+      { name: "项目经理审批", mode: "any" as const, roleKeys: ["project_manager" as const], protocolVersion: 1 as const, executionMode: "parallel" as const },
+      { name: "财务主管审批", mode: "any" as const, roleKeys: ["finance_director" as const], protocolVersion: 1 as const, executionMode: "parallel" as const },
+      { name: "董事长或总经理审批", mode: "any" as const, roleKeys: ["chairman" as const, "general_manager" as const], protocolVersion: 1 as const, executionMode: "parallel" as const }
+    ];
     const stale = batchParallelReviewHarness({
       frozenNodes: staleNodes,
       globalRoles: ["comprehensive_director"],

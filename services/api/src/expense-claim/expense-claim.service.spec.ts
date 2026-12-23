@@ -1205,9 +1205,9 @@ describe("ExpenseClaimService", () => {
     await submitHarness.service.submit("claim-batch", "user-a");
     const createdNodes = submitHarness.tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes;
     expect(createdNodes.map((n: { name: string; executionMode?: string }) => [n.name, n.executionMode])).toEqual([
-      ["综合部主管", "parallel"],
-      ["财务主管", "parallel"],
-      ["董事长/总经理", "parallel"]
+      ["综合部主管", "serial"],
+      ["财务主管", "serial"],
+      ["董事长/总经理", "serial"]
     ]);
   });
 
@@ -1257,8 +1257,8 @@ describe("ExpenseClaimService", () => {
     await submitHarness.service.submit("claim-gp-1", "comp-1");
     const createdNodes = submitHarness.tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes;
     expect(createdNodes.map((n: { roleKeys: string[] }) => n.roleKeys)).toEqual([
-      ["comprehensive_director"],
       ["project_manager"],
+      ["comprehensive_director"],
       ["finance_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]

@@ -57,10 +57,10 @@ export class ExpectedContractOwnerRiskDto {
 }
 
 export class ReviewContractApprovalDto {
-  @IsIn(["approve", "reject", "reject_previous", "return_to_applicant"], {
+  @IsIn(["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant"], {
     message: "合同审批决定不正确"
   })
-  decision!: "approve" | "reject" | "reject_previous" | "return_to_applicant";
+  decision!: "approve" | "reject" | "reject_previous" | "return_to_previous" | "return_to_applicant";
 
   @IsRequiredText({
     requiredMessage: "缺少预期合同版本",

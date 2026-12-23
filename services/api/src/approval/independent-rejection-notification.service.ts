@@ -58,6 +58,8 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
       case "signed_settlement":
         targetModules.add("settlement");
         break;
+      case "contract_simple_takeover_cashier":
+      case "contract_simple_takeover_finance_review":
       case "contract_simple_takeover_finance":
         targetModules.add("contract");
         targetModules.add("finance");
@@ -204,13 +206,22 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
     if (reviewKind === "contract_simple_takeover_review") {
       return {
         kind: "independent_review",
-        independentId: `independent:takeover_review:${intent.businessId}`
+        independentId: `independent:takeover_review:${intent.businessId}`,
+        nodeIndex: 2
       };
     }
-    if (reviewKind === "contract_simple_takeover_finance") {
+    if (reviewKind === "contract_simple_takeover_cashier") {
       return {
         kind: "independent_review",
-        independentId: `independent:takeover_finance_confirm:${intent.businessId}`
+        independentId: `independent:takeover_review:${intent.businessId}`,
+        nodeIndex: 0
+      };
+    }
+    if (reviewKind === "contract_simple_takeover_finance_review" || reviewKind === "contract_simple_takeover_finance") {
+      return {
+        kind: "independent_review",
+        independentId: `independent:takeover_review:${intent.businessId}`,
+        nodeIndex: 1
       };
     }
     return undefined;
@@ -238,12 +249,18 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
           select: { state: true }
         });
         if (!settlement || settlement.state !== "pending_review") return null;
-      } else if (reviewKind === "contract_simple_takeover_finance") {
+      } else if (reviewKind === "contract_simple_takeover_cashier") {
         const takeover = await tx.contractTakeover.findUnique({
           where: { id: intent.businessId },
           select: { takeoverStatus: true }
         });
-        if (!takeover || takeover.takeoverStatus !== "pending_finance") return null;
+        if (!takeover || !["pending_cashier", "pending_finance"].includes(takeover.takeoverStatus)) return null;
+      } else if (reviewKind === "contract_simple_takeover_finance_review" || reviewKind === "contract_simple_takeover_finance") {
+        const takeover = await tx.contractTakeover.findUnique({
+          where: { id: intent.businessId },
+          select: { takeoverStatus: true }
+        });
+        if (!takeover || !["pending_finance_review", "pending_finance"].includes(takeover.takeoverStatus)) return null;
       } else if (reviewKind === "contract_simple_takeover_review") {
         const takeover = await tx.contractTakeover.findUnique({
           where: { id: intent.businessId },

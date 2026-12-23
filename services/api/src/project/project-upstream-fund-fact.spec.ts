@@ -268,7 +268,7 @@ describe("ProjectService upstream fund facts", () => {
       },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: direct ? "finance_staff" : "finance_accountant" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: direct ? "finance_staff" : "finance_director" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       projectUpstreamFundFact: {
@@ -409,7 +409,7 @@ describe("ProjectService upstream fund facts", () => {
           approvingPartyName: "建设单位"
         })
       },
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_director"),
       auditLog: { create: jest.fn() }
     };
     const prisma = {
@@ -455,7 +455,7 @@ describe("ProjectService upstream fund facts", () => {
           affiliateCreditCodeSnapshot: "91310000AFFILIATE"
         })
       },
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_director"),
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(fundFact({

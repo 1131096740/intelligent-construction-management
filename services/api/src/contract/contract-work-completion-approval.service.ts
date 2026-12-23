@@ -7,7 +7,7 @@ import { Prisma } from "@prisma/client";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { loadEffectiveProjectApprovalAssignments, type ProjectApprovalAssignment } from "../approval/project-approval-assignments";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { contractWorkCompletionWitnessKey } from "./contract-work-completion.service";
@@ -19,6 +19,11 @@ import type { ReviewContractWorkCompletionDto } from "./dto/contract-work-comple
 const businessType = "contract_work_completion";
 const flowType = "contract.work_completion.approve";
 const duties: { name: string; roleKeys: RoleKey[] }[] = [
+  { name: "项目经理", roleKeys: ["project_manager"] },
+  { name: "合同部主管", roleKeys: ["contract_director"] },
+  { name: "财务主管", roleKeys: ["finance_director"] }
+];
+const legacyDuties: { name: string; roleKeys: RoleKey[] }[] = [
   { name: "合同部主管", roleKeys: ["contract_director"] },
   { name: "项目经理", roleKeys: ["project_manager"] },
   { name: "财务主管", roleKeys: ["finance_director"] }
@@ -127,14 +132,19 @@ export class ContractWorkCompletionApprovalService {
       return { canRegister: access.canUpload, entries: entries.flatMap(entry => {
         const creator = entry.createdByUserId === actorId;
         const frozenNodes = entry.frozenNodes;
-        const identities = entry.status === "in_approval" && isParallelApprovalRound(frozenNodes)
-          && this.isOriginalDutySet(frozenNodes) ? activeApprovalNodeIndexes(frozenNodes, 0).flatMap(index => {
+        const validRound = isParallelApprovalRound(frozenNodes) || isSerialApprovalRound(frozenNodes);
+        const currentIdx = validRound && isSerialApprovalRound(frozenNodes)
+          ? frozenNodes.findIndex(node => !Array.isArray(node.approvedRoleKeys) || node.approvedRoleKeys.length === 0)
+          : 0;
+        const identities = entry.status === "in_approval" && validRound
+          && this.isOriginalDutySet(frozenNodes) ? activeApprovalNodeIndexes(frozenNodes, currentIdx).flatMap(index => {
             const { mode, roleKeys, approvedRoleKeys, candidateUserIdsByRole } = frozenNodes[index];
+            const duty = this.resolveDutyMeta(frozenNodes[index], index);
             const identity = resolveApprovalReviewIdentity({
-              node: { mode, roleKeys: index === 2 ? duties[2].roleKeys : roleKeys, approvedRoleKeys, candidateUserIdsByRole },
+              node: { mode, roleKeys: index === 2 ? duty.roleKeys : roleKeys, approvedRoleKeys, candidateUserIdsByRole },
               actorUserId: actorId, actorRoleKeys: own, activeDelegators: delegated
             });
-            return identity ? [{ index, name: duties[index].name, selfReview:
+            return identity ? [{ index, name: duty.name, selfReview:
               entry.applicantUserId === actorId, canReview: true }] : [];
           }) : [];
         if (entry.status === "draft" ? !creator || !access.canUpload : !creator && !own.length && !identities.length) return [];
@@ -162,7 +172,7 @@ export class ContractWorkCompletionApprovalService {
           role, [...new Set(assignments.filter(assignment => assignment.roleKey === role).map(assignment => assignment.userId))].sort()
         ]));
         if (!Object.values(byRole).some(users => users.length)) throw new ConflictException(`缺少${name}，请配置后再提交履约登记`);
-        return { name, protocolVersion: 1, executionMode: "parallel", mode: "any",
+        return { name, protocolVersion: 1, executionMode: "serial", mode: "any",
           roleKeys, approvedRoleKeys: [] as string[], candidateUserIdsByRole: byRole };
       });
       const result = await this.call<Result>(tx, "submit", versionId, completionId, actorId, { nodes });
@@ -178,13 +188,19 @@ export class ContractWorkCompletionApprovalService {
       if (completion.status !== "in_approval" || completion.approvalInstanceId !== input.approvalInstanceId) {
         throw new ConflictException("原履约确认轮次已变化，请刷新后重试");
       }
+      const isParallel = Boolean(round && isParallelApprovalRound(round.frozenNodes));
+      const isSerial = Boolean(round && isSerialApprovalRound(round.frozenNodes));
+      const frozenArr = (isParallel || isSerial) ? (round!.frozenNodes as Array<Record<string, unknown>>) : [];
+      const currentIdx = isSerial
+        ? frozenArr.findIndex(node => !Array.isArray(node.approvedRoleKeys) || node.approvedRoleKeys.length === 0)
+        : 0;
       if (!round || round.status !== "in_progress" || round.businessType !== businessType || round.businessId !== completion.id ||
-        round.flowType !== flowType || !isParallelApprovalRound(round.frozenNodes) ||
-        !this.isOriginalDutySet(round.frozenNodes) || !activeApprovalNodeIndexes(round.frozenNodes, 0).includes(input.dutyIndex)) {
+        round.flowType !== flowType || (!isParallel && !isSerial) ||
+        !this.isOriginalDutySet(frozenArr) || !activeApprovalNodeIndexes(frozenArr, currentIdx).includes(input.dutyIndex)) {
         throw new ConflictException("该履约职责已处理或审批轮次已变化");
       }
-      const node = round.frozenNodes[input.dutyIndex];
-      const matchingRoles = duties[input.dutyIndex].roleKeys;
+      const node = frozenArr[input.dutyIndex];
+      const matchingRoles = this.resolveDutyMeta(node, input.dutyIndex).roleKeys;
       const currentRoles = (assignments: ProjectApprovalAssignment[]) => assignments.map(row => row.roleKey as RoleKey);
       const ownRoles = currentRoles(await loadEffectiveProjectApprovalAssignments(tx, projectId, matchingRoles, actorId, false));
       const now = new Date();
@@ -199,17 +215,34 @@ export class ContractWorkCompletionApprovalService {
       });
       if (!identity) throw new ForbiddenException("当前账号无权处理该履约职责");
       const comment = input.comment?.trim() || null;
+      const isReturnToPrevious = input.decision === "return_to_previous" || input.decision === "reject_previous";
+      if (isReturnToPrevious) {
+        if (!isSerial || input.dutyIndex < 1) {
+          throw new BadRequestException("当前为首节点或并联审批轮次，不能退回上一审批节点，请选择退回发起人");
+        }
+        if (!comment) throw new BadRequestException("退回上一节点时请填写原因");
+      }
       if (input.decision === "reject" && !comment) throw new BadRequestException("驳回履约登记时请填写原因");
       const selfReview = await confirmApprovalSelfReview({ applicantUserId: round.applicantUserId, actorUserId: actorId,
         actorRoleKeys: ownRoles, ...identity, selfReviewReason: input.selfReviewReason,
         confirmationPassword: input.confirmationPassword, confirmPassword: password => this.auth.confirmPassword(actorId, password, tx) });
-      const nodes = round.frozenNodes.map((entry, index) => input.decision === "approve" && index === input.dutyIndex
-        ? { ...entry, approvedRoleKeys: [identity.approvedRoleKey] } : entry);
-      const pending = activeApprovalNodeIndexes(nodes, 0);
+      const normalizedDecision = isReturnToPrevious ? "return_to_previous" : input.decision;
+      const nodes = isReturnToPrevious
+        ? frozenArr.map((entry, index) => index === input.dutyIndex - 1 ? { ...entry, approvedRoleKeys: [] } : entry)
+        : frozenArr.map((entry, index) => normalizedDecision === "approve" && index === input.dutyIndex
+          ? { ...entry, approvedRoleKeys: [identity.approvedRoleKey] } : entry);
+      const nextIndex = isReturnToPrevious
+        ? input.dutyIndex - 1
+        : isParallel
+          ? (activeApprovalNodeIndexes(nodes, 0)[0] ?? duties.length)
+          : (normalizedDecision === "approve" ? input.dutyIndex + 1 : currentIdx);
       const result = await this.call<Result>(tx, "review", versionId, completionId, actorId, {
-        roundId: round.id, decision: input.decision, dutyIndex: input.dutyIndex, ...identity, comment,
-        nodes, nextIndex: pending[0] ?? duties.length, metadata: selfReview.metadata
+        roundId: round.id, decision: normalizedDecision, dutyIndex: input.dutyIndex, ...identity, comment,
+        nodes, nextIndex, metadata: selfReview.metadata
       });
+      if (result.status === "in_approval" && isSerial) {
+        await this.notifications?.queueDuty(tx, completionId, round.id);
+      }
       if (result.status === "draft") {
         await this.notifications?.queueCorrection(tx, completionId, round.id);
       }
@@ -272,12 +305,29 @@ export class ContractWorkCompletionApprovalService {
     throw new ConflictException("履约确认状态已变化，请按原请求重试");
   }
 
-  private isOriginalDutySet(nodes: readonly Record<string, unknown>[]): boolean {
-    return nodes.length === duties.length && nodes.every((node, index) => {
+  private resolveDutyMeta(node: Record<string, unknown>, index: number): { name: string; roleKeys: RoleKey[] } {
+    const rawRoles = Array.isArray(node.roleKeys) ? (node.roleKeys as string[]) : [];
+    if (rawRoles.includes("project_manager")) return { name: "项目经理", roleKeys: ["project_manager"] };
+    if (rawRoles.includes("contract_director")) return { name: "合同部主管", roleKeys: ["contract_director"] };
+    if (rawRoles.includes("finance_director") || rawRoles.includes("finance_staff")) {
+      return { name: "财务主管", roleKeys: ["finance_director"] };
+    }
+    return duties[index] ?? legacyDuties[index];
+  }
+
+  private matchesDutyOrder(
+    nodes: readonly Record<string, unknown>[],
+    order: readonly { name: string; roleKeys: RoleKey[] }[]
+  ): boolean {
+    return nodes.length === order.length && nodes.every((node, index) => {
       if (node.mode !== "any") return false;
       const actual = JSON.stringify(node.roleKeys);
-      if (actual === JSON.stringify(duties[index].roleKeys)) return true;
+      if (actual === JSON.stringify(order[index].roleKeys)) return true;
       return index === 2 && actual === JSON.stringify(["finance_staff", "finance_director"]);
     });
+  }
+
+  private isOriginalDutySet(nodes: readonly Record<string, unknown>[]): boolean {
+    return this.matchesDutyOrder(nodes, duties) || this.matchesDutyOrder(nodes, legacyDuties);
   }
 }

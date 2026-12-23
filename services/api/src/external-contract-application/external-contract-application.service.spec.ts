@@ -1103,7 +1103,7 @@ describe("ExternalContractApplicationService", () => {
       h.tx,
       { id: created.id, projectId: "proj-1", contractTypeKey: "material_purchase" },
       "staff-1",
-      true
+      "serial"
     );
     expect(h.transitionNotices.queue).toHaveBeenCalledTimes(1);
     expect(h.transitionNotices.queue).toHaveBeenCalledWith(h.tx, submitted.approvalInstanceId, "staff-1");

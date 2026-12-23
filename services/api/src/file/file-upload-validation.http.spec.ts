@@ -7,7 +7,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { FileService, PrivateFileStorage } from "./file.service";
 
-describe("private upload validation through historical takeover HTTP", () => {
+describe("private upload validation through HTTP", () => {
   let app: INestApplication;
   let pdf: Uint8Array<ArrayBuffer>;
   let actorId = "test-contract-staff";
@@ -19,7 +19,10 @@ describe("private upload validation through historical takeover HTTP", () => {
 
   beforeAll(async () => {
     process.env.FILE_UPLOAD_MAX_BYTES = "1024";
-    const { ContractTakeoverController } = await import("../contract-takeover/contract-takeover.controller");
+    const [{ FileController }, { ContractTakeoverController }] = await Promise.all([
+      import("./file.controller"),
+      import("../contract-takeover/contract-takeover.controller")
+    ]);
     const document = await PDFDocument.create();
     document.addPage();
     pdf = new Uint8Array(await document.save());
@@ -30,8 +33,13 @@ describe("private upload validation through historical takeover HTTP", () => {
     );
     const dependencies: Array<new (...args: never[]) => unknown> = Reflect.getMetadata("design:paramtypes", ContractTakeoverController);
     const module = await Test.createTestingModule({
-      controllers: [ContractTakeoverController],
-      providers: dependencies.map(provide => ({ provide, useValue: provide === FileService ? fileService : {} }))
+      controllers: [FileController, ContractTakeoverController],
+      providers: [
+        { provide: FileService, useValue: fileService },
+        ...dependencies
+          .filter(provide => provide !== FileService)
+          .map(provide => ({ provide, useValue: {} }))
+      ]
     }).compile();
     app = module.createNestApplication({ logger: false });
     app.useGlobalPipes(createApiValidationPipe());
@@ -51,12 +59,25 @@ describe("private upload validation through historical takeover HTTP", () => {
     if (priorLimit === undefined) delete process.env.FILE_UPLOAD_MAX_BYTES;
     else process.env.FILE_UPLOAD_MAX_BYTES = priorLimit;
   });
-  async function upload(bytes: string | Uint8Array<ArrayBuffer>, name = "验收.pdf") {
+  async function upload(bytes: string | Uint8Array<ArrayBuffer>, name = "验收.pdf", path = "/files") {
     const body = new FormData();
     body.append("file", new Blob([bytes], { type: "application/pdf" }), name);
-    const response = await fetch(`${await app.getUrl()}/projects/test-project/contract-takeovers/files`, { method: "POST", body });
+    const response = await fetch(`${await app.getUrl()}${path}`, { method: "POST", body });
     return { status: response.status, body: await response.json() as unknown };
   }
+
+  it("blocks retired legacy takeover upload route with 410 Gone without storage or audit writes", async () => {
+    expect(
+      await upload(pdf, "验收.pdf", "/projects/test-project/contract-takeovers/files")
+    ).toMatchObject({
+      status: 410,
+      body: { message: expect.stringContaining("/contract-takeovers/simple") }
+    });
+    expect(storage.write).not.toHaveBeenCalled();
+    expect(storage.delete).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
 
   it.each([
     { name: "empty file", bytes: "", filename: "验收.pdf", message: "上传文件为空，请重新选择资料文件" },

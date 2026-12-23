@@ -217,8 +217,12 @@
 
     <template v-if="contractDetail">
       <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
-      <div class="detail-cockpit">
-        <div class="detail-cockpit__main">
+      <JgApprovalRiskSummaryCard
+        v-if="!isContractFundsSummaryRestricted"
+        business-type="contract"
+        :business-id="contractDetail.contractId || contractDetail.id"
+        :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
+      />
       <JgContractDiffView
         :contract-id="contractDetail.contractId || contractDetail.id"
         :target-version-id="contractDetail.contractVersionId"
@@ -389,6 +393,7 @@
                 :reject-require-confirm="true"
                 reject-confirm-text="驳回后本轮合同审批终止，驳回原因会写入审批记录，确认驳回？"
                 reject-confirm-btn="确认驳回"
+                :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
                 :requires-self-review="requiresContractSelfReviewConfirmation"
                 @approve="confirmContractReviewApprove"
                 @reject="confirmContractReviewReject"
@@ -535,23 +540,6 @@
               </div>
             </div>
           </div>
-        </section>
-        <section class="content-panel">
-          <header class="section-heading">
-            <h2>审批进度</h2>
-          </header>
-          <section
-            v-if="contractApprovalTimelineView.length"
-            class="jg-approval-timeline"
-            aria-label="审批历程"
-          >
-            <ApprovalTimeline :items="contractApprovalTimelineView" />
-          </section>
-          <JgResultState
-            v-else
-            empty-title="暂无审批记录"
-            empty-description="审批流程开始后，将在此显示节点处理记录。"
-          />
         </section>
         <MultiDutySmsStatusPanel
           v-if="auth.user?.id && !contractDetail.historyReadOnly"
@@ -850,45 +838,13 @@
           </div>
         </section>
 
-        <section class="content-panel">
-          <header class="section-heading">
-            <div>
-              <h2>审批与审计记录</h2>
-              <p>按发生顺序保留审批节点、处理人和意见。</p>
-            </div>
-          </header>
-          <section
-            v-if="contractApprovalTimelineView.length"
-            class="jg-approval-timeline"
-            aria-label="审批历程"
-          >
-            <ApprovalTimeline :items="contractApprovalTimelineView" />
-          </section>
-          <JgResultState
-            v-else
-            empty-title="暂无审批记录"
-            empty-description="审批流程开始后，将在此显示节点处理记录。"
-          />
-        </section>
       </section>
-        </div>
-        <aside
-          class="detail-cockpit__aside"
-          aria-label="审批风控与进度驾驶舱"
-        >
-          <JgApprovalRiskSummaryCard
-            v-if="!isContractFundsSummaryRestricted"
-            business-type="contract"
-            :business-id="contractDetail.contractId || contractDetail.id"
-            :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
-          />
-          <ApprovalProgressPanel
-            business-type="contract_version"
-            :business-id="contractDetail.contractVersionId"
-            :refresh-key="`${contractDetail.contractVersionId ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}`"
-          />
-        </aside>
-      </div>
+      <ApprovalProgressPanel
+        business-type="contract_version"
+        :business-id="contractDetail.contractVersionId"
+        :refresh-key="`${contractDetail.contractVersionId ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}`"
+        @loaded="latestApprovalFlow = $event"
+      />
     </template>
 
     <SensitiveActionDialog
@@ -1023,6 +979,7 @@ import ContractSignedArchiveDualReviewSection from "./ContractSignedArchiveDualR
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import { CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS, type BusinessEntryDraftPayload, type BusinessEntryFrozenSnapshot, type ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
@@ -1088,7 +1045,6 @@ import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vu
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessEntryGrid from "../../components/BusinessEntryGrid.vue";
 import JgResultState from "../../components/JgResultState.vue";
-import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
@@ -1401,6 +1357,7 @@ interface ContractWithdrawalDialogContext
 
 const route = useRoute();
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const router = useRouter();
 const auth = useAuthStore();
 const contractDetail = ref<ContractDetailResponse | null>(null);
@@ -1942,7 +1899,6 @@ const contractEvidenceFilesView = computed(() =>
     auditHint: "下载前校验访问权限，并记录审计"
   }))
 );
-const contractApprovalTimelineView = computed(() => contractDetail.value?.approvalTimeline ?? []);
 const activeApprovalOriginal = computed(() =>
   (contractDetail.value?.formalFiles ?? []).find((file) =>
     file.purpose === "approval_original" && file.status === "active"
@@ -3640,9 +3596,10 @@ function confirmContractReviewApprove(payload: JgInlineApprovalActionPayload) {
 
 function confirmContractReviewReject(payload: JgInlineApprovalActionPayload) {
   if (contractReviewInFlight) return contractReviewInFlight;
+  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "reject";
   const execution = executeContractApprovalReviewAction({
-    decision: "reject",
-    capture: () => captureContractReviewContext("reject", payload),
+    decision,
+    capture: () => captureContractReviewContext(decision, payload),
     preflight: (context) => prepareContractApprovalReviewAction({
       ...context,
       isCurrent: contractReviewSubmissionIsCurrent

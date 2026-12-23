@@ -712,7 +712,11 @@ export interface ReviewPaymentApprovalPayload {
   expectedApprovalUpdatedAt: string;
 }
 
-export type PaymentApprovalReviewActionDecision = "approve" | "reject" | "return_to_applicant";
+export type PaymentApprovalReviewActionDecision =
+  | "approve"
+  | "reject"
+  | "return_to_applicant"
+  | "return_to_previous";
 
 export interface PaymentApprovalReviewActionContext
   extends PaymentReviewApprovalContext {
@@ -787,7 +791,7 @@ export type ExecutePaymentApprovalReviewActionResult =
 
 export interface ReviewContractApprovalPayload {
   expectedParallelApprovalEpoch?: string;
-  decision: "approve" | "reject";
+  decision: "approve" | "reject" | "return_to_previous";
   comment?: string;
   selfReviewReason?: string;
   confirmationPassword?: string;
@@ -807,7 +811,10 @@ export interface ContractReviewApprovalCoordinates {
   expectedApprovalUpdatedAt: string;
 }
 
-export type ContractApprovalReviewActionDecision = "approve" | "reject";
+export type ContractApprovalReviewActionDecision =
+  | "approve"
+  | "reject"
+  | "return_to_previous";
 
 export type ContractApprovalOwnerRiskSnapshot = Readonly<
   NonNullable<ContractDetailReadModel["ownerContractRisk"]>

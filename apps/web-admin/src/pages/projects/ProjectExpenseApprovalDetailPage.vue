@@ -454,14 +454,6 @@
         @confirm="confirmProjectExpenseReviewReject"
         @cancel="cancelProjectExpenseReview"
       />
-
-      <t-card
-        class="section-card"
-        title="审批记录"
-        :bordered="true"
-      >
-        <ApprovalTimeline :items="detail.approvalTimeline" />
-      </t-card>
     </template>
     <ApprovalProgressPanel
       id="project-expense-progress"
@@ -507,7 +499,6 @@ import {
   watch
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";

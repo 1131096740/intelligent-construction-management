@@ -66,7 +66,8 @@ describe("settlement detail page configuration", () => {
     ]);
     expect(source).toContain("<SettlementSignatureEvidencePanel");
     expect(panel).toContain("<EvidenceFileCards");
-    expect(panel).toContain("<ApprovalTimeline");
+    expect(panel).not.toContain("<ApprovalTimeline");
+    expect(source).toContain("<ApprovalProgressPanel");
     expect(source).not.toContain("审批通过后上传归档件");
     expect(source).toContain("retrySettlementSignedDocumentGeneration");
     expect(source).toContain("regenerateSettlementSignedDocument");
@@ -265,7 +266,7 @@ describe("settlement detail page configuration", () => {
 
     const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
     expect(source).toMatch(/<JgAttachmentPanel\s+v-if="settlementArchiveFilesView\.length"[\s\S]*?<JgResultState\s+v-else/u);
-    expect(source).toMatch(/<ApprovalTimeline\s+v-if="settlementApprovalTimelineView\.length"[\s\S]*?<JgResultState\s+v-else/u);
+    expect(source).not.toContain("<ApprovalTimeline");
     expect(source).toMatch(/watch\(activeTab,\s*\(\)\s*=>\s*\{\s*archiveActionMessage\.value\s*=\s*"";\s*\}\)/u);
     expect(source).toContain(':business-id="settlementDetail.settlementId || settlementDetail.id"');
     expect(source).toContain(':fallback-to-viewable="true"');

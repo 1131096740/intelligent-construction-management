@@ -41,7 +41,7 @@ describe("Jg detail component compatibility layer", () => {
       "JgDetailHeader",
       "JgTaskCard",
       "JgDetailTabs",
-      "ApprovalTimeline",
+      "ApprovalProgressPanel",
       "JgAttachmentPanel"
     ]) {
       expect(source).toContain(`<${component}`);

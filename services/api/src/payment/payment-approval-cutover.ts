@@ -3,7 +3,7 @@ import { BUSINESS_APPROVAL_ROLES } from "@jiangkong/shared-domain";
 import { Prisma, type ApprovalActionLog } from "@prisma/client";
 import { approvalEvidenceMetadata, finalApprovalEvidence } from "../approval/approval-evidence";
 import { verifyApprovalSignatureSnapshot } from "../approval/approval-signature-snapshot";
-import { hasVersionedApprovalNodes } from "../approval/parallel-approval-protocol";
+import { hasVersionedApprovalNodes, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import type { PrismaService } from "../database/prisma.service";
 import type { FileService } from "../file/file.service";
 import { PAYMENT_DUTY_NOTICE_KIND, PAYMENT_DUTY_NOTICE_OUTCOMES } from "./ordinary-payment-parallel";
@@ -32,7 +32,7 @@ function readAssignment(value: unknown, roles: readonly string[]): Assignment {
 }
 
 function readFrozenDuties(value: unknown) {
-  if (!Array.isArray(value) || !value.length || hasVersionedApprovalNodes(value)) {
+  if (!Array.isArray(value) || !value.length || hasVersionedApprovalNodes(value) || isSerialApprovalRound(value)) {
     throw new PaymentCutoverEvidenceError("unsupported_frozen_duties", "原付款审批岗位快照不受支持");
   }
   const seenRoles = new Set<string>();

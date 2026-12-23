@@ -216,45 +216,56 @@ export function navigationWorkItemBadgeCounts(
     };
   }
 
-  const fallbackHomeCount = normalizeCount(
-    workItems.queueMeta?.pending?.total ?? workItems.queues.pending.length
+  const pendingItems = workItems.queues?.pending ?? [];
+  const totalPending = normalizeCount(
+    workItems.queueMeta?.pending?.total ?? pendingItems.length
   );
   const fallbackApprovalCount = normalizeCount(
-    workItems.approvalCenterMeta?.pendingApprovalTotal ?? workItems.approvalCenter.pendingApproval.length
+    workItems.approvalCenterMeta?.pendingApprovalTotal ??
+      workItems.approvalCenter?.pendingApproval?.length ??
+      0
   );
 
-  if (workItems.navBadgeCounts) {
-    const counts: Record<string, number> = {};
-    for (const [path, rawCount] of Object.entries(workItems.navBadgeCounts)) {
-      if (path === "/首页" || path === "/审批中心") continue;
-      const normalized = normalizeCount(rawCount);
-      if (normalized > 0) {
-        counts[path] = normalized;
-      }
-    }
-    counts["/首页"] =
-      typeof workItems.navBadgeCounts["/首页"] === "number"
-        ? normalizeCount(workItems.navBadgeCounts["/首页"])
-        : fallbackHomeCount;
-    counts["/审批中心"] =
-      typeof workItems.navBadgeCounts["/审批中心"] === "number"
-        ? normalizeCount(workItems.navBadgeCounts["/审批中心"])
-        : fallbackApprovalCount;
-    return counts;
+  // 左侧栏仅保留两处完全互斥不重复的角标：
+  // - "/审批中心": 仅统计待审批/待复核条数
+  // - "/首页": 仅统计非审批类待办条数（如待付款、待填期初已付、待归档、被退回重提等）
+  // 彻底清理 20+ 业务工作台菜单项的重复红点。
+  const backendBadges = workItems.navBadgeCounts;
+  const approvalCount =
+    backendBadges && typeof backendBadges["/审批中心"] === "number"
+      ? normalizeCount(backendBadges["/审批中心"])
+      : fallbackApprovalCount;
+
+  const backendOnlyCoreKeys =
+    Boolean(backendBadges) &&
+    Object.keys(backendBadges!).every((key) => key === "/首页" || key === "/审批中心");
+
+  let homeNonApprovalCount: number;
+  if (backendBadges && backendOnlyCoreKeys) {
+    homeNonApprovalCount =
+      typeof backendBadges["/首页"] === "number"
+        ? normalizeCount(backendBadges["/首页"])
+        : 0;
+  } else if (
+    !workItems.queueMeta?.pending?.truncated &&
+    pendingItems.length > 0 &&
+    pendingItems.some((item) => Boolean(item.actionGroup))
+  ) {
+    homeNonApprovalCount = pendingItems.filter(
+      (item) => item.actionGroup !== "approval" && item.actionGroup !== "review"
+    ).length;
+  } else {
+    const rawHomeTotal =
+      backendBadges && typeof backendBadges["/首页"] === "number"
+        ? normalizeCount(backendBadges["/首页"])
+        : totalPending;
+    homeNonApprovalCount = Math.max(0, rawHomeTotal - approvalCount);
   }
 
-  const counts: Record<string, number> = {
-    "/首页": fallbackHomeCount,
-    "/审批中心": fallbackApprovalCount
+  return {
+    "/首页": homeNonApprovalCount,
+    "/审批中心": approvalCount
   };
-
-  for (const item of workItems.queues.pending) {
-    const navPath = resolveNavigationPathForWorkItem(item);
-    if (!navPath || navPath === "/首页" || navPath === "/审批中心") continue;
-    counts[navPath] = (counts[navPath] ?? 0) + 1;
-  }
-
-  return counts;
 }
 
 function normalizeCount(value: number) {

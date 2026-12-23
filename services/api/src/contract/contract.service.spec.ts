@@ -2934,16 +2934,16 @@ name: "签批人甲",
       })
     ).toEqual([
       {
-        name: "合同部主管",
-        mode: "any",
-        roleKeys: ["contract_director"],
-        roleScopesByRole: { contract_director: "global" }
-      },
-      {
         name: "项目经理",
         mode: "any",
         roleKeys: ["project_manager"],
         roleScopesByRole: { project_manager: "project" }
+      },
+      {
+        name: "合同部主管",
+        mode: "any",
+        roleKeys: ["contract_director"],
+        roleScopesByRole: { contract_director: "global" }
       },
       {
         name: "财务主管",

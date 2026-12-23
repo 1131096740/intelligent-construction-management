@@ -38,7 +38,7 @@ import {
 import type { CreatePaymentRequestDto } from "./dto/create-payment-request.dto";
 import type { RevisePaymentRequestDto } from "./dto/revise-payment-request.dto";
 import { hasPaymentRevisionBasis, paymentRevisionAction } from "./payment-revision-basis";
-import { ordinaryPaymentParallelNodes } from "./ordinary-payment-parallel";
+import { ordinaryPaymentSerialNodes } from "./ordinary-payment-parallel";
 import { PaymentCapacity } from "./payment-amount.service";
 import {
   loadSignedSettlementPaymentBasis,
@@ -109,24 +109,24 @@ const MATERIAL_MECHANICAL_PAYMENT_CONTRACT_TYPES = new Set([
 
 const MATERIAL_MECHANICAL_PAYMENT_APPROVAL_NODES = [
   {
-    name: "物资部主管",
-    mode: "any",
-    roleKeys: ["material_director"]
-  },
-  {
     name: "项目经理",
     mode: "any",
     roleKeys: ["project_manager"]
   },
   {
-    name: "财务",
+    name: "物资部主管",
     mode: "any",
-    roleKeys: ["finance_director"]
+    roleKeys: ["material_director"]
   },
   {
     name: "合同部主管",
     mode: "any",
     roleKeys: ["contract_director"]
+  },
+  {
+    name: "财务主管",
+    mode: "any",
+    roleKeys: ["finance_director"]
   },
   {
     name: "副总经理",
@@ -142,24 +142,24 @@ const MATERIAL_MECHANICAL_PAYMENT_APPROVAL_NODES = [
 
 const GENERAL_PAYMENT_APPROVAL_NODES = [
   {
-    name: "综合部主管",
-    mode: "any",
-    roleKeys: ["comprehensive_director"]
-  },
-  {
     name: "项目经理",
     mode: "any",
     roleKeys: ["project_manager"]
   },
   {
-    name: "财务",
+    name: "综合部主管",
     mode: "any",
-    roleKeys: ["finance_director"]
+    roleKeys: ["comprehensive_director"]
   },
   {
     name: "合同部主管",
     mode: "any",
     roleKeys: ["contract_director"]
+  },
+  {
+    name: "财务主管",
+    mode: "any",
+    roleKeys: ["finance_director"]
   },
   {
     name: "副总经理",
@@ -631,7 +631,7 @@ async function finishPaymentSubmission(
       businessId: payment.id,
       status: "in_progress",
       currentNodeIndex: 0,
-      frozenNodes: ordinaryPaymentParallelNodes(
+      frozenNodes: ordinaryPaymentSerialNodes(
         approvalNodes.map((node) => ({ ...node }))
       ) as unknown as Prisma.InputJsonValue,
       applicantUserId

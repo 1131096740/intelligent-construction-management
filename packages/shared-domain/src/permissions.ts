@@ -23,6 +23,7 @@ export const BUSINESS_ACTIONS = [
   "contract.takeover.contract_facts.edit",
   "contract.takeover.contract_facts.confirm",
   "contract.takeover.finance_facts.edit",
+  "contract.takeover.cashier.submit",
   "contract.takeover.finance_facts.confirm",
   "contract.takeover.confirmation.withdraw",
   "contract.takeover.correction.submit",
@@ -170,8 +171,7 @@ export const FINAL_APPROVAL_ROLES: readonly RoleKey[] = [
 ];
 
 /**
- * 业主结算与业主实际付款一步登记允许的四部门九岗位（合同/预算/综合/财务）。
- * 严禁包含 super_admin。
+ * 业主结算与业主实际付款一步登记允许的四部门八岗位（合同/预算/综合/财务，严禁会计写操作与 super_admin）。
  */
 export const OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES: readonly RoleKey[] = [
   "contract_director",
@@ -181,7 +181,6 @@ export const OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "comprehensive_staff",
   "finance_director",
-  "finance_accountant",
   "finance_staff"
 ];
 
@@ -224,18 +223,14 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "contract.takeover.file.upload": [
     "contract_staff",
     "contract_director",
-    "finance_accountant",
     "finance_director"
   ],
-  "contract.takeover.payment_evidence.upload": ["finance_accountant", "finance_director"],
+  "contract.takeover.payment_evidence.upload": ["finance_director"],
   "contract.takeover.contract_facts.edit": ["contract_staff", "contract_director"],
   "contract.takeover.contract_facts.confirm": ["contract_director"],
-  "contract.takeover.finance_facts.edit": ["finance_accountant", "finance_director"],
-  "contract.takeover.finance_facts.confirm": [
-    "finance_staff",
-    "finance_accountant",
-    "finance_director"
-  ],
+  "contract.takeover.finance_facts.edit": ["finance_director"],
+  "contract.takeover.cashier.submit": ["finance_staff"],
+  "contract.takeover.finance_facts.confirm": ["finance_director"],
   "contract.takeover.confirmation.withdraw": [
     "contract_director",
     "finance_director"
@@ -243,7 +238,6 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "contract.takeover.correction.submit": [
     "contract_staff",
     "contract_director",
-    "finance_accountant",
     "finance_director"
   ],
   "contract.takeover.correction.review": [
@@ -271,41 +265,36 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "project.receipt.record": ["finance_staff", "finance_director"],
   "project.owner_settlement.record": OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES,
   "project.upstream_fund_fact.record": OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES,
-  "project.upstream_fund_fact.confirm": ["finance_accountant", "finance_director"],
+  "project.upstream_fund_fact.confirm": ["finance_director"],
   "project.construction_enterprise_deduction.record": [
     "comprehensive_director",
-    "finance_accountant",
     "finance_director"
   ],
   "project.affiliate_contract_fact.record": ["contract_staff", "contract_director"],
   "project.affiliate_contract_fact.confirm": ["contract_director"],
-  "project.affiliate_settlement_fact.record": ["budget_staff"],
-  "project.affiliate_settlement_fact.confirm": ["budget_staff"],
+  "project.affiliate_settlement_fact.record": ["contract_staff", "contract_director"],
+  "project.affiliate_settlement_fact.confirm": ["contract_director"],
   "project.affiliate_payment_fact.record": [
     "comprehensive_director",
-    "finance_accountant",
     "finance_director"
   ],
-  "project.affiliate_payment_fact.confirm": ["finance_accountant", "finance_director"],
+  "project.affiliate_payment_fact.confirm": ["finance_director"],
   "project.construction_payment_correction.request": [
     "comprehensive_director",
     "finance_staff",
-    "finance_accountant",
     "finance_director"
   ],
   "project.construction_payment_correction.confirm": ["finance_director"],
   "project.affiliate_business_fact.evidence_supplement": [
     "contract_staff",
     "contract_director",
-    "budget_staff",
-    "finance_accountant",
     "finance_director"
   ],
   "project.affiliate_company_contract.record": ["contract_staff", "contract_director"],
   "project.affiliate_company_contract.confirm": ["contract_director"],
-  "project.proxy_payment.record": ["finance_accountant", "finance_director"],
-  "project.upstream_settlement.record": ["budget_staff"],
-  "project.upstream_settlement.confirm": ["budget_staff"],
+  "project.proxy_payment.record": ["finance_director"],
+  "project.upstream_settlement.record": ["contract_staff", "contract_director"],
+  "project.upstream_settlement.confirm": ["contract_director"],
   "project.owner_contract.record": ["contract_staff", "contract_director"],
   "project.owner_contract.confirm": ["contract_director"],
   "project.settlement_exception_quota.request": ["project_manager"],
@@ -381,7 +370,6 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "operating_takeover.manage": [
     "contract_staff",
     "contract_director",
-    "finance_accountant",
     "finance_director"
   ],
   "operating_takeover.confirm": ["contract_director", "finance_director"],
@@ -389,17 +377,17 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "operating_takeover.file.upload": [
     "contract_staff",
     "contract_director",
-    "finance_accountant",
     "finance_director"
   ],
   "history_expense.read": [
     "comprehensive_director",
+    "finance_staff",
     "finance_accountant",
     "finance_director",
     "chairman"
   ],
-  "history_expense.manage": ["comprehensive_director"],
-  "history_expense.verify": ["finance_accountant", "finance_director"],
+  "history_expense.manage": ["comprehensive_director", "finance_staff"],
+  "history_expense.verify": ["finance_director"],
   "history_expense.confirm": ["finance_director"],
   "history_expense.activate": ["finance_director"],
   "history_expense.correct": ["finance_director"],
@@ -592,7 +580,6 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   ],
   "spot_procurement.payment.facts.manage": [
     "finance_staff",
-    "finance_accountant",
     "comprehensive_director",
     "finance_director"
   ],
@@ -610,13 +597,11 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "spot_procurement.invoice.append": [
     "material_staff",
     "material_director",
-    "finance_accountant",
     "finance_director"
   ],
   "spot_procurement.abnormal_termination.request": [
     "material_staff",
-    "material_director",
-    "finance_accountant"
+    "material_director"
   ],
   "spot_procurement.abnormal_termination.confirm": ["finance_director"],
   "spot_procurement.archive.download": [
@@ -635,14 +620,13 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "spot_procurement.invoice.manage": [
     "material_staff",
     "material_director",
-    "finance_accountant",
     "finance_director"
   ],
   "spot_procurement.invoice_exception.confirm": ["finance_director"],
   "spot_procurement.vat_rate.manage": ["finance_director"],
   "spot_procurement.void": ["project_manager", "finance_director"],
   "operating_cost_attribution.read": ["comprehensive_director", "finance_accountant", "finance_director", "chairman"],
-  "operating_cost_attribution.request": ["comprehensive_director", "finance_accountant", "finance_director"],
+  "operating_cost_attribution.request": ["comprehensive_director", "finance_director"],
   "operating_cost_attribution.review": ["finance_director"],
   "fund_flow.read": [
     "finance_staff",
@@ -703,7 +687,6 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   ],
   "temporary_contract_advance.convert_expense": [
     "contract_director",
-    "finance_accountant",
     "finance_director",
     "comprehensive_director",
     "project_manager"

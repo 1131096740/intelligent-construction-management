@@ -150,14 +150,7 @@ describe("SettlementTemplateService", () => {
       {} as never
     );
 
-    const result = await service.listGovernance("admin-1");
-    expect(result[0]?.versions[0]?.availableActions).toContainEqual(
-      expect.objectContaining({
-        key: "discard_version",
-        enabled: false,
-        disabledReason: expect.stringContaining("只有合同主管")
-      })
-    );
+    await expect(service.listGovernance("admin-1")).rejects.toThrow("只有合同主管");
   });
 
   it("inspects fixed columns, order, formulas, merged data cells, print area and signatures", async () => {

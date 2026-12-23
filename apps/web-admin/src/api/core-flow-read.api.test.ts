@@ -3345,6 +3345,68 @@ describe("core flow read API client", () => {
     );
   });
 
+  it("allows return_to_previous on contract and payment approval review actions and requires a non-empty comment", async () => {
+    await expect(
+      prepareContractApprovalReviewAction(
+        contractReviewActionInput({ decision: "return_to_previous", comment: "   " })
+      )
+    ).rejects.toThrow("合同审批上下文无效");
+    await expect(
+      preparePaymentApprovalReviewAction(
+        paymentReviewActionInput({ decision: "return_to_previous", comment: "" })
+      )
+    ).rejects.toThrow("付款审批上下文无效");
+
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(contractReviewDetail()))
+      .mockResolvedValueOnce(jsonResponse({ id: "contract-returned-prev" }))
+      .mockResolvedValueOnce(jsonResponse(paymentReviewDetail()))
+      .mockResolvedValueOnce(jsonResponse({ id: "payment-returned-prev" }));
+
+    const contractPrepared = await prepareContractApprovalReviewAction(
+      contractReviewActionInput({
+        decision: "return_to_previous",
+        comment: "  退回上一审批节点复核条款  "
+      })
+    );
+    expect(contractPrepared.status).toBe("ready");
+    await executeContractApprovalReviewAction({
+      decision: "return_to_previous",
+      capture: () => contractPrepared.context,
+      preflight: async () => contractPrepared,
+      current: () => true,
+      stale: vi.fn(),
+      complete: vi.fn(),
+      fail: vi.fn(),
+      finish: vi.fn()
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toMatchObject({
+      decision: "return_to_previous",
+      comment: "退回上一审批节点复核条款"
+    });
+
+    const paymentPrepared = await preparePaymentApprovalReviewAction(
+      paymentReviewActionInput({
+        decision: "return_to_previous",
+        comment: "  退回上一节点补充对账单  "
+      })
+    );
+    expect(paymentPrepared.status).toBe("ready");
+    await executePaymentApprovalReviewAction({
+      decision: "return_to_previous",
+      capture: () => paymentPrepared.context,
+      preflight: async () => paymentPrepared,
+      current: () => true,
+      complete: vi.fn(),
+      fail: vi.fn(),
+      finish: vi.fn()
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body))).toMatchObject({
+      decision: "return_to_previous",
+      comment: "退回上一节点补充对账单"
+    });
+  });
+
   it("uploads private files through the backend", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,

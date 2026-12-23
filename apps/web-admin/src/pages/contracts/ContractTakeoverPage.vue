@@ -162,7 +162,7 @@
                   variant="text"
                   @click="openRecord(row.takeoverId)"
                 >
-                  {{ row.canFinanceReview ? "去核对期初" : row.canReview ? "去复核" : row.canReviewOpeningPaidCorrection ? "复核已付更正" : row.canEdit ? "继续编辑" : "查看详情" }}
+                  {{ row.canCashierFill ? "去填期初已付" : row.canFinanceReview ? "去财务复核" : (row.canContractReview || row.canReview) ? "去复核归档" : row.canReviewOpeningPaidCorrection ? "复核已付更正" : row.canEdit ? "继续编辑" : "查看详情" }}
                 </t-button>
                 <JgBusinessRecordLink
                   v-if="row.takeoverStatus === 'confirmed'"
@@ -294,7 +294,7 @@
                 variant="outline"
                 @click="openRecord(row.takeoverId)"
               >
-                {{ row.canFinanceReview ? "去核对期初" : row.canReview ? "去复核" : row.canReviewOpeningPaidCorrection ? "复核已付更正" : row.canEdit ? "继续编辑" : "查看详情" }}
+                {{ row.canCashierFill ? "去填期初已付" : row.canFinanceReview ? "去财务复核" : (row.canContractReview || row.canReview) ? "去复核归档" : row.canReviewOpeningPaidCorrection ? "复核已付更正" : row.canEdit ? "继续编辑" : "查看详情" }}
               </t-button>
               <JgBusinessRecordLink
                 v-if="row.takeoverStatus === 'confirmed'"
@@ -406,6 +406,24 @@
           >
             推送财务核对
           </t-button>
+          <template v-else-if="canCashierFill">
+            <t-button
+              theme="primary"
+              :disabled="busy"
+              :loading="operation === 'cashier_submit'"
+              @click="cashierSubmitVisible = true"
+            >
+              提交财务主管复核
+            </t-button>
+            <t-button
+              theme="danger"
+              variant="outline"
+              :disabled="busy"
+              @click="openCashierRejectDialog"
+            >
+              退回合同员
+            </t-button>
+          </template>
           <template v-else-if="canFinanceReview">
             <t-button
               theme="primary"
@@ -481,23 +499,30 @@
         :message="`该历史合同接管申请已放弃并移出主台账${snapshot.takeover.abandonReason ? `，原因：${snapshot.takeover.abandonReason}` : ''}。历史资料仅作留痕查看。`"
       />
       <t-alert
-        v-if="snapshot?.takeover.takeoverStatus === 'returned' && snapshot.takeover.reviewComment"
+        v-if="(snapshot?.takeover.takeoverStatus === 'returned' || snapshot?.takeover.takeoverStatus === 'needs_supplement') && snapshot.takeover.reviewComment"
         theme="warning"
-        :message="`已退回经办人修改，原因：${snapshot.takeover.reviewComment}`"
+        :message="`已退回修改，原因：${snapshot.takeover.reviewComment}`"
       />
       <t-alert
-        v-else-if="snapshot?.takeover.takeoverStatus === 'pending_finance'"
+        v-else-if="snapshot?.takeover.takeoverStatus === 'pending_cashier' || snapshot?.takeover.takeoverStatus === 'pending_finance'"
+        theme="info"
+        :message="canCashierFill
+          ? (isUpwardContract
+              ? '当前为出纳填报环节：请核对已签扫描件与对上合同信息，仅填写「接管前历史已收金额」（无历史收款请填 0 确认）后提交财务主管复核；合同金额与历史已结由合同员锁定，不可修改。'
+              : '当前为出纳填报环节：请核对已签扫描件与合同信息，仅填写「接管前历史已付金额」（无历史付款请填 0 确认）后提交财务主管复核；合同金额与历史已结由合同员锁定，不可修改。')
+          : '已推送出纳填写接管前历史期初已付/已收金额，出纳提交后将自动转财务主管复核。'"
+      />
+      <t-alert
+        v-else-if="snapshot?.takeover.takeoverStatus === 'pending_finance_review'"
         theme="info"
         :message="canFinanceReview
-          ? (isUpwardContract
-              ? '请核对对上历史合同扫描件与清单，填写或调整接管前历史已结与历史已收（施工企业已付我方）金额后确认转合同部主管复核。'
-              : '请核对历史合同扫描件与清单，填写或调整接管前历史已结/已付金额后确认转合同部主管复核。')
-          : '已推送财务专员/财务主管核对并确认历史期初金额，确认后将自动转合同部主管复核归档。'"
+          ? `出纳${snapshot.takeover.cashierFilledByName ? `（${snapshot.takeover.cashierFilledByName}）` : ''}已于 ${snapshot.takeover.cashierFilledAt ? dateFormat.format(new Date(snapshot.takeover.cashierFilledAt)) : '—'} 填报期初${isUpwardContract ? '已收' : '已付'} ¥${formatMoney(historicalPaidYuan)}${snapshot.takeover.cashierNote ? `（备注：${snapshot.takeover.cashierNote}）` : ''}。请只读核对合同金额、历史已结与期初${isUpwardContract ? '已收' : '已付'}，无误后转合同部主管复核；如有误可退回出纳或退回合同员。`
+          : `出纳${snapshot.takeover.cashierFilledByName ? `（${snapshot.takeover.cashierFilledByName}）` : ''}已填报期初${isUpwardContract ? '已收' : '已付'} ¥${formatMoney(historicalPaidYuan)}，当前等待财务主管复核。`"
       />
       <t-alert
-        v-else-if="snapshot?.takeover.takeoverStatus === 'pending_review' && snapshot.takeover.financeConfirmedByName"
+        v-else-if="snapshot?.takeover.takeoverStatus === 'pending_review' && (snapshot.takeover.financeReviewedByName || snapshot.takeover.financeConfirmedByName)"
         theme="success"
-        :message="`财务（${snapshot.takeover.financeConfirmedByName}）已于 ${snapshot.takeover.financeConfirmedAt ? dateFormat.format(new Date(snapshot.takeover.financeConfirmedAt)) : ''} 核对并确认期初金额（历史已结 ¥${formatMoney(historicalSettledYuan)} / ${isUpwardContract ? '历史已收' : '历史已付'} ¥${formatMoney(historicalPaidYuan)}），请合同部主管复核后归档生效。`"
+        :message="`出纳（${snapshot.takeover.cashierFilledByName || '出纳'}）已填报、财务主管（${snapshot.takeover.financeReviewedByName || snapshot.takeover.financeConfirmedByName}）已于 ${(snapshot.takeover.financeReviewedAt || snapshot.takeover.financeConfirmedAt) ? dateFormat.format(new Date((snapshot.takeover.financeReviewedAt || snapshot.takeover.financeConfirmedAt)!)) : ''} 复核确认期初金额（历史已结 ¥${formatMoney(historicalSettledYuan)} / ${isUpwardContract ? '历史已收' : '历史已付'} ¥${formatMoney(historicalPaidYuan)}），请合同部主管复核后归档生效。`"
       />
       <t-alert
         v-if="isUpwardContract"
@@ -578,7 +603,7 @@
             </t-card>
 
             <t-card
-              title="接管前历史期初金额（合同员可不填，流转至财务填写/核对）"
+              title="接管前历史期初金额（合同员仅填历史已结算，期初已付/已收由出纳填写）"
               :bordered="true"
               class="full"
             >
@@ -587,29 +612,25 @@
                   <t-input-number
                     :model-value="isDirectPaymentContractType ? 0 : historicalSettledYuan"
                     :min="0"
-                    :decimal-places="4"
-                    theme="normal"
-                    v-input-mode="'decimal'"
-                    :disabled="isDirectPaymentContractType || (!editable && !canFinanceReview) || busy"
-                    @change="(val: unknown) => historicalSettledYuan = isDirectPaymentContractType ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
-                  />
-                </label>
-                <label>{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}
-                  <t-input-number
-                    :model-value="historicalPaidYuan"
-                    :min="0"
                     :decimal-places="2"
                     theme="normal"
                     v-input-mode="'decimal'"
-                    :disabled="(!editable && !canFinanceReview) || busy"
-                    @change="(val: unknown) => historicalPaidYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
+                    :disabled="isDirectPaymentContractType || !editable || busy"
+                    @change="(val: unknown) => historicalSettledYuan = isDirectPaymentContractType ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
                   />
                 </label>
+                <div class="opening-locked-box">
+                  <span class="opening-locked-box__label">{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}</span>
+                  <strong class="opening-locked-box__value">
+                    {{ snapshot?.takeover.cashierFilledAt ? `¥ ${formatMoney(historicalPaidYuan)}（出纳 ${snapshot.takeover.cashierFilledByName || ""} 已填报）` : "提交后由出纳填写" }}
+                  </strong>
+                  <small class="opening-locked-box__hint">合同员不可代填实付/实收金额，推送后由出纳核对流水填写，再经财务主管复核。</small>
+                </div>
               </div>
               <p class="opening-hint">
                 {{ isUpwardContract
-                  ? "合同经办人可不填（保持 0），推送后统一由财务专员或财务主管核对账面并直接填写/修改对上历史已结与历史已收（施工企业已付我方）金额，确认后再转合同部主管复核归档。"
-                  : "合同经办人可不填（保持 0），推送后统一由财务专员或财务主管核对账面并直接填写/修改历史已结与历史已付金额，确认后再转合同部主管复核归档。" }}
+                  ? "合同员请准确填写合同金额与接管前历史已结算金额（精确到分）；提交后由出纳填写对上历史已收金额，经财务主管复核后转合同部主管归档。"
+                  : "合同员请准确填写合同金额与接管前历史已结算金额（精确到分）；提交后由出纳填写历史已付金额，经财务主管复核后转合同部主管归档。" }}
               </p>
             </t-card>
           </template>
@@ -673,22 +694,26 @@
         </t-card>
 
         <t-card
-          v-if="canFinanceReview"
-          title="财务填写 / 核对历史期初金额"
+          v-if="canCashierFill"
+          title="出纳填写接管前历史期初已付 / 已收金额"
           :bordered="true"
+          data-testid="takeover-cashier-panel"
         >
+          <dl class="summary-grid takeover-locked-facts">
+            <div>
+              <dt>合同金额（合同员已锁定）</dt>
+              <dd class="amount-num">
+                {{ form.amountNature === 'uncapped' ? '无固定总价' : `¥ ${formatMoney(form.amountYuan ?? 0)}` }}
+              </dd>
+            </div>
+            <div>
+              <dt>接管前历史已结算金额（合同员已锁定）</dt>
+              <dd class="amount-num">
+                {{ isDirectPaymentContractType ? "不适用（0.00）" : `¥ ${formatMoney(historicalSettledYuan)}` }}
+              </dd>
+            </div>
+          </dl>
           <div class="opening-fields">
-            <label>接管前历史已结算金额（元）{{ isDirectPaymentContractType ? "（直接付款合同不适用）" : "" }}
-              <t-input-number
-                :model-value="isDirectPaymentContractType ? 0 : historicalSettledYuan"
-                :min="0"
-                :decimal-places="4"
-                theme="normal"
-                v-input-mode="'decimal'"
-                :disabled="isDirectPaymentContractType || busy"
-                @change="(val: unknown) => historicalSettledYuan = isDirectPaymentContractType ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
-              />
-            </label>
             <label>{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}
               <t-input-number
                 :model-value="historicalPaidYuan"
@@ -700,11 +725,73 @@
                 @change="(val: unknown) => historicalPaidYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
               />
             </label>
+            <label>出纳填报备注（选填）
+              <t-input
+                v-model="cashierNote"
+                :maxlength="300"
+                :disabled="busy"
+                placeholder="例如：核对银行流水截至 2026-06 累计实付，若无历史付款可填 0 并备注说明"
+              />
+            </label>
           </div>
           <p class="opening-hint">
             {{ isUpwardContract
-              ? "财务专员或财务主管可直接填写或修改对上历史已结算与历史已收（施工企业已付我方）金额；若接管前确无历史结算/收款，保持 0 点确认即可，确认后将自动转合同部主管复核归档。"
-              : "财务专员或财务主管可直接填写或修改历史已结算、历史已付金额；若该合同接管前确无历史结算/付款，保持 0 点确认即可，确认后将自动转合同部主管复核归档。" }}
+              ? "出纳仅填写对上历史已收（施工企业已付我方）金额，确无历史收款请填 0 并提交确认；合同金额与历史已结不可修改，提交后将流转至财务主管复核。"
+              : "出纳仅填写接管前历史已付金额，确无历史付款请填 0 并提交确认；合同金额与历史已结不可修改，提交后将流转至财务主管复核。" }}
+          </p>
+        </t-card>
+
+        <t-card
+          v-else-if="canFinanceReview"
+          title="财务主管只读复核期初金额"
+          :bordered="true"
+          data-testid="takeover-finance-review-panel"
+        >
+          <dl class="summary-grid takeover-locked-facts">
+            <div>
+              <dt>合同总金额（含税）</dt>
+              <dd class="amount-num">
+                {{ form.amountNature === 'uncapped' ? '无固定总价' : `¥ ${formatMoney(form.amountYuan ?? 0)}` }}
+              </dd>
+            </div>
+            <div>
+              <dt>接管前历史已结算金额</dt>
+              <dd class="amount-num">
+                {{ isDirectPaymentContractType ? "不适用（0.00）" : `¥ ${formatMoney(historicalSettledYuan)}` }}
+              </dd>
+            </div>
+            <div>
+              <dt>{{ isUpwardContract ? "出纳填报历史已收金额" : "出纳填报历史已付金额" }}</dt>
+              <dd class="amount-num">
+                ¥ {{ formatMoney(historicalPaidYuan) }}
+              </dd>
+            </div>
+            <div>
+              <dt>出纳填报人 / 填报时间</dt>
+              <dd>
+                {{ snapshot?.takeover.cashierFilledByName || "—" }}
+                <template v-if="snapshot?.takeover.cashierFilledAt">
+                  · {{ dateFormat.format(new Date(snapshot.takeover.cashierFilledAt)) }}
+                </template>
+              </dd>
+            </div>
+            <div v-if="snapshot?.takeover.cashierNote">
+              <dt>出纳填报备注</dt>
+              <dd>{{ snapshot.takeover.cashierNote }}</dd>
+            </div>
+          </dl>
+          <div class="opening-fields">
+            <label>财务主管复核备注（选填）
+              <t-input
+                v-model="financeReviewNote"
+                :maxlength="300"
+                :disabled="busy"
+                placeholder="选填复核意见（复核阶段禁止篡改金额，金额有误请点击退回）"
+              />
+            </label>
+          </div>
+          <p class="opening-hint">
+            财务主管只读核对合同金额、历史已结与出纳填报的期初已付/已收；核对无误确认后转合同部主管归档，若期初已付有误可退回出纳重填，若合同/结算有误可退回合同员修改。
           </p>
         </t-card>
 
@@ -936,6 +1023,24 @@
           >
             推送财务核对
           </t-button>
+          <template v-else-if="canCashierFill">
+            <t-button
+              theme="primary"
+              :disabled="busy"
+              :loading="operation === 'cashier_submit'"
+              @click="cashierSubmitVisible = true"
+            >
+              提交财务主管复核
+            </t-button>
+            <t-button
+              theme="danger"
+              variant="outline"
+              :disabled="busy"
+              @click="openCashierRejectDialog"
+            >
+              退回合同员
+            </t-button>
+          </template>
           <template v-else-if="canFinanceReview">
             <t-button
               theme="primary"
@@ -951,7 +1056,7 @@
               :disabled="busy"
               @click="openFinanceRejectDialog"
             >
-              退回经办人修改
+              退回修改
             </t-button>
           </template>
           <template v-else-if="canReview">
@@ -974,13 +1079,20 @@
           </template>
         </div>
       </div>
+
+      <ApprovalProgressPanel
+        v-if="snapshot?.takeover.id"
+        business-type="takeover_review"
+        :business-id="snapshot.takeover.id"
+        :refresh-key="`${snapshot.takeover.id}:${snapshot.takeover.takeoverStatus}:${snapshot.takeover.updatedAt}`"
+      />
     </template>
 
     <SensitiveActionDialog
       v-model="submitConfirmVisible"
       title="推送财务核对"
-      description="确认历史合同信息、清单与已签合同扫描件均已核对无误，推送财务专员/财务主管填写并确认接管前历史期初金额？"
-      confirm-text="确认推送财务"
+      description="确认历史合同信息、历史已结算金额、清单与已签合同扫描件均已核对无误，推送出纳填写接管前历史期初已付/已收金额？"
+      confirm-text="确认推送出纳"
       confirm-theme="primary"
       :loading="operation === 'submit'"
       :error="submitConfirmError"
@@ -988,11 +1100,38 @@
     />
 
     <SensitiveActionDialog
+      v-model="cashierSubmitVisible"
+      title="出纳提交期初已付金额至财务主管复核"
+      :description="isUpwardContract
+        ? `确认填报对上合同接管前历史已收（施工企业已付我方）¥${formatMoney(historicalPaidYuan)}？提交后将立即推送财务主管只读复核。`
+        : `确认填报接管前历史已付 ¥${formatMoney(historicalPaidYuan)}（如无历史付款则为 ¥0.00）？提交后将立即推送财务主管只读复核。`"
+      confirm-text="确认提交财务主管复核"
+      confirm-theme="primary"
+      require-password
+      :loading="operation === 'cashier_submit'"
+      :error="cashierSubmitError"
+      @confirm="handleCashierSubmit"
+    />
+
+    <SensitiveActionDialog
+      v-model="cashierRejectVisible"
+      title="退回合同员修改"
+      description="退回后该历史合同将返回给合同员修改合同信息、历史已结算金额或扫描件后重新推送。"
+      confirm-text="确认退回合同员"
+      confirm-theme="danger"
+      require-reason
+      reason-label="退回原因"
+      :loading="operation === 'cashier_reject'"
+      :error="cashierRejectError"
+      @confirm="handleCashierReject"
+    />
+
+    <SensitiveActionDialog
       v-model="financeConfirmVisible"
       title="确认期初金额并转合同部主管"
       :description="isUpwardContract
-        ? `确认对上合同接管前历史已结算 ¥${formatMoney(historicalSettledYuan)}、历史已收（施工企业已付我方）¥${formatMoney(historicalPaidYuan)} 无误？确认后将流转至合同部主管复核并归档入对上正式台账。`
-        : `确认接管前历史已结算 ¥${formatMoney(historicalSettledYuan)}、历史已付 ¥${formatMoney(historicalPaidYuan)} 无误？确认后将流转至合同部主管复核并归档入账。`"
+        ? `确认核对无误：历史已结算 ¥${formatMoney(historicalSettledYuan)}、出纳填报历史已收 ¥${formatMoney(historicalPaidYuan)}？确认后将流转至合同部主管复核并归档入对上正式台账。`
+        : `确认核对无误：历史已结算 ¥${formatMoney(historicalSettledYuan)}、出纳填报历史已付 ¥${formatMoney(historicalPaidYuan)}？确认后将流转至合同部主管复核并归档入账。`"
       confirm-text="确认并转合同部主管"
       confirm-theme="primary"
       require-password
@@ -1005,8 +1144,8 @@
 
     <SensitiveActionDialog
       v-model="financeRejectVisible"
-      title="退回经办人修改"
-      description="退回后该历史合同将恢复为可编辑状态，经办人可依据退回原因补充或修改资料后重新推送财务核对。"
+      title="财务主管定向退回"
+      description="请选择退回对象并说明原因：若仅期初已付/已收有误，退回出纳重填即可，无需折腾合同员。"
       confirm-text="确认退回"
       confirm-theme="danger"
       require-reason
@@ -1014,7 +1153,19 @@
       :loading="operation === 'finance_reject'"
       :error="financeRejectError"
       @confirm="handleFinanceReject"
-    />
+    >
+      <div class="takeover-return-target">
+        <span>退回对象</span>
+        <t-radio-group v-model="financeRejectTarget">
+          <t-radio value="cashier">
+            退回出纳重新核填期初已付/已收（默认）
+          </t-radio>
+          <t-radio value="applicant">
+            退回合同员修改重提
+          </t-radio>
+        </t-radio-group>
+      </div>
+    </SensitiveActionDialog>
 
     <SensitiveActionDialog
       v-model="approveConfirmVisible"
@@ -1034,8 +1185,8 @@
 
     <SensitiveActionDialog
       v-model="rejectDialogVisible"
-      title="退回经办人修改"
-      description="退回后该历史合同将恢复为可编辑状态，经办人可依据退回原因修改信息、清单或扫描件后重新提交复核。"
+      title="合同部主管定向退回"
+      description="请选择退回对象并填写明确退回原因。"
       confirm-text="确认退回"
       confirm-theme="danger"
       require-reason
@@ -1043,7 +1194,19 @@
       :loading="operation === 'reject'"
       :error="rejectDialogError"
       @confirm="handleRejectReview"
-    />
+    >
+      <div class="takeover-return-target">
+        <span>退回对象</span>
+        <t-radio-group v-model="contractRejectTarget">
+          <t-radio value="applicant">
+            退回合同员修改重提（默认）
+          </t-radio>
+          <t-radio value="cashier">
+            退回出纳重新核填期初已付/已收
+          </t-radio>
+        </t-radio-group>
+      </div>
+    </SensitiveActionDialog>
 
     <SensitiveActionDialog
       v-model="abandonDialogVisible"
@@ -1114,16 +1277,20 @@ import {
   fetchSimpleTakeoverSignedScanBlob,
   importSimpleTakeoverBill,
   listSimpleTakeovers,
+  rejectSimpleTakeoverCashier,
   rejectSimpleTakeoverFinance,
   rejectSimpleTakeoverReview,
   removeSimpleTakeoverSignedScan,
   saveSimpleTakeover,
+  submitSimpleTakeoverCashier,
   submitSimpleTakeoverReview,
   uploadSimpleTakeoverSignedScan,
   type SimpleTakeoverListItem,
+  type SimpleTakeoverReturnTarget,
   type SimpleTakeoverSnapshot,
   type SimpleTakeoverStatus
 } from "../../api/simple-contract-takeover.api";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -1223,6 +1390,27 @@ async function submitTakeoverReviewWithCapability(id: string) {
   return submitSimpleTakeoverReview(id);
 }
 
+async function submitTakeoverCashierWithCapability(
+  id: string,
+  payload: Parameters<typeof submitSimpleTakeoverCashier>[1]
+) {
+  const latest = await fetchSimpleTakeover(id);
+  const sameTakeover = latest.takeover.id === id;
+  if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
+  const operationAllowed = latest.canCashierFill;
+  if (!operationAllowed) throw new Error("当前账号不能填报该历史合同的期初已付金额");
+  return submitSimpleTakeoverCashier(id, payload);
+}
+
+async function rejectTakeoverCashierWithCapability(id: string, reason: string) {
+  const latest = await fetchSimpleTakeover(id);
+  const sameTakeover = latest.takeover.id === id;
+  if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
+  const operationAllowed = latest.canCashierFill;
+  if (!operationAllowed) throw new Error("当前账号不能退回该历史合同接管记录");
+  return rejectSimpleTakeoverCashier(id, reason);
+}
+
 async function confirmTakeoverFinanceWithCapability(
   id: string,
   payload: Parameters<typeof confirmSimpleTakeoverFinance>[1]
@@ -1235,22 +1423,30 @@ async function confirmTakeoverFinanceWithCapability(
   return confirmSimpleTakeoverFinance(id, payload);
 }
 
-async function rejectTakeoverFinanceWithCapability(id: string, reason: string) {
+async function rejectTakeoverFinanceWithCapability(
+  id: string,
+  reason: string,
+  returnTarget: SimpleTakeoverReturnTarget
+) {
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
   const operationAllowed = latest.canFinanceReview;
   if (!operationAllowed) throw new Error("当前账号不能退回该历史合同接管记录");
-  return rejectSimpleTakeoverFinance(id, reason);
+  return rejectSimpleTakeoverFinance(id, reason, returnTarget);
 }
 
-async function rejectTakeoverReviewWithCapability(id: string, reason: string) {
+async function rejectTakeoverReviewWithCapability(
+  id: string,
+  reason: string,
+  returnTarget: SimpleTakeoverReturnTarget
+) {
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
   const operationAllowed = latest.canReview;
   if (!operationAllowed) throw new Error("当前账号不能退回该历史合同接管记录");
-  return rejectSimpleTakeoverReview(id, reason);
+  return rejectSimpleTakeoverReview(id, reason, returnTarget);
 }
 
 async function approveTakeoverReviewWithCapability(
@@ -1294,7 +1490,7 @@ const step = ref(1);
 const listLoading = ref(false);
 const detailLoading = ref(false);
 const error = ref("");
-const operation = ref<"" | "save" | "upload" | "submit" | "finance_confirm" | "finance_reject" | "approve" | "reject" | "abandon" | "import" | "export">("");
+const operation = ref<"" | "save" | "upload" | "submit" | "cashier_submit" | "cashier_reject" | "finance_confirm" | "finance_reject" | "approve" | "reject" | "abandon" | "import" | "export">("");
 
 const projects = ref<Array<{ label: string; value: string }>>([]);
 const partyAOptions = ref<Array<{ companyId: string; name: string; creditCode?: string | null }>>([]);
@@ -1314,6 +1510,8 @@ const signedScans = ref<SimpleContractFile[]>([]);
 const pendingScans = ref<Array<{ id: string; file: File }>>([]);
 const historicalSettledYuan = ref(0);
 const historicalPaidYuan = ref(0);
+const cashierNote = ref("");
+const financeReviewNote = ref("");
 const savedAt = ref("");
 
 interface TakeoverTaxFactSummary {
@@ -1507,14 +1705,22 @@ const financeRejectError = ref("");
 const approveConfirmVisible = ref(false);
 const approveConfirmError = ref("");
 const rejectDialogVisible = ref(false);
+const cashierSubmitVisible = ref(false);
+const cashierSubmitError = ref("");
+const cashierRejectVisible = ref(false);
+const cashierRejectError = ref("");
+const financeRejectTarget = ref<SimpleTakeoverReturnTarget>("cashier");
+const contractRejectTarget = ref<SimpleTakeoverReturnTarget>("applicant");
 const rejectDialogError = ref("");
 const abandonDialogVisible = ref(false);
 const abandonDialogError = ref("");
 watch(submitConfirmVisible, (visible) => { if (visible) submitConfirmError.value = ""; });
+watch(cashierSubmitVisible, (visible) => { if (visible) cashierSubmitError.value = ""; });
+watch(cashierRejectVisible, (visible) => { if (visible) cashierRejectError.value = ""; });
 watch(financeConfirmVisible, (visible) => { if (visible) financeConfirmError.value = ""; });
-watch(financeRejectVisible, (visible) => { if (visible) financeRejectError.value = ""; });
+watch(financeRejectVisible, (visible) => { if (visible) { financeRejectError.value = ""; financeRejectTarget.value = "cashier"; } });
 watch(approveConfirmVisible, (visible) => { if (visible) approveConfirmError.value = ""; });
-watch(rejectDialogVisible, (visible) => { if (visible) rejectDialogError.value = ""; });
+watch(rejectDialogVisible, (visible) => { if (visible) { rejectDialogError.value = ""; contractRejectTarget.value = "applicant"; } });
 watch(abandonDialogVisible, (visible) => { if (visible) abandonDialogError.value = ""; });
 const abandonDialogTargetId = ref("");
 const abandonDialogAction = ref<"delete_pristine_draft" | "abandon_application">("abandon_application");
@@ -1529,7 +1735,8 @@ const steps = [
 const statusFilterOptions = [
   { label: "进行中与已归档", value: "" },
   { label: "草稿", value: "draft" },
-  { label: "待财务核对期初", value: "pending_finance" },
+  { label: "待出纳填期初已付", value: "pending_cashier" },
+  { label: "待财务主管复核", value: "pending_finance_review" },
   { label: "待合同部主管复核", value: "pending_review" },
   { label: "已退回修改", value: "returned" },
   { label: "已归档生效", value: "confirmed" },
@@ -1650,8 +1857,10 @@ const busy = computed(() => Boolean(operation.value) || detailLoading.value);
 const canCreate = computed(() => canPerform("contract.create", auth.user?.roleKeys ?? []));
 const currentStatus = computed<SimpleTakeoverStatus>(() => snapshot.value?.takeover.takeoverStatus ?? "draft");
 const editable = computed(() => (snapshot.value ? snapshot.value.canEdit : canCreate.value));
+const canCashierFill = computed(() => Boolean(snapshot.value?.canCashierFill));
 const canFinanceReview = computed(() => Boolean(snapshot.value?.canFinanceReview));
-const canReview = computed(() => Boolean(snapshot.value?.canReview));
+const canContractReview = computed(() => Boolean(snapshot.value?.canContractReview ?? snapshot.value?.canReview));
+const canReview = canContractReview;
 const isDirectPaymentContractType = computed(() => isDirectPaymentContract(form.value.contractTypeKey));
 const isUpwardContract = computed(() => form.value.contractRelationship === "upward");
 const projectContractingMode = ref<ProjectContractingMode>("unconfigured");
@@ -1687,8 +1896,11 @@ function formatMoney(value: number) {
 function statusText(status: SimpleTakeoverStatus | string) {
   const map: Record<string, string> = {
     draft: "草稿",
+    pending_cashier: "待出纳填期初已付",
+    pending_finance_review: "待财务主管复核",
     pending_finance: "待财务核对",
-    pending_review: "待主管复核",
+    pending_review: "待主管复核并归档",
+    needs_supplement: "已退回修改",
     returned: "已退回修改",
     confirmed: "已归档生效",
     voided: "已作废",
@@ -1699,8 +1911,8 @@ function statusText(status: SimpleTakeoverStatus | string) {
 
 function statusTheme(status: SimpleTakeoverStatus | string) {
   if (status === "confirmed") return "success";
-  if (status === "pending_finance" || status === "pending_review") return "primary";
-  if (status === "returned") return "warning";
+  if (status === "pending_cashier" || status === "pending_finance_review" || status === "pending_finance" || status === "pending_review") return "primary";
+  if (status === "returned" || status === "needs_supplement") return "warning";
   if (status === "voided") return "danger";
   return "default";
 }
@@ -1747,6 +1959,8 @@ function applySnapshot(next: SimpleTakeoverSnapshot) {
   signedScans.value = next.signedScans;
   historicalSettledYuan.value = next.takeover.historicalSettledYuan;
   historicalPaidYuan.value = next.takeover.historicalPaidYuan;
+  cashierNote.value = next.takeover.cashierNote ?? "";
+  financeReviewNote.value = next.takeover.financeReviewNote ?? "";
   savedAt.value = next.takeover.updatedAt;
 }
 
@@ -1915,7 +2129,14 @@ async function openRecord(id: string) {
     if (sequence !== openRecordSequence) return;
     applySnapshot(data);
     pendingScans.value = [];
-    step.value = data.canFinanceReview || data.canReview || data.takeover.takeoverStatus === "confirmed" ? 2 : 1;
+    step.value =
+      data.canCashierFill ||
+      data.canFinanceReview ||
+      data.canContractReview ||
+      data.canReview ||
+      data.takeover.takeoverStatus === "confirmed"
+        ? 2
+        : 1;
     void loadProjectPartyAProfile(data.takeover.projectId, false);
     taxFactCurrent.value = null;
     taxFactRevisions.value = [];
@@ -2025,14 +2246,14 @@ async function ensureSavedDraft(): Promise<string | null> {
           form: form.value,
           notionBill: notionBill.value,
           historicalSettledYuan: settledToSave,
-          historicalPaidYuan: historicalPaidYuan.value
+          historicalPaidYuan: 0
         })
       : await createTakeoverWithCapability({
           projectId: projectId.value,
           form: form.value,
           notionBill: notionBill.value,
           historicalSettledYuan: settledToSave,
-          historicalPaidYuan: historicalPaidYuan.value
+          historicalPaidYuan: 0
         });
     applySnapshot(data);
     return data.takeover.id;
@@ -2194,9 +2415,51 @@ async function handleSubmitReview() {
     applySnapshot(updated);
     submitConfirmVisible.value = false;
     takeoverLeaveGuard.markSubmitted();
-    toastSuccess("已推送财务专员/财务主管核对期初金额");
+    toastSuccess("已推送出纳填写期初已付/已收金额");
   } catch (failure) {
-    submitConfirmError.value = formatUnknownApiError(failure, "推送财务核对失败");
+    submitConfirmError.value = formatUnknownApiError(failure, "推送出纳核对失败");
+  } finally {
+    operation.value = "";
+  }
+}
+
+function openCashierRejectDialog() {
+  cashierRejectVisible.value = true;
+}
+
+async function handleCashierSubmit(payload: { password: string }) {
+  if (!takeoverId.value) return;
+  operation.value = "cashier_submit";
+  cashierSubmitError.value = "";
+  try {
+    const updated = await submitTakeoverCashierWithCapability(takeoverId.value, {
+      historicalPaidYuan: historicalPaidYuan.value,
+      note: cashierNote.value.trim() || undefined,
+      password: payload.password,
+      confirmationPassword: payload.password
+    });
+    applySnapshot(updated);
+    cashierSubmitVisible.value = false;
+    toastSuccess("期初已付金额已提交，已自动推送财务主管复核");
+  } catch (failure) {
+    cashierSubmitError.value = formatUnknownApiError(failure, "出纳提交期初已付金额失败");
+  } finally {
+    operation.value = "";
+  }
+}
+
+async function handleCashierReject(payload: { reason: string }) {
+  const reason = payload.reason.trim();
+  if (!takeoverId.value || !reason) return;
+  operation.value = "cashier_reject";
+  cashierRejectError.value = "";
+  try {
+    const updated = await rejectTakeoverCashierWithCapability(takeoverId.value, reason);
+    applySnapshot(updated);
+    cashierRejectVisible.value = false;
+    toastSuccess("已退回合同员修改");
+  } catch (failure) {
+    cashierRejectError.value = formatUnknownApiError(failure, "退回合同员失败");
   } finally {
     operation.value = "";
   }
@@ -2212,16 +2475,16 @@ async function handleFinanceConfirm(payload: { reason: string; password: string 
   financeConfirmError.value = "";
   try {
     const updated = await confirmTakeoverFinanceWithCapability(takeoverId.value, {
-      historicalSettledYuan: isDirectPaymentContractType.value ? 0 : historicalSettledYuan.value,
-      historicalPaidYuan: historicalPaidYuan.value,
+      note: financeReviewNote.value.trim() || undefined,
+      password: payload.password,
       confirmationPassword: payload.password,
       ...(payload.reason ? { selfReviewReason: payload.reason } : {})
     });
     applySnapshot(updated);
     financeConfirmVisible.value = false;
-    toastSuccess("财务期初金额已确认，已自动转合同部主管复核归档");
+    toastSuccess("财务主管复核通过，已自动转合同部主管复核归档");
   } catch (failure) {
-    financeConfirmError.value = formatUnknownApiError(failure, "财务确认期初金额失败");
+    financeConfirmError.value = formatUnknownApiError(failure, "财务主管复核确认失败");
   } finally {
     operation.value = "";
   }
@@ -2232,11 +2495,12 @@ async function handleFinanceReject(payload: { reason: string }) {
   if (!takeoverId.value || !reason) return;
   operation.value = "finance_reject";
   financeRejectError.value = "";
+  const target = financeRejectTarget.value;
   try {
-    const updated = await rejectTakeoverFinanceWithCapability(takeoverId.value, reason);
+    const updated = await rejectTakeoverFinanceWithCapability(takeoverId.value, reason, target);
     applySnapshot(updated);
     financeRejectVisible.value = false;
-    toastSuccess("已退回经办人修改");
+    toastSuccess(target === "cashier" ? "已退回出纳重新核填期初已付/已收" : "已退回合同员修改重提");
   } catch (failure) {
     financeRejectError.value = formatUnknownApiError(failure, "退回修改失败");
   } finally {
@@ -2253,11 +2517,12 @@ async function handleRejectReview(payload: { reason: string }) {
   if (!takeoverId.value || !reason) return;
   operation.value = "reject";
   rejectDialogError.value = "";
+  const target = contractRejectTarget.value;
   try {
-    const updated = await rejectTakeoverReviewWithCapability(takeoverId.value, reason);
+    const updated = await rejectTakeoverReviewWithCapability(takeoverId.value, reason, target);
     applySnapshot(updated);
     rejectDialogVisible.value = false;
-    toastSuccess("已退回经办人修改");
+    toastSuccess(target === "cashier" ? "已退回出纳重新核填期初已付/已收" : "已退回合同员修改重提");
   } catch (failure) {
     rejectDialogError.value = formatUnknownApiError(failure, "退回修改失败");
   } finally {
@@ -2385,6 +2650,11 @@ onMounted(async () => {
 .opening-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .opening-fields label, .reject-label { display: grid; gap: var(--jg-space-xs); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .opening-fields :deep(.t-input-number) { width: 100%; }
+.opening-locked-box { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-sm-plus) var(--jg-space-md); background: var(--jg-color-bg-muted); border: 1px dashed var(--jg-color-border); border-radius: var(--jg-radius-control); }
+.opening-locked-box strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
+.opening-locked-box span { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); }
+.takeover-locked-facts { margin-bottom: var(--jg-space-md); padding: var(--jg-space-sm-plus) var(--jg-space-md); background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control); }
+.takeover-return-target { display: grid; gap: var(--jg-space-xs); margin-bottom: var(--jg-space-sm); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .opening-hint { margin: var(--jg-space-sm) 0 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .checklist { display: grid; gap: var(--jg-space-sm); padding: 0; margin: 0; list-style: none; }
 .checklist li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm);

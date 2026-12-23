@@ -17,7 +17,7 @@ import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-de
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -139,9 +139,13 @@ export class FundPrincipalReturnService {
         approvedYuan = new RegisteredBalanceDecimal(reducedYuan);
         if (approvedYuan.eq(row.paidYuan)) status = row.paidYuan.eq(0) ? "withdrawn" : "paid";
       } else {
-        if (status !== "pending" || round.status !== "approval_pending" || round.businessId !== row.id ||
-            round.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE || !isParallelApprovalRound(round.frozenNodes)) throw rejected("当前审批轮已结束");
-        const nodes = round.frozenNodes;
+        if (status !== "pending" || !["in_progress", "approval_pending"].includes(round.status) || round.businessId !== row.id ||
+            round.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE ||
+            (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) throw rejected("当前审批轮已结束");
+        const parallel = isParallelApprovalRound(round.frozenNodes);
+        const nodes = structuredClone(round.frozenNodes) as Array<Record<string, unknown>>;
+        let nextNodeIndex = round.currentNodeIndex;
+        let notifyNextReview = false;
         if (input.action === "withdraw") {
           if (row.createdByUserId !== actor || !(await currentFundCompanyRoles(tx,actor)).includes("comprehensive_director")) {
             throw new ForbiddenException("仅本轮有效申请人可撤回");
@@ -149,11 +153,17 @@ export class FundPrincipalReturnService {
           status = "withdrawn";
           await tx.approvalActionLog.create({data:{approvalInstanceId:round.id,actorUserId:actor,action:"withdraw",comment:reason}});
         } else {
-          if (input.nodeIndex === undefined || !activeApprovalNodeIndexes(nodes,round.currentNodeIndex).includes(input.nodeIndex)) {
+          const isReturnToPrevious = input.action === "return_to_previous" || input.action === "reject_previous";
+          const targetIndex = parallel ? input.nodeIndex : (input.nodeIndex ?? round.currentNodeIndex);
+          if (targetIndex === undefined || !activeApprovalNodeIndexes(nodes,round.currentNodeIndex).includes(targetIndex)) {
             throw rejected("该职责已办理或不属于当前审批");
           }
-          const node = nodes[input.nodeIndex];
-          const review = await resolvePrincipalReturnReviewIdentity(tx,actor,row.projectId,round.id,input.nodeIndex,node as FrozenApprovalNode);
+          if (isReturnToPrevious) {
+            if (parallel) throw new BadRequestException("并联审批只能退回原申请人修改");
+            if (targetIndex === 0) throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+          }
+          const node = nodes[targetIndex];
+          const review = await resolvePrincipalReturnReviewIdentity(tx,actor,row.projectId,round.id,targetIndex,node as FrozenApprovalNode);
           if (!review) throw new ForbiddenException("当前账号无权办理此审批职责");
           const self = await confirmApprovalSelfReview({
             applicantUserId:row.createdByUserId,actorUserId:actor,actorRoleKeys:review.roles,
@@ -162,25 +172,52 @@ export class FundPrincipalReturnService {
             confirmPassword:password=>this.auth.confirmPassword(actor,password,tx),
           });
           const signature = input.action === "approve" ? await snapshotApprovalSignature(tx,actor,{required:true}) : null;
+          const actionName = isReturnToPrevious ? "return_to_previous" : input.action;
           await tx.approvalActionLog.create({data:await withApprovalIdentity(tx,{
-            approvalInstanceId:round.id,actorUserId:actor,action:input.action,comment:reason,
+            approvalInstanceId:round.id,actorUserId:actor,action:actionName,comment:reason,
             representedUserId:review.identity.representedUserId,approvedRoleKey:review.identity.approvedRoleKey,
             ...(signature ? {signatureFileIdSnapshot:signature.fileId,signatureSha256Snapshot:signature.sha256,signatureVersionIdSnapshot:signature.versionId} : {}),
-            metadata:{nodeIndex:input.nodeIndex,...self.metadata},
+            metadata:{nodeIndex:targetIndex,...(isReturnToPrevious ? {returnToNodeIndex:targetIndex - 1} : {}),...self.metadata},
           },signature)});
-          if (input.action === "reject") status = "rejected";
-          else {
+          if (isReturnToPrevious) {
+            const prevIndex = targetIndex - 1;
+            nodes[prevIndex] = { ...nodes[prevIndex], approvedRoleKeys: [] };
+            nodes[targetIndex] = { ...nodes[targetIndex], approvedRoleKeys: [] };
+            nextNodeIndex = prevIndex;
+            notifyNextReview = true;
+          } else if (input.action === "reject") {
+            status = "rejected";
+          } else {
             node.approvedRoleKeys = [review.identity.approvedRoleKey];
-            if (!activeApprovalNodeIndexes(nodes,round.currentNodeIndex).length) {
-              status = "approved";
-              approvedYuan = row.requestedYuan;
+            if (parallel) {
+              if (!activeApprovalNodeIndexes(nodes,round.currentNodeIndex).length) {
+                status = "approved";
+                approvedYuan = row.requestedYuan;
+              }
+            } else {
+              if (targetIndex + 1 >= nodes.length) {
+                status = "approved";
+                approvedYuan = row.requestedYuan;
+                nextNodeIndex = nodes.length;
+              } else {
+                nextNodeIndex = targetIndex + 1;
+                notifyNextReview = true;
+              }
             }
           }
         }
         await tx.approvalInstance.update({where:{id:round.id},data:{
-          status:status === "pending" ? "approval_pending" : status,
+          status:status === "pending" ? round.status : status,
+          currentNodeIndex: nextNodeIndex,
           frozenNodes:nodes as Prisma.InputJsonValue,
         }});
+        if (notifyNextReview) {
+          const application = await tx.registeredPrincipalReturnApplication.update({where:{id},data:{
+            status,approvedYuan,revision:{increment:1},
+          }});
+          await this.notices?.queueReview(tx, application, actor);
+          return {application};
+        }
       }
       const application = await tx.registeredPrincipalReturnApplication.update({where:{id},data:{
         status,approvedYuan,revision:{increment:1},
@@ -206,14 +243,18 @@ export class FundPrincipalReturnService {
       id: true, businessId: true, businessType: true, flowType: true, currentNodeIndex: true, frozenNodes: true, status: true
     } });
     if (!round || round.businessId !== id || round.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE ||
-        round.flowType !== PRINCIPAL_RETURN_BUSINESS_TYPE || !isParallelApprovalRound(round.frozenNodes) ||
-        input.nodeIndex === undefined) throw denied();
-    const node = round.frozenNodes[input.nodeIndex];
+        round.flowType !== PRINCIPAL_RETURN_BUSINESS_TYPE ||
+        (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) throw denied();
+    const targetNodeIndex = isParallelApprovalRound(round.frozenNodes)
+      ? input.nodeIndex
+      : (input.nodeIndex ?? round.currentNodeIndex);
+    if (targetNodeIndex === undefined) throw denied();
+    const node = (round.frozenNodes as unknown[])[targetNodeIndex];
     if (!node) throw denied();
-    const active = round.status === "approval_pending" &&
-      activeApprovalNodeIndexes(round.frozenNodes,round.currentNodeIndex).includes(input.nodeIndex);
+    const active = ["in_progress", "approval_pending"].includes(round.status) &&
+      activeApprovalNodeIndexes(round.frozenNodes,round.currentNodeIndex).includes(targetNodeIndex);
     // A direct holder can receive stale-state guidance. Delegation authorizes only a still-active duty.
-    const review = await resolvePrincipalReturnReviewIdentity(tx, actor, row.projectId, round.id, input.nodeIndex,
+    const review = await resolvePrincipalReturnReviewIdentity(tx, actor, row.projectId, round.id, targetNodeIndex,
       { ...(node as FrozenApprovalNode), approvedRoleKeys: [] }, !active);
     if (!review) throw denied();
   }
@@ -695,7 +736,7 @@ export class FundPrincipalReturnService {
       const paymentAccountIds = [...new Set(applications.flatMap(app=>app.payments.map(pay=>pay.accountId).filter(Boolean)))];
       const [projects, rounds, batches, paymentAccountRegs, publicCashCustody] = await Promise.all([
         originProjectIds.length ? tx.project.findMany({where:{id:{in:originProjectIds}},select:{id:true,name:true}}) : Promise.resolve([]),
-        applicationRoundIds.length ? tx.approvalInstance.findMany({where:{id:{in:applicationRoundIds},status:"approval_pending"}}) : Promise.resolve([]),
+        applicationRoundIds.length ? tx.approvalInstance.findMany({where:{id:{in:applicationRoundIds},status:{in:["in_progress","approval_pending"]}}}) : Promise.resolve([]),
         allocationBatchIds.length ? tx.fundAccountSourceBatch.findMany({where:{id:{in:allocationBatchIds}}}) : Promise.resolve([]),
         paymentAccountIds.length && typeof (tx as { fundAccountBalanceRegistration?: { findMany?: unknown } }).fundAccountBalanceRegistration?.findMany === "function"
           ? tx.fundAccountBalanceRegistration.findMany({
@@ -800,8 +841,8 @@ export class FundPrincipalReturnService {
               const round = roundById.get(row.approvalInstanceId);
               const approved = ["approved","partially_paid"].includes(row.status);
               const approvalDuties: Array<{nodeIndex:number;roleKeys:RoleKey[];requiresSelfPassword:boolean}> = [];
-              if (round && isParallelApprovalRound(round.frozenNodes)) {
-                const nodes = round.frozenNodes;
+              if (round && (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes))) {
+                const nodes = round.frozenNodes as unknown[];
                 for (const index of activeApprovalNodeIndexes(nodes,round.currentNodeIndex)) {
                   const review = await resolvePrincipalReturnReviewIdentity(tx,actor,row.projectId,round.id,index,nodes[index] as FrozenApprovalNode);
                   if (review && (row.createdByUserId !== actor ||
@@ -881,7 +922,7 @@ export class FundPrincipalReturnService {
     const dutyIds = new Set(mandates.flatMap(row=>row.resourceId ? [row.resourceId] : []));
     if (!dutyIds.size) return [];
     const rounds = await tx.approvalInstance.findMany({where:{id:{in:[...dutyIds].map(id=>id.split(":")[0])},
-      businessType:PRINCIPAL_RETURN_BUSINESS_TYPE,flowType:PRINCIPAL_RETURN_BUSINESS_TYPE,status:"approval_pending"}});
+      businessType:PRINCIPAL_RETURN_BUSINESS_TYPE,flowType:PRINCIPAL_RETURN_BUSINESS_TYPE,status:{in:["in_progress","approval_pending"]}}});
     if (!rounds.length) return [];
     const applications = await tx.registeredPrincipalReturnApplication.findMany({where:{
       approvalInstanceId:{in:rounds.map(round=>round.id)},status:"pending",
@@ -895,8 +936,8 @@ export class FundPrincipalReturnService {
     return (await Promise.all(applications.map(async row=>{
       if (row.createdByUserId === actor || (row.projectId && directProjectIds.includes(row.projectId))) return null;
       const round = roundById.get(row.approvalInstanceId);
-      if (!round || round.businessId !== row.id || !isParallelApprovalRound(round.frozenNodes)) return null;
-      const nodes = round.frozenNodes;
+      if (!round || round.businessId !== row.id || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) return null;
+      const nodes = round.frozenNodes as unknown[];
       const approvalDuties: Array<{nodeIndex:number;roleKeys:RoleKey[];requiresSelfPassword:boolean}> = [];
       for (const index of activeApprovalNodeIndexes(nodes,round.currentNodeIndex)) {
         if (!dutyIds.has(`${round.id}:${index}`)) continue;

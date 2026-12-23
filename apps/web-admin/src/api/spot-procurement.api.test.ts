@@ -1383,7 +1383,7 @@ describe("spot procurement API client", () => {
     expect(module).not.toHaveProperty("reviewSpotProcurementA5Payment");
     expectTypeOf<
       ReviewSpotProcurementPaymentPayload["decision"]
-    >().toEqualTypeOf<"approve" | "return_to_applicant">();
+    >().toEqualTypeOf<"approve" | "return_to_applicant" | "return_to_previous">();
     expect(module).toHaveProperty(
       "executeSpotProcurementPaymentReviewAction"
     );
@@ -1634,6 +1634,65 @@ it("保留校验接口返回的 errors 明细而不是只显示泛化格式错�
       channels: [{ channelType: "wechat", isPrimary: true, accountName: "测试商家" }]
     })
   ).rejects.toThrow("提交内容格式不正确，请检查后重试：收款渠道备注必须是文字；本次付款申请金额格式不正确");
+});
+
+it("零星采购申请与零星采购付款审批均放行 return_to_previous 且强制非空意见", async () => {
+  mockApiFetch.mockReset();
+  await expect(
+    prepareSpotProcurementReviewAction(
+      reviewActionInput({ decision: "return_to_previous", comment: "  " })
+    )
+  ).rejects.toThrow("零星采购审批上下文无效");
+  await expect(
+    prepareSpotProcurementPaymentReviewAction(
+      paymentReviewActionInput({ decision: "return_to_previous", comment: "" })
+    )
+  ).rejects.toThrow("零星采购付款审批上下文无效");
+  expect(mockApiFetch).not.toHaveBeenCalled();
+
+  mockApiFetch
+    .mockResolvedValueOnce(jsonResponse(reviewDetail()))
+    .mockResolvedValueOnce(jsonResponse({ id: "proc-1" }));
+  const procPrepared = await prepareSpotProcurementReviewAction(
+    reviewActionInput({ decision: "return_to_previous", comment: "  请上一节点复核单价  " })
+  );
+  expect(procPrepared.status).toBe("ready");
+  await executeSpotProcurementReviewAction({
+    decision: "return_to_previous",
+    capture: () => procPrepared.context,
+    preflight: async () => procPrepared,
+    current: () => true,
+    complete: vi.fn(),
+    fail: vi.fn(),
+    finish: vi.fn()
+  });
+  expect(JSON.parse(String(mockApiFetch.mock.calls[1]?.[1]?.body))).toMatchObject({
+    decision: "return_to_previous",
+    comment: "请上一节点复核单价"
+  });
+
+  mockApiFetch.mockReset();
+  mockApiFetch
+    .mockResolvedValueOnce(jsonResponse(paymentReviewDetail()))
+    .mockResolvedValueOnce(jsonResponse({ id: "payment-a", status: "approval_pending" }));
+  const payPrepared = await prepareSpotProcurementPaymentReviewAction(
+    paymentReviewActionInput({ decision: "return_to_previous", comment: "  退回上一审批节点复核  " })
+  );
+  expect(payPrepared.status).toBe("ready");
+  const payResult = await executeSpotProcurementPaymentReviewAction({
+    decision: "return_to_previous",
+    capture: () => payPrepared.context,
+    preflight: async () => payPrepared,
+    current: () => true,
+    complete: vi.fn(),
+    fail: vi.fn(),
+    finish: vi.fn()
+  });
+  expect(payResult.status).toBe("completed");
+  expect(JSON.parse(String(mockApiFetch.mock.calls[1]?.[1]?.body))).toEqual({
+    decision: "return_to_previous",
+    comment: "退回上一审批节点复核"
+  });
 });
 
 it("过滤英文技术校验项且不拼接双冒号", async () => {

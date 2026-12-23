@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { ForbiddenException } from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
 
 import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
@@ -184,22 +185,38 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
         category: "receipt_or_other"
       });
 
-      // 2) 从详情读取各岗位可办职责，财务可先签，末岗签完才确认成本。
+      // 2) 按新串联规矩审批：项目经理第 1 棒，再流转综合部主管 → 财务主管 → 董事长/总经理；
+      // 提交瞬间未轮到的后续节点 canReview: false 且越序审批报 403，末岗签完才确认成本。
       const { approvalInstanceId } = await claims.submit(direct.id, fixture.employeeUserId);
+      for (const futureReviewerId of [
+        fixture.comprehensiveDirectorUserId,
+        fixture.financeDirectorUserId,
+        fixture.chairmanUserId
+      ]) {
+        const futureDetail = await claims.getMine(direct.id, futureReviewerId);
+        expect(futureDetail.approval).toMatchObject({ currentNodeName: "项目经理", canReview: false });
+      }
+      await expect(
+        claims.review(direct.id, fixture.financeDirectorUserId, {
+          decision: "approve",
+          approvalInstanceId: approvalInstanceId!
+        })
+      ).rejects.toThrow(ForbiddenException);
+
       const reviewers = [
-        { userId: fixture.financeDirectorUserId, index: 2 },
-        { userId: fixture.chairmanUserId, index: 3 },
-        { userId: fixture.managerUserId, index: 1 },
-        { userId: fixture.comprehensiveDirectorUserId, index: 0 }
+        { userId: fixture.managerUserId, index: 0, nodeName: "项目经理" },
+        { userId: fixture.comprehensiveDirectorUserId, index: 1, nodeName: "综合部主管" },
+        { userId: fixture.financeDirectorUserId, index: 2, nodeName: "财务主管" },
+        { userId: fixture.chairmanUserId, index: 3, nodeName: "董事长/总经理" }
       ];
-      for (const [position, { userId, index }] of reviewers.entries()) {
+      for (const [position, { userId, index, nodeName }] of reviewers.entries()) {
         const { approval } = await claims.getMine(direct.id, userId);
-        expect(approval).toMatchObject({ canReview: true, approvalInstanceId, actionableDuties: [{ index }] });
+        expect(approval).toMatchObject({ currentNodeName: nodeName, canReview: true });
         expect(appendCalls).toHaveLength(0);
         const reviewed = await claims.review(direct.id, userId, {
           decision: "approve",
-          approvalInstanceId: approval!.approvalInstanceId!,
-          approvalDutyIndex: approval!.actionableDuties![0]!.index
+          approvalInstanceId: approvalInstanceId!,
+          approvalDutyIndex: index
         });
         expect(reviewed.completed).toBe(position === reviewers.length - 1);
       }
@@ -378,11 +395,20 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
         expect.objectContaining({ batchId: batch.id, supplierName: "合成五金供应商", availableAmountCents: "40000", costConfirmed: true })
       ]);
 
-      // 采购批次垫付统一走并行审批（无须再选事实证明人），各岗位按职责并发签批。
+      // 采购批次垫付统一走串联审批（无须再选事实证明人）：项目经理 → 综合部主管 → 财务主管 → 董事长/总经理；
+      // 未轮到节点 canReview: false 且越序审批报 403。
       const submittedAdvance = await claims.submit(advance.id, fixture.employeeUserId);
       const approvalInstanceId = submittedAdvance.approvalInstanceId!;
-      await claims.review(advance.id, fixture.comprehensiveDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 0 });
-      await claims.review(advance.id, fixture.managerUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 1 });
+      const beforeTurn = await claims.getMine(advance.id, fixture.comprehensiveDirectorUserId);
+      expect(beforeTurn.approval).toMatchObject({ currentNodeName: "项目经理", canReview: false });
+      await expect(
+        claims.review(advance.id, fixture.comprehensiveDirectorUserId, {
+          decision: "approve",
+          approvalInstanceId
+        })
+      ).rejects.toThrow(ForbiddenException);
+      await claims.review(advance.id, fixture.managerUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 0 });
+      await claims.review(advance.id, fixture.comprehensiveDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 1 });
       await claims.review(advance.id, fixture.financeDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 2 });
       const completed = await claims.review(advance.id, fixture.chairmanUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 3 });
       expect(completed.completed).toBe(true);
@@ -818,7 +844,9 @@ async function seedFixture(prisma: PrismaClient) {
   await prisma.spotProcurementAttachment.create({
     data: { id: procurementAttachmentId, versionId, fileId: procurementAttachmentFileId, category: "invoice", uploadedByUserId: materialUserId }
   });
-  await prisma.registeredFundAccount.create({ data: { id: accountId, scopeKey: `public_cash_404_${prefix}`, kind: "public_cash" } });
+  await prisma.registeredFundAccount.create({
+    data: { id: accountId, scopeKey: `company:${companyId}`, kind: "company", companyEntityId: companyId }
+  });
   await prisma.fundAccountBalanceRegistration.create({
     data: {
       id: openingId,

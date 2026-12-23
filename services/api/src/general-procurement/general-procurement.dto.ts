@@ -36,7 +36,8 @@ export class GeneralProcurementRevisionDto {
 
 export class ReviewGeneralProcurementDto extends GeneralProcurementRevisionDto {
   @IsOptional() @IsInt({ message: "审批职责已失效，请刷新" }) @Min(0, { message: "审批职责已失效，请刷新" }) expectedNodeIndex?: number;
-  @IsIn(["approve", "return"], { message: "请选择有效审批决定" }) decision!: "approve" | "return";
+  @IsIn(["approve", "return", "return_to_applicant", "return_to_previous", "reject_previous"], { message: "请选择有效审批决定" })
+  decision!: "approve" | "return" | "return_to_applicant" | "return_to_previous" | "reject_previous";
   @IsOptional() @IsString({ message: "审批意见必须是文字" }) @MaxLength(500, { message: "填写内容最多五百字" }) comment?: string;
   @IsOptional() @IsString({ message: "自审原因必须是文字" }) @MaxLength(500, { message: "填写内容最多五百字" }) selfReviewReason?: string;
   @IsOptional() @IsString({ message: "当前密码格式不正确" }) @MaxLength(256, { message: "密码格式不正确" }) confirmationPassword?: string;

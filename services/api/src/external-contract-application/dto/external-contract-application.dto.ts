@@ -254,10 +254,10 @@ export class UpdateExternalContractApplicationDto {
 }
 
 export class ReviewExternalContractApplicationDto {
-  @IsIn(["approve", "return_to_applicant", "reject"], {
-    message: "审批意见必须为通过、退回修改或驳回"
+  @IsIn(["approve", "return_to_previous", "reject_previous", "return_to_applicant", "reject"], {
+    message: "审批意见必须为通过、退回上一节点、退回修改或驳回"
   })
-  decision!: "approve" | "return_to_applicant" | "reject";
+  decision!: "approve" | "return_to_previous" | "reject_previous" | "return_to_applicant" | "reject";
 
   @IsOptional()
   @IsInt({ message: "审批节点序号必须是整数" })

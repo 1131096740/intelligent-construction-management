@@ -7,10 +7,10 @@ import {
 } from "./settlement-template.controller";
 
 describe("Settlement template controllers", () => {
-  it("restricts governance reads to contract director or global super admin and removes all 11 retired write handlers", () => {
+  it("restricts governance reads to contract director or chairman without super admin and removes all 11 retired write handlers", () => {
     expect(
       Reflect.getMetadata(REQUIRED_POSITIONS_KEY, SettlementTemplateGovernanceController)
-    ).toEqual(["contract_director", "super_admin", "chairman"]);
+    ).toEqual(["contract_director", "chairman"]);
     for (const retired of [
       "create",
       "update",

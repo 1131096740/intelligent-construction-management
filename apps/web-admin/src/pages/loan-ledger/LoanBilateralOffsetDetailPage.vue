@@ -20,6 +20,7 @@ import {
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -663,6 +664,12 @@ onMounted(load);
       :secondary-disabled="busy"
       @primary="openConfirmDialog"
       @secondary="openReturnDialog"
+    />
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="loan_bilateral_offset"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.updatedAt}`"
     />
   </JgActionPageShell>
 </template>

@@ -35,6 +35,7 @@ import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
@@ -74,6 +75,7 @@ const selfReviewReason = ref("");
 const reviewPassword = ref("");
 const reviewError = ref("");
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 
 // Seal confirmation dialog
 const sealDialogVisible = ref(false);
@@ -324,12 +326,16 @@ async function handleReview(
   payload?: JgInlineApprovalActionPayload
 ) {
   if (!detail.value || busy.value) return;
+  const effectiveDecision: "approve" | "return_to_applicant" | "return_to_previous" | "reject" =
+    decision !== "approve" && payload?.returnTarget === "previous"
+      ? "return_to_previous"
+      : decision;
   const comment = (payload ? payload.comment : reviewComment.value).trim();
   const reason = (payload ? payload.selfReviewReason : selfReviewReason.value).trim();
   const password = payload ? payload.confirmationPassword : reviewPassword.value;
   reviewError.value = "";
-  if (decision !== "approve" && !comment) {
-    const message = decision === "reject" ? "驳回终止时请填写明确原因" : "退回或驳回时请填写审批意见";
+  if (effectiveDecision !== "approve" && !comment) {
+    const message = effectiveDecision === "reject" ? "驳回终止时请填写明确原因" : "退回或驳回时请填写审批意见";
     reviewError.value = message;
     toastWarning(message);
     return;
@@ -347,7 +353,7 @@ async function handleReview(
   busy.value = true;
   try {
     await reviewExternalContractApplication(detail.value.id, {
-      decision,
+      decision: effectiveDecision,
       comment: comment || undefined,
       ownerContractRiskConfirmed: requiresOwnerRiskConfirmation.value
         ? ownerRiskConfirmed.value || undefined
@@ -361,7 +367,11 @@ async function handleReview(
       expectedNodeIndex: expectedReviewNodeIndex.value
     });
     toastSuccess(
-      decision === "approve" ? "审批已通过" : decision === "return_to_applicant" ? "已退回经办人修改" : "已驳回申请"
+      effectiveDecision === "approve"
+        ? "审批已通过"
+        : effectiveDecision === "return_to_previous"
+          ? "已退回上一审批节点重审"
+          : effectiveDecision === "return_to_applicant" ? "已退回经办人修改" : "已驳回申请"
     );
     reviewComment.value = "";
     selfReviewReason.value = "";
@@ -745,6 +755,7 @@ onMounted(() => {
           business-type="external_contract_application"
           :business-id="detail.id"
           :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
+          @loaded="latestApprovalFlow = $event"
         />
       </div>
 
@@ -770,6 +781,7 @@ onMounted(() => {
         reject-label="驳回终止"
         :reject-require-confirm="true"
         reject-confirm-text="驳回终止后本流程立即结束，申请人需重新发起新申请，确认驳回终止？"
+        :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
         reject-confirm-btn="确认驳回终止"
         :requires-self-review="isSelectedDutySelfReview"
         class="ext-section"

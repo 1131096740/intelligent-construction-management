@@ -90,25 +90,37 @@ describe("permission policy table", () => {
       expect(canPerform(cashierAction, ["finance_staff"])).toBe(true);
       expect(canPerform(cashierAction, ["finance_accountant"])).toBe(false);
     }
-    // 会计独占账务入账、发票、清账、历史接管财务侧、垫资额度申请与成本归集申请
-    for (const accountantAction of [
-      "payment.finance_record",
-      "project_expense.finance_record",
-      "clearing.prepare",
-      "necessary_expense_reserve.prepare",
-      "project_fund_dispute.prepare",
+    // 会计在历史接管、历史费用、外部付款/上游资金、零采票据/付款事实、成本归集与暂付转费用等业务中严禁写/确认权限（恢复 #617 全量只读底线）
+    for (const strippedFromAccountant of [
       "history_expense.verify",
       "operating_takeover.manage",
       "contract.takeover.finance_facts.edit",
+      "contract.takeover.finance_facts.confirm",
+      "contract.takeover.payment_evidence.upload",
+      "contract.takeover.correction.submit",
       "operating_cost_attribution.request",
-      "project.financing_quota.request",
+      "project.upstream_fund_fact.record",
       "project.upstream_fund_fact.confirm",
+      "project.affiliate_payment_fact.record",
       "project.affiliate_payment_fact.confirm",
-      "spot_procurement.invoice.manage"
+      "spot_procurement.payment.facts.manage",
+      "spot_procurement.invoice.manage",
+      "spot_procurement.abnormal_termination.request",
+      "temporary_contract_advance.convert_expense"
     ] as const) {
-      expect(canPerform(accountantAction, ["finance_accountant"])).toBe(true);
-      expect(canPerform(accountantAction, ["finance_staff"])).toBe(false);
+      expect(canPerform(strippedFromAccountant, ["finance_accountant"])).toBe(false);
     }
+    // 历史合同接管：出纳仅能提交期初已付，不能财务主管确认
+    expect(canPerform("contract.takeover.cashier.submit", ["finance_staff"])).toBe(true);
+    expect(canPerform("contract.takeover.cashier.submit", ["finance_director"])).toBe(false);
+    expect(canPerform("contract.takeover.cashier.submit", ["finance_accountant"])).toBe(false);
+    expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_director"])).toBe(true);
+    expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_staff"])).toBe(false);
+    // 历史无合同费用：出纳与综合部主管可录入，财务主管核实确认
+    expect(canPerform("history_expense.manage", ["finance_staff"])).toBe(true);
+    expect(canPerform("history_expense.manage", ["comprehensive_director"])).toBe(true);
+    expect(canPerform("history_expense.verify", ["finance_director"])).toBe(true);
+    expect(canPerform("history_expense.verify", ["finance_staff"])).toBe(false);
     // 两者均不参与业务审批与主管复核
     for (const approvalAction of [
       "contract.approve",
@@ -251,7 +263,7 @@ describe("permission policy table", () => {
       ],
       [
         "spot_procurement.payment.facts.manage",
-        ["finance_staff", "finance_accountant", "comprehensive_director", "finance_director"]
+        ["finance_staff", "comprehensive_director", "finance_director"]
       ],
       ["spot_procurement.payment.execute", ["finance_staff", "finance_director", "comprehensive_director"]],
       [
@@ -270,13 +282,12 @@ describe("permission policy table", () => {
         [
           "material_staff",
           "material_director",
-          "finance_accountant",
           "finance_director"
         ]
       ],
       [
         "spot_procurement.abnormal_termination.request",
-        ["material_staff", "material_director", "finance_accountant"]
+        ["material_staff", "material_director"]
       ],
       [
         "spot_procurement.abnormal_termination.confirm",
@@ -303,7 +314,6 @@ describe("permission policy table", () => {
         [
           "material_staff",
           "material_director",
-          "finance_accountant",
           "finance_director"
         ]
       ],
@@ -433,8 +443,8 @@ describe("role-specific gates", () => {
     expect(canPerform("contract.tax_fact.confirm", ["super_admin"])).toBe(false);
   });
 
-  it("limits historical payment-voucher supplementation to finance accountant and director roles", () => {
-    expect(canPerform("contract.takeover.payment_evidence.upload", ["finance_accountant"])).toBe(true);
+  it("limits historical payment-voucher supplementation to finance director role (read-only accountant)", () => {
+    expect(canPerform("contract.takeover.payment_evidence.upload", ["finance_accountant"])).toBe(false);
     expect(canPerform("contract.takeover.payment_evidence.upload", ["finance_director"])).toBe(true);
     expect(canPerform("contract.takeover.payment_evidence.upload", ["finance_staff"])).toBe(false);
     expect(canPerform("contract.takeover.payment_evidence.upload", ["contract_staff"])).toBe(false);
@@ -442,17 +452,17 @@ describe("role-specific gates", () => {
     expect(canPerform("contract.takeover.payment_evidence.upload", ["super_admin"])).toBe(false);
   });
 
-  it("limits historical takeover file preparation to the four takeover roles", () => {
+  it("limits historical takeover file preparation to contract roles and finance director", () => {
     expect(ACTION_REQUIRED_ROLES["contract.takeover.file.upload"]).toEqual([
       "contract_staff",
       "contract_director",
-      "finance_accountant",
       "finance_director"
     ]);
+    expect(canPerform("contract.takeover.file.upload", ["finance_accountant"])).toBe(false);
     expect(canPerform("contract.takeover.file.upload", ["super_admin"])).toBe(false);
   });
 
-  it("splits historical takeover contract and finance fact duties by department", () => {
+  it("splits historical takeover contract, cashier, and finance director duties strictly", () => {
     expect(ACTION_REQUIRED_ROLES["contract.takeover.contract_facts.edit"]).toEqual([
       "contract_staff",
       "contract_director"
@@ -461,12 +471,12 @@ describe("role-specific gates", () => {
       "contract_director"
     ]);
     expect(ACTION_REQUIRED_ROLES["contract.takeover.finance_facts.edit"]).toEqual([
-      "finance_accountant",
       "finance_director"
     ]);
+    expect(ACTION_REQUIRED_ROLES["contract.takeover.cashier.submit"]).toEqual([
+      "finance_staff"
+    ]);
     expect(ACTION_REQUIRED_ROLES["contract.takeover.finance_facts.confirm"]).toEqual([
-      "finance_staff",
-      "finance_accountant",
       "finance_director"
     ]);
 
@@ -482,11 +492,23 @@ describe("role-specific gates", () => {
     expect(canPerform("contract.takeover.finance_facts.edit", ["finance_staff"])).toBe(
       false
     );
-    expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_accountant"])).toBe(
+    expect(canPerform("contract.takeover.finance_facts.edit", ["finance_accountant"])).toBe(
+      false
+    );
+    expect(canPerform("contract.takeover.cashier.submit", ["finance_staff"])).toBe(
       true
     );
-    expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_staff"])).toBe(
+    expect(canPerform("contract.takeover.cashier.submit", ["finance_director"])).toBe(
+      false
+    );
+    expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_director"])).toBe(
       true
+    );
+    expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_accountant"])).toBe(
+      false
+    );
+    expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_staff"])).toBe(
+      false
     );
   });
 
@@ -498,7 +520,6 @@ describe("role-specific gates", () => {
     expect(ACTION_REQUIRED_ROLES["contract.takeover.correction.submit"]).toEqual([
       "contract_staff",
       "contract_director",
-      "finance_accountant",
       "finance_director"
     ]);
     expect(ACTION_REQUIRED_ROLES["contract.takeover.correction.review"]).toEqual([
@@ -510,6 +531,7 @@ describe("role-specific gates", () => {
       "contract.takeover.contract_facts.edit",
       "contract.takeover.contract_facts.confirm",
       "contract.takeover.finance_facts.edit",
+      "contract.takeover.cashier.submit",
       "contract.takeover.finance_facts.confirm",
       "contract.takeover.confirmation.withdraw",
       "contract.takeover.correction.submit",
@@ -676,11 +698,11 @@ describe("role-specific gates", () => {
     expect(canPerform("project.receipt.record", ["chairman"])).toBe(false);
   });
 
-  it("requires finance accountant, finance staff or finance director for upstream fund recording and confirmation", () => {
+  it("requires non-accountant roles for upstream fund recording and finance director for confirmation", () => {
     expect(canPerform("project.upstream_fund_fact.record", ["finance_staff"])).toBe(true);
-    expect(canPerform("project.upstream_fund_fact.record", ["finance_accountant"])).toBe(true);
+    expect(canPerform("project.upstream_fund_fact.record", ["finance_accountant"])).toBe(false);
     expect(canPerform("project.upstream_fund_fact.record", ["finance_director"])).toBe(true);
-    expect(canPerform("project.upstream_fund_fact.confirm", ["finance_accountant"])).toBe(true);
+    expect(canPerform("project.upstream_fund_fact.confirm", ["finance_accountant"])).toBe(false);
     expect(canPerform("project.upstream_fund_fact.confirm", ["finance_director"])).toBe(true);
     expect(canPerform("project.upstream_fund_fact.confirm", ["finance_staff"])).toBe(false);
     expect(
@@ -694,12 +716,12 @@ describe("role-specific gates", () => {
       "comprehensive_director",
       "comprehensive_staff",
       "finance_director",
-      "finance_accountant",
       "finance_staff"
     ] as const) {
       expect(canPerform("project.owner_settlement.record", [role])).toBe(true);
       expect(canPerform("project.upstream_fund_fact.record", [role])).toBe(true);
     }
+    expect(canPerform("project.owner_settlement.record", ["finance_accountant"])).toBe(false);
     expect(canPerform("project.owner_settlement.record", ["super_admin"])).toBe(false);
     expect(canPerform("project.upstream_fund_fact.record", ["super_admin"])).toBe(false);
     expect(canPerform("project.owner_settlement.record", ["project_manager"])).toBe(false);
@@ -710,7 +732,7 @@ describe("role-specific gates", () => {
     ).toBe(true);
     expect(
       canPerform("project.construction_enterprise_deduction.record", ["finance_accountant"])
-    ).toBe(true);
+    ).toBe(false);
     expect(
       canPerform("project.construction_enterprise_deduction.record", ["finance_director"])
     ).toBe(true);
@@ -719,15 +741,19 @@ describe("role-specific gates", () => {
     ).toBe(false);
   });
 
-  it("separates affiliate downstream recording and confirmation by business role", () => {
+  it("separates affiliate downstream recording and confirmation by business role (read-only accountant, contract roles for settlement)", () => {
     expect(canPerform("project.affiliate_contract_fact.record", ["contract_staff"])).toBe(true);
     expect(canPerform("project.affiliate_contract_fact.confirm", ["contract_director"])).toBe(true);
     expect(canPerform("project.affiliate_contract_fact.confirm", ["contract_staff"])).toBe(false);
-    expect(canPerform("project.affiliate_settlement_fact.record", ["budget_staff"])).toBe(true);
-    expect(canPerform("project.affiliate_settlement_fact.confirm", ["budget_staff"])).toBe(true);
-    expect(canPerform("project.affiliate_payment_fact.record", ["finance_accountant"])).toBe(true);
+    expect(canPerform("project.affiliate_settlement_fact.record", ["contract_staff"])).toBe(true);
+    expect(canPerform("project.affiliate_settlement_fact.record", ["contract_director"])).toBe(true);
+    expect(canPerform("project.affiliate_settlement_fact.record", ["budget_staff"])).toBe(false);
+    expect(canPerform("project.affiliate_settlement_fact.confirm", ["contract_director"])).toBe(true);
+    expect(canPerform("project.affiliate_settlement_fact.confirm", ["contract_staff"])).toBe(false);
+    expect(canPerform("project.affiliate_settlement_fact.confirm", ["budget_staff"])).toBe(false);
+    expect(canPerform("project.affiliate_payment_fact.record", ["finance_accountant"])).toBe(false);
     expect(canPerform("project.affiliate_payment_fact.record", ["finance_director"])).toBe(true);
-    expect(canPerform("project.affiliate_payment_fact.confirm", ["finance_accountant"])).toBe(true);
+    expect(canPerform("project.affiliate_payment_fact.confirm", ["finance_accountant"])).toBe(false);
     expect(canPerform("project.affiliate_payment_fact.confirm", ["finance_director"])).toBe(true);
     expect(canPerform("project.affiliate_payment_fact.confirm", ["finance_staff"])).toBe(false);
     expect(
@@ -747,7 +773,7 @@ describe("role-specific gates", () => {
       canPerform("project.construction_payment_correction.request", [
         "finance_accountant"
       ])
-    ).toBe(true);
+    ).toBe(false);
     expect(
       canPerform("project.construction_payment_correction.confirm", [
         "finance_accountant"
@@ -759,8 +785,14 @@ describe("role-specific gates", () => {
       ])
     ).toBe(true);
     expect(
-      canPerform("project.affiliate_business_fact.evidence_supplement", ["budget_staff"])
+      canPerform("project.affiliate_business_fact.evidence_supplement", ["contract_staff"])
     ).toBe(true);
+    expect(
+      canPerform("project.affiliate_business_fact.evidence_supplement", ["budget_staff"])
+    ).toBe(false);
+    expect(
+      canPerform("project.affiliate_business_fact.evidence_supplement", ["finance_accountant"])
+    ).toBe(false);
     expect(
       canPerform("project.affiliate_business_fact.evidence_supplement", ["project_manager"])
     ).toBe(false);
@@ -790,18 +822,22 @@ describe("role-specific gates", () => {
     ).toBe(false);
   });
 
-  it("requires finance accountant or finance director to record project proxy payments", () => {
-    expect(canPerform("project.proxy_payment.record", ["finance_accountant"])).toBe(true);
+  it("requires finance director to record project proxy payments (read-only accountant)", () => {
+    expect(canPerform("project.proxy_payment.record", ["finance_accountant"])).toBe(false);
     expect(canPerform("project.proxy_payment.record", ["finance_director"])).toBe(true);
     expect(canPerform("project.proxy_payment.record", ["finance_staff"])).toBe(false);
     expect(canPerform("project.proxy_payment.record", ["project_manager"])).toBe(false);
     expect(canPerform("project.proxy_payment.record", ["chairman"])).toBe(false);
   });
 
-  it("uses project budget staff for both upstream settlement record and confirmation", () => {
-    expect(canPerform("project.upstream_settlement.record", ["budget_staff"])).toBe(true);
+  it("uses contract roles for upstream settlement record and contract_director for confirmation", () => {
+    expect(canPerform("project.upstream_settlement.record", ["contract_staff"])).toBe(true);
+    expect(canPerform("project.upstream_settlement.record", ["contract_director"])).toBe(true);
+    expect(canPerform("project.upstream_settlement.record", ["budget_staff"])).toBe(false);
     expect(canPerform("project.upstream_settlement.record", ["budget_director"])).toBe(false);
-    expect(canPerform("project.upstream_settlement.confirm", ["budget_staff"])).toBe(true);
+    expect(canPerform("project.upstream_settlement.confirm", ["contract_director"])).toBe(true);
+    expect(canPerform("project.upstream_settlement.confirm", ["contract_staff"])).toBe(false);
+    expect(canPerform("project.upstream_settlement.confirm", ["budget_staff"])).toBe(false);
     expect(canPerform("project.upstream_settlement.confirm", ["budget_director"])).toBe(false);
     expect(canPerform("project.upstream_settlement.record", ["finance_staff"])).toBe(false);
     expect(canPerform("project.upstream_settlement.record", ["project_manager"])).toBe(false);

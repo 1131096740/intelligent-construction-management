@@ -397,18 +397,11 @@ describe("ContractTakeoverController", () => {
     ],
     [
       ["finance_staff"],
-      ["confirm_finance_side"]
+      []
     ],
     [
       ["finance_accountant"],
-      [
-        "upload_takeover_file",
-        "return_finance_for_supplement",
-        "attach_payment_voucher",
-        "save_finance_side",
-        "confirm_finance_side",
-        "submit_correction"
-      ]
+      []
     ],
     [
       ["finance_director"],
@@ -796,5 +789,41 @@ describe("ContractTakeoverController", () => {
       ContractTakeoverController.prototype.reviewCorrection,
       "contract.takeover.correction.review"
     );
+  });
+
+  it("seals all legacy write routes with 410 GoneException while keeping read-only routes active", () => {
+    const controller = new ContractTakeoverController(
+      { detail: jest.fn().mockResolvedValue({ id: "tk-1" }) } as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+      undefined,
+      { list: jest.fn().mockResolvedValue({ current: null, revisions: [] }) } as never,
+      undefined
+    );
+
+    const legacyWriteCalls: Array<() => unknown> = [
+      () => controller.create("p1", {} as never, { id: "u1" } as never),
+      () => controller.updateDraft("p1", "t1", {} as never, { id: "u1" } as never),
+      () => controller.saveContractFacts("p1", "t1", {} as never, { id: "u1" } as never),
+      () => controller.saveFinanceFacts("p1", "t1", {} as never, { id: "u1" } as never),
+      () => controller.confirmContractSide("p1", "t1", {} as never, { id: "u1" } as never),
+      () => controller.confirmFinanceSide("p1", "t1", {} as never, { id: "u1" } as never),
+      () => controller.submitReview("p1", "t1", { id: "u1" } as never),
+      () => controller.applyExcelImport("p1", {} as never, { id: "u1" } as never),
+      () => controller.createTaxFactRevision("p1", "t1", {} as never, { id: "u1" } as never),
+      () => controller.registerHandover("p1", "t1", {} as never, { id: "u1" } as never),
+      () => controller.recordCorrection("p1", "t1", {} as never, { id: "u1" } as never),
+      () => controller.reviewCorrection("p1", "t1", "c1", {} as never, { id: "u1" } as never)
+    ];
+
+    for (const invoke of legacyWriteCalls) {
+      expect(invoke).toThrow("旧版历史合同接管写入入口已停用");
+    }
+
+    // Read-only routes remain functional
+    expect(controller.detail("p1", "t1", { id: "u1" } as never)).resolves.toEqual({ id: "tk-1" });
+    expect(controller.listTaxFactRevisions("p1", "t1", { id: "u1" } as never)).resolves.toEqual({
+      current: null,
+      revisions: []
+    });
   });
 });

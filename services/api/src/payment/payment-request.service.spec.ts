@@ -28,7 +28,8 @@ import {
   assertDirectPaymentApplicationCapacity,
   assertGenericContractPaymentStage
 } from "./payment-request-capacity";
-import { isOrdinaryPaymentParallelRound, ordinaryPaymentParallelNodes } from "./ordinary-payment-parallel";
+import { ordinaryPaymentParallelNodes, ordinaryPaymentSerialNodes } from "./ordinary-payment-parallel";
+import { isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { PaymentRequestService } from "./payment-request.service";
 
 describe("PaymentRequestService", () => {
@@ -1397,8 +1398,8 @@ name: "签批人甲",
       expect(db.approvalInstance.create).toHaveBeenCalledWith({ data: expect.objectContaining({
         businessId: "payment-1", status: "in_progress", currentNodeIndex: 0,
         frozenNodes: expect.arrayContaining([
-          expect.objectContaining({ roleKeys: expect.arrayContaining(["contract_director"]), ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" }),
-          expect.objectContaining({ roleKeys: expect.arrayContaining(["finance_director"]), ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" })
+          expect.objectContaining({ roleKeys: expect.arrayContaining(["contract_director"]), protocolVersion: 1, executionMode: "serial" }),
+          expect.objectContaining({ roleKeys: expect.arrayContaining(["finance_director"]), protocolVersion: 1, executionMode: "serial" })
         ])
       }) });
       expect(db.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
@@ -4248,11 +4249,13 @@ name: "签批人甲",
         businessId: "payment-1",
         status: "in_progress",
         currentNodeIndex: 0,
-        frozenNodes: ordinaryPaymentParallelNodes([
+        frozenNodes: ordinaryPaymentSerialNodes([
+          { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
           { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
-          ...paymentApprovalNodes.slice(1, 4),
+          { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
+          { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
           { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
-          paymentApprovalNodes[4]
+          { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
         ]),
         applicantUserId: "contract-staff-1"
       })
@@ -11240,13 +11243,13 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       );
 
       const createdRound = tx.approvalInstance.create.mock.calls[0][0].data;
-      expect(isOrdinaryPaymentParallelRound(createdRound.frozenNodes)).toBe(true);
+      expect(isSerialApprovalRound(createdRound.frozenNodes)).toBe(true);
       expect(createdRound.frozenNodes).toEqual(
-        ordinaryPaymentParallelNodes([
-          { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+        ordinaryPaymentSerialNodes([
           { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-          { name: "财务", mode: "any", roleKeys: ["finance_director"] },
+          { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
           { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
+          { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
           { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
           { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
         ])
@@ -11344,7 +11347,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
       expect(tx.approvalInstance.create).toHaveBeenCalledTimes(1);
       const frozen = tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes;
-      expect(isOrdinaryPaymentParallelRound(frozen)).toBe(true);
+      expect(isSerialApprovalRound(frozen)).toBe(true);
       expect(frozen).toHaveLength(6);
     });
 

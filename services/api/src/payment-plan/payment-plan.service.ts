@@ -58,9 +58,13 @@ import {
 } from "../approval/approval-signature-snapshot";
 import {
   activeApprovalNodeIndexes,
+  canReturnToPreviousApprovalNode,
+  executionModeOfApprovalRound,
   isApprovalDutyComplete,
-  isParallelApprovalRound
+  isParallelApprovalRound,
+  isSerialApprovalRound
 } from "../approval/parallel-approval-protocol";
+import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { formatMoneyCentsAsYuan, parseMoneyCentsInput } from "../money/decimal-money";
@@ -408,7 +412,16 @@ export class PaymentPlanService {
       !isCreatorOrSubmitter &&
       (!hasProjectAccess || !canPerform("payment_plan.read", effectiveRoleKeys))
     ) {
-      throw new ForbiddenException("当前账号无权查看该项目资金计划表");
+      const chainAllowed = await sensitiveBusinessReadAllowed(
+        this.prisma,
+        PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
+        plan.id,
+        actorUserId,
+        effectiveRoleKeys
+      );
+      if (!chainAllowed) {
+        throw new ForbiddenException("当前账号无权查看该项目资金计划表");
+      }
     }
 
     return this.buildDetailResponse(plan, actorUserId, effectiveRoleKeys);
@@ -932,8 +945,17 @@ export class PaymentPlanService {
       };
     });
 
-    // Best-effort duty SMS to parallel approvers (payment domain)
-    await this.notifySubmittedApproversBestEffort(submittedInfo, planId, actorUserId);
+    // Best-effort duty SMS to active approver node(s) (payment domain)
+    await this.notifyApproverNodesBestEffort(
+      {
+        ...submittedInfo,
+        targetNodes: activeApprovalNodeIndexes(submittedInfo.frozenNodes, 0)
+          .map((idx) => submittedInfo.frozenNodes[idx])
+          .filter((n): n is PaymentPlanFrozenApprovalNode => Boolean(n))
+      },
+      planId,
+      actorUserId
+    );
 
     return this.detail(planId, null, actorUserId);
   }
@@ -1041,6 +1063,7 @@ export class PaymentPlanService {
         tx,
         plan.projectId,
         nodes,
+        instance.currentNodeIndex,
         actorUserId
       );
       if (!match) {
@@ -1127,13 +1150,19 @@ export class PaymentPlanService {
 
       const actionLog = await tx.approvalActionLog.create({ data: logPayload });
 
+      const parallel = isParallelApprovalRound(updatedNodes);
+      const nextNodeIndex = allComplete
+        ? Math.max(0, updatedNodes.length - 1)
+        : parallel
+          ? activeApprovalNodeIndexes(updatedNodes, instance.currentNodeIndex)[0] ?? Math.max(0, updatedNodes.length - 1)
+          : instance.currentNodeIndex + 1;
+
       await tx.approvalInstance.update({
         where: { id: instance.id },
         data: {
           frozenNodes: updatedNodes as unknown as Prisma.InputJsonValue,
-          ...(allComplete
-            ? { status: "approved", currentNodeIndex: Math.max(0, updatedNodes.length - 1) }
-            : {})
+          currentNodeIndex: nextNodeIndex,
+          ...(allComplete ? { status: "approved" } : {})
         }
       });
 
@@ -1203,9 +1232,27 @@ export class PaymentPlanService {
       return {
         flowCompleted: allComplete,
         approvalInstanceId: instance.id,
-        ourCompanyPaymentIds
+        ourCompanyPaymentIds,
+        nextNotify: !allComplete && !parallel && updatedNodes[nextNodeIndex]
+          ? {
+              planCode: plan.code,
+              planTitle: plan.title,
+              projectName: plan.project.name,
+              approvalInstanceId: instance.id,
+              targetNodes: [updatedNodes[nextNodeIndex]]
+            }
+          : null,
+        applicantUserId: instance.applicantUserId
       };
     });
+
+    if (commitOutcome.nextNotify) {
+      await this.notifyApproverNodesBestEffort(
+        commitOutcome.nextNotify,
+        planId,
+        commitOutcome.applicantUserId
+      );
+    }
 
     if (commitOutcome.flowCompleted) {
       if (this.registeredNotifications) {
@@ -1275,10 +1322,76 @@ export class PaymentPlanService {
         tx,
         plan.projectId,
         nodes,
+        instance.currentNodeIndex,
         actorUserId
       );
       if (!match) {
         throw new ForbiddenException("当前账号没有该资金计划表的待办审批职责，不能驳回");
+      }
+
+      const requestedAction = input.decision ?? input.mode ?? "reject";
+      const isReturnToPrevious =
+        requestedAction === "return_to_previous" || requestedAction === "reject_previous";
+
+      if (isReturnToPrevious) {
+        if (isParallelApprovalRound(nodes)) {
+          throw new BadRequestException("并联审批只能退回原申请人修改");
+        }
+        if (match.nodeIndex === 0) {
+          throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+        }
+        const previousNodeIndex = match.nodeIndex - 1;
+        const nextNodes = nodes.map((node, idx) =>
+          idx === previousNodeIndex || idx === match.nodeIndex
+            ? { ...node, approvedRoleKeys: [] }
+            : node
+        );
+        await tx.approvalInstance.update({
+          where: { id: instance.id },
+          data: {
+            currentNodeIndex: previousNodeIndex,
+            frozenNodes: nextNodes as unknown as Prisma.InputJsonValue,
+            status: "in_progress"
+          }
+        });
+        await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: instance.id,
+            action: "return_to_previous",
+            actorUserId,
+            approvedRoleKey: match.identity.approvedRoleKey,
+            representedUserId: match.identity.representedUserId,
+            comment: reason,
+            metadata: {
+              paymentPlanId: plan.id,
+              paymentPlanNodeIndex: match.nodeIndex,
+              returnToNodeIndex: previousNodeIndex
+            }
+          }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "payment_plan.return_to_previous",
+          businessType: PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
+          businessId: plan.id,
+          metadata: {
+            code: plan.code,
+            approvalInstanceId: instance.id,
+            fromNodeIndex: match.nodeIndex,
+            toNodeIndex: previousNodeIndex,
+            approvedRoleKey: match.identity.approvedRoleKey,
+            reason
+          }
+        });
+        return {
+          kind: "return_to_previous" as const,
+          planCode: plan.code,
+          planTitle: plan.title,
+          projectName: plan.project.name,
+          approvalInstanceId: instance.id,
+          applicantUserId: instance.applicantUserId,
+          targetNodes: [nextNodes[previousNodeIndex]]
+        };
       }
 
       await tx.approvalInstance.update({
@@ -1327,12 +1440,22 @@ export class PaymentPlanService {
       });
 
       return {
+        kind: "reject" as const,
         planCode: plan.code,
         planTitle: plan.title,
         projectName: plan.project.name,
         applicant
       };
     });
+
+    if (rejectedInfo.kind === "return_to_previous") {
+      await this.notifyApproverNodesBestEffort(
+        rejectedInfo,
+        planId,
+        rejectedInfo.applicantUserId
+      );
+      return this.detail(planId, null, actorUserId);
+    }
 
     // Immediate rejection SMS via "payment" domain (zero new templates)
     if (this.sms && rejectedInfo.applicant?.phone) {
@@ -1404,7 +1527,7 @@ export class PaymentPlanService {
   }
 
   private parseFrozenNodes(raw: unknown): PaymentPlanFrozenApprovalNode[] {
-    if (!isParallelApprovalRound(raw)) {
+    if (!isParallelApprovalRound(raw) && !isSerialApprovalRound(raw)) {
       throw new ConflictException("该资金计划的审批流程设置异常，请联系管理员调整");
     }
     return raw as unknown as PaymentPlanFrozenApprovalNode[];
@@ -2287,6 +2410,7 @@ export class PaymentPlanService {
     tx: Prisma.TransactionClient,
     projectId: string,
     nodes: readonly PaymentPlanFrozenApprovalNode[],
+    currentNodeIndex: number,
     actorUserId: string
   ): Promise<{
     nodeIndex: number;
@@ -2314,7 +2438,7 @@ export class PaymentPlanService {
       });
     }
 
-    const activeIndexes = activeApprovalNodeIndexes(nodes, 0);
+    const activeIndexes = activeApprovalNodeIndexes(nodes, currentNodeIndex);
     for (const nodeIndex of activeIndexes) {
       const node = nodes[nodeIndex];
       const identity = resolveApprovalReviewIdentity({
@@ -2503,15 +2627,18 @@ export class PaymentPlanService {
           : [];
       const actionUserNameById = new Map(actionUsers.map((u) => [u.id, u.name]));
 
-      const rawNodes = isParallelApprovalRound(approvalInstance.frozenNodes)
-        ? (approvalInstance.frozenNodes as unknown as PaymentPlanFrozenApprovalNode[])
-        : [];
+      const rawNodes =
+        isParallelApprovalRound(approvalInstance.frozenNodes) ||
+        isSerialApprovalRound(approvalInstance.frozenNodes)
+          ? (approvalInstance.frozenNodes as unknown as PaymentPlanFrozenApprovalNode[])
+          : [];
 
       if (plan.status === "in_approval" && approvalInstance.status === "in_progress") {
         const pendingMatch = await this.resolvePendingApprovalDuty(
           this.prisma,
           plan.projectId,
           rawNodes,
+          approvalInstance.currentNodeIndex,
           actorUserId
         );
         if (pendingMatch) {
@@ -2537,6 +2664,13 @@ export class PaymentPlanService {
       approvalProgress = {
         id: approvalInstance.id,
         status: approvalInstance.status,
+        executionMode: executionModeOfApprovalRound(approvalInstance.frozenNodes),
+        currentNodeIndex: approvalInstance.currentNodeIndex,
+        canReturnToPrevious: canReturnToPreviousApprovalNode(
+          approvalInstance.frozenNodes,
+          approvalInstance.currentNodeIndex,
+          approvalInstance.status
+        ),
         applicantUserId: approvalInstance.applicantUserId,
         nodes: rawNodes.map((node, index) => ({
           index,
@@ -2611,13 +2745,13 @@ export class PaymentPlanService {
     };
   }
 
-  private async notifySubmittedApproversBestEffort(
+  private async notifyApproverNodesBestEffort(
     info: {
       planCode: string;
       planTitle: string;
       projectName: string;
       approvalInstanceId: string;
-      frozenNodes: readonly PaymentPlanFrozenApprovalNode[];
+      targetNodes: readonly PaymentPlanFrozenApprovalNode[];
     },
     planId: string,
     applicantUserId: string
@@ -2625,7 +2759,7 @@ export class PaymentPlanService {
     if (!this.sms) return;
     try {
       const candidateIds = [
-        ...new Set(info.frozenNodes.flatMap((n) => n.candidateUserIds))
+        ...new Set(info.targetNodes.flatMap((n) => n.candidateUserIds))
       ];
       if (candidateIds.length === 0) return;
 
@@ -2640,11 +2774,12 @@ export class PaymentPlanService {
         })
       ]);
 
+      const dutyName = info.targetNodes.length === 1 ? info.targetNodes[0].name : "并联审批";
       for (const recipient of recipients) {
         if (!recipient.phone) continue;
         await this.sms.sendDutyIntent(recipient.phone, {
           businessLabel: "项目资金计划审批",
-          dutyName: "并联审批",
+          dutyName,
           businessCode: info.planCode,
           scopeName: info.projectName,
           initiatorName: applicant?.name ?? "",

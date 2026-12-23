@@ -10,6 +10,7 @@ import JgInlineApprovalPanel, {
 } from "../../components/JgInlineApprovalPanel.vue";
 import {buildApprovalSelfReviewPayload} from "../../components/approval-self-review.config";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
@@ -35,6 +36,7 @@ import {
 } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
 import {
   abandonSpotProcurementDraft,
   closeSpotProcurement,
@@ -61,7 +63,6 @@ import {
 } from "../../api/spot-procurement.api";
 import { downloadApprovalForm } from "../../api/core-flow-read.api";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
-import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
   type BusinessDraftActionRequest
@@ -104,6 +105,7 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const spotProcurementCapability = ref<SpotProcurementDetailReadModel | null>(null);
 const detail = ref<SpotProcurementDetailReadModel | null>(null);
 const loading = ref(false);
@@ -1475,12 +1477,12 @@ function confirmReviewApprove(payload: JgInlineApprovalActionPayload) {
 
 function confirmReviewReject(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementReviewAction({
-    decision: "reject",
-    capture: () => captureReviewContext("reject", payload),
+    decision: resolveInlineApprovalReturnDecision("reject", payload.returnTarget),
+    capture: () => captureReviewContext(resolveInlineApprovalReturnDecision("reject", payload.returnTarget), payload),
     preflight: (context) =>
       prepareSpotProcurementReviewAction({
         ...context,
-        decision: "reject",
+        decision: resolveInlineApprovalReturnDecision("reject", payload.returnTarget),
         isCurrent: reviewContextIsCurrent
       }),
     current: preparedReviewIsCurrent,
@@ -1492,12 +1494,12 @@ function confirmReviewReject(payload: JgInlineApprovalActionPayload) {
 
 function confirmReviewReturn(payload: JgInlineApprovalActionPayload) {
   return executeSpotProcurementReviewAction({
-    decision: "return_to_applicant",
-    capture: () => captureReviewContext("return_to_applicant", payload),
+    decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
+    capture: () => captureReviewContext(resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget), payload),
     preflight: (context) =>
       prepareSpotProcurementReviewAction({
         ...context,
-        decision: "return_to_applicant",
+        decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
         isCurrent: reviewContextIsCurrent
       }),
     current: preparedReviewIsCurrent,
@@ -2773,7 +2775,6 @@ onBeforeUnmount(() => {
             {{ actionLabel("confirm_abnormal_termination") }}
           </t-button>
         </div>
-        <section><h3>采购审批历程</h3><ApprovalTimeline :items="detail.approvalTimeline" /></section>
       </section>
 
       <section
@@ -2965,6 +2966,7 @@ onBeforeUnmount(() => {
         :reject-require-confirm="true"
         reject-confirm-text="驳回将中止当前审批，确认驳回该零星采购申请？"
         reject-confirm-btn="确认驳回"
+        :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
         :requires-self-review="reviewRequiresSelfConfirmation"
         test-id="spot-procurement-inline-approval"
         @approve="confirmReviewApprove"
@@ -3157,6 +3159,7 @@ onBeforeUnmount(() => {
       business-type="spot_procurement_version"
       :business-id="detail?.currentVersion.id"
       :refresh-key="`${detail?.currentVersion.id ?? ''}:${detail?.procurement.status ?? ''}:${detail?.procurement.updatedAt ?? ''}`"
+      @loaded="latestApprovalFlow = $event"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar

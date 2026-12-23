@@ -76,6 +76,7 @@ const REVIEW_ACTIONS = [
   "approve",
   "reject",
   "reject_previous",
+  "return_to_previous",
   "return_to_applicant",
   "transfer",
   "delegate"
@@ -1784,8 +1785,8 @@ export class SpotProcurementAccessService {
       const activeFinalNode = approvals.some(
         (approval) =>
           approval.businessType === SPOT_PROCUREMENT_BUSINESS_TYPES.payment &&
-          approval.status === "approval_pending" &&
-          currentNodeRoleKeys(approval.frozenNodes, approval.currentNodeIndex).some((role) =>
+          APPROVAL_ACTIVE_STATUSES.has(approval.status) &&
+          frozenNodeRoleKeys(approval.frozenNodes).some((role) =>
             actorFinalRoles.includes(role)
           )
       );

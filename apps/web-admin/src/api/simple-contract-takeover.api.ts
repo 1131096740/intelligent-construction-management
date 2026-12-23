@@ -5,8 +5,11 @@ import type { SimpleContractFile, SimpleContractForm } from "./simple-contract-w
 
 export type SimpleTakeoverStatus =
   | "draft"
+  | "pending_cashier"
+  | "pending_finance_review"
   | "pending_finance"
   | "pending_review"
+  | "needs_supplement"
   | "returned"
   | "confirmed"
   | "voided"
@@ -34,10 +37,16 @@ export interface SimpleTakeoverListItem {
   abandonReason?: string | null;
   abandonedAt?: string | null;
   createdByName: string;
+  cashierFilledByName?: string | null;
+  cashierFilledAt?: string | null;
+  financeReviewedByName?: string | null;
+  financeReviewedAt?: string | null;
   canEdit: boolean;
   canDeleteDraft?: boolean;
   canAbandon?: boolean;
+  canCashierFill?: boolean;
   canFinanceReview: boolean;
+  canContractReview?: boolean;
   canReview: boolean;
   pendingOpeningPaidCorrectionCount?: number;
   canReviewOpeningPaidCorrection?: boolean;
@@ -58,6 +67,12 @@ export interface SimpleTakeoverSnapshot {
     abandonedAt?: string | null;
     historicalSettledYuan: number;
     historicalPaidYuan: number;
+    cashierFilledByName?: string | null;
+    cashierFilledAt?: string | null;
+    cashierNote?: string | null;
+    financeReviewedByName?: string | null;
+    financeReviewedAt?: string | null;
+    financeReviewNote?: string | null;
     financeConfirmedByName: string | null;
     financeConfirmedAt: string | null;
     historicalInitialSettlementId: string | null;
@@ -92,7 +107,9 @@ export interface SimpleTakeoverSnapshot {
   canEdit: boolean;
   canDeleteDraft?: boolean;
   canAbandon?: boolean;
+  canCashierFill?: boolean;
   canFinanceReview: boolean;
+  canContractReview?: boolean;
   canReview: boolean;
   pendingOpeningPaidCorrectionCount?: number;
   canSubmitOpeningPaidCorrection?: boolean;
@@ -280,42 +297,96 @@ export async function submitSimpleTakeoverReview(takeoverId: string) {
   );
 }
 
+export type SimpleTakeoverReturnTarget = "applicant" | "cashier";
+
+export async function submitSimpleTakeoverCashier(
+  takeoverId: string,
+  payload: {
+    historicalPaidYuan: number;
+    note?: string;
+    password?: string;
+    confirmationPassword?: string;
+  }
+) {
+  const pwd = payload.password ?? payload.confirmationPassword;
+  return json<SimpleTakeoverSnapshot>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/cashier-submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        historicalPaidYuan: payload.historicalPaidYuan,
+        ...(payload.note?.trim() ? { note: payload.note.trim() } : {}),
+        ...(pwd ? { password: pwd, confirmationPassword: pwd } : {})
+      })
+    }),
+    "出纳提交期初已付金额失败"
+  );
+}
+
+export async function rejectSimpleTakeoverCashier(takeoverId: string, reason: string) {
+  return json<SimpleTakeoverSnapshot>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/cashier-reject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason })
+    }),
+    "出纳退回合同员失败"
+  );
+}
+
 export async function confirmSimpleTakeoverFinance(
   takeoverId: string,
   payload: {
-    historicalSettledYuan: number;
-    historicalPaidYuan: number;
+    note?: string;
+    password?: string;
     confirmationPassword?: string;
     selfReviewReason?: string;
+    historicalSettledYuan?: number;
+    historicalPaidYuan?: number;
   }
 ) {
+  const pwd = payload.password ?? payload.confirmationPassword;
   return json<SimpleTakeoverSnapshot>(
     await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/finance-confirm`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify({
+        ...(payload.note?.trim() ? { note: payload.note.trim() } : {}),
+        ...(pwd ? { password: pwd, confirmationPassword: pwd } : {}),
+        ...(payload.selfReviewReason ? { selfReviewReason: payload.selfReviewReason } : {}),
+        ...(payload.historicalSettledYuan !== undefined ? { historicalSettledYuan: payload.historicalSettledYuan } : {}),
+        ...(payload.historicalPaidYuan !== undefined ? { historicalPaidYuan: payload.historicalPaidYuan } : {})
+      })
     }),
-    "财务确认期初金额失败"
+    "财务主管复核确认期初金额失败"
   );
 }
 
-export async function rejectSimpleTakeoverFinance(takeoverId: string, reason: string) {
+export async function rejectSimpleTakeoverFinance(
+  takeoverId: string,
+  reason: string,
+  returnTarget: SimpleTakeoverReturnTarget = "cashier"
+) {
   return json<SimpleTakeoverSnapshot>(
     await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/finance-reject`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason })
+      body: JSON.stringify({ reason, returnTarget })
     }),
-    "财务退回修改失败"
+    "财务主管退回修改失败"
   );
 }
 
-export async function rejectSimpleTakeoverReview(takeoverId: string, reason: string) {
+export async function rejectSimpleTakeoverReview(
+  takeoverId: string,
+  reason: string,
+  returnTarget: SimpleTakeoverReturnTarget = "applicant"
+) {
   return json<SimpleTakeoverSnapshot>(
     await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/reject-review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason })
+      body: JSON.stringify({ reason, returnTarget })
     }),
     "退回历史合同接管失败"
   );
@@ -323,15 +394,19 @@ export async function rejectSimpleTakeoverReview(takeoverId: string, reason: str
 
 export async function approveSimpleTakeoverReview(
   takeoverId: string,
-  payload?: { confirmationPassword?: string; selfReviewReason?: string }
+  payload?: { password?: string; confirmationPassword?: string; selfReviewReason?: string }
 ) {
+  const pwd = payload?.password ?? payload?.confirmationPassword;
   return json<SimpleTakeoverSnapshot>(
     await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/approve-review`, {
       method: "POST",
       ...(payload
         ? {
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
+            body: JSON.stringify({
+              ...(pwd ? { password: pwd, confirmationPassword: pwd } : {}),
+              ...(payload.selfReviewReason ? { selfReviewReason: payload.selfReviewReason } : {})
+            })
           }
         : {})
     }),

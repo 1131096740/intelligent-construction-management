@@ -169,6 +169,10 @@ const routerPushSpy = vi.fn(async () => undefined);
 
 const AdminLayout = compileClientSfc("./AdminLayout.vue", {
   "tdesign-vue-next": {},
+  "./work-item-sync": {
+    installWorkItemsSync: () => () => undefined,
+    broadcastWorkItemsMutated: () => undefined
+  },
   "../lib/feedback-toast": feedbackToastModule,
   "vue-router": {
     useRoute: () => ({ path: "/首页", fullPath: "/首页", meta: { title: "首页" } }),

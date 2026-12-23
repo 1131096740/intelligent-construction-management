@@ -16,7 +16,7 @@ function fixture() {
     contributorName:"合成出资方",projectId:null,status:"pending",revision:2,
   };
   const round = {id:"round",businessId:"application",businessType:"registered_principal_return",
-    flowType:"registered_principal_return",status:"approval_pending",currentNodeIndex:0,frozenNodes:duties};
+    flowType:"registered_principal_return",status:"approval_pending",currentNodeIndex:1,frozenNodes:duties};
   const originWrite = jest.fn().mockResolvedValue(1);
   const tx = {
     user:{findUnique:async()=>({isActive:true}),findMany:async()=>[{id:"delegate",isActive:true},{id:"director",isActive:true}]},

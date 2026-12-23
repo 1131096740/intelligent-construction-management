@@ -6,8 +6,8 @@ import {
 } from "../../validation/static-field-validation";
 
 export class ReviewProjectExpenseApprovalDto {
-  @IsIn(["approve", "reject"], { message: "审批决定不正确" })
-  decision!: "approve" | "reject";
+  @IsIn(["approve", "reject", "return_to_previous", "reject_previous"], { message: "审批决定不正确" })
+  decision!: "approve" | "reject" | "return_to_previous" | "reject_previous";
 
   @IsRequiredText({
     requiredMessage: "缺少预期项目支出版本",

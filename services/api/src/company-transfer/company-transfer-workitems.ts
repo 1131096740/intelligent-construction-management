@@ -11,7 +11,7 @@ import {
   currentCompanyTransferCashDuties,
   currentCompanyTransferV2CashDuty
 } from "./company-transfer.domain";
-import { isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { companyTransferCorrectionDutyLabel, companyTransferCorrectionTarget, currentCompanyTransferCorrectionDuties } from "./company-transfer-correction-duty";
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 async function hasCompanyTransferCashierAccess(
@@ -64,9 +64,10 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
     if (isV2 && r.status === "submitted") {
       const approval = r.approvalInstanceId ? await tx.approvalInstance.findUnique({ where: { id: r.approvalInstanceId } }) : null;
       const amountText = `${formatMoneyCentsAsPlainYuan(r.amountCents)} 元`;
-      if (approval?.status === "in_progress" && isParallelApprovalRound(approval.frozenNodes)) {
-        for (const duty of await companyTransferV2Approvals(tx, actor, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex)) {
-          const nodeName = String(approval.frozenNodes[duty.nodeIndex].name);
+      if (approval?.status === "in_progress" && (isParallelApprovalRound(approval.frozenNodes) || isSerialApprovalRound(approval.frozenNodes))) {
+        const nodes = approval.frozenNodes as Array<Record<string, unknown>>;
+        for (const duty of await companyTransferV2Approvals(tx, actor, r.applicantUserId, nodes, approval.currentNodeIndex)) {
+          const nodeName = String(nodes[duty.nodeIndex].name);
           items.push({
             [workItemNoticeAt]: r.createdAt,
             id: `company_transfer:${r.id}:${duty.nodeIndex}`,
@@ -128,9 +129,10 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
     if (parallel && r.status === "submitted") {
       const approval = r.approvalInstanceId ? await tx.approvalInstance.findUnique({where:{id:r.approvalInstanceId}}) : null;
       const amountText = `${r.amountCents / 100n}.${(r.amountCents % 100n).toString().padStart(2, "0")} 元`;
-      if (approval?.status === "in_progress" && r.sourceProjectId && isParallelApprovalRound(approval.frozenNodes)) {
-        for (const duty of await companyRepaymentApprovals(tx, visibility, actor, r.sourceProjectId, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex)) {
-          const nodeName = String(approval.frozenNodes[duty.nodeIndex].name);
+      if (approval?.status === "in_progress" && r.sourceProjectId && (isParallelApprovalRound(approval.frozenNodes) || isSerialApprovalRound(approval.frozenNodes))) {
+        const nodes = approval.frozenNodes as Array<Record<string, unknown>>;
+        for (const duty of await companyRepaymentApprovals(tx, visibility, actor, r.sourceProjectId, r.applicantUserId, nodes, approval.currentNodeIndex)) {
+          const nodeName = String(nodes[duty.nodeIndex].name);
           items.push({ [workItemNoticeAt]:r.createdAt,id: `company_transfer:${r.id}:${duty.nodeIndex}`, type: "approval", actionGroup: "approval", businessType: "company_transfer",
             businessId: r.id, businessCode: r.code, title: "公司代付款归还审批", projectId: r.sourceProjectId,
             projectName: "项目资金", amountText, currentNode: nodeName, stayedText: `申请于 ${chinaDateOnly(r.createdAt)}`,

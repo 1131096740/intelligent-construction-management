@@ -578,21 +578,28 @@ describe("V3 foundation components", () => {
     expect(homeHtml).toContain('aria-label="展开资金与财务的更多专项与历史（8）"');
     expect(homeHtml).toContain('aria-label="展开项目与采购的更多专项与历史（1）"');
 
-    const groupsWithCollapsedFinance = adminNavigationGroups.map((group) =>
-      group.label === "资金与财务" ? { ...group, defaultCollapsed: true } : group
+    const groupsWithCollapsedWorkbenchAndFinance = adminNavigationGroups.map((group) =>
+      group.label === "工作台与协同" || group.label === "资金与财务"
+        ? { ...group, defaultCollapsed: true }
+        : group
     );
     const { html: badgeRollupHtml } = await renderComponent(BusinessNavigation, {
-      groups: groupsWithCollapsedFinance,
-      activePath: "/首页",
+      groups: groupsWithCollapsedWorkbenchAndFinance,
+      activePath: "/项目",
       counts: {
+        "/首页": 2,
+        "/审批中心": 3,
         "/合同工作台/已签补录": 2,
         "/历史合同接管": 3,
         "/付款工作台": 4,
         "/更正中心": 1
       }
     });
-    expect(badgeRollupHtml).toContain('aria-label="展开资金与财务（5项待办）"');
-    expect(badgeRollupHtml).toContain('aria-label="展开合同与结算的更多专项与历史（2），含5项待办"');
+    expect(badgeRollupHtml).toContain('aria-label="展开工作台与协同（5项待办）"');
+    expect(badgeRollupHtml).toContain('aria-label="展开资金与财务"');
+    expect(badgeRollupHtml).not.toContain('aria-label="展开资金与财务（5项待办）"');
+    expect(badgeRollupHtml).toContain('aria-label="展开合同与结算的更多专项与历史（2）"');
+    expect(badgeRollupHtml).not.toContain('含5项待办');
 
     const { html: foldedContractHtml } = await renderComponent(BusinessNavigation, {
       groups: adminNavigationGroups,

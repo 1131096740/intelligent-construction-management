@@ -5,7 +5,7 @@ import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { SpotProcurementApprovalNotificationService } from "./spot-procurement-approval-notification.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import {
   BadRequestException,
   ConflictException,
@@ -62,7 +62,7 @@ import { BUSINESS_ENTRY_DEFINITION_REGISTRY } from "../business-entry-definition
 const CREATE_ROLES = new Set<RoleKey>(["material_staff", "material_director"]);
 const VOID_ROLES = new Set<RoleKey>(["project_manager", "finance_director"]);
 const ABNORMAL_TERMINATION_REQUEST_ROLES = new Set<RoleKey>([
-  "finance_accountant"
+  "material_director"
 ]);
 const ABNORMAL_TERMINATION_CONFIRM_ROLES = new Set<RoleKey>([
   "finance_director"
@@ -577,6 +577,7 @@ export class SpotProcurementApplicationService {
         }
         const approval = await this.requireLockedApprovalInstance(tx, version.id, "approval_pending");
         const parallel = isParallelApprovalRound(approval.frozenNodes);
+        const serialV1 = isSerialApprovalRound(approval.frozenNodes);
         const reviewNodeIndex = parallel ? input.expectedNodeIndex : approval.currentNodeIndex;
         if (!activeApprovalNodeIndexes(approval.frozenNodes, approval.currentNodeIndex).includes(reviewNodeIndex)) {
           throw new ConflictException("该审批职责已处理或坐标已变化，请刷新页面后重试");
@@ -585,13 +586,13 @@ export class SpotProcurementApplicationService {
           approval.frozenNodes,
           reviewNodeIndex
         );
-        const actorRoles = parallel
+        const actorRoles = parallel || serialV1
           ? (await loadEffectiveProjectApprovalAssignments(tx, procurement.projectId, pendingRoles, actorUserId)).filter(row => row.userIsActive && row.userId === actorUserId && row.projectId === procurement.projectId).map(row => row.roleKey as RoleKey)
           : await this.loadActorRoleKeys(tx, actorUserId, procurement.projectId);
         if (actorRoles.includes("super_admin") || await isSuperAdminUser(tx, actorUserId)) {
           throw new ForbiddenException("技术管理员不能处理业务审批");
         }
-        const delegation = parallel && !pendingRoles.some(role => actorRoles.includes(role))
+        const delegation = (parallel || serialV1) && !pendingRoles.some(role => actorRoles.includes(role))
           ? await delegatedSpotApprovalIdentity(tx, {instanceId: approval.id, nodeIndex: reviewNodeIndex, actorUserId, projectId: procurement.projectId, pendingRoleKeys: pendingRoles}) : null;
         const approvedRoleKey = pendingRoles.find((roleKey) => actorRoles.includes(roleKey)) ?? delegation?.approvedRoleKey;
         if (!approvedRoleKey) {
@@ -643,6 +644,58 @@ export class SpotProcurementApplicationService {
             version,
             { requireNoDownstreamFacts: true }
           );
+        const isReturnToPrevious =
+          input.decision === "return_to_previous" || input.decision === "reject_previous";
+        if (isReturnToPrevious) {
+          if (parallel) {
+            throw new BadRequestException("并联审批只能退回原申请人修改");
+          }
+          if (reviewNodeIndex === 0) {
+            throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+          }
+          const previousNodeIndex = reviewNodeIndex - 1;
+          const resetNodes = (approval.frozenNodes as Array<Record<string, unknown>>).map((n, idx) =>
+            idx === previousNodeIndex || idx === reviewNodeIndex ? { ...n, approvedRoleKeys: [] } : n
+          );
+          await tx.approvalActionLog.create({
+            data: {
+              approvalInstanceId: approval.id,
+              action: "return_to_previous",
+              actorUserId,
+              comment,
+              approvedRoleKey,
+              representedUserId: delegation?.representedUserId ?? actorUserId,
+              metadata: {
+                reviewRoleKey: approvedRoleKey,
+                nodeIndex: reviewNodeIndex,
+                returnToNodeIndex: previousNodeIndex,
+                ...(delegation ? { delegationId: delegation.delegationId } : {}),
+                ...selfReview.metadata
+              }
+            }
+          });
+          await tx.approvalInstance.update({
+            where: { id: approval.id },
+            data: {
+              currentNodeIndex: previousNodeIndex,
+              frozenNodes: resetNodes as unknown as Prisma.InputJsonValue,
+              status: "approval_pending"
+            }
+          });
+          await this.recordReviewAudit(tx, actorUserId, version.id, procurement.id, "return_to_previous", approvedRoleKey, {
+            fromNodeIndex: reviewNodeIndex,
+            toNodeIndex: previousNodeIndex
+          });
+          if (version.requestProtocolVersion === 2) {
+            await this.notifications?.queueInTransaction(
+              tx,
+              { ...approval, currentNodeIndex: previousNodeIndex, frozenNodes: resetNodes } as never,
+              procurement.projectId,
+              procurement.code
+            );
+          }
+          return this.applicationReadModel(procurement, version);
+        }
         const signature =
           input.decision === "approve"
             ? await snapshotApprovalSignature(tx, actorUserId, {
@@ -667,14 +720,14 @@ export class SpotProcurementApplicationService {
             metadata: { reviewRoleKey: approvedRoleKey, ...(delegation ? {delegationId: delegation.delegationId} : {}), ...selfReview.metadata }
           }, signature)
         });
-        if (input.decision === "reject" && !parallel) {
+        if (input.decision === "reject" && !parallel && !serialV1) {
           await tx.approvalInstance.update({ where: { id: approval.id }, data: { status: "rejected" } });
           await tx.spotProcurementVersion.update({ where: { id: version.id }, data: { status: "rejected" } });
           await tx.spotProcurement.update({ where: { id: procurement.id }, data: { status: "draft" } });
           await this.recordReviewAudit(tx, actorUserId, version.id, procurement.id, input.decision, approvedRoleKey);
           return this.applicationReadModel({ ...procurement, status: "draft" }, { ...version, status: "rejected" });
         }
-        if (input.decision === "return_to_applicant" || (input.decision === "reject" && parallel)) {
+        if (input.decision === "return_to_applicant" || (input.decision === "reject" && (parallel || serialV1))) {
           await tx.approvalInstance.update({ where: { id: approval.id }, data: { status: input.decision === "reject" ? "rejected" : "returned_to_applicant" } });
           const draft = await this.createRevisionFromVersion(
             tx,
@@ -698,13 +751,22 @@ export class SpotProcurementApplicationService {
         const remaining = activeApprovalNodeIndexes(nextNodes, approval.currentNodeIndex + 1);
         const isFinalNode = parallel ? remaining.length === 0 : approval.currentNodeIndex >= nextNodes.length - 1;
         if (!isFinalNode) {
+          const nextNodeIndex = parallel ? remaining[0] : approval.currentNodeIndex + 1;
           await tx.approvalInstance.update({
             where: { id: approval.id },
             data: {
-              currentNodeIndex: parallel ? remaining[0] : approval.currentNodeIndex + 1,
+              currentNodeIndex: nextNodeIndex,
               frozenNodes: nextNodes as unknown as Prisma.InputJsonValue
             }
           });
+          if (serialV1 && version.requestProtocolVersion === 2) {
+            await this.notifications?.queueInTransaction(
+              tx,
+              { ...approval, currentNodeIndex: nextNodeIndex, frozenNodes: nextNodes } as never,
+              procurement.projectId,
+              procurement.code
+            );
+          }
           await this.recordReviewAudit(tx, actorUserId, version.id, procurement.id, input.decision, approvedRoleKey);
           return this.applicationReadModel(procurement, version);
         }
@@ -1178,7 +1240,7 @@ export class SpotProcurementApplicationService {
           )
         ) {
           throw new ForbiddenException(
-            "只有采购经办人或本项目财务人员可以发起异常终止"
+            "只有采购经办人或物资主管可以发起异常终止"
           );
         }
         await this.requireActualPayment(tx, procurement.id);

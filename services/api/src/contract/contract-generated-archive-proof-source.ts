@@ -31,7 +31,7 @@ async function readScope(tx: Prisma.TransactionClient, candidate: GeneratedArchi
   if (rounds.length !== 1 || tasks.length !== 1) return null;
   const [round] = rounds, [task] = tasks;
   const snapshot = contractRoundSubmissionSnapshot(round.frozenNodes);
-  if (round.id !== candidate.approvalInstanceId || round.status !== "approved" || activeApprovalNodeIndexes(round.frozenNodes, 0).length
+  if (round.id !== candidate.approvalInstanceId || round.status !== "approved" || activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).length
     || task.id !== candidate.sealTaskId || task.approvalInstanceId !== round.id || task.handlerUserId !== round.applicantUserId
     || !task.approvedAt || !task.approvedByUserId || !snapshot || !isDeepStrictEqual(version.readinessSnapshot, snapshot)
     || snapshot.contractVersionId !== version.id || snapshot.documentContentRevision !== version.documentContentRevision

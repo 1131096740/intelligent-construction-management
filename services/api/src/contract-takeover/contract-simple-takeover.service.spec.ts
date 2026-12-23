@@ -250,7 +250,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     const service = module.get(ContractSimpleTakeoverService);
     const result = await service.submitReview("takeover-1", "staff-1");
 
-    expect(result.takeover.takeoverStatus).toBe("pending_finance");
+    expect(result.takeover.takeoverStatus).toBe("pending_cashier");
     expect(sendSms).not.toHaveBeenCalled();
     expect(queueDuty).toHaveBeenCalledTimes(1);
     expect(queueDuty).toHaveBeenCalledWith(
@@ -260,7 +260,8 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         reviewKind: "contract_simple_takeover_finance",
         businessId: "takeover-1",
         recipientUserIds: ["finance-1"],
-        actorUserId: "staff-1"
+        actorUserId: "staff-1",
+        stage: "cashier"
       })
     );
   });
@@ -1431,32 +1432,43 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       }
     });
 
-    // 1. finance_staff sees canFinanceReview=true on get() and can financeConfirm + financeReject
+    // 1. finance_staff sees canCashierFill=true (and canFinanceReview=false) on pending_cashier, submits opening paid (locks settled), and notifies finance_director
     const confirmTx = makeCashierTx();
+    confirmTx.contractTakeover.findUnique.mockResolvedValue({
+      ...baseTakeover,
+      takeoverStatus: "pending_cashier",
+      historicalSettledCents: 6_000_000n,
+      historicalPaidCents: 0n
+    });
     const { service: cashierService } = await buildService(confirmTx, { roles: ["finance_staff"] });
     const beforeSnap = await cashierService.get("takeover-cashier-1", "cashier-1");
-    expect(beforeSnap.canFinanceReview).toBe(true);
+    expect(beforeSnap.canCashierFill).toBe(true);
+    expect(beforeSnap.canFinanceReview).toBe(false);
 
-    const confirmed = await cashierService.financeConfirm("takeover-cashier-1", "cashier-1", {
-      historicalSettledYuan: 60_000,
+    const submitted = await cashierService.cashierSubmit("takeover-cashier-1", "cashier-1", {
       historicalPaidYuan: 40_000,
-      confirmationPassword: "pw"
+      note: "已核对银行流水",
+      password: "pw"
     });
-    expect(confirmed.takeover.takeoverStatus).toBe("pending_review");
+    expect(submitted.takeover.takeoverStatus).toBe("pending_finance_review");
     expect(confirmTx.contractTakeover.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          takeoverStatus: "pending_review",
-          historicalSettledCents: 6_000_000n,
+          takeoverStatus: "pending_finance_review",
           historicalPaidCents: 4_000_000n,
-          historicalBalanceConfirmedByUserId: "cashier-1"
+          cashierFilledByUserId: "cashier-1",
+          cashierNote: "已核对银行流水"
         })
       })
     );
 
     const rejectTx = makeCashierTx();
+    rejectTx.contractTakeover.findUnique.mockResolvedValue({
+      ...baseTakeover,
+      takeoverStatus: "pending_cashier"
+    });
     const { service: cashierRejectService } = await buildService(rejectTx, { roles: ["finance_staff"] });
-    const rejected = await cashierRejectService.financeReject("takeover-cashier-1", "cashier-1", "期初金额凭证不完整");
+    const rejected = await cashierRejectService.cashierReject("takeover-cashier-1", "cashier-1", "期初金额凭证不完整");
     expect(rejected.takeover.takeoverStatus).toBe("returned");
     expect(rejectTx.contractTakeover.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1464,12 +1476,16 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       })
     );
 
-    // 2. submitReview queries both finance_accountant & finance_staff and sends deduplicated SMS to both
+    // 2. submitReview notifies ONLY finance_staff (cashier), never finance_accountant
     const submitTx = makeCashierTx();
     submitTx.contractTakeover.findUnique.mockResolvedValue({
       ...baseTakeover,
       takeoverStatus: "draft"
     });
+    submitTx.userPosition.findMany.mockResolvedValue([{ userId: "cashier-1" }]);
+    submitTx.user.findMany.mockResolvedValue([
+      { id: "cashier-1", name: "梁昆艳", phone: "13800001006" }
+    ]);
     const queueDuty = jest.fn().mockResolvedValue(true);
     const afterCommit = jest.fn().mockResolvedValue(undefined);
     const submitModule = await Test.createTestingModule({
@@ -1498,11 +1514,11 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     await submitService.submitReview("takeover-cashier-1", "staff-1");
 
     expect(submitTx.position.findMany).toHaveBeenCalledWith({
-      where: { key: { in: ["finance_accountant", "finance_staff"] } },
+      where: { key: { in: ["finance_staff"] } },
       select: { id: true }
     });
     expect(submitTx.user.findMany).toHaveBeenCalledWith({
-      where: { id: { in: ["accountant-1", "cashier-1"] }, isActive: true },
+      where: { id: { in: ["cashier-1"] }, isActive: true },
       select: { id: true, name: true, phone: true }
     });
     expect(sendSms).not.toHaveBeenCalled();
@@ -1513,8 +1529,9 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         domain: "fund_ledger",
         reviewKind: "contract_simple_takeover_finance",
         businessId: "takeover-cashier-1",
-        recipientUserIds: ["accountant-1", "cashier-1"],
-        actorUserId: "staff-1"
+        recipientUserIds: ["cashier-1"],
+        actorUserId: "staff-1",
+        stage: "cashier"
       })
     );
   });
@@ -1597,8 +1614,8 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       wrongStatusSvc.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" })
     ).rejects.toThrow("不在待复核状态");
     await expect(
-      wrongStatusSvc.financeConfirm("takeover-1", "director-1", { historicalSettledYuan: 0, historicalPaidYuan: 0, confirmationPassword: "pw" })
-    ).rejects.toThrow("不在待财务核对状态");
+      wrongStatusSvc.financeConfirm("takeover-1", "director-1", { confirmationPassword: "pw" })
+    ).rejects.toThrow("不在待财务主管复核状态");
     expect(wrongStatusAuth.confirmPassword).not.toHaveBeenCalled();
 
     const approveTx = makeApproveTx({});
@@ -1836,5 +1853,297 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         }
       })
     ).rejects.toThrow("自营总包项目无外部施工企业，不支持表外或对上合同接管");
+  });
+
+  describe("4-step serial cashier/finance-director split (#416)", () => {
+    function makeSerialTx(overrides: Record<string, unknown> = {}) {
+      const takeover = {
+        id: "tk-serial-1",
+        projectId: "proj-1",
+        contractId: "contract-serial-1",
+        contractVersionId: "version-serial-1",
+        paymentTermsVersionId: "terms-serial-1",
+        takeoverStatus: "pending_cashier",
+        createdByUserId: "staff-1",
+        submittedByUserId: "staff-1",
+        submittedAt: new Date("2026-12-23T01:00:00Z"),
+        signedAt: new Date("2026-06-01T00:00:00Z"),
+        historicalSettledCents: 5_000_000n,
+        historicalPaidCents: 0n,
+        historicalAdvancePaidCents: 0n,
+        cashierFilledByUserId: null as string | null,
+        cashierFilledAt: null as Date | null,
+        cashierNote: null as string | null,
+        historicalBalanceConfirmedByUserId: null as string | null,
+        historicalBalanceConfirmedAt: null as Date | null,
+        financeReviewNote: null as string | null,
+        historicalInitialSettlementId: null,
+        reviewComment: null as string | null,
+        confirmedAt: null,
+        activatedAt: null,
+        abandonedAt: null,
+        abandonReason: null,
+        createdAt: new Date("2026-12-23T00:00:00Z"),
+        updatedAt: new Date("2026-12-23T01:00:00Z"),
+        ...overrides
+      };
+      const contract = {
+        id: "contract-serial-1",
+        projectId: "proj-1",
+        code: null,
+        temporaryCode: "HT-TK-SERIAL",
+        name: "历史分包合同",
+        contractTypeKey: "labor_subcontract",
+        counterparty: "劳务公司乙",
+        companyEntityName: "我方公司甲",
+        source: "historical_takeover"
+      };
+      const version = {
+        id: "version-serial-1",
+        contractId: "contract-serial-1",
+        versionNo: 1,
+        status: "draft",
+        draftRevision: 1,
+        amountCents: 10_000_000n,
+        amountYuan: new Prisma.Decimal("100000"),
+        amountLimitType: "capped",
+        signingSubjectType: "our_company",
+        settlementMode: "settlement_required",
+        draftData: {
+          simpleForm: {
+            contractName: "历史分包合同",
+            contractTypeKey: "labor_subcontract",
+            contractRelationship: "in_ledger",
+            partyA: { name: "我方公司甲" },
+            partyB: { name: "劳务公司乙" },
+            amountYuan: 100_000,
+            signDate: "2026-06-01"
+          },
+          simpleTakeover: {
+            entry: "simple_takeover",
+            historicalSettledYuan: 50_000,
+            historicalPaidYuan: 0,
+            signedScanIds: ["scan-1"],
+            originalContractTypeKey: "labor_subcontract"
+          }
+        }
+      };
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: takeover.id }]),
+        contractTakeover: {
+          findUnique: jest.fn().mockImplementation(async () => ({ ...takeover })),
+          update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+            Object.assign(takeover, data);
+            return { ...takeover };
+          })
+        },
+        contract: { findUnique: jest.fn().mockResolvedValue({ ...contract }) },
+        contractVersion: {
+          findUnique: jest.fn().mockImplementation(async () => ({ ...version })),
+          update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+            Object.assign(version, data);
+            return { ...version };
+          })
+        },
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "proj-1",
+            name: "测试项目",
+            isActive: true,
+            contractingMode: "external_construction_enterprise"
+          })
+        },
+        fileObject: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "scan-1", originalName: "扫描件.pdf", mimeType: "application/pdf", sizeBytes: 1024, createdAt: new Date("2026-12-23T00:00:00Z") }
+          ])
+        },
+        position: {
+          findUnique: jest.fn().mockResolvedValue({ id: "pos-contract-dir" }),
+          findMany: jest.fn().mockResolvedValue([{ id: "pos-role" }])
+        },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([{ userId: "target-user-1" }])
+        },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        user: {
+          findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id: string } }) => ({
+            name: where.id === "cashier-1" ? "出纳张" : where.id === "fin-dir-1" ? "财务主管李" : "用户"
+          })),
+          findMany: jest.fn().mockResolvedValue([{ id: "target-user-1", name: "办理人", phone: "13800001001" }])
+        }
+      };
+      return { tx, takeover, version };
+    }
+
+    it("rejects non-zero historicalPaidYuan from contract_staff on create and save", async () => {
+      const { tx } = makeSerialTx({ takeoverStatus: "draft" });
+      const { service } = await buildService(tx, { roles: ["contract_staff"] });
+
+      await expect(
+        service.create("staff-1", {
+          projectId: "proj-1",
+          form: { contractName: "历史分包合同", amountYuan: 100_000 },
+          historicalSettledYuan: 50_000,
+          historicalPaidYuan: 10_000
+        })
+      ).rejects.toThrow("合同经办人不可填写期初已付/已收金额");
+
+      await expect(
+        service.save("tk-serial-1", "staff-1", {
+          form: { contractName: "历史分包合同", amountYuan: 100_000 },
+          historicalSettledYuan: 50_000,
+          historicalPaidYuan: 1
+        })
+      ).rejects.toThrow("合同经办人不可填写期初已付/已收金额");
+    });
+
+    it("allows cashier explicit 0 yuan confirmation, blocks settled tampering, blocks finance_director/accountant from cashierSubmit, and requires cashierFilledAt for financeConfirm", async () => {
+      const { tx } = makeSerialTx({ takeoverStatus: "pending_cashier" });
+
+      // finance_director and finance_accountant cannot call cashierSubmit
+      const { service: finDirSvc } = await buildService(tx, { roles: ["finance_director"] });
+      await expect(
+        finDirSvc.cashierSubmit("tk-serial-1", "fin-dir-1", { historicalPaidYuan: 0, password: "pw" })
+      ).rejects.toThrow(ForbiddenException);
+
+      const { service: acctSvc } = await buildService(tx, { roles: ["finance_accountant"] });
+      await expect(
+        acctSvc.cashierSubmit("tk-serial-1", "acct-1", { historicalPaidYuan: 0, password: "pw" })
+      ).rejects.toThrow(ForbiddenException);
+
+      // cashier cannot tamper with historicalSettledYuan
+      const { service: cashierSvc } = await buildService(tx, { roles: ["finance_staff"] });
+      await expect(
+        cashierSvc.cashierSubmit("tk-serial-1", "cashier-1", {
+          historicalSettledYuan: 99_999,
+          historicalPaidYuan: 0,
+          password: "pw"
+        })
+      ).rejects.toThrow("不可修改历史已结算金额");
+
+      // cashier explicitly submits 0 yuan -> sets cashierFilledAt and advances to pending_finance_review
+      const afterCashier = await cashierSvc.cashierSubmit("tk-serial-1", "cashier-1", {
+        historicalPaidYuan: 0,
+        note: "核查流水确认接管前未付款",
+        password: "pw"
+      });
+      expect(afterCashier.takeover.takeoverStatus).toBe("pending_finance_review");
+      expect(afterCashier.takeover.historicalPaidYuan).toBe(0);
+      expect(afterCashier.takeover.cashierFilledByName).toBe("出纳张");
+      expect(afterCashier.takeover.cashierFilledAt).not.toBeNull();
+      expect(afterCashier.takeover.cashierNote).toBe("核查流水确认接管前未付款");
+      expect(afterCashier.canCashierFill).toBe(false);
+
+      // finance_staff and finance_accountant cannot call financeConfirm
+      await expect(
+        cashierSvc.financeConfirm("tk-serial-1", "cashier-1", { password: "pw" })
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        acctSvc.financeConfirm("tk-serial-1", "acct-1", { password: "pw" })
+      ).rejects.toThrow(ForbiddenException);
+
+      // finance_director cannot tamper with amounts in financeConfirm
+      await expect(
+        finDirSvc.financeConfirm("tk-serial-1", "fin-dir-1", { historicalPaidYuan: 100, password: "pw" })
+      ).rejects.toThrow("不可修改历史结算金额或期初已付/已收金额");
+
+      // finance_director sees canFinanceReview=true and approves -> pending_review
+      const finSnap = await finDirSvc.get("tk-serial-1", "fin-dir-1");
+      expect(finSnap.canFinanceReview).toBe(true);
+      expect(finSnap.canContractReview).toBe(false);
+
+      const afterFinance = await finDirSvc.financeConfirm("tk-serial-1", "fin-dir-1", {
+        note: "期初已付 0 元核对无误",
+        password: "pw"
+      });
+      expect(afterFinance.takeover.takeoverStatus).toBe("pending_review");
+      expect(afterFinance.takeover.financeReviewedByName).toBe("财务主管李");
+      expect(afterFinance.takeover.financeReviewedAt).not.toBeNull();
+      expect(afterFinance.takeover.financeReviewNote).toBe("期初已付 0 元核对无误");
+
+      // financeConfirm fails if cashierFilledAt is missing (corrupted state guard)
+      const { tx: noCashierTx } = makeSerialTx({
+        takeoverStatus: "pending_finance_review",
+        cashierFilledAt: null
+      });
+      const { service: guardSvc } = await buildService(noCashierTx, { roles: ["finance_director"] });
+      await expect(
+        guardSvc.financeConfirm("tk-serial-1", "fin-dir-1", { password: "pw" })
+      ).rejects.toThrow("出纳尚未填写期初已付/已收金额");
+    });
+
+    it("supports targeted returns from finance_director (cashier vs applicant) and contract_director (applicant vs cashier)", async () => {
+      // 1. financeReject default returnTarget="cashier" -> pending_cashier, clears cashierFilledAt
+      const { tx: tx1, takeover: tk1 } = makeSerialTx({
+        takeoverStatus: "pending_finance_review",
+        historicalPaidCents: 3_000_000n,
+        cashierFilledByUserId: "cashier-1",
+        cashierFilledAt: new Date("2026-12-23T02:00:00Z")
+      });
+      const { service: finSvc1 } = await buildService(tx1, { roles: ["finance_director"] });
+      const res1 = await finSvc1.financeReject("tk-serial-1", "fin-dir-1", {
+        reason: "漏计一笔银行承兑付款",
+        returnTarget: "cashier"
+      });
+      expect(res1.takeover.takeoverStatus).toBe("pending_cashier");
+      expect(tk1.cashierFilledAt).toBeNull();
+      expect(tk1.reviewComment).toBe("漏计一笔银行承兑付款");
+
+      // 2. financeReject returnTarget="applicant" -> returned (needs_supplement), resets paid & cashier trace
+      const { tx: tx2, takeover: tk2 } = makeSerialTx({
+        takeoverStatus: "pending_finance_review",
+        historicalPaidCents: 3_000_000n,
+        cashierFilledByUserId: "cashier-1",
+        cashierFilledAt: new Date("2026-12-23T02:00:00Z")
+      });
+      const { service: finSvc2 } = await buildService(tx2, { roles: ["finance_director"] });
+      const res2 = await finSvc2.financeReject("tk-serial-1", "fin-dir-1", {
+        reason: "合同金额录入有误",
+        returnTarget: "applicant"
+      });
+      expect(res2.takeover.takeoverStatus).toBe("returned");
+      expect(tk2.historicalPaidCents).toBe(0n);
+      expect(tk2.cashierFilledByUserId).toBeNull();
+      expect(tk2.cashierFilledAt).toBeNull();
+
+      // 3. contract_director rejectReview returnTarget="cashier" -> pending_cashier, clears finance review & cashierFilledAt
+      const { tx: tx3, takeover: tk3 } = makeSerialTx({
+        takeoverStatus: "pending_review",
+        historicalPaidCents: 3_000_000n,
+        cashierFilledByUserId: "cashier-1",
+        cashierFilledAt: new Date("2026-12-23T02:00:00Z"),
+        historicalBalanceConfirmedByUserId: "fin-dir-1",
+        historicalBalanceConfirmedAt: new Date("2026-12-23T03:00:00Z")
+      });
+      const { service: dirSvc3 } = await buildService(tx3, { roles: ["contract_director"] });
+      const res3 = await dirSvc3.rejectReview("tk-serial-1", "dir-1", {
+        reason: "请出纳重核已付台账",
+        returnTarget: "cashier"
+      });
+      expect(res3.takeover.takeoverStatus).toBe("pending_cashier");
+      expect(tk3.cashierFilledAt).toBeNull();
+      expect(tk3.historicalBalanceConfirmedAt).toBeNull();
+
+      // 4. contract_director rejectReview default returnTarget="applicant" -> returned
+      const { tx: tx4, takeover: tk4 } = makeSerialTx({
+        takeoverStatus: "pending_review",
+        historicalPaidCents: 3_000_000n,
+        cashierFilledByUserId: "cashier-1",
+        cashierFilledAt: new Date("2026-12-23T02:00:00Z"),
+        historicalBalanceConfirmedByUserId: "fin-dir-1",
+        historicalBalanceConfirmedAt: new Date("2026-12-23T03:00:00Z")
+      });
+      const { service: dirSvc4 } = await buildService(tx4, { roles: ["contract_director"] });
+      const res4 = await dirSvc4.rejectReview("tk-serial-1", "dir-1", {
+        reason: "扫描件缺少盖章页"
+      });
+      expect(res4.takeover.takeoverStatus).toBe("returned");
+      expect(tk4.historicalPaidCents).toBe(0n);
+      expect(tk4.cashierFilledAt).toBeNull();
+      expect(tk4.historicalBalanceConfirmedAt).toBeNull();
+    });
   });
 });

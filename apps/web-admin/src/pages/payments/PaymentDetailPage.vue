@@ -377,6 +377,7 @@
                 :reject-require-confirm="true"
                 reject-confirm-text="驳回后本轮审批将终止，驳回原因会写入审批历史，确认驳回？"
                 reject-confirm-btn="确认驳回"
+                :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
                 :requires-self-review="requiresPaymentSelfReviewConfirmation"
                 @approve="confirmPaymentApprovalApprove"
                 @return="confirmPaymentApprovalReturn"
@@ -923,11 +924,11 @@
       @cancel="sensitiveAction.error = ''"
     />
     <ApprovalProgressPanel
-      v-if="!paymentReviewEnabled || activeTab === 'process' || activeTab === 'audit'"
       business-type="payment_request"
       presentation="diagram"
       :business-id="paymentDetail?.id"
       :refresh-key="`${paymentDetail?.id ?? ''}:${paymentDetail?.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail?.approvalTimeline.length ?? 0}:${paymentDetail?.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${continuousApprovalSignal}`"
+      @loaded="latestApprovalFlow = $event"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
@@ -955,6 +956,7 @@ import {
 import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
@@ -981,6 +983,7 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import { apiFetch } from "../../api/api-fetch";
 import { formatUnknownApiError } from "../../api/error-message";
+import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
 import { fetchPaymentPlanDetail } from "../../api/payment-plan.api";
 import {
   createPrivateFileDownloadTicket,
@@ -1122,6 +1125,7 @@ interface PaymentExecutionSelection {
 const auth = useAuthStore();
 const route = useRoute();
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const router = useRouter();
 const isCompact = useCompactViewport();
 
@@ -1350,9 +1354,16 @@ const paymentReviewPayeeView = computed(() =>
 const paymentReviewMatterView = computed(() =>
   paymentBaseInfoView.value.find((item) => item.label === "本次付款事项")?.value.trim() || ""
 );
-const paymentReviewNodeView = computed(() =>
-  paymentDetailHeaderView.value.currentNode
-);
+const paymentReviewNodeView = computed(() => {
+  const flow = latestApprovalFlow.value;
+  if (flow?.currentHandlerNames?.length) {
+    return flow.currentHandlerNames.join("、");
+  }
+  if (flow?.pendingRecipients?.length) {
+    return flow.pendingRecipients.map((person) => person.name).join("、");
+  }
+  return paymentDetailHeaderView.value.currentNode;
+});
 const paymentExecutionStepsView = computed(() => paymentDetail.value?.executionSteps ?? []);
 const paymentDetailHeaderView = computed(() => {
   const routeCode = String(route.params.paymentId ?? "").trim() || "-";
@@ -2279,7 +2290,9 @@ async function completePaymentReview(
   actionMessage.value =
     context.decision === "approve"
       ? parallelPaymentReview.value ? "当前岗位审批已提交。" : "付款审批已通过，当前仅进入已批待付。"
-      : context.decision === "return_to_applicant" ? "付款申请已退回修改。" : "付款审批已驳回。";
+      : context.decision === "return_to_previous"
+        ? "付款申请已退回上一审批节点重审。"
+        : context.decision === "return_to_applicant" ? "付款申请已退回修改。" : "付款审批已驳回。";
   continuousApprovalSignal.value += 1;
   await reloadPaymentDetail();
 }
@@ -2325,13 +2338,13 @@ function confirmPaymentApprovalApprove(payload: JgInlineApprovalActionPayload) {
 
 function confirmPaymentApprovalReject(payload: JgInlineApprovalActionPayload) {
   return executePaymentApprovalReviewAction({
-    decision: "reject",
+    decision: resolveInlineApprovalReturnDecision("reject", payload.returnTarget),
     capture: () =>
-      capturePaymentReviewContext("reject", payload),
+      capturePaymentReviewContext(resolveInlineApprovalReturnDecision("reject", payload.returnTarget), payload),
     preflight: (context) =>
       preparePaymentApprovalReviewAction({
         ...context,
-        decision: "reject",
+        decision: resolveInlineApprovalReturnDecision("reject", payload.returnTarget),
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,
@@ -2343,13 +2356,13 @@ function confirmPaymentApprovalReject(payload: JgInlineApprovalActionPayload) {
 
 function confirmPaymentApprovalReturn(payload: JgInlineApprovalActionPayload) {
   return executePaymentApprovalReviewAction({
-    decision: "return_to_applicant",
+    decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
     capture: () =>
-      capturePaymentReviewContext("return_to_applicant", payload),
+      capturePaymentReviewContext(resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget), payload),
     preflight: (context) =>
       preparePaymentApprovalReviewAction({
         ...context,
-        decision: "return_to_applicant",
+        decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,

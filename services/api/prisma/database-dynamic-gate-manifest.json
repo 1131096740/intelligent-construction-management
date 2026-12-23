@@ -3,9 +3,9 @@
   "id": "jiangkong-local-postgresql16-pending-dynamic-gate",
   "description": "Current RUN_* gated database test inventory and the disposable local PostgreSQL 16 runners that can execute a verified subset.",
   "migrationBaseline": {
-    "expectedDirectoryCount": 415,
-    "terminalMigration": "20261222170000_other_contract_unification",
-    "terminalMigrationChecksum": "d836a9e57fc0d80d8277a1ae7aa77ee2cb1e09c7df5f769ed0e134d319102e02",
+    "expectedDirectoryCount": 417,
+    "terminalMigration": "20261223010000_serial_approval_triggers_alignment",
+    "terminalMigrationChecksum": "7da8b1591c5a80e73e918f8a39786e7cb8103ff98db29a99fe60ddbf3df1aca5",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

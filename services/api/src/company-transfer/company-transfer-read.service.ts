@@ -1,4 +1,4 @@
-import { isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { resolvePendingHandlersForInstances } from "../approval/pending-handler-display";
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 import { approvalEvidenceMetadata } from "../approval/approval-evidence";
@@ -228,16 +228,24 @@ return this.prisma.$transaction(async tx => {
         const parties = r.frozenParties as { source: { name: string }; destination: { name: string } };
         const approval = r.approvalInstanceId ? approvalById.get(r.approvalInstanceId) : undefined;
         const identity = approval ? resolveApprovalReviewIdentity({ node: (approval.frozenNodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: global as RoleKey[] }) : null;
-        const v1Parallel = !isV2 && !!approval && r.requiresParallelRepaymentApproval && isParallelApprovalRound(approval.frozenNodes);
-        const v2Parallel = isV2 && !!approval && isParallelApprovalRound(approval.frozenNodes);
+        const v1Parallel = !isV2 && !!approval && r.requiresParallelRepaymentApproval && (isParallelApprovalRound(approval.frozenNodes) || isSerialApprovalRound(approval.frozenNodes));
+        const v2Parallel = isV2 && !!approval && (isParallelApprovalRound(approval.frozenNodes) || isSerialApprovalRound(approval.frozenNodes));
         const parallel = v1Parallel || v2Parallel;
-        const approvalDuties = v2Parallel && r.status === "submitted" && approval?.status === "in_progress" && isParallelApprovalRound(approval.frozenNodes)
-          ? (await companyTransferV2Approvals(tx, actor, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex))
+        const approvalDuties = v2Parallel && r.status === "submitted" && approval?.status === "in_progress"
+          ? (await companyTransferV2Approvals(tx, actor, r.applicantUserId, approval.frozenNodes as Record<string, unknown>[], approval.currentNodeIndex))
             .map(({ nodeIndex, roleKeys, requiresSelfPassword }) => ({ nodeIndex, roleKeys, requiresSelfPassword }))
-          : v1Parallel && r.status === "submitted" && approval?.status === "in_progress" && isParallelApprovalRound(approval.frozenNodes) && r.sourceProjectId
-            ? (await companyRepaymentApprovals(tx, this.visibility, actor, r.sourceProjectId, r.applicantUserId, approval.frozenNodes, approval.currentNodeIndex))
+          : v1Parallel && r.status === "submitted" && approval?.status === "in_progress" && r.sourceProjectId
+            ? (await companyRepaymentApprovals(tx, this.visibility, actor, r.sourceProjectId, r.applicantUserId, approval.frozenNodes as Record<string, unknown>[], approval.currentNodeIndex))
               .map(({nodeIndex, roleKeys, requiresSelfPassword}) => ({nodeIndex, roleKeys, requiresSelfPassword}))
             : [];
+        const chainApproverRead = Boolean(
+          approval &&
+          Array.isArray(approval.frozenNodes) &&
+          approval.frozenNodes.some((node) => {
+            const rks = (node as { roleKeys?: unknown })?.roleKeys;
+            return Array.isArray(rks) && rks.some((rk) => typeof rk === "string" && global.includes(rk));
+          })
+        );
         const canReconcile = finance || [r.sourceProjectId, r.destinationProjectId].every(p => !!p && (scopes.get(p) ?? []).some(role => ["finance_staff", "finance_director"].includes(role)));
         const scopedComprehensive = v1Parallel && comprehensive && !!r.sourceProjectId && visibleSet.has(r.sourceProjectId);
         const remainingV2Cents = r.amountCents > v2Totals.confirmed ? r.amountCents - v2Totals.confirmed : 0n;
@@ -247,7 +255,7 @@ return this.prisma.$transaction(async tx => {
           : null;
         const canReverseRegistered = isV2 && global.includes("finance_director") && ownRegExecs.some(exec => exec.status === "confirmed");
         const canExecute = isV2 ? canExecuteRegistered : (canReconcile || scopedComprehensive);
-        const canReadEvidence = all || canReconcile || approvalDuties.length > 0 ||
+        const canReadEvidence = all || canReconcile || approvalDuties.length > 0 || chainApproverRead || r.applicantUserId === actor ||
           scopedComprehensive && (r.status === "approved" || r.applicantUserId === actor);
         const repaymentDebtorCompanyId = r.repaymentDebtorCompanyId ?? r.sourceCompanyId;
         const onBehalfRepayment = r.kind === "repayment" && repaymentDebtorCompanyId !== r.sourceCompanyId;

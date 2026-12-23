@@ -211,7 +211,7 @@ function pendingSerialApprovalEvidence<T extends ApprovalEvidenceAction>(
   for (const log of logs) {
     if (["submit", "resubmit", "payer_changed_reapproval"].includes(log.action)) {
       approvals.length = 0;
-    } else if (log.action === "reject_previous") {
+    } else if (log.action === "reject_previous" || log.action === "return_to_previous") {
       if (approvals.length > 0) approvals.pop();
     } else if (["reject", "return_to_applicant", "withdraw", "terminate", "void", "abandon"].includes(log.action)) {
       approvals.length = 0;

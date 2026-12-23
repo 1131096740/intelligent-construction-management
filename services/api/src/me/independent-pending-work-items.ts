@@ -148,12 +148,11 @@ export async function independentPendingWorkItems(
   ]);
   const financeDirectorProjects = projectIdsWithAnyRole(scopes, ["finance_director"]);
   const financeConfirmProjects = projectIdsWithAnyRole(scopes, [
-    "finance_accountant",
     "finance_director"
   ]);
   const financeDirectorProjectSet = new Set(financeDirectorProjects);
   const contractDirectorProjectSet = new Set(contractDirectorProjects);
-  const budgetStaffProjects = projectIdsWithAnyRole(scopes, ["budget_staff"]);
+  const budgetStaffProjects = projectIdsWithAnyRole(scopes, ["contract_director"]);
   const projectManagerProjects = projectIdsWithAnyRole(scopes, ["project_manager"]);
   const disputeAttestProjects = projectIdsWithAnyRole(scopes, [
     "project_manager",
@@ -816,8 +815,8 @@ export async function independentPendingWorkItems(
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents),
-            currentNode: "预算岗确认",
-            nextAction: mode === "started" ? "等待预算岗确认" : "核对结算信息依据并确认",
+            currentNode: "合同主管确认",
+            nextAction: mode === "started" ? "等待合同主管确认" : "核对结算信息依据并确认",
             targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
@@ -972,8 +971,8 @@ export async function independentPendingWorkItems(
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.approvedAmountCents),
-            currentNode: "预算岗确认",
-            nextAction: mode === "started" ? "等待预算岗确认" : "核对上游结算并确认",
+            currentNode: "合同主管确认",
+            nextAction: mode === "started" ? "等待合同主管确认" : "核对上游结算并确认",
             targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
@@ -2106,10 +2105,10 @@ export async function independentPendingWorkItems(
       }
     },
 
-    // 18. 4 Template publication reviews (status: "submitted" -> global contract_director [+ super_admin for settlement_template])
+    // 18. 4 Template publication reviews (status: "submitted" -> global contract_director only; super_admin excluded)
     async () => {
       const canReviewContractTemplates = hasGlobal("contract_director");
-      const canReviewSettlementTemplates = canReviewContractTemplates || isSuperAdmin;
+      const canReviewSettlementTemplates = canReviewContractTemplates;
       if (mode === "pending" && !canReviewContractTemplates && !canReviewSettlementTemplates) return;
 
       if ((mode === "started" || canReviewContractTemplates) && hasFindMany(prisma, "contractBusinessTemplateVersion")) {

@@ -41,13 +41,15 @@ describe("historical takeover multipart HTTP upload", () => {
     return { status: response.status, body: await response.json() as unknown };
   }
 
-  it.each([undefined, "a43073f9-9731-4d71-9498-b9727344dbd4"])("accepts valid PDF with optional retry key %s", async (key) => {
-    expect(await upload(key ? { idempotencyKey: key } : {})).toEqual({ status: 201, body: { id: "uploaded-evidence" } });
-    expect(uploadPrivateFile).toHaveBeenCalledWith(expect.objectContaining({
-      originalName: "历史合同.pdf", mimeType: "application/pdf", sizeBytes: pdf.length,
-      uploadedByUserId: "test-contract-staff", buffer: Buffer.from(pdf),
-      ...(key ? { idempotencyKey: key } : {})
-    }));
+  it.each([undefined, "a43073f9-9731-4d71-9498-b9727344dbd4"])("rejects legacy multipart upload with 410 Gone (retry key %s)", async (key) => {
+    expect(await upload(key ? { idempotencyKey: key } : {})).toMatchObject({
+      status: 410,
+      body: {
+        statusCode: 410,
+        message: expect.stringContaining("/contract-takeovers/simple")
+      }
+    });
+    expect(uploadPrivateFile).not.toHaveBeenCalled();
   });
 
   it.each<Record<string, string>>([{ idempotencyKey: "not-a-uuid" }, { uploadedByUserId: "another-user" }])("rejects invalid metadata before storage", async (fields) => {
@@ -55,8 +57,14 @@ describe("historical takeover multipart HTTP upload", () => {
     expect(uploadPrivateFile).not.toHaveBeenCalled();
   });
 
-  it("returns an actionable missing-file error without storage", async () => {
-    expect(await upload({}, false)).toMatchObject({ status: 400, body: { message: "请选择要上传的资料文件" } });
+  it("rejects missing-file legacy upload with 410 Gone without storage", async () => {
+    expect(await upload({}, false)).toMatchObject({
+      status: 410,
+      body: {
+        statusCode: 410,
+        message: expect.stringContaining("/contract-takeovers/simple")
+      }
+    });
     expect(uploadPrivateFile).not.toHaveBeenCalled();
   });
 });

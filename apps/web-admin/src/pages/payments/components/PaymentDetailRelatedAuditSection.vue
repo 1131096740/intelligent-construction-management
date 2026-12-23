@@ -36,8 +36,8 @@
     <section class="content-panel">
       <header class="section-heading">
         <div>
-          <h2>审批与办理时间线</h2>
-          <p>这里展示当前付款详情返回的时间线；全量安全审计请进入审计台账。</p>
+          <h2>安全审计记录</h2>
+          <p>审批节点与审批记录已统一展示在页面底部流程图；全量安全审计请进入审计台账。</p>
         </div>
         <JgBusinessRecordLink
           :new-tab="true"
@@ -46,14 +46,12 @@
           label="打开审计台账"
         />
       </header>
-      <ApprovalTimeline :items="approvalTimeline" />
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
 import type { PaymentLifecycleDetailReadModel } from "../../../api/core-flow-read.api";
-import ApprovalTimeline from "../../../components/ApprovalTimeline.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 

@@ -44,6 +44,7 @@ import {
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -1297,6 +1298,13 @@ onMounted(loadProjects);
         </div>
       </div>
     </section>
+
+    <ApprovalProgressPanel
+      v-if="detail?.id"
+      :business-type="scopeKind === 'company' ? 'company_history_expense_batch' : 'operating_takeover_batch'"
+      :business-id="detail.id"
+      :refresh-key="`${scopeKind}:${detail.id}:${detail.status}:${detail.revision ?? ''}`"
+    />
 
     <t-dialog v-model:visible="correctionDialog" header="更正已入账历史费用" :confirm-btn="{ loading: actionLoading }" @confirm="submitCorrection">
       <t-alert v-if="correctionError" theme="error" :message="correctionError" />

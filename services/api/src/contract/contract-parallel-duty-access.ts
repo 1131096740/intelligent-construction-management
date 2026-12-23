@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { task12NativeApprovalAssignments, task12NativeSealAssignments } from "../file/task12-native-review-readiness";
 import { loadProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-delegations";
@@ -27,7 +27,7 @@ export async function hasActiveContractGlobalRole(tx: Prisma.TransactionClient, 
 
 /** One immutable owner per round; never reconstruct history from current Version. */
 export function contractRoundSubmissionSnapshot(nodes: unknown): Record<string, unknown> | null {
-  if (!isParallelApprovalRound(nodes) || nodes.slice(1).some(node => "submissionSnapshot" in node)) return null;
+  if ((!isParallelApprovalRound(nodes) && !isSerialApprovalRound(nodes)) || nodes.slice(1).some(node => "submissionSnapshot" in node)) return null;
   const snapshot = nodes[0].submissionSnapshot;
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
   const value = snapshot as Record<string, unknown>;
@@ -86,7 +86,7 @@ function frozenContractDutyRoleScope(node: Record<string, unknown>, role: RoleKe
 }
 
 export function pendingContractApprovalFormHasReaderRole(nodes: unknown, scopes?: ApprovalActorRoleScopes, actorUserId?: string) {
-  if (!scopes || !isParallelApprovalRound(nodes)) return false;
+  if (!scopes || (!isParallelApprovalRound(nodes) && !isSerialApprovalRound(nodes))) return false;
   if (isLegacyContractParallelRound(nodes)) {
     if (!actorUserId || scopes.globalRoleKeys.includes("super_admin")) return false;
     const actorRoleKeys = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
@@ -113,7 +113,7 @@ export function pendingContractApprovalFormHasReaderRole(nodes: unknown, scopes?
 export async function contractParallelDutyIdentity(tx: Prisma.TransactionClient, round: {
   id: string; status: string; currentNodeIndex: number; frozenNodes: unknown;
 }, projectId: string, actorUserId: string, nodeIndex: number, lockAssignments = true) {
-  if (round.status !== "in_progress" || !isParallelApprovalRound(round.frozenNodes) || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(nodeIndex)) return null;
+  if (round.status !== "in_progress" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(nodeIndex)) return null;
   const node = round.frozenNodes[nodeIndex];
   const approved = Array.isArray(node.approvedRoleKeys) ? node.approvedRoleKeys : [];
   const pending = (node.roleKeys as RoleKey[]).filter(role => !approved.includes(role));

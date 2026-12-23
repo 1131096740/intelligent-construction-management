@@ -747,7 +747,7 @@ function contractApprovalReviewActionPayload(
 ): ReviewContractApprovalPayload {
   if (
     context.decision !== decision ||
-    (decision === "reject" && !context.comment) ||
+    (decision !== "approve" && !context.comment) ||
     (context.requiresSelfReviewConfirmation &&
       (!context.selfReviewReason ||
         !context.confirmationPassword?.trim())) ||
@@ -830,10 +830,10 @@ function normalizeContractApprovalReviewAction(
     input.operationId < 1 ||
     !Number.isInteger(input.expectedNodeIndex) ||
     input.expectedNodeIndex < 0 ||
-    (input.decision !== "approve" && input.decision !== "reject") ||
+    !["approve", "reject", "return_to_applicant", "return_to_previous"].includes(input.decision) ||
     typeof input.requiresSelfReviewConfirmation !== "boolean" ||
     typeof input.ownerContractRiskConfirmed !== "boolean" ||
-    (input.decision === "reject" && !comment) ||
+    (input.decision !== "approve" && !comment) ||
     (input.requiresSelfReviewConfirmation &&
       (!selfReviewReason || !confirmationPassword?.trim())) ||
     (input.decision === "approve" &&

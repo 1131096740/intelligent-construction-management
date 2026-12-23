@@ -2,7 +2,7 @@ import { ForbiddenException } from "@nestjs/common";
 import { Prisma, type GeneralProcurement } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-delegations";
 
 export const GENERAL_REQUEST_DUTY_RESOURCE = "general_procurement_approval_duty";
@@ -59,8 +59,8 @@ async function lockCurrentAuthority(tx: Prisma.TransactionClient, userId: string
 }
 export async function generalRequestDutyIdentity(tx: Prisma.TransactionClient, visibility: ProjectVisibilityService,
   row: Pick<GeneralProcurement, "projectId" | "scope">, round: { id: string; frozenNodes: unknown; currentNodeIndex: number }, index: number, actorUserId: string, delegated = true, lock = false) {
-  if (!isParallelApprovalRound(round.frozenNodes) || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(index)) return null;
-  const node = round.frozenNodes[index];
+  if ((!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(index)) return null;
+  const node = (round.frozenNodes as Array<Record<string, unknown>>)[index];
   const roles = node.roleKeys as RoleKey[];
   const currentActor = async (userId: string) => {
     if (lock) await lockCurrentAuthority(tx, userId, row.projectId);

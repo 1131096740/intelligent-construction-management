@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 332 条 |
+| Controller 源码路由 | 已扫描 334 条 |
 | Web API 请求 | 已扫描 160 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1042 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1044 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -18,7 +18,7 @@
 | --- | ---: |
 | matched | 83 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 239 |
+| backend_without_frontend | 241 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -165,6 +165,8 @@
 | POST | `/contract-takeovers/simple/:param/approve-review` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/bill/export-xlsx` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/bill/import-xlsx` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/cashier-reject` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/cashier-submit` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/files` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | DELETE | `/contract-takeovers/simple/:param/files/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-takeovers/simple/:param/files/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |

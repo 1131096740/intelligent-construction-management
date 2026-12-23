@@ -19,6 +19,7 @@ import {
 } from "../../api/fund-account-cash-return.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionButton from "../../components/JgActionButton.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -559,6 +560,12 @@ onMounted(load);
       :secondary-disabled="busy"
       @primary="openConfirmDialog"
       @secondary="openReturnDialog"
+    />
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="project_cash_return"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.revision}`"
     />
   </JgActionPageShell>
 </template>

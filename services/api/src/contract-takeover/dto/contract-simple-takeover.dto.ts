@@ -1,4 +1,4 @@
-import { IsArray, IsOptional, IsString, MaxLength } from "class-validator";
+import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validator";
 import {
   ExportSimpleBillDto,
   SimpleContractMutationBaseDto
@@ -56,14 +56,19 @@ export class SaveSimpleTakeoverDto extends SimpleContractMutationBaseDto {
 
 export class ExportSimpleTakeoverBillDto extends ExportSimpleBillDto {}
 
-export class FinanceConfirmSimpleTakeoverDto {
-  @IsOptional()
-  @IsStringOrNumber({ message: "历史已结算金额格式不正确" })
-  historicalSettledYuan?: number | string | null;
+export class CashierSubmitSimpleTakeoverDto {
+  @IsStringOrNumber({ message: "期初已付/已收金额格式不正确" })
+  historicalPaidYuan!: number | string;
 
   @IsOptional()
-  @IsStringOrNumber({ message: "历史已付金额格式不正确" })
-  historicalPaidYuan?: number | string | null;
+  @IsString({ message: "出纳备注必须是文本" })
+  @MaxLength(500, { message: "出纳备注不能超过 500 字" })
+  note?: string;
+
+  @IsOptional()
+  @IsString({ message: "确认密码必须是文本" })
+  @MaxLength(256, { message: "确认密码超出长度限制" })
+  password?: string;
 
   @IsOptional()
   @IsString({ message: "确认密码必须是文本" })
@@ -74,4 +79,63 @@ export class FinanceConfirmSimpleTakeoverDto {
   @IsString({ message: "自复核说明必须是文本" })
   @MaxLength(1000, { message: "自复核说明超出长度限制" })
   selfReviewReason?: string;
+}
+
+export class CashierRejectSimpleTakeoverDto {
+  @IsString({ message: "退回原因必须为文本" })
+  @IsNotEmpty({ message: "请填写退回原因" })
+  @MaxLength(1000, { message: "退回原因不能超过 1000 字" })
+  reason!: string;
+}
+
+export class FinanceConfirmSimpleTakeoverDto {
+  @IsOptional()
+  @IsStringOrNumber({ message: "历史已结算金额格式不正确" })
+  historicalSettledYuan?: number | string | null;
+
+  @IsOptional()
+  @IsStringOrNumber({ message: "历史已付金额格式不正确" })
+  historicalPaidYuan?: number | string | null;
+
+  @IsOptional()
+  @IsString({ message: "财务主管复核备注必须是文本" })
+  @MaxLength(500, { message: "财务主管复核备注不能超过 500 字" })
+  note?: string;
+
+  @IsOptional()
+  @IsString({ message: "确认密码必须是文本" })
+  @MaxLength(256, { message: "确认密码超出长度限制" })
+  password?: string;
+
+  @IsOptional()
+  @IsString({ message: "确认密码必须是文本" })
+  @MaxLength(256, { message: "确认密码超出长度限制" })
+  confirmationPassword?: string;
+
+  @IsOptional()
+  @IsString({ message: "自复核说明必须是文本" })
+  @MaxLength(1000, { message: "自复核说明超出长度限制" })
+  selfReviewReason?: string;
+}
+
+export class FinanceRejectSimpleTakeoverDto {
+  @IsString({ message: "退回原因必须为文本" })
+  @IsNotEmpty({ message: "请填写退回原因" })
+  @MaxLength(1000, { message: "退回原因不能超过 1000 字" })
+  reason!: string;
+
+  @IsOptional()
+  @IsIn(["cashier", "applicant"], { message: "退回目标仅支持退回出纳或退回合同经办人" })
+  returnTarget?: "cashier" | "applicant";
+}
+
+export class ContractReviewRejectSimpleTakeoverDto {
+  @IsString({ message: "退回原因必须为文本" })
+  @IsNotEmpty({ message: "请填写退回原因" })
+  @MaxLength(1000, { message: "退回原因不能超过 1000 字" })
+  reason!: string;
+
+  @IsOptional()
+  @IsIn(["applicant", "cashier"], { message: "退回目标仅支持退回合同经办人或退回出纳" })
+  returnTarget?: "applicant" | "cashier";
 }

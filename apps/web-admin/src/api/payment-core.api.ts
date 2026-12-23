@@ -869,7 +869,7 @@ function normalizePaymentApprovalReviewAction(
     input.operationId < 1 ||
     !Number.isInteger(input.expectedNodeIndex) ||
     input.expectedNodeIndex < 0 ||
-    !["approve", "reject", "return_to_applicant"].includes(input.decision) ||
+    !["approve", "reject", "return_to_applicant", "return_to_previous"].includes(input.decision) ||
     (approvedAmountCents !== undefined &&
       !/^(?:0|[1-9]\d*)$/.test(approvedAmountCents)) ||
     (input.decision !== "approve" && !comment) ||

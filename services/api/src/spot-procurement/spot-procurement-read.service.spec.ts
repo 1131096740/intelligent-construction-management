@@ -1453,7 +1453,7 @@ describe("SpotProcurementReadService", () => {
 
   it("advertises abnormal termination request and confirmation from server-owned payment and role facts", async () => {
     const fixture = buildFixture();
-    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["finance_accountant"]);
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["material_staff"]);
     const service = new SpotProcurementReadService(
       fixture.prisma as never,
       fixture.visibility as never,
@@ -1463,7 +1463,7 @@ describe("SpotProcurementReadService", () => {
 
     const requestable = await service.getProcurement(
       "procurement-1",
-      "finance-1"
+      "handler-1"
     );
     expect(
       requestable.availableActions.find(
@@ -1479,6 +1479,20 @@ describe("SpotProcurementReadService", () => {
         (action) => action.key === "confirm_abnormal_termination"
       )
     ).toMatchObject({ enabled: false });
+
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["finance_accountant"]);
+    const accountantReadOnly = await service.getProcurement(
+      "procurement-1",
+      "finance-1"
+    );
+    expect(
+      accountantReadOnly.availableActions.find(
+        (action) => action.key === "request_abnormal_termination"
+      )
+    ).toMatchObject({
+      enabled: false,
+      disabledReason: "当前岗位无权执行此动作"
+    });
 
     fixture.visibility.effectiveRoleKeys.mockResolvedValue(["employee"]);
     const handlerWithoutRequiredRole = await service.getProcurement(
@@ -1685,7 +1699,7 @@ describe("SpotProcurementReadService", () => {
 
   it("keeps real-form payment invoices separate from the retired structured invoice ledger", async () => {
     const fixture = buildFixture();
-    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["finance_accountant"]);
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["finance_director"]);
     fixture.prisma.spotProcurementPayment.findUnique.mockResolvedValue(
       paymentRow({
         paymentType: "company_direct",

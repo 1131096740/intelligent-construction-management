@@ -39,7 +39,7 @@ import { resolveContractOriginators } from "./contract-originators";
 import { ReviewContractApprovalDto } from "./dto/review-contract-approval.dto";
 import { contractParallelApprovalEpoch, contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "./contract-parallel-duty-access";
 import { ConfirmContractSealV2Dto } from "./dto/contract-lifecycle-v2.dto";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { clearApprovalRoundSignatureSnapshots, snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuthService } from "../auth/auth.service";
@@ -77,19 +77,47 @@ export class ContractV2SubmissionService {
       const contract = await tx.contract.findUnique({ where: { id: version.contractId } });
       const activeRounds = await tx.approvalInstance.findMany({ where: { businessType: "contract_version", businessId: version.id, flowType: "contract.approve", status: "in_progress" } });
       const snapshot = contractRoundSubmissionSnapshot(round?.frozenNodes);
-      if (!contract || contract.voidedAt || version.status !== "in_approval" || !round || activeRounds.length !== 1 || activeRounds[0].id !== round.id || round.businessId !== version.id || round.businessType !== "contract_version" || round.flowType !== "contract.approve" || !isParallelApprovalRound(round.frozenNodes) || !snapshot || snapshot.contractVersionId !== version.id || snapshot.documentContentRevision !== version.documentContentRevision || snapshot.documentContentFingerprint !== version.documentContentFingerprint) conflict("当前合同审批轮次已变化，请刷新后重试");
+      const isV2Round = Boolean(round && (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes)));
+      if (!contract || contract.voidedAt || version.status !== "in_approval" || !round || activeRounds.length !== 1 || activeRounds[0].id !== round.id || round.businessId !== version.id || round.businessType !== "contract_version" || round.flowType !== "contract.approve" || !isV2Round || !snapshot || snapshot.contractVersionId !== version.id || snapshot.documentContentRevision !== version.documentContentRevision || snapshot.documentContentFingerprint !== version.documentContentFingerprint) conflict("当前合同审批轮次已变化，请刷新后重试");
       const matchesReviewContext = input.expectedParallelApprovalEpoch === undefined
         ? version.updatedAt.getTime() === Date.parse(input.expectedContractUpdatedAt) &&
           round.updatedAt.getTime() === Date.parse(input.expectedApprovalUpdatedAt)
         : contractParallelApprovalEpoch(version, round) === input.expectedParallelApprovalEpoch;
       if (!matchesReviewContext) conflict("当前合同或审批资料已变化，请刷新后重试");
-      if (input.decision === "reject_previous") throw new BadRequestException("并联审批没有上一节点，请填写意见并退回经办人");
+      const isParallel = isParallelApprovalRound(round.frozenNodes);
+      const isReturnPrevious = input.decision === "reject_previous" || input.decision === "return_to_previous";
+      if (isReturnPrevious) {
+        if (isParallel) throw new BadRequestException("并联审批没有上一节点，请填写意见并退回经办人");
+        if (input.expectedNodeIndex <= 0) throw new BadRequestException("第1棒节点不能退回上一节点，请选择退回经办人");
+      }
       const identity = await contractParallelDutyIdentity(tx, round, contract.projectId, actorUserId, input.expectedNodeIndex);
       if (!identity) throw new ForbiddenException("当前账号无权处理这项合同审批职责");
       if (input.decision !== "approve" && !input.comment?.trim()) throw new BadRequestException("退回合同时请填写审批意见");
-      const nodes = round.frozenNodes.map((node, index) => index === input.expectedNodeIndex && input.decision === "approve" ? { ...node, approvedRoleKeys: [...(node.approvedRoleKeys as string[]), identity.approvedRoleKey] } : node);
-      const pending = activeApprovalNodeIndexes(nodes, 0);
-      const status = input.decision !== "approve" ? "draft" : pending.length ? "in_approval" : "approved_pending_seal";
+      const rawNodes = round.frozenNodes as Array<Record<string, unknown>>;
+      const nodes = rawNodes.map((node, index) => {
+        if (input.decision === "approve" && index === input.expectedNodeIndex) {
+          return { ...node, approvedRoleKeys: [...((node.approvedRoleKeys as string[] | undefined) ?? []), identity.approvedRoleKey] };
+        }
+        if (isReturnPrevious && index === input.expectedNodeIndex - 1) {
+          return { ...node, approvedRoleKeys: [] };
+        }
+        return node;
+      });
+      const nextNodeIndex = isReturnPrevious
+        ? input.expectedNodeIndex - 1
+        : isParallel
+          ? (activeApprovalNodeIndexes(nodes, 0)[0] ?? nodes.length)
+          : input.decision === "approve"
+            ? input.expectedNodeIndex + 1
+            : round.currentNodeIndex;
+      const pending = isParallel ? activeApprovalNodeIndexes(nodes, 0) : (nextNodeIndex < nodes.length ? [nextNodeIndex] : []);
+      const status = isReturnPrevious
+        ? "in_approval"
+        : input.decision !== "approve"
+          ? "draft"
+          : pending.length
+            ? "in_approval"
+            : "approved_pending_seal";
       const upwardSealHandoff = version.signingSubjectType === "upward" && status === "approved_pending_seal"
         ? await qualifyGeneratedUpwardSealHandoff(tx) : null;
       const selfReview = await confirmApprovalSelfReview({ applicantUserId: round.applicantUserId,
@@ -98,13 +126,14 @@ export class ContractV2SubmissionService {
         allowContractDirectorSelfReview: true, selfReviewReason: input.selfReviewReason, confirmationPassword: input.confirmationPassword,
         confirmPassword: password => this.auth.confirmPassword(actorUserId, password, tx) });
       const signature = input.decision === "approve" ? await snapshotApprovalSignature(tx, actorUserId, { required: true, contractReviewProject: contract.projectId }) : null;
+      const recordedAction = isReturnPrevious ? "return_to_previous" : input.decision;
       const approvalAction = await tx.approvalActionLog.create({ data: await withApprovalIdentity(tx, {
-        approvalInstanceId: round.id, action: input.decision, actorUserId, approvedRoleKey: identity.approvedRoleKey,
+        approvalInstanceId: round.id, action: recordedAction, actorUserId, approvedRoleKey: identity.approvedRoleKey,
         representedUserId: identity.representedUserId, comment: input.comment?.trim() ?? null,
         signatureFileIdSnapshot: signature?.fileId, signatureSha256Snapshot: signature?.sha256, signatureVersionIdSnapshot: signature?.versionId,
-        metadata: json({ nodeIndex: input.expectedNodeIndex, delegationId: identity.delegationId, ...selfReview.metadata })
+        metadata: json({ nodeIndex: input.expectedNodeIndex, ...(isReturnPrevious ? { targetNodeIndex: nextNodeIndex } : {}), delegationId: identity.delegationId, ...selfReview.metadata })
       }, signature) });
-      const updatedRound = await tx.approvalInstance.update({ where: { id: round.id }, data: { frozenNodes: json(nodes), currentNodeIndex: pending[0] ?? nodes.length, status: input.decision !== "approve" ? "rejected" : pending.length ? "in_progress" : "approved" } });
+      const updatedRound = await tx.approvalInstance.update({ where: { id: round.id }, data: { frozenNodes: json(nodes), currentNodeIndex: isParallel ? (pending[0] ?? nodes.length) : nextNodeIndex, status: isReturnPrevious ? "in_progress" : input.decision !== "approve" ? "rejected" : pending.length ? "in_progress" : "approved" } });
       await tx.contractVersion.update({ where: { id: version.id }, data: { status } });
       if (status === "draft") await clearApprovalRoundSignatureSnapshots(tx, round.id);
       if (status === "draft" && this.notifications && contract.code && ContractDutyNotificationService.supportsCorrection(version)) {
@@ -112,7 +141,7 @@ export class ContractV2SubmissionService {
         await this.notifications.queueCorrection(tx, contract, { ...version, status }, updatedRound, contract.code);
         notificationQueued = true;
       }
-      if (status === "in_approval" && snapshot.bodySource === "rich_html_pdf" && this.notifications && contract.code) {
+      if (status === "in_approval" && (!isParallel || snapshot.bodySource === "rich_html_pdf") && this.notifications && contract.code && ContractDutyNotificationService.supports(version)) {
         await this.notifications.queue(tx, contract, { ...version, status }, updatedRound, contract.code);
         notificationQueued = true;
       }
@@ -160,7 +189,7 @@ export class ContractV2SubmissionService {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSealTask" WHERE "id" = ${input.expectedSealTaskId} FOR UPDATE`);
       const task = await tx.contractSealTask.findUnique({ where: { id: input.expectedSealTaskId } });
       const snapshot = contractRoundSubmissionSnapshot(round?.frozenNodes);
-      if (!version || version.numericProtocolVersion !== 2 || !round || round.businessType !== "contract_version" || round.businessId !== version.id || round.flowType !== "contract.approve" || round.status !== "approved" || activeApprovalNodeIndexes(round.frozenNodes, 0).length || !task || task.contractVersionId !== version.id || task.approvalInstanceId !== round.id || task.handlerUserId !== round.applicantUserId || !snapshot || snapshot.contractVersionId !== version.id || snapshot.documentContentRevision !== input.documentContentRevision || snapshot.documentContentFingerprint !== input.documentContentFingerprint || version.documentContentRevision !== input.documentContentRevision || version.documentContentFingerprint !== input.documentContentFingerprint) conflict("盖章任务或正文已变化，请刷新后核对当前合同");
+      if (!version || version.numericProtocolVersion !== 2 || !round || round.businessType !== "contract_version" || round.businessId !== version.id || round.flowType !== "contract.approve" || round.status !== "approved" || activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).length || !task || task.contractVersionId !== version.id || task.approvalInstanceId !== round.id || task.handlerUserId !== round.applicantUserId || !snapshot || snapshot.contractVersionId !== version.id || snapshot.documentContentRevision !== input.documentContentRevision || snapshot.documentContentFingerprint !== input.documentContentFingerprint || version.documentContentRevision !== input.documentContentRevision || version.documentContentFingerprint !== input.documentContentFingerprint) conflict("盖章任务或正文已变化，请刷新后核对当前合同");
       const contract = await tx.contract.findUnique({ where: { id: version.contractId } });
       if (!contract || contract.voidedAt) conflict("当前合同不能确认盖章");
       if (!(await hasActiveContractGlobalRole(tx, actorUserId, "comprehensive_director"))) throw new ForbiddenException("只有当前综合部主管可以确认线下盖章完成");
@@ -354,7 +383,7 @@ export class ContractV2SubmissionService {
       // Freeze the route's project lock before taking either signing-party lock.
       const route = simple && contract.contractTypeKey === "change_supplement"
         ? (await this.routes.freezeContractChangeRoute(tx, contract, actorUserId)).map(node => ({
-          ...node, protocolVersion: 1 as const, executionMode: "parallel" as const, approvedRoleKeys: []
+          ...node, protocolVersion: 1 as const, executionMode: "serial" as const, approvedRoleKeys: []
         }))
         : await this.routes.freezeNewContractRoute(
             tx,
@@ -365,7 +394,7 @@ export class ContractV2SubmissionService {
               ? { ...contract, contractTypeKey: "generic_contract" }
               : contract,
             actorUserId,
-            true
+            "serial"
           );
       const submissionTime = new Date();
       const signing = await freezeGeneratedContractSigningIdentity(tx, version, contract, parties, legacy?.document.inputSnapshot ?? null, submissionTime);

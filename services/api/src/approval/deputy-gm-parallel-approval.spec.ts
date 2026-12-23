@@ -218,29 +218,29 @@ describe("Issue #452 — deputy_general_manager independent parallel approval no
 
     const batchNodes = batchPaymentApprovalNodes();
     expect(batchNodes.map((node) => node.roleKeys)).toEqual([
+      ["project_manager"],
       ["material_director"],
       ["comprehensive_director"],
-      ["project_manager"],
       ["finance_director"],
       ["chairman", "general_manager"]
     ]);
 
     const contractPaymentNodes = paymentApprovalNodesForContract("labor_subcontract");
     expect(contractPaymentNodes.map((node) => node.roleKeys)).toEqual([
-      ["comprehensive_director"],
       ["project_manager"],
-      ["finance_director"],
+      ["comprehensive_director"],
       ["contract_director"],
+      ["finance_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
 
     const materialPaymentNodes = paymentApprovalNodesForContract("material_purchase");
     expect(materialPaymentNodes.map((node) => node.roleKeys)).toEqual([
-      ["material_director"],
       ["project_manager"],
-      ["finance_director"],
+      ["material_director"],
       ["contract_director"],
+      ["finance_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);

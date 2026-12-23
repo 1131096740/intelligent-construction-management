@@ -45,18 +45,19 @@ it("queues one intent per active duty and eligible recipient, including exact sc
   mockReview.mockImplementation(async (_tx, user) => user === "recipient" ? direct : null);
   await service.queueReview(tx as never, row, "keeper");
   const notices = tx.auditLog.createMany.mock.calls.flatMap(([value]) => value.data);
-  expect(notices).toHaveLength(4);
-  expect(new Set(notices.map(item => item.id)).size).toBe(4);
-  expect(notices.map(item => item.metadata)).toEqual([0, 1, 2, 3].map(nodeIndex => ({
-    roundId: "round", recipientId: "recipient", kind: "review", nodeIndex,
-  })));
+  expect(notices).toHaveLength(1);
+  expect(new Set(notices.map(item => item.id)).size).toBe(1);
+  expect(notices.map(item => item.metadata)).toEqual([{
+    roundId: "round", recipientId: "recipient", kind: "review", nodeIndex: 0,
+  }]);
   expect(tx.approvalDelegation.findMany).toHaveBeenCalledWith(expect.objectContaining({
-    where: expect.objectContaining({resourceId: "round:1", resourceType: "registered_principal_return", actionKey: "fund_account.principal_return.review"}),
+    where: expect.objectContaining({resourceId: "round:0", resourceType: "registered_principal_return", actionKey: "fund_account.principal_return.review"}),
   }));
 });
 
 it("cancels after recipient eligibility is revoked and records unknown once without repeating the provider request", async () => {
   const {tx, prisma, sms, service} = fixture();
+  tx.approvalInstance.findUnique.mockResolvedValue({...round, currentNodeIndex: 1});
   const intent = {
     id: auditDutyNoticeId(kind, "round", "review", "1", "recipient"), action: "queued",
     businessId: "return", businessType: kind, metadata: {roundId: "round", recipientId: "recipient", kind: "review", nodeIndex: 1},
@@ -129,6 +130,7 @@ it("queues the approved outstanding payment duty only for a current payable acto
 
 it.each(["unknown", "accepted"])("shows %s without offering a retry or enqueuing one", async status => {
   const {tx, sms, service} = fixture();
+  tx.approvalInstance.findUnique.mockResolvedValue({...round, currentNodeIndex: 1});
   const intent = {
     id: auditDutyNoticeId(kind, "round", "review", "1", "recipient"), action: "queued", businessId: "return",
     businessType: kind, metadata: {roundId: "round", recipientId: "recipient", kind: "review", nodeIndex: 1},
@@ -147,6 +149,7 @@ it.each(["unknown", "accepted"])("shows %s without offering a retry or enqueuing
 
 it("dispatches only a legitimate successor of a confirmed failure in the same original duty", async () => {
   const {tx, prisma, sms, service} = fixture();
+  tx.approvalInstance.findUnique.mockResolvedValue({...round, currentNodeIndex: 1});
   const original = {
     id: auditDutyNoticeId(kind, "round", "review", "1", "recipient"), action: "queued", businessId: "return",
     businessType: kind, metadata: {roundId: "round", recipientId: "recipient", kind: "review", nodeIndex: 1},

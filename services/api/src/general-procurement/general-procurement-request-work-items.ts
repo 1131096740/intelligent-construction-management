@@ -3,7 +3,7 @@ import { generalRequestEstimateText } from "./general-procurement-request-facts"
 import { Prisma } from "@prisma/client";
 import type { WorkItem } from "../me/me.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import {
   formatApprovalNodeName,
   resolvePendingHandlersForInstances
@@ -97,7 +97,8 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
     for (const row of rows) {
       if (row.requestProtocolVersion !== 2) continue;
       const round = row.approvalInstanceId ? roundById.get(row.approvalInstanceId) ?? null : null;
-      if (!round || round.businessType !== "general_procurement" || round.businessId !== row.id || !isParallelApprovalRound(round.frozenNodes)) continue;
+      if (!round || round.businessType !== "general_procurement" || round.businessId !== row.id ||
+          (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) continue;
       const projectName = row.projectId ? projectNameById.get(row.projectId) ?? "公司日常" : "公司日常";
       const applicantName = applicantNameById.get(row.applicantUserId) ?? "经办人";
       const summary = row.reason?.trim() || "详见需求清单";

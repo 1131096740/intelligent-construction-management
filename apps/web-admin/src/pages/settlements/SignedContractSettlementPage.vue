@@ -373,6 +373,13 @@
     </section>
     </div>
 
+    <ApprovalProgressPanel
+      v-if="selected?.id"
+      business-type="signed_contract_settlement"
+      :business-id="selected.id"
+      :refresh-key="`${selected.id}:${selected.state}:${selected.revision}`"
+    />
+
     <SensitiveActionDialog
       :model-value="reviewDialogDecision !== null"
       :title="reviewDialogDecision === 'confirm' ? '确认通过并入账已签结算' : '确认驳回已签结算'"
@@ -421,6 +428,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";

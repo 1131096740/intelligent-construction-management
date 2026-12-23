@@ -23,6 +23,10 @@ export function ordinaryPaymentParallelNodes<T extends Record<string, unknown>>(
   return nodes.map(node => ({ ...node, ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" }));
 }
 
+export function ordinaryPaymentSerialNodes<T extends Record<string, unknown>>(nodes: readonly T[]) {
+  return nodes.map(node => ({ ...node, approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }));
+}
+
 function ordinaryPaymentDelegation(value: unknown) {
   const row = approvalEvidenceMetadata(value);
   if (row.kind !== "delegate" || row.ordinaryPaymentDelegation !== true ||

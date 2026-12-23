@@ -16,8 +16,8 @@ import type {
   UpdateContractScenarioTemplateMappingDto
 } from "./dto/contract-scenario.dto";
 
-const GOVERNANCE_ROLES = new Set(["contract_director", "super_admin"]);
-const GOVERNANCE_READ_ROLES = new Set(["contract_director", "super_admin", "chairman"]);
+const GOVERNANCE_ROLES = new Set(["contract_director"]);
+const GOVERNANCE_READ_ROLES = new Set(["contract_director", "chairman"]);
 
 @Injectable()
 export class ContractScenarioService {

@@ -73,7 +73,7 @@ interface ProjectExpenseApprovalNode extends FrozenApprovalNode {
   candidateUserIdsByRole?: Partial<Record<RoleKey, string[]>>;
   approvedRoleKeys?: RoleKey[];
   protocolVersion?: 1;
-  executionMode?: "parallel";
+  executionMode?: "parallel" | "serial";
 }
 
 export interface ProjectExpensePendingDuty {
@@ -199,27 +199,16 @@ interface ApprovalInstanceLockRow {
 }
 
 const PROJECT_EXPENSE_APPROVAL_NODES = [
-  {
-    name: "部门经理或项目经理",
-    mode: "any",
-    roleKeys: [
-      "project_manager",
-      "contract_director",
-      "budget_director",
-      "material_director",
-      "engineering_director",
-      "comprehensive_director"
-    ]
-  },
-  { name: "综合部", mode: "any", roleKeys: ["comprehensive_director"] },
-  { name: "财务部", mode: "any", roleKeys: ["finance_director"] },
+  { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+  { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+  { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
 const REIMBURSEMENT_APPROVAL_NODES = [
-  { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-  { name: "财务总监", mode: "any", roleKeys: ["finance_director"] },
+  { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+  { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
@@ -231,9 +220,9 @@ const PROJECT_EXPENSE_RECEIPT_CONFIRMABLE_STATUSES = new Set([
 ]);
 
 const SPOT_PURCHASE_APPROVAL_NODES = [
-  { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-  { name: "财务总监", mode: "any", roleKeys: ["finance_director"] },
+  { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
+  { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
@@ -1338,11 +1327,17 @@ export class ProjectExpenseService {
     actorUserId: string,
     input: ReviewProjectExpenseApprovalDto
   ) {
-    if (input.decision !== "approve" && input.decision !== "reject") {
+    if (
+      !["approve", "reject", "return_to_previous", "reject_previous"].includes(
+        input.decision
+      )
+    ) {
       throw new BadRequestException("项目支出审批动作无效");
     }
-    if (input.decision === "reject" && !input.comment?.trim()) {
-      throw new BadRequestException("驳回项目支出时必须填写审批意见");
+    const isReturnToPrevious =
+      input.decision === "return_to_previous" || input.decision === "reject_previous";
+    if (input.decision !== "approve" && !input.comment?.trim()) {
+      throw new BadRequestException("驳回或退回项目支出时必须填写审批意见");
     }
     const expectedExpenseUpdatedAt = new Date(input.expectedExpenseUpdatedAt);
     const expectedApprovalUpdatedAt = new Date(input.expectedApprovalUpdatedAt);
@@ -1525,6 +1520,67 @@ export class ProjectExpenseService {
         expectedApprovalUpdatedAt: expectedApprovalUpdatedAt.toISOString()
       };
 
+      if (isReturnToPrevious) {
+        if (isParallel) {
+          throw new BadRequestException("并联审批只能退回原申请人修改");
+        }
+        if (targetNodeIndex === 0) {
+          throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+        }
+        const previousNodeIndex = targetNodeIndex - 1;
+        const nextNodes = nodes.map((item, idx) =>
+          idx === previousNodeIndex || idx === targetNodeIndex
+            ? { ...item, approvedRoleKeys: [] }
+            : item
+        );
+        await tx.approvalInstance.update({
+          where: { id: instance.id },
+          data: {
+            currentNodeIndex: previousNodeIndex,
+            frozenNodes: nextNodes as unknown as Prisma.InputJsonValue,
+            status: "in_progress"
+          }
+        });
+        await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: instance.id,
+            action: "return_to_previous",
+            actorUserId,
+            comment: input.comment?.trim() || undefined,
+            approvedRoleKey,
+            representedUserId: identity.representedUserId,
+            metadata: {
+              nodeIndex: targetNodeIndex,
+              returnToNodeIndex: previousNodeIndex,
+              ...(selfReview.isSelfReview ? selfReview.metadata : {})
+            }
+          }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "project_expense.approval.return_to_previous",
+          businessType: "project_expense_request",
+          businessId: request.id,
+          metadata: {
+            projectId,
+            code: request.code,
+            fromStatus: request.status,
+            toStatus: "approval_pending",
+            fromNodeIndex: targetNodeIndex,
+            toNodeIndex: previousNodeIndex,
+            nodeName: targetNode.name,
+            approvedRoleKey,
+            ...auditCoordinates,
+            ...selfReview.metadata
+          }
+        });
+        noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId) ?? false;
+        return tx.projectExpenseRequest.update({
+          where: { id: request.id },
+          data: { status: "approval_pending" }
+        });
+      }
+
       if (input.decision === "reject") {
         const rejected = await tx.projectExpenseRequest.update({
           where: { id: request.id },
@@ -1605,36 +1661,17 @@ export class ProjectExpenseService {
         request.paidAmountCents,
         "项目支出已实付金额"
       );
-      const canAdjustAmount = isParallel
-        ? isExecutiveProjectExpenseNode(targetNode)
-        : flowCompleted;
-      if (!canAdjustAmount && input.approvedAmountCents !== undefined) {
-        throw new BadRequestException(
-          isParallel
-            ? "批准金额只能在董事长或总经理审批节点填写"
-            : "批准金额只能在最终审批节点填写"
-        );
-      }
       const parsedApprovedAmountCents =
         input.approvedAmountCents === undefined
           ? null
           : positiveMoneyCents(input.approvedAmountCents, "批准金额必须大于零");
       if (
         parsedApprovedAmountCents !== null &&
-        parsedApprovedAmountCents > request.requestedAmountCents
+        parsedApprovedAmountCents !== request.requestedAmountCents
       ) {
-        throw new BadRequestException("批准金额不能超过申请金额");
+        throw new BadRequestException("审批中不允许直接修改批准金额，如金额有误请退回申请人修改后重提");
       }
-      if (
-        parsedApprovedAmountCents !== null &&
-        parsedApprovedAmountCents < paidAmountCents
-      ) {
-        throw new BadRequestException("批准金额不能低于已实付金额");
-      }
-      const approvedAmountCents =
-        parsedApprovedAmountCents ??
-        request.approvedAmountCents ??
-        request.requestedAmountCents;
+      const approvedAmountCents = request.requestedAmountCents;
       if (flowCompleted && approvedAmountCents < paidAmountCents) {
         throw new BadRequestException("批准金额不能低于已实付金额");
       }
@@ -1643,9 +1680,7 @@ export class ProjectExpenseService {
         where: { id: request.id },
         data: flowCompleted
           ? { status: "approved_pending_payment", approvedAmountCents }
-          : isParallel && canAdjustAmount && parsedApprovedAmountCents !== null
-            ? { status: "approval_pending", approvedAmountCents: parsedApprovedAmountCents }
-            : { status: "approval_pending" }
+          : { status: "approval_pending" }
       });
       await tx.approvalInstance.update({
         where: { id: instance.id },
@@ -1699,10 +1734,9 @@ export class ProjectExpenseService {
           nodeName: targetNode.name,
           approvedRoleKey,
           flowCompleted,
-          approvedAmountCents:
-            flowCompleted || (isParallel && canAdjustAmount && parsedApprovedAmountCents !== null)
-              ? moneyCentsToApi(approvedAmountCents)
-              : undefined,
+          approvedAmountCents: flowCompleted
+            ? moneyCentsToApi(approvedAmountCents)
+            : undefined,
           ...auditCoordinates,
           ...selfReview.metadata
         }
@@ -3255,7 +3289,7 @@ export class ProjectExpenseService {
         candidateUserIds,
         candidateUserIdsByRole,
         protocolVersion: 1,
-        executionMode: "parallel",
+        executionMode: "serial",
         approvedRoleKeys: []
       };
     });

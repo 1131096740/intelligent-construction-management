@@ -76,7 +76,7 @@ import {
   type ApprovalReviewAccess
 } from "../approval/approval-node-access";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { requiresApprovalSelfReviewConfirmation } from "../approval/approval-self-review";
 import type { ApprovalActorRoleScopes } from "../approval/approval-review-identity";
 import { AuditService } from "../audit/audit.service";
@@ -3462,7 +3462,7 @@ export class ContractReadService {
         ? { ...approvalCoordinates, currentNodeIndex: review.currentNodeIndex } : null };
     }
 
-    if (isParallelApprovalRound(instance.frozenNodes)) {
+    if (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes)) {
       const round = { ...instance, status: "in_progress" };
       let delegated: CurrentContractApprovalReview | undefined;
       for (const nodeIndex of activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)) {
@@ -4649,8 +4649,10 @@ export class ContractReadService {
             ((a."businessType" = 'contract' AND a."businessId" = v."contractId" AND a."action" IN ('contract.draft.create','contract.draft.copy')) OR
              (a."businessType" = 'contract_version' AND a."businessId" = v."id" AND a."action" = 'contract.change_draft.create'))) OR
           EXISTS (SELECT 1 FROM "ApprovalInstance" i WHERE i."businessType" = 'contract_version' AND i."businessId" = v."id" AND
-            (i."applicantUserId" = ${actorId} OR EXISTS (SELECT 1 FROM "ApprovalActionLog" a WHERE a."approvalInstanceId" = i."id"
-              AND a."action" IN ('approve','reject','reject_previous','return_to_applicant','transfer','delegate')
+            (i."applicantUserId" = ${actorId}
+              OR jsonb_path_exists(i."frozenNodes", '$.** ? (@ == $uid)', jsonb_build_object('uid', CAST(${actorId} AS text)))
+              OR EXISTS (SELECT 1 FROM "ApprovalActionLog" a WHERE a."approvalInstanceId" = i."id"
+              AND a."action" IN ('approve','reject','reject_previous','return_to_previous','return_to_applicant','transfer','delegate')
               AND (a."actorUserId" = ${actorId} OR a."representedUserId" = ${actorId})))) OR
           EXISTS (SELECT 1 FROM "ApprovalInstance" i2
             JOIN "ContractWorkCompletion" cw ON cw."id" = i2."businessId"

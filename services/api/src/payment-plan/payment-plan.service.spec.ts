@@ -20,8 +20,8 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
       const nodes = buildPaymentPlanApprovalNodeTemplates(["material_purchase", "equipment_rental"]);
       expect(nodes).toHaveLength(6);
       expect(nodes.map((n) => n.roleKeys)).toEqual([
-        ["material_director"],
         ["project_manager"],
+        ["material_director"],
         ["contract_director"],
         ["finance_director"],
         ["deputy_general_manager"],
@@ -33,8 +33,8 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
       const nodes = buildPaymentPlanApprovalNodeTemplates(["labor_subcontract", "other"]);
       expect(nodes).toHaveLength(6);
       expect(nodes.map((n) => n.roleKeys)).toEqual([
-        ["comprehensive_director"],
         ["project_manager"],
+        ["comprehensive_director"],
         ["contract_director"],
         ["finance_director"],
         ["deputy_general_manager"],
@@ -46,9 +46,9 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
       const nodes = buildPaymentPlanApprovalNodeTemplates(["material_purchase", "labor_subcontract"]);
       expect(nodes).toHaveLength(7);
       expect(nodes.map((n) => n.roleKeys)).toEqual([
+        ["project_manager"],
         ["material_director"],
         ["comprehensive_director"],
-        ["project_manager"],
         ["contract_director"],
         ["finance_director"],
         ["deputy_general_manager"],
@@ -155,7 +155,7 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
         general_manager: ["u-gm"]
       });
       expect(finalNode.protocolVersion).toBe(1);
-      expect(finalNode.executionMode).toBe("parallel");
+      expect(finalNode.executionMode).toBe("serial");
     });
   });
 

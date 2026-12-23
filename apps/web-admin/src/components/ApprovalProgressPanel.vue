@@ -21,14 +21,22 @@ type ReminderAwareFlow = ApprovalProgress & {
 };
 type ReminderMode = "sms" | "in_app" | "copy_fallback" | "disabled";
 
-const props = defineProps<{
-  instanceId?: string;
-  businessType?: string;
-  businessId?: string;
-  refreshKey?: string;
-  viewer?: boolean;
-  fallbackToViewable?: boolean;
-  presentation?: "diagram";
+const props = withDefaults(
+  defineProps<{
+    instanceId?: string;
+    businessType?: string;
+    businessId?: string;
+    refreshKey?: string;
+    viewer?: boolean;
+    fallbackToViewable?: boolean;
+    presentation?: "diagram";
+  }>(),
+  {
+    fallbackToViewable: true
+  }
+);
+const emit = defineEmits<{
+  loaded: [flow: ApprovalProgress | null];
 }>();
 const auth = useAuthStore();
 const transitionSmsTypes = new Set([
@@ -37,8 +45,7 @@ const transitionSmsTypes = new Set([
 const correctionStatuses = new Set(["rejected", "returned", "returned_to_applicant"]);
 const progressView = () => props.viewer ? "viewable" as const : "participant" as const;
 const flows = ref<ReminderAwareFlow[]>([]);
-const historicalFlows = computed(() => flows.value.slice(1));
-const historyRoundsExpanded = ref(false);
+const visibleFlows = computed(() => flows.value.slice(0, 1));
 const loading = ref(false);
 const sending = ref(false);
 const error = ref("");
@@ -73,13 +80,6 @@ const nodeDelegationBadges = (flow: ApprovalProgress, node: ApprovalProgress["no
   }
   return [...new Set(badges)];
 };
-const roundStatusSummary = (flow: ApprovalProgress): string => {
-  if (flow.status === "returned_to_applicant" || flow.status === "returned") return "已退回修改";
-  if (flow.status === "rejected") return "已驳回";
-  if (flow.status === "withdrawn") return "已撤回";
-  if (flow.status === "approved") return "已通过";
-  return isActiveFlow(flow) ? "处理中" : "已结束";
-};
 const submissionNodeLabel = (flow: ApprovalProgress) =>
   flow.businessType === "payment_request" ? "提交付款申请" : "提交申请";
 const submissionPeopleLabel = (flow: ApprovalProgress) => {
@@ -102,6 +102,53 @@ const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][numb
   return names(list, isActiveFlow(flow) ? "暂无有效人员" : "未分配审批人");
 };
 const time = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+const formatRecordTimestamp = (value: string) => {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false
+  }).formatToParts(parsed);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "00";
+  const hour = pick("hour") === "24" ? "00" : pick("hour");
+  return `${pick("year")}-${pick("month")}-${pick("day")} ${hour}:${pick("minute")}:${pick("second")}`;
+};
+const formatRecordAction = (rawAction: string): string => {
+  const normalized = rawAction.trim();
+  const lower = normalized.toLowerCase();
+  if (lower === "approve" || normalized === "同意" || normalized === "通过" || normalized === "同意通过") {
+    return "审批通过";
+  }
+  if (lower === "return_to_previous" || lower === "reject_previous" || normalized.includes("退回上一")) {
+    return "退回上一节点";
+  }
+  if (lower === "return_to_applicant" || lower === "returned" || normalized === "退回" || normalized === "退回修改") {
+    return "退回修改";
+  }
+  if (lower === "reject" || normalized === "驳回" || normalized === "已驳回") {
+    return "已驳回";
+  }
+  if (lower === "withdraw" || normalized === "撤回") {
+    return "已撤回";
+  }
+  if (lower === "submit" || normalized === "提交" || normalized === "提交申请") {
+    return "提交申请";
+  }
+  return normalized;
+};
+const isCoreApprovalRecord = (entry: ApprovalHistoryEntryWithDelegation): boolean => {
+  const lower = entry.action.trim().toLowerCase();
+  if (!lower) return false;
+  return lower !== "remind" && !entry.action.includes("短信催办") && !entry.action.includes("站内催办");
+};
+const coreApprovalRecords = (flow: ApprovalProgress) =>
+  (flow.history as ApprovalHistoryEntryWithDelegation[]).filter(isCoreApprovalRecord);
 const minuteDateTime = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hour12: false });
 const shortTime = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -153,8 +200,9 @@ async function load() {
         if (request && flow.reminders.some(reminder => reminder.id === request.requestId)) requests.delete(flow.id);
       }
       flows.value = result.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      emit("loaded", flows.value[0] ?? null);
     }
-  } catch (cause) { if (own === generation) error.value = cause instanceof Error ? cause.message : "审批进度读取失败"; }
+  } catch (cause) { if (own === generation) { error.value = cause instanceof Error ? cause.message : "审批进度读取失败"; emit("loaded", null); } }
   finally { if (own === generation) loading.value = false; }
 }
 
@@ -391,7 +439,6 @@ watch(flows, () => { syncCooldownTimer(); });
 onBeforeUnmount(() => { stopCooldownTimer(); });
 
 watch(() => [props.instanceId, props.businessType, props.businessId], () => {
-  historyRoundsExpanded.value = false;
   reminderFeedback.value = {};
 });
 watch(() => [props.instanceId, props.businessType, props.businessId, props.refreshKey, props.viewer, props.fallbackToViewable], () => { void load(); }, { immediate: true });
@@ -426,50 +473,19 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
       暂无已提交且与你相关的审批流程。
     </p>
     <template
-      v-for="(flow, flowIndex) in flows"
+      v-for="flow in visibleFlows"
       :key="flow.id"
     >
-      <div
-        v-if="flowIndex === 1"
-        class="approval-progress__rounds-toggle"
-      >
-        <t-button
-          variant="outline"
-          size="small"
-          :aria-expanded="historyRoundsExpanded"
-          @click="historyRoundsExpanded = !historyRoundsExpanded"
-        >
-          {{ historyRoundsExpanded ? `收起历史退回轮次（共 ${historicalFlows.length} 轮）` : `查看历史退回轮次（共 ${historicalFlows.length} 轮）` }}
-        </t-button>
-      </div>
       <article
         class="approval-progress__flow"
         :class="{
-          'approval-progress__flow--parallel': flow.parallelCompletion,
-          'approval-progress__flow--historical': flowIndex > 0,
-          'approval-progress__flow--collapsed': flowIndex > 0 && !historyRoundsExpanded
+          'approval-progress__flow--parallel': flow.parallelCompletion
         }"
         :style="flow.parallelCompletion ? { '--approval-duty-count': flow.nodes.length } : undefined"
       >
       <header class="approval-progress__flow-head">
         <div class="approval-progress__flow-title">
           <h3>{{ flow.title }} · {{ flow.businessCode }}</h3>
-          <t-tag
-            v-if="historicalFlows.length && flowIndex === 0"
-            size="small"
-            theme="primary"
-            variant="light"
-          >
-            当前轮次
-          </t-tag>
-          <t-tag
-            v-else-if="flowIndex > 0"
-            size="small"
-            theme="warning"
-            variant="light"
-          >
-            历史轮次 · {{ roundStatusSummary(flow) }}
-          </t-tag>
         </div>
         <div class="approval-progress__flow-actions">
           <ApprovalDocumentDownload
@@ -580,9 +596,16 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           >
             <strong>{{ submissionNodeLabel(flow) }}</strong>
             <p class="approval-progress__node-people">
-              {{ submissionPeopleLabel(flow) }} · <time :datetime="flow.createdAt" :title="time(flow.createdAt)">{{ minuteDateTime(flow.createdAt) }}</time>
+              {{ submissionPeopleLabel(flow) }}
             </p>
-            <span class="approval-progress__node-status">已提交</span>
+            <div class="approval-progress__node-footer">
+              <span class="approval-progress__node-status">已提交</span>
+              <time
+                class="approval-progress__signed-time"
+                :datetime="flow.createdAt"
+                :title="time(flow.createdAt)"
+              >{{ shortTime(flow.createdAt) }}</time>
+            </div>
           </li>
           <li
             v-for="(node, index) in flow.nodes"
@@ -594,11 +617,11 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             <p v-if="node.rejection" class="approval-progress__node-people">
               {{ node.rejection.actor.name }}
             </p>
-            <p v-else-if="flow.parallelCompletion && node.signatures?.length" class="approval-progress__node-people">
+            <p v-else-if="node.signatures?.length" class="approval-progress__node-people">
               {{ names(node.signatures) }}
             </p>
             <p v-else class="approval-progress__node-people">
-              <template v-if="!flow.parallelCompletion || node.mode === '会签' || node.participants.length > 1">{{ node.mode }} · </template>
+              <template v-if="node.mode === '会签' || node.participants.length > 1">{{ node.mode }} · </template>
               {{ nodePeople(flow, node) }}
             </p>
             <div
@@ -616,21 +639,34 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
                 {{ badge }}
               </t-tag>
             </div>
-            <span class="approval-progress__node-status">{{ node.status === '处理中' ? (flow.parallelCompletion ? '待审批' : '当前办理') : node.status }}</span>
-            <p v-if="node.rejection && flow.parallelCompletion" class="approval-progress__signed-time">
-              <time :datetime="node.rejection.actedAt" :title="time(node.rejection.actedAt)">{{ shortTime(node.rejection.actedAt) }}</time>
-            </p>
-            <p v-else-if="node.signatures?.length && flow.parallelCompletion" class="approval-progress__signed-time">
-              <template v-for="(signature, signatureIndex) in node.signatures" :key="signature.id">
-                <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ shortTime(signature.signedAt) }}</time>
-              </template>
-            </p>
-            <p v-else-if="node.rejection" class="approval-progress__node-detail">
-              已驳回：{{ node.rejection.actor.name }}（{{ time(node.rejection.actedAt) }}）
-            </p>
-            <p v-else-if="node.signatures?.length" class="approval-progress__node-detail">
-              已签字：{{ node.signatures.map(signature => `${signature.name}（${time(signature.signedAt)}）`).join('、') }}
-            </p>
+            <template v-if="flow.parallelCompletion">
+              <span class="approval-progress__node-status">{{ node.status === '处理中' ? '待审批' : node.status }}</span>
+              <p v-if="node.rejection" class="approval-progress__signed-time">
+                <time :datetime="node.rejection.actedAt" :title="time(node.rejection.actedAt)">{{ shortTime(node.rejection.actedAt) }}</time>
+              </p>
+              <p v-else-if="node.signatures?.length" class="approval-progress__signed-time">
+                <template v-for="(signature, signatureIndex) in node.signatures" :key="signature.id">
+                  <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ shortTime(signature.signedAt) }}</time>
+                </template>
+              </p>
+            </template>
+            <div v-else class="approval-progress__node-footer">
+              <span class="approval-progress__node-status">{{ node.status === '处理中' ? '当前办理' : node.status }}</span>
+              <time
+                v-if="node.rejection"
+                class="approval-progress__signed-time"
+                :datetime="node.rejection.actedAt"
+                :title="time(node.rejection.actedAt)"
+              >{{ shortTime(node.rejection.actedAt) }}</time>
+              <span
+                v-else-if="node.signatures?.length"
+                class="approval-progress__signed-time"
+              >
+                <template v-for="(signature, signatureIndex) in node.signatures" :key="signature.id">
+                  <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ shortTime(signature.signedAt) }}</time>
+                </template>
+              </span>
+            </div>
             <p v-if="node.rejection?.comment" class="approval-progress__rejection-comment">
               驳回意见：{{ node.rejection.comment }}
             </p>
@@ -677,17 +713,21 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
         label="退回修改短信"
         only-on-error
       />
-      <details
-        v-if="flow.history.length"
-        :open="flowIndex === 0"
+      <section
+        v-if="coreApprovalRecords(flow).length"
+        class="approval-progress__records"
+        aria-label="审批记录"
       >
-        <summary>处理记录</summary>
-        <ul>
+        <h4 class="approval-progress__records-title">
+          审批记录
+        </h4>
+        <ul class="approval-progress__records-list">
           <li
-            v-for="entry in flow.history"
+            v-for="entry in coreApprovalRecords(flow)"
             :key="entry.id"
           >
-            {{ time(entry.createdAt) }} · {{ entry.actor.name }}
+            <time :datetime="entry.createdAt">{{ formatRecordTimestamp(entry.createdAt) }}</time>
+            · {{ entry.actor.name }}
             <t-tag
               v-if="historyDelegationBadge(entry)"
               size="small"
@@ -697,13 +737,12 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             >
               {{ historyDelegationBadge(entry) }}
             </t-tag>
-            · {{ entry.action }}<span v-if="entry.comment">：{{ entry.comment }}</span>
+            · {{ formatRecordAction(entry.action) }}<span v-if="entry.comment">：{{ entry.comment }}</span>
           </li>
         </ul>
-      </details>
+      </section>
       <details
         v-if="flow.reminders.length"
-        :open="flowIndex === 0"
       >
         <summary>催办记录</summary>
         <ul>
@@ -839,11 +878,45 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: var(--jg-space-xs);
 }
 .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li > strong {
   font-size: var(--jg-font-size-subtitle);
   color: var(--jg-color-text-primary);
+}
+.approval-progress__node-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-xs);
+}
+.approval-progress__node-footer .approval-progress__signed-time {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.approval-progress__records {
+  margin-top: var(--jg-space-md);
+  padding-top: var(--jg-space-md);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+.approval-progress__records-title {
+  margin: 0 0 var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.approval-progress__records-list {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  padding-left: var(--jg-space-lg);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
 }
 .approval-progress__nodes--diagram > li::after {
   position: absolute;

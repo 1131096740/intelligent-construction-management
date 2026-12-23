@@ -38,8 +38,8 @@ export class ReviewContractWorkCompletionDto {
   @Max(2)
   dutyIndex!: number;
 
-  @IsIn(["approve", "reject"])
-  decision!: "approve" | "reject";
+  @IsIn(["approve", "reject", "return_to_previous", "reject_previous"])
+  decision!: "approve" | "reject" | "return_to_previous" | "reject_previous";
 
   @IsOptional()
   @IsString()

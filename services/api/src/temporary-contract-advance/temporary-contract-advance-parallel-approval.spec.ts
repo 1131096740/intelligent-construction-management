@@ -4,7 +4,7 @@ import {
   ForbiddenException
 } from "@nestjs/common";
 import { ApprovalFreezeService } from "../approval/approval-freeze.service";
-import { isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import {
   buildParallelTemporaryAdvanceNodes,
   isExecutiveTemporaryAdvanceNode,
@@ -493,6 +493,9 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
     });
 
     const initialApproval = h.approvals.get(created.approvalInstanceId)!;
+    expect(isSerialApprovalRound(initialApproval.frozenNodes)).toBe(true);
+    // Simulate legacy in-flight parallel round to verify 100% backward compatibility
+    initialApproval.frozenNodes = buildParallelTemporaryAdvanceNodes(TEMPORARY_ADVANCE_APPROVAL_NODES);
     expect(isParallelApprovalRound(initialApproval.frozenNodes)).toBe(true);
 
     // Detail read model for chairman shows isParallel=true & canAdjustApprovedAmount=true
@@ -622,6 +625,8 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       attachmentFileIds: ["file-1"]
     });
 
+    const dualApproval = h.approvals.get(created.approvalInstanceId)!;
+    dualApproval.frozenNodes = buildParallelTemporaryAdvanceNodes(TEMPORARY_ADVANCE_APPROVAL_NODES);
     const dualDetail = await h.service.detail(created.id, "u-dual");
     expect(dualDetail.approval?.pendingDuties?.map((d) => d.nodeIndex)).toEqual([1, 2]);
     expect(dualDetail.approval?.currentNodeName).toBe("合同部主管、财务主管");
@@ -673,6 +678,10 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       attachmentFileIds: ["file-1"]
     });
 
+    // Simulate in-flight legacy parallel round before return & resubmit
+    const returnApproval = h.approvals.get(created.approvalInstanceId)!;
+    returnApproval.frozenNodes = buildParallelTemporaryAdvanceNodes(TEMPORARY_ADVANCE_APPROVAL_NODES);
+
     // Chairman approves first with reduced amount ¥110,000
     const d1 = await h.service.detail(created.id, "u-chair");
     await h.service.reviewApproval(created.id, "u-chair", {
@@ -709,7 +718,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
     expect(returnLog.approvedRoleKey).toBe("finance_director");
     expect(returnLog.metadata?.nodeIndex).toBe(2);
 
-    // Revise & resubmit creates a fresh parallel round
+    // Revise & resubmit creates a fresh serial round
     const resubmitted = await h.service.reviseAndSubmit(created.id, "u-applicant", {
       expectedUpdatedAt: afterReturn.item.updatedAt,
       expectedContractSummary: "修订后钢材急付",
@@ -718,7 +727,7 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       requestedAmountCents: "14000000"
     });
     const newApp = h.approvals.get(resubmitted.approvalInstanceId)!;
-    expect(isParallelApprovalRound(newApp.frozenNodes)).toBe(true);
+    expect(isSerialApprovalRound(newApp.frozenNodes)).toBe(true);
     expect(newApp.status).toBe("in_progress");
   });
 
@@ -881,6 +890,8 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       reason: "不再补签合同，转无合同台班费用"
     });
     const expApp = h.approvals.get(req.approvalInstanceId!)!;
+    expect(isSerialApprovalRound(expApp.frozenNodes)).toBe(true);
+    expApp.frozenNodes = buildParallelTemporaryAdvanceNodes(TEMPORARY_ADVANCE_EXPENSE_CONVERSION_NODES);
     expect(isParallelApprovalRound(expApp.frozenNodes)).toBe(true);
 
     // Dual-role actor (finance_director + chairman) gets 2 pendingDuties and must disambiguate
@@ -973,6 +984,9 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       costCategoryCode: "sporadic_labor",
       reason: "申请转零星用工费用"
     });
+    h.approvals.get(req.approvalInstanceId!)!.frozenNodes = buildParallelTemporaryAdvanceNodes(
+      TEMPORARY_ADVANCE_EXPENSE_CONVERSION_NODES
+    );
     const dBeforeReject = await h.service.detail(advId, "u-chair");
     const convParallel = dBeforeReject.expenseConversions[0]!;
     const rejected = await h.service.reviewExpenseConversion(advId, req.id, "u-chair", {
@@ -1101,21 +1115,21 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
     });
     expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
 
-    // 3. Return to applicant -> queueRejection + afterCommit
+    // 3. Return to applicant from active node 1 (contract_director) -> queueRejection + afterCommit
     h.notifications.queueRejection.mockClear();
     h.notifications.afterCommit.mockClear();
-    const finView = await h.service.detail(created.id, "u-finance");
-    await h.service.reviewApproval(created.id, "u-finance", {
+    const contractView = await h.service.detail(created.id, "u-contract");
+    await h.service.reviewApproval(created.id, "u-contract", {
       decision: "return_to_applicant",
       comment: "请补充说明",
-      expectedUpdatedAt: finView.item.updatedAt,
+      expectedUpdatedAt: contractView.item.updatedAt,
       expectedApprovalInstanceId: created.approvalInstanceId,
-      expectedNodeIndex: 2,
-      expectedApprovalUpdatedAt: finView.approval!.updatedAt
+      expectedNodeIndex: 1,
+      expectedApprovalUpdatedAt: contractView.approval!.updatedAt
     });
     expect(h.notifications.queueRejection).toHaveBeenCalledWith(expect.anything(), {
       roundId: created.approvalInstanceId,
-      actorUserId: "u-finance"
+      actorUserId: "u-contract"
     });
     expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
 
@@ -1175,5 +1189,59 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
       actorUserId: "u-finance"
     });
     expect(h.notifications.afterCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports return_to_previous on serial rounds (blocks at node 0 and on parallel rounds, rolls back K->K-1 cleanly)", async () => {
+    const h = createInMemoryHarness(defaultRoles);
+    const created = await h.service.create("u-applicant", {
+      projectId: "proj-1",
+      payerCompanyEntityId: "comp-1",
+      payeeName: "贵州恒兴建材",
+      expectedContractSummary: "抢工钢材",
+      urgencyReason: "锁价急付",
+      expectedSignDate: "2026-12-30",
+      requestedAmountCents: "15000000",
+      attachmentFileIds: ["file-1"]
+    });
+
+    // Node 0 attempting return_to_previous is rejected with 400
+    const pmView = await h.service.detail(created.id, "u-pm");
+    await expect(
+      h.service.reviewApproval(created.id, "u-pm", {
+        decision: "return_to_previous",
+        comment: "第 1 棒不能退回上一节点",
+        expectedUpdatedAt: pmView.item.updatedAt,
+        expectedApprovalInstanceId: created.approvalInstanceId,
+        expectedNodeIndex: 0,
+        expectedApprovalUpdatedAt: pmView.approval!.updatedAt
+      })
+    ).rejects.toThrow("当前已经是第一个审批节点，不能退回上一节点");
+
+    // Node 0 approves -> advances to node 1 (contract_director)
+    await h.service.reviewApproval(created.id, "u-pm", {
+      decision: "approve",
+      expectedUpdatedAt: pmView.item.updatedAt,
+      expectedApprovalInstanceId: created.approvalInstanceId,
+      expectedNodeIndex: 0,
+      expectedApprovalUpdatedAt: pmView.approval!.updatedAt
+    });
+    expect(h.approvals.get(created.approvalInstanceId)!.currentNodeIndex).toBe(1);
+
+    // Node 1 invokes return_to_previous -> rolls back to node 0, clears node 0 approval, stays in_progress
+    const contractView = await h.service.detail(created.id, "u-contract");
+    const rolledBack = await h.service.reviewApproval(created.id, "u-contract", {
+      decision: "return_to_previous",
+      comment: "请项目经理补充现场情况",
+      expectedUpdatedAt: contractView.item.updatedAt,
+      expectedApprovalInstanceId: created.approvalInstanceId,
+      expectedNodeIndex: 1,
+      expectedApprovalUpdatedAt: contractView.approval!.updatedAt
+    });
+    expect(rolledBack.status).toBe("approval_pending");
+    const round = h.approvals.get(created.approvalInstanceId)!;
+    expect(round.status).toBe("in_progress");
+    expect(round.currentNodeIndex).toBe(0);
+    expect((round.frozenNodes as Array<{ approvedRoleKeys: string[] }>)[0].approvedRoleKeys).toEqual([]);
+    expect(h.logs.some(l => l.action === "return_to_previous" && l.actorUserId === "u-contract")).toBe(true);
   });
 });

@@ -17,6 +17,7 @@ import {
   type OperationalPaymentOpeningTreatment
 } from "../../lib/operational-payment-opening";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -115,6 +116,7 @@ const route = useRoute();
 const auth = useAuthStore();
 const router = useRouter();
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const expenseWorkbenchPath = "/费用与报销工作台";
 const approvalCenterPath = "/审批中心";
 const previousPage = router.options.history.state.back;
@@ -287,7 +289,7 @@ const attachmentUploadProgress = ref("");
 const failedAttachmentFiles = ref<File[]>([]);
 const attachmentCategory = ref<"invoice" | "receipt_or_other" | "other">("receipt_or_other");
 const attachmentExpenseCategory = ref("");
-const reviewForm = ref({ decision: "approve" as "approve" | "reject", comment: "", selfReviewReason: "", confirmationPassword: "" });
+const reviewForm = ref({ decision: "approve" as "approve" | "reject" | "return_to_previous", comment: "", selfReviewReason: "", confirmationPassword: "" });
 const detail = ref<ExpenseClaimDetailReadModel | null>(null);
 watch([() => route.params.claimId, () => auth.user?.id], () => {
   abandonVisible.value = false;
@@ -1845,8 +1847,12 @@ async function handleInlineReview(
   if (!reviewVisible.value || !reviewTarget.value) {
     syncInlineReviewState({ preserveDuty: true });
   }
+  const effectiveDecision =
+    decision === "reject" && payload.returnTarget === "previous"
+      ? "return_to_previous"
+      : decision;
   reviewForm.value = {
-    decision,
+    decision: effectiveDecision,
     comment: payload.comment,
     selfReviewReason: payload.selfReviewReason,
     confirmationPassword: payload.confirmationPassword
@@ -1860,7 +1866,7 @@ async function review() {
   actionError.value = "";
   reviewError.value = "";
   try {
-    if (form.decision === "reject" && !form.comment) throw new Error("驳回必须填写驳回意见");
+    if (form.decision !== "approve" && !form.comment) throw new Error("驳回或退回必须填写驳回意见");
     const dutyIndex = selectedApprovalDutyIndex.value;
     if (target.parallel && (!canSubmitReview.value || dutyIndex === undefined)) {
       throw new Error("请选择当前可办理的审批职责");
@@ -2556,6 +2562,7 @@ watch(
             :can-submit-review="canSubmitReview"
             :review-submit-disabled-reason="reviewSubmitDisabledReason"
             :extra-validation-error="inlineReviewExtraValidationError"
+            :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
             @update:selected-approval-duty-index="(value) => { selectedApprovalDutyIndex = value; reviewError = ''; }"
             @update:review-form="(value) => { reviewForm = value; reviewError = ''; }"
             @approve="(payload) => handleInlineReview('approve', payload)"
@@ -3163,6 +3170,7 @@ watch(
               :reject-require-confirm="true"
               :reject-confirm-text="reviewTarget?.parallel ? '确认驳回（退回修改）并将单据退回草稿供经办人修改？' : '确认驳回当前费用申请审批？'"
               reject-confirm-btn="确认驳回"
+              :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
               comment-placeholder="请填写审批意见（驳回时必填）"
               @update:comment="(value: string) => { reviewForm.comment = value; reviewError = ''; }"
               @update:self-review-reason="(value: string) => { reviewForm.selfReviewReason = value; reviewError = ''; }"
@@ -3275,11 +3283,12 @@ watch(
       :business-id="detail.id"
     />
     <ApprovalProgressPanel
-      v-if="!workbenchAction && !actionPage"
+      v-if="!workbenchAction"
       id="expense-claim-progress"
       business-type="expense_claim"
       :business-id="detail?.id"
       :refresh-key="`${detail?.id ?? ''}:${detail?.updatedAt ?? ''}:${detail?.status ?? ''}:${detail?.approval?.approvalInstanceId ?? ''}:${detail?.approval?.currentNodeName ?? ''}:${approvalProgressRefreshCount}`"
+      @loaded="latestApprovalFlow = $event"
     />
     <t-dialog
       v-model:visible="leaveActionConfirmVisible"
