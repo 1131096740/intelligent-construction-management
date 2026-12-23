@@ -623,6 +623,7 @@ import {
   createPaymentRequest,
   fetchAffiliateContractPaymentApplication,
   fetchContractPaymentApplication,
+  fetchPaymentActionCapability,
   fetchPaymentCreateCapability,
   fetchPaymentContractOptions,
   fetchPaymentDetail,
@@ -2160,6 +2161,30 @@ function buildEditingPaymentMutationPayload() {
   };
 }
 
+async function savePaymentDraftWithCapability(
+  paymentId: string,
+  body: Parameters<typeof savePaymentRequestDraft>[1]
+) {
+  const capability = await fetchPaymentActionCapability(paymentId);
+  const matchesRequestedPayment = capability.paymentId === paymentId;
+  if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新工作台后重试");
+  const operationAllowed = capability.availableActions.includes("revise_and_submit");
+  if (!operationAllowed) throw new Error("当前用户不能编辑该付款申请草稿");
+  return savePaymentRequestDraft(paymentId, body);
+}
+
+async function reviseAndSubmitPaymentWithCapability(
+  paymentId: string,
+  body: Parameters<typeof reviseAndSubmitPaymentRequest>[1]
+) {
+  const capability = await fetchPaymentActionCapability(paymentId);
+  const matchesRequestedPayment = capability.paymentId === paymentId;
+  if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新工作台后重试");
+  const operationAllowed = capability.availableActions.includes("revise_and_submit");
+  if (!operationAllowed) throw new Error("当前用户不能修改并重新提交该付款申请");
+  return reviseAndSubmitPaymentRequest(paymentId, body);
+}
+
 async function saveEditingPaymentDraft() {
   if (!editingPayment.value || submitDisabledReason.value || draftSaveBusy.value || createBusy.value) return;
   const payload = buildEditingPaymentMutationPayload();
@@ -2167,7 +2192,7 @@ async function saveEditingPaymentDraft() {
   draftSaveBusy.value = true;
   message.value = "";
   try {
-    await savePaymentRequestDraft(editingPayment.value.id, payload);
+    await savePaymentDraftWithCapability(editingPayment.value.id, payload);
     const refreshed = await fetchPaymentDetail(editingPayment.value.id);
     if (refreshed.revisionSubmissionContext?.expectedUpdatedAt) {
       editingPayment.value = {
@@ -2196,7 +2221,7 @@ async function executeCreatePayment() {
     if (editingPayment.value) {
       const payload = buildEditingPaymentMutationPayload();
       if (!payload) return;
-      const revised = await reviseAndSubmitPaymentRequest(editingPayment.value.id, payload);
+      const revised = await reviseAndSubmitPaymentWithCapability(editingPayment.value.id, payload);
       allowNavigation.value = true;
       await toastSuccess(`付款申请已修改并重新提交审批；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
       await router.push(`/付款管理/${revised.code}`);

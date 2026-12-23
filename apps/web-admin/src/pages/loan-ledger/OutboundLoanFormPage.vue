@@ -135,7 +135,7 @@ async function uploadResubmitOutboundLoanEvidenceWithCapability(
   idempotencyKey: string
 ) {
   const capability = await fetchOutboundLoanDetail(id);
-  const operationAllowed = Boolean(capability.canResubmitApproval || capability.canEditDraft);
+  const operationAllowed = capability.canResubmitApproval;
   if (!operationAllowed) throw new Error("当前单据状态或岗位无权上传对外出借附件");
   return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
 }
@@ -145,7 +145,7 @@ async function saveDraftOutboundLoanWithCapability(
   payload: Parameters<typeof saveOutboundLoanDraft>[1]
 ) {
   const capability = await fetchOutboundLoanDetail(id);
-  const operationAllowed = Boolean(capability.canEditDraft);
+  const operationAllowed = capability.canEditDraft;
   if (!operationAllowed) throw new Error("当前单据状态或岗位不允许保存草稿");
   return saveOutboundLoanDraft(id, payload);
 }
@@ -155,7 +155,7 @@ async function abandonDraftOutboundLoanWithCapability(
   payload: Parameters<typeof abandonOutboundLoanDraft>[1]
 ) {
   const capability = await fetchOutboundLoanDetail(id);
-  const operationAllowed = Boolean(capability.canAbandonDraft);
+  const operationAllowed = capability.canAbandonDraft;
   if (!operationAllowed) throw new Error("当前单据状态或岗位不允许放弃该草稿");
   return abandonOutboundLoanDraft(id, payload);
 }

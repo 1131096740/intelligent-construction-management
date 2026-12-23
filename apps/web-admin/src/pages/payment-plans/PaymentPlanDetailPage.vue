@@ -263,11 +263,14 @@ async function submitPaymentPlanWithCapability(
   return submitPaymentPlan(id, payload);
 }
 
-async function withdrawPaymentPlanWithCapability(id: string, reason?: string) {
+async function withdrawPaymentPlanWithCapability(
+  id: string,
+  payload: Parameters<typeof withdrawPaymentPlan>[1]
+) {
   const capability = await fetchPaymentPlanDetail(id);
   const operationAllowed = capability.availableActions.canWithdraw;
   if (!operationAllowed) throw new Error("当前状态或岗位无权撤回审批");
-  return withdrawPaymentPlan(id, reason ? { reason } : {});
+  return withdrawPaymentPlan(id, payload);
 }
 
 async function deletePaymentPlanWithCapability(
@@ -356,10 +359,10 @@ async function handleWithdraw() {
   actionBusy.value = "withdraw";
   withdrawDialogError.value = "";
   try {
-    detail.value = await withdrawPaymentPlanWithCapability(
-      plan.value.id,
-      withdrawReason.value.trim() || undefined
-    );
+    const payload = withdrawReason.value.trim()
+      ? { reason: withdrawReason.value.trim() }
+      : {};
+    detail.value = await withdrawPaymentPlanWithCapability(plan.value.id, payload);
     withdrawDialogVisible.value = false;
     withdrawReason.value = "";
     refreshCounter.value += 1;

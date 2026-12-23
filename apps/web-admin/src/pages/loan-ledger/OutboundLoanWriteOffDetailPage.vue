@@ -252,7 +252,11 @@ async function onDraftEvidenceFilesChange(files: UploadFile[]) {
   draftUploading.value = true;
   draftError.value = "";
   try {
-    draftEvidenceFile.value = await uploadOutboundLoanWriteOffEvidenceFile(raw, crypto.randomUUID());
+    draftEvidenceFile.value = await uploadWriteOffDraftEvidenceWithCapability(
+      detail.value!.id,
+      raw,
+      crypto.randomUUID()
+    );
     toastSuccess(`已上传佐证材料：${draftEvidenceFile.value.originalName}`);
   } catch (failure) {
     draftError.value = formatUnknownApiError(failure, "坏账核销佐证材料上传失败");
@@ -304,7 +308,7 @@ async function saveDraft() {
   if (!payload) return;
   draftBusy.value = true;
   try {
-    const updated = await updateOutboundLoanWriteOffDraft(detail.value.id, payload);
+    const updated = await updateWriteOffDraftWithCapability(detail.value.id, payload);
     detail.value = updated;
     syncDraftFormFromDetail(updated);
     toastSuccess("坏账核销草稿已保存");
@@ -322,7 +326,7 @@ async function resubmitDraft() {
   if (!payload) return;
   draftBusy.value = true;
   try {
-    const updated = await resubmitOutboundLoanWriteOff(detail.value.id, payload);
+    const updated = await resubmitWriteOffWithCapability(detail.value.id, payload);
     detail.value = updated;
     toastSuccess(`坏账核销申请 ${updated.code} 已重新提交多人审批`);
   } catch (failure) {
@@ -337,9 +341,10 @@ async function confirmAbandonDraft() {
   draftBusy.value = true;
   draftError.value = "";
   try {
-    const updated = await abandonOutboundLoanWriteOff(detail.value.id, {
-      ...(abandonReason.value.trim() ? { reason: abandonReason.value.trim() } : {})
-    });
+    const abandonPayload = abandonReason.value.trim()
+      ? { reason: abandonReason.value.trim() }
+      : {};
+    const updated = await abandonWriteOffWithCapability(detail.value.id, abandonPayload);
     detail.value = updated;
     abandonDialogVisible.value = false;
     abandonReason.value = "";
@@ -349,6 +354,47 @@ async function confirmAbandonDraft() {
   } finally {
     draftBusy.value = false;
   }
+}
+
+async function uploadWriteOffDraftEvidenceWithCapability(
+  id: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权上传坏账核销佐证材料");
+  return uploadOutboundLoanWriteOffEvidenceFile(file, idempotencyKey);
+}
+
+async function updateWriteOffDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof updateOutboundLoanWriteOffDraft>[1]
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权编辑坏账核销草稿");
+  return updateOutboundLoanWriteOffDraft(id, payload);
+}
+
+async function resubmitWriteOffWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitOutboundLoanWriteOff>[1]
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权重新提交坏账核销申请");
+  return resubmitOutboundLoanWriteOff(id, payload);
+}
+
+async function abandonWriteOffWithCapability(
+  id: string,
+  payload: Parameters<typeof abandonOutboundLoanWriteOff>[1]
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canAbandon;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃坏账核销草稿");
+  return abandonOutboundLoanWriteOff(id, payload);
 }
 
 async function approveOrRejectWriteOffWithCapability(

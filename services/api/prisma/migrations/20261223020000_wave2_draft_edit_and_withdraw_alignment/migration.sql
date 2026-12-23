@@ -1664,6 +1664,100 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public."jg_registered_principal_return_application_check"() FROM PUBLIC;
 
+-- Section 9b: Align jg_assert_principal_return_approval_binding() with serial
+-- approval duties (owner decision 2026-12-23) and draft resubmission (revision >= 1,
+-- status IN ('approval_pending', 'in_progress')), and grant jiangkong_runtime
+-- column-level UPDATE privileges for draft edit / resubmit / abandon.
+CREATE OR REPLACE FUNCTION public."jg_assert_principal_return_approval_binding"()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+DECLARE
+  linked public."RegisteredPrincipalReturnApplication";
+  expected_serial JSONB;
+  expected_parallel JSONB;
+BEGIN
+  SELECT * INTO linked
+  FROM public."RegisteredPrincipalReturnApplication" application
+  WHERE application."approvalInstanceId" = NEW."id"
+    AND application."id" = NEW."businessId"
+    AND application."createdByUserId" = NEW."applicantUserId"
+    AND application.xmin::text = (txid_current() % 4294967296)::text;
+
+  IF linked."id" IS NULL
+     OR NEW."flowType" <> 'registered_principal_return'
+     OR NEW."status" NOT IN ('approval_pending', 'in_progress')
+     OR NEW."currentNodeIndex" <> 0
+     OR linked."status" <> 'pending'
+     OR linked."revision" < 1 THEN
+    RAISE EXCEPTION 'principal return approval round must originate from its same-transaction application';
+  END IF;
+
+  SELECT jsonb_agg(jsonb_build_object(
+    'name', duties.duty_name,
+    'protocolVersion', 1,
+    'executionMode', 'serial',
+    'mode', 'any',
+    'roleKeys', duties.roles,
+    'approvedRoleKeys', '[]'::jsonb,
+    'roleScopesByRole', duties.scopes
+  ) ORDER BY duties.ordinal)
+  INTO expected_serial
+  FROM (VALUES
+    (1, '项目经理审批', '["project_manager"]'::jsonb, '{"project_manager":"project"}'::jsonb),
+    (2, '综合部主管审批', '["comprehensive_director"]'::jsonb, '{"comprehensive_director":"global"}'::jsonb),
+    (3, '财务主管审批', '["finance_director"]'::jsonb, '{"finance_director":"global"}'::jsonb),
+    (4, '董事长或总经理任一人审批', '["general_manager","chairman"]'::jsonb, '{"general_manager":"global","chairman":"global"}'::jsonb)
+  ) AS duties(ordinal, duty_name, roles, scopes)
+  WHERE duties.ordinal <> 1 OR linked."projectId" IS NOT NULL;
+
+  SELECT jsonb_agg(jsonb_build_object(
+    'protocolVersion', 1,
+    'executionMode', 'parallel',
+    'mode', 'any',
+    'roleKeys', duties.roles,
+    'approvedRoleKeys', '[]'::jsonb,
+    'roleScopesByRole', duties.scopes
+  ) ORDER BY duties.ordinal)
+  INTO expected_parallel
+  FROM (VALUES
+    (1, '["comprehensive_director"]'::jsonb, '{"comprehensive_director":"global"}'::jsonb),
+    (2, '["project_manager"]'::jsonb, '{"project_manager":"project"}'::jsonb),
+    (3, '["finance_director"]'::jsonb, '{"finance_director":"global"}'::jsonb),
+    (4, '["general_manager","chairman"]'::jsonb, '{"general_manager":"global","chairman":"global"}'::jsonb)
+  ) AS duties(ordinal, roles, scopes)
+  WHERE duties.ordinal <> 2 OR linked."projectId" IS NOT NULL;
+
+  IF NEW."frozenNodes" IS DISTINCT FROM expected_serial
+     AND NEW."frozenNodes" IS DISTINCT FROM expected_parallel THEN
+    RAISE EXCEPTION 'principal return approval requires the exact project or company duties';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public."jg_assert_principal_return_approval_binding"() FROM PUBLIC;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jiangkong_runtime') THEN
+    GRANT UPDATE (
+      "sourceKind",
+      "sourceId",
+      "projectId",
+      "contributorName",
+      "requestedYuan",
+      "reason",
+      "status",
+      "approvalInstanceId",
+      "approvedYuan",
+      "paidYuan",
+      "revision"
+    ) ON public."RegisteredPrincipalReturnApplication" TO jiangkong_runtime;
+  END IF;
+END
+$$;
+
 -- =============================================================================
 -- 10. OutboundLoanWriteOff
 -- =============================================================================
@@ -1988,6 +2082,102 @@ $$;
 REVOKE ALL ON FUNCTION public.guard_fund_execution_case_insert() FROM PUBLIC;
 
 -- =============================================================================
+-- 12b. Preserve step ordering on identical createdAt in fund_execution_serial_approval_chain_valid
+-- =============================================================================
+CREATE OR REPLACE FUNCTION public.fund_execution_serial_approval_chain_valid(
+  action_logs jsonb,
+  expected_terminal text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  event jsonb;
+  event_action text;
+  event_role text;
+  event_step integer;
+  current_step integer := 1;
+  terminal_state text := NULL;
+BEGIN
+  IF expected_terminal NOT IN ('approved', 'returned_to_applicant') THEN
+    RETURN FALSE;
+  END IF;
+  IF jsonb_typeof(action_logs) IS DISTINCT FROM 'array' THEN
+    RETURN FALSE;
+  END IF;
+
+  FOR event IN
+    SELECT elem.value
+    FROM jsonb_array_elements(action_logs) WITH ORDINALITY AS elem(value, ord)
+    ORDER BY
+      (elem.value->>'createdAt') ASC,
+      CASE
+        WHEN (elem.value->'metadata'->>'fundExecutionApprovalStep') ~ '^[12]$'
+          THEN (elem.value->'metadata'->>'fundExecutionApprovalStep')::integer
+        ELSE 99
+      END ASC,
+      elem.ord ASC
+  LOOP
+    event_action := event->>'action';
+    IF event_action = 'remind'
+       AND event->'metadata'->>'kind' IN ('sms_request', 'sms_result', 'sms_recipient_result') THEN
+      CONTINUE;
+    END IF;
+    IF terminal_state IS NOT NULL THEN
+      RETURN FALSE;
+    END IF;
+
+    event_role := event->>'approvedRoleKey';
+    IF (event->'metadata'->>'fundExecutionApprovalStep') IS NULL
+       OR (event->'metadata'->>'fundExecutionApprovalStep') !~ '^[12]$' THEN
+      RETURN FALSE;
+    END IF;
+    event_step := (event->'metadata'->>'fundExecutionApprovalStep')::integer;
+    IF ((event->'metadata') - 'approverName' - 'representedName' - 'selfReview' - 'selfReviewReason')
+       IS DISTINCT FROM jsonb_build_object('fundExecutionApprovalStep', event_step) THEN
+      RETURN FALSE;
+    END IF;
+
+    IF current_step = 1 THEN
+      IF event_step <> 1 OR event_role IS DISTINCT FROM 'finance_director' THEN
+        RETURN FALSE;
+      END IF;
+      IF event_action = 'approve' THEN
+        current_step := 2;
+      ELSIF event_action = 'return_to_applicant' THEN
+        terminal_state := 'returned_to_applicant';
+      ELSE
+        RETURN FALSE;
+      END IF;
+    ELSIF current_step = 2 THEN
+      IF event_step <> 2 OR event_role NOT IN ('chairman', 'general_manager') THEN
+        RETURN FALSE;
+      END IF;
+      IF event_action = 'approve' THEN
+        terminal_state := 'approved';
+      ELSIF event_action = 'return_to_applicant' THEN
+        terminal_state := 'returned_to_applicant';
+      ELSIF event_action = 'return_to_previous' THEN
+        IF nullif(btrim(event->>'comment'), '') IS NULL THEN
+          RETURN FALSE;
+        END IF;
+        current_step := 1;
+      ELSE
+        RETURN FALSE;
+      END IF;
+    ELSE
+      RETURN FALSE;
+    END IF;
+  END LOOP;
+
+  RETURN terminal_state = expected_terminal;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.fund_execution_serial_approval_chain_valid(jsonb, text) FROM PUBLIC;
+
+-- =============================================================================
 -- 13. Preserve least-privilege EXECUTE grants for jiangkong_runtime
 -- =============================================================================
 DO $$
@@ -1998,6 +2188,9 @@ BEGIN
     ) TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public.jg_contract_work_completion_approval_v1(
       text, text, text, text, text, text, text
+    ) TO jiangkong_runtime;
+    GRANT EXECUTE ON FUNCTION public.fund_execution_serial_approval_chain_valid(
+      jsonb, text
     ) TO jiangkong_runtime;
   END IF;
 END;

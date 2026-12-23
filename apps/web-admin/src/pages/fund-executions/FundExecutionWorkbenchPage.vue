@@ -805,7 +805,7 @@ async function confirmWithdrawCase(reason: string) {
       expectedRevision: target.revision,
       ...(reason ? { reason } : {})
     };
-    await withdrawFundExecutionCase(target.caseRef, {
+    await withdrawFundExecutionCaseWithCapability(target.caseRef, {
       ...payload,
       idempotencyKey: idempotencyLease.acquire(command, payload)
     });
@@ -825,6 +825,18 @@ async function confirmWithdrawCase(reason: string) {
   } finally {
     submitting.value = false;
   }
+}
+
+async function withdrawFundExecutionCaseWithCapability(
+  caseRef: string,
+  input: Parameters<typeof withdrawFundExecutionCase>[1]
+) {
+  const freshCase = await fetchFundExecutionCaseActions(caseRef);
+  const operationAllowed = freshCase.actions.some(
+    (action) => action.key === "withdraw_case" && action.enabled
+  );
+  if (!operationAllowed) throw new Error("当前案件审批已不可撤回，请刷新列表");
+  return withdrawFundExecutionCase(caseRef, input);
 }
 
 async function createFundExecutionCaseWithCapability(

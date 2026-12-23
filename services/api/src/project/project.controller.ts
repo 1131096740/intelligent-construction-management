@@ -1193,7 +1193,7 @@ export class ProjectController {
   }
 
   @Post(":projectId/financing-quotas/:quotaId/withdrawal")
-  @ServiceScopedAuth("服务层按垫资额度发起人及首位审批同意前规则校验撤回权限")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   withdrawProjectFinancingQuota(
     @Param("projectId") projectId: string,
     @Param("quotaId") quotaId: string,
@@ -1204,7 +1204,7 @@ export class ProjectController {
   }
 
   @Patch(":projectId/financing-quotas/:quotaId/draft")
-  @ServiceScopedAuth("服务层按垫资额度草稿发起人校验编辑权限")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   updateProjectFinancingQuotaDraft(
     @Param("projectId") projectId: string,
     @Param("quotaId") quotaId: string,
@@ -1215,7 +1215,7 @@ export class ProjectController {
   }
 
   @Post(":projectId/financing-quotas/:quotaId/resubmission")
-  @ServiceScopedAuth("服务层按垫资额度草稿发起人校验重提权限")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   resubmitProjectFinancingQuota(
     @Param("projectId") projectId: string,
     @Param("quotaId") quotaId: string,
@@ -1226,7 +1226,7 @@ export class ProjectController {
   }
 
   @Post(":projectId/financing-quotas/:quotaId/abandonment")
-  @ServiceScopedAuth("服务层按垫资额度草稿发起人校验放弃权限")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   abandonProjectFinancingQuota(
     @Param("projectId") projectId: string,
     @Param("quotaId") quotaId: string,

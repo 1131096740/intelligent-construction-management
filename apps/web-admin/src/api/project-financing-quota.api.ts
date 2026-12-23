@@ -107,6 +107,10 @@ export interface ProjectFinancingQuotaWorkbenchReadModel {
     currentlyAvailableAmountCents: string;
   };
   requestAction: ProjectFinancingQuotaActionReadModel;
+  canWithdrawAny?: boolean;
+  canEditAnyDraft?: boolean;
+  canResubmitAnyDraft?: boolean;
+  canAbandonAnyDraft?: boolean;
   rows: ProjectFinancingQuotaRowReadModel[];
 }
 

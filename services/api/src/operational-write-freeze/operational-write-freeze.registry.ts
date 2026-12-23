@@ -139,7 +139,15 @@ export const PROJECT_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
   "ProjectController.recordUpstreamSettlement",
   "ProjectController.confirmUpstreamSettlement",
   "ProjectController.reviewProjectFinancingQuota",
-  "ProjectController.terminateProjectFinancingQuota"
+  "ProjectController.terminateProjectFinancingQuota",
+  "ProjectController.withdrawProjectFinancingQuota",
+  "ProjectController.updateProjectFinancingQuotaDraft",
+  "ProjectController.resubmitProjectFinancingQuota",
+  "ProjectController.abandonProjectFinancingQuota",
+  "ProjectController.withdrawSettlementExceptionQuota",
+  "ProjectController.updateSettlementExceptionQuotaDraft",
+  "ProjectController.resubmitSettlementExceptionQuota",
+  "ProjectController.abandonSettlementExceptionQuota"
 ]);
 
 /**

@@ -17532,6 +17532,11 @@ function provePrincipalReturnPageAction({ action, wrapper, context }) {
           return application.canPay && allowedScopes.has(command.input.scopeKey);
         }
         if (command.input.action === "withdraw") return application.canWithdraw;
+        if (command.input.action === "edit_draft" || command.input.action === "save_draft") {
+          return Boolean(application.canEditDraft);
+        }
+        if (command.input.action === "resubmit") return Boolean(application.canResubmit);
+        if (command.input.action === "abandon") return Boolean(application.canAbandon);
         if (command.input.action === "reduce") return application.canReduce;
         return application.approvalDuties.some(duty => duty.nodeIndex === command.input.nodeIndex);
       }`)) return null;

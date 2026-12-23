@@ -1098,13 +1098,14 @@ export class ApprovalProgressService {
       }
       case "contract_work_completion": {
         const completion = await db.contractWorkCompletion.findUnique({ where: { id }, select: {
-          contractVersionId: true, createdByUserId: true, work: true, amountYuan: true, createdAt: true
+          contractVersionId: true, status: true, createdByUserId: true, work: true, amountYuan: true, createdAt: true
         } });
         const version = completion ? await db.contractVersion.findUnique({ where: { id: completion.contractVersionId }, select: { contractId: true } }) : null;
         const contract = version ? await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, name: true, counterparty: true, ownerUserId: true } }) : null;
         return contract ? {
           projectId: contract.projectId,
           code: contract.code ?? "合同履约确认",
+          status: completion!.status,
           contractVersionId: completion!.contractVersionId,
           createdByUserId: completion!.createdByUserId,
           ownerUserId: contract.ownerUserId,

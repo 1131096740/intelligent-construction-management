@@ -1710,6 +1710,50 @@ function closeWithdrawDialog() {
   draftDialogError.value = "";
 }
 
+async function withdrawProjectFinancingQuotaWithCapability(
+  projectId: string,
+  quotaId: string,
+  payload: Parameters<typeof withdrawProjectFinancingQuota>[2]
+) {
+  const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
+  const operationAllowed = capability.canWithdrawAny;
+  if (!operationAllowed) throw new Error("当前账号无权撤回垫资额度审批");
+  return withdrawProjectFinancingQuota(projectId, quotaId, payload);
+}
+
+async function updateProjectFinancingQuotaDraftWithCapability(
+  projectId: string,
+  quotaId: string,
+  payload: Parameters<typeof updateProjectFinancingQuotaDraft>[2]
+) {
+  const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
+  const operationAllowed = capability.canEditAnyDraft;
+  if (!operationAllowed) throw new Error("当前账号无权编辑垫资额度草稿");
+  return updateProjectFinancingQuotaDraft(projectId, quotaId, payload);
+}
+
+async function resubmitProjectFinancingQuotaWithCapability(
+  projectId: string,
+  quotaId: string,
+  payload: Parameters<typeof resubmitProjectFinancingQuota>[2]
+) {
+  const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
+  const operationAllowed = capability.canResubmitAnyDraft;
+  if (!operationAllowed) throw new Error("当前账号无权重新提交垫资额度草稿");
+  return resubmitProjectFinancingQuota(projectId, quotaId, payload);
+}
+
+async function abandonProjectFinancingQuotaWithCapability(
+  projectId: string,
+  quotaId: string,
+  payload: Parameters<typeof abandonProjectFinancingQuota>[2]
+) {
+  const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
+  const operationAllowed = capability.canAbandonAnyDraft;
+  if (!operationAllowed) throw new Error("当前账号无权放弃垫资额度草稿");
+  return abandonProjectFinancingQuota(projectId, quotaId, payload);
+}
+
 async function confirmWithdrawQuota() {
   const target = withdrawTarget.value;
   if (!target || draftActionBusy.value) return;
@@ -1717,10 +1761,11 @@ async function confirmWithdrawQuota() {
   draftDialogError.value = "";
   try {
     const reason = withdrawReason.value.trim();
-    await withdrawProjectFinancingQuota(
+    const payload = reason ? { reason } : {};
+    await withdrawProjectFinancingQuotaWithCapability(
       props.projectId,
       target.id,
-      reason ? { reason } : {}
+      payload
     );
     const nextWorkbench = await fetchProjectFinancingQuotaWorkbench(props.projectId);
     withdrawDialogVisible.value = false;
@@ -1762,11 +1807,12 @@ async function submitDraftEdit(resubmit: boolean) {
   let amountCents: string;
   try {
     amountCents = yuanTextToCentsText(draftEditForm.value.amountYuan.trim());
-    if (BigInt(amountCents) <= 0n) {
-      throw new Error("申请额度金额必须大于 0");
-    }
-  } catch (error) {
-    draftDialogError.value = error instanceof Error ? error.message : "请输入有效的申请额度金额";
+  } catch {
+    draftDialogError.value = "请输入有效的申请额度金额";
+    return;
+  }
+  if (BigInt(amountCents) <= 0n) {
+    draftDialogError.value = "申请额度金额必须大于 0";
     return;
   }
   const reason = draftEditForm.value.reason.trim();
@@ -1778,18 +1824,23 @@ async function submitDraftEdit(resubmit: boolean) {
   draftActionBusy.value = true;
   draftDialogError.value = "";
   try {
+    const draftPayload = {
+      amountCents,
+      reason,
+      validUntil
+    };
     if (resubmit) {
-      await resubmitProjectFinancingQuota(props.projectId, target.id, {
-        amountCents,
-        reason,
-        validUntil
-      });
+      await resubmitProjectFinancingQuotaWithCapability(
+        props.projectId,
+        target.id,
+        draftPayload
+      );
     } else {
-      await updateProjectFinancingQuotaDraft(props.projectId, target.id, {
-        amountCents,
-        reason,
-        validUntil
-      });
+      await updateProjectFinancingQuotaDraftWithCapability(
+        props.projectId,
+        target.id,
+        draftPayload
+      );
     }
     const nextWorkbench = await fetchProjectFinancingQuotaWorkbench(props.projectId);
     draftEditDialogVisible.value = false;
@@ -1833,10 +1884,11 @@ async function confirmAbandonQuota() {
   draftDialogError.value = "";
   try {
     const reason = abandonReason.value.trim();
-    await abandonProjectFinancingQuota(
+    const abandonPayload = reason ? { reason } : {};
+    await abandonProjectFinancingQuotaWithCapability(
       props.projectId,
       target.id,
-      reason ? { reason } : {}
+      abandonPayload
     );
     const nextWorkbench = await fetchProjectFinancingQuotaWorkbench(props.projectId);
     abandonDialogVisible.value = false;

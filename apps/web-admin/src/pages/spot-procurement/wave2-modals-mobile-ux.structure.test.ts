@@ -35,7 +35,7 @@ describe("Wave 2 modals Esc/danger semantics, procurement mobile cards, and deta
 
     const approvalPanel = readPage("loan-ledger/components/OutboundLoanApprovalPanel.vue");
     expect(approvalPanel).toContain("{ content: '确认驳回', theme: 'danger', loading: busy }");
-    expect(approvalPanel).toContain("{ content: '确认撤回', theme: 'danger', loading: busy }");
+    expect(approvalPanel).toContain("{ content: '确认撤回', theme: 'warning', loading: busy }");
 
     const gpDetail = readPage("general-procurement/GeneralProcurementDetailPage.vue");
     expect(gpDetail).toContain("{ content: '确认撤销', theme: 'danger', loading: busy }");

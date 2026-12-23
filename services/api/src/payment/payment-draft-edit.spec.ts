@@ -165,7 +165,12 @@ function makeFixture(options: {
       findUnique: jest.fn().mockResolvedValue({ id: targetProjectId, operatingLedgerEffectiveDate: null })
     },
     projectMember: {
-      findMany: jest.fn().mockResolvedValue(roles.map((positionKey) => ({ positionKey })))
+      findMany: jest.fn().mockImplementation(async (args?: { where?: { projectId?: string } }) => {
+        if (args?.where?.projectId === draft.projectId) {
+          return [{ positionKey: "contract_staff" }];
+        }
+        return roles.map((positionKey) => ({ positionKey }));
+      })
     },
     userPosition: {
       findMany: jest.fn().mockResolvedValue([])

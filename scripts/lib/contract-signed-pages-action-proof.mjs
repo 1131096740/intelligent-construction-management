@@ -82,6 +82,17 @@ const ACTIONS = {
     loaderName: "reload",
     wrapperNames: ["submitWorkCompletion"]
   },
+  "contract-work-completion.withdraw": {
+    page: WORK_COMPLETION_PAGE,
+    route: CONTRACT_ROUTE,
+    element: "form",
+    event: "submit",
+    handler: "confirmWithdraw",
+    capability: "withdrawTarget.canWithdrawApproval",
+    readName: "fetchWorkCompletions",
+    loaderName: "reload",
+    wrapperNames: ["withdrawWorkCompletion"]
+  },
   "contract-work-completion.review": {
     page: WORK_COMPLETION_PAGE,
     route: CONTRACT_ROUTE,

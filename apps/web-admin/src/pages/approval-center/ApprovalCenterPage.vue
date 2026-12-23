@@ -719,6 +719,7 @@ import type { TableSort } from "tdesign-vue-next";
 import { resolveRolePersona } from "../../routes/navigation-menu";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  fetchApprovalProgress,
   fetchRelatedApprovals,
   withdrawApprovalInstance,
   type ApprovalProgress
@@ -1383,13 +1384,23 @@ function closeWithdrawDialog() {
   withdrawError.value = "";
 }
 
+async function withdrawApprovalInstanceWithCapability(
+  instanceId: string,
+  reason: string
+) {
+  const capability = await fetchApprovalProgress(instanceId);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前审批已不可撤回，请刷新列表");
+  return withdrawApprovalInstance(instanceId, reason);
+}
+
 async function confirmWithdrawApproval(reason: string) {
   const target = withdrawDialogRow.value;
   if (!target?.progressInstanceId || withdrawSubmitting.value) return;
   withdrawSubmitting.value = true;
   withdrawError.value = "";
   try {
-    await withdrawApprovalInstance(target.progressInstanceId, reason);
+    await withdrawApprovalInstanceWithCapability(target.progressInstanceId, reason);
     withdrawDialogRow.value = null;
     if (progressDialogRow.value?.progressInstanceId === target.progressInstanceId) {
       progressDialogRow.value = null;

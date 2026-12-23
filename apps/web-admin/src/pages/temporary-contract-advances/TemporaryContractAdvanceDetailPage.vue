@@ -806,7 +806,7 @@ function openExpenseWithdrawDialog(conv: ExpenseConversionItem) {
 }
 
 async function confirmExpenseWithdraw() {
-  if (!item.value || !expenseWithdrawTarget.value || expenseDraftActionBusy.value) return;
+  if (!item.value || !expenseWithdrawTarget.value?.canWithdrawApproval || expenseDraftActionBusy.value) return;
   clearFeedback();
   expenseDraftActionBusy.value = true;
   try {
@@ -835,60 +835,81 @@ function openExpenseDraftDialog(conv: ExpenseConversionItem) {
   expenseDraftDialogVisible.value = true;
 }
 
-async function submitExpenseDraftEdit(resubmit: boolean) {
-  if (!item.value || !expenseDraftTarget.value || expenseDraftActionBusy.value) return;
-  clearFeedback();
+function buildValidatedExpenseDraftPayload() {
   let amountCents: string;
   try {
     amountCents = yuanTextToCentsText(expenseDraftAmountYuan.value.trim());
     if (BigInt(amountCents) <= 0n) throw new Error("转费用金额必须大于 0 元");
   } catch (error) {
     feedbackError.value = formatUnknownApiError(error, "请填写正确的转费用金额");
-    return;
+    return null;
   }
   const reason = expenseDraftReason.value.trim();
   if (!reason) {
     feedbackError.value = "请填写转为无合同费用的原因";
-    return;
+    return null;
   }
+  return {
+    amountCents,
+    costCategoryCode: expenseDraftCategoryCode.value,
+    reason
+  };
+}
+
+async function saveExpenseDraftEdit() {
+  if (!item.value || !expenseDraftTarget.value?.canEditDraft || expenseDraftActionBusy.value) return;
+  clearFeedback();
+  const payload = buildValidatedExpenseDraftPayload();
+  if (!payload) return;
   expenseDraftActionBusy.value = true;
   try {
-    if (resubmit) {
-      await resubmitTemporaryContractAdvanceExpenseConversion(
-        item.value.id,
-        expenseDraftTarget.value.id,
-        {
-          expectedConversionUpdatedAt: expenseDraftTarget.value.updatedAt,
-          amountCents,
-          costCategoryCode: expenseDraftCategoryCode.value,
-          reason
-        }
-      );
-      feedbackSuccess.value = "转无合同费用草稿已重新提交审批。";
-    } else {
-      await updateTemporaryContractAdvanceExpenseConversionDraft(
-        item.value.id,
-        expenseDraftTarget.value.id,
-        {
-          expectedConversionUpdatedAt: expenseDraftTarget.value.updatedAt,
-          amountCents,
-          costCategoryCode: expenseDraftCategoryCode.value,
-          reason
-        }
-      );
-      feedbackSuccess.value = "转无合同费用草稿已保存。";
-    }
+    await updateTemporaryContractAdvanceExpenseConversionDraft(
+      item.value.id,
+      expenseDraftTarget.value.id,
+      {
+        expectedConversionUpdatedAt: expenseDraftTarget.value.updatedAt,
+        ...payload
+      }
+    );
+    feedbackSuccess.value = "转无合同费用草稿已保存。";
     expenseDraftDialogVisible.value = false;
     expenseDraftTarget.value = null;
     await loadDetail();
   } catch (error) {
-    feedbackError.value = formatUnknownApiError(
-      error,
-      resubmit ? "重新提交转无合同费用失败" : "保存转无合同费用草稿失败"
-    );
+    feedbackError.value = formatUnknownApiError(error, "保存转无合同费用草稿失败");
   } finally {
     expenseDraftActionBusy.value = false;
   }
+}
+
+async function resubmitExpenseDraftEdit() {
+  if (!item.value || !expenseDraftTarget.value?.canResubmit || expenseDraftActionBusy.value) return;
+  clearFeedback();
+  const payload = buildValidatedExpenseDraftPayload();
+  if (!payload) return;
+  expenseDraftActionBusy.value = true;
+  try {
+    await resubmitTemporaryContractAdvanceExpenseConversion(
+      item.value.id,
+      expenseDraftTarget.value.id,
+      {
+        expectedConversionUpdatedAt: expenseDraftTarget.value.updatedAt,
+        ...payload
+      }
+    );
+    feedbackSuccess.value = "转无合同费用草稿已重新提交审批。";
+    expenseDraftDialogVisible.value = false;
+    expenseDraftTarget.value = null;
+    await loadDetail();
+  } catch (error) {
+    feedbackError.value = formatUnknownApiError(error, "重新提交转无合同费用失败");
+  } finally {
+    expenseDraftActionBusy.value = false;
+  }
+}
+
+function submitExpenseDraftEdit(resubmit: boolean) {
+  return resubmit ? resubmitExpenseDraftEdit() : saveExpenseDraftEdit();
 }
 
 function openExpenseAbandonDialog(conv: ExpenseConversionItem) {
@@ -898,7 +919,7 @@ function openExpenseAbandonDialog(conv: ExpenseConversionItem) {
 }
 
 async function confirmExpenseAbandon() {
-  if (!item.value || !expenseAbandonTarget.value || expenseDraftActionBusy.value) return;
+  if (!item.value || !expenseAbandonTarget.value?.canAbandonDraft || expenseDraftActionBusy.value) return;
   clearFeedback();
   expenseDraftActionBusy.value = true;
   try {

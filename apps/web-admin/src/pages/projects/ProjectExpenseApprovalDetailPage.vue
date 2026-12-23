@@ -273,8 +273,9 @@
       </t-card>
 
       <ApprovalWithdrawDialog
+        v-if="projectExpenseWithdrawalActionEnabled('withdraw') && withdrawalConfirmation.visible"
         :key="`project-expense-withdraw-${withdrawalDialogGeneration}`"
-        :visible="projectExpenseWithdrawalActionEnabled('withdraw') && withdrawalConfirmation.visible"
+        :visible="withdrawalConfirmation.visible"
         title="确认撤回项目支出申请"
         :facts="withdrawalDialogFacts"
         extra-hint="撤回后本次申请占用的融资/资金额度将立即释放。"
@@ -2387,10 +2388,12 @@ function finishProjectExpenseWithdrawal(
 }
 
 function confirmProjectExpenseWithdrawal(reason?: string) {
-  withdrawalConfirmation.reason = typeof reason === "string" ? reason.trim() : "";
   return executeProjectExpenseWithdrawalAction({
     action: "withdraw",
-    capture: captureProjectExpenseWithdrawalContext,
+    capture: () => {
+      withdrawalConfirmation.reason = typeof reason === "string" ? reason.trim() : "";
+      return captureProjectExpenseWithdrawalContext("withdraw");
+    },
     preflight: (context) =>
       prepareProjectExpenseWithdrawalAction({
         ...context,
@@ -2440,7 +2443,7 @@ async function saveProjectExpenseDraft() {
   const { projectId, expenseRequestId } = routeIds();
   draftSubmitting.value = true;
   try {
-    await updateProjectExpenseDraft(projectId, expenseRequestId, payload);
+    await updateProjectExpenseDraftWithCapability(projectId, expenseRequestId, payload);
     actionTone.value = "success";
     actionMessage.value = "项目支出草稿已保存。";
     await loadDetail();
@@ -2458,14 +2461,15 @@ async function saveAndResubmitProjectExpenseDraft() {
   const { projectId, expenseRequestId } = routeIds();
   draftSubmitting.value = true;
   try {
-    const saved = (await updateProjectExpenseDraft(
+    const saved = (await updateProjectExpenseDraftWithCapability(
       projectId,
       expenseRequestId,
       payload
     )) as { updatedAt?: string } | null;
-    await resubmitProjectExpenseDraft(projectId, expenseRequestId, {
-      ...(saved?.updatedAt ? { expectedExpenseUpdatedAt: saved.updatedAt } : {})
-    });
+    const resubmitBody = saved?.updatedAt
+      ? { expectedExpenseUpdatedAt: saved.updatedAt }
+      : {};
+    await resubmitProjectExpenseDraftWithCapability(projectId, expenseRequestId, resubmitBody);
     actionTone.value = "success";
     actionMessage.value = "项目支出已重新提交审批，开启新一轮审批流程。";
     await loadDetail();
@@ -2488,10 +2492,11 @@ async function confirmAbandonDraft(payload?: { reason?: string }) {
   draftSubmitting.value = true;
   abandonDialogError.value = "";
   try {
-    await abandonProjectExpenseDraft(projectId, expenseRequestId, {
+    const abandonBody = {
       expectedExpenseUpdatedAt: detail.value?.draftContext?.expectedExpenseUpdatedAt,
       ...(payload?.reason?.trim() ? { reason: payload.reason.trim() } : {})
-    });
+    };
+    await abandonProjectExpenseDraftWithCapability(projectId, expenseRequestId, abandonBody);
     abandonDialogVisible.value = false;
     actionTone.value = "success";
     actionMessage.value = "项目支出草稿已放弃并归入历史记录。";
@@ -2501,6 +2506,72 @@ async function confirmAbandonDraft(payload?: { reason?: string }) {
   } finally {
     draftSubmitting.value = false;
   }
+}
+
+async function updateProjectExpenseDraftWithCapability(
+  projectId: string,
+  expenseRequestId: string,
+  body: Parameters<typeof updateProjectExpenseDraft>[2]
+) {
+  const capability = await fetchProjectExpenseActionCapability(
+    projectId,
+    expenseRequestId
+  );
+  const matchesRequestedProject = capability.projectId === projectId;
+  if (!matchesRequestedProject) {
+    throw new Error("项目支出已变化，请刷新后重试");
+  }
+  const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
+  if (!matchesRequestedExpense) {
+    throw new Error("项目支出已变化，请刷新后重试");
+  }
+  const operationAllowed = capability.availableActions.includes("edit_draft");
+  if (!operationAllowed) throw new Error("当前用户不能编辑该项目支出草稿");
+  return updateProjectExpenseDraft(projectId, expenseRequestId, body);
+}
+
+async function resubmitProjectExpenseDraftWithCapability(
+  projectId: string,
+  expenseRequestId: string,
+  body: Parameters<typeof resubmitProjectExpenseDraft>[2]
+) {
+  const capability = await fetchProjectExpenseActionCapability(
+    projectId,
+    expenseRequestId
+  );
+  const matchesRequestedProject = capability.projectId === projectId;
+  if (!matchesRequestedProject) {
+    throw new Error("项目支出已变化，请刷新后重试");
+  }
+  const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
+  if (!matchesRequestedExpense) {
+    throw new Error("项目支出已变化，请刷新后重试");
+  }
+  const operationAllowed = capability.availableActions.includes("resubmit");
+  if (!operationAllowed) throw new Error("当前用户不能重新提交该项目支出草稿");
+  return resubmitProjectExpenseDraft(projectId, expenseRequestId, body);
+}
+
+async function abandonProjectExpenseDraftWithCapability(
+  projectId: string,
+  expenseRequestId: string,
+  body: Parameters<typeof abandonProjectExpenseDraft>[2]
+) {
+  const capability = await fetchProjectExpenseActionCapability(
+    projectId,
+    expenseRequestId
+  );
+  const matchesRequestedProject = capability.projectId === projectId;
+  if (!matchesRequestedProject) {
+    throw new Error("项目支出已变化，请刷新后重试");
+  }
+  const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
+  if (!matchesRequestedExpense) {
+    throw new Error("项目支出已变化，请刷新后重试");
+  }
+  const operationAllowed = capability.availableActions.includes("abandon_draft");
+  if (!operationAllowed) throw new Error("当前用户不能放弃该项目支出草稿");
+  return abandonProjectExpenseDraft(projectId, expenseRequestId, body);
 }
 
 async function executeLifecycleAction(request: BusinessDraftActionRequest) {

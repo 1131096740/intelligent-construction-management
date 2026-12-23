@@ -371,6 +371,20 @@ async function executePaymentDraftMutation(
         mode === "save_draft" ? "只有原申请人可以编辑付款申请草稿" : "只有原申请人可以修改并重提付款申请"
       );
     }
+    if (
+      typeof tx.userPosition?.findMany === "function" &&
+      typeof tx.projectMember?.findMany === "function" &&
+      typeof tx.position?.findMany === "function"
+    ) {
+      const sourceRoles = await loadActorRoleKeys(tx, actorUserId, draft.projectId);
+      if (!canPerform("payment.create", sourceRoles)) {
+        throw new ForbiddenException(
+          mode === "save_draft"
+            ? "当前账号没有编辑本项目付款申请草稿的权限"
+            : "当前账号没有修改重提本项目付款申请的权限"
+        );
+      }
+    }
     if (await tx.paymentExecution.findFirst({ where: { paymentRequestId: draft.id }, select: { id: true } })) {
       throw new ConflictException("付款申请已有实付记录，不能作为草稿修改或重提");
     }

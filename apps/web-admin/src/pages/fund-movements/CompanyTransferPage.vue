@@ -725,7 +725,8 @@ async function confirmAbandonDialog() {
   error.value = "";
   try {
     const trimmedReason = abandonReason.value.trim();
-    await abandonCompanyTransfer(row.id, trimmedReason ? { reason: trimmedReason } : {});
+    const abandonPayload = trimmedReason ? { reason: trimmedReason } : {};
+    await abandonCompanyTransferWithCapability(row.id, abandonPayload);
     abandonDialogVisible.value = false;
     abandonTarget.value = null;
     abandonReason.value = "";
@@ -827,7 +828,7 @@ async function saveDraftOnly() {
   error.value = "";
   try {
     const payload = await buildDraftOrResubmitPayload();
-    await saveCompanyTransferDraft(selected.value.id, payload);
+    await saveCompanyTransferDraftWithCapability(selected.value.id, payload);
     transferLeaveGuard.markSubmitted();
     mode.value = "";
     selected.value = null;
@@ -979,7 +980,7 @@ async function save() {
       transferLeaveGuard.markSubmitted();
     } else if (mode.value === "edit_draft") {
       const payload = await buildDraftOrResubmitPayload();
-      await resubmitCompanyTransfer(selected.value!.id, payload);
+      await resubmitCompanyTransferWithCapability(selected.value!.id, payload);
       transferLeaveGuard.markSubmitted();
     } else if (["approve", "reject", "withdraw"].includes(mode.value)) {
       if (approvalDuty.value?.requiresSelfPassword && (!comment.value.trim() || !password.value)) {
@@ -1215,6 +1216,24 @@ async function createCompanyTransferWithCapability(arg0: Parameters<typeof creat
   const operationAllowed = capability.canCreate;
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
   return createCompanyTransfer(arg0);
+}
+async function saveCompanyTransferDraftWithCapability(arg0: Parameters<typeof saveCompanyTransferDraft>[0], arg1: Parameters<typeof saveCompanyTransferDraft>[1]) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return saveCompanyTransferDraft(arg0, arg1);
+}
+async function resubmitCompanyTransferWithCapability(arg0: Parameters<typeof resubmitCompanyTransfer>[0], arg1: Parameters<typeof resubmitCompanyTransfer>[1]) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return resubmitCompanyTransfer(arg0, arg1);
+}
+async function abandonCompanyTransferWithCapability(arg0: Parameters<typeof abandonCompanyTransfer>[0], arg1: Parameters<typeof abandonCompanyTransfer>[1]) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return abandonCompanyTransfer(arg0, arg1);
 }
 async function decideCompanyTransferWithCapability(arg0: Parameters<typeof decideCompanyTransfer>[0], arg1: Parameters<typeof decideCompanyTransfer>[1]) {
   const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);

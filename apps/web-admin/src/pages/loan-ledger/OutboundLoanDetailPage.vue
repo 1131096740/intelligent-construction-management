@@ -337,7 +337,7 @@ async function abandonOutboundLoanDraftWithCapability(
   payload: Parameters<typeof abandonOutboundLoanDraft>[1]
 ) {
   const capability = await fetchOutboundLoanDetail(id);
-  const operationAllowed = Boolean(capability.canAbandonDraft);
+  const operationAllowed = capability.canAbandonDraft;
   if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃该草稿");
   return abandonOutboundLoanDraft(id, payload);
 }

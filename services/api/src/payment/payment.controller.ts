@@ -207,7 +207,7 @@ export class PaymentController {
   }
 
   @Patch(":paymentId/draft")
-  @RequireProjectRole("payment.create")
+  @ServiceScopedAuth("服务层校验原申请人身份及源项目与目标项目 payment.create 权限后允许保存付款申请草稿")
   saveDraft(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -217,7 +217,7 @@ export class PaymentController {
   }
 
   @Post(":paymentId/revision-submission")
-  @RequireProjectRole("payment.create")
+  @ServiceScopedAuth("服务层校验原申请人身份及源项目与目标项目 payment.create 权限后允许修改重提付款申请")
   reviseAndSubmit(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser,

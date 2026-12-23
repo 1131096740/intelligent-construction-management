@@ -3,29 +3,31 @@ import {
   Injectable,
   NotFoundException,
   Optional,
-  ServiceUnavailableException,
-  type Type
+  ServiceUnavailableException
 } from "@nestjs/common";
-import { ModuleRef } from "@nestjs/core";
+import { ModulesContainer } from "@nestjs/core";
 import type { ApprovalInstance } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { CompanyTransferService } from "../company-transfer/company-transfer.service";
-import { ContractService } from "../contract/contract.service";
+import type { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
+import type { CompanyTransferService } from "../company-transfer/company-transfer.service";
+import type { ContractService } from "../contract/contract.service";
+import type { ContractWorkCompletionApprovalService } from "../contract/contract-work-completion-approval.service";
 import { PrismaService } from "../database/prisma.service";
-import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
-import { ExternalContractApplicationService } from "../external-contract-application/external-contract-application.service";
-import { FundAccountService } from "../fund-account/fund-account.service";
-import { FundPrincipalReturnService } from "../fund-account/fund-principal-return.service";
-import { FundExecutionService } from "../fund-execution/fund-execution.service";
-import { GeneralProcurementService } from "../general-procurement/general-procurement.service";
-import { OutboundLoanWriteOffService } from "../outbound-loan/outbound-loan-write-off.service";
-import { OutboundLoanService } from "../outbound-loan/outbound-loan.service";
-import { PaymentRequestService } from "../payment/payment-request.service";
-import { PaymentPlanService } from "../payment-plan/payment-plan.service";
-import { ProjectExpenseService } from "../project-expense/project-expense.service";
-import { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
-import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
-import { TemporaryContractAdvanceService } from "../temporary-contract-advance/temporary-contract-advance.service";
+import type { ExpenseClaimService } from "../expense-claim/expense-claim.service";
+import type { ExternalContractApplicationService } from "../external-contract-application/external-contract-application.service";
+import type { FundAccountService } from "../fund-account/fund-account.service";
+import type { FundPrincipalReturnService } from "../fund-account/fund-principal-return.service";
+import type { FundExecutionService } from "../fund-execution/fund-execution.service";
+import type { GeneralProcurementService } from "../general-procurement/general-procurement.service";
+import type { OutboundLoanWriteOffService } from "../outbound-loan/outbound-loan-write-off.service";
+import type { OutboundLoanService } from "../outbound-loan/outbound-loan.service";
+import type { PaymentRequestService } from "../payment/payment-request.service";
+import type { PaymentPlanService } from "../payment-plan/payment-plan.service";
+import type { ProjectService } from "../project/project.service";
+import type { ProjectExpenseService } from "../project-expense/project-expense.service";
+import type { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
+import type { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
+import type { TemporaryContractAdvanceService } from "../temporary-contract-advance/temporary-contract-advance.service";
 
 export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
   "expense_claim",
@@ -43,17 +45,16 @@ export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
   "outbound_loan",
   "outbound_loan_write_off",
   "fund_account_balance_registration",
-  "fund_execution_case"
-]);
-
-/** 预留 4 组（5 个 businessType），待对应业务模块补齐撤回方法后在 switch 中一行接入。 */
-export const RESERVED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
+  "fund_execution_case",
   "contract_work_completion",
   "temporary_contract_advance_expense_conversion",
   "project_financing_quota",
   "project_settlement_exception_quota",
   "actual_purchase_batch_correction"
 ]);
+
+/** 全部 21 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
+export const RESERVED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set();
 
 export function resolveApprovalWithdrawHint(businessType: string): string | null {
   switch (businessType) {
@@ -108,6 +109,18 @@ export function isEligibleWithdrawalActor(
         ? business.handlerUserId
         : instance.applicantUserId;
     return instance.applicantUserId === actorId && handlerId === actorId;
+  }
+  if (
+    instance.businessType === "temporary_contract_advance_expense_conversion" ||
+    instance.businessType === "project_financing_quota" ||
+    instance.businessType === "project_settlement_exception_quota" ||
+    instance.businessType === "actual_purchase_batch_correction"
+  ) {
+    const requestedByUserId =
+      typeof business?.requestedByUserId === "string"
+        ? business.requestedByUserId
+        : instance.applicantUserId;
+    return instance.applicantUserId === actorId && requestedByUserId === actorId;
   }
   return instance.applicantUserId === actorId;
 }
@@ -186,11 +199,28 @@ export function isBusinessStatusWithdrawable(
         (status === undefined || status === "pending") &&
         (approvalInstanceId === undefined || approvalInstanceId === instanceId)
       );
-    case "fund_account_balance_registration":
+    case "fund_account_balance_registration": {
+      const kind = typeof business.kind === "string" ? business.kind : undefined;
       return (
+        (kind === undefined || kind === "correction") &&
         (status === undefined || status === "pending_review") &&
         (approvalInstanceId === undefined || approvalInstanceId === instanceId)
       );
+    }
+    case "contract_work_completion":
+      return status === undefined || status === "in_approval";
+    case "temporary_contract_advance_expense_conversion":
+    case "project_financing_quota":
+    case "project_settlement_exception_quota":
+      return status === undefined || status === "approval_pending";
+    case "actual_purchase_batch_correction": {
+      const batchStatus =
+        typeof business.batchStatus === "string" ? business.batchStatus : undefined;
+      return (
+        (status === undefined || status === "pending_confirm") &&
+        batchStatus !== "voided"
+      );
+    }
     default:
       return false;
   }
@@ -200,23 +230,23 @@ export function isBusinessStatusWithdrawable(
 export class ApprovalWithdrawalDispatcherService {
   constructor(
     private readonly prisma: PrismaService,
-    @Optional() private readonly moduleRef?: ModuleRef
+    @Optional() private readonly modulesContainer?: ModulesContainer
   ) {}
 
-  private resolveService<T>(token: Type<T>, label: string): T {
-    if (!this.moduleRef) {
+  private resolveService<T>(providerName: string, label: string): T {
+    if (!this.modulesContainer) {
       throw new ServiceUnavailableException(`${label}撤回服务暂不可用，请稍后重试`);
     }
-    try {
-      const resolved = this.moduleRef.get(token, { strict: false });
-      if (!resolved) {
-        throw new ServiceUnavailableException(`${label}撤回服务暂不可用，请稍后重试`);
+    for (const moduleRef of this.modulesContainer.values()) {
+      for (const wrapper of moduleRef.providers.values()) {
+        const metatypeName =
+          typeof wrapper.metatype === "function" ? wrapper.metatype.name : undefined;
+        if ((wrapper.name === providerName || metatypeName === providerName) && wrapper.instance) {
+          return wrapper.instance as T;
+        }
       }
-      return resolved;
-    } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error;
-      throw new ServiceUnavailableException(`${label}撤回服务暂不可用，请稍后重试`);
     }
+    throw new ServiceUnavailableException(`${label}撤回服务暂不可用，请稍后重试`);
   }
 
   async dispatch(
@@ -228,7 +258,7 @@ export class ApprovalWithdrawalDispatcherService {
 
     switch (instance.businessType) {
       case "expense_claim": {
-        const service = this.resolveService(ExpenseClaimService, "费用报销");
+        const service = this.resolveService<ExpenseClaimService>("ExpenseClaimService", "费用报销");
         return service.withdrawApproval(instance.businessId, actorId, instance.id, trimmedReason);
       }
       case "contract_version": {
@@ -237,7 +267,7 @@ export class ApprovalWithdrawalDispatcherService {
           select: { id: true, updatedAt: true }
         });
         if (!version) throw new NotFoundException("合同版本不存在");
-        const service = this.resolveService(ContractService, "合同审批");
+        const service = this.resolveService<ContractService>("ContractService", "合同审批");
         return service.withdrawApproval(instance.businessId, actorId, {
           expectedContractUpdatedAt: version.updatedAt.toISOString(),
           expectedApprovalInstanceId: instance.id,
@@ -247,18 +277,24 @@ export class ApprovalWithdrawalDispatcherService {
         });
       }
       case "external_contract_application": {
-        const service = this.resolveService(
-          ExternalContractApplicationService,
+        const service = this.resolveService<ExternalContractApplicationService>(
+          "ExternalContractApplicationService",
           "表外/对上合同"
         );
         return service.withdraw(instance.businessId, actorId, trimmedReason);
       }
       case "payment_request": {
-        const service = this.resolveService(PaymentRequestService, "付款申请");
+        const service = this.resolveService<PaymentRequestService>(
+          "PaymentRequestService",
+          "付款申请"
+        );
         return service.withdrawApproval(instance.businessId, actorId, instance.id, trimmedReason);
       }
       case "project_fund_plan": {
-        const service = this.resolveService(PaymentPlanService, "项目资金计划");
+        const service = this.resolveService<PaymentPlanService>(
+          "PaymentPlanService",
+          "项目资金计划"
+        );
         return service.withdraw(instance.businessId, { reason: trimmedReason }, actorId);
       }
       case "spot_procurement_version": {
@@ -267,8 +303,8 @@ export class ApprovalWithdrawalDispatcherService {
           select: { id: true, procurementId: true }
         });
         if (!version) throw new NotFoundException("零星采购版本不存在");
-        const service = this.resolveService(
-          SpotProcurementApplicationService,
+        const service = this.resolveService<SpotProcurementApplicationService>(
+          "SpotProcurementApplicationService",
           "零星采购申请"
         );
         return service.withdrawApproval(version.procurementId, actorId, {
@@ -279,7 +315,10 @@ export class ApprovalWithdrawalDispatcherService {
         });
       }
       case "spot_procurement_payment": {
-        const service = this.resolveService(SpotProcurementPaymentService, "零星采购付款");
+        const service = this.resolveService<SpotProcurementPaymentService>(
+          "SpotProcurementPaymentService",
+          "零星采购付款"
+        );
         return service.withdrawApproval(instance.businessId, actorId, trimmedReason);
       }
       case "general_procurement": {
@@ -288,15 +327,18 @@ export class ApprovalWithdrawalDispatcherService {
           select: { id: true, revision: true }
         });
         if (!row) throw new NotFoundException("综合采购申请不存在");
-        const service = this.resolveService(GeneralProcurementService, "综合采购申请");
+        const service = this.resolveService<GeneralProcurementService>(
+          "GeneralProcurementService",
+          "综合采购申请"
+        );
         return service.withdraw(instance.businessId, actorId, {
           revision: row.revision,
           ...(trimmedReason ? { reason: trimmedReason } : {})
         });
       }
       case "temporary_contract_advance": {
-        const service = this.resolveService(
-          TemporaryContractAdvanceService,
+        const service = this.resolveService<TemporaryContractAdvanceService>(
+          "TemporaryContractAdvanceService",
           "待补合同暂付款"
         );
         return service.withdrawApproval(instance.businessId, actorId, instance.id, trimmedReason);
@@ -307,7 +349,10 @@ export class ApprovalWithdrawalDispatcherService {
           select: { id: true, projectId: true, updatedAt: true }
         });
         if (!row) throw new NotFoundException("项目支出申请不存在");
-        const service = this.resolveService(ProjectExpenseService, "项目支出申请");
+        const service = this.resolveService<ProjectExpenseService>(
+          "ProjectExpenseService",
+          "项目支出申请"
+        );
         return service.withdrawApproval(row.projectId, row.id, actorId, {
           expectedExpenseUpdatedAt: row.updatedAt.toISOString(),
           expectedApprovalInstanceId: instance.id,
@@ -317,11 +362,13 @@ export class ApprovalWithdrawalDispatcherService {
         });
       }
       case "company_transfer": {
-        const service = this.resolveService(CompanyTransferService, "公司互转");
+        const service = this.resolveService<CompanyTransferService>(
+          "CompanyTransferService",
+          "公司互转"
+        );
         return service.decide(actorId, instance.businessId, {
           action: "withdraw",
-          comment: trimmedReason,
-          confirmationPassword: ""
+          comment: trimmedReason
         });
       }
       case "registered_principal_return": {
@@ -330,7 +377,10 @@ export class ApprovalWithdrawalDispatcherService {
           select: { id: true, revision: true }
         });
         if (!row) throw new NotFoundException("垫资本金归还申请不存在");
-        const service = this.resolveService(FundPrincipalReturnService, "垫资本金归还");
+        const service = this.resolveService<FundPrincipalReturnService>(
+          "FundPrincipalReturnService",
+          "垫资本金归还"
+        );
         return service.act(actorId, row.id, {
           action: "withdraw",
           expectedRevision: row.revision,
@@ -344,7 +394,7 @@ export class ApprovalWithdrawalDispatcherService {
           select: { id: true, revision: true }
         });
         if (!row) throw new NotFoundException("对外出借单据不存在");
-        const service = this.resolveService(OutboundLoanService, "对外出借");
+        const service = this.resolveService<OutboundLoanService>("OutboundLoanService", "对外出借");
         return service.actApproval(actorId, row.id, {
           action: "withdraw",
           expectedRevision: row.revision,
@@ -352,19 +402,24 @@ export class ApprovalWithdrawalDispatcherService {
         });
       }
       case "outbound_loan_write_off": {
-        const service = this.resolveService(OutboundLoanWriteOffService, "坏账核销");
+        const service = this.resolveService<OutboundLoanWriteOffService>(
+          "OutboundLoanWriteOffService",
+          "坏账核销"
+        );
         return service.actApproval(actorId, instance.businessId, {
           action: "withdraw",
           ...(trimmedReason ? { reason: trimmedReason } : {})
         });
       }
       case "fund_account_balance_registration": {
-        const service = this.resolveService(FundAccountService, "资金余额更正");
+        const service = this.resolveService<FundAccountService>(
+          "FundAccountService",
+          "资金余额更正"
+        );
         return service.withdrawCorrection(actorId, instance.businessId, {
           expectedApprovalInstanceId: instance.id,
           idempotencyKey: randomUUID(),
-          ...(trimmedReason ? { reviewNote: trimmedReason } : {}),
-          confirmationPassword: ""
+          ...(trimmedReason ? { reviewNote: trimmedReason } : {})
         });
       }
       case "fund_execution_case": {
@@ -374,7 +429,10 @@ export class ApprovalWithdrawalDispatcherService {
           select: { caseKey: true, revision: true }
         });
         if (!latest) throw new NotFoundException("资金执行案件不存在");
-        const service = this.resolveService(FundExecutionService, "资金执行案件");
+        const service = this.resolveService<FundExecutionService>(
+          "FundExecutionService",
+          "资金执行案件"
+        );
         return service.withdrawCase(actorId, {
           caseId: latest.caseKey,
           expectedRevision: latest.revision,
@@ -382,13 +440,45 @@ export class ApprovalWithdrawalDispatcherService {
           ...(trimmedReason ? { reason: trimmedReason } : {})
         });
       }
-      // 以下 4 组预留入口，待对应业务模块补齐撤回方法后一行接入：
-      case "contract_work_completion":
-      case "temporary_contract_advance_expense_conversion":
-      case "project_financing_quota":
-      case "project_settlement_exception_quota":
-      case "actual_purchase_batch_correction":
-        throw new ConflictException("该审批类型暂不支持在审批中心直接撤回，请前往原单处理");
+      case "contract_work_completion": {
+        const service = this.resolveService<ContractWorkCompletionApprovalService>(
+          "ContractWorkCompletionApprovalService",
+          "合同履约确认"
+        );
+        return service.withdrawByCompletionId(instance.businessId, actorId, {
+          ...(trimmedReason ? { reason: trimmedReason } : {})
+        });
+      }
+      case "temporary_contract_advance_expense_conversion": {
+        const service = this.resolveService<TemporaryContractAdvanceService>(
+          "TemporaryContractAdvanceService",
+          "暂付款转无合同费用"
+        );
+        return service.withdrawExpenseConversionById(instance.businessId, actorId, {
+          ...(trimmedReason ? { reason: trimmedReason } : {})
+        });
+      }
+      case "project_financing_quota": {
+        const service = this.resolveService<ProjectService>("ProjectService", "项目垫资额度");
+        return service.withdrawProjectFinancingQuotaById(instance.businessId, actorId, {
+          ...(trimmedReason ? { reason: trimmedReason } : {})
+        });
+      }
+      case "project_settlement_exception_quota": {
+        const service = this.resolveService<ProjectService>("ProjectService", "结算例外额度");
+        return service.withdrawSettlementExceptionQuotaById(instance.businessId, actorId, {
+          ...(trimmedReason ? { reason: trimmedReason } : {})
+        });
+      }
+      case "actual_purchase_batch_correction": {
+        const service = this.resolveService<ActualPurchaseBatchService>(
+          "ActualPurchaseBatchService",
+          "实际采购批次成本更正"
+        );
+        return service.withdrawCorrectionById(actorId, instance.businessId, {
+          ...(trimmedReason ? { reason: trimmedReason } : {})
+        });
+      }
       default:
         throw new ConflictException("当前审批类型不支持直接撤回");
     }

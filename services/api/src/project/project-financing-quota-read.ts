@@ -608,6 +608,10 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
         disabledReason: "项目垫资额度申请已停止，实际到账请登记项目垫资",
         requiresFile: true
       }),
+      canWithdrawAny: rows.some((row) => row.canWithdrawApproval === true),
+      canEditAnyDraft: rows.some((row) => row.canEditDraft === true),
+      canResubmitAnyDraft: rows.some((row) => row.canResubmit === true),
+      canAbandonAnyDraft: rows.some((row) => row.canAbandonDraft === true),
       rows
     };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
