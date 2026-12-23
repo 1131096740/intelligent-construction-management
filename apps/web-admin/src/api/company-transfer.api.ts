@@ -110,6 +110,11 @@ export interface TransferRow {
   onBehalfRepayment?: boolean;
   canReadOriginalDebtCorrections?: boolean;
   originalSource?: string | null;
+  originalTransferId?: string | null;
+  originalProxyId?: string | null;
+  originalFundMovementRelationshipId?: string | null;
+  originalInterEntityRelationshipId?: string | null;
+  originalOperationalPaymentId?: string | null;
   approvalFlow?: TransferApprovalFlow;
   approvalDuties?: TransferApprovalDuty[];
   approvalActions: Array<{
@@ -151,6 +156,9 @@ export interface TransferRow {
   currentHandlerSubtitle?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
   canExecute: boolean;
   events: TransferEvent[];
 }
@@ -216,10 +224,10 @@ async function read<T>(path: string): Promise<T> {
   );
 }
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(path: string, body?: unknown, method: "POST" | "PATCH" = "POST"): Promise<T> {
   const response = await apiFetch(
     path,
-    body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}
+    body !== undefined ? { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}
   );
   const value = await response.json().catch(() => null);
   if (!response.ok) {
@@ -241,6 +249,28 @@ export function fetchCompanyTransfer(id: string) {
 
 export function createCompanyTransfer(body: unknown) {
   return request<{ id: string }>("/company-transfers", body);
+}
+
+export function saveCompanyTransferDraft(id: string, body: unknown) {
+  return request<{ id: string; code: string; status: string }>(
+    `/company-transfers/${encodeURIComponent(id)}/draft`,
+    body,
+    "PATCH"
+  );
+}
+
+export function resubmitCompanyTransfer(id: string, body: unknown = {}) {
+  return request<{ id: string; code: string; status: string }>(
+    `/company-transfers/${encodeURIComponent(id)}/resubmit`,
+    body
+  );
+}
+
+export function abandonCompanyTransfer(id: string, body: { reason?: string } = {}) {
+  return request<{ id: string; code: string; status: string }>(
+    `/company-transfers/${encodeURIComponent(id)}/abandon`,
+    body
+  );
 }
 
 export function decideCompanyTransfer(id: string, body: unknown) {

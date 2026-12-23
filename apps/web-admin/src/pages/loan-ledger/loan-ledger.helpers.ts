@@ -218,6 +218,8 @@ export function outboundStatusTagTheme(
     case "disbursed":
     case "confirmed":
       return "success";
+    case "draft":
+      return "primary";
     case "approval_pending":
     case "pending_review":
     case "approved_pending_disbursement":

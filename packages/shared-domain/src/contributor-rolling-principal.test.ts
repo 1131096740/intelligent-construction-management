@@ -574,5 +574,46 @@ describe("contributor-rolling-principal", () => {
         })
       ).toThrow("必须大于 0");
     });
+
+    it("treats draft and abandoned formal applications as zero occupancy", () => {
+      const origin: RollingPrincipalOriginInput = {
+        sourceKind: "advance_receipt",
+        sourceId: "adv-draft-1",
+        projectId: null,
+        occurredOn: "2026-10-01",
+        createdAt: "2026-10-01T00:00:00Z",
+        effectivePrincipalYuan: "10000.0000"
+      };
+
+      const ledger = projectContributorRollingPrincipal({
+        contributorKey: "person:张三",
+        origins: [origin],
+        applications: [
+          {
+            id: "app-draft",
+            sourceKind: "advance_receipt",
+            sourceId: "adv-draft-1",
+            status: "draft",
+            requestedYuan: "4000.0000",
+            approvedYuan: null,
+            paidYuan: "0.0000"
+          },
+          {
+            id: "app-abandoned",
+            sourceKind: "advance_receipt",
+            sourceId: "adv-draft-1",
+            status: "abandoned",
+            requestedYuan: "3000.0000",
+            approvedYuan: null,
+            paidYuan: "0.0000"
+          }
+        ]
+      });
+
+      expect(ledger.summary.totalFormalReservedYuan).toBe("0.0000");
+      expect(ledger.summary.totalFormalOccupiedYuan).toBe("0.0000");
+      expect(ledger.summary.totalAvailableForFormalApplyYuan).toBe("10000.0000");
+      expect(ledger.origins[0]?.availableForFormalApplyYuan).toBe("10000.0000");
+    });
   });
 });

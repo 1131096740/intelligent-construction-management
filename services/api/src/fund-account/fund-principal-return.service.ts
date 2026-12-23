@@ -126,12 +126,148 @@ export class FundPrincipalReturnService {
   }
 
   async act(actor: string, id: string, input: ActPrincipalReturnDto) {
+    const isDraftEdit = input.action === "save_draft" || input.action === "edit_draft";
+    const isDraftAction = isDraftEdit || input.action === "resubmit" || input.action === "abandon";
     const reason = input.action === "withdraw"
       ? (input.reason?.trim() || "申请人主动撤回")
-      : text(input.reason ?? "");
+      : input.action === "abandon"
+        ? (input.reason?.trim() || "申请人主动放弃草稿")
+        : (isDraftEdit || input.action === "resubmit")
+          ? (input.reason !== undefined ? text(input.reason) : null)
+          : text(input.reason ?? "");
     const reducedYuan = input.action === "reduce" && input.reducedYuan !== undefined ? normalize(input.reducedYuan,true) : null;
-    return this.command(actor,input.action,input.idempotencyKey,[id,input.expectedRevision,input.nodeIndex,reason,reducedYuan],async tx => {
+    const draftAmountYuan = (isDraftEdit || input.action === "resubmit") && input.amountYuan !== undefined
+      ? normalize(input.amountYuan)
+      : null;
+    const commandPayload = isDraftAction
+      ? [id, input.expectedRevision, input.nodeIndex, reason, reducedYuan, input.sourceKind ?? null, input.sourceId ?? null, draftAmountYuan]
+      : [id, input.expectedRevision, input.nodeIndex, reason, reducedYuan];
+    return this.command(actor,input.action,input.idempotencyKey,commandPayload,async tx => {
       await this.assertActionAccess(tx, actor, id, input);
+      if (isDraftEdit) {
+        const row = await this.lockApplication(tx, id, input.expectedRevision);
+        if (row.status !== "draft") throw rejected("仅草稿状态的归还申请支持编辑");
+        const nextSourceKind = input.sourceKind ?? (row.sourceKind as OriginKind);
+        const nextSourceId = input.sourceId ?? row.sourceId;
+        const nextAmountYuan = draftAmountYuan ?? row.requestedYuan.toFixed(4);
+        const nextReason = reason ?? row.reason;
+        let nextProjectId = row.projectId;
+        let nextContributorName = row.contributorName;
+        if (nextSourceKind !== row.sourceKind || nextSourceId !== row.sourceId) {
+          await this.lockOrigin(tx, nextSourceKind, nextSourceId);
+          const origin = await this.origin(tx, nextSourceKind, nextSourceId);
+          if (!origin) throw rejected("垫资本金来源未核实或已不可办理");
+          nextProjectId = origin.projectId;
+          nextContributorName = origin.contributorName;
+        }
+        const application = await tx.registeredPrincipalReturnApplication.update({
+          where: { id },
+          data: {
+            sourceKind: nextSourceKind,
+            sourceId: nextSourceId,
+            projectId: nextProjectId,
+            contributorName: nextContributorName,
+            requestedYuan: nextAmountYuan,
+            reason: nextReason,
+            status: "draft",
+            revision: { increment: 1 }
+          }
+        });
+        return { application, auditMetadata: { sourceKind: nextSourceKind, sourceId: nextSourceId, amountYuan: nextAmountYuan } };
+      }
+      if (input.action === "resubmit") {
+        const before = await tx.registeredPrincipalReturnApplication.findUnique({ where: { id } });
+        if (!before) throw new NotFoundException("找不到本金归还申请");
+        const nextSourceKind = input.sourceKind ?? (before.sourceKind as OriginKind);
+        const nextSourceId = input.sourceId ?? before.sourceId;
+        const contributorKey = await readOriginContributorKey(tx, nextSourceKind, nextSourceId);
+        if (!contributorKey) throw rejected("垫资本金来源未核实或缺少明确出资方，不可办理归还");
+        // Canonical lock order: RegisteredPrincipalContributorLock -> RegisteredPrincipalReturnSource -> RegisteredFundAdvanceReceipt -> Application
+        await acquireContributorLock(tx, contributorKey);
+        const row = await this.lockApplication(tx, id, input.expectedRevision);
+        if (nextSourceKind !== row.sourceKind || nextSourceId !== row.sourceId) {
+          await this.lockOrigin(tx, nextSourceKind, nextSourceId);
+        }
+        if (nextSourceKind === "advance_receipt") {
+          await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAdvanceReceipt" WHERE id = ${nextSourceId} FOR UPDATE`);
+        }
+        if (row.status !== "draft") throw rejected("仅草稿状态的归还申请支持重新提交审批");
+        const nextAmountYuan = draftAmountYuan ?? row.requestedYuan.toFixed(4);
+        const nextReason = reason ?? row.reason;
+        const origin = await this.origin(tx, nextSourceKind, nextSourceId);
+        if (!origin) throw rejected("垫资本金来源未核实或已不可办理");
+        const [applications, rollingSnapshot] = await Promise.all([
+          tx.registeredPrincipalReturnApplication.findMany({ where: { sourceKind: nextSourceKind, sourceId: nextSourceId } }),
+          loadSingleInboundRollingSnapshotWithBilateralOffsets(tx, contributorKey)
+        ]);
+        const balance = this.amounts(origin.principalYuan, applications);
+        const rollingOrigin = findRollingPrincipalOrigin(rollingSnapshot.ledger, nextSourceKind, nextSourceId);
+        if (
+          new RegisteredBalanceDecimal(balance.availableYuan).lt(nextAmountYuan) ||
+          (rollingOrigin && new RegisteredBalanceDecimal(rollingOrigin.availableForFormalApplyYuan).lt(nextAmountYuan)) ||
+          new RegisteredBalanceDecimal(rollingSnapshot.ledger.summary.totalAvailableForFormalApplyYuan).lt(nextAmountYuan)
+        ) {
+          throw rejected("归还申请超过扣减已归还本金补录及双向互抵后尚可申请的待还本金余额");
+        }
+        const newApprovalInstanceId = randomUUID();
+        const duties = principalReturnDuties(origin.projectId);
+        await tx.approvalInstance.create({
+          data: {
+            id: newApprovalInstanceId,
+            businessType: PRINCIPAL_RETURN_BUSINESS_TYPE,
+            flowType: PRINCIPAL_RETURN_BUSINESS_TYPE,
+            businessId: row.id,
+            status: "in_progress",
+            currentNodeIndex: 0,
+            applicantUserId: actor,
+            frozenNodes: duties as unknown as Prisma.InputJsonValue
+          }
+        });
+        await tx.approvalActionLog.create({
+          data: {
+            approvalInstanceId: newApprovalInstanceId,
+            actorUserId: actor,
+            action: "resubmit",
+            comment: nextReason
+          }
+        });
+        const application = await tx.registeredPrincipalReturnApplication.update({
+          where: { id },
+          data: {
+            sourceKind: nextSourceKind,
+            sourceId: nextSourceId,
+            projectId: origin.projectId,
+            contributorName: origin.contributorName,
+            requestedYuan: nextAmountYuan,
+            reason: nextReason,
+            status: "pending",
+            approvalInstanceId: newApprovalInstanceId,
+            revision: { increment: 1 }
+          }
+        });
+        await this.notices?.queueReview(tx, application, actor);
+        return {
+          application,
+          auditMetadata: {
+            approvalInstanceId: newApprovalInstanceId,
+            sourceKind: nextSourceKind,
+            sourceId: nextSourceId,
+            amountYuan: nextAmountYuan
+          }
+        };
+      }
+      if (input.action === "abandon") {
+        const row = await this.lockApplication(tx, id, input.expectedRevision);
+        if (row.status !== "draft") throw rejected("仅草稿状态的归还申请支持放弃");
+        const application = await tx.registeredPrincipalReturnApplication.update({
+          where: { id },
+          data: {
+            status: "abandoned",
+            revision: { increment: 1 }
+          }
+        });
+        return { application, auditMetadata: { reason } };
+      }
       const row = await this.lockApplication(tx,id,input.expectedRevision);
       const round = await tx.approvalInstance.findUniqueOrThrow({where:{id:row.approvalInstanceId}});
       let status = row.status as PrincipalReturnStatus;
@@ -157,8 +293,8 @@ export class FundPrincipalReturnService {
             throw new ForbiddenException("仅本轮有效申请人可撤回");
           }
           await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
-          status = "withdrawn";
-          await tx.approvalActionLog.create({data:{approvalInstanceId:round.id,actorUserId:actor,action:"withdraw",comment:reason}});
+          status = "draft";
+          await tx.approvalActionLog.create({data:{approvalInstanceId:round.id,actorUserId:actor,action:"withdraw",comment:reason!}});
         } else {
           const isReturnToPrevious = input.action === "return_to_previous" || input.action === "reject_previous";
           const targetIndex = parallel ? input.nodeIndex : (input.nodeIndex ?? round.currentNodeIndex);
@@ -175,13 +311,13 @@ export class FundPrincipalReturnService {
           const self = await confirmApprovalSelfReview({
             applicantUserId:row.createdByUserId,actorUserId:actor,actorRoleKeys:review.roles,
             approvedRoleKey:review.identity.approvedRoleKey,representedUserId:review.identity.representedUserId,
-            viaAssignment:review.identity.viaAssignment,selfReviewReason:reason,confirmationPassword:input.confirmationPassword,
+            viaAssignment:review.identity.viaAssignment,selfReviewReason:reason!,confirmationPassword:input.confirmationPassword,
             confirmPassword:password=>this.auth.confirmPassword(actor,password,tx),
           });
           const signature = input.action === "approve" ? await snapshotApprovalSignature(tx,actor,{required:true}) : null;
           const actionName = isReturnToPrevious ? "return_to_previous" : input.action;
           await tx.approvalActionLog.create({data:await withApprovalIdentity(tx,{
-            approvalInstanceId:round.id,actorUserId:actor,action:actionName,comment:reason,
+            approvalInstanceId:round.id,actorUserId:actor,action:actionName,comment:reason!,
             representedUserId:review.identity.representedUserId,approvedRoleKey:review.identity.approvedRoleKey,
             ...(signature ? {signatureFileIdSnapshot:signature.fileId,signatureSha256Snapshot:signature.sha256,signatureVersionIdSnapshot:signature.versionId} : {}),
             metadata:{nodeIndex:targetIndex,...(isReturnToPrevious ? {returnToNodeIndex:targetIndex - 1} : {}),...self.metadata},
@@ -213,8 +349,13 @@ export class FundPrincipalReturnService {
             }
           }
         }
+        const nextRoundStatus = input.action === "withdraw"
+          ? "withdrawn"
+          : status === "pending"
+            ? round.status
+            : status;
         await tx.approvalInstance.update({where:{id:round.id},data:{
-          status:status === "pending" ? round.status : status,
+          status:nextRoundStatus,
           currentNodeIndex: nextNodeIndex,
           frozenNodes:nodes as Prisma.InputJsonValue,
         }});
@@ -240,7 +381,17 @@ export class FundPrincipalReturnService {
       createdByUserId: true, projectId: true, approvalInstanceId: true
     } });
     if (!row) throw denied();
-    if (input.action === "reduce" || input.action === "withdraw") {
+    if (input.action === "abandon") {
+      if (row.createdByUserId !== actor) throw denied();
+      return;
+    }
+    if (
+      input.action === "reduce" ||
+      input.action === "withdraw" ||
+      input.action === "save_draft" ||
+      input.action === "edit_draft" ||
+      input.action === "resubmit"
+    ) {
       const roles = await currentFundCompanyRoles(tx, actor);
       if (input.action === "reduce" ? !roles.includes("finance_director") :
         row.createdByUserId !== actor || !roles.includes("comprehensive_director")) throw denied();
@@ -859,9 +1010,13 @@ export class FundPrincipalReturnService {
                   }
                 }
               }
+              const isDraftOrAbandoned = row.status === "draft" || row.status === "abandoned";
               return {id:row.id,status:row.status,requestedYuan:row.requestedYuan.toFixed(4),approvedYuan:row.approvedYuan?.toFixed(4) ?? null,
-                paidYuan:row.paidYuan.toFixed(4),revision:row.revision,approvalInstanceId:row.approvalInstanceId,approvalDuties,
+                paidYuan:row.paidYuan.toFixed(4),reason:row.reason,revision:row.revision,approvalInstanceId:isDraftOrAbandoned ? null : row.approvalInstanceId,approvalDuties,
                 canApprove:approvalDuties.length>0,canWithdraw:row.status === "pending" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director") && Boolean(round && ["in_progress", "approval_pending"].includes(round.status)) && !approvedRoundIds.has(row.approvalInstanceId),
+                canEditDraft:row.status === "draft" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director"),
+                canResubmit:row.status === "draft" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director"),
+                canAbandon:row.status === "draft" && row.createdByUserId === actor,
                 canReduce:approved && globalRoles.includes("finance_director"),
                 canPay:approved && payableScopeKeys.length>0,
                 requiresDirectorProxyReason:approved && primaryDutyScopeKeys.length === 0 && directorProxyScopeKeys.length > 0,
@@ -1018,7 +1173,7 @@ export class FundPrincipalReturnService {
     }
     const row = await this.prisma.$transaction(found,{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
     if (!row) throw new ConflictException({code:"REGISTERED_PRINCIPAL_RETURN_UNCONFIRMED",message:"归还结果暂未确认，请用原请求查询"});
-    if (action === "apply" || action === "approve") void this.notices?.afterCommit();
+    if (action === "apply" || action === "resubmit" || action === "approve") void this.notices?.afterCommit();
     return this.receipt(row);
   }
 

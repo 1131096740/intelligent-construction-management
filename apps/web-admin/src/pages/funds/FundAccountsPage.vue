@@ -193,7 +193,6 @@ const selfReviewReason = ref("");
 const reviewCommandKey = ref("");
 const withdrawal = ref<FundBalanceRegistration | null>(null);
 const withdrawalReason = ref("");
-const withdrawalPassword = ref("");
 const withdrawalCommandKey = ref("");
 const evidence = ref<FundBalanceRegistration | null>(null);
 const password = ref("");
@@ -762,16 +761,20 @@ async function openWithdrawal(row: FundBalanceRegistration) {
   try {
     const current = await fetchFundBalanceRegistration(row.id);
     if (revision !== reviewRevision) return;
-    withdrawal.value = current; withdrawalReason.value = ""; withdrawalPassword.value = ""; withdrawalCommandKey.value = crypto.randomUUID(); formError.value = "";
+    withdrawal.value = current; withdrawalReason.value = ""; withdrawalCommandKey.value = crypto.randomUUID(); formError.value = "";
   } catch (failure) { if (revision === reviewRevision) error.value = formatUnknownApiError(failure, "撤回权限或状态已变化，请刷新后重试"); }
 }
-const withdrawalInput = computed(() => ({ expectedApprovalInstanceId: withdrawal.value!.approvalInstanceId!, idempotencyKey: withdrawalCommandKey.value, reviewNote: withdrawalReason.value, confirmationPassword: withdrawalPassword.value }));
+const withdrawalInput = computed(() => ({
+  expectedApprovalInstanceId: withdrawal.value!.approvalInstanceId!,
+  idempotencyKey: withdrawalCommandKey.value,
+  ...(withdrawalReason.value.trim() ? { reviewNote: withdrawalReason.value.trim() } : {})
+}));
 async function withdrawBalanceCorrection() {
   saving.value = true; formError.value = "";
   const registrationId = withdrawal.value!.id;
   const request = withdrawFundCorrection(registrationId, withdrawalInput.value);
   await request.then(async () => {
-    if (withdrawal.value?.id === registrationId) { withdrawal.value = null; withdrawalPassword.value = ""; }
+    if (withdrawal.value?.id === registrationId) { withdrawal.value = null; }
     success.value = "更正已撤回，原有效余额保持不变；原记录继续留存"; await refreshAfterReview();
   }, failure => { formError.value = formatUnknownApiError(failure, "撤回失败，请保留输入和办理凭据后重试"); });
   saving.value = false;
@@ -2160,22 +2163,16 @@ onMounted(load);
       header="撤回本人尚未复核的更正"
       width="min(640px, 94vw)"
       :close-on-overlay-click="false"
-      :confirm-btn="{ content: '确认撤回', loading: saving }"
+      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: saving }"
       :cancel-btn="{ content: '取消', disabled: saving }"
       @confirm="withdrawBalanceCorrection"
       @close="closeWithdrawal"
     >
-      <p>原有效余额保持不变；本次提交和原因继续保留，可核对后重新登记新版本。</p>
+      <p>撤回后本次余额更正复核将终止，原有效余额保持不变；原记录继续留存，您可核对后重新发起更正登记。</p>
       <t-textarea
         v-model="withdrawalReason"
-        aria-label="撤回原因"
-        placeholder="请填写主动撤回的原因"
-      />
-      <t-input
-        v-model="withdrawalPassword"
-        type="password"
-        aria-label="撤回本人当前密码"
-        placeholder="请输入本人当前密码"
+        aria-label="撤回原因（选填）"
+        placeholder="撤回原因（选填）"
       />
       <t-alert
         v-if="formError"

@@ -119,6 +119,7 @@ import {
   resolveBorrowerIdentity
 } from "./outbound-loan-rolling-ledger";
 import type {
+  AbandonOutboundLoanDraftDto,
   ActOutboundLoanDto,
   AttachOutboundLoanEvidenceDto,
   BorrowerSummariesQueryDto,
@@ -135,6 +136,7 @@ import type {
   ReturnOutboundLoanBackfillDto,
   ReverseOutboundLoanBackfillDto,
   ReverseOutboundLoanDisbursementDto,
+  SaveOutboundLoanDraftDto,
   UploadDisbursementVoucherDto
 } from "./outbound-loan.dto";
 
@@ -689,6 +691,12 @@ export class OutboundLoanService {
               currentHandlerMode: holders.length > 1 ? "any" : "single",
               currentHandlerSubtitle: "待财务主管复核"
             };
+          } else if (row.status === "draft") {
+            handlerFields = {
+              currentHandlerNames: [],
+              currentHandlerMode: "single",
+              currentHandlerSubtitle: "草稿待修改提交"
+            };
           } else if (row.status === "rejected" || row.status === "returned") {
             handlerFields = {
               currentHandlerNames: [],
@@ -1178,7 +1186,7 @@ export class OutboundLoanService {
             throw new ForbiddenException("仅原申请人可撤回审批中的对外出借申请");
           }
           await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
-          nextStatus = "withdrawn";
+          nextStatus = "draft";
           nextRoundStatus = "withdrawn";
           withdrawnAt = now;
           await tx.approvalActionLog.create({
@@ -1335,6 +1343,14 @@ export class OutboundLoanService {
               ...(withdrawnAt ? { withdrawnAt } : {})
             }
           });
+          if (nextStatus === "draft") {
+            // Two-step update satisfies jg_outbound_loan_immutable (approval_pending->draft forbids
+            // changing approvalInstanceId in the same statement; draft->draft clears it cleanly).
+            await tx.outboundLoan.update({
+              where: { id: row.id },
+              data: { approvalInstanceId: null }
+            });
+          }
         }
 
         await this.audit.record(tx, {
@@ -1370,6 +1386,232 @@ export class OutboundLoanService {
         );
       },
       { label: "outbound_loan.act_approval", rethrowRawOnExhausted: true }
+    );
+  }
+
+  async saveDraft(actorId: string, loanId: string, input: SaveOutboundLoanDraftDto) {
+    const id = requiredTrimmedText(loanId, "请提供有效的对外出借单据编号");
+    const amountYuan = normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "出借金额");
+    const expectedRepayOn = normalizeOptionalExpectedRepayOn(input.expectedRepayOn);
+    const reason = requiredTrimmedText(input.reason, "请填写借款事由");
+    const interestNote = optionalTrimmedText(input.interestNote);
+    const note = optionalTrimmedText(input.note);
+    const evidenceFileId = optionalTrimmedText(input.evidenceFileId);
+    const projectId = optionalTrimmedText(input.projectId);
+    const borrowerInput = normalizeBorrowerSelectionInput({
+      borrowerKind: input.borrowerKind,
+      borrowerBusinessPartyId: input.borrowerBusinessPartyId,
+      borrowerUserId: input.borrowerUserId,
+      borrowerName: input.borrowerName
+    });
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const header = await tx.outboundLoan.findUnique({
+          where: { id },
+          select: { id: true, entryMode: true, counterpartyKey: true }
+        });
+        if (!header) throw new NotFoundException("对外出借单据不存在");
+        if (header.entryMode !== "approval") {
+          throw new ConflictException("仅事前审批型对外出借支持草稿保存");
+        }
+
+        const roles = await this.activeRoles(tx, actorId);
+        await this.assertCanInitiateApprovalLoan(tx, actorId, roles, projectId);
+
+        const borrower = await resolveBorrowerIdentity(tx, borrowerInput);
+
+        await acquireContributorLocksInOrder(tx, [
+          header.counterpartyKey,
+          borrower.counterpartyKey
+        ]);
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原申请人可以编辑对外出借草稿");
+        }
+        if (existing.status !== "draft") {
+          throw new ConflictException("仅草稿状态的对外出借申请支持直接保存草稿");
+        }
+        if (existing.revision !== input.expectedRevision) {
+          throw new ConflictException("对外出借单据版本已变化，请刷新后再保存");
+        }
+
+        let projectNameSnapshot: string | null = null;
+        if (projectId) {
+          const project = await tx.project.findFirst({
+            where: { id: projectId, isActive: true },
+            select: { id: true, name: true }
+          });
+          if (!project) {
+            throw new BadRequestException("所选关联项目不存在或已停用");
+          }
+          projectNameSnapshot = project.name;
+        }
+
+        if (evidenceFileId) {
+          await assertFundVoucherFileBindable({
+            tx,
+            files: this.files,
+            fileId: evidenceFileId,
+            actorUserId: actorId,
+            receiptLabel: "对外出借申请",
+            keepExistingFileId: existing.evidenceFileId,
+            excludeSelf: { table: "OutboundLoan", id: existing.id }
+          });
+        }
+
+        const nextRevision = existing.revision + 1;
+        const payloadFingerprint = sha256Hex({
+          draftOf: existing.id,
+          revision: nextRevision,
+          borrowerInput,
+          projectId,
+          amountYuan,
+          expectedRepayOn,
+          preferredFundingChannel: input.preferredFundingChannel,
+          reason,
+          interestNote,
+          note,
+          evidenceFileId
+        });
+
+        await tx.outboundLoan.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft",
+            revision: nextRevision,
+            counterpartyKey: borrower.counterpartyKey,
+            borrowerKind: borrower.borrowerKind,
+            borrowerNameSnapshot: borrower.borrowerNameSnapshot,
+            borrowerBusinessPartyId: borrower.borrowerBusinessPartyId,
+            borrowerUserId: borrower.borrowerUserId,
+            projectId,
+            projectNameSnapshot,
+            amountYuan,
+            expectedRepayOn,
+            preferredFundingChannel: input.preferredFundingChannel,
+            reason,
+            interestNote,
+            note,
+            evidenceFileId,
+            approvalInstanceId: null,
+            payloadFingerprint
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "outbound_loan.draft.save",
+          businessType: OUTBOUND_LOAN_BUSINESS_TYPE,
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: nextRevision,
+            counterpartyKey: borrower.counterpartyKey,
+            projectId,
+            amountYuan
+          }
+        });
+
+        const updated = await tx.outboundLoan.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: LOAN_DETAIL_INCLUDE
+        });
+        const rollingData = await this.loadRollingDataIfAuthorized(tx, roles, {
+          filterCounterpartyKey: updated.counterpartyKey
+        });
+        return this.formatLoanView(
+          tx,
+          updated,
+          actorId,
+          roles,
+          new Map(),
+          rollingData,
+          new Map()
+        );
+      },
+      { label: "outbound_loan.save_draft", rethrowRawOnExhausted: true }
+    );
+  }
+
+  async abandonDraft(actorId: string, loanId: string, input: AbandonOutboundLoanDraftDto) {
+    const id = requiredTrimmedText(loanId, "请提供有效的对外出借单据编号");
+    const reason = optionalTrimmedText(input?.reason) ?? "申请人主动放弃草稿";
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const header = await tx.outboundLoan.findUnique({
+          where: { id },
+          select: { id: true, entryMode: true, counterpartyKey: true }
+        });
+        if (!header) throw new NotFoundException("对外出借单据不存在");
+        if (header.entryMode !== "approval") {
+          throw new ConflictException("仅事前审批型对外出借草稿支持放弃申请");
+        }
+
+        const roles = await this.activeRoles(tx, actorId);
+        await acquireContributorLock(tx, header.counterpartyKey);
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原申请人可以放弃对外出借草稿");
+        }
+        if (existing.status !== "draft") {
+          throw new ConflictException("仅草稿状态的对外出借申请支持放弃");
+        }
+        if (existing.revision !== input.expectedRevision) {
+          throw new ConflictException("对外出借单据版本已变化，请刷新后再操作");
+        }
+
+        const nextRevision = existing.revision + 1;
+        await tx.outboundLoan.update({
+          where: { id: existing.id },
+          data: {
+            status: "abandoned",
+            approvalInstanceId: null,
+            revision: nextRevision
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "outbound_loan.draft.abandon",
+          businessType: OUTBOUND_LOAN_BUSINESS_TYPE,
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: nextRevision,
+            reason
+          }
+        });
+
+        const updated = await tx.outboundLoan.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: LOAN_DETAIL_INCLUDE
+        });
+        const rollingData = await this.loadRollingDataIfAuthorized(tx, roles, {
+          filterCounterpartyKey: updated.counterpartyKey
+        });
+        return this.formatLoanView(
+          tx,
+          updated,
+          actorId,
+          roles,
+          new Map(),
+          rollingData,
+          new Map()
+        );
+      },
+      { label: "outbound_loan.abandon_draft", rethrowRawOnExhausted: true }
     );
   }
 
@@ -1419,10 +1661,10 @@ export class OutboundLoanService {
           where: { id }
         });
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原申请人可以修改重提被驳回或已撤回的对外出借申请");
+          throw new ForbiddenException("仅原申请人可以修改重提草稿、被驳回或已撤回的对外出借申请");
         }
-        if (!["rejected", "withdrawn"].includes(existing.status)) {
-          throw new ConflictException("仅已驳回或已撤回状态的对外出借申请支持修改重提");
+        if (!["draft", "rejected", "withdrawn"].includes(existing.status)) {
+          throw new ConflictException("仅草稿、已驳回或已撤回状态的对外出借申请支持修改重提");
         }
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("对外出借单据版本已变化，请刷新后再重提");
@@ -4707,9 +4949,17 @@ export class OutboundLoanService {
       approvalDuties,
       canApprove: approvalDuties.length > 0,
       canWithdraw: canWithdrawApproval,
+      canEditDraft:
+        row.entryMode === "approval" &&
+        row.status === "draft" &&
+        row.createdByUserId === actorId,
+      canAbandonDraft:
+        row.entryMode === "approval" &&
+        row.status === "draft" &&
+        row.createdByUserId === actorId,
       canResubmitApproval:
         row.entryMode === "approval" &&
-        ["rejected", "withdrawn"].includes(row.status) &&
+        ["draft", "rejected", "withdrawn"].includes(row.status) &&
         row.createdByUserId === actorId,
       canDisburse:
         row.entryMode === "approval" &&

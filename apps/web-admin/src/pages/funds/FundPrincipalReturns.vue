@@ -120,6 +120,8 @@ const reverseForm = reactive({
   idempotencyKey: ""
 });
 const statusNames = {
+  draft: "草稿",
+  abandoned: "已放弃",
   pending: "审批中",
   approved: "已批准待付",
   partially_paid: "部分已付",
@@ -130,7 +132,11 @@ const statusNames = {
 const actionNames = {
   approve: "同意",
   reject: "驳回",
-  withdraw: "撤回",
+  withdraw: "确认撤回本金归还申请",
+  edit_draft: "编辑草稿",
+  save_draft: "保存草稿",
+  resubmit: "修改并重新提交审批",
+  abandon: "确认放弃本金归还草稿",
   reduce: "核减批准金额",
   pay: "登记实际归还",
   apply: "发起归还申请"
@@ -196,11 +202,18 @@ const isDirectorProxy = computed(
     (requiresDirectorProxyReason(payer.value?.kind, effectiveRoles.value) ||
       Boolean(form.scopeKey && model.value?.directorProxyPayableScopeKeys?.includes(form.scopeKey)))
 );
-const dialogConfirmLabel = computed(() =>
-  selected.value?.kind === "pay"
-    ? resolvePaymentSubmitLabel(dialogTitle.value, isDirectorProxy.value)
-    : dialogTitle.value
-);
+const dialogConfirmLabel = computed(() => {
+  if (selected.value?.kind === "pay") {
+    return resolvePaymentSubmitLabel(dialogTitle.value, isDirectorProxy.value);
+  }
+  if (selected.value?.kind === "act") {
+    if (selected.value.action === "withdraw") return "确认撤回";
+    if (selected.value.action === "abandon") return "确认放弃";
+    if (selected.value.action === "edit_draft" || selected.value.action === "save_draft") return "保存草稿";
+    if (selected.value.action === "resubmit") return "保存并重新提交审批";
+  }
+  return dialogTitle.value;
+});
 const payRowButtonLabel = computed(() =>
   resolvePaymentSubmitLabel(
     "登记实际归还",
@@ -351,11 +364,14 @@ function open(selection: Selection) {
   if (busy.value || pending.value || !storageReady.value) return;
   error.value = "";
   notice.value = "";
+  const prefillDraft =
+    selection.kind === "act" &&
+    (selection.action === "edit_draft" || selection.action === "save_draft" || selection.action === "resubmit");
   Object.assign(form, {
-    amount: "",
+    amount: prefillDraft ? selection.application.requestedYuan : "",
     scopeKey: "",
     paidOn: chinaDateOnly(),
-    note: "",
+    note: prefillDraft ? (selection.application.reason ?? "") : "",
     directorProxyReason: "",
     password: ""
   });
@@ -375,10 +391,12 @@ function positiveAmount(input: string) {
   return normalized;
 }
 
-function makeCommand(selection: Selection): PrincipalReturnCommand {
+function makeCommand(selection: Selection, overrideAction?: PrincipalReturnAction): PrincipalReturnCommand {
   const idempotencyKey = crypto.randomUUID();
   const note = form.note.trim();
-  if (!note) throw new Error("请填写办理说明或实付凭据");
+  const effectiveAction = selection.kind === "act" ? (overrideAction ?? selection.action) : null;
+  const noteOptional = effectiveAction === "withdraw" || effectiveAction === "abandon";
+  if (!noteOptional && !note) throw new Error("请填写办理说明或实付凭据");
   if (selection.kind === "apply") {
     const { sourceKind, sourceId } = selection.source;
     return {
@@ -390,17 +408,20 @@ function makeCommand(selection: Selection): PrincipalReturnCommand {
   const { id: applicationId, revision: expectedRevision } = selection.application;
   if (needsPassword.value && !form.password) throw new Error("请输入确认密码");
   if (selection.kind === "act") {
+    const action = effectiveAction!;
+    const isDraftEditOrResubmit = action === "edit_draft" || action === "save_draft" || action === "resubmit";
     return {
       idempotencyKey,
       kind: "act",
       applicationId,
       requiresPassword: Boolean(needsPassword.value),
       input: {
-        action: selection.action,
+        action,
         expectedRevision,
         nodeIndex: selection.nodeIndex,
-        reason: note,
-        reducedYuan: selection.action === "reduce" ? positiveAmount(form.amount) : undefined
+        ...(note ? { reason: note } : {}),
+        ...(isDraftEditOrResubmit ? { amountYuan: positiveAmount(form.amount) } : {}),
+        reducedYuan: action === "reduce" ? positiveAmount(form.amount) : undefined
       }
     };
   }
@@ -484,10 +505,10 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
   }
 }
 
-function submit() {
+function submit(overrideAction?: PrincipalReturnAction) {
   if (!selected.value || busy.value) return;
   try {
-    const command = makeCommand(selected.value);
+    const command = makeCommand(selected.value, overrideAction);
     const password = form.password;
     form.password = "";
     void run(command, "new", password);
@@ -897,11 +918,30 @@ async function submitReversePayment() {
                   />
                   <t-button
                     v-if="application.canWithdraw"
+                    theme="warning"
                     variant="outline"
                     :disabled="!storageReady || busy || !!pending"
                     @click="open({ kind: 'act', application, action: 'withdraw' })"
                   >
-                    撤回
+                    撤回申请
+                  </t-button>
+                  <t-button
+                    v-if="application.canEditDraft"
+                    theme="primary"
+                    variant="outline"
+                    :disabled="!storageReady || busy || !!pending"
+                    @click="open({ kind: 'act', application, action: 'resubmit' })"
+                  >
+                    编辑草稿 / 重提
+                  </t-button>
+                  <t-button
+                    v-if="application.canAbandon"
+                    theme="danger"
+                    variant="outline"
+                    :disabled="!storageReady || busy || !!pending"
+                    @click="open({ kind: 'act', application, action: 'abandon' })"
+                  >
+                    放弃申请
                   </t-button>
                   <t-button
                     v-if="application.canReduce"
@@ -1107,11 +1147,30 @@ async function submitReversePayment() {
           />
           <t-button
             v-if="application.canWithdraw"
+            theme="warning"
             variant="outline"
             :disabled="!storageReady || busy || !!pending"
             @click="open({ kind: 'act', application, action: 'withdraw' })"
           >
-            撤回
+            撤回申请
+          </t-button>
+          <t-button
+            v-if="application.canEditDraft"
+            theme="primary"
+            variant="outline"
+            :disabled="!storageReady || busy || !!pending"
+            @click="open({ kind: 'act', application, action: 'resubmit' })"
+          >
+            编辑草稿 / 重提
+          </t-button>
+          <t-button
+            v-if="application.canAbandon"
+            theme="danger"
+            variant="outline"
+            :disabled="!storageReady || busy || !!pending"
+            @click="open({ kind: 'act', application, action: 'abandon' })"
+          >
+            放弃申请
           </t-button>
           <t-button
             v-if="application.canReduce"
@@ -1135,9 +1194,9 @@ async function submitReversePayment() {
     <t-dialog
       :visible="!!selected"
       :header="dialogTitle"
-      :confirm-btn="{ content: dialogConfirmLabel, loading: busy }"
+      :confirm-btn="{ content: dialogConfirmLabel, theme: selected?.kind === 'act' && selected.action === 'abandon' ? 'danger' : selected?.kind === 'act' && selected.action === 'withdraw' ? 'warning' : 'primary', loading: busy }"
       :close-on-overlay-click="false"
-      @confirm="submit"
+      @confirm="submit()"
       @close="close"
     >
       <t-alert
@@ -1145,14 +1204,24 @@ async function submitReversePayment() {
         theme="error"
         :message="error"
       />
+      <t-alert
+        v-if="selected?.kind === 'act' && selected.action === 'withdraw'"
+        theme="info"
+        message="撤回后将终止本轮审批并释放归还额度占用，单据自动退回「草稿」状态，您可修改金额或原因后重新提交审批，或放弃申请。"
+      />
+      <t-alert
+        v-else-if="selected?.kind === 'act' && selected.action === 'abandon'"
+        theme="warning"
+        message="放弃后该垫资本金归还草稿将转为「已放弃」并留痕归档，不可再编辑或重新提交审批。"
+      />
       <t-form
         v-if="selected"
         label-align="top"
-        @submit="submit"
+        @submit="submit()"
       >
         <t-form-item
-          v-if="selected.kind !== 'act' || selected.action === 'reduce'"
-          :label="selected.kind === 'act' ? '核减后的批准总额（元）' : '金额（元）'"
+          v-if="selected.kind !== 'act' || selected.action === 'reduce' || selected.action === 'edit_draft' || selected.action === 'save_draft' || selected.action === 'resubmit'"
+          :label="selected.kind === 'act' && selected.action === 'reduce' ? '核减后的批准总额（元）' : '金额（元）'"
         >
           <t-input
             v-model="form.amount"
@@ -1200,8 +1269,27 @@ async function submitReversePayment() {
             hint="仅从我方转出公司对公户余额额外扣减并归入「公司日常 / 财务费用」，绝不占用待归还本金额度。"
           />
         </template>
-        <t-form-item :label="selected.kind === 'pay' ? '实付凭据' : '办理说明'">
-          <t-textarea v-model="form.note" />
+        <t-form-item
+          :label="
+            selected.kind === 'pay'
+              ? '实付凭据'
+              : selected.kind === 'act' && selected.action === 'withdraw'
+                ? '撤回原因（选填）'
+                : selected.kind === 'act' && selected.action === 'abandon'
+                  ? '放弃原因（选填）'
+                  : '办理说明'
+          "
+        >
+          <t-textarea
+            v-model="form.note"
+            :placeholder="
+              selected.kind === 'act' && selected.action === 'withdraw'
+                ? '撤回原因（选填）'
+                : selected.kind === 'act' && selected.action === 'abandon'
+                  ? '放弃原因（选填）'
+                  : ''
+            "
+          />
         </t-form-item>
         <t-form-item
           v-if="needsPassword"
@@ -1213,6 +1301,18 @@ async function submitReversePayment() {
             autocomplete="off"
           />
         </t-form-item>
+        <div
+          v-if="selected.kind === 'act' && selected.action === 'resubmit' && selected.application.canEditDraft"
+          class="principal-returns__actions"
+        >
+          <t-button
+            variant="outline"
+            :loading="busy"
+            @click="submit('edit_draft')"
+          >
+            仅保存草稿
+          </t-button>
+        </div>
       </t-form>
     </t-dialog>
 

@@ -24,8 +24,8 @@ export class ApplyPrincipalReturnDto {
 }
 
 export class ActPrincipalReturnDto {
-  @IsIn(["approve", "reject", "withdraw", "reduce", "return_to_previous", "reject_previous"], {message:"请选择有效办理动作"})
-  action!: "approve" | "reject" | "withdraw" | "reduce" | "return_to_previous" | "reject_previous";
+  @IsIn(["approve", "reject", "withdraw", "reduce", "return_to_previous", "reject_previous", "save_draft", "edit_draft", "resubmit", "abandon"], {message:"请选择有效办理动作"})
+  action!: "approve" | "reject" | "withdraw" | "reduce" | "return_to_previous" | "reject_previous" | "save_draft" | "edit_draft" | "resubmit" | "abandon";
 
   @IsInt({message:"归还申请版本不正确"})
   @Min(1, {message:"归还申请版本不正确"})
@@ -49,6 +49,18 @@ export class ActPrincipalReturnDto {
   @IsOptional()
   @Matches(amountPattern, {message:amountMessage})
   reducedYuan?: string;
+
+  @IsOptional()
+  @IsIn(["advance_receipt", "payment_advance"], {message:"请选择原垫资来源"})
+  sourceKind?: "advance_receipt" | "payment_advance";
+
+  @IsOptional()
+  @IsUUID("4", {message:"原垫资资料不正确"})
+  sourceId?: string;
+
+  @IsOptional()
+  @Matches(amountPattern, {message:amountMessage})
+  amountYuan?: string;
 
   @IsUUID("4", {message:"请求标识不正确，请刷新后重试"})
   idempotencyKey!: string;

@@ -63,6 +63,8 @@ export const OUTBOUND_LOAN_REVERSE_ROLES: readonly RoleKey[] = [
 ];
 
 export const OUTBOUND_LOAN_STATUS_LABELS: Readonly<Record<OutboundLoanStatus, string>> = {
+  draft: "草稿",
+  abandoned: "已放弃",
   approval_pending: "审批中",
   rejected: "已驳回",
   withdrawn: "已撤回",

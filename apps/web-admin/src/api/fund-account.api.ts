@@ -298,7 +298,7 @@ export interface FundAccountTabBadges {
   principalBackfills: FundAccountTabBadgeCounts;
   bankFees: FundAccountTabBadgeCounts;
 }
-export interface FundReviewCommandInput { expectedApprovalInstanceId: string; idempotencyKey: string; reviewNote: string; selfReviewReason?: string; confirmationPassword?: string }
+export interface FundReviewCommandInput { expectedApprovalInstanceId: string; idempotencyKey: string; reviewNote?: string; selfReviewReason?: string; confirmationPassword?: string }
 export interface RegisterFundOpeningInput {
   scopeKey: string;
   balanceYuan: string | null;

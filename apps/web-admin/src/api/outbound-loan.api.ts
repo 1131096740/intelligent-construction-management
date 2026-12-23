@@ -39,6 +39,8 @@ export type OutboundLoanFiveState =
   | "cancelled";
 
 export type OutboundLoanStatus =
+  | "draft"
+  | "abandoned"
   | "approval_pending"
   | "rejected"
   | "withdrawn"
@@ -48,6 +50,8 @@ export type OutboundLoanStatus =
   | OutboundLoanFiveState;
 
 export type OutboundLoanWriteOffRecordStatus =
+  | "draft"
+  | "abandoned"
   | "approval_pending"
   | "approved"
   | "rejected"
@@ -292,6 +296,8 @@ export interface OutboundLoanRecord {
   currentHandlerSubtitle?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
+  canEditDraft?: boolean;
+  canAbandonDraft?: boolean;
   canResubmitApproval: boolean;
   canDisburse: boolean;
   canConfirmBackfill: boolean;
@@ -393,11 +399,18 @@ export interface ResubmitOutboundLoanInput {
   evidenceFileId?: string;
 }
 
+export type SaveOutboundLoanDraftInput = ResubmitOutboundLoanInput;
+
+export interface AbandonOutboundLoanDraftInput {
+  expectedRevision: number;
+  reason?: string;
+}
+
 export interface ActOutboundLoanInput {
   action: OutboundLoanApprovalAction;
   expectedRevision: number;
   nodeIndex?: number;
-  reason: string;
+  reason?: string;
   confirmationPassword?: string;
 }
 
@@ -790,7 +803,7 @@ export interface OutboundLoanWriteOffRecord {
   note: string | null;
   evidenceFileId: string | null;
   evidenceFile: OutboundLoanPrivateFile | null;
-  approvalInstanceId: string;
+  approvalInstanceId: string | null;
   operatingFactId: string | null;
   operatingImpactEntryId: string | null;
   requestedByUserId: string;
@@ -809,6 +822,9 @@ export interface OutboundLoanWriteOffRecord {
   currentHandlerSubtitle?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
   canViewBorrowerLedger: boolean;
 }
 
@@ -837,9 +853,25 @@ export interface CreateOutboundLoanWriteOffInput {
 
 export interface ActOutboundLoanWriteOffInput {
   action: OutboundLoanWriteOffAction;
-  reason: string;
+  reason?: string;
   nodeIndex?: number;
   confirmationPassword?: string;
+}
+
+export interface UpdateOutboundLoanWriteOffDraftInput {
+  outboundLoanId?: string;
+  originKind?: OutboundLoanOriginKind;
+  outboundLoanDisbursementId?: string | null;
+  amountYuan?: string;
+  reason?: string;
+  note?: string | null;
+  evidenceFileId?: string | null;
+}
+
+export type ResubmitOutboundLoanWriteOffInput = UpdateOutboundLoanWriteOffDraftInput;
+
+export interface AbandonOutboundLoanWriteOffInput {
+  reason?: string;
 }
 
 // =============================================================================
@@ -1470,6 +1502,20 @@ export async function actOutboundLoanApproval(
   );
 }
 
+export async function saveOutboundLoanDraft(
+  id: string,
+  input: SaveOutboundLoanDraftInput
+): Promise<OutboundLoanRecord> {
+  return parseJson<OutboundLoanRecord>(
+    await apiFetch(`/outbound-loans/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "保存对外出借草稿失败，请核对内容后重试"
+  );
+}
+
 export async function resubmitOutboundLoan(
   id: string,
   input: ResubmitOutboundLoanInput
@@ -1481,6 +1527,20 @@ export async function resubmitOutboundLoan(
       body: JSON.stringify(input)
     }),
     "修改重提对外出借申请失败，请核对内容后重试"
+  );
+}
+
+export async function abandonOutboundLoanDraft(
+  id: string,
+  input: AbandonOutboundLoanDraftInput
+): Promise<OutboundLoanRecord> {
+  return parseJson<OutboundLoanRecord>(
+    await apiFetch(`/outbound-loans/${encodeURIComponent(id)}/abandon`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "放弃对外出借草稿失败，请刷新后重试"
   );
 }
 
@@ -1841,6 +1901,48 @@ export async function actOutboundLoanWriteOffApproval(
       body: JSON.stringify(input)
     }),
     "坏账核销审批动作执行失败，请刷新后重试"
+  );
+}
+
+export async function updateOutboundLoanWriteOffDraft(
+  id: string,
+  input: UpdateOutboundLoanWriteOffDraftInput
+): Promise<OutboundLoanWriteOffRecord> {
+  return parseJson<OutboundLoanWriteOffRecord>(
+    await apiFetch(`/outbound-loan-write-offs/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "保存坏账核销草稿失败，请核对内容后重试"
+  );
+}
+
+export async function resubmitOutboundLoanWriteOff(
+  id: string,
+  input: ResubmitOutboundLoanWriteOffInput = {}
+): Promise<OutboundLoanWriteOffRecord> {
+  return parseJson<OutboundLoanWriteOffRecord>(
+    await apiFetch(`/outbound-loan-write-offs/${encodeURIComponent(id)}/resubmit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "重新提交坏账核销审批失败，请核对内容后重试"
+  );
+}
+
+export async function abandonOutboundLoanWriteOff(
+  id: string,
+  input: AbandonOutboundLoanWriteOffInput = {}
+): Promise<OutboundLoanWriteOffRecord> {
+  return parseJson<OutboundLoanWriteOffRecord>(
+    await apiFetch(`/outbound-loan-write-offs/${encodeURIComponent(id)}/abandon`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "放弃坏账核销草稿失败，请刷新后重试"
   );
 }
 

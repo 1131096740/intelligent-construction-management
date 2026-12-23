@@ -169,9 +169,10 @@ export class DecideCompanyTransferDto {
   @MaxLength(2000, { message: "审批说明最多两千字" })
   comment?: string;
 
+  @IsOptional()
   @IsString({ message: "请输入当前登录密码" })
   @MaxLength(256, { message: "密码格式不正确" })
-  confirmationPassword!: string;
+  confirmationPassword?: string;
 
   @IsOptional()
   @IsInt({ message: "审批职责序号必须是整数" })
@@ -182,6 +183,180 @@ export class DecideCompanyTransferDto {
   @IsString({ message: "自审说明必须是文字" })
   @MaxLength(2000, { message: "自审说明最多两千字" })
   selfReviewReason?: string;
+}
+
+export class UpdateCompanyTransferDraftDto {
+  @IsIn(["storage", "loan", "repayment"], { message: "请选择有效的公司互转类别" })
+  kind!: "storage" | "loan" | "repayment";
+
+  @IsString({ message: "转出公司标识必须是文字" })
+  @MaxLength(128, { message: "转出公司标识超出长度限制" })
+  sourceCompanyId!: string;
+
+  @IsString({ message: "转入公司标识必须是文字" })
+  @MaxLength(128, { message: "转入公司标识超出长度限制" })
+  destinationCompanyId!: string;
+
+  @IsOptional()
+  @IsString({ message: "代还债务人公司标识必须是文字" })
+  @MaxLength(128, { message: "代还债务人公司标识超出长度限制" })
+  repaymentDebtorCompanyId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "转出项目标识必须是文字" })
+  @MaxLength(128, { message: "转出项目标识超出长度限制" })
+  sourceProjectId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "转入项目标识必须是文字" })
+  @MaxLength(128, { message: "转入项目标识超出长度限制" })
+  destinationProjectId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "转出银行账号必须是文字" })
+  @MaxLength(128, { message: "转出银行账号超出长度限制" })
+  sourceAccount?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "转入银行账号必须是文字" })
+  @MaxLength(128, { message: "转入银行账号超出长度限制" })
+  destinationAccount?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "银行账号备注必须是文字" })
+  @MaxLength(500, { message: "银行账号备注最多五百字" })
+  accountRemark?: string | null;
+
+  @IsString({ message: "互转金额必须是分单位文字" })
+  @MaxLength(32, { message: "互转金额超出范围" })
+  amountCents!: string;
+
+  @IsOptional()
+  @IsString({ message: "原借款记录标识必须是文字" })
+  @MaxLength(128, { message: "原借款记录标识超出长度限制" })
+  originalTransferId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "原代付记录标识必须是文字" })
+  @MaxLength(128, { message: "原代付记录标识超出长度限制" })
+  originalProxyId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "原资金往来标识必须是文字" })
+  @MaxLength(128, { message: "原资金往来标识超出长度限制" })
+  originalFundMovementRelationshipId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "原往来关系标识必须是文字" })
+  @MaxLength(128, { message: "原往来关系标识超出长度限制" })
+  originalInterEntityRelationshipId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "原经营付款标识必须是文字" })
+  @MaxLength(128, { message: "原经营付款标识超出长度限制" })
+  originalOperationalPaymentId?: string | null;
+
+  @IsString({ message: "互转用途必须是文字" })
+  @MaxLength(2000, { message: "互转用途最多两千字" })
+  reason!: string;
+
+  @IsOptional()
+  @IsString({ message: "互转申请依据标识必须是文字" })
+  @MaxLength(128, { message: "互转申请依据标识超出长度限制" })
+  evidenceFileId?: string | null;
+}
+
+export class ResubmitCompanyTransferDto {
+  @IsOptional()
+  @IsIn(["storage", "loan", "repayment"], { message: "请选择有效的公司互转类别" })
+  kind?: "storage" | "loan" | "repayment";
+
+  @IsOptional()
+  @IsString({ message: "转出公司标识必须是文字" })
+  @MaxLength(128, { message: "转出公司标识超出长度限制" })
+  sourceCompanyId?: string;
+
+  @IsOptional()
+  @IsString({ message: "转入公司标识必须是文字" })
+  @MaxLength(128, { message: "转入公司标识超出长度限制" })
+  destinationCompanyId?: string;
+
+  @IsOptional()
+  @IsString({ message: "代还债务人公司标识必须是文字" })
+  @MaxLength(128, { message: "代还债务人公司标识超出长度限制" })
+  repaymentDebtorCompanyId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "转出项目标识必须是文字" })
+  @MaxLength(128, { message: "转出项目标识超出长度限制" })
+  sourceProjectId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "转入项目标识必须是文字" })
+  @MaxLength(128, { message: "转入项目标识超出长度限制" })
+  destinationProjectId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "转出银行账号必须是文字" })
+  @MaxLength(128, { message: "转出银行账号超出长度限制" })
+  sourceAccount?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "转入银行账号必须是文字" })
+  @MaxLength(128, { message: "转入银行账号超出长度限制" })
+  destinationAccount?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "银行账号备注必须是文字" })
+  @MaxLength(500, { message: "银行账号备注最多五百字" })
+  accountRemark?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "互转金额必须是分单位文字" })
+  @MaxLength(32, { message: "互转金额超出范围" })
+  amountCents?: string;
+
+  @IsOptional()
+  @IsString({ message: "原借款记录标识必须是文字" })
+  @MaxLength(128, { message: "原借款记录标识超出长度限制" })
+  originalTransferId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "原代付记录标识必须是文字" })
+  @MaxLength(128, { message: "原代付记录标识超出长度限制" })
+  originalProxyId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "原资金往来标识必须是文字" })
+  @MaxLength(128, { message: "原资金往来标识超出长度限制" })
+  originalFundMovementRelationshipId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "原往来关系标识必须是文字" })
+  @MaxLength(128, { message: "原往来关系标识超出长度限制" })
+  originalInterEntityRelationshipId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "原经营付款标识必须是文字" })
+  @MaxLength(128, { message: "原经营付款标识超出长度限制" })
+  originalOperationalPaymentId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "互转用途必须是文字" })
+  @MaxLength(2000, { message: "互转用途最多两千字" })
+  reason?: string;
+
+  @IsOptional()
+  @IsString({ message: "互转申请依据标识必须是文字" })
+  @MaxLength(128, { message: "互转申请依据标识超出长度限制" })
+  evidenceFileId?: string | null;
+}
+
+export class AbandonCompanyTransferDto {
+  @IsOptional()
+  @IsString({ message: "放弃原因必须是文字" })
+  @MaxLength(1000, { message: "放弃原因最多一千字" })
+  reason?: string;
 }
 
 export class ExecuteCompanyTransferDto {

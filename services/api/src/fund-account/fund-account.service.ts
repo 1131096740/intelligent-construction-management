@@ -773,10 +773,6 @@ export class FundAccountService {
       if (row.approvalInstanceId !== input.expectedApprovalInstanceId) throw new ConflictException("复核轮次不匹配，请刷新后重试");
       if (row.createdByUserId !== actorUserId) throw new ForbiddenException("仅原发起人可撤回尚未复核的更正");
       if (row.status !== "pending_review") throw new ConflictException("只能撤回尚未复核的更正登记");
-      if (row.createdByUserId === actorUserId) {
-        if (!input.confirmationPassword) throw new BadRequestException("处理本人发起的更正须核验当前密码");
-        await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
-      }
       const receipt = await this.recordWithdrawal(tx, row, actorUserId, input);
       const closedAt = new Date();
       const updated = await tx.fundAccountBalanceRegistration.updateMany({ where: { id: row.id, status: "pending_review" }, data: { status: "withdrawn", closedByUserId: actorUserId, closedAt, closeReason: withdrawNote } });

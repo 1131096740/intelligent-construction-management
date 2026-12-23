@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -15,9 +16,12 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { FileInterceptor, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import {
+  AbandonOutboundLoanWriteOffDto,
   ActOutboundLoanWriteOffDto,
   CreateOutboundLoanWriteOffDto,
-  ListOutboundLoanWriteOffsQueryDto
+  ListOutboundLoanWriteOffsQueryDto,
+  ResubmitOutboundLoanWriteOffDto,
+  UpdateOutboundLoanWriteOffDraftDto
 } from "./outbound-loan-write-off.dto";
 import { OutboundLoanWriteOffService } from "./outbound-loan-write-off.service";
 
@@ -84,5 +88,35 @@ export class OutboundLoanWriteOffController {
     @Body() body: ActOutboundLoanWriteOffDto
   ) {
     return this.writeOffs.actApproval(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @ServiceScopedAuth("服务层按原发起人身份与坏账核销发起岗位校验草稿编辑权限")
+  updateDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UpdateOutboundLoanWriteOffDraftDto
+  ) {
+    return this.writeOffs.updateDraft(actor.id, id, body);
+  }
+
+  @Post(":id/resubmit")
+  @ServiceScopedAuth("服务层按原发起人身份与坏账核销发起岗位校验草稿重新提交审批权限")
+  resubmit(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: ResubmitOutboundLoanWriteOffDto = {}
+  ) {
+    return this.writeOffs.resubmit(actor.id, id, body);
+  }
+
+  @Post(":id/abandon")
+  @ServiceScopedAuth("服务层按原发起人身份校验坏账核销草稿放弃权限")
+  abandon(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: AbandonOutboundLoanWriteOffDto = {}
+  ) {
+    return this.writeOffs.abandon(actor.id, id, body);
   }
 }

@@ -1,6 +1,6 @@
 import { normalizeBusinessAmount, sumBusinessAmounts, type RoleKey } from "@jiangkong/shared-domain";
 
-export type PrincipalReturnStatus = "pending" | "approved" | "partially_paid" | "paid" | "rejected" | "withdrawn";
+export type PrincipalReturnStatus = "draft" | "abandoned" | "pending" | "approved" | "partially_paid" | "paid" | "rejected" | "withdrawn";
 type Application = {
   status: PrincipalReturnStatus;
   requestedYuan: string;

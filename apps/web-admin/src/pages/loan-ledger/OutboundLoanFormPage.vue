@@ -5,10 +5,12 @@ import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  abandonOutboundLoanDraft,
   createOutboundLoan,
   fetchOutboundLoanDetail,
   fetchOutboundLoanOptions,
   resubmitOutboundLoan,
+  saveOutboundLoanDraft,
   uploadOutboundLoanEvidenceFile,
   type OutboundLoanBorrowerKind,
   type OutboundLoanOptionsResponse,
@@ -45,7 +47,14 @@ const submitError = ref("");
 
 const editRevision = ref(1);
 const editCode = ref("");
+const editStatus = ref("");
 const editStatusLabel = ref("");
+const canEditDraft = ref(false);
+const canAbandonDraft = ref(false);
+const savingDraft = ref(false);
+const abandonDialogVisible = ref(false);
+const abandonReason = ref("");
+const abandoning = ref(false);
 const options = ref<OutboundLoanOptionsResponse | null>(null);
 const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
 
@@ -126,9 +135,29 @@ async function uploadResubmitOutboundLoanEvidenceWithCapability(
   idempotencyKey: string
 ) {
   const capability = await fetchOutboundLoanDetail(id);
-  const operationAllowed = capability.canResubmitApproval;
+  const operationAllowed = Boolean(capability.canResubmitApproval || capability.canEditDraft);
   if (!operationAllowed) throw new Error("当前单据状态或岗位无权上传对外出借附件");
   return uploadOutboundLoanEvidenceFile(file, idempotencyKey);
+}
+
+async function saveDraftOutboundLoanWithCapability(
+  id: string,
+  payload: Parameters<typeof saveOutboundLoanDraft>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = Boolean(capability.canEditDraft);
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许保存草稿");
+  return saveOutboundLoanDraft(id, payload);
+}
+
+async function abandonDraftOutboundLoanWithCapability(
+  id: string,
+  payload: Parameters<typeof abandonOutboundLoanDraft>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = Boolean(capability.canAbandonDraft);
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许放弃该草稿");
+  return abandonOutboundLoanDraft(id, payload);
 }
 
 async function createOutboundLoanWithCapability(
@@ -175,31 +204,30 @@ async function onEvidenceFilesChange(files: UploadFile[]) {
   }
 }
 
-async function submit() {
-  submitError.value = "";
+function buildValidatedBasePayload() {
   if (!canSubmitForm.value) {
     submitError.value = "当前岗位无权发起新的对外出借申请";
-    return;
+    return null;
   }
   if (!form.borrowerKind) {
     submitError.value = "请选择借款人类型";
-    return;
+    return null;
   }
   if (form.borrowerKind === "construction_enterprise" && !form.borrowerBusinessPartyId) {
     submitError.value = "请从施工企业资料库中选择借款施工企业";
-    return;
+    return null;
   }
   if (form.borrowerKind === "person" && !form.borrowerUserId && !form.borrowerName.trim()) {
     submitError.value = "请填写借款人姓名或选择系统内在职员工";
-    return;
+    return null;
   }
   if (form.borrowerKind === "other" && !form.borrowerName.trim()) {
     submitError.value = "请填写外部单位名称";
-    return;
+    return null;
   }
   if (!canApplyCompanyLevel.value && !form.projectId) {
     submitError.value = "当前岗位仅限发起关联自己负责项目的对外出借，请选择关联项目";
-    return;
+    return null;
   }
 
   let normalizedAmount = "";
@@ -210,14 +238,14 @@ async function submit() {
   }
   if (!normalizedAmount || normalizedAmount === "0.0000") {
     submitError.value = "请填写大于 0 的出借金额（最多保留四位小数）";
-    return;
+    return null;
   }
   if (!form.reason.trim()) {
     submitError.value = "请填写借款事由（必填）";
-    return;
+    return null;
   }
 
-  const basePayload = {
+  return {
     borrowerKind: form.borrowerKind,
     ...(form.borrowerBusinessPartyId
       ? { borrowerBusinessPartyId: form.borrowerBusinessPartyId }
@@ -233,6 +261,56 @@ async function submit() {
     ...(form.note.trim() ? { note: form.note.trim() } : {}),
     ...(evidenceFile.value ? { evidenceFileId: evidenceFile.value.id } : {})
   };
+}
+
+async function saveDraft() {
+  submitError.value = "";
+  if (!editId.value || !canEditDraft.value) return;
+  const basePayload = buildValidatedBasePayload();
+  if (!basePayload) return;
+
+  savingDraft.value = true;
+  try {
+    const updated = await saveDraftOutboundLoanWithCapability(editId.value, {
+      expectedRevision: editRevision.value,
+      ...basePayload
+    });
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    editStatusLabel.value = updated.statusLabel;
+    initialFormState.value = serializeFormState();
+    toastSuccess(`对外出借草稿 ${updated.code} 已保存`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "保存对外出借草稿失败，请核对后重试");
+  } finally {
+    savingDraft.value = false;
+  }
+}
+
+async function confirmAbandonDraft() {
+  if (!editId.value || !canAbandonDraft.value) return;
+  abandoning.value = true;
+  submitError.value = "";
+  try {
+    const updated = await abandonDraftOutboundLoanWithCapability(editId.value, {
+      expectedRevision: editRevision.value,
+      ...(abandonReason.value.trim() ? { reason: abandonReason.value.trim() } : {})
+    });
+    abandonDialogVisible.value = false;
+    unsavedGuard.markSubmitted();
+    toastSuccess(`已放弃对外出借草稿 ${updated.code}`);
+    await router.replace(`/借款总台账/对外出借/${encodeURIComponent(updated.id)}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "放弃对外出借草稿失败，请刷新重试");
+  } finally {
+    abandoning.value = false;
+  }
+}
+
+async function submit() {
+  submitError.value = "";
+  const basePayload = buildValidatedBasePayload();
+  if (!basePayload) return;
 
   submitting.value = true;
   try {
@@ -270,7 +348,10 @@ async function initPage() {
       const detail = await fetchOutboundLoanDetail(editId.value);
       editRevision.value = detail.revision;
       editCode.value = detail.code;
+      editStatus.value = detail.status;
       editStatusLabel.value = detail.statusLabel;
+      canEditDraft.value = Boolean(detail.canEditDraft);
+      canAbandonDraft.value = Boolean(detail.canAbandonDraft);
       form.borrowerKind = detail.borrowerKind;
       form.borrowerBusinessPartyId = detail.borrowerBusinessPartyId ?? "";
       form.borrowerUserId = detail.borrowerUserId ?? "";
@@ -319,8 +400,12 @@ onMounted(initPage);
 
     <t-alert
       v-if="isResubmit && editStatusLabel"
-      theme="warning"
-      :message="`当前单据状态为「${editStatusLabel}」，修改保存后将重新发起新一轮多人审批。`"
+      :theme="editStatus === 'draft' ? 'info' : 'warning'"
+      :message="
+        editStatus === 'draft'
+          ? '当前单据处于「草稿」状态，可修改全部字段后保存草稿、重新提交新一轮审批，或放弃本申请。'
+          : `当前单据状态为「${editStatusLabel}」，修改保存后将重新发起新一轮多人审批。`
+      "
     />
 
     <div
@@ -484,15 +569,33 @@ onMounted(initPage);
         <div class="outbound-loan-form__actions">
           <t-button
             variant="outline"
-            :disabled="submitting"
+            :disabled="submitting || savingDraft || abandoning"
             @click="router.push(isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账')"
           >
             取消返回
           </t-button>
           <t-button
+            v-if="canAbandonDraft"
+            theme="danger"
+            variant="outline"
+            :disabled="submitting || savingDraft || abandoning"
+            @click="abandonReason = ''; abandonDialogVisible = true"
+          >
+            放弃申请
+          </t-button>
+          <t-button
+            v-if="canEditDraft"
+            variant="outline"
+            :loading="savingDraft"
+            :disabled="uploading || submitting || abandoning || !canSubmitForm"
+            @click="saveDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button
             theme="primary"
             :loading="submitting"
-            :disabled="uploading || !canSubmitForm"
+            :disabled="uploading || savingDraft || abandoning || !canSubmitForm"
             @click="submit"
           >
             {{ isResubmit ? "保存并重新提交多人审批" : "提交对外出借多人审批" }}
@@ -500,6 +603,25 @@ onMounted(initPage);
         </div>
       </t-card>
     </div>
+
+    <t-dialog
+      v-model:visible="abandonDialogVisible"
+      header="确认放弃对外出借草稿"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: abandoning }"
+      :close-on-esc-keydown="!abandoning"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      @confirm="confirmAbandonDraft"
+    >
+      <div class="outbound-loan-form__field">
+        <p>放弃后该对外出借草稿将转为「已放弃」并留痕归档，不可再编辑或重新提交。</p>
+        <t-textarea
+          v-model="abandonReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="放弃原因（选填）"
+        />
+      </div>
+    </t-dialog>
   </JgActionPageShell>
 </template>
 
