@@ -406,6 +406,7 @@ function toggleExpanded() {
 
 .jg-filter-bar__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -510,12 +511,21 @@ function toggleExpanded() {
     padding: var(--jg-space-md);
   }
 
+  .jg-filter-bar__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .jg-filter-bar__keyword,
   .jg-filter-bar__filters :deep(.filter-field--keyword) {
     flex: 1 1 100%;
     width: 100%;
     min-width: 0;
     max-width: 100%;
+  }
+
+  .jg-filter-bar__actions {
+    justify-content: flex-start;
   }
 }
 </style>

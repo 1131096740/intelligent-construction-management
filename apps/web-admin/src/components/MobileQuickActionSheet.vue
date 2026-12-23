@@ -269,6 +269,20 @@ function handleSelect(action: MobileQuickAction) {
 }
 
 @media (max-width: 767px) {
+  .quick-action-tile {
+    min-height: 68px;
+    padding: var(--jg-space-sm-plus) var(--jg-space-sm);
+  }
+
+  .quick-action-tile__inner {
+    gap: var(--jg-space-xs);
+  }
+
+  .quick-action-tile__icon {
+    inline-size: 32px;
+    block-size: 32px;
+  }
+
   :global(.t-dialog__ctx.mobile-quick-action-sheet .t-dialog__wrap) {
     align-items: flex-end;
     padding: 0;

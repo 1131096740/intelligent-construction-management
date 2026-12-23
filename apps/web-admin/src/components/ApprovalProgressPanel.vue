@@ -898,6 +898,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress__serial-current strong { color: var(--jg-color-text-primary); }
 .approval-progress__parallel-completion {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
   color: var(--jg-color-text-secondary);
@@ -1131,6 +1132,38 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
     display: grid;
     place-items: center;
     content: "↓" / "";
+  }
+}
+@media (max-width: 767px) {
+  .approval-progress {
+    padding: var(--jg-space-md);
+  }
+  .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li:not(:last-child)::after {
+    inset-inline-start: 50%;
+    inset-block-start: 100%;
+    height: var(--jg-space-xl);
+    transform: translateX(-50%);
+    display: grid;
+    place-items: center;
+    content: "↓" / "";
+  }
+  .approval-progress__nodes--parallel > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .approval-progress__nodes--parallel .approval-progress__node-status,
+  .approval-progress__nodes--parallel .approval-progress__signed-time {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    text-align: start;
+  }
+  .approval-progress__nodes--parallel .approval-progress__node-people {
+    grid-column: 1;
+    grid-row: auto;
   }
 }
 .approval-progress small { color: var(--jg-color-text-secondary); }
