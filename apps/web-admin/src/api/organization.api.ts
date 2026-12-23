@@ -4,7 +4,11 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export const ORGANIZATION_ROLE_KEYS = [
   "chairman",
@@ -373,15 +377,13 @@ async function ensureOk(response: Response, fallback: string) {
   if (response.ok) return;
 
   let message = `${fallback}：${response.status}`;
+  let requestId = extractResponseRequestId(response.headers);
   try {
-    const data = (await response.clone().json()) as { message?: unknown };
-    if (typeof data.message === "string") {
-      message = formatApiErrorMessage(data.message, response.status, fallback);
-    } else if (Array.isArray(data.message)) {
-      message = formatApiErrorMessage(data.message.join("；"), response.status, fallback);
-    }
+    const data = await response.clone().json();
+    requestId = extractResponseRequestId(response.headers, data);
+    message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback);
+    message = formatApiErrorMessage(message, response.status, fallback, requestId);
   }
   throw new OrganizationApiError(message, response.status);
 }

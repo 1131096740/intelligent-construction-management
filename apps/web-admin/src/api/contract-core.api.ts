@@ -12,7 +12,11 @@ import {
 import { ContractSigningMaterialChangeResultUnknownError } from "../lib/contract-signing-material-change-result";
 import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 import type { ContractDetailResponse as ContractDetailReadModel } from "./contract-detail.api";
 import type { WorkCompletionEntry } from "./contract-workbench.api";
 import { CoreFlowApiError } from "./core-flow-http.helpers";
@@ -54,19 +58,14 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     const data = (await response.clone().json()) as {
       code?: unknown;
       message?: unknown;
+      errors?: unknown;
       requestId?: unknown;
     };
     requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
     if (typeof data.code === "string") {
       code = data.code;
     }
-    if (typeof data.message === "string") {
-      message = formatApiErrorMessage(data.message, response.status, fallback, requestId);
-    } else if (Array.isArray(data.message)) {
-      message = formatApiErrorMessage(data.message.join("；"), response.status, fallback, requestId);
-    } else {
-      message = formatApiErrorMessage("", response.status, fallback, requestId);
-    }
+    message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
     // 响应体非 JSON，沿用兜底文案。
     message = formatApiErrorMessage(message, response.status, fallback, requestId);

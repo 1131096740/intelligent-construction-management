@@ -1,7 +1,7 @@
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { EMPLOYEE_APPLICATION_STORAGE_KEY } from "../lib/employee-application-session";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage, formatUnknownApiError } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId, formatUnknownApiError } from "./error-message";
 
 export interface EmployeeApplication {
   id: string; name: string; phone: string;
@@ -29,9 +29,12 @@ function requestInit(method: "GET" | "POST", body?: unknown): RequestInit {
 }
 
 async function responseError(response: Response) {
-  let message = "操作未完成，请稍后重试";
-  try { const data = await response.json() as { message?: unknown }; message = Array.isArray(data.message) ? data.message.join("；") : typeof data.message === "string" ? data.message : message; } catch { /* 使用中文默认提示 */ }
-  return new AccountApiError(formatApiErrorMessage(message, response.status, "操作未完成，请稍后重试"), response.status);
+  const data = await response.json().catch(() => null);
+  const requestId = extractResponseRequestId(response.headers, data);
+  return new AccountApiError(
+    extractApiErrorMessage(data, response.status, "操作未完成，请稍后重试", requestId),
+    response.status
+  );
 }
 async function publicRequest<T>(path: string, method: "GET" | "POST", body?: unknown): Promise<T> {
   try {

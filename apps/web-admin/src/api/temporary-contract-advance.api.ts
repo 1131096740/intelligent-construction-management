@@ -7,7 +7,11 @@ import type {
   TemporaryContractAdvancePendingDutyReadModel
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export type { TemporaryContractAdvancePendingDutyReadModel };
 
@@ -34,17 +38,13 @@ export type TemporaryContractAdvanceWorkbenchView =
 async function ensureOk(response: Response, fallback = "操作失败"): Promise<void> {
   if (response.ok) return;
   let message = `${fallback}：${response.status}`;
+  let requestId = extractResponseRequestId(response.headers);
   try {
-    const data = (await response.clone().json()) as { message?: unknown };
-    const detail =
-      typeof data.message === "string"
-        ? data.message
-        : Array.isArray(data.message)
-          ? data.message.join("；")
-          : message;
-    message = formatApiErrorMessage(detail, response.status, fallback);
+    const data = await response.clone().json();
+    requestId = extractResponseRequestId(response.headers, data);
+    message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback);
+    message = formatApiErrorMessage(message, response.status, fallback, requestId);
   }
   throw Object.assign(new Error(message), { status: response.status });
 }

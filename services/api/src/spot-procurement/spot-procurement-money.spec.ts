@@ -4,6 +4,7 @@ import {
   CreateSpotProcurementDto,
   SpotProcurementLineDto
 } from "./dto/create-spot-procurement.dto";
+import { CreateSpotProcurementVersionDto } from "./dto/create-spot-procurement-version.dto";
 import { UpdateSpotProcurementDraftDto } from "./dto/update-spot-procurement-draft.dto";
 import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurement-payment-draft.dto";
 import {
@@ -452,5 +453,42 @@ describe("spot procurement runtime DTO validation", () => {
     expect(response.errors).toContain("totalAmountCents 不是允许提交的字段");
     expect(response.errors).toContain("lines[0].unitPrice 不是允许提交的字段");
     expect(response.errors).toContain("lines[0].invoiceType 不是允许提交的字段");
+  });
+
+  it("validates CreateSpotProcurementVersionDto and rejects expectedDraftRevision/expectedVersionId via forbidNonWhitelisted", async () => {
+    const validVersionPayload = {
+      ...validDraft,
+      changeReason: "现场工程量调整需增补采购数量"
+    };
+
+    const validated = await createApiValidationPipe().transform(
+      validVersionPayload,
+      bodyMetadata(CreateSpotProcurementVersionDto)
+    );
+    expect(validated).toBeInstanceOf(CreateSpotProcurementVersionDto);
+
+    const rejected = await getValidationResponse(
+      {
+        ...validVersionPayload,
+        expectedDraftRevision: 2,
+        expectedVersionId: "version-1"
+      },
+      CreateSpotProcurementVersionDto
+    );
+    expect(rejected.errors).toEqual(
+      expect.arrayContaining([
+        "expectedDraftRevision 不是允许提交的字段",
+        "expectedVersionId 不是允许提交的字段"
+      ])
+    );
+
+    const badNested = await getValidationResponse(
+      {
+        ...validVersionPayload,
+        entryDefinitionVersions: "invalid"
+      },
+      CreateSpotProcurementVersionDto
+    );
+    expect(badNested.errors).toContain("填单定义版本必须是对象");
   });
 });

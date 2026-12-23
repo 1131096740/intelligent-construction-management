@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type ClearingEventKind =
   | "estimated"
@@ -125,18 +125,14 @@ export interface ClearingCommandResult {
 
 async function readResponse<T>(response: Response, fallback: string): Promise<T> {
   if (!response.ok) {
-    let detail = "";
+    let body: unknown = null;
     try {
-      const body = (await response.clone().json()) as { message?: unknown };
-      detail = Array.isArray(body.message)
-        ? body.message.join("；")
-        : typeof body.message === "string"
-          ? body.message
-          : "";
+      body = await response.clone().json();
     } catch {
-      detail = "";
+      body = null;
     }
-    throw new Error(formatApiErrorMessage(detail, response.status, fallback));
+    const requestId = extractResponseRequestId(response.headers, body);
+    throw new Error(extractApiErrorMessage(body, response.status, fallback, requestId));
   }
   return response.json() as Promise<T>;
 }

@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type DutySmsDomain =
   | "approval-progress"
@@ -76,10 +76,10 @@ export async function retryDutySms(domain: DutySmsDomain, id: string, attemptId:
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
   });
   if (!response.ok) {
-    const error = await response.json().catch(() => null) as { message?: string } | null;
+    const error = await response.json().catch(() => null);
     const fallback = "重试申请未能确认，请刷新状态";
     throw new Error(response.status >= 500 ? fallback :
-      formatApiErrorMessage(typeof error?.message === "string" ? error.message : "", response.status, fallback));
+      extractApiErrorMessage(error, response.status, fallback, extractResponseRequestId(response.headers, error)));
   }
   return response.json() as Promise<DutySmsStatus>;
 }

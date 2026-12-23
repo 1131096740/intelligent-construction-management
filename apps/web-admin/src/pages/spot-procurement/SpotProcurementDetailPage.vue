@@ -977,9 +977,7 @@ async function saveDraft(automatic = false) {
       current.procurement.project.id
     );
     if (!saveIsCurrent()) return;
-    const draft = {
-      expectedDraftRevision: current.currentVersion.draftRevision,
-      expectedVersionId: current.currentVersion.id,
+    const baseDraft = {
       entryDefinitionVersions: {
         application: definitions.application.version,
         line: definitions.line.version
@@ -1004,10 +1002,15 @@ async function saveDraft(automatic = false) {
     if (mode === "version") {
       requestStarted = true;
       await createSpotProcurementVersionWithCapability(current.procurement.id, {
-        ...draft,
+        ...baseDraft,
         changeReason: requiredText(submittedForm.changeReason, "版本变更原因")
       });
     } else {
+      const draft = {
+        ...baseDraft,
+        expectedDraftRevision: current.currentVersion.draftRevision,
+        expectedVersionId: current.currentVersion.id
+      };
       requestStarted = true;
       const receipt = await updateSpotProcurementDraftWithCapability(
         current.procurement.id,

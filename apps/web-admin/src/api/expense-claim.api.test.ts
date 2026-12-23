@@ -265,4 +265,27 @@ describe("expense claim API", () => {
     );
   });
 
+  it("falls back cleanly without double colons when all errors items are English technical identifiers", async () => {
+    mockApiFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          message: "提交内容格式不正确，请检查后重试",
+          errors: ["counterpartySignedFileIds 填写不正确"]
+        }),
+        { status: 400 }
+      )
+    );
+
+    const rejection = createExpenseClaim({
+      claimType: "reimbursement",
+      companyEntityId: "company-1",
+      applicantUserId: "user-1",
+      reason: "测试",
+      requestedAmountYuan: "100.0000",
+      lines: []
+    });
+    await expect(rejection).rejects.toThrow("提交内容格式不正确，请检查后重试");
+    await expect(rejection).rejects.not.toThrow("：：");
+  });
+
 });

@@ -1,5 +1,6 @@
 import type { NotionBillDocument } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 import type { SimpleContractFile, SimpleContractForm } from "./simple-contract-workbench.api";
 
 export type SimpleTakeoverStatus =
@@ -116,14 +117,9 @@ class SimpleTakeoverApiError extends Error {
 }
 
 async function readError(response: Response, fallback: string) {
-  try {
-    const payload = (await response.json()) as { message?: string | string[] };
-    const message = Array.isArray(payload.message) ? payload.message[0] : payload.message;
-    if (message?.trim()) return message.trim();
-  } catch {
-    // Keep Chinese fallback when body is not JSON.
-  }
-  return fallback;
+  const payload = await response.json().catch(() => null);
+  const requestId = extractResponseRequestId(response.headers, payload);
+  return extractApiErrorMessage(payload, response.status, fallback, requestId);
 }
 
 async function json<T>(response: Response, fallback: string): Promise<T> {

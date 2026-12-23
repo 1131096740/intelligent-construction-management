@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 
 export type FundExecutionObservationPurpose = "fund_execution_case" | "fund_execution_reversal";
@@ -321,16 +321,12 @@ async function request(
 
 async function readResponse<T>(response: Response, fallback: string): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
-  let detail = "";
+  let body: unknown = null;
   try {
-    const body = await response.clone().json() as { message?: unknown };
-    detail = Array.isArray(body.message)
-      ? body.message.join("；")
-      : typeof body.message === "string"
-        ? body.message
-        : "";
+    body = await response.clone().json();
   } catch {
-    detail = "";
+    body = null;
   }
-  throw new Error(formatApiErrorMessage(detail, response.status, fallback));
+  const requestId = extractResponseRequestId(response.headers, body);
+  throw new Error(extractApiErrorMessage(body, response.status, fallback, requestId));
 }

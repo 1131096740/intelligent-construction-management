@@ -17,7 +17,7 @@
     "totalVueFileCount": 334,
     "parsedVueFileCount": 334,
     "reachableProductionModuleCount": 597,
-    "templateEventDirectiveCount": 2688,
+    "templateEventDirectiveCount": 2692,
     "propCallbackDirectiveCount": 5,
     "coveredProductionMutationConsumerCount": 590,
     "candidateProductionMutationConsumerCount": 590,
@@ -937,7 +937,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -981,7 +981,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -1319,7 +1319,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -1365,7 +1365,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3074,7 +3074,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3120,7 +3120,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3731,7 +3731,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3779,7 +3779,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -4993,7 +4993,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5037,7 +5037,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -6479,7 +6479,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -6527,7 +6527,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -7482,7 +7482,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -7528,7 +7528,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -8484,7 +8484,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -8530,7 +8530,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -12421,7 +12421,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -12465,7 +12465,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -12918,7 +12918,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -12968,7 +12968,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14837,7 +14837,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14883,7 +14883,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15767,7 +15767,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15813,7 +15813,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -16029,7 +16029,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -16075,7 +16075,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -16701,7 +16701,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -16747,7 +16747,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -16823,7 +16823,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -16869,7 +16869,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -19361,7 +19361,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -19409,7 +19409,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -21000,7 +21000,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -21044,7 +21044,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -22914,7 +22914,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -22958,7 +22958,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -23365,7 +23365,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -23411,7 +23411,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -23557,7 +23557,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -23603,7 +23603,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -24087,7 +24087,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -24133,7 +24133,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -26971,7 +26971,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -27015,7 +27015,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -28558,7 +28558,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -28604,7 +28604,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -29077,7 +29077,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -29123,7 +29123,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -31561,7 +31561,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -31607,7 +31607,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -34229,7 +34229,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -34273,7 +34273,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -36710,7 +36710,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -36756,7 +36756,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -38373,7 +38373,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -38419,7 +38419,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -40201,7 +40201,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -40247,7 +40247,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -41424,7 +41424,7 @@
         "event": "confirm",
         "handler": "confirmAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 3151,
+        "sourceLine": 3154,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -41489,7 +41489,7 @@
         "event": "confirm",
         "handler": "requestAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 3138,
+        "sourceLine": 3141,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -41554,7 +41554,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1846,
+        "sourceLine": 1849,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41621,7 +41621,7 @@
         "event": "call",
         "handler": "closeSpotProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1814,
+        "sourceLine": 1817,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42013,7 +42013,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1864,
+        "sourceLine": 1867,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42078,7 +42078,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementApplicationWithCapability",
         "kind": "background_call",
-        "sourceLine": 1780,
+        "sourceLine": 1783,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42144,7 +42144,7 @@
         "event": "call",
         "handler": "deletePristineSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1761,
+        "sourceLine": 1764,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42210,7 +42210,7 @@
         "event": "call",
         "handler": "updateSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1720,
+        "sourceLine": 1723,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42475,7 +42475,7 @@
         "event": "call",
         "handler": "recreateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1799,
+        "sourceLine": 1802,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42540,7 +42540,7 @@
         "event": "approve",
         "handler": "confirmReviewApprove",
         "kind": "event",
-        "sourceLine": 2967,
+        "sourceLine": 2970,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -42606,7 +42606,7 @@
         "event": "reject",
         "handler": "confirmReviewReject",
         "kind": "event",
-        "sourceLine": 2969,
+        "sourceLine": 2972,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -42672,7 +42672,7 @@
         "event": "return",
         "handler": "confirmReviewReturn",
         "kind": "event",
-        "sourceLine": 2968,
+        "sourceLine": 2971,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -42738,7 +42738,7 @@
         "event": "click",
         "handler": "runSubmit",
         "kind": "event",
-        "sourceLine": 2249,
+        "sourceLine": 2252,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -42803,7 +42803,7 @@
         "event": "call",
         "handler": "createSpotProcurementVersionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1736,
+        "sourceLine": 1739,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42868,7 +42868,7 @@
         "event": "call",
         "handler": "voidSpotProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1830,
+        "sourceLine": 1833,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42933,7 +42933,7 @@
         "event": "confirm",
         "handler": "confirmWithdrawal",
         "kind": "event",
-        "sourceLine": 3110,
+        "sourceLine": 3113,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -43374,7 +43374,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 114,
+              "sourceLine": 118,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -43422,7 +43422,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 114,
+              "sourceLine": 118,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -44541,7 +44541,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -44587,7 +44587,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 171,
+              "sourceLine": 170,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"

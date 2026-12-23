@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export type FundMovementKind =
   | "cross_project_payment"
@@ -46,17 +50,17 @@ export interface FundMovementListItem {
 function errorMessage(response: Response, fallback: string) {
   return response.clone().json()
     .then((body: unknown) => {
-      const message = body && typeof body === "object" && "message" in body
-        ? (body as { message?: unknown }).message
-        : undefined;
-      const detail = typeof message === "string"
-        ? message
-        : Array.isArray(message)
-          ? message.join("；")
-          : `${fallback}：${response.status}`;
-      return formatApiErrorMessage(detail, response.status, fallback);
+      const requestId = extractResponseRequestId(response.headers, body);
+      return extractApiErrorMessage(body, response.status, fallback, requestId);
     })
-    .catch(() => formatApiErrorMessage(`${fallback}：${response.status}`, response.status, fallback));
+    .catch(() =>
+      formatApiErrorMessage(
+        `${fallback}：${response.status}`,
+        response.status,
+        fallback,
+        extractResponseRequestId(response.headers)
+      )
+    );
 }
 
 export async function fetchFundMovements() {

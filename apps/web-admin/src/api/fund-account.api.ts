@@ -1,6 +1,6 @@
 import { apiFetch } from "./api-fetch";
 import { CoreFlowApiError } from "./core-flow-http.helpers";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 import type { FundReceiptOpeningTreatment } from "./fund-account-advance.api";
 export interface FundAccountSource {
   id?: string;
@@ -299,8 +299,7 @@ export interface FundAccountTabBadges {
   bankFees: FundAccountTabBadgeCounts;
 }
 export interface FundReviewCommandInput { expectedApprovalInstanceId: string; idempotencyKey: string; reviewNote: string; selfReviewReason?: string; confirmationPassword?: string }
-export interface RegisterFundBalanceInput {
-  coveredExecutionIds?: string[];
+export interface RegisterFundOpeningInput {
   scopeKey: string;
   balanceYuan: string | null;
   asOfDate: string;
@@ -309,8 +308,11 @@ export interface RegisterFundBalanceInput {
   reason: string;
   idempotencyKey: string;
   sources: FundAccountSource[];
-  previousRegistrationId?: string;
   claimInitialCustody?: boolean;
+}
+export interface RegisterFundBalanceInput extends RegisterFundOpeningInput {
+  coveredExecutionIds?: string[];
+  previousRegistrationId?: string;
 }
 export interface UpwardRemittanceCompanyContext {
   companyEntityId: string;
@@ -333,14 +335,16 @@ export interface UpwardRemittanceCompanyContext {
 }
 async function result<T>(response: Response): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
-  let message = "资金账户读取或登记失败，请保留输入后重试";
   let code: string | null = null;
+  let body: unknown = null;
   try {
-    const body = await response.json() as { code?: unknown; message?: unknown; errors?: unknown[] };
-    if (typeof body.code === "string") code = body.code;
-    message = [typeof body.message === "string" ? body.message : "", ...(body.errors ?? []).filter((error): error is string => typeof error === "string")].filter(Boolean).join("；") || message;
+    body = await response.json();
+    if (body && typeof body === "object" && "code" in body && typeof (body as { code?: unknown }).code === "string") {
+      code = (body as { code: string }).code;
+    }
   } catch { /* Keep the Chinese fallback. */ }
-  throw new CoreFlowApiError(formatApiErrorMessage(message, response.status, "资金账户办理失败"), response.status, code);
+  const requestId = extractResponseRequestId(response.headers, body);
+  throw new CoreFlowApiError(extractApiErrorMessage(body, response.status, "资金账户办理失败", requestId), response.status, code);
 }
 export async function fetchUpwardRemittanceCompanyContext(
   companyEntityId: string,
@@ -407,7 +411,7 @@ export async function fetchFundAccounts(responseIsCurrent?: () => boolean, optio
 export async function fetchFundAccountTabBadges(responseIsCurrent?: () => boolean) {
   return result<FundAccountTabBadges>(await apiFetch("/fund-accounts/tab-badges", { responseIsCurrent }));
 }
-export async function registerFundOpening(input: RegisterFundBalanceInput) { return result<FundBalanceRegistration>(await apiFetch("/fund-accounts/openings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
+export async function registerFundOpening(input: RegisterFundOpeningInput) { return result<FundBalanceRegistration>(await apiFetch("/fund-accounts/openings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
 export async function requestFundCorrection(input: RegisterFundBalanceInput) { return result<FundBalanceRegistration>(await apiFetch("/fund-accounts/corrections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
 export async function confirmFundCorrection(id: string, input: FundReviewCommandInput) { return result<FundBalanceRegistration>(await apiFetch(`/fund-accounts/registrations/${encodeURIComponent(id)}/confirm`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })); }
 export async function fetchFundAccount(scopeKey: string) { return result<FundAccount>(await apiFetch(`/fund-accounts/${encodeURIComponent(scopeKey)}`)); }

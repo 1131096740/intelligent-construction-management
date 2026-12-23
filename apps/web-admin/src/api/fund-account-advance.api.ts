@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type FundReceiptOpeningTreatment = "post_opening_add" | "included_in_opening";
 export type FundReceiptStatus =
@@ -204,8 +204,9 @@ async function result<T>(response: Response, fallback = "垫资/借款办理失�
     (response.status === 409 &&
       body?.statusCode === 409 &&
       body.code === "FUND_ACCOUNT_ADVANCE_REJECTED_NO_WRITE");
+  const requestId = extractResponseRequestId(response.headers, body);
   throw new FundAdvanceApiError(
-    formatApiErrorMessage(typeof body?.message === "string" ? body.message : "", response.status, fallback),
+    extractApiErrorMessage(body, response.status, fallback, requestId),
     definiteNoWrite
   );
 }

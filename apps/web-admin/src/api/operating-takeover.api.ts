@@ -1,6 +1,6 @@
 import type { OperatingTakeoverSceneDefinition } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type OperatingTakeoverSceneReadModel = OperatingTakeoverSceneDefinition;
 
@@ -100,29 +100,24 @@ export interface HistoricalFinancialTakeoverBatchReadModel {
 
 async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (!response.ok) {
-    let detail = "";
+    let payload: unknown = null;
     try {
       const body = (await response.clone().json()) as {
         message?: unknown;
-        issues?: Array<{ message?: unknown }>;
+        errors?: unknown;
+        issues?: unknown;
+        requestId?: unknown;
       };
-      const baseMessage = Array.isArray(body.message)
-        ? body.message.join("；")
-        : typeof body.message === "string"
-          ? body.message
-          : "";
-      const issueDetails = Array.isArray(body.issues)
-        ? body.issues
-            .map((issue) => (typeof issue?.message === "string" ? issue.message.trim() : ""))
-            .filter(Boolean)
-        : [];
-      detail = issueDetails.length
-        ? `${baseMessage ? `${baseMessage}：` : ""}${issueDetails.join("；")}`
-        : baseMessage;
+      const combinedErrors = [
+        ...(Array.isArray(body.errors) ? body.errors : []),
+        ...(Array.isArray(body.issues) ? body.issues : [])
+      ];
+      payload = combinedErrors.length > 0 ? { ...body, errors: combinedErrors } : body;
     } catch {
-      detail = "";
+      payload = null;
     }
-    throw new Error(formatApiErrorMessage(detail, response.status, fallback));
+    const requestId = extractResponseRequestId(response.headers, payload);
+    throw new Error(extractApiErrorMessage(payload, response.status, fallback, requestId));
   }
 }
 
@@ -222,7 +217,7 @@ export function addOperatingTakeoverAttachmentGroup(projectId: string, batchId: 
 export async function downloadOperatingTakeoverTemplate(projectId: string, sceneKey?: string) {
   const query = sceneKey ? `?sceneKey=${encodeURIComponent(sceneKey)}` : "";
   const response = await apiFetch(path(projectId, `/workbook-template${query}`));
-  if (!response.ok) throw new Error(formatApiErrorMessage("", response.status, "下载历史经营接管模板失败"));
+  await ensureOk(response, "下载历史经营接管模板失败");
   return response.blob();
 }
 

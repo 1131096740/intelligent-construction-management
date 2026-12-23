@@ -186,7 +186,7 @@ function assertValidSupplementChangeInput(
   if (direction === "decrease" && form.amountYuan !== null && Math.round(form.amountYuan * 100) > 0) {
     if (originalEffective && !originalEffective.isUnlimited && originalEffective.currentEffectiveAmountYuan !== null) {
       const currentEffective = new Prisma.Decimal(originalEffective.currentEffectiveAmountYuan);
-      const decrease = new Prisma.Decimal(Math.round(form.amountYuan * 100)).div(100);
+      const decrease = new Prisma.Decimal(form.amountYuan).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
       if (currentEffective.minus(decrease).lt(0)) {
         throw new BadRequestException(
           `减项金额不能超过原合同当前有效金额（¥${currentEffective.toFixed(2)}元），请核对后重试`

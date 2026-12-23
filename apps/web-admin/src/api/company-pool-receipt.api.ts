@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 import type {
   FundReceiptEvidenceFile,
   FundReceiptOpeningTreatment,
@@ -172,12 +172,9 @@ async function parseJsonOrThrow<T>(
     (response.status === 409 &&
       body?.statusCode === 409 &&
       body.code === "COMPANY_POOL_RECEIPT_REJECTED_NO_WRITE");
+  const requestId = extractResponseRequestId(response.headers, body);
   throw new CompanyPoolReceiptApiError(
-    formatApiErrorMessage(
-      typeof body?.message === "string" ? body.message : "",
-      response.status,
-      fallback
-    ),
+    extractApiErrorMessage(body, response.status, fallback, requestId),
     definiteNoWrite
   );
 }

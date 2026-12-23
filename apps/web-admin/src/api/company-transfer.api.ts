@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export interface TransferEvent {
   id: string;
@@ -212,7 +212,7 @@ async function read<T>(path: string): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
   const value = await response.json().catch(() => null);
   throw new Error(
-    formatApiErrorMessage(typeof value?.message === "string" ? value.message : "", response.status, "台账读取失败，请刷新后重试")
+    extractApiErrorMessage(value, response.status, "台账读取失败，请刷新后重试", extractResponseRequestId(response.headers, value))
   );
 }
 
@@ -224,7 +224,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   const value = await response.json().catch(() => null);
   if (!response.ok) {
     throw Object.assign(
-      new Error(formatApiErrorMessage(value?.message, response.status, "公司互转办理失败")),
+      new Error(extractApiErrorMessage(value, response.status, "公司互转办理失败", extractResponseRequestId(response.headers, value))),
       { status: response.status, code: value?.code }
     );
   }
@@ -279,7 +279,7 @@ export async function uploadCompanyTransferRegisteredVoucher(
   const value = await response.json().catch(() => null);
   if (!response.ok) {
     throw Object.assign(
-      new Error(formatApiErrorMessage(value?.message, response.status, "上传互转银行回单失败")),
+      new Error(extractApiErrorMessage(value, response.status, "上传互转银行回单失败", extractResponseRequestId(response.headers, value))),
       { status: response.status, code: value?.code }
     );
   }
@@ -310,8 +310,8 @@ export function reverseCompanyTransferRegisteredExecution(
 export async function exportCompanyTransfers(query: Record<string, string>) {
   const response = await apiFetch(`/company-transfers/export?${new URLSearchParams(query)}`);
   if (!response.ok) {
-    const value = await response.json();
-    throw new Error(formatApiErrorMessage(value?.message, response.status, "互转台账导出失败"));
+    const value = await response.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(value, response.status, "互转台账导出失败", extractResponseRequestId(response.headers, value)));
   }
   const url = URL.createObjectURL(await response.blob());
   const a = document.createElement("a");

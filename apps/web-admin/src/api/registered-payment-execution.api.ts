@@ -1,6 +1,6 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 import {
   fetchPaymentOutboundLoanOffsetOptions,
   type PaymentExecutionOutboundLoanOffsetInput,
@@ -41,20 +41,21 @@ export interface RegisteredPaymentOptions extends RegisteredPaymentWorkItem { ca
 export class RegisteredPaymentApiError extends Error { constructor(message: string, readonly status: number, readonly code?: string, readonly resultStatus?: string, readonly definitiveFailure = false, readonly differenceCents?: string) { super(message); } }
 async function read<T>(response: Response, fallback = "付款登记办理失败，请保留填写后重试"): Promise<T> {
  if (response.ok) return response.json() as Promise<T>;
- let message = fallback;
+ let body: { message?: unknown;code?:unknown;resultStatus?:unknown;differenceCents?:unknown } | null = null;
  let code: string | undefined; let resultStatus: string | undefined; let definitiveFailure = false; let differenceCents: string | undefined;
  try {
-  const body = await response.json() as { message?: unknown;code?:unknown;resultStatus?:unknown;differenceCents?:unknown } | null;
+  body = await response.json() as { message?: unknown;code?:unknown;resultStatus?:unknown;differenceCents?:unknown } | null;
   if (body && typeof body.message === "string") {
-   message = body.message;
+   const rawMessage = body.message;
    code = typeof body.code === "string" ? body.code : undefined;
    resultStatus = typeof body.resultStatus === "string" ? body.resultStatus : undefined;
    if (response.status === 409 && code === "REGISTERED_PROJECT_ADVANCE_CONFIRMATION_REQUIRED" &&
        typeof body.differenceCents === "string" && /^[1-9][0-9]*$/u.test(body.differenceCents)) differenceCents = body.differenceCents;
-   definitiveFailure = differenceCents !== undefined || (code !== "PAYMENT_RESULT_UNCONFIRMED" && resultStatus !== "unconfirmed" && (response.status === 400 || (response.status === 409 && message === "付款申请已变化，请刷新后重试")));
+   definitiveFailure = differenceCents !== undefined || (code !== "PAYMENT_RESULT_UNCONFIRMED" && resultStatus !== "unconfirmed" && (response.status === 400 || (response.status === 409 && rawMessage === "付款申请已变化，请刷新后重试")));
   }
  } catch { /* An unreadable body cannot establish the original outcome. */ }
- throw new RegisteredPaymentApiError(formatApiErrorMessage(message,response.status,fallback),response.status,code,resultStatus,definitiveFailure,differenceCents);
+ const requestId = extractResponseRequestId(response.headers, body);
+ throw new RegisteredPaymentApiError(extractApiErrorMessage(body, response.status, fallback, requestId), response.status, code, resultStatus, definitiveFailure, differenceCents);
 }
 export async function fetchRegisteredPaymentWorkItems() { return read<{items:RegisteredPaymentWorkItem[];total:number}>(await apiFetch("/payment-executions/work-items")); }
 export async function fetchRegisteredPaymentOptions(paymentId: string) { return read<RegisteredPaymentOptions>(await apiFetch(`/payment-executions/${encodeURIComponent(paymentId)}/registration-options`, { headers: { "X-Registered-Project-Advance": "1" } }),"实付登记资料读取失败，请保留填写后重试"); }

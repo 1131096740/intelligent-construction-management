@@ -1,4 +1,5 @@
 import { apiFetch } from "./api-fetch";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type FinancialCorrectionDocType = "payment_request" | "payment_execution" | "settlement" | "contract";
 
@@ -229,8 +230,9 @@ export interface RecordPaymentRefundResult {
 
 async function json<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(typeof body?.message === "string" ? body.message : "办理失败，请稍后重试");
+    const body = await response.json().catch(() => null);
+    const requestId = extractResponseRequestId(response.headers, body);
+    throw new Error(extractApiErrorMessage(body, response.status, "办理失败，请稍后重试", requestId));
   }
   return response.json() as Promise<T>;
 }

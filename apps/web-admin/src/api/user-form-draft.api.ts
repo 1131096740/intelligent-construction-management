@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type UserFormDraftFormKey =
   | "fund_cash_return"
@@ -245,24 +245,18 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
   }
 
   const requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
-  const rawMessage = data?.message;
-  const detail = Array.isArray(rawMessage)
-    ? rawMessage.filter((item): item is string => typeof item === "string").join("；")
-    : typeof rawMessage === "string"
-      ? rawMessage
-      : "";
 
   if (
     response.status === 409 &&
     (data?.code === USER_FORM_DRAFT_REVISION_CONFLICT_CODE || isDraftDetailShape(data?.latestDraft))
   ) {
     const conflictFallback = "该草稿已在其他页面更新，请刷新加载最新草稿或确认覆盖。";
-    const resolvedMessage = formatApiErrorMessage(detail, 409, conflictFallback, requestId);
+    const resolvedMessage = extractApiErrorMessage(data, 409, conflictFallback, requestId);
     const latestDraft = isDraftDetailShape(data?.latestDraft) ? data.latestDraft : null;
     throw new UserFormDraftConflictError(resolvedMessage, latestDraft, requestId);
   }
 
-  const resolvedMessage = formatApiErrorMessage(detail, response.status, fallback, requestId);
+  const resolvedMessage = extractApiErrorMessage(data, response.status, fallback, requestId);
   const error = new Error(resolvedMessage) as Error & { status?: number; requestId?: string | null };
   error.status = response.status;
   if (requestId) {

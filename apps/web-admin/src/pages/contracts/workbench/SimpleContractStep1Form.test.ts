@@ -18,6 +18,8 @@ type Step1Bindings = {
   visibleContractTypeOptions: Ref<Array<{ label: string; value: string }>>;
   isDirectPayment: Ref<boolean>;
   onContractTypeChange: (value: unknown) => void;
+  onTaxRateChange: (value: unknown) => void;
+  onInvoiceTypeChange: (value: unknown) => void;
 };
 
 function makeForm(overrides: Partial<SimpleContractForm> = {}): SimpleContractForm {
@@ -137,5 +139,31 @@ describe("SimpleContractStep1Form contract type options", () => {
     expect(bindings.isDirectPayment.value).toBe(true);
     expect(form.contractTypeKey).toBe("general_direct_payment");
     expect(form.advanceLimitYuan).toBeNull();
+  });
+
+  it("normalizes cleared taxRatePercent and invoiceType to empty string so JSON serialization preserves keys", async () => {
+    const { form, bindings } = await mountStep1(
+      makeForm({ taxRatePercent: "13", invoiceType: "增值税专用发票" }),
+      "new_contract"
+    );
+
+    bindings.onTaxRateChange(undefined);
+    bindings.onInvoiceTypeChange(undefined);
+
+    expect(form.taxRatePercent).toBe("");
+    expect(form.invoiceType).toBe("");
+    const serialized = JSON.parse(JSON.stringify(form)) as Record<string, unknown>;
+    expect(serialized).toHaveProperty("taxRatePercent", "");
+    expect(serialized).toHaveProperty("invoiceType", "");
+
+    bindings.onTaxRateChange(null);
+    bindings.onInvoiceTypeChange(null);
+    expect(form.taxRatePercent).toBe("");
+    expect(form.invoiceType).toBe("");
+
+    bindings.onTaxRateChange("9");
+    bindings.onInvoiceTypeChange("增值税普通发票");
+    expect(form.taxRatePercent).toBe("9");
+    expect(form.invoiceType).toBe("增值税普通发票");
   });
 });

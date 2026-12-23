@@ -4,7 +4,7 @@ import type {
   RollingPrincipalOriginAllocation
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type PrincipalSourceKind = "advance_receipt" | "payment_advance" | "proxy_payment";
 export type PrincipalReturnAction = "approve" | "reject" | "withdraw" | "reduce";
@@ -123,8 +123,9 @@ export class PrincipalReturnApiError extends Error {
 async function result<T>(response: Response): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
   const body = await response.json().catch(() => null) as { code?: string; message?: string } | null;
+  const requestId = extractResponseRequestId(response.headers, body);
   throw new PrincipalReturnApiError(
-    formatApiErrorMessage(typeof body?.message === "string" ? body.message : "", response.status, "垫资本金归还办理失败，请核对原回执"),
+    extractApiErrorMessage(body, response.status, "垫资本金归还办理失败，请核对原回执", requestId),
     [400, 403, 404].includes(response.status) || (response.status === 409 && body?.code === "REGISTERED_PRINCIPAL_RETURN_REJECTED"),
   );
 }

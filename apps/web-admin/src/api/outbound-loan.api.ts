@@ -13,7 +13,7 @@ import type {
   RollingPrincipalOriginAllocation
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type {
   OutboundLoanBorrowerKind,
@@ -1388,21 +1388,9 @@ export interface LoanLedgerCompanyTransfersQuery {
 
 async function parseJson<T>(response: Response, fallback: string): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
-  let message = fallback;
-  try {
-    const body = (await response.json()) as { message?: unknown };
-    if (typeof body?.message === "string" && body.message.trim()) {
-      message = body.message.trim();
-    } else if (Array.isArray(body?.message)) {
-      message =
-        body.message
-          .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-          .join("；") || fallback;
-    }
-  } catch {
-    // keep Chinese fallback when error payload is not JSON
-  }
-  throw new Error(formatApiErrorMessage(message, response.status, fallback));
+  const body = await response.json().catch(() => null);
+  const requestId = extractResponseRequestId(response.headers, body);
+  throw new Error(extractApiErrorMessage(body, response.status, fallback, requestId));
 }
 
 // =============================================================================

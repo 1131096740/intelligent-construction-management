@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { normalizeNotionBill } from "@jiangkong/shared-domain";
 import { effectScope, nextTick, reactive } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -337,6 +338,17 @@ describe("ContractWorkbenchPage state", () => {
     page.form.value.amountYuan = 1500;
     expect(page.hasCore.value).toBe(false);
 
+    // 4-decimal cap check: 1000.0001 and 1000.004 both exceed 1000.0000; exact 1000.0000 is valid; sub-cent 0.0001 is rejected like backend
+    page.form.value.amountYuan = 1000.004;
+    expect(page.hasCore.value).toBe(false);
+    page.form.value.amountYuan = 1000.0001;
+    expect(page.hasCore.value).toBe(false);
+    page.form.value.amountYuan = 1000.0000;
+    expect(page.hasCore.value).toBe(true);
+    expect(page.form.value.changeAmountDeltaYuan).toBe("-1000.0000");
+    page.form.value.amountYuan = 0.0001;
+    expect(page.hasCore.value).toBe(false);
+
     // Unchanged -> normalizes amountYuan to 0, delta to 0.0000, hasCore true
     page.form.value.changeDirection = "unchanged";
     expect(page.form.value.amountYuan).toBe(0);
@@ -495,5 +507,37 @@ describe("ContractWorkbenchPage state", () => {
     page.form.value.contractName = "技术咨询直付合同";
     await page.advanceToBody();
     expect(mocks.generate).toHaveBeenCalledWith("v1", { templateKey: "generic", expectedRevision: 0 });
+  });
+
+  it("preserves empty string taxRatePercent and invoiceType in saved JSON payload after clearing", async () => {
+    route.params = { contractId: "c1" };
+    route.query = { versionId: "v1" };
+    const existing = workbench({
+      form: { ...form, taxRatePercent: "13", invoiceType: "增值税专用发票" }
+    });
+    mocks.fetch.mockResolvedValue(existing);
+    mocks.save.mockImplementation(async (_id: string, payload: { form: SimpleContractForm }) =>
+      workbench({ form: { ...existing.form, ...payload.form } })
+    );
+    const page = await mount();
+    page.form.value.taxRatePercent = "";
+    page.form.value.invoiceType = "";
+
+    await page.saveDraft();
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    const [, rawPayload] = mocks.save.mock.calls[0] as [string, { form: SimpleContractForm }];
+    const wireBody = JSON.parse(JSON.stringify(rawPayload)) as { form: Record<string, unknown> };
+    expect(wireBody.form).toHaveProperty("taxRatePercent", "");
+    expect(wireBody.form).toHaveProperty("invoiceType", "");
+  });
+
+  it("aligns desktop step 2 next-step button labels with optional counterparty scan policy", () => {
+    const pageSource = readFileSync(new URL("./ContractWorkbenchPage.vue", import.meta.url), "utf8");
+    const step2Source = readFileSync(new URL("./workbench/SimpleContractStep2Body.vue", import.meta.url), "utf8");
+
+    expect(pageSource).toContain("前往提交审批");
+    expect(pageSource).not.toContain("上传乙方盖章件");
+    expect(step2Source).toContain("下一步：核对并发起审批 →");
+    expect(step2Source).not.toContain("下一步：上传乙方盖章件 →");
   });
 });

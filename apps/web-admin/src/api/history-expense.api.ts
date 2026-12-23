@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export type HistoryExpensePaymentStatus =
   | "paid"
@@ -169,11 +173,13 @@ export async function fetchCompanyHistoryExpenseLedger(companyEntityId: string) 
 async function ensureOk(response: Response, fallback: string) {
   if (response.ok) return;
   let message = `${fallback}：${response.status}`;
+  let requestId = extractResponseRequestId(response.headers);
   try {
     const detail = await response.json();
-    message = formatApiErrorMessage(detail, response.status, fallback);
+    requestId = extractResponseRequestId(response.headers, detail);
+    message = extractApiErrorMessage(detail, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback);
+    message = formatApiErrorMessage(message, response.status, fallback, requestId);
   }
   throw Object.assign(new Error(message), { status: response.status });
 }
