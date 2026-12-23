@@ -11595,6 +11595,87 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       });
     });
 
+    it("enforces expectedApprovalInstanceId, optional reason, and before-first-approval guard on serialV1 payment withdrawal and re-allows on a fresh resubmitted round", async () => {
+      const freshSerialNodes = [
+        { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" },
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }
+      ];
+      const buildSerialWithdrawTx = (overrides: {
+        instanceId?: string;
+        currentNodeIndex?: number;
+        frozenNodes?: unknown;
+        approveLog?: { id: string; action: string } | null;
+      } = {}) => ({
+        user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, name: "申请人", isActive: true })) },
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "payment-serial-w", code: "FK-SER-W", status: "approval_pending" }]),
+        paymentRequest: {
+          findUnique: jest.fn().mockResolvedValue({ paymentPlanId: null }),
+          update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+            id: "payment-serial-w",
+            code: "FK-SER-W",
+            ...data
+          }))
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: overrides.instanceId ?? "serial-round-1",
+            applicantUserId: "applicant-1",
+            status: "in_progress",
+            currentNodeIndex: overrides.currentNodeIndex ?? 0,
+            frozenNodes: overrides.frozenNodes ?? freshSerialNodes
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        approvalActionLog: {
+          findFirst: jest.fn().mockResolvedValue(overrides.approveLog ?? null),
+          create: jest.fn().mockResolvedValue({})
+        },
+        auditLog: { create: jest.fn().mockResolvedValue({}) },
+        ...financingUsageUpdates()
+      });
+
+      // Missing expectedApprovalInstanceId on serialV1 -> 409
+      const txMissingId = buildSerialWithdrawTx();
+      const svcMissingId = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txMissingId)) } as never
+      );
+      await expect(
+        svcMissingId.withdrawApproval("FK-SER-W", "applicant-1")
+      ).rejects.toThrow("付款审批轮次已变化，请刷新详情后重新确认撤回");
+
+      // After first approver approved -> 409 blocked
+      const txApproved = buildSerialWithdrawTx({
+        currentNodeIndex: 1,
+        frozenNodes: [
+          { ...freshSerialNodes[0], approvedRoleKeys: ["comprehensive_director"] },
+          freshSerialNodes[1]
+        ],
+        approveLog: { id: "log-app-1", action: "approve" }
+      });
+      const svcApproved = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txApproved)) } as never
+      );
+      await expect(
+        svcApproved.withdrawApproval("FK-SER-W", "applicant-1", "serial-round-1")
+      ).rejects.toThrow("已有审批人同意，当前不可自行撤回，请联系后续审批人退回");
+      expect(txApproved.paymentRequest.update).not.toHaveBeenCalled();
+
+      // Before first approval (fresh round / or new resubmitted round serial-round-2) -> succeeds without reason
+      const txFreshRound2 = buildSerialWithdrawTx({ instanceId: "serial-round-2" });
+      const svcFreshRound2 = new PaymentRequestService(
+        new PaymentAmountService(),
+        { $transaction: jest.fn(async (cb) => cb(txFreshRound2)) } as never
+      );
+      const withdrawn = await svcFreshRound2.withdrawApproval("FK-SER-W", "applicant-1", "serial-round-2");
+      expect(withdrawn.status).toBe("draft");
+      expect(txFreshRound2.approvalInstance.update).toHaveBeenCalledWith({
+        where: { id: "serial-round-2" },
+        data: { status: "withdrawn" }
+      });
+    });
+
     it("returns HTTP 400/409 exceptions instead of raw 500 for draft settlement, half-filled paymentMatter, and missing paymentTermsVersionId (P0-13)", async () => {
       const amount = new PaymentAmountService();
       const service = new PaymentRequestService(amount);

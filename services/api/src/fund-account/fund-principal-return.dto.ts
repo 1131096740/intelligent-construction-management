@@ -36,8 +36,10 @@ export class ActPrincipalReturnDto {
   @Min(0, {message:"审批岗位不正确"})
   nodeIndex?: number;
 
-  @Length(1, 1000, {message:reasonMessage})
-  reason!: string;
+  @IsOptional()
+  @IsString({message:reasonMessage})
+  @MaxLength(1000, {message:reasonMessage})
+  reason?: string;
 
   @IsOptional()
   @IsString({message:"请输入本人密码"})

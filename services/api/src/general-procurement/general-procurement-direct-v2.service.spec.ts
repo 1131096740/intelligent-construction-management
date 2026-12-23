@@ -885,4 +885,101 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
       })
     );
   });
+
+  it("allows V2 general procurement withdrawal without reason before first approval, blocks after approval, and allows again on resubmitted round", async () => {
+    const freshNodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" },
+      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }
+    ];
+    const buildV2WithdrawService = (roundOverrides: {
+      id?: string;
+      currentNodeIndex?: number;
+      frozenNodes?: unknown;
+      approveLog?: { id: string; action: string } | null;
+    } = {}) => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "gp-v2-w" }]),
+        generalProcurement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "gp-v2-w",
+            code: "ZHCG-20261223-001",
+            requestProtocolVersion: 2,
+            status: "approval_pending",
+            revision: 2,
+            scope: "project",
+            projectId: "project-1",
+            applicantUserId: "applicant-1",
+            approvalInstanceId: roundOverrides.id ?? "round-v2-1"
+          }),
+          update: jest.fn().mockResolvedValue({
+            id: "gp-v2-w",
+            status: "returned",
+            revision: 3
+          })
+        },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ id: "applicant-1", name: "申请人", isActive: true })
+        },
+        approvalInstance: {
+          findUniqueOrThrow: jest.fn().mockResolvedValue({
+            id: roundOverrides.id ?? "round-v2-1",
+            status: "in_progress",
+            currentNodeIndex: roundOverrides.currentNodeIndex ?? 0,
+            frozenNodes: roundOverrides.frozenNodes ?? freshNodes,
+            applicantUserId: "applicant-1"
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        approvalActionLog: {
+          findFirst: jest.fn().mockResolvedValue(roundOverrides.approveLog ?? null),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+          create: jest.fn().mockResolvedValue({})
+        }
+      };
+      const visibility = {
+        effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
+          globalRoleKeys: [],
+          projectRoleKeys: ["comprehensive_staff"]
+        })
+      };
+      const prisma = { $transaction: jest.fn((fn: (c: typeof tx) => unknown) => fn(tx)) };
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const requestService = new GeneralProcurementRequestService(
+        prisma as never,
+        visibility as never,
+        {} as never,
+        audit as never,
+        {} as never,
+        {} as never
+      );
+      return { requestService, tx, audit };
+    };
+
+    // After first node approved -> blocked
+    const approved = buildV2WithdrawService({
+      currentNodeIndex: 1,
+      frozenNodes: [
+        { ...freshNodes[0], approvedRoleKeys: ["project_manager"] },
+        freshNodes[1]
+      ],
+      approveLog: { id: "log-1", action: "approve" }
+    });
+    await expect(
+      approved.requestService.withdraw("gp-v2-w", "applicant-1", { revision: 2 })
+    ).rejects.toThrow("已有审批人同意，当前不可自行撤回，请联系后续审批人退回");
+    expect(approved.tx.approvalInstance.update).not.toHaveBeenCalled();
+
+    // Fresh round (or fresh resubmitted round-v2-2) with omitted reason -> succeeds
+    const fresh = buildV2WithdrawService({ id: "round-v2-2" });
+    await expect(
+      fresh.requestService.withdraw("gp-v2-w", "applicant-1", { revision: 2 })
+    ).resolves.toMatchObject({ id: "gp-v2-w", status: "returned", revision: 3 });
+    expect(fresh.tx.approvalActionLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        approvalInstanceId: "round-v2-2",
+        action: "withdraw",
+        comment: "申请人主动撤回"
+      })
+    });
+  });
 });

@@ -52,6 +52,11 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import {
+  APPROVAL_WITHDRAWAL_BLOCKED_AFTER_APPROVAL_MESSAGE,
+  canWithdrawApprovalInstanceBeforeFirstApproval,
+  findApprovalInstanceIdsWithApprovals
+} from "../approval/approval-withdrawal-guard";
+import {
   approvalReviewAccessOnFrozenNode,
   pendingRoleKeysForFrozenApprovalNode
 } from "../approval/approval-node-access";
@@ -1015,6 +1020,10 @@ export class SpotProcurementReadService {
       currentVersion.id
     );
     const delegatedReviewIndexes = currentApproval ? await scopedSpotDutyNodeIndexes(this.prisma as never, currentApproval, procurement.projectId, actorUserId) : [];
+    const canWithdrawCurrentBeforeFirstApproval =
+      currentApproval?.status === "approval_pending"
+        ? await canWithdrawApprovalInstanceBeforeFirstApproval(this.prisma, currentApproval)
+        : false;
     const availableActions = this.procurementActions({
       delegatedReviewIndexes,
       materialRoleKeys: await currentSpotMaterialRoleKeys(this.prisma, actorUserId, roleKeys),
@@ -1022,6 +1031,7 @@ export class SpotProcurementReadService {
       currentVersion,
       currentApproval,
       currentPendingApprovalCount: currentPendingApprovals.length,
+      canWithdrawBeforeFirstApproval: canWithdrawCurrentBeforeFirstApproval,
       roleKeys,
       actorUserId,
       activePayments: allPayments.filter((payment) =>
@@ -1709,10 +1719,16 @@ export class SpotProcurementReadService {
       !canRecordPublicCashPayment &&
       !cashAccount?.publicCashCustody?.currentCustodianId
     );
+    const canWithdrawPaymentBeforeFirstApproval =
+      approval && ["approval_pending", "in_progress"].includes(approval.status)
+        ? await canWithdrawApprovalInstanceBeforeFirstApproval(this.prisma, approval)
+        : false;
     const availableActions = this.paymentActions({
       procurement,
+      versionHandlerUserId: version.handlerUserId,
       payment,
       approval,
+      canWithdrawBeforeFirstApproval: canWithdrawPaymentBeforeFirstApproval,
       roleKeys,
       actorUserId,
       isProjectMaterialStaff,
@@ -2937,7 +2953,7 @@ export class SpotProcurementReadService {
             }),
         this.prisma.spotProcurementVersion.findMany({
           where: { id: { in: versionIds } },
-          select: { id: true, procurementId: true, totalAmountCents: true, reason: true, note: true }
+          select: { id: true, procurementId: true, handlerUserId: true, totalAmountCents: true, reason: true, note: true }
         }),
         typeof this.prisma.spotProcurementLine?.findMany === "function"
           ? this.prisma.spotProcurementLine.findMany({
@@ -3182,7 +3198,11 @@ export class SpotProcurementReadService {
         frozenNodes: approval.frozenNodes
       }];
     });
-    const [paymentPendingHandlersByApprovalId, spotPaymentCashierHolders] = await Promise.all([
+    const [
+      paymentPendingHandlersByApprovalId,
+      spotPaymentCashierHolders,
+      approvedPaymentInstanceIds
+    ] = await Promise.all([
       resolvePendingHandlersForInstances(this.prisma, activePaymentApprovals, {
         prioritizeUserId: actorUserId
       }),
@@ -3200,7 +3220,8 @@ export class SpotProcurementReadService {
             scope: isPublicCash ? ("global" as const) : ("any" as const)
           }];
         })
-      )
+      ),
+      findApprovalInstanceIdsWithApprovals(this.prisma, activePaymentApprovals)
     ]);
 
     return rows.flatMap((row) => {
@@ -3261,8 +3282,12 @@ export class SpotProcurementReadService {
       );
       const availableActions = this.paymentActions({
         procurement,
+        versionHandlerUserId: version.handlerUserId ?? procurement.handlerUserId,
         payment: row,
         approval,
+        canWithdrawBeforeFirstApproval:
+          Boolean(approval && ["approval_pending", "in_progress"].includes(approval.status)) &&
+          !approvedPaymentInstanceIds.has(approval!.id),
         roleKeys: roleContext.effectiveRoleKeys,
         actorUserId,
         isProjectMaterialStaff:
@@ -3460,6 +3485,7 @@ export class SpotProcurementReadService {
     currentVersion: SpotProcurementVersion;
     currentApproval: ApprovalInstance | null;
     currentPendingApprovalCount: number;
+    canWithdrawBeforeFirstApproval?: boolean;
     delegatedReviewIndexes?: number[];
     roleKeys: RoleKey[];
     actorUserId: string;
@@ -3528,7 +3554,8 @@ export class SpotProcurementReadService {
       input.currentApproval?.status === "approval_pending" &&
       input.currentApproval.applicantUserId ===
         input.procurement.applicantUserId &&
-      input.actorUserId === input.procurement.applicantUserId;
+      input.actorUserId === input.procurement.applicantUserId &&
+      input.canWithdrawBeforeFirstApproval !== false;
     const hasActualPayment = input.executions.some(
       (execution) => execution.voidedAt === null
     );
@@ -3808,8 +3835,10 @@ export class SpotProcurementReadService {
 
   private paymentActions(input: {
     procurement?: Pick<SpotProcurement, "applicantUserId" | "handlerUserId">;
+    versionHandlerUserId?: string;
     payment: SpotProcurementPayment;
     approval: ApprovalInstance | null;
+    canWithdrawBeforeFirstApproval?: boolean;
     roleKeys: RoleKey[];
     actorUserId: string;
     isProjectMaterialStaff?: boolean;
@@ -3928,10 +3957,25 @@ export class SpotProcurementReadService {
         kind: "normal",
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.payment.submit",
-        skipRoleCheck: skipDraftRoleCheck,
+        skipRoleCheck: false,
         enabled:
-          input.payment.status === "approval_pending" && canManageDraft,
-        disabledReason: "只有发起经办人或有权物资岗可以撤回审批中的付款申请"
+          input.payment.status === "approval_pending" &&
+          Boolean(
+            input.approval &&
+              ["approval_pending", "in_progress"].includes(input.approval.status)
+          ) &&
+          isHandler &&
+          input.actorUserId === input.approval?.applicantUserId &&
+          (input.versionHandlerUserId === undefined ||
+            input.payment.handlerUserId === input.versionHandlerUserId) &&
+          input.canWithdrawBeforeFirstApproval !== false,
+        disabledReason:
+          input.payment.status === "approval_pending" &&
+          isHandler &&
+          input.actorUserId === input.approval?.applicantUserId &&
+          input.canWithdrawBeforeFirstApproval === false
+            ? APPROVAL_WITHDRAWAL_BLOCKED_AFTER_APPROVAL_MESSAGE
+            : "只有发起审批的采购经办人可以撤回尚未审批的付款申请"
       }),
       detailAction({
         key: "record_execution",

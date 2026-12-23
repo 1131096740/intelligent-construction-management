@@ -59,7 +59,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { PaymentRequestService } from "./payment-request.service";
 import { hasPaymentRevisionBasis, paymentRevisionAction } from "./payment-revision-basis";
 import { hasOrdinaryPaymentParallelMarker, isOrdinaryPaymentParallelRound, loadOrdinaryPaymentDelegationPrincipals, resolveOrdinaryPaymentDuty } from "./ordinary-payment-parallel";
-import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
+import {
+  activeApprovalNodeIndexes,
+  isSerialApprovalRound
+} from "../approval/parallel-approval-protocol";
+import { canWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { assertOrdinaryApplicantCannotReview } from "../approval/approval-self-review";
 import { currentRegisteredPaymentApproval } from "./registered-payment-approval";
 import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
@@ -270,6 +274,7 @@ export class PaymentReadService {
           id: string;
           status: string;
           applicantUserId: string;
+          currentNodeIndex?: number;
           frozenNodes?: unknown;
         } | null>;
       };
@@ -2048,11 +2053,22 @@ export class PaymentReadService {
       !execution.complete &&
       (isCurrentProjectCashier || roleKeys.includes("finance_director"));
     const markedLatest = hasOrdinaryPaymentParallelMarker(latestApproval?.frozenNodes);
-    const withdrawApprovalContext = !payment.paymentPlanId &&
-      payment.status === "approval_pending" && latestApproval?.status === "in_progress" &&
-      actorUserId && latestApproval.applicantUserId === actorUserId &&
-      isOrdinaryPaymentParallelRound(latestApproval.frozenNodes) && canPerform("payment.create", roleKeys)
-      ? { expectedApprovalInstanceId: latestApproval.id } : undefined;
+    const parallelLatest = isOrdinaryPaymentParallelRound(latestApproval?.frozenNodes);
+    const serialV1Latest = isSerialApprovalRound(latestApproval?.frozenNodes);
+    const invalidParallelLatest = !parallelLatest && markedLatest;
+    const canWithdrawApproval =
+      !payment.paymentPlanId &&
+      payment.status === "approval_pending" &&
+      latestApproval?.status === "in_progress" &&
+      !invalidParallelLatest &&
+      Boolean(actorUserId && latestApproval.applicantUserId === actorUserId) &&
+      canPerform("payment.create", roleKeys)
+        ? await canWithdrawApprovalInstanceBeforeFirstApproval(this.prisma, latestApproval)
+        : false;
+    const withdrawApprovalContext =
+      canWithdrawApproval && (parallelLatest || serialV1Latest) && latestApproval
+        ? { expectedApprovalInstanceId: latestApproval.id }
+        : undefined;
     const approvalDocument = actorUserId && this.approvalForms
       ? await this.approvalForms.downloadAvailability("payment_request", payment.id, actorUserId)
       : undefined;
@@ -2067,7 +2083,7 @@ export class PaymentReadService {
       evidenceFiles,
       currentApprovalReview.approval?.executionMode === "parallel",
       markedLatest ? Boolean(currentApprovalReview.delegation) : approvalReviewAccess.canAct,
-      !markedLatest || Boolean(withdrawApprovalContext),
+      canWithdrawApproval,
       approvalDocument
     );
     const enabledExecutionActions = availableActions.filter(

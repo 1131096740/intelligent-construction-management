@@ -249,7 +249,12 @@ export class PaymentController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body?: WithdrawPaymentApprovalDto
   ) {
-    return this.payments.withdrawApproval(paymentId, user.id, body?.expectedApprovalInstanceId);
+    return this.payments.withdrawApproval(
+      paymentId,
+      user.id,
+      body?.expectedApprovalInstanceId,
+      body?.reason
+    );
   }
 
   @Post(":paymentId/abandonment")

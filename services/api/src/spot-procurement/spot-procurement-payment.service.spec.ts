@@ -3805,7 +3805,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         {
           id: "approval-1",
           status: "approval_pending",
-          currentNodeIndex: 1,
+          currentNodeIndex: 0,
           applicantUserId: "material-1",
           frozenNodes: []
         }
@@ -3876,7 +3876,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         {
           id: "approval-1",
           status: "approval_pending",
-          currentNodeIndex: 1,
+          currentNodeIndex: 0,
           applicantUserId: "material-1",
           frozenNodes: []
         }
@@ -3907,6 +3907,36 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
     expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
     expect(tx.spotProcurementPayment.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("blocks payment withdrawal once an approver has approved in the current round", async () => {
+    const { service, tx, balance, audit } = harness();
+    tx.$queryRaw
+      .mockResolvedValueOnce([version])
+      .mockResolvedValueOnce([
+        { ...draftPayment, status: "approval_pending", submittedAt: new Date() }
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "approval-1",
+          status: "approval_pending",
+          currentNodeIndex: 1,
+          applicantUserId: "material-1",
+          frozenNodes: [
+            { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: ["project_manager"] },
+            { name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }
+          ]
+        }
+      ]);
+    role(tx, "material_staff");
+
+    await expect(
+      service.withdrawApproval("payment-1", "material-1")
+    ).rejects.toThrow("已有审批人同意，当前不可自行撤回，请联系后续审批人退回");
+    expect(balance.releaseReservation).not.toHaveBeenCalled();
+    expect(tx.approvalInstance.update).not.toHaveBeenCalled();
+    expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 

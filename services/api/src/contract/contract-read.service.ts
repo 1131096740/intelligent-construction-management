@@ -71,6 +71,7 @@ import {
   type LifecycleLedgerPage,
   type RoleKey
 } from "@jiangkong/shared-domain";
+import { canWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import {
   resolveApprovalReviewOnFrozenNode,
   type ApprovalReviewAccess
@@ -3550,12 +3551,14 @@ export class ContractReadService {
             id: true;
             applicantUserId: true;
             currentNodeIndex: true;
+            frozenNodes: true;
             updatedAt: true;
           };
         }): Promise<Array<{
           id: string;
           applicantUserId: string;
           currentNodeIndex: number;
+          frozenNodes?: unknown;
           updatedAt: Date;
         }>>;
       };
@@ -3575,10 +3578,19 @@ export class ContractReadService {
         id: true,
         applicantUserId: true,
         currentNodeIndex: true,
+        frozenNodes: true,
         updatedAt: true
       }
     });
     if (instances.length !== 1 || instances[0]?.applicantUserId !== actorUserId) {
+      return null;
+    }
+
+    const canWithdraw = await canWithdrawApprovalInstanceBeforeFirstApproval(
+      this.prisma,
+      instances[0]
+    );
+    if (!canWithdraw) {
       return null;
     }
 

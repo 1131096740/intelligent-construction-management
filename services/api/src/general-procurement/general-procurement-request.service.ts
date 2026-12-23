@@ -5,6 +5,10 @@ import { AuthService } from "../auth/auth.service";
 import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawBeforeFirstApprovalFromLoaded
+} from "../approval/approval-withdrawal-guard";
 import { generalRequestActor, generalRequestCanRead, generalRequestDutyIdentity } from "./general-procurement-request-access";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type GeneralProcurement } from "@prisma/client";
@@ -137,7 +141,7 @@ export class GeneralProcurementRequestService {
     await tx.approvalActionLog.updateMany({ where: { approvalInstanceId: roundId, action: "approve" }, data: {
       signatureFileIdSnapshot: null, signatureSha256Snapshot: null, signatureVersionIdSnapshot: null } });
   }
-  async withdraw(id: string, actorUserId: string, input: { revision: number; reason: string }) {
+  async withdraw(id: string, actorUserId: string, input: { revision: number; reason?: string }) {
     return this.prisma.$transaction(async tx => {
       const row = await this.lock(tx, id, input.revision);
       await generalRequestActor(tx, this.visibility, actorUserId, row.projectId);
@@ -145,12 +149,14 @@ export class GeneralProcurementRequestService {
       if (row.status !== "approval_pending" || !row.approvalInstanceId) throw new ConflictException("当前申请不可撤回");
       const round = await tx.approvalInstance.findUniqueOrThrow({ where: { id: row.approvalInstanceId } });
       if (round.status !== "in_progress" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) throw new ConflictException("审批状态已变化，请刷新页面");
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
+      const withdrawReason = input.reason?.trim() || "申请人主动撤回";
       const nodes = (round.frozenNodes as Array<Record<string, unknown>>).map(node => ({ ...node, approvedRoleKeys: [] }));
       await tx.approvalInstance.update({ where: { id: round.id }, data: { status: "withdrawn", frozenNodes: nodes as Prisma.InputJsonValue, currentNodeIndex: 0 } });
       await this.clearCurrentRoundSignatures(tx, round.id);
-      await tx.approvalActionLog.create({ data: { approvalInstanceId: round.id, action: "withdraw", actorUserId, comment: input.reason.trim() } });
+      await tx.approvalActionLog.create({ data: { approvalInstanceId: round.id, action: "withdraw", actorUserId, comment: withdrawReason } });
       const updated = await tx.generalProcurement.update({ where: { id }, data: { status: "returned", revision: { increment: 1 } } });
-      await this.audit.record(tx, { actorUserId, action: "general_procurement.withdraw", businessType: "general_procurement", businessId: id, metadata: { reason: input.reason.trim(), revision: updated.revision } });
+      await this.audit.record(tx, { actorUserId, action: "general_procurement.withdraw", businessType: "general_procurement", businessId: id, metadata: { reason: withdrawReason, revision: updated.revision } });
       return { id, status: updated.status, revision: updated.revision };
     });
   }
@@ -555,7 +561,7 @@ export class GeneralProcurementRequestService {
         canAbandon,
         canReview: reviewDuties.length > 0, reviewDuties,
         canProcure: row.status === "approved_pending_procurement" && isComprehensiveActor,
-        canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
+        canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending" && round?.status === "in_progress" && canWithdrawBeforeFirstApprovalFromLoaded(round, actions),
         canArchive: false,
         canRequestPayment,
         canAdvanceReimburse,

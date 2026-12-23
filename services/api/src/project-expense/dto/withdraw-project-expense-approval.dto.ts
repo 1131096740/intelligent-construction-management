@@ -1,4 +1,4 @@
-import { IsISO8601, IsInt, Min } from "class-validator";
+import { IsISO8601, IsInt, IsOptional, IsString, MaxLength, Min } from "class-validator";
 import { IsRequiredText } from "../../validation/static-field-validation";
 
 export class WithdrawProjectExpenseApprovalDto {
@@ -28,4 +28,9 @@ export class WithdrawProjectExpenseApprovalDto {
   })
   @IsISO8601({}, { message: "预期审批版本格式不正确" })
   expectedApprovalUpdatedAt!: string;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
 }

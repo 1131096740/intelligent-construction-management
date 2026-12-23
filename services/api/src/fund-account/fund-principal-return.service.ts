@@ -18,6 +18,10 @@ import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../appro
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  findApprovalInstanceIdsWithApprovals
+} from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -122,7 +126,9 @@ export class FundPrincipalReturnService {
   }
 
   async act(actor: string, id: string, input: ActPrincipalReturnDto) {
-    const reason = text(input.reason);
+    const reason = input.action === "withdraw"
+      ? (input.reason?.trim() || "申请人主动撤回")
+      : text(input.reason ?? "");
     const reducedYuan = input.action === "reduce" && input.reducedYuan !== undefined ? normalize(input.reducedYuan,true) : null;
     return this.command(actor,input.action,input.idempotencyKey,[id,input.expectedRevision,input.nodeIndex,reason,reducedYuan],async tx => {
       await this.assertActionAccess(tx, actor, id, input);
@@ -150,6 +156,7 @@ export class FundPrincipalReturnService {
           if (row.createdByUserId !== actor || !(await currentFundCompanyRoles(tx,actor)).includes("comprehensive_director")) {
             throw new ForbiddenException("仅本轮有效申请人可撤回");
           }
+          await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
           status = "withdrawn";
           await tx.approvalActionLog.create({data:{approvalInstanceId:round.id,actorUserId:actor,action:"withdraw",comment:reason}});
         } else {
@@ -824,6 +831,7 @@ export class FundPrincipalReturnService {
         })
         .sort((a, b) => a.contributorName.localeCompare(b.contributorName, "zh"));
 
+      const approvedRoundIds = await findApprovalInstanceIdsWithApprovals(tx, [...roundById.values()]);
       const items = [...delegated,...await Promise.all(origins.map(async origin=>{
           const rows = applicationsByOrigin.get(`${origin.sourceKind}\u0000${origin.sourceId}`) ?? [];
           const balance = this.amounts(origin.principalYuan,rows);
@@ -853,7 +861,7 @@ export class FundPrincipalReturnService {
               }
               return {id:row.id,status:row.status,requestedYuan:row.requestedYuan.toFixed(4),approvedYuan:row.approvedYuan?.toFixed(4) ?? null,
                 paidYuan:row.paidYuan.toFixed(4),revision:row.revision,approvalInstanceId:row.approvalInstanceId,approvalDuties,
-                canApprove:approvalDuties.length>0,canWithdraw:row.status === "pending" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director"),
+                canApprove:approvalDuties.length>0,canWithdraw:row.status === "pending" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director") && Boolean(round && ["in_progress", "approval_pending"].includes(round.status)) && !approvedRoundIds.has(row.approvalInstanceId),
                 canReduce:approved && globalRoles.includes("finance_director"),
                 canPay:approved && payableScopeKeys.length>0,
                 requiresDirectorProxyReason:approved && primaryDutyScopeKeys.length === 0 && directorProxyScopeKeys.length > 0,

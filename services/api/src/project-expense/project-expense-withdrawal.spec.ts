@@ -17,7 +17,7 @@ function withdrawalInput(
   return {
     expectedExpenseUpdatedAt: expenseUpdatedAt.toISOString(),
     expectedApprovalInstanceId: "approval-instance-1",
-    expectedNodeIndex: 1,
+    expectedNodeIndex: 0,
     expectedApprovalUpdatedAt: approvalUpdatedAt.toISOString(),
     ...overrides
   };
@@ -28,6 +28,7 @@ function approvalInstance(
     id: string;
     status: string;
     currentNodeIndex: number;
+    frozenNodes: unknown;
     applicantUserId: string;
     updatedAt: Date;
   }> = {}
@@ -35,7 +36,7 @@ function approvalInstance(
   return {
     id: "approval-instance-1",
     status: "in_progress",
-    currentNodeIndex: 1,
+    currentNodeIndex: 0,
     frozenNodes: [
       {
         name: "项目经理",
@@ -222,9 +223,28 @@ describe("ProjectExpenseService withdrawal authority", () => {
     expect(detail).toHaveProperty("withdrawalContext", {
       expectedExpenseUpdatedAt: expenseUpdatedAt.toISOString(),
       expectedApprovalInstanceId: "approval-instance-1",
-      expectedNodeIndex: 1,
+      expectedNodeIndex: 0,
       expectedApprovalUpdatedAt: approvalUpdatedAt.toISOString()
     });
+  });
+
+  it("hides withdraw and blocks withdrawalContext once first approver has approved", async () => {
+    const prisma = approvalDetailPrisma([approvalInstance({ currentNodeIndex: 1 })]);
+    const service = new ProjectExpenseService(prisma as never);
+
+    const detail = await service.getApprovalDetail(
+      "project-1",
+      "expense-1",
+      "applicant-1"
+    );
+
+    expect(
+      detail.availableActions.filter((action) => action.key === "withdraw")
+    ).toEqual([]);
+    expect(detail).toHaveProperty("withdrawalContext", null);
+    expect(detail.blockedReasons).toContain(
+      "已有审批人同意，当前不可自行撤回，请联系后续审批人退回"
+    );
   });
 
   it.each([
@@ -369,7 +389,7 @@ describe("ProjectExpenseService withdrawal authority", () => {
     ],
     [
       "approval node",
-      withdrawalInput({ expectedNodeIndex: 0 })
+      withdrawalInput({ expectedNodeIndex: 1 })
     ],
     [
       "approval timestamp",
@@ -458,7 +478,7 @@ describe("ProjectExpenseService withdrawal authority", () => {
           projectId: "project-1",
           expectedExpenseUpdatedAt: expenseUpdatedAt.toISOString(),
           expectedApprovalInstanceId: "approval-instance-1",
-          expectedNodeIndex: 1,
+          expectedNodeIndex: 0,
           expectedApprovalUpdatedAt: approvalUpdatedAt.toISOString()
         })
       })
@@ -473,7 +493,7 @@ describe("ProjectExpenseService withdrawal authority", () => {
     expect(requestLockWhereSql).not.toContain('"code" =');
   });
 
-  it("clears partial parallel executive approvedAmountCents when withdrawn before round completion", async () => {
+  it("clears approvedAmountCents when withdrawn before first approver approves", async () => {
     const { tx, withdraw } = withdrawalServiceFixture({
       approvedAmountCents: 42_000n
     });
@@ -484,5 +504,19 @@ describe("ProjectExpenseService withdrawal authority", () => {
       where: { id: "expense-1" },
       data: { status: "withdrawn", approvedAmountCents: null }
     });
+  });
+
+  it("rejects withdrawal after any approver has approved in the current round", async () => {
+    const { audit, tx, withdraw } = withdrawalServiceFixture({
+      instances: [approvalInstance({ currentNodeIndex: 1 })]
+    });
+
+    await expect(
+      withdraw(withdrawalInput({ expectedNodeIndex: 1 }))
+    ).rejects.toThrow("已有审批人同意，当前不可自行撤回，请联系后续审批人退回");
+    expect(tx.projectExpenseRequest.update).not.toHaveBeenCalled();
+    expect(tx.approvalInstance.update).not.toHaveBeenCalled();
+    expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 });

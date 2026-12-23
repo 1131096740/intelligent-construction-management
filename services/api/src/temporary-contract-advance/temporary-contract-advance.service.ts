@@ -47,6 +47,10 @@ import {
   type PendingHandlerFields
 } from "../approval/pending-handler-display";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawBeforeFirstApprovalFromLoaded
+} from "../approval/approval-withdrawal-guard";
 import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
 import { AuditService } from "../audit/audit.service";
 import {
@@ -933,7 +937,9 @@ export class TemporaryContractAdvanceService {
         canReturn: options.allowReturn && canActOnNode,
         canReject: canActOnNode,
         canWithdraw:
-          instance.status === "in_progress" && instance.applicantUserId === actorUserId,
+          instance.status === "in_progress" &&
+          instance.applicantUserId === actorUserId &&
+          canWithdrawBeforeFirstApprovalFromLoaded(instance, rawInstanceLogs),
         requiresSelfReviewConfirmation:
           pendingDuties.length > 0 ? pendingDuties[0].requiresSelfReviewConfirmation : false,
         pendingDuties,
@@ -1553,7 +1559,8 @@ export class TemporaryContractAdvanceService {
   async withdrawApproval(
     id: string,
     actorUserId: string,
-    expectedApprovalInstanceId?: string
+    expectedApprovalInstanceId?: string,
+    reason?: string
   ) {
     return withSerializableRetry(
       this.prisma,
@@ -1579,6 +1586,7 @@ export class TemporaryContractAdvanceService {
         if (expectedApprovalInstanceId && approval.id !== expectedApprovalInstanceId) {
           throw new ConflictException("审批轮次已变化，请刷新后重试");
         }
+        await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approval);
 
         await tx.approvalInstance.update({
           where: { id: approval.id },
@@ -1591,7 +1599,7 @@ export class TemporaryContractAdvanceService {
             approvedRoleKey: "applicant",
             representedUserId: actorUserId,
             action: "withdraw",
-            comment: "申请人主动撤回待补合同暂付款特批",
+            comment: reason?.trim() || "申请人主动撤回待补合同暂付款特批",
             metadata: { nodeIndex: approval.currentNodeIndex }
           }
         });

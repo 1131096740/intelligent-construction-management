@@ -994,7 +994,7 @@ describe("SpotProcurementApplicationService real-form application", () => {
         {
           id: "approval-1",
           status: "approval_pending",
-          currentNodeIndex: 1,
+          currentNodeIndex: 0,
           frozenNodes: [
             {
               name: "项目经理审批",
@@ -1017,7 +1017,7 @@ describe("SpotProcurementApplicationService real-form application", () => {
       service.withdrawApproval("procurement-1", "material-1", {
         expectedVersionId: "version-1",
         expectedApprovalInstanceId: "approval-1",
-        expectedNodeIndex: 1
+        expectedNodeIndex: 0
       })
     ).resolves.toMatchObject({
       status: "draft",
@@ -1075,10 +1075,50 @@ describe("SpotProcurementApplicationService real-form application", () => {
           newVersionId: "version-2",
           expectedVersionId: "version-1",
           expectedApprovalInstanceId: "approval-1",
-          expectedNodeIndex: 1
+          expectedNodeIndex: 0
         })
       })
     );
+  });
+
+  it("blocks withdrawal once any approver has already approved in the current round", async () => {
+    const { service, tx, audit } = context();
+    tx.$queryRaw
+      .mockResolvedValueOnce([procurement("approval_pending")])
+      .mockResolvedValueOnce([version("approval_pending")])
+      .mockResolvedValueOnce([
+        {
+          id: "approval-1",
+          status: "approval_pending",
+          currentNodeIndex: 1,
+          frozenNodes: [
+            {
+              name: "项目经理审批",
+              mode: "any",
+              roleKeys: ["project_manager"],
+              approvedRoleKeys: ["project_manager"]
+            },
+            {
+              name: "财务主管审批",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              approvedRoleKeys: []
+            }
+          ],
+          applicantUserId: "material-1"
+        }
+      ]);
+
+    await expect(
+      service.withdrawApproval("procurement-1", "material-1", {
+        expectedVersionId: "version-1",
+        expectedApprovalInstanceId: "approval-1",
+        expectedNodeIndex: 1
+      })
+    ).rejects.toThrow("已有审批人同意，当前不可自行撤回，请联系后续审批人退回");
+    expect(tx.approvalInstance.update).not.toHaveBeenCalled();
+    expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it.each([

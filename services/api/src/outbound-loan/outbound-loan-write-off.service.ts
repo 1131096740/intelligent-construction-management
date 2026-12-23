@@ -29,6 +29,10 @@ import {
   isParallelApprovalRound,
   isSerialApprovalRound
 } from "../approval/parallel-approval-protocol";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawBeforeFirstApprovalFromLoaded
+} from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -664,7 +668,10 @@ export class OutboundLoanWriteOffService {
 
   async actApproval(actorId: string, writeOffId: string, input: ActOutboundLoanWriteOffDto) {
     const id = requiredTrimmedText(writeOffId, "请提供有效的坏账核销单据编号");
-    const reason = requiredTrimmedText(input.reason, "请填写审批意见或撤回原因");
+    const reason =
+      input.action === "withdraw"
+        ? (input.reason?.trim() || "申请人主动撤回")
+        : requiredTrimmedText(input.reason ?? "", "请填写审批意见");
 
     try {
       return await withSerializableRetry(
@@ -736,6 +743,7 @@ export class OutboundLoanWriteOffService {
             if (row.requestedByUserId !== actorId) {
               throw new ForbiddenException("仅原申请人可撤回审批中的坏账核销申请");
             }
+            await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
             nextStatus = "withdrawn";
             nextRoundStatus = "withdrawn";
             withdrawnAt = now;
@@ -1208,7 +1216,11 @@ export class OutboundLoanWriteOffService {
       approvalDuties,
       approvalLogs,
       canApprove: approvalDuties.length > 0,
-      canWithdraw: status === "approval_pending" && row.requestedByUserId === actorId,
+      canWithdraw:
+        status === "approval_pending" &&
+        row.requestedByUserId === actorId &&
+        Boolean(round && ["in_progress", "approval_pending"].includes(round.status)) &&
+        canWithdrawBeforeFirstApprovalFromLoaded(round, approvalLogs),
       canViewBorrowerLedger: isGlobalLedgerReader
     };
   }

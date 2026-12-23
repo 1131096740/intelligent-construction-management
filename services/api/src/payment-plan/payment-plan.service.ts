@@ -64,6 +64,10 @@ import {
   isParallelApprovalRound,
   isSerialApprovalRound
 } from "../approval/parallel-approval-protocol";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawBeforeFirstApprovalFromLoaded
+} from "../approval/approval-withdrawal-guard";
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { ApprovalFormService } from "../approval/approval-form.service";
@@ -991,6 +995,8 @@ export class PaymentPlanService {
       if (submitterId !== actorUserId) {
         throw new ForbiddenException("只有本计划表的提交人可以撤回审批");
       }
+
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
 
       await tx.approvalInstance.update({
         where: { id: instance.id },
@@ -2604,6 +2610,7 @@ export class PaymentPlanService {
     // Build approval progress & pending duty check
     let canApproveNow = false;
     let requiresSelfPassword = false;
+    let canWithdrawBeforeFirstApproval = false;
     let approvalProgress: unknown = null;
     let rejectionBanner: PaymentPlanRejectionBanner | null = null;
 
@@ -2661,6 +2668,10 @@ export class PaymentPlanService {
         }
       }
 
+      canWithdrawBeforeFirstApproval =
+        approvalInstance.status === "in_progress" &&
+        canWithdrawBeforeFirstApprovalFromLoaded(approvalInstance, approvalActions);
+
       approvalProgress = {
         id: approvalInstance.id,
         status: approvalInstance.status,
@@ -2708,7 +2719,11 @@ export class PaymentPlanService {
       canEdit: isEditable && hasCreateRight,
       canDeleteOrVoid: isEditable && hasCreateRight,
       canSubmit: isEditable && hasSubmitRight && plan.items.length > 0,
-      canWithdraw: plan.status === "in_approval" && hasWithdrawRight && isSubmitter,
+      canWithdraw:
+        plan.status === "in_approval" &&
+        hasWithdrawRight &&
+        isSubmitter &&
+        canWithdrawBeforeFirstApproval,
       canApprove: canApproveNow,
       canReject: canApproveNow,
       canPreviewPdf,

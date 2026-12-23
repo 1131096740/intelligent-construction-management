@@ -38,6 +38,10 @@ import {
   isParallelApprovalRound,
   isSerialApprovalRound
 } from "../approval/parallel-approval-protocol";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawApprovalInstanceBeforeFirstApproval
+} from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -1110,7 +1114,10 @@ export class OutboundLoanService {
 
   async actApproval(actorId: string, loanId: string, input: ActOutboundLoanDto) {
     const id = requiredTrimmedText(loanId, "请提供有效的对外出借单据编号");
-    const reason = requiredTrimmedText(input.reason, "请填写审批意见或撤回原因");
+    const reason =
+      input.action === "withdraw"
+        ? (input.reason?.trim() || "申请人主动撤回")
+        : requiredTrimmedText(input.reason ?? "", "请填写审批意见");
 
     return withSerializableRetry(
       this.prisma,
@@ -1170,6 +1177,7 @@ export class OutboundLoanService {
           if (row.createdByUserId !== actorId) {
             throw new ForbiddenException("仅原申请人可撤回审批中的对外出借申请");
           }
+          await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
           nextStatus = "withdrawn";
           nextRoundStatus = "withdrawn";
           withdrawnAt = now;
@@ -4601,6 +4609,17 @@ export class OutboundLoanService {
       };
     });
 
+    const canWithdrawApproval =
+      row.entryMode === "approval" &&
+      row.status === "approval_pending" &&
+      row.createdByUserId === actorId &&
+      Boolean(
+        row.approvalInstance &&
+          ["in_progress", "approval_pending"].includes(row.approvalInstance.status)
+      )
+        ? await canWithdrawApprovalInstanceBeforeFirstApproval(tx, row.approvalInstance)
+        : false;
+
     const remainingToDisburseYuan =
       row.entryMode === "approval"
         ? new RegisteredBalanceDecimal(row.amountYuan.toFixed(4))
@@ -4687,10 +4706,7 @@ export class OutboundLoanService {
       borrowerRollingSummary: isGlobalLedgerReader ? (ledger?.summary ?? null) : null,
       approvalDuties,
       canApprove: approvalDuties.length > 0,
-      canWithdraw:
-        row.entryMode === "approval" &&
-        row.status === "approval_pending" &&
-        row.createdByUserId === actorId,
+      canWithdraw: canWithdrawApproval,
       canResubmitApproval:
         row.entryMode === "approval" &&
         ["rejected", "withdrawn"].includes(row.status) &&

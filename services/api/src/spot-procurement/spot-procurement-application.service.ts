@@ -29,6 +29,7 @@ import { ApprovalFormService } from "../approval/approval-form.service";
 import { isSuperAdminUser } from "../approval/approval-review-identity";
 import { assertOrdinaryApplicantCannotReview, confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
+import { assertCanWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -511,6 +512,7 @@ export class SpotProcurementApplicationService {
             "采购审批坐标已变化，请刷新页面后重试"
           );
         }
+        await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approval);
         const revisionFacts =
           await this.requireCanonicalRealApplicationFacts(
             tx,
@@ -518,9 +520,10 @@ export class SpotProcurementApplicationService {
             version,
             { requireNoDownstreamFacts: true }
           );
+        const withdrawReason = input.reason?.trim() || "申请人撤回采购审批";
         await tx.approvalInstance.update({ where: { id: approval.id }, data: { status: "withdrawn" } });
         await tx.approvalActionLog.create({
-          data: { approvalInstanceId: approval.id, action: "withdraw", actorUserId, comment: "申请人撤回采购审批" }
+          data: { approvalInstanceId: approval.id, action: "withdraw", actorUserId, comment: withdrawReason }
         });
         const draft = await this.createRevisionFromVersion(
           tx,
@@ -528,7 +531,7 @@ export class SpotProcurementApplicationService {
           version,
           actorUserId,
           "withdrawn",
-          "申请人撤回采购审批",
+          withdrawReason,
           revisionFacts
         );
         await this.audit.record(tx, {

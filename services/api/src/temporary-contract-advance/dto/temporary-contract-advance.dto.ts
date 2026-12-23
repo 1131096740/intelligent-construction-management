@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Min
 } from "class-validator";
 import { TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS } from "@jiangkong/shared-domain";
@@ -168,6 +169,11 @@ export class WithdrawTemporaryContractAdvanceApprovalDto {
     blankMessage: "审批实例编号不能为空白"
   })
   expectedApprovalInstanceId?: string;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
 }
 
 export class ReviewTemporaryContractAdvanceApprovalDto {

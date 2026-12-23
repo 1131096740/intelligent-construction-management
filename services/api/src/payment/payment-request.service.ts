@@ -165,12 +165,18 @@ export class PaymentRequestService {
     return withdrawRemainder(this.dependencies, paymentId, actorUserId, input);
   }
 
-  async withdrawApproval(paymentId: string, actorUserId: string, expectedApprovalInstanceId?: string) {
+  async withdrawApproval(
+    paymentId: string,
+    actorUserId: string,
+    expectedApprovalInstanceId?: string,
+    reason?: string
+  ) {
     return withdrawApproval(
       { audit: this.audit, prisma: this.prisma },
       paymentId,
       actorUserId,
-      expectedApprovalInstanceId
+      expectedApprovalInstanceId,
+      reason
     );
   }
 

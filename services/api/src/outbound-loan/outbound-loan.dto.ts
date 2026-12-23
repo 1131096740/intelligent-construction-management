@@ -244,10 +244,10 @@ export class ActOutboundLoanDto {
   @Min(0)
   nodeIndex?: number;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(1000)
-  reason!: string;
+  reason?: string;
 
   @IsOptional()
   @IsString()

@@ -172,7 +172,8 @@ describe("ProjectExpenseService", () => {
     receiptConfirmedByUserId = null,
     receiptConfirmationIdempotencyKey = null,
     receiptConfirmationNote = null,
-    currentNode = { name: "财务部", mode: "any", roleKeys: ["finance_director"] }
+    currentNode = { name: "财务部", mode: "any", roleKeys: ["finance_director"] },
+    approvalLogs
   }: {
     actorRoleKeys?: readonly string[];
     applicantUserId?: string;
@@ -191,6 +192,7 @@ describe("ProjectExpenseService", () => {
     receiptConfirmationIdempotencyKey?: string | null;
     receiptConfirmationNote?: string | null;
     currentNode?: { name: string; mode: "any"; roleKeys: string[] };
+    approvalLogs?: unknown[];
   } = {}) {
     const prisma = {
       projectExpenseRequest: {
@@ -229,16 +231,18 @@ describe("ProjectExpenseService", () => {
         }])
       },
       approvalActionLog: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "log-1",
-            action: "approve",
-            actorUserId: "previous-reviewer",
-            comment: "同意",
-            metadata: { nodeName: "上一节点", approvedRoleKey: "project_manager" },
-            createdAt: new Date("2026-07-11T08:00:00.000Z")
-          }
-        ])
+        findMany: jest.fn().mockResolvedValue(
+          approvalLogs ?? [
+            {
+              id: "log-1",
+              action: "approve",
+              actorUserId: "previous-reviewer",
+              comment: "同意",
+              metadata: { nodeName: "上一节点", approvedRoleKey: "project_manager" },
+              createdAt: new Date("2026-07-11T08:00:00.000Z")
+            }
+          ]
+        )
       },
       projectExpenseFinancingQuotaUsage: {
         findFirst: jest.fn().mockResolvedValue(null)
@@ -343,7 +347,8 @@ describe("ProjectExpenseService", () => {
       actorRoleKeys: ["comprehensive_director"],
       applicantUserId: "applicant-1",
       actorUserId: "applicant-1",
-      currentNode: { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] }
+      currentNode: { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+      approvalLogs: []
     });
 
     const detail = await service.getApprovalDetail("project-1", "expense-1", "applicant-1");
@@ -394,7 +399,8 @@ describe("ProjectExpenseService", () => {
       applicantUserId: "manager-1",
       instanceApplicantUserId: "manager-1",
       actorUserId: "manager-1",
-      currentNode: { name: "财务部", mode: "any", roleKeys: ["finance_director"] }
+      currentNode: { name: "财务部", mode: "any", roleKeys: ["finance_director"] },
+      approvalLogs: []
     });
 
     const detail = await service.getApprovalDetail("project-1", "expense-1", "manager-1");

@@ -78,10 +78,10 @@ export class ActOutboundLoanWriteOffDto {
   @IsIn(OUTBOUND_LOAN_WRITE_OFF_ACTIONS)
   action!: OutboundLoanWriteOffAction;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(1000)
-  reason!: string;
+  reason?: string;
 
   @IsOptional()
   @Type(() => Number)

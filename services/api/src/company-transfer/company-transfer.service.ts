@@ -25,6 +25,7 @@ import {
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
+import { assertCanWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 export interface CreateCompanyTransfer { kind: "storage" | "loan" | "repayment"; sourceCompanyId: string; destinationCompanyId: string; repaymentDebtorCompanyId?: string | null; sourceProjectId?: string | null; destinationProjectId?: string | null; sourceAccount?: string | null; destinationAccount?: string | null; accountRemark?: string | null; amountCents: string; originalTransferId?: string; originalProxyId?: string; originalFundMovementRelationshipId?: string; originalInterEntityRelationshipId?: string; originalOperationalPaymentId?: string; reason: string; evidenceFileId?: string | null; confirmationPassword: string; idempotencyKey: string }
@@ -167,7 +168,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
   async decide(actor: string, id: string, input: { action: "approve" | "reject" | "withdraw" | "return_to_previous" | "reject_previous"; comment?: string; confirmationPassword: string; nodeIndex?: number; selfReviewReason?: string }) {
     if (!input || !["approve", "reject", "withdraw", "return_to_previous", "reject_previous"].includes(input.action)) throw new BadRequestException("审批动作不正确");
     const isReturnToPrevious = input.action === "return_to_previous" || input.action === "reject_previous";
-    if (input.action !== "approve" && !input.comment?.trim()) throw new BadRequestException("请说明退回或撤回原因");
+    if (input.action !== "approve" && input.action !== "withdraw" && !input.comment?.trim()) throw new BadRequestException("请说明退回原因");
     const hasPreCheckPrisma = typeof (this.prisma as unknown as { companyTransfer?: { findUnique?: unknown } })?.companyTransfer?.findUnique === "function"
       && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
     if (hasPreCheckPrisma) {
@@ -204,6 +205,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
         : resolveApprovalReviewIdentity({ node: (nodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: roles as RoleKey[] });
       if (input.action === "withdraw") {
         if (initial.applicantUserId !== actor || (!isV2 && managedRound && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请");
+        await assertCanWithdrawApprovalInstanceBeforeFirstApproval(this.prisma, approval);
       } else if ((!managedRound && initial.applicantUserId === actor) || !identity) {
         throw new ForbiddenException(managedRound ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
       }
@@ -247,13 +249,16 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       const identity = managedRound
         ? matchedDuty?.identity
         : resolveApprovalReviewIdentity({ node: (nodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: roles as RoleKey[] });
-      if (input.action === "withdraw") { if (row.applicantUserId !== actor || (!isV2 && managedRound && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请"); }
+      if (input.action === "withdraw") {
+        if (row.applicantUserId !== actor || (!isV2 && managedRound && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请");
+        await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approval);
+      }
       else if ((!managedRound && row.applicantUserId === actor) || !identity) throw new ForbiddenException(managedRound ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
       if (isReturnToPrevious) {
         if (parallel) throw new BadRequestException("并联审批只能退回原申请人修改");
         if (resolvedNodeIndex === 0) throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
       }
-      if (input.action !== "approve" && !input.comment?.trim()) throw new BadRequestException("请说明退回或撤回原因");
+      if (input.action !== "approve" && input.action !== "withdraw" && !input.comment?.trim()) throw new BadRequestException("请说明退回原因");
       if (input.action === "approve" && row.evidenceFileId) {
         const evidence = await tx.fileObject.findUnique({ where: { id: row.evidenceFileId } });
         if (evidence?.storageStatus !== "active" || evidence.contentSha256 !== row.evidenceSha256) throw new ConflictException("申请依据已变化，请退回重新申请");

@@ -38,6 +38,10 @@ import {
   isParallelApprovalRound
 } from "../approval/parallel-approval-protocol";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawBeforeFirstApprovalFromLoaded
+} from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -481,7 +485,13 @@ export class ExternalContractApplicationService {
     }
     if (app.status === "in_approval") {
       if (canReview) availableActions.push("review");
-      if (app.applicantUserId === actorUserId) availableActions.push("withdraw");
+      if (
+        app.applicantUserId === actorUserId &&
+        approvalInstance?.status === "in_progress" &&
+        canWithdrawBeforeFirstApprovalFromLoaded(approvalInstance, approvalLogs)
+      ) {
+        availableActions.push("withdraw");
+      }
     }
     if (app.status === "approved_pending_seal" && app.applicationType === "upward" && isSealRole) {
       availableActions.push("confirm_seal");
@@ -1575,6 +1585,13 @@ export class ExternalContractApplicationService {
       if (app.applicantUserId !== actorUserId) {
         throw new ForbiddenException("只有原申请人可以撤回审批中的申请");
       }
+      const approvalInstance = await tx.approvalInstance.findUnique({
+        where: { id: app.approvalInstanceId }
+      });
+      if (!approvalInstance || approvalInstance.status !== "in_progress") {
+        throw new ConflictException("当前审批轮次已结束，无法撤回");
+      }
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approvalInstance);
       await tx.approvalInstance.update({
         where: { id: app.approvalInstanceId },
         data: { status: "withdrawn" }

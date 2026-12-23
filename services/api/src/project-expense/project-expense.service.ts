@@ -34,6 +34,12 @@ import {
 } from "../approval/parallel-approval-protocol";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
+import {
+  APPROVAL_WITHDRAWAL_BLOCKED_AFTER_APPROVAL_MESSAGE,
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawApprovalInstanceBeforeFirstApproval,
+  findApprovalInstanceIdsWithApprovals
+} from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
@@ -388,13 +394,22 @@ export class ProjectExpenseService {
           )
         : new Set<string>();
 
+      const withdrawablePageExpenseIds = await this.findWithdrawableExpenseRequestIds(
+        pageRows,
+        actorUserId
+      );
       const mappedPageRows = pageRows.map(({ attachmentFileId, applicantUserId, ...row }) => {
         const ended = endedStatuses.includes(row.status);
         const paid = row.paidAmountCents > 0n || row.status === "paid";
         const receiptConfirmed = row.receiptConfirmedAt instanceof Date;
         const availableActions: string[] = [];
         const retired = isRetiredProjectEmployeeLoan(row);
-        if (!retired && row.status === "approval_pending" && applicantUserId === actorUserId) {
+        if (
+          !retired &&
+          row.status === "approval_pending" &&
+          applicantUserId === actorUserId &&
+          withdrawablePageExpenseIds.has(row.id)
+        ) {
           availableActions.push("withdraw");
         }
         if (
@@ -528,13 +543,22 @@ export class ProjectExpenseService {
         )
       : new Set<string>();
 
+    const withdrawableExpenseIds = await this.findWithdrawableExpenseRequestIds(
+      rows,
+      actorUserId
+    );
     const mappedRows = rows.map(({ attachmentFileId, applicantUserId, ...row }) => {
       const ended = ["withdrawn", "rejected", "voided"].includes(row.status);
       const paid = row.paidAmountCents > 0n || row.status === "paid";
       const receiptConfirmed = row.receiptConfirmedAt instanceof Date;
       const availableActions: string[] = [];
       const retired = isRetiredProjectEmployeeLoan(row);
-      if (!retired && row.status === "approval_pending" && applicantUserId === actorUserId) {
+      if (
+        !retired &&
+        row.status === "approval_pending" &&
+        applicantUserId === actorUserId &&
+        withdrawableExpenseIds.has(row.id)
+      ) {
         availableActions.push("withdraw");
       }
       if (
@@ -861,12 +885,21 @@ export class ProjectExpenseService {
     const ended = ["withdrawn", "rejected", "voided"].includes(expense.status);
     const availableActions: DetailActionReadModel[] = [];
     const blockedReasons: string[] = [];
+    const canWithdrawBeforeFirstApproval =
+      !retired &&
+      expense.status === "approval_pending" &&
+      isExpenseApplicant &&
+      instance?.applicantUserId === actorUserId &&
+      !usedFinancingUsage
+        ? await canWithdrawApprovalInstanceBeforeFirstApproval(this.prisma, instance)
+        : false;
     const withdrawalContext =
       !retired &&
       expense.status === "approval_pending" &&
       isExpenseApplicant &&
       instance?.applicantUserId === actorUserId &&
       !usedFinancingUsage &&
+      canWithdrawBeforeFirstApproval &&
       expense.updatedAt instanceof Date &&
       instance.updatedAt instanceof Date
         ? {
@@ -939,6 +972,12 @@ export class ProjectExpenseService {
         blockedReasons.push(
           "已有实付资金占用的项目支出不能撤回"
         );
+      } else if (
+        isExpenseApplicant &&
+        instance?.applicantUserId === actorUserId &&
+        !canWithdrawBeforeFirstApproval
+      ) {
+        blockedReasons.push(APPROVAL_WITHDRAWAL_BLOCKED_AFTER_APPROVAL_MESSAGE);
       }
       if (canPerform("project_expense.void", actorRoleKeys)) {
         availableActions.push(detailAction({
@@ -1829,6 +1868,7 @@ export class ProjectExpenseService {
           "项目支出或审批坐标已变化，请刷新后重试"
         );
       }
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
       const financingUsage = await this.financingUsageTotals(
         tx,
         request.id
@@ -1846,8 +1886,14 @@ export class ProjectExpenseService {
         where: { id: instance.id },
         data: { status: "withdrawn" }
       });
+      const trimmedReason = input.reason?.trim() || undefined;
       await tx.approvalActionLog.create({
-        data: { approvalInstanceId: instance.id, action: "withdraw", actorUserId }
+        data: {
+          approvalInstanceId: instance.id,
+          action: "withdraw",
+          actorUserId,
+          ...(trimmedReason ? { comment: trimmedReason } : {})
+        }
       });
       await this.releaseFinancingQuotaUsage(
         tx,
@@ -1872,6 +1918,51 @@ export class ProjectExpenseService {
       });
       return updated;
     });
+  }
+
+  private async findWithdrawableExpenseRequestIds(
+    rows: ReadonlyArray<{ id: string; status: string; applicantUserId: string; category?: string | null; itemDescription?: string | null; expenseKind?: string | null; subjectKind?: string | null }>,
+    actorUserId: string
+  ): Promise<Set<string>> {
+    const candidateIds = rows
+      .filter((row) => row.status === "approval_pending" && row.applicantUserId === actorUserId)
+      .map((row) => row.id);
+    if (candidateIds.length === 0) return new Set();
+    if (typeof this.prisma.approvalInstance?.findMany !== "function") {
+      return new Set(candidateIds);
+    }
+    const instances = await this.prisma.approvalInstance.findMany({
+      where: {
+        businessType: "project_expense_request",
+        businessId: { in: candidateIds },
+        status: "in_progress"
+      },
+      select: {
+        id: true,
+        businessId: true,
+        applicantUserId: true,
+        currentNodeIndex: true,
+        frozenNodes: true
+      }
+    });
+    const instancesByBusinessId = new Map<string, typeof instances>();
+    for (const instance of instances) {
+      const list = instancesByBusinessId.get(instance.businessId) ?? [];
+      list.push(instance);
+      instancesByBusinessId.set(instance.businessId, list);
+    }
+    const uniqueEligibleInstances = [...instancesByBusinessId.values()]
+      .filter((list) => list.length === 1 && list[0]!.applicantUserId === actorUserId)
+      .map((list) => list[0]!);
+    const approvedIds = await findApprovalInstanceIdsWithApprovals(
+      this.prisma,
+      uniqueEligibleInstances
+    );
+    return new Set(
+      uniqueEligibleInstances
+        .filter((instance) => !approvedIds.has(instance.id))
+        .map((instance) => instance.businessId)
+    );
   }
 
   async voidRequest(projectId: string, expenseRequestId: string, actorUserId: string, reason: string) {

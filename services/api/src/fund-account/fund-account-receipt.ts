@@ -13,8 +13,12 @@ export type FundReviewReceipt = {
 function jsonObject(value: unknown): Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 export function normalizeFundReviewCommand(registrationId: string, input: ConfirmFundBalanceDto, action: FundReviewDecision) {
   const fields = new Set(["idempotencyKey", "expectedApprovalInstanceId", "reviewNote", "selfReviewReason", "confirmationPassword"]);
-  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => !fields.has(key)) || typeof input.idempotencyKey !== "string" || !input.idempotencyKey.trim() || input.idempotencyKey.length > 100 || typeof input.expectedApprovalInstanceId !== "string" || !input.expectedApprovalInstanceId || input.expectedApprovalInstanceId.length > 200 || typeof input.reviewNote !== "string" || !input.reviewNote.trim() || input.reviewNote.length > 1000 || (input.selfReviewReason !== undefined && (typeof input.selfReviewReason !== "string" || input.selfReviewReason.length > 1000)) || (input.confirmationPassword !== undefined && (typeof input.confirmationPassword !== "string" || input.confirmationPassword.length > 200))) throw new BadRequestException("办理凭据或复核内容格式不正确，请保留输入后重试");
-  return { registrationId, approvalInstanceId: input.expectedApprovalInstanceId, action, reviewNote: input.reviewNote.trim(), selfReviewReason: input.selfReviewReason?.trim() || null };
+  const hasReviewNote = input?.reviewNote !== undefined;
+  const validReviewNote = action === "withdraw"
+    ? (!hasReviewNote || (typeof input.reviewNote === "string" && input.reviewNote.length <= 1000))
+    : (typeof input?.reviewNote === "string" && Boolean(input.reviewNote.trim()) && input.reviewNote.length <= 1000);
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => !fields.has(key)) || typeof input.idempotencyKey !== "string" || !input.idempotencyKey.trim() || input.idempotencyKey.length > 100 || typeof input.expectedApprovalInstanceId !== "string" || !input.expectedApprovalInstanceId || input.expectedApprovalInstanceId.length > 200 || !validReviewNote || (input.selfReviewReason !== undefined && (typeof input.selfReviewReason !== "string" || input.selfReviewReason.length > 1000)) || (input.confirmationPassword !== undefined && (typeof input.confirmationPassword !== "string" || input.confirmationPassword.length > 200))) throw new BadRequestException("办理凭据或复核内容格式不正确，请保留输入后重试");
+  return { registrationId, approvalInstanceId: input.expectedApprovalInstanceId, action, reviewNote: (input.reviewNote ?? "").trim(), selfReviewReason: input.selfReviewReason?.trim() || null };
 }
 export function fundReviewFingerprint(id: string, input: ConfirmFundBalanceDto, action: FundReviewDecision) {
   // Credentials are admission evidence, never business payload or stored hashes.
@@ -22,7 +26,8 @@ export function fundReviewFingerprint(id: string, input: ConfirmFundBalanceDto, 
 }
 export function makeFundReviewReceipt(row: FundAccountBalanceRegistration, actorUserId: string, representedUserId: string, input: ConfirmFundBalanceDto, action: FundReviewDecision, signatureVersionId: string | null): FundReviewReceipt {
   if (!row.approvalInstanceId || (action === "approve" && !signatureVersionId)) throw new ConflictException("复核签批证据不完整，不能确认余额");
-  return { id: row.id, version: row.version, kind: "correction", status: action === "approve" ? "confirmed" : action === "reject" ? "returned" : "withdrawn", balanceYuan: row.balanceYuan?.toFixed(4) ?? null, previousRegistrationId: row.previousRegistrationId, approvalInstanceId: row.approvalInstanceId, commandKey: input.idempotencyKey, reason: row.reason, reviewNote: input.reviewNote.trim(), closeReason: action === "approve" ? null : input.reviewNote.trim(), actorUserId, representedUserId, signed: action === "approve", signatureVersionId };
+  const normalizedReviewNote = (input.reviewNote ?? "").trim();
+  return { id: row.id, version: row.version, kind: "correction", status: action === "approve" ? "confirmed" : action === "reject" ? "returned" : "withdrawn", balanceYuan: row.balanceYuan?.toFixed(4) ?? null, previousRegistrationId: row.previousRegistrationId, approvalInstanceId: row.approvalInstanceId, commandKey: input.idempotencyKey, reason: row.reason, reviewNote: normalizedReviewNote, closeReason: action === "approve" ? null : normalizedReviewNote, actorUserId, representedUserId, signed: action === "approve", signatureVersionId };
 }
 export function fundReviewReceiptMetadata(rowId: string, input: ConfirmFundBalanceDto, action: FundReviewDecision, receipt: FundReviewReceipt): Prisma.InputJsonObject {
   return { fundReviewCommandKind: FUND_REVIEW_COMMAND_KIND, fundReviewCommandKey: input.idempotencyKey, fundReviewPayloadFingerprint: fundReviewFingerprint(rowId, input, action), fundReviewReceipt: receipt as unknown as Prisma.InputJsonObject };

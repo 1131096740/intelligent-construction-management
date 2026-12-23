@@ -140,7 +140,12 @@ export class TemporaryContractAdvanceController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body?: WithdrawTemporaryContractAdvanceApprovalDto
   ) {
-    return this.advances.withdrawApproval(advanceId, user.id, body?.expectedApprovalInstanceId);
+    return this.advances.withdrawApproval(
+      advanceId,
+      user.id,
+      body?.expectedApprovalInstanceId,
+      body?.reason
+    );
   }
 
   @Post(":advanceId/approval")
