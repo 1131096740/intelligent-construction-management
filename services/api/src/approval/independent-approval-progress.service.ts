@@ -14,6 +14,7 @@ import {
   resolveApprovalProgressResultLabel,
   resolveRetainedApprovalTargetPath
 } from './retained-approval-summary';
+import type { PendingHandlerMode } from './pending-handler-display';
 
 type Db = Prisma.TransactionClient;
 const ID_PREFIX = 'independent:';
@@ -639,6 +640,39 @@ export class IndependentApprovalProgressService {
     const payeeName = typeof subject.payeeName === 'string' && subject.payeeName.trim() ? subject.payeeName.trim() : null;
     const submittedAt = (subject.submittedAt ?? subject.createdAt).toISOString();
     const resultLabel = resolveApprovalProgressResultLabel(subject.status);
+    const currentPendingPeople = pendingIds.map(person);
+    const currentHandlerNames = active
+      ? [...new Set(currentPendingPeople.map(p => p.name).filter(Boolean))]
+      : rejection?.actor?.name
+        ? [rejection.actor.name]
+        : [];
+    const activeNode = active ? subject.nodes[subject.currentNodeIndex] : undefined;
+    const currentHandlerMode: PendingHandlerMode | undefined = active
+      ? (activeNode?.mode === 'all' && currentHandlerNames.length > 1
+        ? 'all'
+        : currentHandlerNames.length > 1
+          ? 'any'
+          : 'single')
+      : rejection
+        ? 'single'
+        : undefined;
+    const currentHandlerSubtitle = active
+      ? (activeNode?.name ? `待${activeNode.name}` : '审核中')
+      : rejection
+        ? `${rejection.nodeName || '审核'}已驳回`
+        : undefined;
+    const approvalEvents = subject.history.filter(event => !/驳回|退回|撤回|冲销/.test(event.action));
+    const signaturesForNode = (node: (typeof subject.nodes)[number], index: number) => {
+      if (node.status !== '已通过') return [];
+      const matching = approvalEvents.filter(event => nodeIds[index]?.includes(event.actorUserId));
+      const chosen = matching.length ? matching : (approvalEvents[index] ? [approvalEvents[index]] : []);
+      return chosen.map((event, sigIdx) => ({
+        id: `${id}:sig:${index}:${sigIdx}`,
+        name: person(event.actorUserId).name,
+        role: node.roleKeys[0] ?? '',
+        signedAt: event.createdAt.toISOString()
+      }));
+    };
     return {
       id, businessType: subject.kind, businessId: subject.id, title: subject.title,
       businessTypeLabel: subject.title,
@@ -653,13 +687,22 @@ export class IndependentApprovalProgressService {
       resultLabel,
       businessCode: subject.businessCode,
       projectName: project?.name ?? '公司级审核', applicant, status: subject.status,
+      executionMode: 'serial' as const,
+      canReturnToPrevious: false,
       createdAt: subject.createdAt.toISOString(), updatedAt: subject.updatedAt.toISOString(), currentNodeIndex: subject.currentNodeIndex,
       currentNodeName: active ? subject.nodes[subject.currentNodeIndex]?.name ?? '待核对审核节点' : '流程已结束',
+      ...(active || rejection
+        ? {
+            currentHandlerNames,
+            currentHandlerMode,
+            currentHandlerSubtitle
+          }
+        : {}),
       rejection,
       nodes: subject.nodes.map((node, index) => ({
         name: node.name, mode: node.mode === 'all' ? '会签' : '或签', status: node.status,
         participants: nodeIds[index].map(person), legacyRoster: node.selectedUserIds === undefined,
-        pending: pendingByNode[index].map(person), signatures: [],
+        pending: pendingByNode[index].map(person), signatures: signaturesForNode(node, index),
         rejection: index === rejectedNodeIndex && rejectionEvent && rejection
           ? { id: `${id}:rejection:${index}`, actor: rejection.actor, role: '', action: rejection.action, comment: rejection.comment, actedAt: rejection.actedAt }
           : null

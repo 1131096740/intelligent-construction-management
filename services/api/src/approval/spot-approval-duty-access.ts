@@ -1,4 +1,4 @@
-import {activeApprovalNodeIndexes, isParallelApprovalRound} from "./parallel-approval-protocol";
+import {activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound} from "./parallel-approval-protocol";
 import { Prisma } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { isSuperAdminUser } from "./approval-review-identity";
@@ -43,11 +43,12 @@ export async function activeSpotDutyMandates(tx: Prisma.TransactionClient, insta
 export async function scopedSpotDutyNodeIndexes(tx: Prisma.TransactionClient, round: {
   id: string; status: string; frozenNodes: unknown; currentNodeIndex: number;
 }, projectId: string, actorUserId: string): Promise<number[]> {
-  if (round.status !== "approval_pending" || !isParallelApprovalRound(round.frozenNodes) || typeof tx.$queryRaw !== "function") return [];
+  if (round.status !== "approval_pending" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) || typeof tx.$queryRaw !== "function") return [];
+  const nodes = round.frozenNodes as Array<Record<string, unknown>>;
   const result: number[] = [];
-  for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
+  for (const index of activeApprovalNodeIndexes(nodes, round.currentNodeIndex)) {
     const identity = await delegatedSpotApprovalIdentity(tx, {instanceId: round.id, nodeIndex: index, actorUserId, projectId,
-      pendingRoleKeys: (round.frozenNodes[index].roleKeys as RoleKey[])});
+      pendingRoleKeys: (nodes[index].roleKeys as RoleKey[])});
     if (identity) result.push(index);
   }
   return result;

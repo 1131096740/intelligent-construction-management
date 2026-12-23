@@ -420,7 +420,10 @@ export class PermissionImpactService {
     const indirectApprovalIds = new Set<string>();
     for (const instance of relevant) {
       if (!Array.isArray(instance.frozenNodes)) continue;
-      for (const node of instance.frozenNodes.slice(instance.currentNodeIndex)) {
+      const nodesToCheck = isParallelApprovalRound(instance.frozenNodes)
+        ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map((idx) => (instance.frozenNodes as unknown[])[idx])
+        : instance.frozenNodes.slice(instance.currentNodeIndex);
+      for (const node of nodesToCheck) {
         if (!isRecord(node)) continue;
         // 只检测调出后仍存在的转审/委托职责；公司直接岗位另行保留并在预览说明。
         const identity = resolveApprovalReviewIdentity({

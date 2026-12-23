@@ -681,7 +681,7 @@ export class FundAccountService {
           { ...audit, roundCreationProtocol: 1, sourceCount, sourceDigest });
       } else {
         const round = await tx.approvalInstance.create({ data: { flowType: "fund_account_balance_correction", businessType: FUND_REVIEW_BUSINESS_TYPE,
-          businessId: registrationId, status: "approval_pending", currentNodeIndex: 0, frozenNodes: fundReviewNodes(), applicantUserId: actorUserId } });
+          businessId: registrationId, status: "in_progress", currentNodeIndex: 0, frozenNodes: fundReviewNodes(), applicantUserId: actorUserId } });
         legacyRoundId = round.id;
       }
       const row = await tx.fundAccountBalanceRegistration.create({ data: { id: registrationId, ...this.registrationData(normalized), coveredExecutionIds,
@@ -782,7 +782,7 @@ export class FundAccountService {
     if (!row.approvalInstanceId || row.approvalInstanceId !== input.expectedApprovalInstanceId) throw new ConflictException("撤回轮次不匹配，请刷新后重试");
     const duty = await loadFundReviewDuty(tx, fundReviewDutyId(row.approvalInstanceId));
     if (duty.row.id !== row.id || duty.round.applicantUserId !== actorUserId) throw new ForbiddenException("只能撤回本人发起的本轮更正");
-    const updated = await tx.approvalInstance.updateMany({ where: { id: duty.round.id, status: "approval_pending" }, data: { status: "withdrawn" } });
+    const updated = await tx.approvalInstance.updateMany({ where: { id: duty.round.id, status: { in: ["in_progress", "approval_pending"] } }, data: { status: "withdrawn" } });
     if (updated.count !== 1) throw new ConflictException("复核轮次已结束，不能撤回");
     const receipt = makeFundReviewReceipt(row, actorUserId, actorUserId, input, "withdraw", null);
     await tx.approvalActionLog.create({ data: { approvalInstanceId: duty.round.id, action: "withdraw", actorUserId, representedUserId: actorUserId, comment: input.reviewNote.trim(), metadata: { nodeName: "财务主管余额核对复核", nodeIndex: 0, ...fundReviewReceiptMetadata(row.id, input, "withdraw", receipt) } } });
@@ -810,7 +810,7 @@ export class FundAccountService {
     await tx.approvalActionLog.create({ data: await withApprovalIdentity(tx, { approvalInstanceId: duty.round.id, createdAt: decidedAt, action: decision, actorUserId, representedUserId: duty.identity.representedUserId, approvedRoleKey: duty.identity.approvedRoleKey, comment: input.reviewNote.trim(), ...(signature ? { signatureFileIdSnapshot: signature.fileId, signatureSha256Snapshot: signature.sha256, signatureVersionIdSnapshot: signature.versionId } : {}), metadata: { nodeName: "财务主管余额核对复核", nodeIndex: 0, ...fundReviewReceiptMetadata(duty.row.id, input, decision, receipt), ...selfReview.metadata, ...(duty.delegationId ? { delegationId: duty.delegationId } : {}) } }, signature) });
     const nodes = fundReviewNodes();
     if (decision === "approve") nodes[0].approvedRoleKeys = ["finance_director"];
-    const updated = await tx.approvalInstance.updateMany({ where: { id: duty.round.id, status: "approval_pending", currentNodeIndex: 0 }, data: { status: decision === "approve" ? "approved" : "rejected", currentNodeIndex: decision === "approve" ? 1 : 0, frozenNodes: nodes } });
+    const updated = await tx.approvalInstance.updateMany({ where: { id: duty.round.id, status: { in: ["in_progress", "approval_pending"] }, currentNodeIndex: 0 }, data: { status: decision === "approve" ? "approved" : "rejected", currentNodeIndex: decision === "approve" ? 1 : 0, frozenNodes: nodes } });
     if (updated.count !== 1) throw new ConflictException("该复核职责已处理，请刷新后重试");
     return receipt;
   }

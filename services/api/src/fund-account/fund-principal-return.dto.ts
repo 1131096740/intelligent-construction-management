@@ -24,8 +24,8 @@ export class ApplyPrincipalReturnDto {
 }
 
 export class ActPrincipalReturnDto {
-  @IsIn(["approve", "reject", "withdraw", "reduce"], {message:"请选择有效办理动作"})
-  action!: "approve" | "reject" | "withdraw" | "reduce";
+  @IsIn(["approve", "reject", "withdraw", "reduce", "return_to_previous", "reject_previous"], {message:"请选择有效办理动作"})
+  action!: "approve" | "reject" | "withdraw" | "reduce" | "return_to_previous" | "reject_previous";
 
   @IsInt({message:"归还申请版本不正确"})
   @Min(1, {message:"归还申请版本不正确"})

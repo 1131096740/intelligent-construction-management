@@ -7,7 +7,7 @@ import { Prisma } from "@prisma/client";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { loadEffectiveProjectApprovalAssignments, type ProjectApprovalAssignment } from "../approval/project-approval-assignments";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { contractWorkCompletionWitnessKey } from "./contract-work-completion.service";
@@ -127,8 +127,12 @@ export class ContractWorkCompletionApprovalService {
       return { canRegister: access.canUpload, entries: entries.flatMap(entry => {
         const creator = entry.createdByUserId === actorId;
         const frozenNodes = entry.frozenNodes;
-        const identities = entry.status === "in_approval" && isParallelApprovalRound(frozenNodes)
-          && this.isOriginalDutySet(frozenNodes) ? activeApprovalNodeIndexes(frozenNodes, 0).flatMap(index => {
+        const validRound = isParallelApprovalRound(frozenNodes) || isSerialApprovalRound(frozenNodes);
+        const currentIdx = validRound && isSerialApprovalRound(frozenNodes)
+          ? frozenNodes.findIndex(node => !Array.isArray(node.approvedRoleKeys) || node.approvedRoleKeys.length === 0)
+          : 0;
+        const identities = entry.status === "in_approval" && validRound
+          && this.isOriginalDutySet(frozenNodes) ? activeApprovalNodeIndexes(frozenNodes, currentIdx).flatMap(index => {
             const { mode, roleKeys, approvedRoleKeys, candidateUserIdsByRole } = frozenNodes[index];
             const identity = resolveApprovalReviewIdentity({
               node: { mode, roleKeys: index === 2 ? duties[2].roleKeys : roleKeys, approvedRoleKeys, candidateUserIdsByRole },
@@ -162,7 +166,7 @@ export class ContractWorkCompletionApprovalService {
           role, [...new Set(assignments.filter(assignment => assignment.roleKey === role).map(assignment => assignment.userId))].sort()
         ]));
         if (!Object.values(byRole).some(users => users.length)) throw new ConflictException(`缺少${name}，请配置后再提交履约登记`);
-        return { name, protocolVersion: 1, executionMode: "parallel", mode: "any",
+        return { name, protocolVersion: 1, executionMode: "serial", mode: "any",
           roleKeys, approvedRoleKeys: [] as string[], candidateUserIdsByRole: byRole };
       });
       const result = await this.call<Result>(tx, "submit", versionId, completionId, actorId, { nodes });
@@ -178,12 +182,18 @@ export class ContractWorkCompletionApprovalService {
       if (completion.status !== "in_approval" || completion.approvalInstanceId !== input.approvalInstanceId) {
         throw new ConflictException("原履约确认轮次已变化，请刷新后重试");
       }
+      const isParallel = Boolean(round && isParallelApprovalRound(round.frozenNodes));
+      const isSerial = Boolean(round && isSerialApprovalRound(round.frozenNodes));
+      const frozenArr = (isParallel || isSerial) ? (round!.frozenNodes as Array<Record<string, unknown>>) : [];
+      const currentIdx = isSerial
+        ? frozenArr.findIndex(node => !Array.isArray(node.approvedRoleKeys) || node.approvedRoleKeys.length === 0)
+        : 0;
       if (!round || round.status !== "in_progress" || round.businessType !== businessType || round.businessId !== completion.id ||
-        round.flowType !== flowType || !isParallelApprovalRound(round.frozenNodes) ||
-        !this.isOriginalDutySet(round.frozenNodes) || !activeApprovalNodeIndexes(round.frozenNodes, 0).includes(input.dutyIndex)) {
+        round.flowType !== flowType || (!isParallel && !isSerial) ||
+        !this.isOriginalDutySet(frozenArr) || !activeApprovalNodeIndexes(frozenArr, currentIdx).includes(input.dutyIndex)) {
         throw new ConflictException("该履约职责已处理或审批轮次已变化");
       }
-      const node = round.frozenNodes[input.dutyIndex];
+      const node = frozenArr[input.dutyIndex];
       const matchingRoles = duties[input.dutyIndex].roleKeys;
       const currentRoles = (assignments: ProjectApprovalAssignment[]) => assignments.map(row => row.roleKey as RoleKey);
       const ownRoles = currentRoles(await loadEffectiveProjectApprovalAssignments(tx, projectId, matchingRoles, actorId, false));
@@ -203,13 +213,18 @@ export class ContractWorkCompletionApprovalService {
       const selfReview = await confirmApprovalSelfReview({ applicantUserId: round.applicantUserId, actorUserId: actorId,
         actorRoleKeys: ownRoles, ...identity, selfReviewReason: input.selfReviewReason,
         confirmationPassword: input.confirmationPassword, confirmPassword: password => this.auth.confirmPassword(actorId, password, tx) });
-      const nodes = round.frozenNodes.map((entry, index) => input.decision === "approve" && index === input.dutyIndex
+      const nodes = frozenArr.map((entry, index) => input.decision === "approve" && index === input.dutyIndex
         ? { ...entry, approvedRoleKeys: [identity.approvedRoleKey] } : entry);
-      const pending = activeApprovalNodeIndexes(nodes, 0);
+      const nextIndex = isParallel
+        ? (activeApprovalNodeIndexes(nodes, 0)[0] ?? duties.length)
+        : (input.decision === "approve" ? input.dutyIndex + 1 : currentIdx);
       const result = await this.call<Result>(tx, "review", versionId, completionId, actorId, {
         roundId: round.id, decision: input.decision, dutyIndex: input.dutyIndex, ...identity, comment,
-        nodes, nextIndex: pending[0] ?? duties.length, metadata: selfReview.metadata
+        nodes, nextIndex, metadata: selfReview.metadata
       });
+      if (result.status === "in_approval" && isSerial) {
+        await this.notifications?.queueDuty(tx, completionId, round.id);
+      }
       if (result.status === "draft") {
         await this.notifications?.queueCorrection(tx, completionId, round.id);
       }

@@ -24,7 +24,7 @@ import {
 } from "./company-transfer.domain";
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 export interface CreateCompanyTransfer { kind: "storage" | "loan" | "repayment"; sourceCompanyId: string; destinationCompanyId: string; repaymentDebtorCompanyId?: string | null; sourceProjectId?: string | null; destinationProjectId?: string | null; sourceAccount?: string | null; destinationAccount?: string | null; accountRemark?: string | null; amountCents: string; originalTransferId?: string; originalProxyId?: string; originalFundMovementRelationshipId?: string; originalInterEntityRelationshipId?: string; originalOperationalPaymentId?: string; reason: string; evidenceFileId?: string | null; confirmationPassword: string; idempotencyKey: string }
@@ -164,8 +164,9 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
     void this.notifications?.afterCommit();
     return result;
   }
-  async decide(actor: string, id: string, input: { action: "approve" | "reject" | "withdraw"; comment?: string; confirmationPassword: string; nodeIndex?: number; selfReviewReason?: string }) {
-    if (!input || !["approve", "reject", "withdraw"].includes(input.action)) throw new BadRequestException("审批动作不正确");
+  async decide(actor: string, id: string, input: { action: "approve" | "reject" | "withdraw" | "return_to_previous" | "reject_previous"; comment?: string; confirmationPassword: string; nodeIndex?: number; selfReviewReason?: string }) {
+    if (!input || !["approve", "reject", "withdraw", "return_to_previous", "reject_previous"].includes(input.action)) throw new BadRequestException("审批动作不正确");
+    const isReturnToPrevious = input.action === "return_to_previous" || input.action === "reject_previous";
     if (input.action !== "approve" && !input.comment?.trim()) throw new BadRequestException("请说明退回或撤回原因");
     const hasPreCheckPrisma = typeof (this.prisma as unknown as { companyTransfer?: { findUnique?: unknown } })?.companyTransfer?.findUnique === "function"
       && typeof (this.prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function";
@@ -178,31 +179,33 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       if (!approval) throw new NotFoundException("互转审批实例不存在");
       const nodes = approval.frozenNodes;
       const parallel = (isV2 || initial.requiresParallelRepaymentApproval) && isParallelApprovalRound(nodes);
-      if ((isV2 || initial.requiresParallelRepaymentApproval) && !parallel) throw new ConflictException("互转审批职责配置已变化，请核对");
+      const managedRound = (isV2 || initial.requiresParallelRepaymentApproval) && (parallel || isSerialApprovalRound(nodes));
+      if ((isV2 || initial.requiresParallelRepaymentApproval) && !managedRound) throw new ConflictException("互转审批职责配置已变化，请核对");
+      if (isReturnToPrevious && parallel) throw new BadRequestException("并联审批只能退回原申请人修改");
       const roles = await companyTransferRoles(this.prisma, actor);
-      if (parallel && !isV2 && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
+      if (managedRound && !isV2 && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
           !(await this.visibility.visibleProjectIdsInTransaction(this.prisma, actor)).includes(initial.sourceProjectId!)) {
         throw new ForbiddenException("无权办理本次互转");
       }
       if (initial.status === "approved" && input.action === "approve" && initial.approvedByUserId === actor) return { id, status: initial.status };
       if (initial.status !== "submitted" || approval.status !== "in_progress") throw new ConflictException("审批已结束，请刷新核对");
-      const parallelDuties = parallel
+      const parallelDuties = managedRound
         ? (isV2
-          ? await companyTransferV2Approvals(this.prisma, actor, initial.applicantUserId, nodes, approval.currentNodeIndex)
-          : await companyRepaymentApprovals(this.prisma, this.visibility, actor, initial.sourceProjectId!, initial.applicantUserId, nodes, approval.currentNodeIndex))
+          ? await companyTransferV2Approvals(this.prisma, actor, initial.applicantUserId, nodes as Record<string, unknown>[], approval.currentNodeIndex)
+          : await companyRepaymentApprovals(this.prisma, this.visibility, actor, initial.sourceProjectId!, initial.applicantUserId, nodes as Record<string, unknown>[], approval.currentNodeIndex))
         : [];
-      const matchedDuty = parallel
+      const matchedDuty = managedRound
         ? (input.nodeIndex !== undefined
           ? parallelDuties.find(duty => duty.nodeIndex === input.nodeIndex)
           : (isV2 && parallelDuties.length === 1 ? parallelDuties[0] : undefined))
         : undefined;
-      const identity = parallel
+      const identity = managedRound
         ? matchedDuty?.identity
         : resolveApprovalReviewIdentity({ node: (nodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: roles as RoleKey[] });
       if (input.action === "withdraw") {
-        if (initial.applicantUserId !== actor || (!isV2 && parallel && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请");
-      } else if ((!parallel && initial.applicantUserId === actor) || !identity) {
-        throw new ForbiddenException(parallel ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
+        if (initial.applicantUserId !== actor || (!isV2 && managedRound && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请");
+      } else if ((!managedRound && initial.applicantUserId === actor) || !identity) {
+        throw new ForbiddenException(managedRound ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
       }
     }
     const authLike = this.auth as unknown as {
@@ -212,43 +215,50 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
     const preparedPassword = typeof authLike.preparePasswordConfirmation === "function" && typeof authLike.assertConfirmedPasswordInTransaction === "function"
       ? await authLike.preparePasswordConfirmation(actor, input.confirmationPassword)
       : (await this.auth.confirmPassword(actor, input.confirmationPassword), null);
+    let queuedNextNotice = false;
     const result = await this.prisma.$transaction(async tx => {
       if (preparedPassword) await authLike.assertConfirmedPasswordInTransaction!(tx, actor, preparedPassword.passwordHash);
       const initial = await tx.companyTransfer.findUnique({ where: { id } }); if (!initial) throw new NotFoundException("互转申请不存在"); const isV2Init = (initial.protocolVersion ?? 1) === 2; if (!isV2Init && !initial.requiresParallelRepaymentApproval) await this.access(tx, actor, [initial.sourceProjectId, initial.destinationProjectId]); await this.lock(tx, [initial.sourceProjectId, initial.destinationProjectId]);
       const row = await tx.companyTransfer.findUniqueOrThrow({ where: { id } }), approval = await tx.approvalInstance.findUniqueOrThrow({ where: { id: row.approvalInstanceId! } });
       const isV2 = (row.protocolVersion ?? 1) === 2;
-      const nodes = approval.frozenNodes;
-      const parallel = (isV2 || row.requiresParallelRepaymentApproval) && isParallelApprovalRound(nodes);
-      if ((isV2 || row.requiresParallelRepaymentApproval) && !parallel) throw new ConflictException("互转审批职责配置已变化，请核对");
+      const rawNodes = approval.frozenNodes;
+      const parallel = (isV2 || row.requiresParallelRepaymentApproval) && isParallelApprovalRound(rawNodes);
+      const managedRound = (isV2 || row.requiresParallelRepaymentApproval) && (parallel || isSerialApprovalRound(rawNodes));
+      if ((isV2 || row.requiresParallelRepaymentApproval) && !managedRound) throw new ConflictException("互转审批职责配置已变化，请核对");
+      const nodes = (Array.isArray(rawNodes) ? rawNodes : []) as Array<Record<string, unknown>>;
       const roles = await companyTransferRoles(tx, actor);
-      if (parallel && !isV2 && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
+      if (managedRound && !isV2 && !roles.some(role => ["finance_director", "chairman", "general_manager"].includes(role)) &&
           !(await this.visibility.visibleProjectIdsInTransaction(tx, actor)).includes(row.sourceProjectId!)) {
         throw new ForbiddenException("无权办理本次互转");
       }
       if (row.status === "approved" && input.action === "approve" && row.approvedByUserId === actor) return { id, status: row.status };
       if (row.status !== "submitted" || approval.status !== "in_progress") throw new ConflictException("审批已结束，请刷新核对");
-      const parallelDuties = parallel
+      const parallelDuties = managedRound
         ? (isV2
           ? await companyTransferV2Approvals(tx, actor, row.applicantUserId, nodes, approval.currentNodeIndex)
           : await companyRepaymentApprovals(tx, this.visibility, actor, row.sourceProjectId!, row.applicantUserId, nodes, approval.currentNodeIndex))
         : [];
-      const matchedDuty = parallel
+      const matchedDuty = managedRound
         ? (input.nodeIndex !== undefined
           ? parallelDuties.find(duty => duty.nodeIndex === input.nodeIndex)
           : (isV2 && parallelDuties.length === 1 ? parallelDuties[0] : undefined))
         : undefined;
-      const resolvedNodeIndex = matchedDuty?.nodeIndex ?? input.nodeIndex;
-      const identity = parallel
+      const resolvedNodeIndex = matchedDuty?.nodeIndex ?? input.nodeIndex ?? approval.currentNodeIndex;
+      const identity = managedRound
         ? matchedDuty?.identity
         : resolveApprovalReviewIdentity({ node: (nodes as Prisma.JsonArray)[0] as object, actorUserId: actor, actorRoleKeys: roles as RoleKey[] });
-      if (input.action === "withdraw") { if (row.applicantUserId !== actor || (!isV2 && parallel && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请"); }
-      else if ((!parallel && row.applicantUserId === actor) || !identity) throw new ForbiddenException(parallel ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
+      if (input.action === "withdraw") { if (row.applicantUserId !== actor || (!isV2 && managedRound && !roles.includes("comprehensive_director"))) throw new ForbiddenException("仅申请人可撤回未审批申请"); }
+      else if ((!managedRound && row.applicantUserId === actor) || !identity) throw new ForbiddenException(managedRound ? "当前账号无权办理这项待审批职责" : "须由独立的董事长或总经理终审");
+      if (isReturnToPrevious) {
+        if (parallel) throw new BadRequestException("并联审批只能退回原申请人修改");
+        if (resolvedNodeIndex === 0) throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+      }
       if (input.action !== "approve" && !input.comment?.trim()) throw new BadRequestException("请说明退回或撤回原因");
       if (input.action === "approve" && row.evidenceFileId) {
         const evidence = await tx.fileObject.findUnique({ where: { id: row.evidenceFileId } });
         if (evidence?.storageStatus !== "active" || evidence.contentSha256 !== row.evidenceSha256) throw new ConflictException("申请依据已变化，请退回重新申请");
       }
-      const self = parallel && identity && input.action !== "withdraw" ? await confirmApprovalSelfReview({
+      const self = managedRound && identity && input.action !== "withdraw" ? await confirmApprovalSelfReview({
         applicantUserId: row.applicantUserId, actorUserId: actor, actorRoleKeys: [identity.approvedRoleKey],
         approvedRoleKey: identity.approvedRoleKey, representedUserId: identity.representedUserId,
         viaAssignment: identity.viaAssignment, selfReviewReason: input.selfReviewReason ?? input.comment,
@@ -256,9 +266,9 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       }) : null;
       const confirmedAt = new Date();
       const signature = await snapshotApprovalSignature(tx, actor, { required: input.action === "approve" });
-      const action = input.action === "reject" ? "return_to_applicant" : input.action;
+      const action = isReturnToPrevious ? "return_to_previous" : input.action === "reject" ? "return_to_applicant" : input.action;
       const metadata = {
-        ...(parallel && input.action !== "withdraw" ? { nodeIndex: resolvedNodeIndex, ...self?.metadata } : {}),
+        ...(managedRound && input.action !== "withdraw" ? { nodeIndex: resolvedNodeIndex, ...(isReturnToPrevious ? { returnToNodeIndex: resolvedNodeIndex - 1 } : {}), ...self?.metadata } : {}),
         ...(input.action === "approve" ? { form: {
           ...await ledgerApprovalFacts(tx, "company_transfer", id),
           applicantName: (await tx.user.findUniqueOrThrow({ where: { id: row.applicantUserId }, select: { name: true } })).name,
@@ -270,29 +280,46 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
         signatureFileIdSnapshot: signature.fileId, signatureSha256Snapshot: signature.sha256,
         signatureVersionIdSnapshot: signature.versionId, metadata,
       }, signature) });
-      let status: "submitted" | "approved" | "rejected" | "withdrawn" = input.action === "approve" ? "approved" : input.action === "reject" ? "rejected" : "withdrawn";
+      let status: "submitted" | "approved" | "rejected" | "withdrawn" = isReturnToPrevious ? "submitted" : input.action === "approve" ? "approved" : input.action === "reject" ? "rejected" : "withdrawn";
       let leader = input.action === "approve" ? { actorUserId: actor, createdAt: confirmedAt } : null;
-      if (parallel && input.action === "approve") {
-        nodes[resolvedNodeIndex!].approvedRoleKeys = [identity!.approvedRoleKey];
-        if (activeApprovalNodeIndexes(nodes, approval.currentNodeIndex).length) {
+      let nextNodeIndex = approval.currentNodeIndex;
+      if (isReturnToPrevious) {
+        const prevIdx = resolvedNodeIndex - 1;
+        nodes[prevIdx] = { ...nodes[prevIdx], approvedRoleKeys: [] };
+        nodes[resolvedNodeIndex] = { ...nodes[resolvedNodeIndex], approvedRoleKeys: [] };
+        nextNodeIndex = prevIdx;
+      } else if (managedRound && input.action === "approve") {
+        nodes[resolvedNodeIndex] = { ...nodes[resolvedNodeIndex], approvedRoleKeys: [identity!.approvedRoleKey] };
+        const remaining = parallel
+          ? activeApprovalNodeIndexes(nodes, approval.currentNodeIndex)
+          : resolvedNodeIndex + 1 < nodes.length ? [resolvedNodeIndex + 1] : [];
+        if (remaining.length) {
           status = "submitted";
           leader = null;
+          nextNodeIndex = parallel ? 0 : remaining[0];
         } else {
+          nextNodeIndex = nodes.length;
           leader = await tx.approvalActionLog.findFirstOrThrow({
             where: { approvalInstanceId: approval.id, action: "approve", approvedRoleKey: { in: ["chairman", "general_manager"] }, signatureVersionIdSnapshot: { not: null } },
             select: { actorUserId: true, createdAt: true },
           });
         }
+      } else if (!managedRound) {
+        nextNodeIndex = input.action === "approve" ? 1 : 0;
       }
-      await tx.approvalInstance.update({ where: { id: approval.id }, data: {
+      const updatedApproval = await tx.approvalInstance.update({ where: { id: approval.id }, data: {
         status: status === "submitted" ? "in_progress" : input.action === "reject" ? "returned_to_applicant" : status,
-        currentNodeIndex: parallel ? 0 : input.action === "approve" ? 1 : 0,
-        ...(parallel ? { frozenNodes: nodes as Prisma.InputJsonValue } : {}),
+        currentNodeIndex: nextNodeIndex,
+        ...(managedRound ? { frozenNodes: nodes as Prisma.InputJsonValue } : {}),
       } });
       if (status !== "submitted") await tx.companyTransfer.update({ where: { id }, data: {
         status, ...(leader ? { approvedByUserId: leader.actorUserId, approvedAt: confirmedAt } : {}),
       } });
       await this.audit.record(tx, { actorUserId: actor, action: `company_transfer.${action}`, businessType: "company_transfer", businessId: id, metadata: { status } });
+      if (status === "submitted" && managedRound && !parallel) {
+        await this.notifications?.queueParallelReview(tx, row, updatedApproval);
+        queuedNextNotice = true;
+      }
       if (status === "approved") await this.notifications?.queueCashDuty(tx,{...row,status,approvedAt:confirmedAt}, isV2 ? "registered_execution" : "outgoing", actor);
       if (status === "rejected") {
         await this.rejectionNotifications?.queueRejection(tx, {
@@ -306,7 +333,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       }
       return { id, status };
     });
-    if (result.status==="approved") void this.notifications?.afterCommit();
+    if (result.status==="approved" || queuedNextNotice) void this.notifications?.afterCommit();
     if (result.status==="rejected") void this.rejectionNotifications?.afterCommit();
     return result;
   }

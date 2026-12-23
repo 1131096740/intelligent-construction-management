@@ -1,6 +1,10 @@
 import { resolveExpensePayeeName } from "@jiangkong/shared-domain";
 import { expenseReminderIntent } from "../approval/approval-reminder-business-intent";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  activeApprovalNodeIndexes,
+  isParallelApprovalRound,
+  isSerialApprovalRound
+} from "../approval/parallel-approval-protocol";
 import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalCandidateIds, loadExpenseApprovalRoleScopes, parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
@@ -167,16 +171,19 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
   async queueApprovalDuties(
     tx: Prisma.TransactionClient,
     claim: Pick<ExpenseClaim, "id" | "projectId" | "status" | "approvalInstanceId">,
-    round: { id: string; frozenNodes: unknown },
-    actorUserId: string
+    round: { id: string; frozenNodes: unknown; currentNodeIndex?: number },
+    actorUserId: string,
+    anchor?: string
   ) {
     const nodes = round.frozenNodes;
     if (claim.status !== "approval_pending" || claim.approvalInstanceId !== round.id ||
-        !isParallelApprovalRound(nodes)) return false;
+        (!isParallelApprovalRound(nodes) && !isSerialApprovalRound(nodes))) return false;
     const recipients = await loadExpenseApprovalCandidateIds(tx, claim.projectId, nodes);
-    const rows = activeApprovalNodeIndexes(nodes, 0).flatMap(index =>
+    const rows = activeApprovalNodeIndexes(nodes, round.currentNodeIndex ?? 0).flatMap(index =>
       recipients[index].map(recipientId => ({
-        id: auditDutyNoticeId(approvalKind, claim.id, round.id, String(index), recipientId),
+        id: anchor
+          ? auditDutyNoticeId(approvalKind, claim.id, round.id, String(index), anchor, recipientId)
+          : auditDutyNoticeId(approvalKind, claim.id, round.id, String(index), recipientId),
         action: "queued",
         businessType: approvalKind,
         businessId: claim.id,
@@ -234,7 +241,8 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
         const nodes: unknown = round?.frozenNodes;
         if (!round || round.status !== "in_progress" || round.businessType !== "expense_claim" ||
             round.flowType !== "expense_claim.approve" || round.businessId !== claim.id ||
-            !isParallelApprovalRound(nodes) || !nodes.some(node => node.candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE)) return;
+            (!isParallelApprovalRound(nodes) && !isSerialApprovalRound(nodes)) ||
+            !nodes.some(node => node.candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE)) return;
         if (await this.queueApprovalDuties(tx, claim, round, round.applicantUserId)) {
           enqueuedAny = true;
         }
@@ -338,12 +346,13 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
         claim.status !== "approval_pending" || claim.approvalInstanceId !== instanceId) return null;
     const round = await tx.approvalInstance.findUnique({
       where: { id: instanceId },
-      select: { status: true, businessId: true, businessType: true, flowType: true, frozenNodes: true }
+      select: { status: true, businessId: true, businessType: true, flowType: true, frozenNodes: true, currentNodeIndex: true }
     });
     const nodes: unknown = round?.frozenNodes;
     if (round?.status !== "in_progress" || round.businessId !== claim.id || round.businessType !== "expense_claim" ||
-        round.flowType !== "expense_claim.approve" || !isParallelApprovalRound(nodes) ||
-        !activeApprovalNodeIndexes(nodes, 0).includes(nodeIndex)) return null;
+        round.flowType !== "expense_claim.approve" ||
+        (!isParallelApprovalRound(nodes) && !isSerialApprovalRound(nodes)) ||
+        !activeApprovalNodeIndexes(nodes, round.currentNodeIndex).includes(nodeIndex)) return null;
     const node = nodes[nodeIndex];
     if (typeof node.name !== "string") return null;
     const user = await tx.user.findUnique({ where: { id: recipientId }, select: { phone: true, isActive: true } });

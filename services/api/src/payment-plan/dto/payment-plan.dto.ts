@@ -254,6 +254,18 @@ export class RejectPaymentPlanDto {
   reason!: string;
 
   @IsOptional()
+  @IsIn(["reject", "return_to_applicant", "return_to_previous", "reject_previous"], {
+    message: "驳回处理方式无效"
+  })
+  decision?: "reject" | "return_to_applicant" | "return_to_previous" | "reject_previous";
+
+  @IsOptional()
+  @IsIn(["reject", "return_to_applicant", "return_to_previous", "reject_previous"], {
+    message: "驳回处理方式无效"
+  })
+  mode?: "reject" | "return_to_applicant" | "return_to_previous" | "reject_previous";
+
+  @IsOptional()
   @IsString({ message: "审批轮次标识必须为字符串" })
   expectedApprovalInstanceId?: string;
 }

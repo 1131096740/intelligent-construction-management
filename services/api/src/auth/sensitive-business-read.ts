@@ -11,19 +11,23 @@ const COMMON_READ_ROLES = [
   "project_manager"
 ] as const;
 
-/** 敏感业务 10 岗（settlement / payment_request 全局/项目只读口径；project_manager 按项目范围生效）。 */
+/** 敏感业务 11 岗（settlement / payment_request 全局/项目只读口径；project_manager 按项目范围生效，material_director 纳入材料/设备付款全链路只读）。 */
 export const SENSITIVE_LEDGER_READ_ROLE_KEYS = [
   ...COMMON_READ_ROLES,
-  "contract_director"
+  "contract_director",
+  "material_director"
 ] as const;
 
 const READ_ROLES = {
   settlement: new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS),
-  payment_request: new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS)
+  payment_request: new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS),
+  project_fund_plan: new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS)
 };
 const BATCH_CHUNK_SIZE = 5_000;
 
-export function hasSensitiveLedgerReadRole(businessType: "settlement" | "payment_request", roleKeys: readonly string[]): boolean {
+export type SensitiveBusinessReadType = "settlement" | "payment_request" | "project_fund_plan";
+
+export function hasSensitiveLedgerReadRole(businessType: SensitiveBusinessReadType, roleKeys: readonly string[]): boolean {
   return roleKeys.some(role => READ_ROLES[businessType].has(role));
 }
 
@@ -36,7 +40,7 @@ export interface SensitiveBusinessReadItem {
 /** Project membership alone is not participation in another person's financial record. */
 export async function sensitiveBusinessReadAllowed(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
-  businessType: "settlement" | "payment_request",
+  businessType: SensitiveBusinessReadType,
   businessId: string,
   actorUserId: string,
   roleKeys: readonly string[],
@@ -44,15 +48,35 @@ export async function sensitiveBusinessReadAllowed(
 ): Promise<boolean> {
   if (hasSensitiveLedgerReadRole(businessType, roleKeys) || preparedByUserId === actorUserId) return true;
   if (typeof tx.$queryRaw !== "function") return false;
+  const roleList = [...new Set(roleKeys.filter((role) => Boolean(role) && role !== "super_admin"))];
+  const roleNodeMatchClause = roleList.length
+    ? Prisma.sql`OR EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
+        ) AS node
+        WHERE (node ? 'roleKeys')
+          AND jsonb_typeof(node->'roleKeys') = 'array'
+          AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements_text(node->'roleKeys') AS rk(role_key)
+            WHERE rk.role_key IN (${Prisma.join(roleList)})
+          )
+      )`
+    : Prisma.empty;
   const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT instance."id" FROM "ApprovalInstance" instance
     WHERE instance."businessType" = ${businessType} AND instance."businessId" = ${businessId}
-      AND (instance."applicantUserId" = ${actorUserId} OR EXISTS (
-        SELECT 1 FROM "ApprovalActionLog" action
-        WHERE action."approvalInstanceId" = instance."id"
-          AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_applicant', 'transfer', 'delegate')
-          AND (action."actorUserId" = ${actorUserId} OR action."representedUserId" = ${actorUserId})
-      )) LIMIT 1
+      AND (
+        instance."applicantUserId" = ${actorUserId}
+        OR jsonb_path_exists(instance."frozenNodes", '$.** ? (@ == $uid)', jsonb_build_object('uid', CAST(${actorUserId} AS text)))
+        ${roleNodeMatchClause}
+        OR EXISTS (
+          SELECT 1 FROM "ApprovalActionLog" action
+          WHERE action."approvalInstanceId" = instance."id"
+            AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_previous', 'return_to_applicant', 'transfer', 'delegate')
+            AND (action."actorUserId" = ${actorUserId} OR action."representedUserId" = ${actorUserId})
+        )
+      ) LIMIT 1
   `);
   return Array.isArray(rows) && rows.length > 0;
 }
@@ -108,12 +132,16 @@ export async function sensitiveBusinessReadAllowedBatch(
       FROM "ApprovalInstance" instance
       WHERE instance."businessType" = ${businessType}
         AND instance."businessId" IN (${Prisma.join(chunk)})
-        AND (instance."applicantUserId" = ${actorUserId} OR EXISTS (
-          SELECT 1 FROM "ApprovalActionLog" action
-          WHERE action."approvalInstanceId" = instance."id"
-            AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_applicant', 'transfer', 'delegate')
-            AND (action."actorUserId" = ${actorUserId} OR action."representedUserId" = ${actorUserId})
-        ))
+        AND (
+          instance."applicantUserId" = ${actorUserId}
+          OR jsonb_path_exists(instance."frozenNodes", '$.** ? (@ == $uid)', jsonb_build_object('uid', CAST(${actorUserId} AS text)))
+          OR EXISTS (
+            SELECT 1 FROM "ApprovalActionLog" action
+            WHERE action."approvalInstanceId" = instance."id"
+              AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_previous', 'return_to_applicant', 'transfer', 'delegate')
+              AND (action."actorUserId" = ${actorUserId} OR action."representedUserId" = ${actorUserId})
+          )
+        )
     `);
     if (Array.isArray(rows)) {
       for (const row of rows) {

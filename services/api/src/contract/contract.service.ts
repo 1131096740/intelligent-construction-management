@@ -156,16 +156,16 @@ const CONTRACT_APPROVAL_NODES = [
 
 const ENHANCED_CONTRACT_CHANGE_APPROVAL_NODES = [
   {
-    name: "合同部主管",
-    mode: "any",
-    roleKeys: ["contract_director"],
-    roleScopesByRole: { contract_director: "global" }
-  },
-  {
     name: "项目经理",
     mode: "any",
     roleKeys: ["project_manager"],
     roleScopesByRole: { project_manager: "project" }
+  },
+  {
+    name: "合同部主管",
+    mode: "any",
+    roleKeys: ["contract_director"],
+    roleScopesByRole: { contract_director: "global" }
   },
   {
     name: "财务主管",
@@ -2964,7 +2964,7 @@ export class ContractService {
     input: ReviewContractApprovalDto
   ) {
     if (
-      !["approve", "reject", "reject_previous", "return_to_applicant"].includes(
+      !["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant"].includes(
         input.decision
       )
     ) {
@@ -3133,7 +3133,7 @@ export class ContractService {
           : undefined
       });
 
-      if (legacyParallel && input.decision === "reject_previous") {
+      if (legacyParallel && (input.decision === "reject_previous" || input.decision === "return_to_previous")) {
         throw new BadRequestException("并联审批没有上一节点，请填写意见并退回经办人");
       }
 
@@ -3147,9 +3147,9 @@ export class ContractService {
         required: input.decision === "approve"
       });
 
-      if (input.decision === "reject_previous") {
+      if (input.decision === "reject_previous" || input.decision === "return_to_previous") {
         if (instance.currentNodeIndex === 0) {
-          throw new Error("当前已是第一个审批节点，不能退回上一节点");
+          throw new BadRequestException("当前已是第一个审批节点，不能退回上一节点");
         }
 
         const previousNodeIndex = instance.currentNodeIndex - 1;

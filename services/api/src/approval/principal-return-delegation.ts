@@ -11,7 +11,7 @@ import {
 } from "../fund-account/fund-principal-return.service";
 import type { FrozenApprovalNode } from "./approval-review-identity";
 import type { CreateApprovalDelegationDto } from "./dto/create-approval-delegation.dto";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "./parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "./parallel-approval-protocol";
 
 type Tx = Prisma.TransactionClient;
 
@@ -22,15 +22,16 @@ export async function loadPrincipalReturnDelegationDuty(tx: Tx, actorId: string,
   const index = Number(slot);
   const round = await tx.approvalInstance.findUnique({ where: { id: roundId } });
   if (round?.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE) return null;
-  if (resourceId !== `${roundId}:${index}` || round.status !== "approval_pending" ||
-      !isParallelApprovalRound(round.frozenNodes) || !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(index)) {
+  if (resourceId !== `${roundId}:${index}` || !["approval_pending", "in_progress"].includes(round.status) ||
+      (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) ||
+      !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(index)) {
     throw new ForbiddenException("该本金归还审批职责已结束或不匹配");
   }
   const application = await tx.registeredPrincipalReturnApplication.findUnique({ where: { approvalInstanceId: roundId } });
   if (!application || application.id !== round.businessId || application.status !== "pending") {
     throw new ForbiddenException("本金归还审批记录已变化");
   }
-  const node = round.frozenNodes[index] as FrozenApprovalNode;
+  const node = (round.frozenNodes as unknown[])[index] as FrozenApprovalNode;
   const review = await resolvePrincipalReturnReviewIdentity(tx, actorId, application.projectId, roundId, index, node, direct);
   if (!review || (direct && review.identity.viaAssignment) || (!direct && application.createdByUserId === actorId && review.identity.viaAssignment)) {
     throw new ForbiddenException("当前账号无权办理此本金归还职责");

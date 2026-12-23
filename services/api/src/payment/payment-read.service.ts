@@ -1661,7 +1661,10 @@ export class PaymentReadService {
       roleKeys,
       actorUserId
     );
-    if (actorUserId && !currentApprovalReview.access.canAct && !(await sensitiveBusinessReadAllowed(this.prisma, "payment_request", payment.id, actorUserId, roleKeys))) {
+    const chainReadAllowed = actorUserId
+      ? await sensitiveBusinessReadAllowed(this.prisma, "payment_request", payment.id, actorUserId, roleKeys)
+      : false;
+    if (actorUserId && !currentApprovalReview.access.canAct && !chainReadAllowed) {
       throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
     const ledgerVisible =
@@ -1670,7 +1673,7 @@ export class PaymentReadService {
     const currentApprovalActor =
       payment.status === "approval_pending" &&
       currentApprovalReview.access.canAct;
-    if (!ledgerVisible && !currentApprovalActor) {
+    if (!ledgerVisible && !currentApprovalActor && !chainReadAllowed) {
       throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
     const registeredExecutionCapability = await this.registeredDetailCapability(payment.id,actorUserId);
@@ -4184,9 +4187,11 @@ export class PaymentReadService {
 
     return [
       { label: "付款申请", status: "已提交", owner: "经办人", tone: "success" },
-      { label: "综合部主管审批", status: approvalComplete ? "已通过" : "待处理", owner: "综合部主管", tone: approvalComplete ? "success" : "primary" },
       { label: "项目经理审批", status: approvalComplete ? "已通过" : "待处理", owner: "项目经理", tone: approvalComplete ? "success" : "primary" },
-      { label: "财务总监审批", status: approvalComplete ? "已通过" : "待处理", owner: "财务总监", tone: approvalComplete ? "success" : "default" },
+      { label: "综合部主管审批", status: approvalComplete ? "已通过" : "待处理", owner: "综合部主管", tone: approvalComplete ? "success" : "default" },
+      { label: "合同部主管审批", status: approvalComplete ? "已通过" : "待处理", owner: "合同部主管", tone: approvalComplete ? "success" : "default" },
+      { label: "财务主管审批", status: approvalComplete ? "已通过" : "待处理", owner: "财务主管", tone: approvalComplete ? "success" : "default" },
+      { label: "副总经理审批", status: approvalComplete ? "已通过" : "待处理", owner: "副总经理", tone: approvalComplete ? "success" : "default" },
       { label: "董事长或总经理任一人审批", status: approvalComplete ? "已通过" : "待处理", owner: "董事长或总经理", tone: approvalComplete ? "success" : "default" },
       {
         label: "审批通过",

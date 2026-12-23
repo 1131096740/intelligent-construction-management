@@ -18,8 +18,8 @@ export interface PaymentPlanFrozenApprovalNode {
   candidateUserIds: string[];
   candidateUserIdsByRole: Partial<Record<RoleKey, string[]>>;
   protocolVersion: 1;
-  executionMode: "parallel";
-  paymentPlanParallel: true;
+  executionMode: "parallel" | "serial";
+  paymentPlanParallel?: true;
 }
 
 const ROLE_NODE_LABELS: Readonly<Record<string, string>> = {
@@ -40,9 +40,10 @@ export interface PaymentPlanApprovalNodeTemplate {
 }
 
 /**
- * 根据计划明细涉及的合同类型并集，生成 5–7 个并联审批节点模板：
- * - 条件岗位（按顺序并入）：物资部主管（含材料/机械）、综合部主管（含其他任意合同）
- * - 固定必经 4 岗：项目经理、合同部主管、财务主管、副总经理
+ * 根据计划明细涉及的合同类型并集，生成 5–7 个串联审批节点模板（项目经理排第 1 棒）：
+ * - 第 1 棒：项目经理（project_manager）
+ * - 专业岗（按合同类型条件并入）：物资部主管（material_director）、综合部主管（comprehensive_director）
+ * - 后续固定必经岗：合同部主管、财务主管、副总经理
  * - 终审或签 1 岗：董事长/总经理（OR-sign）
  */
 export function buildPaymentPlanApprovalNodeTemplates(
@@ -50,6 +51,14 @@ export function buildPaymentPlanApprovalNodeTemplates(
 ): PaymentPlanApprovalNodeTemplate[] {
   const conditionalRoles = resolvePaymentPlanConditionalApprovalRoles(contractTypeKeys);
   const templates: PaymentPlanApprovalNodeTemplate[] = [];
+
+  if (PAYMENT_PLAN_FIXED_SINGLE_APPROVAL_ROLES.includes("project_manager")) {
+    templates.push({
+      name: ROLE_NODE_LABELS.project_manager ?? "project_manager",
+      mode: "any",
+      roleKeys: ["project_manager"]
+    });
+  }
 
   for (const role of conditionalRoles) {
     templates.push({
@@ -60,6 +69,7 @@ export function buildPaymentPlanApprovalNodeTemplates(
   }
 
   for (const role of PAYMENT_PLAN_FIXED_SINGLE_APPROVAL_ROLES) {
+    if (role === "project_manager") continue;
     templates.push({
       name: ROLE_NODE_LABELS[role] ?? role,
       mode: "any",
@@ -201,8 +211,7 @@ export async function buildPaymentPlanFrozenNodes(
       candidateUserIds: [...unionIds].sort(),
       candidateUserIdsByRole,
       protocolVersion: 1,
-      executionMode: "parallel",
-      paymentPlanParallel: true
+      executionMode: "serial"
     });
   }
   return frozenNodes;

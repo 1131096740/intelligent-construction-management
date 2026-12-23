@@ -26,7 +26,8 @@ import {
 } from "../approval/approval-signature-snapshot";
 import {
   activeApprovalNodeIndexes,
-  isParallelApprovalRound
+  isParallelApprovalRound,
+  isSerialApprovalRound
 } from "../approval/parallel-approval-protocol";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -580,7 +581,7 @@ export class OutboundLoanWriteOffService {
               businessType: OUTBOUND_LOAN_WRITE_OFF_BUSINESS_TYPE,
               businessId: writeOffId,
               flowType: OUTBOUND_LOAN_WRITE_OFF_APPROVAL_FLOW_TYPE,
-              status: "approval_pending",
+              status: "in_progress",
               applicantUserId: actorId,
               currentNodeIndex: 0,
               frozenNodes: frozenNodes as unknown as Prisma.InputJsonValue
@@ -709,11 +710,12 @@ export class OutboundLoanWriteOffService {
             !["in_progress", "approval_pending"].includes(round.status) ||
             round.businessId !== row.id ||
             round.businessType !== OUTBOUND_LOAN_WRITE_OFF_BUSINESS_TYPE ||
-            !isParallelApprovalRound(round.frozenNodes)
+            (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))
           ) {
             throw new ConflictException("当前坏账核销审批实例已结束或配置异常");
           }
 
+          const parallel = isParallelApprovalRound(round.frozenNodes);
           const nodes = structuredClone(round.frozenNodes) as Array<
             FrozenApprovalNode & { approvedRoleKeys?: RoleKey[] }
           >;
@@ -721,6 +723,7 @@ export class OutboundLoanWriteOffService {
           let nextStatus: OutboundLoanWriteOffRecordStatus =
             row.status as OutboundLoanWriteOffRecordStatus;
           let nextRoundStatus = round.status;
+          let nextNodeIndex = round.currentNodeIndex;
           let approvedAt: Date | null = null;
           let approvedByUserId: string | null = null;
           let rejectedAt: Date | null = null;
@@ -745,6 +748,8 @@ export class OutboundLoanWriteOffService {
               }
             });
           } else {
+            const isReturnToPrevious =
+              input.action === "return_to_previous" || input.action === "reject_previous";
             const activeIndexes = activeApprovalNodeIndexes(nodes, round.currentNodeIndex);
             let targetIndex = input.nodeIndex;
             if (targetIndex === undefined) {
@@ -771,6 +776,14 @@ export class OutboundLoanWriteOffService {
 
             if (!activeIndexes.includes(targetIndex)) {
               throw new ConflictException("该审批职责已办理或不属于当前活跃审批节点");
+            }
+            if (isReturnToPrevious) {
+              if (parallel) {
+                throw new BadRequestException("并联审批只能退回原申请人修改");
+              }
+              if (targetIndex === 0) {
+                throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
+              }
             }
             resolvedNodeIndex = targetIndex;
             const node = nodes[targetIndex]!;
@@ -803,13 +816,14 @@ export class OutboundLoanWriteOffService {
                 ? await snapshotApprovalSignature(tx, actorId, { required: true })
                 : null;
 
+            const actionName = isReturnToPrevious ? "return_to_previous" : input.action;
             await tx.approvalActionLog.create({
               data: await withApprovalIdentity(
                 tx,
                 {
                   approvalInstanceId: round.id,
                   actorUserId: actorId,
-                  action: input.action,
+                  action: actionName,
                   comment: reason,
                   representedUserId: review.identity.representedUserId,
                   approvedRoleKey: review.identity.approvedRoleKey,
@@ -820,19 +834,34 @@ export class OutboundLoanWriteOffService {
                         signatureVersionIdSnapshot: signature.versionId
                       }
                     : {}),
-                  metadata: { nodeIndex: targetIndex, ...selfReview.metadata }
+                  metadata: {
+                    nodeIndex: targetIndex,
+                    ...(isReturnToPrevious ? { returnToNodeIndex: targetIndex - 1 } : {}),
+                    ...selfReview.metadata
+                  }
                 },
                 signature
               )
             });
 
-            if (input.action === "reject") {
+            if (isReturnToPrevious) {
+              const prevIdx = targetIndex - 1;
+              nodes[prevIdx] = { ...nodes[prevIdx]!, approvedRoleKeys: [] };
+              nodes[targetIndex] = { ...nodes[targetIndex]!, approvedRoleKeys: [] };
+              nextNodeIndex = prevIdx;
+            } else if (input.action === "reject") {
               nextStatus = "rejected";
               nextRoundStatus = "rejected";
               rejectedAt = now;
             } else {
               node.approvedRoleKeys = [review.identity.approvedRoleKey];
-              if (!activeApprovalNodeIndexes(nodes, round.currentNodeIndex).length) {
+              const isComplete = parallel
+                ? !activeApprovalNodeIndexes(nodes, round.currentNodeIndex).length
+                : targetIndex + 1 >= nodes.length;
+              if (!isComplete) {
+                if (!parallel) nextNodeIndex = targetIndex + 1;
+              } else {
+                if (!parallel) nextNodeIndex = nodes.length;
                 // Final approval: re-verify dual caps under RegisteredPrincipalContributorLock
                 const originId =
                   row.originKind === "approved_disbursement"
@@ -900,6 +929,7 @@ export class OutboundLoanWriteOffService {
             where: { id: round.id },
             data: {
               status: nextRoundStatus,
+              currentNodeIndex: nextNodeIndex,
               frozenNodes: nodes as unknown as Prisma.InputJsonValue
             }
           });
@@ -1037,15 +1067,16 @@ export class OutboundLoanWriteOffService {
       where: { id: row.approvalInstanceId },
       select: { id: true, frozenNodes: true, currentNodeIndex: true }
     });
-    if (round && isParallelApprovalRound(round.frozenNodes)) {
-      for (const idx of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
+    if (round && Array.isArray(round.frozenNodes)) {
+      const nodes = round.frozenNodes as FrozenApprovalNode[];
+      for (let idx = 0; idx < nodes.length; idx++) {
         const match = await resolveOutboundLoanWriteOffReviewIdentity(
           tx,
           actorId,
           row.projectId,
           round.id,
           idx,
-          round.frozenNodes[idx] as FrozenApprovalNode
+          { ...nodes[idx]!, approvedRoleKeys: [] }
         );
         if (match) return;
       }
@@ -1098,15 +1129,19 @@ export class OutboundLoanWriteOffService {
           }
         });
       }
-      if (row.status === "approval_pending" && isParallelApprovalRound(round.frozenNodes)) {
-        for (const idx of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
+      if (
+        row.status === "approval_pending" &&
+        (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes))
+      ) {
+        const nodes = round.frozenNodes as FrozenApprovalNode[];
+        for (const idx of activeApprovalNodeIndexes(nodes, round.currentNodeIndex)) {
           const review = await resolveOutboundLoanWriteOffReviewIdentity(
             tx,
             actorId,
             row.projectId,
             round.id,
             idx,
-            round.frozenNodes[idx] as FrozenApprovalNode
+            nodes[idx]!
           );
           if (
             review &&

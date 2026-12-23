@@ -29,7 +29,9 @@ const idFor = (...coordinates: string[]) => auditDutyNoticeId(KIND, ...coordinat
 type PendingPayment = Pick<PaymentRequest, "id" | "projectId" | "code" | "status">;
 
 function opensApprovalNode(transition: ApprovalActionLog, roundId: string) {
-  return transition.approvalInstanceId === roundId && (transition.action === "reject_previous" ||
+  return transition.approvalInstanceId === roundId && (
+    transition.action === "reject_previous" ||
+    transition.action === "return_to_previous" ||
     (transition.action === "approve" && Boolean(transition.signatureVersionIdSnapshot) && Boolean(transition.signatureFileIdSnapshot) &&
       /^[a-f0-9]{64}$/iu.test(transition.signatureSha256Snapshot ?? "")));
 }

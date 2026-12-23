@@ -68,41 +68,41 @@ const OR_GLOBAL = (name: string, ...roleKeys: RoleKey[]): RouteNodeDefinition =>
 
 const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
   material_purchase: [
+    PROJECT("项目经理", "project_manager"),
     GLOBAL("物资主管", "material_director"),
     GLOBAL("合同部主管", "contract_director"),
-    PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ],
   equipment_rental: [
+    PROJECT("项目经理", "project_manager"),
     GLOBAL("物资主管", "material_director"),
     GLOBAL("合同部主管", "contract_director"),
-    PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ],
   labor_subcontract: [
+    PROJECT("项目经理", "project_manager"),
     UNIQUE_PROJECT("所属项目总工", "engineering_director"),
     GLOBAL("合同部主管", "contract_director"),
-    PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ],
   professional_subcontract: [
+    PROJECT("项目经理", "project_manager"),
     UNIQUE_PROJECT("所属项目总工", "engineering_director"),
     GLOBAL("合同部主管", "contract_director"),
-    PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ],
   generic_contract: [
+    PROJECT("项目经理", "project_manager"),
     GLOBAL("综合部主管", "comprehensive_director"),
     GLOBAL("合同部主管", "contract_director"),
-    PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
@@ -111,8 +111,8 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
 
 const SUPPORTED_CONTRACT_TYPES = new Set<string>(Object.keys(NEW_CONTRACT_ROUTE));
 const CONTRACT_CHANGE_ROUTE: RouteNodeDefinition[] = [
-  GLOBAL("合同部主管", "contract_director"),
   PROJECT("项目经理", "project_manager"),
+  GLOBAL("合同部主管", "contract_director"),
   GLOBAL("财务主管", "finance_director"),
   GLOBAL("副总经理", "deputy_general_manager"),
   OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
@@ -218,8 +218,15 @@ export class ContractApprovalRouteService {
     tx: Prisma.TransactionClient,
     lockedContract: LockedNewContractRouteInput,
     applicantUserId: string,
-    parallel = false
+    modeOrParallel: boolean | "serial" | "parallel" = false
   ): Promise<FrozenNewContractApprovalNode[]> {
+    const versionedMode =
+      modeOrParallel === true
+        ? "parallel"
+        : modeOrParallel === "serial" || modeOrParallel === "parallel"
+          ? modeOrParallel
+          : null;
+    const relaxCandidateConfig = versionedMode !== null;
     const persistedType = lockedContract.contractTypeKey?.trim() ?? "";
     const contractTypeKey =
       persistedType === "other" ||
@@ -290,7 +297,7 @@ export class ContractApprovalRouteService {
     const route = NEW_CONTRACT_ROUTE[contractTypeKey as NewContractTypeKey];
     return route.map((definition) => {
       const sourceRows = definition.source === "global" ? globalCandidates : projectCandidates;
-      if (definition.source === "unique_project" && !parallel) {
+      if (definition.source === "unique_project" && !relaxCandidateConfig) {
         const allActiveCandidates = stableUnique(
           sourceRows
             .filter((row) => row.roleKey === definition.roleKeys[0])
@@ -316,7 +323,7 @@ export class ContractApprovalRouteService {
         definition.roleKeys.flatMap((roleKey) => candidateUserIdsByRole[roleKey] ?? [])
       );
 
-      if (candidateUserIds.length === 0 && !parallel) {
+      if (candidateUserIds.length === 0 && !relaxCandidateConfig) {
         if (definition.roleKeys.length > 1) {
           throw new BadRequestException("董事长或总经理没有可审批本合同的人员，请先完善岗位配置");
         }
@@ -324,7 +331,7 @@ export class ContractApprovalRouteService {
       }
 
       return {
-        ...(parallel ? { protocolVersion: 1, executionMode: "parallel", approvedRoleKeys: [] } : {}),
+        ...(versionedMode ? { protocolVersion: 1, executionMode: versionedMode, approvedRoleKeys: [] } : {}),
         name: definition.name,
         mode: "any" as const,
         roleKeys: [...definition.roleKeys],

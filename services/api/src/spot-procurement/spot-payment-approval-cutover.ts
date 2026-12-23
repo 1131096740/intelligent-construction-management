@@ -7,7 +7,8 @@ import {
 import {
   activeApprovalNodeIndexes,
   hasVersionedApprovalNodes,
-  isParallelApprovalRound
+  isParallelApprovalRound,
+  isSerialApprovalRound
 } from "../approval/parallel-approval-protocol";
 import {
   paymentApprovalNodes,
@@ -87,7 +88,8 @@ export function planSpotPaymentApprovalCutover({
     ? expectedVariants.find((variant) => variant.length === frozenNodes.length)
     : undefined;
   if (!Array.isArray(frozenNodes) || !expected ||
-      hasVersionedApprovalNodes(frozenNodes)) {
+      hasVersionedApprovalNodes(frozenNodes) ||
+      isSerialApprovalRound(frozenNodes)) {
     return blocked("unsupported_frozen_nodes");
   }
   if (!Number.isInteger(currentNodeIndex) || currentNodeIndex < 0 ||

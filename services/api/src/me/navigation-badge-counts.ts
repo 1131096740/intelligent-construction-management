@@ -11,6 +11,7 @@ const TARGET_PATH_PREFIX_TO_NAV: ReadonlyArray<readonly [prefix: string, navPath
   ["/合同工作台/已签补录", "/合同工作台/已签补录"],
   ["/合同工作台/表外对上", "/合同工作台"],
   ["/合同工作台", "/合同工作台"],
+  ["/合同管理/老项目旧欠抵扣", "/合同管理/老项目旧欠抵扣"],
   ["/合同管理", "/合同工作台"],
   ["/contracts", "/合同工作台"],
   ["/历史合同接管", "/历史合同接管"],
@@ -108,7 +109,7 @@ const BUSINESS_TYPE_TO_NAV: Readonly<Record<string, string>> = {
   fund_advance_receipt: "/资金账户",
   non_operating_income: "/资金账户",
   company_pool_receipt: "/资金账户",
-  contract_legacy_debt_offset: "/合同管理",
+  contract_legacy_debt_offset: "/合同管理/老项目旧欠抵扣",
   principal_repayment_backfill: "/资金账户",
   bank_fee_registration: "/资金账户",
   public_cash_handover: "/资金账户",
@@ -178,26 +179,25 @@ export function resolveSidebarRouteForWorkItem(
 }
 
 /**
- * 基于全量未截断待办计算左侧导航红点计数，仅保留 > 0 的路径键。
- * - `"/首页"` = 全量 `pending.length`
- * - `"/审批中心"` = 全量 `pendingApproval.length`
- * - 各业务工作台 = 该工作台对应的全量 `pending` 条数
+ * 基于全量未截断待办计算左侧导航红点计数，仅保留两个完全互斥、不重复统计的入口：
+ * - `"/审批中心"` = 待我审批 + 待我复核条数（`pendingApproval.length`）
+ * - `"/首页"` = 仅非审批类待办条数（剔除 `actionGroup === "approval" || actionGroup === "review"` 后的数量）
+ * 彻底清空其余 20+ 个业务工作台菜单上的重复红点，省略值为 0 的键。
  */
 export function computeNavBadgeCounts(
   pending: readonly WorkItem[],
   pendingApproval: readonly WorkItem[]
 ): Record<string, number> {
   const counts: Record<string, number> = {};
-  if (pending.length > 0) {
-    counts["/首页"] = pending.length;
+  const nonApprovalPendingCount = pending.filter((item) => {
+    const group = item.actionGroup ?? workItemActionGroup(item);
+    return group !== "approval" && group !== "review";
+  }).length;
+  if (nonApprovalPendingCount > 0) {
+    counts["/首页"] = nonApprovalPendingCount;
   }
   if (pendingApproval.length > 0) {
     counts["/审批中心"] = pendingApproval.length;
-  }
-  for (const item of pending) {
-    const navPath = resolveSidebarRouteForWorkItem(item);
-    if (!navPath || navPath === "/首页" || navPath === "/审批中心") continue;
-    counts[navPath] = (counts[navPath] ?? 0) + 1;
   }
   return counts;
 }

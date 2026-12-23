@@ -6,7 +6,7 @@ import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import type { FrozenApprovalNode } from "../approval/approval-review-identity";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { PrismaService } from "../database/prisma.service";
 import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { currentFundCompanyRoles } from "./fund-account-duty";
@@ -69,10 +69,12 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
 
   async queueReview(tx: Tx, row: RegisteredPrincipalReturnApplication, actorId: string) {
     const round = await tx.approvalInstance.findUnique({ where: {id: row.approvalInstanceId} });
-    if (!round || row.status !== "pending" || round.status !== "approval_pending" ||
-        round.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE || round.businessId !== row.id || !isParallelApprovalRound(round.frozenNodes)) return;
-    for (const nodeIndex of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
-      const node = round.frozenNodes[nodeIndex] as FrozenApprovalNode;
+    if (!round || row.status !== "pending" || !["in_progress", "approval_pending"].includes(round.status) ||
+        round.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE || round.businessId !== row.id ||
+        (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) return;
+    const nodes = round.frozenNodes as unknown[];
+    for (const nodeIndex of activeApprovalNodeIndexes(nodes, round.currentNodeIndex)) {
+      const node = nodes[nodeIndex] as FrozenApprovalNode;
       const now = new Date();
       const [holders, delegates] = await Promise.all([
         this.assigned(tx, node.roleKeys as string[], row.projectId),
@@ -211,9 +213,10 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
       const payable = await principalReturnPrimaryDutyScopeKeys(tx, recipientId, roles);
       return payable.some(scope => scope !== "public_cash") ? "登记实际归还" : null;
     }
-    if (row.status !== "pending" || round.status !== "approval_pending" || !isParallelApprovalRound(round.frozenNodes) ||
+    if (row.status !== "pending" || !["in_progress", "approval_pending"].includes(round.status) ||
+        (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) ||
         !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(duty.nodeIndex)) return null;
-    const node = round.frozenNodes[duty.nodeIndex] as FrozenApprovalNode;
+    const node = (round.frozenNodes as unknown[])[duty.nodeIndex] as FrozenApprovalNode;
     const review = await resolvePrincipalReturnReviewIdentity(tx, recipientId, row.projectId, round.id, duty.nodeIndex, node);
     if (!review || (row.createdByUserId === recipientId && review.identity.viaAssignment)) return null;
     return typeof node.name === "string" ? node.name : "本金归还审批";

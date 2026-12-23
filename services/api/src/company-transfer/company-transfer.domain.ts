@@ -23,7 +23,7 @@ export function companyTransferV2Duties() {
   return duties.map((duty) => ({
     ...duty,
     protocolVersion: 1,
-    executionMode: "parallel",
+    executionMode: "serial",
     mode: "any",
     approvedRoleKeys: [] as RoleKey[],
     roleScopesByRole: Object.fromEntries(duty.roleKeys.map((role) => [role, "global"]))

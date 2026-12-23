@@ -36,8 +36,8 @@ const MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
 const MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
 const MAX_SETTLEMENT_TEMPLATE_ROWS = 1_000;
 const MAX_SETTLEMENT_TEMPLATE_COLUMNS = 100;
-const GOVERNANCE_ROLES = ["contract_director", "super_admin"] as const;
-const GOVERNANCE_READ_ROLES = ["contract_director", "super_admin", "chairman"] as const;
+const GOVERNANCE_ROLES = ["contract_director"] as const;
+const GOVERNANCE_READ_ROLES = ["contract_director", "chairman"] as const;
 const AMOUNT_ROLE_LABELS: Record<string, string> = {
   included: "合同计价金额",
   reference: "参考价",

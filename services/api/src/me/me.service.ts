@@ -33,7 +33,7 @@ import { generalRequestWorkItems } from "../general-procurement/general-procurem
 import { rejectedApprovalCorrectionWorkItems } from "./rejected-approval-work-items";
 import { generalRequestActor } from "../general-procurement/general-procurement-request-access";
 import {scopedSpotDutyNodeIndexes, SPOT_APPROVAL_DUTY_RESOURCE} from "../approval/spot-approval-duty-access";
-import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isApprovalDutyComplete, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isApprovalDutyComplete, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import {companyTransferWorkItems} from "../company-transfer/company-transfer-workitems";
 import {contractHandlingWorkItems} from "../contract-ledger/contract-handling-workitems";
 import { addContractRelationshipSummaries } from "../contract-ledger/contract-relationship-summary";
@@ -445,6 +445,8 @@ const RELEVANT_APPROVAL_TYPES = [
 
 const activeTakeoverStatuses = [
   "draft",
+  "pending_cashier",
+  "pending_finance_review",
   "pending_finance",
   "pending_review",
   "confirmed",
@@ -1378,12 +1380,26 @@ export class MeService {
           }
         ),
         () => this.contractTakeoverWorkItems(
-          this.projectIdsFor(scopes, ["contract.takeover.finance_facts.confirm"]),
-          ["pending_finance"],
+          scopes
+            .filter((scope) => scope.roleKeys.includes("finance_staff"))
+            .map((scope) => scope.projectId),
+          ["pending_cashier"],
           projectNameById,
-          "财务核对期初",
-          "核对期初金额",
-          "primary"
+          "出纳填期初已付",
+          "核实并填写期初已付/已收金额",
+          "primary",
+          {},
+          { idPrefix: "takeover-cashier" }
+        ),
+        () => this.contractTakeoverWorkItems(
+          scopes
+            .filter((scope) => scope.roleKeys.includes("finance_director"))
+            .map((scope) => scope.projectId),
+          ["pending_finance_review", "pending_finance"],
+          projectNameById,
+          "财务主管复核期初",
+          "复核合同及出纳填报的期初金额",
+          "warning"
         ),
         () => this.contractTakeoverWorkItems(
           this.projectIdsFor(scopes, ["contract.archive.confirm"]),
@@ -2847,7 +2863,11 @@ export class MeService {
     );
     const isReviewTakeover =
       tone !== "danger" &&
-      (statuses.includes("pending_finance") || statuses.includes("pending_review"));
+      (statuses.includes("pending_finance_review") ||
+        statuses.includes("pending_finance") ||
+        statuses.includes("pending_review"));
+    const isCashierFillTakeover =
+      tone !== "danger" && statuses.includes("pending_cashier") && !isReviewTakeover;
 
     return visibleTakeovers.map((takeover) => {
       const contract = contractById.get(takeover.contractId);
@@ -2860,7 +2880,11 @@ export class MeService {
       return {
         id: `${options.idPrefix ?? "takeover"}:${takeover.id}`,
         type: tone === "danger" ? "blocker" : "contract_takeover",
-        ...(isReviewTakeover ? { actionGroup: "review" as const } : {}),
+        ...(isReviewTakeover
+          ? { actionGroup: "review" as const }
+          : isCashierFillTakeover
+            ? { actionGroup: "supplement" as const }
+            : {}),
         projectId: takeover.projectId,
         businessType: "contract_takeover",
         businessId: takeover.id,
@@ -2893,7 +2917,7 @@ export class MeService {
       where: {
         projectId: { in: projectIds },
         createdByUserId: userId,
-        takeoverStatus: { in: ["pending_finance", "pending_review"] }
+        takeoverStatus: { in: ["pending_cashier", "pending_finance_review", "pending_finance", "pending_review"] }
       },
       orderBy: { updatedAt: "desc" },
       take: 30,
@@ -2936,7 +2960,10 @@ export class MeService {
     return takeovers.map((takeover) => {
       const contract = contractById.get(takeover.contractId);
       const version = versionById.get(takeover.contractVersionId);
-      const isPendingFinance = takeover.takeoverStatus === "pending_finance";
+      const isPendingCashier = takeover.takeoverStatus === "pending_cashier";
+      const isPendingFinance =
+        takeover.takeoverStatus === "pending_finance_review" ||
+        takeover.takeoverStatus === "pending_finance";
       return {
         id: `takeover-started:${takeover.id}`,
         type: "contract_takeover",
@@ -2948,16 +2975,22 @@ export class MeService {
         projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
         businessCode: contract?.code ?? contract?.temporaryCode ?? takeover.contractId,
         amountText: this.amountText(version?.amountCents ?? 0n),
-        currentNode: isPendingFinance ? "待财务核对" : "待主管复核",
+        currentNode: isPendingCashier
+          ? "待出纳填期初已付"
+          : isPendingFinance
+            ? "待财务主管复核"
+            : "待合同主管复核",
         [workItemNoticeAt]: takeover.updatedAt,
         stayedText: this.stayedText(takeover.updatedAt),
-        nextAction: isPendingFinance
-          ? "等待财务核对期初金额"
-          : takeover.historicalBalanceConfirmedAt
-            ? "财务已核，等待合同部主管复核归档"
-            : "等待合同部主管复核归档",
+        nextAction: isPendingCashier
+          ? "等待出纳填写期初已付/已收金额"
+          : isPendingFinance
+            ? "等待财务主管复核期初金额"
+            : takeover.historicalBalanceConfirmedAt
+              ? "财务已核，等待合同部主管复核归档"
+              : "等待合同部主管复核归档",
         targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeover.id)}`,
-        tone: isPendingFinance ? "primary" : "warning",
+        tone: isPendingCashier || isPendingFinance ? "primary" : "warning",
         canHandle: false
       };
     });
@@ -5540,7 +5573,7 @@ export class MeService {
     projectId: string | null, userId: string, actors: Map<string | null, Promise<ApprovalActorRoleScopes | null>>) {
     if (!Array.isArray(instance.frozenNodes)) return [];
     const nodes: unknown[] = instance.frozenNodes;
-    const parallel = isParallelApprovalRound(nodes);
+    const usesScopeProtocol = isParallelApprovalRound(nodes) || isSerialApprovalRound(nodes);
     let actor = actors.get(projectId);
     if (!actor) {
       actor = generalRequestActor(this.prisma, new ProjectVisibilityService(this.prisma), userId, projectId).catch(error => {
@@ -5554,7 +5587,7 @@ export class MeService {
     return activeApprovalNodeIndexes(nodes, instance.currentNodeIndex).filter(index => {
       const node = nodes[index];
       if (!node || typeof node !== "object" || Array.isArray(node)) return false;
-      if (parallel) return Boolean(resolveExpenseParallelDutyIdentity({ node, actorUserId: userId, actorRoleScopes: scopes }));
+      if (usesScopeProtocol) return Boolean(resolveExpenseParallelDutyIdentity({ node, actorUserId: userId, actorRoleScopes: scopes }));
       const identity = resolveApprovalReviewIdentity({
         node, actorUserId: userId, actorRoleKeys: [...scopes.globalRoleKeys, ...scopes.projectRoleKeys], actorRoleScopes: scopes
       });
@@ -5976,12 +6009,13 @@ export class MeService {
     return indexes.length && Array.isArray(instance.frozenNodes) ? instance.frozenNodes[indexes[0]] as ApprovalNode : null;
   }
 
-  /** 并联合同履约职责：被委托人可能不持有冻结岗位，按全局委托解析其当前可办节点。 */
+  /** 并联/串联V2合同履约职责：被委托人可能不持有冻结岗位，按全局委托解析其当前可办节点。 */
   private async scopedContractDutyNode(instance: {businessType: string; status: string; frozenNodes: unknown; currentNodeIndex: number},
     projectId: string | undefined, userId: string, evaluatedAt = new Date(), delegatorCache?: DelegatorTodoCache): Promise<ApprovalNode | null> {
-    if (instance.businessType !== "contract_work_completion" || !projectId || !isParallelApprovalRound(instance.frozenNodes)) return null;
+    if (instance.businessType !== "contract_work_completion" || !projectId ||
+        (!isParallelApprovalRound(instance.frozenNodes) && !isSerialApprovalRound(instance.frozenNodes))) return null;
     for (const index of activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)) {
-      const node = instance.frozenNodes[index] as ApprovalNode;
+      const node = (instance.frozenNodes as unknown[])[index] as ApprovalNode;
       if (await this.hasDelegatedApprovalTodo(userId, projectId, node, evaluatedAt, delegatorCache)) return node;
     }
     return null;
@@ -5992,7 +6026,7 @@ export class MeService {
     const nodes = instance.frozenNodes;
     const snapshot = contractRoundSubmissionSnapshot(nodes);
     if (!detail.projectId || version?.status !== "in_approval" || instance.flowType !== "contract.approve" ||
-        !isParallelApprovalRound(nodes) || snapshot?.contractVersionId !== instance.businessId ||
+        (!isParallelApprovalRound(nodes) && !isSerialApprovalRound(nodes)) || snapshot?.contractVersionId !== instance.businessId ||
         snapshot.documentContentRevision !== version.documentContentRevision ||
         snapshot.documentContentFingerprint !== version.documentContentFingerprint) return null;
 
@@ -6004,7 +6038,7 @@ export class MeService {
     const selfReview = instance.applicantUserId === userId || originators.includes(userId);
     for (const index of activeApprovalNodeIndexes(nodes, instance.currentNodeIndex)) {
       const identity = await contractParallelDutyIdentity(this.prisma, instance, detail.projectId, userId, index, false);
-      if (identity && (!selfReview || identity.representedUserId === userId)) return nodes[index] as ApprovalNode;
+      if (identity && (!selfReview || identity.representedUserId === userId)) return (nodes as unknown[])[index] as ApprovalNode;
     }
     return null;
   }
@@ -6442,6 +6476,7 @@ export class MeService {
       approve: "同意",
       reject: "驳回",
       reject_previous: "退回上一步",
+      return_to_previous: "退回上一节点",
       return_to_applicant: "退回申请人",
       transfer: "转审",
       delegate: "委托",

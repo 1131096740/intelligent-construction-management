@@ -6,7 +6,7 @@ import { lockApprovalReviewRow } from "../approval/approval-review-lock";
 import { resolveContractOriginators } from "./contract-originators";
 import { finalApprovalEvidence } from "../approval/approval-evidence";
 import { verifyApprovalSignatureSnapshot } from "../approval/approval-signature-snapshot";
-import { hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { hasVersionedApprovalNodes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import type { PrismaService } from "../database/prisma.service";
 import type { FileService } from "../file/file.service";
 import type { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
@@ -197,7 +197,7 @@ async function inspectRound(
   if (expected && (id !== expected.approvalInstanceId || updatedAt.getTime() !== expected.approvalUpdatedAt.getTime())) {
     throw cutoverConflict();
   }
-  if (!Array.isArray(frozenNodes) || !frozenNodes.length || hasVersionedApprovalNodes(frozenNodes)) {
+  if (!Array.isArray(frozenNodes) || !frozenNodes.length || hasVersionedApprovalNodes(frozenNodes) || isSerialApprovalRound(frozenNodes)) {
     return blocked("unsupported_frozen_nodes");
   }
   if (!Number.isInteger(currentNodeIndex) || currentNodeIndex < 0 || currentNodeIndex >= frozenNodes.length) {

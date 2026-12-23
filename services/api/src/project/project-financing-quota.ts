@@ -19,7 +19,7 @@ import type { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-
 import {
   assertProjectFinancingQuotaApprovalLifecycle,
   indexProjectFinancingQuotaApprovalInstances,
-  PROJECT_FINANCING_QUOTA_PARALLEL_APPROVAL_NODES
+  PROJECT_FINANCING_QUOTA_SERIAL_APPROVAL_NODES
 } from "./project-financing-quota-approval";
 import {
   loadActorRoleKeys,
@@ -179,7 +179,7 @@ export async function requestProjectFinancingQuota(
           status: "in_progress",
           currentNodeIndex: 0,
           frozenNodes:
-            PROJECT_FINANCING_QUOTA_PARALLEL_APPROVAL_NODES as unknown as Prisma.InputJsonValue,
+            PROJECT_FINANCING_QUOTA_SERIAL_APPROVAL_NODES as unknown as Prisma.InputJsonValue,
           applicantUserId: actorUserId
         }
       });

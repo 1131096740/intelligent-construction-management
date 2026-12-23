@@ -28,7 +28,7 @@ export interface TemporaryAdvanceParallelFrozenNode {
   mode: ApprovalNodeMode;
   roleKeys: RoleKey[];
   protocolVersion: 1;
-  executionMode: "parallel";
+  executionMode: "parallel" | "serial";
   approvedRoleKeys: string[];
 }
 
@@ -61,6 +61,19 @@ export function buildParallelTemporaryAdvanceNodes(
     roleKeys: [...node.roleKeys],
     protocolVersion: 1 as const,
     executionMode: "parallel" as const,
+    approvedRoleKeys: []
+  }));
+}
+
+export function buildSerialTemporaryAdvanceNodes(
+  nodes: readonly { name: string; mode: ApprovalNodeMode; roleKeys: readonly RoleKey[] }[]
+): TemporaryAdvanceParallelFrozenNode[] {
+  return nodes.map((node) => ({
+    name: node.name,
+    mode: node.mode,
+    roleKeys: [...node.roleKeys],
+    protocolVersion: 1 as const,
+    executionMode: "serial" as const,
     approvedRoleKeys: []
   }));
 }

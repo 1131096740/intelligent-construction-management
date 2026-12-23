@@ -3308,7 +3308,7 @@ describe("MeService takeover handover continuation", () => {
       projectMember: {
         findMany: jest.fn().mockResolvedValue([
           { projectId: "project-1", positionKey: "contract_staff" },
-          { projectId: "project-1", positionKey: "finance_accountant" }
+          { projectId: "project-1", positionKey: "finance_director" }
         ])
       },
       project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "一号项目" }]) },
@@ -3371,7 +3371,7 @@ describe("MeService takeover handover continuation", () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: "takeover-started:tk-started-1",
-          currentNode: "待财务核对",
+          currentNode: "待财务主管复核",
           targetPath: "/历史合同接管?takeoverId=tk-started-1",
           contractRelationshipLabel: "表内（我方签约）"
         })
@@ -4029,11 +4029,8 @@ describe("MeService takeover handover continuation", () => {
       handledByMeTotal: 0
     });
     expect(result.navBadgeCounts).toEqual({
-      "/首页": 37,
-      "/审批中心": 36,
-      "/付款工作台": 35,
-      "/历史合同接管": 1,
-      "/费用与报销工作台": 1
+      "/首页": 1,
+      "/审批中心": 36
     });
   });
 
@@ -4340,14 +4337,14 @@ describe("MeService takeover handover continuation", () => {
     const fdFunds = await service.getFundsPendingWorkItems("u-fd");
     expect(fdHome.queues.pending.map((item) => item.id)).toEqual(["principal-repayment-backfill:prbf-pending-1:pending_review:1"]);
     expect(fdHome.groups?.find((g) => g.key === "review")?.count).toBe(1);
-    expect(fdHome.navBadgeCounts).toMatchObject({ "/首页": 1, "/审批中心": 1, "/资金账户": 1 });
+    expect(fdHome.navBadgeCounts).toEqual({ "/审批中心": 1 });
     expect(fdFunds.map((item) => item.id)).toEqual(["principal-repayment-backfill:prbf-pending-1:pending_review:1"]);
 
     const cashierHome = await service.getWorkItems("u-cashier");
     const cashierFunds = await service.getFundsPendingWorkItems("u-cashier");
     expect(cashierHome.queues.pending.map((item) => item.id)).toEqual(["principal-repayment-backfill:prbf-returned-1:returned:2"]);
     expect(cashierHome.groups?.find((g) => g.key === "supplement")?.count).toBe(1);
-    expect(cashierHome.navBadgeCounts).toMatchObject({ "/首页": 1, "/资金账户": 1 });
+    expect(cashierHome.navBadgeCounts).toEqual({ "/首页": 1 });
     expect(cashierHome.navBadgeCounts?.["/审批中心"]).toBeUndefined();
     expect(cashierFunds.map((item) => item.id)).toEqual(["principal-repayment-backfill:prbf-returned-1:returned:2"]);
 

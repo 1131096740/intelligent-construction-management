@@ -465,38 +465,81 @@ const correction = source("takeover_correction", "历史接管更正复核", "co
     projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "responsibleUserId"), str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史合同更正", roles: [role], pending: str(row, "status") === "submitted" && str(takeover, "takeoverStatus") === "confirmed", approved: ["applied", "confirmed"].includes(str(row, "status")), participants: people(str(row, "reviewedByUserId"), str(row, "appliedByUserId"), str(row, "responsibleUserId")), history: event(row, "reviewedByUserId", "reviewedAt", str(row, "status") === "rejected" ? "更正驳回" : "更正复核通过", "reviewComment")
   });
 }, { submittedAt: { not: null }, status: "submitted" });
-const takeover = source("takeover_review", "历史合同接管复核", "contractTakeover", { OR: [{ submittedAt: { not: null } }, { takeoverStatus: { in: ["pending_finance", "pending_review"] } }] }, async (db, row, identity) => {
+const takeover = source("takeover_review", "历史合同接管复核", "contractTakeover", { OR: [{ submittedAt: { not: null } }, { takeoverStatus: { in: ["pending_cashier", "pending_finance_review", "pending_finance", "pending_review"] } }] }, async (db, row, identity) => {
   const state = str(row, "takeoverStatus");
-  if (!date(row, "submittedAt") && !["pending_finance", "pending_review"].includes(state))
+  if (!date(row, "submittedAt") && !["pending_cashier", "pending_finance_review", "pending_finance", "pending_review"].includes(state))
     return null;
   const contract = await get(db, "contract", str(row, "contractId"));
-  const hasFinanceStage = state === "pending_finance" || Boolean(date(row, "historicalBalanceConfirmedAt"));
+  const cashierFilledAt = date(row, "cashierFilledAt");
+  const cashierFilledByUserId = str(row, "cashierFilledByUserId");
+  const financeConfirmedAt = date(row, "historicalBalanceConfirmedAt");
+  const financeConfirmedByUserId = str(row, "historicalBalanceConfirmedByUserId");
+  const isNew4Step = ["pending_cashier", "pending_finance_review"].includes(state) || Boolean(cashierFilledAt);
+  const hasFinanceStage = isNew4Step || state === "pending_finance" || Boolean(financeConfirmedAt);
+  const pendingStates = ["pending_cashier", "pending_finance_review", "pending_finance", "pending_review"];
+  const currentRoles: RoleKey[] =
+    state === "pending_cashier" ? ["finance_staff"]
+      : ["pending_finance_review", "pending_finance"].includes(state) ? ["finance_director"]
+      : ["contract_director"];
   const result = one(row, identity, {
     projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "responsibleUserId"), str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史接管",
-    roles: state === "pending_finance" ? ["finance_director"] : ["contract_director"],
-    pending: ["pending_finance", "pending_review"].includes(state), approved: state === "confirmed", cancelled: state === "abandoned",
-    participants: people(str(row, "responsibleUserId"), str(row, "historicalBalanceConfirmedByUserId"), str(row, "confirmedByUserId")),
+    roles: currentRoles,
+    pending: pendingStates.includes(state), approved: state === "confirmed", cancelled: state === "abandoned",
+    participants: people(str(row, "responsibleUserId"), cashierFilledByUserId, financeConfirmedByUserId, str(row, "confirmedByUserId")),
     history: mergeHistory(
-      [...event(row, "historicalBalanceConfirmedByUserId", "historicalBalanceConfirmedAt", "财务核对确认"), ...event(row, "confirmedByUserId", "confirmedAt", "接管确认", "reviewComment")],
-      await auditHistory(db, "contract_takeover", str(row, "id"), { "contract_takeover.finance_confirm": "财务核对确认", "contract_takeover.confirm": "接管确认", "contract_takeover.return_for_supplement": "退回补充" })
+      [
+        ...event(row, "cashierFilledByUserId", "cashierFilledAt", "出纳填报期初已付", "cashierNote"),
+        ...event(row, "historicalBalanceConfirmedByUserId", "historicalBalanceConfirmedAt", "财务主管复核通过", "financeReviewNote"),
+        ...event(row, "confirmedByUserId", "confirmedAt", "合同部主管复核归档", "reviewComment")
+      ],
+      await auditHistory(db, "contract_takeover", str(row, "id"), {
+        "contract_takeover.cashier_submit": "出纳填报期初已付",
+        "contract_takeover.cashier_reject": "出纳退回合同员",
+        "contract_takeover.finance_confirm": "财务主管复核通过",
+        "contract_takeover.finance_reject": "财务主管退回",
+        "contract_takeover.confirm": "合同部主管复核归档",
+        "contract_takeover.return_for_supplement": "退回补充"
+      })
     )
   });
-  if (hasFinanceStage) {
-    const financeDone = state !== "pending_finance" && Boolean(date(row, "historicalBalanceConfirmedAt"));
+  if (isNew4Step) {
+    const cashierDone = state !== "pending_cashier" && (Boolean(cashierFilledAt) || ["pending_finance_review", "pending_review", "confirmed"].includes(state));
+    const financeDone = !["pending_cashier", "pending_finance_review"].includes(state) && (Boolean(financeConfirmedAt) || ["pending_review", "confirmed"].includes(state));
     result.nodes = [
       {
-        name: "财务核对", roleKeys: ["finance_director"], scope: "global_or_project",
+        name: "出纳填期初已付", roleKeys: ["finance_staff"], scope: "global",
+        status: cashierDone ? "已通过" : state === "pending_cashier" ? "处理中" : state === "needs_supplement" ? "已驳回" : "未执行"
+      },
+      {
+        name: "财务主管复核", roleKeys: ["finance_director"], scope: "global",
+        status: financeDone ? "已通过" : state === "pending_finance_review" ? "处理中" : cashierDone && state === "needs_supplement" ? "已驳回" : state === "pending_cashier" ? "未开始" : "未执行"
+      },
+      {
+        name: "合同部主管复核并归档", roleKeys: ["contract_director"], scope: "global_or_project",
+        status: state === "confirmed" ? "已通过" : state === "pending_review" ? "处理中" : financeDone && state === "needs_supplement" ? "已驳回" : ["pending_cashier", "pending_finance_review"].includes(state) ? "未开始" : "未执行"
+      }
+    ];
+    result.currentNodeIndex = state === "confirmed" ? 3 : financeDone ? 2 : cashierDone ? 1 : 0;
+  } else if (hasFinanceStage) {
+    const financeDone = state !== "pending_finance" && Boolean(financeConfirmedAt);
+    result.nodes = [
+      {
+        name: "出纳填期初已付", roleKeys: ["finance_staff"], scope: "global",
         status: financeDone ? "已通过" : state === "pending_finance" ? "处理中" : state === "needs_supplement" ? "已驳回" : "未执行"
       },
       {
-        name: "合同部复核", roleKeys: ["contract_director"], scope: "global_or_project",
+        name: "财务主管复核", roleKeys: ["finance_director"], scope: "global",
+        status: financeDone ? "已通过" : state === "pending_finance" ? "未开始" : state === "needs_supplement" ? "已驳回" : "未执行"
+      },
+      {
+        name: "合同部主管复核并归档", roleKeys: ["contract_director"], scope: "global_or_project",
         status: state === "confirmed" ? "已通过" : state === "pending_review" ? "处理中" : financeDone && state === "needs_supplement" ? "已驳回" : state === "pending_finance" ? "未开始" : "未执行"
       }
     ];
-    result.currentNodeIndex = state === "confirmed" ? 2 : financeDone ? 1 : 0;
+    result.currentNodeIndex = state === "confirmed" ? 3 : financeDone ? 2 : 0;
   }
   return result;
-}, { takeoverStatus: { in: ["pending_finance", "pending_review"] } });
+}, { takeoverStatus: { in: ["pending_cashier", "pending_finance_review", "pending_finance", "pending_review"] } });
 const takeoverBatch = source("takeover_batch_review", "历史接管批次验收", "contractTakeoverBatch", { status: { in: ["drafts_generated", "under_review", "accepted", "limited_accepted", "disputed"] } }, async (db, row, identity) => {
   if (!["drafts_generated", "under_review", "accepted", "limited_accepted", "disputed"].includes(str(row, "status")))
     return null;
@@ -1232,6 +1275,8 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   fundHistoricalReceipt("outbound_loan_backfill", "对外出借补录复核", "outboundLoan", "custodianUserId", { entryMode: "backfill" }),
   fundHistoricalReceipt("outbound_loan_repayment", "对外出借收回本金复核", "outboundLoanRepayment", "custodianUserId"),
   fundHistoricalReceipt("loan_bilateral_offset", "双向显式互抵复核", "loanBilateralOffsetRecord"),
+  fundHistoricalReceipt("contract_legacy_debt_offset", "老项目旧欠抵扣复核", "contractLegacyDebtOffset"),
+  fundHistoricalReceipt("company_pool_receipt", "公司统筹入账复核", "companyPoolReceipt", "custodianUserId"),
   registeredFundTransfer, companyTransferOriginalDebtCorrection,
   externalContractSeal, externalContractArchive,
   contractSignedChange, signedContractSettlement,
@@ -1241,17 +1286,17 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   operatingTakeoverBatch, companyHistoryExpenseBatch,
   seal, contractArchive, settlementArchive, receipt, tax, takeover, takeoverBatch, takeoverSide("contract"), takeoverSide("finance"), correction, abnormal, repayment,
   invoice("no_invoice", "noInvoiceConfirmation", "无票据确认"), invoice("invoice_exception", "invoiceExceptionConfirmation", "票据例外确认"),
-  fact("upstream_fund", "projectUpstreamFundFact", "上游资金信息确认", ["finance_accountant"], "counterpartyName"),
+  fact("upstream_fund", "projectUpstreamFundFact", "上游资金信息确认", ["finance_director"], "counterpartyName"),
   fact("affiliate_contract", "projectAffiliateContractFact", "施工企业合同信息确认", ["contract_director"], "externalContractReference"),
-  fact("affiliate_settlement", "projectAffiliateSettlementFact", "施工企业结算信息确认", ["budget_staff"], "periodLabel"),
-  fact("affiliate_payment", "projectAffiliatePaymentFact", "施工企业付款信息确认", ["finance_accountant"], "externalPaymentReference"),
+  fact("affiliate_settlement", "projectAffiliateSettlementFact", "施工企业结算信息确认", ["contract_director"], "periodLabel"),
+  fact("affiliate_payment", "projectAffiliatePaymentFact", "施工企业付款信息确认", ["finance_director"], "externalPaymentReference"),
   fact("affiliate_company_contract", "projectAffiliateCompanyContract", "挂靠公司合同确认", ["contract_director"], "contractReference"),
-  fact("upstream_settlement", "projectUpstreamSettlement", "上游结算确认", ["budget_staff"], "periodLabel"),
+  fact("upstream_settlement", "projectUpstreamSettlement", "上游结算确认", ["contract_director"], "periodLabel"),
   fact("owner_contract", "projectOwnerContract", "业主主合同确认", ["contract_director"], "contractCode"),
   template("contract_template", "contractBusinessTemplateVersion", "合同模板发布审核", "contractBusinessTemplate", "templateId", ["contract_director"]),
   template("layout_template", "contractLayoutTemplateVersion", "版式模板发布审核", "contractLayoutTemplate", "layoutTemplateId", ["contract_director"]),
   template("standard_clause", "standardClauseVersion", "标准条款发布审核", "standardClause", "clauseId", ["contract_director"]),
-  template("settlement_template", "settlementTemplateVersion", "结算模板发布审核", "settlementTemplate", "settlementTemplateId", ["contract_director", "super_admin"])
+  template("settlement_template", "settlementTemplateVersion", "结算模板发布审核", "settlementTemplate", "settlementTemplateId", ["contract_director"])
 ];
 // SQL identifiers are trusted constants, never derived from the client-provided kind or ID.
 export const INDEPENDENT_REVIEW_LOCK_TABLES = [

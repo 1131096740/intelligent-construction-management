@@ -6,10 +6,10 @@ import {
 } from "../../validation/static-field-validation";
 
 export class ReviewPaymentApprovalDto {
-  @IsIn(["approve", "reject", "reject_previous", "return_to_applicant"], {
+  @IsIn(["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant"], {
     message: "审批决定不正确"
   })
-  decision!: "approve" | "reject" | "reject_previous" | "return_to_applicant";
+  decision!: "approve" | "reject" | "reject_previous" | "return_to_previous" | "return_to_applicant";
 
   @IsRequiredText({
     requiredMessage: "缺少预期付款申请版本",

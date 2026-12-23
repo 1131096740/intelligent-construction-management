@@ -2,8 +2,10 @@ import { IsIn, IsInt, IsString, MaxLength, Min, ValidateIf } from "class-validat
 import { IsMaxUnicodeTextLength, IsOptionalNonBlankText } from "../../validation/static-field-validation";
 
 export class ReviewExpenseClaimDto {
-  @IsIn(["approve", "reject"], { message: "审批决定不正确" })
-  decision!: "approve" | "reject";
+  @IsIn(["approve", "reject", "return_to_applicant", "return_to_previous", "reject_previous"], {
+    message: "审批决定不正确"
+  })
+  decision!: "approve" | "reject" | "return_to_applicant" | "return_to_previous" | "reject_previous";
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsOptionalNonBlankText({ typeMessage: "审批轮次格式不正确", blankMessage: "审批轮次不能为空白" })

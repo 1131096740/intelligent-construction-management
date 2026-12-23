@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { pendingRoleKeysForApprovalNode } from "../approval/approval-node-access";
 import { frozenCandidateUserIds, type FrozenApprovalNode, type FrozenApprovalAssignment } from "../approval/approval-review-identity";
 
@@ -14,7 +15,10 @@ export function employeeDepartureBlockingReasons(userId: string, approvals: Appr
     if (!Array.isArray(row.frozenNodes) || !Number.isInteger(row.currentNodeIndex) || row.currentNodeIndex < 0 || row.currentNodeIndex >= row.frozenNodes.length) {
       reasons.push("存在无法安全核对的审批数据，请先在原业务核实"); break;
     }
-    if (row.frozenNodes.slice(row.currentNodeIndex).some((node) => containsResponsibility(node, userId))) {
+    const remainingNodes = isParallelApprovalRound(row.frozenNodes)
+      ? activeApprovalNodeIndexes(row.frozenNodes, row.currentNodeIndex).map((idx) => (row.frozenNodes as unknown[])[idx])
+      : row.frozenNodes.slice(row.currentNodeIndex);
+    if (remainingNodes.some((node) => containsResponsibility(node, userId))) {
       reasons.push("仍有当前或未来冻结审批任务，请先完成或在原业务交接"); break;
     }
   }
