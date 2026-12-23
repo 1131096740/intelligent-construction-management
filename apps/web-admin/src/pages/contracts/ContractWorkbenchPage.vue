@@ -166,7 +166,7 @@
           :party-a-options="partyAOptions"
           :original-contract="originalContractInfo"
           :version-id="id"
-          :project-locked="Boolean(route.query.originalContractId && projectId)"
+          :project-locked="Boolean(route.query.originalContractId || originalContractInfo || (snapshot && (snapshot.version.changeType !== 'original' || (snapshot.version.versionNo ?? 1) > 1)))"
           :contract-type-locked="Boolean(route.query.originalContractId)"
           mode="new_contract"
           :files="qualificationFiles"

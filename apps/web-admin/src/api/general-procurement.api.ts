@@ -173,7 +173,11 @@ async function mutate<T extends { revision: number }>(id: string, action: "canDe
 }
 export const updateProcurement = (id: string, body: (ProcurementDraft | ProcurementRequestDraft) & { revision: number }) => mutate(id, "canEdit", "draft", body);
 export const submitProcurement = (id: string, revision: number) => mutate(id, "canSubmit", "submission", { revision });
-export const withdrawProcurement = (id: string, revision: number, reason: string) => mutate(id, "canWithdraw", "withdrawal", { revision, reason });
+export const withdrawProcurement = (id: string, revision: number, reason?: string) =>
+  mutate(id, "canWithdraw", "withdrawal", {
+    revision,
+    ...(reason?.trim() ? { reason: reason.trim() } : {})
+  });
 export const reviewProcurement = (id: string, body: { revision: number; expectedNodeIndex?: number; decision: "approve" | "return" | "return_to_previous"; comment?: string; selfReviewReason?: string; confirmationPassword?: string }) => mutate(id, "canReview", "review", body);
 export const archiveProcurement = (id: string, revision: number, fileId: string, note: string) => mutate(id, "canArchive", "archive", { revision, fileId, note });
 export async function uploadProcurementArchive(id: string, file: File, idempotencyKey: string) {

@@ -2518,3 +2518,78 @@ it.each(["reject", "return_to_applicant"] as const)("v2 %s 与新草稿在同事
     expect.objectContaining({id: "approval-1", applicantUserId: "material-1"}), "version-2", 0);
   expect(notifications.queueCorrectionInTransaction.mock.invocationCallOrder[0]).toBeLessThan(notifications.dispatchQueued.mock.invocationCallOrder[0]);
 });
+
+describe("Wave 2: SpotProcurement draft projectId switching", () => {
+  it("allows initial draft to switch projectId, re-verifies target project permission, and updates SpotProcurement.projectId", async () => {
+    const { service, tx } = context("material_staff");
+    tx.$queryRaw
+      .mockResolvedValueOnce([procurement("draft")])
+      .mockResolvedValueOnce([{ ...version("draft"), requestProtocolVersion: 2, draftRevision: 1 }]);
+    (tx.spotProcurementVersion as Record<string, unknown>).findFirst = jest.fn().mockResolvedValue(null);
+    tx.project.findUnique.mockResolvedValue({ id: "project-2", isActive: true, name: "新项目" });
+    tx.spotProcurementLine.findMany.mockResolvedValue([frozenRealFormLine()]);
+    tx.spotProcurementAttachment.findMany.mockResolvedValue([]);
+
+    const result = await service.updateDraft("procurement-1", "material-1", {
+      projectId: "project-2",
+      expectedVersionId: "version-1",
+      expectedDraftRevision: 1,
+      applicationDepartment: "工程部",
+      applicationName: "杨帅",
+      reason: "切换所属项目",
+      lines: [{ materialName: "免烧砖", unit: "块", quantity: "1200" }]
+    });
+
+    expect(result.projectId).toBe("project-2");
+    expect(tx.spotProcurement.update).toHaveBeenCalledWith({
+      where: { id: "procurement-1" },
+      data: { projectId: "project-2" }
+    });
+  });
+
+  it("blocks switching projectId when actor lacks create role on target project", async () => {
+    const { service, tx } = context("material_staff");
+    tx.$queryRaw
+      .mockResolvedValueOnce([procurement("draft")])
+      .mockResolvedValueOnce([{ ...version("draft"), requestProtocolVersion: 2, draftRevision: 1 }]);
+    (tx.spotProcurementVersion as Record<string, unknown>).findFirst = jest.fn().mockResolvedValue(null);
+    tx.project.findUnique.mockResolvedValue({ id: "project-2", isActive: true, name: "无权项目" });
+    tx.projectMember.findMany
+      .mockResolvedValueOnce([{ positionKey: "material_staff" }])
+      .mockResolvedValueOnce([{ positionKey: "employee" }]);
+
+    await expect(
+      service.updateDraft("procurement-1", "material-1", {
+        projectId: "project-2",
+        expectedVersionId: "version-1",
+        expectedDraftRevision: 1,
+        applicationDepartment: "工程部",
+        applicationName: "杨帅",
+        reason: "尝试越权换项目",
+        lines: [{ materialName: "免烧砖", unit: "块", quantity: "1200" }]
+      })
+    ).rejects.toThrow("当前账号在目标项目不具备零星材料采购创建权限");
+    expect(tx.spotProcurement.update).not.toHaveBeenCalled();
+  });
+
+  it("blocks switching projectId on post-effective change draft (already has approved version)", async () => {
+    const { service, tx } = context("material_staff");
+    tx.$queryRaw
+      .mockResolvedValueOnce([procurement("draft")])
+      .mockResolvedValueOnce([{ ...version("draft"), versionNo: 2, requestProtocolVersion: 2, draftRevision: 1 }]);
+    (tx.spotProcurementVersion as Record<string, unknown>).findFirst = jest.fn().mockResolvedValue({ id: "version-1" });
+
+    await expect(
+      service.updateDraft("procurement-1", "material-1", {
+        projectId: "project-2",
+        expectedVersionId: "version-1",
+        expectedDraftRevision: 1,
+        applicationDepartment: "工程部",
+        applicationName: "杨帅",
+        reason: "变更版本尝试换项目",
+        lines: [{ materialName: "免烧砖", unit: "块", quantity: "1200" }]
+      })
+    ).rejects.toThrow("已审批生效后的采购变更草稿不可修改所属项目");
+    expect(tx.spotProcurement.update).not.toHaveBeenCalled();
+  });
+});

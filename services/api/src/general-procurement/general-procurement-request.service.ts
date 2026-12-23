@@ -155,7 +155,7 @@ export class GeneralProcurementRequestService {
       await tx.approvalInstance.update({ where: { id: round.id }, data: { status: "withdrawn", frozenNodes: nodes as Prisma.InputJsonValue, currentNodeIndex: 0 } });
       await this.clearCurrentRoundSignatures(tx, round.id);
       await tx.approvalActionLog.create({ data: { approvalInstanceId: round.id, action: "withdraw", actorUserId, comment: withdrawReason } });
-      const updated = await tx.generalProcurement.update({ where: { id }, data: { status: "returned", revision: { increment: 1 } } });
+      const updated = await tx.generalProcurement.update({ where: { id }, data: { status: "draft", revision: { increment: 1 } } });
       await this.audit.record(tx, { actorUserId, action: "general_procurement.withdraw", businessType: "general_procurement", businessId: id, metadata: { reason: withdrawReason, revision: updated.revision } });
       return { id, status: updated.status, revision: updated.revision };
     });

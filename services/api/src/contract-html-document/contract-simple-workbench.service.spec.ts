@@ -1200,3 +1200,99 @@ it("变更补充协议减项金额按 4 位小数精度严格校验，与提审�
   expect(exactAllowed.form.changeDirection).toBe("decrease");
   expect(exactAllowed.form.amountYuan).toBe(1200.0005);
 });
+
+it("Wave 2: 原始表内草稿放开修改 projectId（先改 Contract 再改 ContractVersion 并重置参与公司快照），变更补充协议继续锁定项目", async () => {
+  const f = fixture();
+  await f.workbench.create(actor, { ...minimal, partyB: { name: "乙方材料商" }, amountYuan: 50000 });
+
+  // Track strict update order: Contract.update MUST precede ContractVersion.update
+  const order: string[] = [];
+  const origContractUpdate = f.tx.contract.update;
+  const origVersionUpdate = f.tx.contractVersion.update;
+  f.tx.contract.update = jest.fn(async (arg: unknown) => {
+    order.push("contract.update");
+    return origContractUpdate(arg as never);
+  }) as typeof origContractUpdate;
+  f.tx.contractVersion.update = jest.fn(async (arg: unknown) => {
+    order.push("contractVersion.update");
+    return origVersionUpdate(arg as never);
+  }) as typeof origVersionUpdate;
+
+  const project2Id = randomUUID();
+  // Target project project2Id has a different participating company
+  f.tx.project.findUnique = jest.fn(async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    isActive: true,
+    contractingMode: "self_operated"
+  })) as never;
+  f.tx.projectParticipatingCompany.findFirst = jest.fn(async ({ where }: { where: { projectId?: string } }) =>
+    where.projectId === project2Id
+      ? { companyEntityId: "company-2", companyNameSnapshot: "新项目我方公司" }
+      : { companyEntityId: "company-1", companyNameSnapshot: "我方公司" }
+  ) as never;
+  f.tx.companyEntity.findUnique = jest.fn(async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    isActive: true,
+    currentVersionNo: 1
+  })) as never;
+  f.tx.companyEntityVersion.findUnique = jest.fn(async ({ where }: { where: { companyEntityId_versionNo: { companyEntityId: string } } }) =>
+    where.companyEntityId_versionNo.companyEntityId === "company-2"
+      ? {
+          id: "cv-2",
+          companyEntityId: "company-2",
+          versionNo: 1,
+          name: "新项目我方公司",
+          unifiedSocialCreditCode: "91530000NEW0002",
+          registeredAddress: "昆明市新址"
+        }
+      : {
+          id: "cv-1",
+          companyEntityId: "company-1",
+          versionNo: 1,
+          name: "我方公司",
+          unifiedSocialCreditCode: "91530000OLD0001",
+          registeredAddress: "昆明市旧址"
+        }
+  ) as never;
+
+  // Unauthorized target project MUST be rejected before mutating Contract or ContractVersion
+  await expect(
+    f.workbench.save(versionId, actor, {
+      projectId: "project-denied",
+      form: { contractName: "无权迁入项目" }
+    })
+  ).rejects.toThrow("当前账号无权在目标项目编辑或迁入合同草稿");
+  expect(order).toEqual([]);
+
+  // Authorize project2Id for actor
+  f.visibility.visibleRequestedProjectIdsInTransaction.mockResolvedValue([projectId, project2Id]);
+
+  const saved = await f.workbench.save(versionId, actor, {
+    projectId: project2Id,
+    form: { contractName: "迁入新项目合同", partyA: { name: "新项目我方公司", companyId: "company-2" } }
+  });
+  expect(saved.contract.projectId).toBe(project2Id);
+  expect(order).toEqual(["contract.update", "contractVersion.update"]);
+  expect(f.tx.contractVersion.update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        companyEntityIdSnapshot: "company-2",
+        companyEntityVersionId: "cv-2",
+        companyEntityNameSnapshot: "新项目我方公司",
+        affiliateAssignmentId: null
+      })
+    })
+  );
+
+  // Change supplement (with simpleOriginalContract) MUST remain locked to original project
+  f.version.draftData = {
+    ...(f.version.draftData as Record<string, unknown>),
+    simpleOriginalContract: { id: "orig-c1", versionId: "orig-v1", name: "原合同", code: "HT-2026-000" }
+  };
+  await expect(
+    f.workbench.save(versionId, actor, {
+      projectId: "project-3",
+      form: { contractName: "补充协议尝试改项目", contractTypeKey: "change_supplement" }
+    })
+  ).rejects.toThrow("变更补充协议或后续修订版本不可修改所属项目");
+});

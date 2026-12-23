@@ -161,11 +161,15 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
     const root = `/general-procurements/${created.body.id}`;
     expect((await harness.request(`${root}/submission`, { revision: 1 }, harness.managerId)).status).toBe(201);
     const withdrawn = await harness.request(`${root}/withdrawal`, { revision: 2 }, harness.managerId);
-    expect(withdrawn).toMatchObject({ status: 201, body: { status: "returned", revision: 3 } });
+    expect(withdrawn).toMatchObject({ status: 201, body: { status: "draft", revision: 3 } });
     expect((await harness.request(`${root}/review`, { revision: 2, expectedNodeIndex: 0, decision: "approve" }, harness.managerId)).status).toBe(409);
     const afterWithdrawDetail = await harness.request(root, undefined, harness.managerId);
     expect(afterWithdrawDetail.body.approvals[0].nodes.every((node: { approved: boolean }) => !node.approved)).toBe(true);
+    expect(afterWithdrawDetail.body.status).toBe("draft");
     expect(afterWithdrawDetail.body.canEdit).toBe(true);
+    expect(afterWithdrawDetail.body.canSubmit).toBe(true);
+    expect(afterWithdrawDetail.body.canAbandon).toBe(true);
+    expect(afterWithdrawDetail.body.canDeleteDraft).toBe(false);
 
     expect((await harness.request(`${root}/submission`, { revision: 3 }, harness.managerId)).status).toBe(201);
     expect((await harness.request(`${root}/review`, { revision: 4, expectedNodeIndex: 0, decision: "approve" }, harness.managerId)).status).toBe(400);

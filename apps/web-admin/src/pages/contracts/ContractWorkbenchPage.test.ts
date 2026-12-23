@@ -540,4 +540,32 @@ describe("ContractWorkbenchPage state", () => {
     expect(step2Source).toContain("下一步：核对并发起审批 →");
     expect(step2Source).not.toContain("下一步：上传乙方盖章件 →");
   });
+
+  it("Wave 2: passes updated projectId when saving an existing original draft after switching project, while ContractWorkbenchPage & ContractTakeoverPage unlock original drafts", async () => {
+    route.params = { contractId: "c1" };
+    route.query = { versionId: "v1" };
+    const existing = workbench();
+    mocks.fetch.mockResolvedValue(existing);
+    mocks.save.mockResolvedValue(workbench({ contract: { id: "c1", projectId: "p2", name: form.contractName } }));
+
+    const page = await mount();
+    page.changeCreationScope("p2", "in_ledger");
+    for (let index = 0; index < 6; index++) await Promise.resolve();
+    await nextTick();
+    expect(page.projectId.value).toBe("p2");
+
+    await page.saveDraft();
+    expect(mocks.save).toHaveBeenCalledWith(
+      "v1",
+      expect.objectContaining({ projectId: "p2" })
+    );
+
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const workbenchSrc = fs.readFileSync(path.resolve(__dirname, "./ContractWorkbenchPage.vue"), "utf8");
+    const takeoverSrc = fs.readFileSync(path.resolve(__dirname, "./ContractTakeoverPage.vue"), "utf8");
+    expect(workbenchSrc).toContain("snapshot.version.changeType !== 'original'");
+    expect(takeoverSrc).not.toContain(':project-locked="Boolean(takeoverId)"');
+    expect(takeoverSrc).toContain("projectId: projectId.value");
+  });
 });

@@ -878,7 +878,35 @@ export class ContractSimpleTakeoverService {
         if (!form.contractName) throw new BadRequestException("请填写合同名称");
         form.contractRelationship ??= "in_ledger";
         assertSupportedTakeoverScope(rawForm, form);
-        await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
+        const requestedProjectId = simpleText(body.projectId);
+        const isSwitchingProject = Boolean(
+          requestedProjectId && requestedProjectId !== scope.contract.projectId
+        );
+        if (isSwitchingProject) {
+          if (scope.version.versionNo !== 1 || scope.version.changeType !== "original") {
+            throw new BadRequestException("变更补充协议或后续修订版本不可修改所属项目");
+          }
+          const targetRoles = await this.visibility.effectiveRoleKeys(actor, requestedProjectId);
+          if (!canPerform("contract.create", targetRoles as never)) {
+            throw new ForbiddenException("当前账号无权在目标项目录入或迁入历史合同接管");
+          }
+          const targetProject = await tx.project.findUnique({
+            where: { id: requestedProjectId },
+            select: { id: true, name: true, isActive: true, contractingMode: true }
+          });
+          if (!targetProject?.isActive) {
+            throw new BadRequestException("目标项目不存在或已停用，不能切换所属项目");
+          }
+          await this.assertTakeoverRelationshipAllowed(
+            tx,
+            requestedProjectId,
+            form.contractRelationship,
+            targetProject.contractingMode
+          );
+        } else {
+          await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
+        }
+        const effectiveProjectId = isSwitchingProject ? requestedProjectId : scope.contract.projectId;
         const signedAt = parseSignedDate(form.signDate);
 
         const notionBill = body.notionBill === undefined
@@ -906,7 +934,49 @@ export class ContractSimpleTakeoverService {
         );
         if (form.contractNo) await this.assertAvailableCode(tx, form.contractNo, scope.contract.id);
 
-        const { contractValues, versionValues, companySelection } = await this.draftValues(tx, scope.contract.projectId, form, persistedTypeKey);
+        const { contractValues, versionValues, companySelection } = await this.draftValues(tx, effectiveProjectId, form, persistedTypeKey);
+        if (isSwitchingProject && !companySelection) {
+          if (form.contractRelationship === "in_ledger") {
+            form.partyA = { ...form.partyA, companyId: null };
+          } else if (form.contractRelationship === "upward") {
+            form.partyB = { ...form.partyB, companyId: null };
+          }
+        }
+        let targetAffiliateSnapshot: {
+          affiliateAssignmentId: string | null;
+          affiliateBusinessPartyVersionId: string | null;
+          affiliateNameSnapshot: string | null;
+          affiliateCreditCodeSnapshot: string | null;
+        } = {
+          affiliateAssignmentId: null,
+          affiliateBusinessPartyVersionId: null,
+          affiliateNameSnapshot: null,
+          affiliateCreditCodeSnapshot: null
+        };
+        if (
+          isSwitchingProject &&
+          (form.contractRelationship === "affiliate" || form.contractRelationship === "upward") &&
+          typeof tx.projectAffiliateAssignment?.findFirst === "function"
+        ) {
+          const now = new Date();
+          const aff = await tx.projectAffiliateAssignment.findFirst({
+            where: {
+              projectId: effectiveProjectId,
+              assignmentKind: "external_affiliate",
+              endedAt: null,
+              effectiveFrom: { lte: now }
+            },
+            orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
+          });
+          if (aff) {
+            targetAffiliateSnapshot = {
+              affiliateAssignmentId: aff.id,
+              affiliateBusinessPartyVersionId: aff.businessPartyVersionId,
+              affiliateNameSnapshot: aff.affiliateNameSnapshot,
+              affiliateCreditCodeSnapshot: aff.affiliateCreditCodeSnapshot
+            };
+          }
+        }
         const tempPrefix = form.contractRelationship === "upward" ? "DS-TK-" : "HT-TK-";
         const nextTempCode = form.contractNo
           ? form.contractNo
@@ -914,12 +984,28 @@ export class ContractSimpleTakeoverService {
               ? scope.contract.temporaryCode
               : `${tempPrefix}${randomUUID().slice(0, 8).toUpperCase()}`);
 
+        // 严格顺序：先更新 Contract.projectId 与 ContractTakeover.projectId，再更新 ContractVersion 快照
         const updatedContract = await tx.contract.update({
           where: { id: scope.contract.id },
           data: {
             ...contractValues,
+            ...(isSwitchingProject ? { projectId: effectiveProjectId } : {}),
             code: null,
             temporaryCode: nextTempCode
+          }
+        });
+
+        const updatedTakeover = await tx.contractTakeover.update({
+          where: { id: scope.takeover.id },
+          data: {
+            ...(isSwitchingProject ? { projectId: effectiveProjectId } : {}),
+            signedAt,
+            historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
+            historicalPaidCents: 0n,
+            historicalAdvancePaidCents: 0n,
+            cashierFilledByUserId: null,
+            cashierFilledAt: null,
+            cashierNote: null
           }
         });
 
@@ -934,6 +1020,16 @@ export class ContractSimpleTakeoverService {
           where: { id: scope.version.id },
           data: {
             ...versionValues,
+            ...(isSwitchingProject
+              ? {
+                  companyEntityIdSnapshot: companySelection?.id ?? null,
+                  companyEntityVersionId: companySelection?.versionId ?? null,
+                  companyEntityNameSnapshot: companySelection?.name ?? null,
+                  companyEntityCreditCodeSnapshot: companySelection?.unifiedSocialCreditCode ?? null,
+                  companyEntityRegisteredAddressSnapshot: companySelection?.registeredAddress ?? null,
+                  ...targetAffiliateSnapshot
+                }
+              : {}),
             draftRevision: { increment: 1 },
             draftData: this.mergeDraft(draft, form, notionBill, nextMeta, companySelection)
           }
@@ -945,25 +1041,17 @@ export class ContractSimpleTakeoverService {
           data: { originalText: form.paymentTermsText || "按合同约定付款" }
         });
 
-        const updatedTakeover = await tx.contractTakeover.update({
-          where: { id: scope.takeover.id },
-          data: {
-            signedAt,
-            historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
-            historicalPaidCents: 0n,
-            historicalAdvancePaidCents: 0n,
-            cashierFilledByUserId: null,
-            cashierFilledAt: null,
-            cashierNote: null
-          }
-        });
-
         await this.audit.record(tx, {
           actorUserId: actor,
           action: "contract_takeover.simple.save",
           businessType: "contract_takeover",
           businessId: scope.takeover.id,
-          metadata: { contractVersionId: scope.version.id }
+          metadata: {
+            contractVersionId: scope.version.id,
+            ...(isSwitchingProject
+              ? { previousProjectId: scope.contract.projectId, projectId: effectiveProjectId }
+              : {})
+          }
         });
 
         return this.snapshot(tx, { takeover: updatedTakeover, contract: updatedContract, version: updatedVersion }, actor);

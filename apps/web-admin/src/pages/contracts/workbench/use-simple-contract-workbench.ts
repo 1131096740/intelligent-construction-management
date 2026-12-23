@@ -513,7 +513,11 @@ export function useSimpleContractWorkbench() {
     if (!canSave.value) throw new Error("请先选择所属项目并填写合同名称");
     if (id.value && signature.value === savedSignature.value && status.value === "draft") return;
     const current = form.value;
-    const payload: SimpleContractSave = { form: { ...current }, notionBill: notionBill.value };
+    const payload: SimpleContractSave = {
+      projectId: projectId.value,
+      form: { ...current },
+      notionBill: notionBill.value
+    };
     const version = id.value;
     const original = originalContractId.value;
     if (!version && !Object.values(current.partyA).some(Boolean)) delete payload.form.partyA;

@@ -91,6 +91,8 @@ const remark = ref("");
 const lines = ref<PaymentPlanEditableLine[]>([]);
 
 const candidateDialogVisible = ref(false);
+const projectSwitchDialogVisible = ref(false);
+const pendingProjectId = ref("");
 const batchPayerAccountScopeKey = ref("");
 const expandedLineKeys = ref<Set<string>>(new Set());
 const editBaselineSignature = ref("");
@@ -305,9 +307,10 @@ watch([periodStartDate, periodEndDate], () => {
 
 watch(projectId, async (nextId, prevId) => {
   if (hydrating) return;
-  if (nextId !== prevId && !isEditMode.value) {
+  if (nextId !== prevId) {
     lines.value = [];
     expandedLineKeys.value = new Set();
+    batchPayerAccountScopeKey.value = "";
   }
   if (!nextId) {
     candidates.value = null;
@@ -316,6 +319,31 @@ watch(projectId, async (nextId, prevId) => {
   await loadCandidatesForProject(nextId);
   refreshDefaultTitleIfNeeded();
 });
+
+function handleProjectSelectChange(rawNextId: unknown) {
+  const nextId = typeof rawNextId === "string" ? rawNextId : "";
+  if (nextId === projectId.value) return;
+  if (projectId.value && nextId && (isEditMode.value || lines.value.length > 0)) {
+    pendingProjectId.value = nextId;
+    projectSwitchDialogVisible.value = true;
+    return;
+  }
+  projectId.value = nextId;
+}
+
+function cancelProjectSwitch() {
+  projectSwitchDialogVisible.value = false;
+  pendingProjectId.value = "";
+}
+
+function confirmProjectSwitch() {
+  const nextId = pendingProjectId.value;
+  projectSwitchDialogVisible.value = false;
+  pendingProjectId.value = "";
+  if (!nextId || nextId === projectId.value) return;
+  titleManuallyEdited.value = false;
+  projectId.value = nextId;
+}
 
 async function loadCandidatesForProject(targetProjectId: string) {
   if (!targetProjectId) return;
@@ -549,6 +577,7 @@ async function persistPlan(): Promise<PaymentPlanDetailResponse | null> {
   const itemInputs = lines.value.map(toPaymentPlanItemInput);
   if (isEditMode.value) {
     return updatePaymentPlanWithCapability(planId.value, {
+      projectId: projectId.value,
       title: title.value.trim() || undefined,
       periodType: periodType.value,
       periodStartDate: periodStartDate.value,
@@ -816,12 +845,14 @@ onMounted(() => {
               所属项目<span class="jg-required-mark" aria-hidden="true">*</span>
             </label>
             <t-select
-              v-model="projectId"
+              :model-value="projectId"
               :options="projectOptions"
               filterable
-              :disabled="isEditMode || loading"
+              :disabled="loading"
               placeholder="请选择所属项目"
               aria-label="所属项目"
+              data-testid="plan-project-select"
+              @update:model-value="handleProjectSelectChange"
             />
           </div>
           <div class="plan-form__field">
@@ -1436,6 +1467,21 @@ onMounted(() => {
         </JgActionButton>
       </t-popconfirm>
     </template>
+
+    <t-dialog
+      v-model:visible="projectSwitchDialogVisible"
+      header="确认切换所属项目"
+      width="min(92vw, 480px)"
+      :confirm-btn="{ content: '确认切换', theme: 'warning' }"
+      cancel-btn="取消"
+      :close-on-overlay-click="false"
+      data-testid="plan-project-switch-dialog"
+      @confirm="confirmProjectSwitch"
+      @cancel="cancelProjectSwitch"
+      @close="cancelProjectSwitch"
+    >
+      <p>切换项目将自动清空原项目下的资金计划明细并重新拉取目标项目可付合同，确认切换？</p>
+    </t-dialog>
   </JgActionPageShell>
 </template>
 

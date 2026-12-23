@@ -913,7 +913,17 @@ export class ExternalContractApplicationService {
       if (!EDITABLE_STATUSES.has(app.status)) {
         throw new BadRequestException("当前状态不可编辑，只有草稿或退回修改状态可以修改");
       }
-      await lockMasterDataRow(tx, "Project", app.projectId, "share");
+      const nextApplicationType = (input.applicationType ??
+        app.applicationType) as ExternalContractApplicationType;
+      const isSwitchingType = nextApplicationType !== app.applicationType;
+      const nextProjectId = input.projectId?.trim() || app.projectId;
+      const isSwitchingProject = nextProjectId !== app.projectId;
+
+      const projectIdsToLock = [...new Set([app.projectId, nextProjectId])].sort();
+      for (const pid of projectIdsToLock) {
+        await lockMasterDataRow(tx, "Project", pid, "share");
+      }
+
       const activeProject = await tx.project.findFirst({
         where: { id: app.projectId, isActive: true },
         select: { id: true, contractingMode: true }
@@ -921,7 +931,29 @@ export class ExternalContractApplicationService {
       if (!activeProject) {
         throw new NotFoundException("项目不存在或已停用，请刷新后重试");
       }
-      await assertProjectAllowsExternalContractApplication(tx, activeProject.id, activeProject.contractingMode);
+      await assertProjectAllowsExternalContractApplication(
+        tx,
+        activeProject.id,
+        activeProject.contractingMode
+      );
+
+      let targetProject = activeProject;
+      if (isSwitchingProject) {
+        const nextProject = await tx.project.findFirst({
+          where: { id: nextProjectId, isActive: true },
+          select: { id: true, contractingMode: true }
+        });
+        if (!nextProject) {
+          throw new NotFoundException("目标项目不存在或已停用，请刷新后重试");
+        }
+        await assertProjectAllowsExternalContractApplication(
+          tx,
+          nextProject.id,
+          nextProject.contractingMode
+        );
+        targetProject = nextProject;
+      }
+
       const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
       const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
       const isDirector = actorRoles.includes("contract_director");
@@ -932,13 +964,21 @@ export class ExternalContractApplicationService {
         throw new ForbiddenException("只有原经办人或合同部主管可以修改该草稿");
       }
 
+      if (isSwitchingProject) {
+        const targetScopes = await loadActorRoleScopes(tx, actorUserId, targetProject.id);
+        const targetRoles = resolveEffectiveRoleKeys(
+          targetScopes.globalRoleKeys,
+          targetScopes.projectRoleKeys
+        );
+        if (!targetRoles.includes("contract_staff") && !targetRoles.includes("contract_director")) {
+          throw new ForbiddenException("当前账号无权在目标项目发起或修改表外/对上合同申请");
+        }
+      }
+
       const rawNextContractTypeKey = (input.contractTypeKey ?? app.contractTypeKey) as ExternalContractTypeKey;
-      validateContractTypeForApplicationType(
-        app.applicationType as ExternalContractApplicationType,
-        rawNextContractTypeKey
-      );
+      validateContractTypeForApplicationType(nextApplicationType, rawNextContractTypeKey);
       const nextContractTypeKey = canonicalizeExternalContractType(
-        app.applicationType as ExternalContractApplicationType,
+        nextApplicationType,
         rawNextContractTypeKey
       );
       const nextAmountNature = input.amountNature ?? (app.amountNature as "fixed" | "uncapped");
@@ -959,9 +999,13 @@ export class ExternalContractApplicationService {
         throw new BadRequestException("固定金额合同的金额必须大于零");
       }
       const nextAdvanceAllowed =
-        input.advanceAllowed !== undefined ? input.advanceAllowed : app.advanceAllowed;
+        input.advanceAllowed !== undefined
+          ? input.advanceAllowed
+          : isSwitchingType && nextApplicationType === "upward"
+            ? false
+            : app.advanceAllowed;
       assertExternalContractAdvanceRules(
-        app.applicationType as ExternalContractApplicationType,
+        nextApplicationType,
         nextContractTypeKey,
         nextAdvanceAllowed
       );
@@ -976,24 +1020,43 @@ export class ExternalContractApplicationService {
           : app.advanceTermsSummary
         : null;
 
-      let partyBUpdate: Partial<Prisma.ExternalContractApplicationUncheckedUpdateInput> = {};
+      let affiliateUpdate: Partial<Prisma.ExternalContractApplicationUncheckedUpdateManyInput> = {};
+      let partyBUpdate: Partial<Prisma.ExternalContractApplicationUncheckedUpdateManyInput> = {};
       if (
+        isSwitchingType ||
+        isSwitchingProject ||
         input.counterpartyName !== undefined ||
         input.counterpartyVersionId !== undefined ||
         input.companyEntityId !== undefined
       ) {
-        const affiliate = await resolveCurrentProjectAffiliate(tx, app.projectId);
+        const affiliate = await resolveCurrentProjectAffiliate(tx, targetProject.id);
+        if (isSwitchingProject) {
+          affiliateUpdate = {
+            affiliateAssignmentId: affiliate.assignmentId,
+            affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
+            affiliateNameSnapshot: affiliate.name,
+            affiliateCreditCodeSnapshot: affiliate.unifiedSocialCreditCode
+          };
+        }
         const resolved = await resolveApplicationPartyB(tx, {
-          projectId: app.projectId,
-          applicationType: app.applicationType as ExternalContractApplicationType,
+          projectId: targetProject.id,
+          applicationType: nextApplicationType,
           affiliateName: affiliate.name,
           affiliateBusinessPartyId: affiliate.businessPartyId,
-          counterpartyName: input.counterpartyName ?? app.counterpartyName,
+          counterpartyName:
+            isSwitchingType && nextApplicationType === "outside"
+              ? input.counterpartyName
+              : (input.counterpartyName ?? app.counterpartyName),
           counterpartyVersionId:
-            input.counterpartyVersionId !== undefined
+            isSwitchingType && nextApplicationType === "outside"
               ? input.counterpartyVersionId
-              : (app.counterpartyVersionId ?? undefined),
-          companyEntityId: input.companyEntityId ?? (app.companyEntityId ?? undefined)
+              : input.counterpartyVersionId !== undefined
+                ? input.counterpartyVersionId
+                : (app.counterpartyVersionId ?? undefined),
+          companyEntityId:
+            isSwitchingType && nextApplicationType === "upward"
+              ? input.companyEntityId
+              : (input.companyEntityId ?? (app.companyEntityId ?? undefined))
         });
         partyBUpdate = {
           counterpartyName: resolved.counterpartyName,
@@ -1002,9 +1065,25 @@ export class ExternalContractApplicationService {
           companyEntityVersionId: resolved.companyEntityVersionId,
           companyEntityNameSnapshot: resolved.companyEntityNameSnapshot,
           companyEntityCreditCodeSnapshot: resolved.companyEntityCreditCodeSnapshot,
-          companyEntityRegisteredAddressSnapshot: resolved.companyEntityRegisteredAddressSnapshot
+          companyEntityRegisteredAddressSnapshot: resolved.companyEntityRegisteredAddressSnapshot,
+          ...(isSwitchingType && nextApplicationType === "upward"
+            ? {
+                counterpartyContactName: null,
+                counterpartyContactPhone: null,
+                counterpartyBankName: null,
+                counterpartyBankAccountName: null,
+                counterpartyBankAccountNo: null
+              }
+            : {})
         };
       }
+
+      const nextApplicationCode = isSwitchingType
+        ? await allocateExternalContractCode(
+            tx,
+            nextApplicationType === "outside" ? "BW" : "DS"
+          )
+        : app.applicationCode;
 
       let nextDraftFileIds: string[] | undefined;
       if (input.draftFileIds !== undefined) {
@@ -1032,7 +1111,18 @@ export class ExternalContractApplicationService {
         }
       }
 
+      const clearExternalContactFields = isSwitchingType && nextApplicationType === "upward";
       const updateData: Prisma.ExternalContractApplicationUncheckedUpdateManyInput = {
+        ...(isSwitchingType
+          ? {
+              applicationType: nextApplicationType,
+              applicationCode: nextApplicationCode,
+              sealConfirmedByUserId: null,
+              sealConfirmedAt: null,
+              sealComment: null
+            }
+          : {}),
+        ...(isSwitchingProject ? { projectId: targetProject.id } : {}),
         contractTypeKey: nextContractTypeKey,
         ...(input.contractName !== undefined
           ? { contractName: requiredTrimmed(input.contractName, "请填写合同名称") }
@@ -1040,19 +1130,19 @@ export class ExternalContractApplicationService {
         ...(input.paperContractNumber !== undefined
           ? { paperContractNumber: optionalTrimmed(input.paperContractNumber) ?? null }
           : {}),
-        ...(input.counterpartyContactName !== undefined
+        ...(!clearExternalContactFields && input.counterpartyContactName !== undefined
           ? { counterpartyContactName: optionalTrimmed(input.counterpartyContactName) ?? null }
           : {}),
-        ...(input.counterpartyContactPhone !== undefined
+        ...(!clearExternalContactFields && input.counterpartyContactPhone !== undefined
           ? { counterpartyContactPhone: optionalTrimmed(input.counterpartyContactPhone) ?? null }
           : {}),
-        ...(input.counterpartyBankName !== undefined
+        ...(!clearExternalContactFields && input.counterpartyBankName !== undefined
           ? { counterpartyBankName: optionalTrimmed(input.counterpartyBankName) ?? null }
           : {}),
-        ...(input.counterpartyBankAccountName !== undefined
+        ...(!clearExternalContactFields && input.counterpartyBankAccountName !== undefined
           ? { counterpartyBankAccountName: optionalTrimmed(input.counterpartyBankAccountName) ?? null }
           : {}),
-        ...(input.counterpartyBankAccountNo !== undefined
+        ...(!clearExternalContactFields && input.counterpartyBankAccountNo !== undefined
           ? { counterpartyBankAccountNo: optionalTrimmed(input.counterpartyBankAccountNo) ?? null }
           : {}),
         amountNature: nextAmountNature,
@@ -1067,6 +1157,7 @@ export class ExternalContractApplicationService {
         advanceAllowed: nextAdvanceAllowed,
         advanceLimitCents: nextAdvanceLimitCents,
         advanceTermsSummary: nextAdvanceTermsSummary,
+        ...affiliateUpdate,
         ...partyBUpdate
       };
 
@@ -1104,12 +1195,24 @@ export class ExternalContractApplicationService {
         action: "external_contract_application.update_draft",
         businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
         businessId: app.id,
-        metadata: { projectId: app.projectId, applicationCode: app.applicationCode }
+        metadata: {
+          projectId: targetProject.id,
+          ...(isSwitchingProject ? { previousProjectId: app.projectId } : {}),
+          applicationCode: nextApplicationCode,
+          ...(isSwitchingType
+            ? {
+                previousCode: app.applicationCode,
+                newCode: nextApplicationCode,
+                previousApplicationType: app.applicationType,
+                applicationType: nextApplicationType
+              }
+            : {})
+        }
       });
 
       return {
         id: app.id,
-        applicationCode: app.applicationCode,
+        applicationCode: nextApplicationCode,
         status: app.status
       };
     });
@@ -1162,7 +1265,7 @@ export class ExternalContractApplicationService {
       );
       assertFrozenExternalContractNodesConfigured(frozenNodes);
 
-      const isResubmit = app.status === "returned_for_revision";
+      const isResubmit = app.status === "returned_for_revision" || app.approvalInstanceId !== null;
       const approval = await tx.approvalInstance.create({
         data: {
           businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
@@ -1606,7 +1709,7 @@ export class ExternalContractApplicationService {
       });
       const updated = await tx.externalContractApplication.update({
         where: { id: app.id },
-        data: { status: "returned_for_revision" }
+        data: { status: "draft" }
       });
       await this.audit.record(tx, {
         actorUserId,

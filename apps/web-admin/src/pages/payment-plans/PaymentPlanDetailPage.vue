@@ -84,6 +84,11 @@ const expandedAffRowIds = ref<Set<string>>(new Set());
 const deleteDialogVisible = ref(false);
 const deleteDialogError = ref("");
 
+// Withdraw confirmation dialog (reason optional, no password)
+const withdrawDialogVisible = ref(false);
+const withdrawReason = ref("");
+const withdrawDialogError = ref("");
+
 // PDF inline preview dialog
 const pdfPreviewVisible = ref(false);
 const pdfPreviewLoading = ref(false);
@@ -258,11 +263,11 @@ async function submitPaymentPlanWithCapability(
   return submitPaymentPlan(id, payload);
 }
 
-async function withdrawPaymentPlanWithCapability(id: string) {
+async function withdrawPaymentPlanWithCapability(id: string, reason?: string) {
   const capability = await fetchPaymentPlanDetail(id);
   const operationAllowed = capability.availableActions.canWithdraw;
   if (!operationAllowed) throw new Error("当前状态或岗位无权撤回审批");
-  return withdrawPaymentPlan(id);
+  return withdrawPaymentPlan(id, reason ? { reason } : {});
 }
 
 async function deletePaymentPlanWithCapability(
@@ -332,15 +337,35 @@ async function handleSubmit() {
   }
 }
 
+function openWithdrawDialog() {
+  if (!plan.value || !actions.value?.canWithdraw || actionBusy.value) return;
+  withdrawReason.value = "";
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+function closeWithdrawDialog() {
+  if (actionBusy.value === "withdraw") return;
+  withdrawDialogVisible.value = false;
+  withdrawReason.value = "";
+  withdrawDialogError.value = "";
+}
+
 async function handleWithdraw() {
   if (!plan.value || !actions.value?.canWithdraw || actionBusy.value) return;
   actionBusy.value = "withdraw";
+  withdrawDialogError.value = "";
   try {
-    detail.value = await withdrawPaymentPlanWithCapability(plan.value.id);
+    detail.value = await withdrawPaymentPlanWithCapability(
+      plan.value.id,
+      withdrawReason.value.trim() || undefined
+    );
+    withdrawDialogVisible.value = false;
+    withdrawReason.value = "";
     refreshCounter.value += 1;
-    toastSuccess("已撤回项目资金计划，关联合同占额已释放");
+    toastSuccess("已撤回至草稿状态，关联合同占额已释放，可点击「编辑计划」修改重提");
   } catch (error) {
-    toastError(formatUnknownApiError(error, "撤回失败"));
+    withdrawDialogError.value = formatUnknownApiError(error, "撤回失败");
   } finally {
     actionBusy.value = "";
   }
@@ -564,23 +589,16 @@ onBeforeUnmount(() => {
             </t-button>
           </t-popconfirm>
 
-          <t-popconfirm
+          <t-button
             v-if="actions?.canWithdraw"
             theme="warning"
-            content="撤回后将释放全部关联合同的在途占额，可修改后再重提，确认撤回吗？"
-            confirm-btn="确认撤回"
-            cancel-btn="取消"
-            @confirm="handleWithdraw"
+            variant="outline"
+            :loading="actionBusy === 'withdraw'"
+            data-testid="plan-detail-withdraw-btn"
+            @click="openWithdrawDialog"
           >
-            <t-button
-              theme="warning"
-              variant="outline"
-              :loading="actionBusy === 'withdraw'"
-              data-testid="plan-detail-withdraw-btn"
-            >
-              撤回审批
-            </t-button>
-          </t-popconfirm>
+            撤回审批
+          </t-button>
 
           <ApprovalDocumentDownload
             :business-type="PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE"
@@ -1060,6 +1078,39 @@ onBeforeUnmount(() => {
       />
     </template>
 
+    <!-- 撤回审批确认弹窗（原因选填、免密码） -->
+    <t-dialog
+      v-model:visible="withdrawDialogVisible"
+      header="确认撤回项目资金计划审批？"
+      width="min(92vw, 520px)"
+      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: actionBusy === 'withdraw' }"
+      :cancel-btn="{ content: '继续审批', disabled: actionBusy === 'withdraw' }"
+      :close-on-overlay-click="false"
+      :close-on-esc-keydown="actionBusy !== 'withdraw'"
+      data-testid="plan-detail-withdraw-dialog"
+      @confirm="handleWithdraw"
+      @cancel="closeWithdrawDialog"
+      @close="closeWithdrawDialog"
+    >
+      <div class="plan-detail__withdraw-body">
+        <p class="plan-detail__remark">
+          撤回后计划将返回草稿状态并释放全部关联合同的在途占额，可修改后再重新提交（原因选填，免密码）。
+        </p>
+        <t-textarea
+          v-model="withdrawReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          :maxlength="500"
+          placeholder="填写撤回原因（选填，例如：拟付金额需调整）"
+          aria-label="撤回原因"
+        />
+        <t-alert
+          v-if="withdrawDialogError"
+          theme="error"
+          :message="withdrawDialogError"
+        />
+      </div>
+    </t-dialog>
+
     <!-- 删除草稿 / 作废计划敏感确认弹窗 -->
     <SensitiveActionDialog
       v-model="deleteDialogVisible"
@@ -1212,6 +1263,12 @@ onBeforeUnmount(() => {
 .plan-detail__void-reason {
   margin: 0;
   color: var(--jg-color-danger);
+}
+
+.plan-detail__withdraw-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
 }
 
 .plan-detail__section {

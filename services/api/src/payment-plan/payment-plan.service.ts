@@ -543,9 +543,32 @@ export class PaymentPlanService {
       const nextEndDate = input.periodEndDate ?? existing.periodEndDate;
       validatePeriodDates(nextStartDate, nextEndDate);
 
+      const requestedProjectId = optionalTrimmed(input.projectId);
+      const isSwitchingProject = Boolean(
+        requestedProjectId && requestedProjectId !== existing.projectId
+      );
+      let targetProject = existing.project;
+      if (isSwitchingProject) {
+        const targetRoleKeys = await this.projectVisibility.effectiveRoleKeys(
+          actorUserId,
+          requestedProjectId!
+        );
+        if (!canPerform("payment_plan.create", targetRoleKeys)) {
+          throw new ForbiddenException("当前账号无权在目标项目编制项目资金计划表");
+        }
+        const nextProject = await tx.project.findUnique({
+          where: { id: requestedProjectId! },
+          select: { id: true, name: true, contractingMode: true }
+        });
+        if (!nextProject) {
+          throw new NotFoundException("未找到目标项目");
+        }
+        targetProject = nextProject;
+      }
+
       const normalizedItems = await this.normalizeAndValidateItems(
         tx,
-        existing.project,
+        targetProject,
         input.items ?? [],
         false
       );
@@ -553,24 +576,44 @@ export class PaymentPlanService {
       const nextTitle =
         input.title !== undefined
           ? optionalTrimmed(input.title) ??
-            defaultPlanTitle(existing.project.name, nextPeriodType, nextStartDate, nextEndDate)
-          : existing.title;
+            defaultPlanTitle(targetProject.name, nextPeriodType, nextStartDate, nextEndDate)
+          : isSwitchingProject
+            ? defaultPlanTitle(targetProject.name, nextPeriodType, nextStartDate, nextEndDate)
+            : existing.title;
 
-      // Preserve lastPaymentRequestId hints by matching old lines' contract/source key
+      // Preserve lastPaymentRequestId hints only when staying within the same project
       const oldLastIdsByKey = new Map<string, string[]>();
-      for (const oldItem of existing.items) {
-        if (oldItem.lastPaymentRequestId) {
-          const key = this.itemReuseMatchKey(oldItem);
-          const list = oldLastIdsByKey.get(key) ?? [];
-          list.push(oldItem.lastPaymentRequestId);
-          oldLastIdsByKey.set(key, list);
+      if (!isSwitchingProject) {
+        for (const oldItem of existing.items) {
+          if (oldItem.lastPaymentRequestId) {
+            const key = this.itemReuseMatchKey(oldItem);
+            const list = oldLastIdsByKey.get(key) ?? [];
+            list.push(oldItem.lastPaymentRequestId);
+            oldLastIdsByKey.set(key, list);
+          }
         }
+      } else if (existing.submissionCount > 0 && typeof tx.paymentRequest?.updateMany === "function") {
+        const now = new Date();
+        await tx.paymentRequest.updateMany({
+          where: {
+            paymentPlanId: existing.id,
+            status: "draft"
+          },
+          data: {
+            status: "abandoned",
+            abandonedAt: now,
+            abandonedByUserId: actorUserId,
+            abandonReason: "资金计划表切换所属项目，原项目草稿子付款单自动作废"
+          }
+        });
       }
 
+      // 严格顺序：先清空旧项目 PaymentPlanItem，再更新 PaymentPlan.projectId 并写入新项目明细
       await tx.paymentPlanItem.deleteMany({ where: { paymentPlanId: existing.id } });
       await tx.paymentPlan.update({
         where: { id: existing.id },
         data: {
+          ...(isSwitchingProject ? { projectId: targetProject.id } : {}),
           title: nextTitle,
           periodType: nextPeriodType,
           periodStartDate: nextStartDate,
@@ -601,6 +644,9 @@ export class PaymentPlanService {
         metadata: {
           code: existing.code,
           status: existing.status,
+          ...(isSwitchingProject
+            ? { previousProjectId: existing.projectId, projectId: targetProject.id }
+            : { projectId: existing.projectId }),
           itemCount: normalizedItems.length,
           ourCompanyTotalCents: ourCompanyTotalCents.toString(),
           affiliateTotalCents: affiliateTotalCents.toString()
@@ -653,7 +699,11 @@ export class PaymentPlanService {
         return { deleted: true, voided: false, id: existing.id };
       }
 
-      if (existing.status === "rejected" || existing.status === "withdrawn") {
+      if (
+        existing.status === "rejected" ||
+        existing.status === "withdrawn" ||
+        (existing.status === "draft" && existing.submissionCount > 0)
+      ) {
         const now = new Date();
         const reason = optionalTrimmed(input?.reason) ?? "作废资金计划表";
         await tx.paymentPlan.update({
@@ -998,6 +1048,7 @@ export class PaymentPlanService {
 
       await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
 
+      const withdrawReason = optionalTrimmed(input?.reason) ?? "申请人主动撤回";
       await tx.approvalInstance.update({
         where: { id: instance.id },
         data: { status: "withdrawn" }
@@ -1007,7 +1058,7 @@ export class PaymentPlanService {
           approvalInstanceId: instance.id,
           action: "withdraw",
           actorUserId,
-          comment: optionalTrimmed(input?.reason)
+          comment: withdrawReason
         }
       });
 
@@ -1016,7 +1067,7 @@ export class PaymentPlanService {
 
       await tx.paymentPlan.update({
         where: { id: plan.id },
-        data: { status: "withdrawn" }
+        data: { status: "draft" }
       });
 
       await this.audit.record(tx, {
@@ -1027,7 +1078,7 @@ export class PaymentPlanService {
         metadata: {
           code: plan.code,
           approvalInstanceId: instance.id,
-          reason: optionalTrimmed(input?.reason)
+          reason: withdrawReason
         }
       });
     });

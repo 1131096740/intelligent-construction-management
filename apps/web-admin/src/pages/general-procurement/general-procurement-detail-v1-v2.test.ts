@@ -52,6 +52,13 @@ vi.mock("../../api/company-entity.api", async (importOriginal) => {
   };
 });
 
+vi.mock("../../lib/feedback-toast", () => ({
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  toastWarning: vi.fn(),
+  toastInfo: vi.fn()
+}));
+
 import GeneralProcurementDetailPage from "./GeneralProcurementDetailPage.vue";
 
 function buildLegacyV1Detail(overrides: Partial<ProcurementDetail> = {}): ProcurementDetail {
@@ -332,11 +339,23 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
     expect(setupResult.error.value).toBe("");
     expect(setupResult.dialogError.value).toBe("");
 
-    // 3. 撤回弹窗报错隔离
+    // 3. 撤回弹窗免填原因即可提交；接口失败时错误写入 dialogError 不污染页面级 error
+    const withdrawable = buildLegacyV1Detail({ canWithdraw: true });
+    runtime.fetchProcurementDetail.mockResolvedValueOnce(withdrawable);
+    runtime.withdrawProcurement.mockRejectedValueOnce(new Error("已有审批人同意，当前不可自行撤回"));
     setupResult.openWithdraw();
     await setupResult.withdraw();
-    expect(setupResult.dialogError.value).toBe("请填写撤回原因");
+    expect(runtime.withdrawProcurement).toHaveBeenCalledWith(withdrawable.id, withdrawable.revision, undefined);
+    expect(setupResult.dialogError.value).toBe("已有审批人同意，当前不可自行撤回");
     expect(setupResult.error.value).toBe("");
+
+    // 无原因撤回成功时自动关闭弹窗并刷新详情
+    runtime.fetchProcurementDetail.mockResolvedValueOnce(withdrawable).mockResolvedValueOnce(buildLegacyV1Detail({ status: "draft", canWithdraw: false, canEdit: true }));
+    runtime.withdrawProcurement.mockResolvedValueOnce({ id: withdrawable.id });
+    setupResult.openWithdraw();
+    await setupResult.withdraw();
+    expect(setupResult.withdrawVisible.value).toBe(false);
+    expect(setupResult.dialogError.value).toBe("");
   });
 
   it("approvalProgressRefreshKey 在并签/多节点中间审批后自动变化，避免流程图停留在旧状态", () => {

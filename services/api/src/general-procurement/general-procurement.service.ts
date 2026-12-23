@@ -747,7 +747,7 @@ export class GeneralProcurementService {
       const withdrawReason = input.reason?.trim() || "申请人主动撤回";
       await tx.approvalInstance.update({ where: { id: row.approvalInstanceId }, data: { status: "withdrawn" } });
       await tx.approvalActionLog.create({ data: { approvalInstanceId: row.approvalInstanceId, action: "withdraw", actorUserId, comment: withdrawReason } });
-      const updated = await tx.generalProcurement.update({ where: { id }, data: { status: "returned", revision: { increment: 1 } } });
+      const updated = await tx.generalProcurement.update({ where: { id }, data: { status: "draft", revision: { increment: 1 } } });
       await this.audit.record(tx, { actorUserId, action: "general_procurement.withdraw", businessType: "general_procurement", businessId: id, metadata: { reason: withdrawReason, revision: updated.revision } });
       return { id, status: updated.status, revision: updated.revision };
     });

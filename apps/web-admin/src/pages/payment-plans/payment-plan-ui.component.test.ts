@@ -824,5 +824,15 @@ describe("Project fund plan routes, navigation, approval center, and cashier sou
     expect(paymentWorkbenchSrc).toContain("打包报批：项目资金计划");
     expect(paymentListSrc).toContain("项目资金计划");
     expect(projectOperatingSrc).toContain("发起资金计划");
+
+    // Wave 2: edit mode unlocks projectId with TDesign confirmation dialog & detail withdraw uses optional-reason dialog (no password)
+    expect(formSrc).not.toContain(':disabled="isEditMode || loading"');
+    expect(formSrc).toContain('data-testid="plan-project-switch-dialog"');
+    expect(formSrc).toContain(
+      "切换项目将自动清空原项目下的资金计划明细并重新拉取目标项目可付合同，确认切换？"
+    );
+    expect(formSrc).toContain("projectId: projectId.value");
+    expect(detailSrc).toContain('data-testid="plan-detail-withdraw-dialog"');
+    expect(detailSrc).toContain("原因选填，免密码");
   });
 });

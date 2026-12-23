@@ -1474,4 +1474,13 @@ describe("spot procurement web pages", () => {
       scope.stop();
     }
   });
+
+  it("Wave 2: supports projectId selection with TDesign confirmation dialog in initial draft edit modal, and keeps withdraw reason optional without password", () => {
+    const detail = pageSource("SpotProcurementDetailPage.vue");
+    expect(detail).toContain('data-testid="spot-edit-project-select"');
+    expect(detail).toContain('data-testid="spot-edit-project-switch-dialog"');
+    expect(detail).toContain("canEditProjectInDraft");
+    expect(detail).toContain("fetchSpotProcurementCreateProjectOptions");
+    expect(detail).toMatch(/withdraw:\s*\{[\s\S]*?requireReason:\s*false[\s\S]*?requirePassword:\s*false/u);
+  });
 });

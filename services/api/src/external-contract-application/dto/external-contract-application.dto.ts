@@ -161,6 +161,20 @@ export class CreateExternalContractApplicationDto {
 
 export class UpdateExternalContractApplicationDto {
   @IsOptional()
+  @IsIn(EXTERNAL_CONTRACT_APPLICATION_TYPES, {
+    message: "合同签约类别必须为表外合同或对上合同"
+  })
+  applicationType?: ExternalContractApplicationType;
+
+  @IsOptional()
+  @IsRequiredText({
+    requiredMessage: "请选择所属项目",
+    typeMessage: "项目编号必须是文字",
+    blankMessage: "请选择所属项目"
+  })
+  projectId?: string;
+
+  @IsOptional()
   @IsIn(EXTERNAL_CONTRACT_TYPE_KEYS, { message: "合同类型不正确" })
   contractTypeKey?: ExternalContractTypeKey;
 

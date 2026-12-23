@@ -1005,6 +1005,7 @@ export interface SpotProcurementDraftBasePayload {
 
 export interface UpdateSpotProcurementDraftPayload
   extends SpotProcurementDraftBasePayload {
+  projectId?: string;
   expectedDraftRevision?: number;
   expectedVersionId?: string;
 }

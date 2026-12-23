@@ -570,7 +570,7 @@
           :project-id="projectId"
           :projects="projects"
           :version-id="snapshot?.version.id ?? ''"
-          :project-locked="Boolean(takeoverId)"
+          :project-locked="Boolean(snapshot && snapshot.version.versionNo > 1)"
           :contract-type-locked="false"
           :bill-export-disabled="false"
           :party-a-options="partyAOptions"
@@ -2243,6 +2243,7 @@ async function ensureSavedDraft(): Promise<string | null> {
     const settledToSave = isDirectPaymentContractType.value ? 0 : historicalSettledYuan.value;
     const data = takeoverId.value
       ? await saveTakeoverWithCapability(takeoverId.value, {
+          projectId: projectId.value,
           form: form.value,
           notionBill: notionBill.value,
           historicalSettledYuan: settledToSave,

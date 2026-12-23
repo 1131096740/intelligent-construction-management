@@ -46,6 +46,7 @@ import {
   executeSpotProcurementWithdrawalAction,
   fetchSpotProcurementDetail,
   fetchSpotProcurementApplicationDefinitions,
+  fetchSpotProcurementCreateProjectOptions,
   prepareSpotProcurementReviewAction,
   prepareSpotProcurementWithdrawalAction,
   requestSpotProcurementAbnormalTermination,
@@ -56,6 +57,7 @@ import {
   voidSpotProcurement,
   type PrepareSpotProcurementReviewActionResult,
   type PrepareSpotProcurementWithdrawalActionResult,
+  type SpotProcurementCreateProjectOptionReadModel,
   type SpotProcurementReviewActionContext,
   type SpotProcurementReviewActionDecision,
   type SpotProcurementWithdrawalActionContext,
@@ -204,7 +206,11 @@ async function checkServerDraft() {
 const editQuotationFiles = ref<UploadFile[]>([]);
 const editReferencePhotoFiles = ref<UploadFile[]>([]);
 const retainedAttachmentFileIds = ref<string[]>([]);
+const editProjectOptions = ref<SpotProcurementCreateProjectOptionReadModel[]>([]);
+const editProjectSwitchVisible = ref(false);
+const pendingEditProjectId = ref("");
 const editForm = reactive({
+  projectId: "",
   applicationDepartment: "",
   applicationName: "",
   requestedArrivalAt: "",
@@ -214,6 +220,50 @@ const editForm = reactive({
   changeReason: "",
   lines: [] as ProcurementLineDraft[]
 });
+const canEditProjectInDraft = computed(
+  () =>
+    editMode.value === "draft" &&
+    !(detail.value?.versions ?? []).some((version) => version.status === "approved")
+);
+const editProjectSelectOptions = computed(() => {
+  const map = new Map<string, { label: string; value: string }>();
+  const currentProject = detail.value?.procurement.project;
+  if (currentProject) {
+    map.set(currentProject.id, {
+      label: `${currentProject.code} · ${currentProject.name}`,
+      value: currentProject.id
+    });
+  }
+  for (const project of editProjectOptions.value) {
+    map.set(project.id, {
+      label: `${project.code} · ${project.name}`,
+      value: project.id
+    });
+  }
+  return Array.from(map.values());
+});
+function handleEditProjectSelectChange(rawNextProjectId: unknown) {
+  const nextProjectId = typeof rawNextProjectId === "string" ? rawNextProjectId : "";
+  if (!nextProjectId || nextProjectId === editForm.projectId) return;
+  pendingEditProjectId.value = nextProjectId;
+  editProjectSwitchVisible.value = true;
+}
+function cancelEditProjectSwitch() {
+  editProjectSwitchVisible.value = false;
+  pendingEditProjectId.value = "";
+}
+async function confirmEditProjectSwitch() {
+  const nextProjectId = pendingEditProjectId.value;
+  editProjectSwitchVisible.value = false;
+  pendingEditProjectId.value = "";
+  if (!nextProjectId || nextProjectId === editForm.projectId) return;
+  editForm.projectId = nextProjectId;
+  try {
+    await fetchSpotProcurementApplicationDefinitions(nextProjectId);
+  } catch (error) {
+    editError.value = formatUnknownApiError(error, "读取目标项目采购配置失败，请核对权限后重试");
+  }
+}
 watch(editForm, queueEditSave, {deep: true, flush: "post"});
 const confirmation = reactive({
   visible: false,
@@ -900,6 +950,7 @@ async function openEdit(mode: "draft" | "version" = "draft") {
   editCloseConfirm.value = false;
   editGridSession.value++;
   editSession.value = {procurementId: current.procurement.id, versionId: current.currentVersion.id, routeGeneration: detailRouteGeneration};
+  editForm.projectId = current.procurement.project.id;
   editForm.applicationDepartment = current.currentVersion.applicationDepartment ?? "";
   editForm.applicationName = current.currentVersion.applicationName ?? "";
   editForm.requestedArrivalAt = toDateInput(current.currentVersion.requestedArrivalAt ?? undefined);
@@ -907,6 +958,13 @@ async function openEdit(mode: "draft" | "version" = "draft") {
   editForm.reason = current.currentVersion.reason;
   editForm.note = current.currentVersion.note ?? "";
   editForm.changeReason = "";
+  if (mode === "draft" && editProjectOptions.value.length === 0) {
+    void fetchSpotProcurementCreateProjectOptions()
+      .then((options) => {
+        editProjectOptions.value = options;
+      })
+      .catch(() => undefined);
+  }
   editForm.lines = current.lines.map((line) => ({
     clientRowKey: line.id || crypto.randomUUID(),
     materialName: line.materialName,
@@ -975,8 +1033,12 @@ async function saveDraft(automatic = false) {
       if (!saveIsCurrent()) return;
       attachments.push({ fileId: uploaded.id, category: "reference_photo" });
     }
+    const targetProjectId =
+      mode === "draft" && canEditProjectInDraft.value && submittedForm.projectId
+        ? submittedForm.projectId
+        : current.procurement.project.id;
     const definitions = await fetchSpotProcurementApplicationDefinitions(
-      current.procurement.project.id
+      targetProjectId
     );
     if (!saveIsCurrent()) return;
     const baseDraft = {
@@ -1010,6 +1072,9 @@ async function saveDraft(automatic = false) {
     } else {
       const draft = {
         ...baseDraft,
+        ...(canEditProjectInDraft.value && submittedForm.projectId
+          ? { projectId: submittedForm.projectId }
+          : {}),
         expectedDraftRevision: current.currentVersion.draftRevision,
         expectedVersionId: current.currentVersion.id
       };
@@ -3012,6 +3077,19 @@ onBeforeUnmount(() => {
           :autosize="{ minRows: 2, maxRows: 4 }"
           placeholder="说明为什么需要修订本次采购"
         /></label>
+        <label v-if="canEditProjectInDraft">
+          <span>所属项目</span>
+          <t-select
+            :model-value="editForm.projectId"
+            :options="editProjectSelectOptions"
+            filterable
+            :disabled="actionBusy"
+            placeholder="请选择所属项目"
+            aria-label="所属项目"
+            data-testid="spot-edit-project-select"
+            @update:model-value="handleEditProjectSelectChange"
+          />
+        </label>
         <div class="edit-form__grid">
           <label><span>申请部门</span><t-input v-model="editForm.applicationDepartment" /></label>
           <label><span>申请人</span><t-input v-model="editForm.applicationName" /></label>
@@ -3087,6 +3165,20 @@ onBeforeUnmount(() => {
         />
       </div>
     </t-dialog>
+
+    <t-dialog
+      :visible="editProjectSwitchVisible"
+      header="确认切换所属项目"
+      width="min(92vw, 480px)"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      :confirm-btn="{ content: '确认切换', theme: 'warning' }"
+      cancel-btn="取消"
+      data-testid="spot-edit-project-switch-dialog"
+      @confirm="confirmEditProjectSwitch"
+      @cancel="cancelEditProjectSwitch"
+      @close="cancelEditProjectSwitch"
+    >切换所属项目后，系统将按目标项目重新校验采购权限并刷新项目填写定义，已填材料与附件将继续保留，确认切换？</t-dialog>
 
     <t-dialog
       :visible="editCloseConfirm"
