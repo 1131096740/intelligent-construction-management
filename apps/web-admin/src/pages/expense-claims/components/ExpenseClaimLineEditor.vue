@@ -269,7 +269,7 @@ defineExpose({ emptyLine, commitActiveEdit });
 
 <style scoped>
 .expense-claim-line-editor { display: grid; gap: var(--jg-space-md); min-width: 0; }
-.expense-claim-line-editor > header { display: flex; gap: var(--jg-space-md); align-items: flex-end; justify-content: space-between; }
+.expense-claim-line-editor > header { display: flex; flex-wrap: wrap; gap: var(--jg-space-md); align-items: flex-end; justify-content: space-between; }
 .expense-claim-line-editor h3, .expense-claim-line-editor p { margin: 0; }
 .expense-claim-line-editor h3 { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-section-title); }
 .expense-claim-line-editor p { margin-top: var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
@@ -285,6 +285,7 @@ defineExpose({ emptyLine, commitActiveEdit });
 }
 .expense-claim-line-editor__card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -313,6 +314,7 @@ defineExpose({ emptyLine, commitActiveEdit });
   margin-bottom: var(--jg-space-xs);
 }
 @media (max-width: 767px) {
+  .expense-claim-line-editor > header { flex-direction: column; align-items: stretch; }
   .expense-claim-line-editor__desktop { display: none; }
   .expense-claim-line-editor__mobile { display: grid; }
 }

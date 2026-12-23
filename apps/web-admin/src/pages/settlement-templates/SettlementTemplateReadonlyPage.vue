@@ -278,4 +278,32 @@ onMounted(() => void loadDetail());
     overflow-wrap: anywhere;
   }
 }
+
+@media (max-width: 767px) {
+  .versions-table {
+    display: none;
+  }
+
+  .versions-cards {
+    display: grid;
+    gap: var(--jg-space-md);
+    min-width: 0;
+  }
+
+  .versions-cards dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--jg-space-sm) var(--jg-space-md);
+    margin: 0;
+  }
+
+  .versions-cards dt {
+    color: var(--jg-color-text-muted);
+  }
+
+  .versions-cards dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
 </style>

@@ -363,4 +363,16 @@ onBeforeUnmount(closePreview);
 .preview-body { display: grid; gap: var(--jg-space-sm); }
 .preview-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jg-space-xs); }
 .preview-image { display: block; max-width: 100%; max-height: 70vh; margin-inline: auto; }
+@media (max-width: 767px) {
+  .file-list li {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: var(--jg-space-xs);
+  }
+
+  .file-info {
+    flex: 1 1 calc(100% - var(--jg-layout-table-row-height) - var(--jg-space-sm));
+    min-width: 0;
+  }
+}
 </style>

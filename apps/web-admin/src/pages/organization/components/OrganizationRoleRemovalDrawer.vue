@@ -460,4 +460,11 @@ async function applyOrganizationRoleRemovalWithCapability(body: Parameters<typeo
     flex-direction: column;
   }
 }
+
+@media (max-width: 767px) {
+  .section-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
 </style>

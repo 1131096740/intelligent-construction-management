@@ -2054,6 +2054,7 @@ onMounted(() => {
 
 .loan-ledger__kpi-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -2081,9 +2082,10 @@ onMounted(() => {
 
 .loan-ledger__kpi-sub-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--jg-space-sm);
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
@@ -2246,6 +2248,7 @@ onMounted(() => {
 
 .loan-ledger__mobile-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -2260,8 +2263,22 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
+  .loan-ledger__kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .loan-ledger__kpi-card {
     padding: var(--jg-space-md);
+  }
+
+  .loan-ledger__kpi-sub-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .loan-ledger__kpi-sub-item > .jg-money {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .loan-ledger__filter-select {

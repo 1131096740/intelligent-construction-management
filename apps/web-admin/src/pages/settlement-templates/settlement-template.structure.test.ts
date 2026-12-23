@@ -46,7 +46,8 @@ describe("settlement template governance structure", () => {
     expect(editorPage).toContain('class="inspection-layout jg-workspace-scroll"');
     expect(editorPage).not.toContain("jg-workspace-scroll__content--compact");
     expect(listPage).not.toContain("@media (max-width:");
-    expect(editorPage).not.toContain("@media (max-width:");
+    expect(editorPage).toContain("@container jg-page (max-width: 680px)");
+    expect(editorPage).toContain("@media (max-width: 767px)");
   });
 
   it("downloads previews only through an audited ticket helper", () => {

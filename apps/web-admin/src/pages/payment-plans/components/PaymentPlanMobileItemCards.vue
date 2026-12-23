@@ -226,6 +226,7 @@ function paymentStatusLabel(status: string | null): string {
 
 .plan-mobile-card__top {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -236,7 +237,7 @@ function paymentStatusLabel(status: string | null): string {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 160px;
 }
 
 .plan-mobile-card__payee {

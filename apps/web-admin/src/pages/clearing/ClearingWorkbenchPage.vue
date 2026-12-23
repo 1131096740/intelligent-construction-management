@@ -1616,6 +1616,7 @@ function formatCompactDateTime(value: string | null | undefined) {
 }
 .clearing-mobile-card__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -1633,12 +1634,15 @@ function formatCompactDateTime(value: string | null | undefined) {
 }
 .clearing-mobile-card__kv > div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--jg-space-sm);
+  gap: var(--jg-space-xs) var(--jg-space-sm);
 }
 .clearing-mobile-card__foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--jg-space-xs);
   padding-top: var(--jg-space-xs);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
@@ -1697,9 +1701,22 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .fact-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--jg-space-xs); }
 .fact-heading h3 { margin: 0; font-size: var(--jg-font-size-section-title); }
 .card-fields { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-sm) 0; }
-.card-fields > div { display: flex; justify-content: space-between; gap: var(--jg-space-sm); }
+.card-fields > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--jg-space-xs) var(--jg-space-sm); }
 
 @media (max-width: 767px) {
+  .panel :deep(.t-card__header) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--jg-space-sm);
+  }
+  .panel :deep(.t-card__title) {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .panel :deep(.t-card__actions) {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
   .case-facts { grid-template-columns: 1fr; }
   .desktop-tables { display: none; }
   .clearing-filter-project,

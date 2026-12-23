@@ -971,4 +971,21 @@ onMounted(async () => {
     width: 100%;
   }
 }
+
+@media (max-width: 767px) {
+  .inspection-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .source-row,
+  .publication-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .source-row :deep(.t-upload),
+  .publication-row > :first-child {
+    width: 100%;
+  }
+}
 </style>

@@ -461,5 +461,28 @@ const submissionRounds = computed(() => {
   .meta-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .overview-section {
+    padding: var(--jg-space-md);
+  }
+
+  .execution-boundary {
+    grid-template-columns: var(--jg-layout-dot-sm) minmax(0, 1fr);
+    align-items: start;
+    padding: var(--jg-space-sm) var(--jg-space-md);
+  }
+
+  .execution-boundary p {
+    grid-column: 1 / -1;
+  }
+
+  .info-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-xs);
+  }
+
+  .info-list dd {
+    margin-bottom: var(--jg-space-sm);
+  }
 }
 </style>

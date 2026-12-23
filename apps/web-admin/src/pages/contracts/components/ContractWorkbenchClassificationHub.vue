@@ -1316,5 +1316,12 @@ defineExpose({ refresh: loadAll });
   .classification-hub__subtotals {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .classification-hub__filter-select,
+  .classification-hub__advanced-field {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
 }
 </style>

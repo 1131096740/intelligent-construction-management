@@ -823,10 +823,12 @@ onMounted(initPage);
 .bilateral-form__file-name {
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .bilateral-form__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-md);
   margin-top: var(--jg-space-md);

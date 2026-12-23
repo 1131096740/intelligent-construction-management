@@ -216,6 +216,7 @@ const taskCards = computed(() => selectSpotPaymentTaskCards(
 
 .payment-task-item {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--jg-space-md);
   align-items: center;
   justify-content: space-between;
@@ -269,6 +270,11 @@ const taskCards = computed(() => selectSpotPaymentTaskCards(
 
   .payment-task-queue__cards {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .payment-task-item {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 </style>

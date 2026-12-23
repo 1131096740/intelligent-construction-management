@@ -893,4 +893,32 @@ onBeforeUnmount(() => {
   object-fit: contain;
   margin-inline: auto;
 }
+
+@media (max-width: 767px) {
+  .opening-paid-correction-card :deep(.t-card__header) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--jg-space-sm);
+  }
+
+  .opening-paid-correction-card :deep(.t-card__header-wrapper) {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .opening-paid-correction-card :deep(.t-card__title) {
+    margin-right: 0;
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .opening-paid-correction-card :deep(.t-card__actions) {
+    width: 100%;
+  }
+
+  .opening-paid-metrics,
+  .correction-diff-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

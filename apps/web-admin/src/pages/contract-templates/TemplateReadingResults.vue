@@ -65,4 +65,33 @@ defineProps<{ loading: boolean; hasResults: boolean; emptyText: string }>();
     margin: 0;
   }
 }
+
+@media (max-width: 767px) {
+  .template-reading-results__table {
+    display: none;
+  }
+
+  .template-reading-results__cards {
+    display: grid;
+    min-width: 0;
+    gap: var(--jg-space-md);
+    overflow-wrap: anywhere;
+  }
+
+  .template-reading-results__cards :deep(dl) {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--jg-space-sm);
+    margin: 0;
+  }
+
+  .template-reading-results__cards :deep(dt) {
+    color: var(--jg-color-text-muted);
+  }
+
+  .template-reading-results__cards :deep(dd) {
+    min-width: 0;
+    margin: 0;
+  }
+}
 </style>

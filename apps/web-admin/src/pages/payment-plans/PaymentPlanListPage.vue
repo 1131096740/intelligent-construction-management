@@ -476,4 +476,12 @@ onMounted(() => {
 .plan-list__mobile-wrap {
   min-width: 0;
 }
+
+@media (max-width: 767px) {
+  .plan-list__filter-field {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+}
 </style>

@@ -1328,6 +1328,7 @@ async function sha256File(file: File) {
   .desktop-table { display: none; }
   .restriction-mobile-wrap { display: block; padding: var(--jg-space-sm); }
   .mobile-entry-detail { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
+  .mobile-entry-detail dl { grid-template-columns: minmax(0, 1fr); }
   .draft-form { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
