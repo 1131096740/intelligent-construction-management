@@ -70,6 +70,8 @@ import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import { statusSemanticToTone } from "../../components/jg-status-tag.config";
 import MergedReimbursementNoticeCard from "../../components/MergedReimbursementNoticeCard.vue";
 import {
   SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY,
@@ -88,6 +90,7 @@ import {
 import {
   paymentTaskRoute,
   resolveSpotPaymentMerchantPayeeDisplay,
+  spotPaymentStatusSemantic,
   spotPaymentTaskPresentation
 } from "./spot-payment-workbench.config";
 
@@ -499,32 +502,98 @@ function spotLinkedClaimStatusLabel(status: string): string {
   return spotLinkedClaimStatusMap[status] ?? formatLedgerStatusToken(status, "处理中");
 }
 
+function spotLinkedClaimStatusTone(status: string): "default" | "primary" | "warning" | "danger" | "success" {
+  if (["paid", "disbursed", "offset_completed"].includes(status)) return "success";
+  if (["approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(status)) return "primary";
+  if (["rejected", "returned"].includes(status)) return "danger";
+  if (["voided", "withdrawn"].includes(status)) return "warning";
+  return "default";
+}
+
+function spotPaymentRowAmountCents(
+  payment: SpotProcurementDetailReadModel["payments"][number]
+): string | null {
+  const raw =
+    payment.approvalAmountCents ??
+    payment.companyPaymentAmountCents ??
+    payment.settlementAmountCents;
+  if (raw === null || raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+function spotPaymentRowAmountDisplay(
+  payment: SpotProcurementDetailReadModel["payments"][number]
+): string {
+  const cents = spotPaymentRowAmountCents(payment);
+  return cents !== null ? formatCentsDisplay(cents) : "待确定";
+}
+
 const spotSettlementSummary = computed(() => {
   const current = detail.value;
   if (!current) return null;
-  if (current.settlementSummary) return current.settlementSummary;
+
+  const draftPayments = (current.payments ?? []).filter((p) => p.status === "draft");
+  const draftClaims = (current.advanceReimbursements ?? []).filter((c) => c.status === "draft");
+  const fallbackDraftPaymentCount = draftPayments.length;
+  const fallbackDraftReimbursementCount = draftClaims.length;
+  const fallbackDraftTotalCount = fallbackDraftPaymentCount + fallbackDraftReimbursementCount;
+  let fallbackDraftAmount = 0n;
+  for (const p of draftPayments) {
+    fallbackDraftAmount += parseSafeCents(spotPaymentRowAmountCents(p));
+  }
+  for (const c of draftClaims) {
+    fallbackDraftAmount += parseSafeCents(c.requestedAmountCents);
+  }
+
+  if (current.settlementSummary) {
+    const server = current.settlementSummary;
+    const est = server.estimatedAmountCents !== null && server.estimatedAmountCents !== undefined
+      ? parseSafeCents(server.estimatedAmountCents)
+      : null;
+    const occ = parseSafeCents(server.totalOccupiedAmountCents);
+    const remainingAmountCents =
+      server.remainingAmountCents !== undefined
+        ? server.remainingAmountCents
+        : est !== null
+          ? (est > occ ? est - occ : 0n).toString()
+          : null;
+    const draftPaymentCount = server.draftPaymentCount ?? fallbackDraftPaymentCount;
+    const draftReimbursementCount = server.draftReimbursementCount ?? fallbackDraftReimbursementCount;
+    const draftTotalCount = server.draftTotalCount ?? (draftPaymentCount + draftReimbursementCount);
+    const draftAmountCents = server.draftAmountCents ?? fallbackDraftAmount.toString();
+    return {
+      ...server,
+      remainingAmountCents,
+      draftPaymentCount,
+      draftReimbursementCount,
+      draftTotalCount,
+      draftAmountCents
+    };
+  }
+
   const activePayments = (current.payments ?? []).filter(
-    (p) => !["voided", "invalidated", "rejected", "withdrawn", "returned"].includes(p.status)
+    (p) => !["draft", "voided", "invalidated", "rejected", "withdrawn", "returned", "abandoned"].includes(p.status)
   );
   const activeClaims = (current.advanceReimbursements ?? []).filter(
-    (c) => !["rejected", "voided", "withdrawn", "returned"].includes(c.status)
+    (c) => !["draft", "rejected", "voided", "withdrawn", "returned", "abandoned"].includes(c.status)
   );
   let directRequested = 0n;
   let directPaid = 0n;
   let inProgress = 0;
   for (const p of activePayments) {
-    const req = parseSafeCents(p.approvalAmountCents ?? p.companyPaymentAmountCents ?? p.settlementAmountCents);
+    const req = parseSafeCents(spotPaymentRowAmountCents(p));
     const paid = parseSafeCents(p.actualPaidAmountCents ?? p.paidAmountCents);
     directRequested += req;
     directPaid += paid;
-    if (["draft", "approval_pending", "approved_pending_payment", "partially_paid"].includes(p.status)) {
+    if (["approval_pending", "approved_pending_payment", "partially_paid"].includes(p.status)) {
       inProgress += 1;
     }
   }
   let reimbAmount = 0n;
   for (const c of activeClaims) {
     reimbAmount += parseSafeCents(c.requestedAmountCents);
-    if (["draft", "approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(c.status)) {
+    if (["approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(c.status)) {
       inProgress += 1;
     }
   }
@@ -538,7 +607,10 @@ const spotSettlementSummary = computed(() => {
     }
   }
   const totalOccupied = directRequested + reimbAmount;
-  const overEstimated = estimatedAmountCents !== null && totalOccupied > parseSafeCents(estimatedAmountCents);
+  const estimatedCents = estimatedAmountCents !== null ? parseSafeCents(estimatedAmountCents) : null;
+  const remainingAmountCents =
+    estimatedCents !== null ? (estimatedCents > totalOccupied ? estimatedCents - totalOccupied : 0n).toString() : null;
+  const overEstimated = estimatedCents !== null && totalOccupied > estimatedCents;
   return {
     estimatedAmountCents,
     directPaymentCount: activePayments.length,
@@ -547,6 +619,11 @@ const spotSettlementSummary = computed(() => {
     reimbursementCount: activeClaims.length,
     reimbursementAmountCents: reimbAmount.toString(),
     totalOccupiedAmountCents: totalOccupied.toString(),
+    remainingAmountCents,
+    draftPaymentCount: fallbackDraftPaymentCount,
+    draftReimbursementCount: fallbackDraftReimbursementCount,
+    draftTotalCount: fallbackDraftTotalCount,
+    draftAmountCents: fallbackDraftAmount.toString(),
     overEstimated,
     inProgressCount: inProgress,
     hasActiveDirectPayment: activePayments.length > 0,
@@ -2300,6 +2377,14 @@ onBeforeUnmount(() => {
             >
               进行中 {{ spotSettlementSummary.inProgressCount }} 笔
             </t-tag>
+            <t-tag
+              v-if="(spotSettlementSummary.draftTotalCount ?? 0) > 0"
+              size="small"
+              theme="default"
+              variant="light"
+            >
+              另含 {{ spotSettlementSummary.draftTotalCount }} 笔未提交草稿（不计入占用额）
+            </t-tag>
           </div>
           <div class="spot-settlement-kpi-grid">
             <div class="spot-settlement-kpi">
@@ -2752,7 +2837,8 @@ onBeforeUnmount(() => {
               :columns="[
                 { colKey: 'code', title: '付款申请编号' },
                 { colKey: 'merchantName', title: '商家 / 收款对象' },
-                { colKey: 'statusLabel', title: '状态' },
+                { colKey: 'amount', title: '申请金额', align: 'right', width: 132 },
+                { colKey: 'statusLabel', title: '状态', width: 128 },
                 { colKey: 'handler', title: '经办人' },
                 { colKey: 'updatedAt', title: '更新时间' },
                 { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
@@ -2764,6 +2850,7 @@ onBeforeUnmount(() => {
                   merchantName: merchantPayee.combinedText,
                   merchantPayeePrimary: merchantPayee.primary,
                   merchantPayeeSubtext: merchantPayee.merchantSubtext,
+                  amountDisplay: spotPaymentRowAmountDisplay(payment),
                   handler: payment.handler.name,
                   updatedAt: dateTime(payment.updatedAt)
                 };
@@ -2779,6 +2866,15 @@ onBeforeUnmount(() => {
                     商户：{{ row.merchantPayeeSubtext }}
                   </span>
                 </div>
+              </template>
+              <template #amount="{ row }">
+                <span class="jg-money">{{ row.amountDisplay }}</span>
+              </template>
+              <template #statusLabel="{ row }">
+                <JgStatusTag
+                  :label="row.statusLabel"
+                  :tone="statusSemanticToTone(spotPaymentStatusSemantic(row.status))"
+                />
               </template>
               <template #operation="{ row }">
                 <JgBusinessRecordLink
@@ -2809,17 +2905,29 @@ onBeforeUnmount(() => {
               :columns="[
                 { colKey: 'code', title: '报销单号' },
                 { colKey: 'applicantName', title: '垫付报销人' },
-                { colKey: 'status', title: '状态' },
+                { colKey: 'amount', title: '报销金额', align: 'right', width: 132 },
+                { colKey: 'status', title: '状态', width: 128 },
                 { colKey: 'createdAt', title: '创建时间' },
                 { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
               ]"
               :data="detail.advanceReimbursements.map((claim) => ({
                 ...claim,
                 code: claim.isMergedReimbursement ? `${claim.code}（合并 ${claim.linkedProcurementCount} 单）` : claim.code,
-                status: spotLinkedClaimStatusLabel(claim.status),
+                amountDisplay: formatCentsDisplay(claim.requestedAmountCents),
+                statusLabelText: spotLinkedClaimStatusLabel(claim.status),
+                statusToneValue: spotLinkedClaimStatusTone(claim.status),
                 createdAt: dateTime(claim.createdAt)
               }))"
             >
+              <template #amount="{ row }">
+                <span class="jg-money">{{ row.amountDisplay }}</span>
+              </template>
+              <template #status="{ row }">
+                <JgStatusTag
+                  :label="row.statusLabelText"
+                  :tone="row.statusToneValue"
+                />
+              </template>
               <template #operation="{ row }">
                 <JgBusinessRecordLink
                   :new-tab="true"
@@ -2867,6 +2975,7 @@ onBeforeUnmount(() => {
         :procurement-code="detail.procurement.code"
         :project-name="`${detail.procurement.project.code} · ${detail.procurement.project.name}`"
         :lines="detail.lines"
+        :settlement-summary="spotSettlementSummary"
         @created="onDirectPaymentCreated"
       />
     </template>

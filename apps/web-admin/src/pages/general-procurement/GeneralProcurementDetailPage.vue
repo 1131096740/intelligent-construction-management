@@ -7,7 +7,7 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
-import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type ProcurementDetail } from "../../api/general-procurement.api";
+import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type GeneralProcurementSettlementSummary, type ProcurementDetail } from "../../api/general-procurement.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -234,20 +234,6 @@ const statusTone = computed<"default" | "primary" | "warning" | "danger" | "succ
   return "default";
 });
 
-interface GeneralProcurementSettlementSummary {
-  estimatedAmountCents: string | null;
-  directPaymentCount: number;
-  directPaymentRequestedAmountCents: string;
-  directPaymentPaidAmountCents: string;
-  reimbursementCount: number;
-  reimbursementAmountCents: string;
-  totalOccupiedAmountCents: string;
-  overEstimated: boolean;
-  inProgressCount: number;
-  hasActiveDirectPayment: boolean;
-  hasActiveReimbursement: boolean;
-}
-
 type GeneralProcurementDetailWithSettlement = ProcurementDetail & {
   settlementSummary?: GeneralProcurementSettlementSummary;
   nextStepLabel?: string | null;
@@ -270,9 +256,49 @@ const detailWithSettlement = computed<GeneralProcurementDetailWithSettlement | u
 const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | null>(() => {
   const row = detailWithSettlement.value;
   if (!row) return null;
-  if (row.settlementSummary) return row.settlementSummary;
+
+  const draftPayments = (row.payments ?? []).filter((item) => item.status === "draft");
+  let fallbackDraftPaymentCount = 0;
+  let fallbackDraftReimbursementCount = 0;
+  let fallbackDraftAmount = 0n;
+  for (const item of draftPayments) {
+    if (item.claimType === "reimbursement") {
+      fallbackDraftReimbursementCount += 1;
+    } else {
+      fallbackDraftPaymentCount += 1;
+    }
+    fallbackDraftAmount += parseGeneralSafeCents(item.requestedAmountCents);
+  }
+  const fallbackDraftTotalCount = fallbackDraftPaymentCount + fallbackDraftReimbursementCount;
+
+  if (row.settlementSummary) {
+    const server = row.settlementSummary;
+    const est = server.estimatedAmountCents !== null && server.estimatedAmountCents !== undefined
+      ? parseGeneralSafeCents(server.estimatedAmountCents)
+      : null;
+    const occ = parseGeneralSafeCents(server.totalOccupiedAmountCents);
+    const remainingAmountCents =
+      server.remainingAmountCents !== undefined
+        ? server.remainingAmountCents
+        : est !== null
+          ? (est > occ ? est - occ : 0n).toString()
+          : null;
+    const draftPaymentCount = server.draftPaymentCount ?? fallbackDraftPaymentCount;
+    const draftReimbursementCount = server.draftReimbursementCount ?? fallbackDraftReimbursementCount;
+    const draftTotalCount = server.draftTotalCount ?? (draftPaymentCount + draftReimbursementCount);
+    const draftAmountCents = server.draftAmountCents ?? fallbackDraftAmount.toString();
+    return {
+      ...server,
+      remainingAmountCents,
+      draftPaymentCount,
+      draftReimbursementCount,
+      draftTotalCount,
+      draftAmountCents
+    };
+  }
+
   const activePayments = (row.payments ?? []).filter(
-    (item) => !["rejected", "voided", "withdrawn", "returned"].includes(item.status)
+    (item) => !["draft", "rejected", "voided", "withdrawn", "returned", "abandoned"].includes(item.status)
   );
   let directCount = 0;
   let directReq = 0n;
@@ -291,7 +317,7 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
       directReq += req;
       directPaid += paid;
     }
-    if (["draft", "approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(item.status)) {
+    if (["approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(item.status)) {
       inProgress += 1;
     }
   }
@@ -313,7 +339,10 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
     estimatedAmountCents = row.requestedAmountCents;
   }
   const totalOccupied = directReq + reimbAmount;
-  const overEstimated = estimatedAmountCents !== null && totalOccupied > parseGeneralSafeCents(estimatedAmountCents);
+  const estimatedCents = estimatedAmountCents !== null ? parseGeneralSafeCents(estimatedAmountCents) : null;
+  const remainingAmountCents =
+    estimatedCents !== null ? (estimatedCents > totalOccupied ? estimatedCents - totalOccupied : 0n).toString() : null;
+  const overEstimated = estimatedCents !== null && totalOccupied > estimatedCents;
   return {
     estimatedAmountCents,
     directPaymentCount: directCount,
@@ -322,6 +351,11 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
     reimbursementCount: reimbCount,
     reimbursementAmountCents: reimbAmount.toString(),
     totalOccupiedAmountCents: totalOccupied.toString(),
+    remainingAmountCents,
+    draftPaymentCount: fallbackDraftPaymentCount,
+    draftReimbursementCount: fallbackDraftReimbursementCount,
+    draftTotalCount: fallbackDraftTotalCount,
+    draftAmountCents: fallbackDraftAmount.toString(),
     overEstimated,
     inProgressCount: inProgress,
     hasActiveDirectPayment: directCount > 0,
@@ -1192,6 +1226,7 @@ onMounted(load);
         <GeneralProcurementPaymentDialog
           v-model:visible="paymentVisible"
           :detail="detail"
+          :settlement-summary="generalSettlementSummary"
           :payment-subject-options="paymentSubjectOptions"
           @draft-created="refreshDetailSilently"
           @open-draft="openExpenseClaimDetail"

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
+import { businessAmountToPaymentCents } from "@jiangkong/shared-domain";
 import {
   fetchProcurementDetail,
+  type GeneralProcurementSettlementSummary,
   type ProcurementDetail
 } from "../../../api/general-procurement.api";
 import {
@@ -15,6 +17,7 @@ import {
   type ExpensePaymentSubjectKind
 } from "../../../api/expense-claim.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { formatCentsDisplay } from "../../../lib/money";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import { formatFileSize } from "../../../components/file-upload-summary.config";
@@ -46,6 +49,7 @@ const ALLOWED_ATTACHMENT_EXTENSIONS = SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.a
 const props = defineProps<{
   visible: boolean;
   detail: ProcurementDetail;
+  settlementSummary?: GeneralProcurementSettlementSummary | null;
   paymentSubjectOptions: PaymentSubjectOption[];
 }>();
 
@@ -83,6 +87,122 @@ const approvalFlowHint = computed(() => {
     return "公司日常综合采购直付：提交后由综合部主管、财务主管、副总经理、董事长/总经理 4 岗多人审批。";
   }
   return "项目综合采购直付：提交后由综合部主管、项目经理、财务主管、副总经理、董事长/总经理 5 岗多人审批；按实际采购金额发起，支持分笔申请。";
+});
+
+function parseSafeCents(value: string | null | undefined): bigint {
+  if (!value) return 0n;
+  try {
+    return BigInt(value);
+  } catch {
+    return 0n;
+  }
+}
+
+const referenceSummary = computed(() => {
+  const source = props.settlementSummary ?? props.detail.settlementSummary ?? null;
+  const draftItems = (props.detail.payments ?? []).filter((item) => item.status === "draft");
+  const fallbackDraftTotalCount = draftItems.length;
+  let fallbackDraftAmount = 0n;
+  for (const item of draftItems) {
+    fallbackDraftAmount += parseSafeCents(item.requestedAmountCents);
+  }
+
+  let estimatedAmountCents: string | null = null;
+  let occupiedCents = 0n;
+  let activeCount = 0;
+  let remainingCents: bigint | null = null;
+  let draftTotalCount = fallbackDraftTotalCount;
+  let draftAmountCents = fallbackDraftAmount.toString();
+
+  if (source) {
+    estimatedAmountCents = source.estimatedAmountCents ?? null;
+    occupiedCents = parseSafeCents(source.totalOccupiedAmountCents);
+    activeCount = (source.directPaymentCount ?? 0) + (source.reimbursementCount ?? 0);
+    if (source.remainingAmountCents !== undefined && source.remainingAmountCents !== null) {
+      remainingCents = parseSafeCents(source.remainingAmountCents);
+    } else if (estimatedAmountCents !== null) {
+      const est = parseSafeCents(estimatedAmountCents);
+      remainingCents = est > occupiedCents ? est - occupiedCents : 0n;
+    }
+    if (source.draftTotalCount !== undefined) {
+      draftTotalCount = source.draftTotalCount;
+    } else if (source.draftPaymentCount !== undefined || source.draftReimbursementCount !== undefined) {
+      draftTotalCount = (source.draftPaymentCount ?? 0) + (source.draftReimbursementCount ?? 0);
+    } else {
+      draftTotalCount = fallbackDraftTotalCount;
+    }
+    draftAmountCents = source.draftAmountCents ?? fallbackDraftAmount.toString();
+  } else {
+    const activeItems = (props.detail.payments ?? []).filter(
+      (item) => !["draft", "rejected", "voided", "withdrawn", "returned", "abandoned"].includes(item.status)
+    );
+    activeCount = activeItems.length;
+    for (const item of activeItems) {
+      occupiedCents += parseSafeCents(item.requestedAmountCents);
+    }
+    const rawEstimated = props.detail.estimatedAmount != null ? String(props.detail.estimatedAmount).trim() : "";
+    if (rawEstimated) {
+      try {
+        estimatedAmountCents = businessAmountToPaymentCents(rawEstimated);
+      } catch {
+        estimatedAmountCents = null;
+      }
+    } else if (props.detail.lineSummary?.knownLineEstimatedSubtotal != null) {
+      try {
+        estimatedAmountCents = businessAmountToPaymentCents(
+          String(props.detail.lineSummary.knownLineEstimatedSubtotal).trim()
+        );
+      } catch {
+        estimatedAmountCents = null;
+      }
+    } else if (props.detail.requestProtocolVersion !== 2 && props.detail.requestedAmountCents) {
+      estimatedAmountCents = props.detail.requestedAmountCents;
+    }
+    if (estimatedAmountCents !== null) {
+      const est = parseSafeCents(estimatedAmountCents);
+      remainingCents = est > occupiedCents ? est - occupiedCents : 0n;
+    }
+  }
+
+  const estimatedCents = estimatedAmountCents !== null ? parseSafeCents(estimatedAmountCents) : null;
+  const hasPriorActivePayments = activeCount > 0 || occupiedCents > 0n;
+  const isRemainingExhausted =
+    estimatedCents !== null && (remainingCents === null || remainingCents <= 0n || occupiedCents >= estimatedCents);
+
+  return {
+    estimatedDisplay: estimatedAmountCents !== null ? formatCentsDisplay(estimatedAmountCents) : "待明确",
+    occupiedDisplay: formatCentsDisplay(occupiedCents.toString()),
+    remainingDisplay:
+      remainingCents === null
+        ? "待明确"
+        : isRemainingExhausted
+          ? "¥0.00（已满额）"
+          : formatCentsDisplay(remainingCents.toString()),
+    activeCount,
+    hasPriorActivePayments,
+    isRemainingExhausted,
+    draftTotalCount,
+    draftAmountCents
+  };
+});
+
+const existingPaymentReminder = computed(() => {
+  const refSummary = referenceSummary.value;
+  if (!refSummary.hasPriorActivePayments) return "";
+  if (refSummary.isRemainingExhausted) {
+    return `本综合采购单已有 ${refSummary.activeCount} 笔有效付款/报销申请（累计 ${refSummary.occupiedDisplay}），已达或超过预估金额（${refSummary.estimatedDisplay}）；如需追加差额请核对本次金额，谨防重复申请。`;
+  }
+  return `本综合采购单已有 ${refSummary.activeCount} 笔有效付款/报销申请（累计 ${refSummary.occupiedDisplay}，剩余参考金额 ${refSummary.remainingDisplay}），支持分笔申请，请核对本次金额避免重复。`;
+});
+
+const existingDraftReminder = computed(() => {
+  const refSummary = referenceSummary.value;
+  if (refSummary.draftTotalCount <= 0) return "";
+  const draftAmountPart =
+    parseSafeCents(refSummary.draftAmountCents) > 0n
+      ? `（草稿金额合计 ${formatCentsDisplay(refSummary.draftAmountCents)}，不计入已申请总额）`
+      : "";
+  return `本综合采购单下当前有 ${refSummary.draftTotalCount} 笔未提交或已退回草稿${draftAmountPart}，建议先核对或编辑已有草稿，避免重复发起。`;
 });
 
 function resolveDefaultPaymentSubjectChoice(detail: Pick<ProcurementDetail, "projectId">): string {
@@ -456,6 +576,42 @@ defineExpose({
         theme="info"
         :message="approvalFlowHint"
       />
+      <dl
+        class="gp-payment-dialog__summary"
+        aria-label="综合采购参考金额摘要"
+      >
+        <div class="gp-payment-dialog__summary-item">
+          <dt>采购预估金额</dt>
+          <dd class="jg-money">
+            {{ referenceSummary.estimatedDisplay }}
+          </dd>
+        </div>
+        <div class="gp-payment-dialog__summary-item">
+          <dt>已申请金额（{{ referenceSummary.activeCount }} 笔）</dt>
+          <dd class="jg-money">
+            {{ referenceSummary.occupiedDisplay }}
+          </dd>
+        </div>
+        <div
+          class="gp-payment-dialog__summary-item"
+          :class="{ 'gp-payment-dialog__summary-item--exhausted': referenceSummary.isRemainingExhausted }"
+        >
+          <dt>剩余参考金额</dt>
+          <dd class="jg-money">
+            {{ referenceSummary.remainingDisplay }}
+          </dd>
+        </div>
+      </dl>
+      <t-alert
+        v-if="existingPaymentReminder"
+        theme="warning"
+        :message="existingPaymentReminder"
+      />
+      <t-alert
+        v-if="existingDraftReminder"
+        theme="warning"
+        :message="existingDraftReminder"
+      />
       <t-alert
         v-if="dialogError"
         theme="error"
@@ -683,6 +839,44 @@ defineExpose({
   min-width: 0;
 }
 
+.gp-payment-dialog__summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+  margin: 0;
+}
+
+.gp-payment-dialog__summary-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.gp-payment-dialog__summary-item dt {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.gp-payment-dialog__summary-item dd {
+  margin: 0;
+  font-size: var(--jg-font-size-subtitle);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.gp-payment-dialog__summary-item--exhausted {
+  border-color: var(--jg-color-warning);
+  background: var(--jg-color-bg-warning-soft);
+}
+
+.gp-payment-dialog__summary-item--exhausted dd {
+  color: var(--jg-status-warning-ink);
+}
+
 .gp-payment-dialog__draft-recovery {
   display: flex;
   flex-wrap: wrap;
@@ -802,6 +996,7 @@ defineExpose({
 }
 
 @media (max-width: 767px) {
+  .gp-payment-dialog__summary,
   .gp-payment-dialog__grid {
     grid-template-columns: minmax(0, 1fr);
   }
