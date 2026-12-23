@@ -53,11 +53,13 @@ export type SpotPaymentPayerAccountKind = "company" | "public_cash" | "pending";
 export type SpotProcurementReviewDecision =
   | "approve"
   | "reject"
-  | "return_to_applicant";
+  | "return_to_applicant"
+  | "return_to_previous";
 
 export type SpotProcurementA5ReviewDecision =
   | "approve"
-  | "return_to_applicant";
+  | "return_to_applicant"
+  | "return_to_previous";
 
 export interface SpotProcurementProjectSummary {
   id: string;
@@ -1025,7 +1027,8 @@ export interface ReviewSpotProcurementPayload
 export type SpotProcurementReviewActionDecision =
   | "approve"
   | "reject"
-  | "return_to_applicant";
+  | "return_to_applicant"
+  | "return_to_previous";
 
 export interface SpotProcurementReviewActionContext {
   requiresSelfReviewConfirmation?: boolean;

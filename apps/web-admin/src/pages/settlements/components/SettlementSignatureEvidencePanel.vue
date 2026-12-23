@@ -93,14 +93,6 @@
         确认最终签名合成件归档
       </t-button>
     </div>
-
-    <section class="signature-evidence-panel__timeline">
-      <header>
-        <strong>审批时间线</strong>
-        <span>展示冻结岗位、处理人、签名和审批时间。</span>
-      </header>
-      <ApprovalTimeline :items="approvalTimeline" />
-    </section>
   </section>
 </template>
 
@@ -110,7 +102,6 @@ import type {
   EvidenceFileReadModel
 } from "@jiangkong/shared-domain";
 import { computed } from "vue";
-import ApprovalTimeline from "../../../components/ApprovalTimeline.vue";
 import EvidenceFileCards from "../../../components/EvidenceFileCards.vue";
 import {
   buildSettlementSignatureEvidenceSlots,

@@ -144,12 +144,18 @@
           :auto-open-create="autoOpenTab === 'owner'"
         />
       </div>
+      <ApprovalProgressPanel
+        v-if="deepLinkRecordId"
+        :business-type="signedRecordProgressBusinessType"
+        :business-id="deepLinkRecordId"
+      />
     </section>
   </main>
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -188,6 +194,14 @@ const isCompact = useCompactViewport();
 
 const activeType = ref<SignedRecordType>(normalizeType(route.query.type));
 const selectedProjectId = ref(queryText(route.query.projectId));
+const deepLinkRecordId = computed(() =>
+  queryText(route.query.recordId) || queryText(route.query.businessId) || queryText(route.query.factId)
+);
+const signedRecordProgressBusinessType = computed(() => {
+  if (activeType.value === "upward") return "affiliate_company_contract";
+  if (activeType.value === "owner") return "owner_contract";
+  return "affiliate_contract";
+});
 const autoOpenTab = ref<SignedRecordType | "">(
   route.query.autoOpen === "1" ? normalizeType(route.query.type) : ""
 );

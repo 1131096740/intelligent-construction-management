@@ -17,6 +17,7 @@ import {
   type OfflineBackfillFileMeta
 } from "../../api/offline-paid-backfill.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -709,6 +710,12 @@ onMounted(load);
       :secondary-disabled="busy"
       @primary="openConfirmDialog"
       @secondary="openReturnDialog"
+    />
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="offline_paid_backfill"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.updatedAt}`"
     />
   </JgActionPageShell>
 </template>

@@ -121,24 +121,33 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
   }
 ];
 
+const UNIFIED_NAVIGATION_GROUP_ORDER = [
+  "工作台与协同",
+  "合同与结算",
+  "资金与财务",
+  "项目与采购",
+  "模板与资料",
+  "组织与运维"
+] as const;
+
 const ROLE_PERSONA_GROUP_ORDER: Record<RolePersonaId, readonly string[]> = {
-  executive: ["工作台与协同", "资金与财务", "项目与采购", "合同与结算", "模板与资料", "组织与运维"],
-  finance: ["资金与财务", "工作台与协同", "项目与采购", "合同与结算", "模板与资料", "组织与运维"],
-  contract_budget: ["合同与结算", "工作台与协同", "模板与资料", "项目与采购", "资金与财务", "组织与运维"],
-  project_site: ["项目与采购", "工作台与协同", "资金与财务", "合同与结算", "模板与资料", "组织与运维"],
-  material_admin: ["项目与采购", "工作台与协同", "资金与财务", "合同与结算", "模板与资料", "组织与运维"],
-  employee: ["工作台与协同", "项目与采购", "合同与结算", "资金与财务", "模板与资料", "组织与运维"],
-  system_admin: ["组织与运维", "工作台与协同", "模板与资料", "项目与采购", "合同与结算", "资金与财务"]
+  executive: UNIFIED_NAVIGATION_GROUP_ORDER,
+  finance: UNIFIED_NAVIGATION_GROUP_ORDER,
+  contract_budget: UNIFIED_NAVIGATION_GROUP_ORDER,
+  project_site: UNIFIED_NAVIGATION_GROUP_ORDER,
+  material_admin: UNIFIED_NAVIGATION_GROUP_ORDER,
+  employee: UNIFIED_NAVIGATION_GROUP_ORDER,
+  system_admin: UNIFIED_NAVIGATION_GROUP_ORDER
 };
 
 const ROLE_PERSONA_DEFAULT_EXPANDED: Record<RolePersonaId, ReadonlySet<string>> = {
   executive: new Set(["工作台与协同", "资金与财务"]),
-  finance: new Set(["资金与财务", "工作台与协同"]),
-  contract_budget: new Set(["合同与结算", "工作台与协同"]),
-  project_site: new Set(["项目与采购", "工作台与协同"]),
-  material_admin: new Set(["项目与采购", "工作台与协同"]),
+  finance: new Set(["工作台与协同", "资金与财务"]),
+  contract_budget: new Set(["工作台与协同", "合同与结算"]),
+  project_site: new Set(["工作台与协同", "项目与采购"]),
+  material_admin: new Set(["工作台与协同", "项目与采购"]),
   employee: new Set(["工作台与协同", "项目与采购"]),
-  system_admin: new Set(["组织与运维", "工作台与协同"])
+  system_admin: new Set(["工作台与协同", "组织与运维"])
 };
 
 export function resolveRolePersona(

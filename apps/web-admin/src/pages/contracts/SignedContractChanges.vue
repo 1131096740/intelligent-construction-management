@@ -140,6 +140,12 @@
           :message="balanceWarning.message"
         />
       </form>
+      <ApprovalProgressPanel
+        v-if="reviewTarget?.id || detail.changes.length"
+        business-type="contract_signed_change"
+        :business-id="reviewTarget?.id || detail.changes[detail.changes.length - 1]?.id"
+        :refresh-key="`${detail.changes.length}:${reviewTarget?.id ?? ''}:${detail.changes[detail.changes.length - 1]?.status ?? ''}`"
+      />
     </template>
     </div>
     <template #footer>
@@ -177,6 +183,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";

@@ -4,10 +4,13 @@ import ApprovalSelfReviewFields from "./ApprovalSelfReviewFields.vue";
 import JgActionButton from "./JgActionButton.vue";
 import { buildApprovalSelfReviewPayload } from "./approval-self-review.config";
 
+export type InlineApprovalReturnTarget = "applicant" | "previous";
+
 export interface JgInlineApprovalActionPayload {
   comment: string;
   selfReviewReason: string;
   confirmationPassword: string;
+  returnTarget?: InlineApprovalReturnTarget;
 }
 
 let panelInstanceSeq = 0;
@@ -38,6 +41,9 @@ const props = withDefaults(
     rejectRequireConfirm?: boolean;
     rejectConfirmText?: string;
     rejectConfirmBtn?: string;
+    canReturnToPrevious?: boolean;
+    returnToApplicantLabel?: string;
+    returnToPreviousLabel?: string;
     requiresSelfReview?: boolean;
     selfReviewReason?: string;
     confirmationPassword?: string;
@@ -69,6 +75,9 @@ const props = withDefaults(
     rejectRequireConfirm: false,
     rejectConfirmText: "确认驳回本次审批？",
     rejectConfirmBtn: "确认驳回",
+    canReturnToPrevious: false,
+    returnToApplicantLabel: "退回原发起人修改重提",
+    returnToPreviousLabel: "退回上一审批节点重审",
     requiresSelfReview: false,
     selfReviewReason: undefined,
     confirmationPassword: undefined,
@@ -93,6 +102,42 @@ const internalSelfReviewReason = ref("");
 const internalConfirmationPassword = ref("");
 const validationError = ref("");
 const rejectConfirmVisible = ref(false);
+const selectedReturnTarget = ref<InlineApprovalReturnTarget>("applicant");
+
+const showReturnTargetSelector = computed(
+  () => Boolean(props.canReturnToPrevious && (props.showReturn || props.showReject))
+);
+
+watch(
+  () => props.canReturnToPrevious,
+  (allowed) => {
+    if (!allowed) {
+      selectedReturnTarget.value = "applicant";
+    }
+  }
+);
+
+const effectiveReturnTarget = computed<InlineApprovalReturnTarget>(() =>
+  showReturnTargetSelector.value ? selectedReturnTarget.value : "applicant"
+);
+
+const effectiveReturnLabel = computed(() =>
+  effectiveReturnTarget.value === "previous" ? props.returnToPreviousLabel : props.returnLabel
+);
+
+const effectiveRejectLabel = computed(() =>
+  effectiveReturnTarget.value === "previous" ? props.returnToPreviousLabel : props.rejectLabel
+);
+
+const effectiveRejectConfirmText = computed(() =>
+  effectiveReturnTarget.value === "previous"
+    ? "确认退回上一审批节点重审？上一节点处理人将收到重审待办，单据金额保持锁定。"
+    : props.rejectConfirmText
+);
+
+const effectiveRejectConfirmBtn = computed(() =>
+  effectiveReturnTarget.value === "previous" ? "确认退回上一节点" : props.rejectConfirmBtn
+);
 
 const commentModel = computed<string>({
   get: () => (props.comment !== undefined ? props.comment : internalComment.value),
@@ -178,7 +223,8 @@ function buildValidatedPayload(requiredCommentMessage?: string): JgInlineApprova
       return {
         comment: trimmedComment,
         selfReviewReason: selfReview.selfReviewReason ?? "",
-        confirmationPassword: selfReview.confirmationPassword ?? ""
+        confirmationPassword: selfReview.confirmationPassword ?? "",
+        ...(showReturnTargetSelector.value ? { returnTarget: effectiveReturnTarget.value } : {})
       };
     } catch (err) {
       validationError.value = err instanceof Error ? err.message : "请完善自审确认信息";
@@ -190,7 +236,8 @@ function buildValidatedPayload(requiredCommentMessage?: string): JgInlineApprova
   return {
     comment: trimmedComment,
     selfReviewReason: "",
-    confirmationPassword: ""
+    confirmationPassword: "",
+    ...(showReturnTargetSelector.value ? { returnTarget: effectiveReturnTarget.value } : {})
   };
 }
 
@@ -319,6 +366,25 @@ function handleRejectConfirm() {
         />
       </div>
 
+      <div
+        v-if="showReturnTargetSelector"
+        class="jg-inline-approval__field jg-inline-approval__return-target"
+        data-testid="jg-inline-approval-return-target"
+      >
+        <span class="jg-inline-approval__label">驳回 / 退回方式</span>
+        <t-radio-group
+          v-model="selectedReturnTarget"
+          :disabled="busy"
+        >
+          <t-radio value="applicant">
+            {{ returnToApplicantLabel }}
+          </t-radio>
+          <t-radio value="previous">
+            {{ returnToPreviousLabel }}
+          </t-radio>
+        </t-radio-group>
+      </div>
+
       <ApprovalSelfReviewFields
         v-if="requiresSelfReview"
         :required="requiresSelfReview"
@@ -375,7 +441,7 @@ function handleRejectConfirm() {
           data-action="return"
           @click="handleReturnClick"
         >
-          {{ returnLabel }}
+          {{ effectiveReturnLabel }}
         </JgActionButton>
 
         <template v-if="showReject">
@@ -384,8 +450,8 @@ function handleRejectConfirm() {
             :visible="rejectConfirmVisible"
             theme="danger"
             placement="top"
-            :content="rejectConfirmText"
-            :confirm-btn="rejectConfirmBtn"
+            :content="effectiveRejectConfirmText"
+            :confirm-btn="effectiveRejectConfirmBtn"
             cancel-btn="取消"
             data-popconfirm-action="reject"
             @visible-change="handleRejectPopconfirmVisibleChange"
@@ -400,7 +466,7 @@ function handleRejectConfirm() {
               data-action="reject"
               @click="handleRejectTriggerClick"
             >
-              {{ rejectLabel }}
+              {{ effectiveRejectLabel }}
             </t-button>
           </t-popconfirm>
           <JgActionButton
@@ -414,7 +480,7 @@ function handleRejectConfirm() {
             data-action="reject"
             @click="handleRejectClick"
           >
-            {{ rejectLabel }}
+            {{ effectiveRejectLabel }}
           </JgActionButton>
         </template>
       </div>

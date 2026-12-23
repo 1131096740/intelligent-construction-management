@@ -80,8 +80,17 @@
 
     <template v-if="settlementDetail">
       <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
-      <div class="detail-cockpit">
-        <div class="detail-cockpit__main">
+      <JgApprovalRiskSummaryCard
+        business-type="settlement"
+        :business-id="settlementDetail.id"
+        :refresh-key="`${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
+      />
+      <DutySmsStatusPanel
+        v-if="settlementDetail.settlementId && canConfirmSettlementArchive && isSettlementActionEnabled('confirm_archive')"
+        domain="settlements"
+        label="结算归档待办短信"
+        :business-id="settlementDetail.settlementId"
+      />
       <ApprovalRejectionBanner
         business-type="settlement"
         :business-id="settlementDetail.settlementId || settlementDetail.id"
@@ -650,51 +659,13 @@
           </div>
         </section>
 
-        <section
-          v-if="!isGovernedSignatureFlow"
-          class="content-panel"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>审批与审计记录</h2>
-              <p>按发生顺序保留审批节点、处理人和意见。</p>
-            </div>
-          </header>
-          <ApprovalTimeline
-            v-if="settlementApprovalTimelineView.length"
-            :items="settlementApprovalTimelineView"
-          />
-          <JgResultState
-            v-else
-            empty-title="暂无审批记录"
-            empty-description="审批流程开始后，将在此显示节点处理记录。"
-          />
-        </section>
       </section>
-        </div>
-        <aside
-          class="detail-cockpit__aside"
-          aria-label="结算风控与审批进度驾驶舱"
-        >
-          <JgApprovalRiskSummaryCard
-            business-type="settlement"
-            :business-id="settlementDetail.id"
-            :refresh-key="`${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
-          />
-          <DutySmsStatusPanel
-            v-if="settlementDetail.settlementId && canConfirmSettlementArchive && isSettlementActionEnabled('confirm_archive')"
-            domain="settlements"
-            label="结算归档待办短信"
-            :business-id="settlementDetail.settlementId"
-          />
-          <ApprovalProgressPanel
-            business-type="settlement"
-            :business-id="settlementDetail.settlementId || settlementDetail.id"
-            :fallback-to-viewable="true"
-            :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
-          />
-        </aside>
-      </div>
+      <ApprovalProgressPanel
+        business-type="settlement"
+        :business-id="settlementDetail.settlementId || settlementDetail.id"
+        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
+        :fallback-to-viewable="true"
+      />
     </template>
 
     <SensitiveActionDialog
@@ -765,7 +736,6 @@ import {
   uploadSettlementArchivePrivateFile,
   uploadSettlementArchiveFile
 } from "../../api/core-flow-read.api";
-import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";

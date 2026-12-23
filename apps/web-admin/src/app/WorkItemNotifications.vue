@@ -113,13 +113,6 @@ function handleNoticeLinkClick() {
               :size="15"
             />
             <span class="work-notices__label">消息</span>
-            <t-badge
-              v-if="count > 0"
-              class="work-notices__count-badge"
-              :count="count"
-              :max-count="99"
-              size="small"
-            />
           </span>
         </template>
         <template v-else>

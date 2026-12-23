@@ -11,7 +11,7 @@ export interface ExpenseClaimLatestRejection {
   actorUserId: string;
   actorName: string;
   roleKey: string | null;
-  action: "reject" | "return_to_applicant";
+  action: "reject" | "return_to_applicant" | "return_to_previous";
   comment: string | null;
   actedAt: string;
   canResubmit: boolean;
@@ -706,7 +706,7 @@ export async function editReturnedExpenseClaimDraft(claimId: string, body: EditR
 }
 
 export async function reviewExpenseClaim(claimId: string, body: {
-  decision: "approve" | "reject";
+  decision: "approve" | "reject" | "return_to_previous";
   comment?: string;
   selfReviewReason?: string;
   confirmationPassword?: string;

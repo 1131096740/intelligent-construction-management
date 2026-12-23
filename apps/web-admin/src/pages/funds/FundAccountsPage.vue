@@ -24,6 +24,7 @@ import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import FundAccountAdvanceReceipt from "./FundAccountAdvanceReceipt.vue";
@@ -2211,6 +2212,12 @@ onMounted(load);
         {{ item.action === 'approve' ? '批准' : item.action === 'reject' ? '退回' : '撤回' }} · {{ item.metadata?.approverName || evidence.confirmedByName || evidence.closedByName || evidence.createdByName }}{{ item.metadata?.representedName ? `（代表${item.metadata.representedName}）` : '' }} · {{ item.signed ? '已冻结本人手写签名' : '本动作不签名' }} · {{ chinaDateTimeInput(new Date(item.signedAt)) }}（北京）
       </p>
     </t-dialog>
+    <ApprovalProgressPanel
+      v-if="isTargetReview && typeof route.params.registrationId === 'string' && route.params.registrationId"
+      business-type="fund_account_balance_registration"
+      :business-id="route.params.registrationId"
+      :refresh-key="`${route.params.registrationId}:${review?.status ?? ''}:${saving}`"
+    />
   </JgWorkbenchShell>
 </template>
 

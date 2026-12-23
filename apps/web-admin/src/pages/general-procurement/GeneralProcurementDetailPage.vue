@@ -3,6 +3,7 @@ import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -40,6 +41,7 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const detail = ref<ProcurementDetail>();
 usePageTitle(
   () =>
@@ -562,11 +564,15 @@ async function decide(
   payload?: JgInlineApprovalActionPayload
 ) {
   if (!detail.value || busy.value) return;
+  const effectiveDecision =
+    decision === "return" && payload?.returnTarget === "previous"
+      ? "return_to_previous"
+      : decision;
   const comment = (payload ? payload.comment : review.value.comment).trim();
   const selfReviewReason = (payload ? payload.selfReviewReason : review.value.selfReviewReason).trim();
   const confirmationPassword = payload ? payload.confirmationPassword : review.value.confirmationPassword;
 
-  if (decision === "return" && !comment) {
+  if (effectiveDecision !== "approve" && !comment) {
     reviewError.value = "请填写退回原因";
     return;
   }
@@ -590,12 +596,18 @@ async function decide(
     await reviewProcurementWithCapability(detail.value.id, {
       revision: detail.value.revision,
       ...(detail.value.requestProtocolVersion === 2 ? { expectedNodeIndex: reviewDutyIndex.value } : {}),
-      decision,
+      decision: effectiveDecision,
       ...(comment ? { comment } : {}),
       ...selfReview
     });
     review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
-    toastSuccess(decision === "approve" ? "审批已通过" : "已退回修改");
+    toastSuccess(
+      effectiveDecision === "approve"
+        ? "审批已通过"
+        : effectiveDecision === "return_to_previous"
+          ? "已退回上一审批节点重审"
+          : "已退回修改"
+    );
     continuousApprovalSignal.value += 1;
     if (route.params.procurementId === procurementId) await load();
   } catch (cause) {
@@ -1009,6 +1021,7 @@ onMounted(load);
             :approve-disabled-reason="reviewSubmitDisabledReason"
             :show-return="true"
             return-label="驳回（退回修改）"
+            :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
             :return-disabled="!canSubmitReview"
             :return-disabled-reason="reviewSubmitDisabledReason"
             comment-placeholder="审批意见；退回修改时必填"
@@ -1138,6 +1151,7 @@ onMounted(load);
           business-type="general_procurement"
           :business-id="detail.id"
           :refresh-key="approvalProgressRefreshKey"
+          @loaded="latestApprovalFlow = $event"
         />
         <t-card class="procurement-panel">
           <template #title>

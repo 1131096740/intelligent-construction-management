@@ -29,6 +29,7 @@ import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -1019,6 +1020,13 @@ onMounted(load);
         />
       </div>
     </t-dialog>
+
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="outbound_loan_backfill"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.updatedAt}`"
+    />
 
     <OutboundLoanWriteOffModal
       v-model:visible="writeOffModalVisible"

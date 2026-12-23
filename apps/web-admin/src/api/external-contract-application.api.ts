@@ -374,7 +374,7 @@ export async function submitExternalContractApplication(
 export async function reviewExternalContractApplication(
   applicationId: string,
   body: {
-    decision: "approve" | "return_to_applicant" | "reject";
+    decision: "approve" | "return_to_applicant" | "return_to_previous" | "reject";
     comment?: string;
     ownerContractRiskConfirmed?: boolean;
     selfReviewReason?: string;

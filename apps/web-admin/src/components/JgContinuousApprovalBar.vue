@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItems } from "../api/core-flow-read.api";
+import { broadcastWorkItemsMutated } from "../app/work-item-sync";
 import { useAuthStore } from "../auth/auth.store";
 import { useWorkItemsStore } from "../stores/work-items.store";
 import {
@@ -69,8 +70,24 @@ watch(
 watch(
   () => props.completedSignal,
   async (signal, prev) => {
-    if (!signal || signal === prev || !queueActive.value) return;
-    await refreshNextPendingItem();
+    if (!signal || signal === prev) return;
+    if (queueActive.value) {
+      await refreshNextPendingItem();
+      return;
+    }
+    // 普通详情页完成审批/复核后，也立即强制刷新全局待办与跨标签页角标
+    const capturedUserId = currentUserId.value;
+    const activePinia = getActivePinia();
+    if (capturedUserId) {
+      broadcastWorkItemsMutated(capturedUserId, route.path);
+    }
+    try {
+      if (activePinia && capturedUserId) {
+        await useWorkItemsStore().load(capturedUserId, fetchWorkItems, { force: true });
+      }
+    } catch {
+      // Keep approval completion flow resilient if background badge refresh fails.
+    }
   }
 );
 

@@ -65,20 +65,20 @@ const expandedLowFrequencyGroups = ref<Record<string, boolean>>(
   buildInitialExpandedLowFrequencyGroups(props.groups, props.activePath)
 );
 
+const SIDEBAR_BADGE_ELIGIBLE_PATHS = new Set<string>(["/首页", "/审批中心"]);
+
+function isBadgeEligiblePath(path: string): boolean {
+  return SIDEBAR_BADGE_ELIGIBLE_PATHS.has(path);
+}
+
 function lowFrequencyCount(group: AdminNavigationGroup): number {
   return group.items.filter((item) => item.lowFrequency).length;
 }
 
 function groupBadgeCount(group: AdminNavigationGroup): number {
+  // 仅汇总互不重复的核心角标（/首页 非审批待办 + /审批中心 审批与复核待办），其余业务组恒为 0。
   return group.items.reduce((sum, item) => {
-    const count = props.counts[item.path] ?? 0;
-    return count > 0 ? sum + count : sum;
-  }, 0);
-}
-
-function lowFrequencyBadgeCount(group: AdminNavigationGroup): number {
-  return group.items.reduce((sum, item) => {
-    if (!item.lowFrequency || item.path === props.activePath) return sum;
+    if (!isBadgeEligiblePath(item.path)) return sum;
     const count = props.counts[item.path] ?? 0;
     return count > 0 ? sum + count : sum;
   }, 0);
@@ -237,7 +237,7 @@ function iconForPath(path: string): JgNavIconName {
             v-else
             v-show="isItemVisible(group, item)"
             :to="item.path"
-            :title="collapsed ? (counts[item.path] > 0 ? `${item.label}（${counts[item.path] > 99 ? '99+' : counts[item.path]}）` : item.label) : undefined"
+            :title="collapsed ? (isBadgeEligiblePath(item.path) && counts[item.path] > 0 ? `${item.label}（${counts[item.path] > 99 ? '99+' : counts[item.path]}）` : item.label) : undefined"
             :aria-label="collapsed ? item.label : undefined"
             :class="['business-navigation__item', { 'is-active': activePath === item.path }]"
             :aria-current="activePath === item.path ? 'page' : undefined"
@@ -250,7 +250,7 @@ function iconForPath(path: string): JgNavIconName {
               <span v-if="!collapsed">{{ item.label }}</span>
             </span>
             <t-badge
-              v-if="!collapsed && counts[item.path] > 0"
+              v-if="!collapsed && isBadgeEligiblePath(item.path) && counts[item.path] > 0"
               class="business-navigation__badge"
               :count="counts[item.path]"
               :max-count="99"
@@ -265,7 +265,7 @@ function iconForPath(path: string): JgNavIconName {
           :aria-label="
             expandedLowFrequencyGroups[group.label]
               ? `收起${group.label}的更多专项与历史`
-              : `展开${group.label}的更多专项与历史（${lowFrequencyCount(group)}）${lowFrequencyBadgeCount(group) > 0 ? `，含${lowFrequencyBadgeCount(group) > 99 ? '99+' : lowFrequencyBadgeCount(group)}项待办` : ''}`
+              : `展开${group.label}的更多专项与历史（${lowFrequencyCount(group)}）`
           "
           @click="toggleLowFrequency(group.label)"
         >
@@ -277,12 +277,6 @@ function iconForPath(path: string): JgNavIconName {
             }}
           </span>
           <span class="business-navigation__toggle-meta">
-            <t-badge
-              v-if="!expandedLowFrequencyGroups[group.label] && lowFrequencyBadgeCount(group) > 0"
-              class="business-navigation__badge"
-              :count="lowFrequencyBadgeCount(group)"
-              :max-count="99"
-            />
             <JgNavIcon
               :class="{ 'is-open': Boolean(expandedLowFrequencyGroups[group.label]) }"
               class="business-navigation__chevron"

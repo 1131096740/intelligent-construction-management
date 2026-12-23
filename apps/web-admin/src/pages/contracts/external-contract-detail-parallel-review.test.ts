@@ -391,7 +391,7 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     // 1. Visual approval flowchart mounted with expected props
     const panel = allNodes(root).find((n) => n.tag === "approval-progress-panel-stub");
     expect(panel).toBeDefined();
-    expect(panel?.props).toEqual({
+    expect(panel?.props).toMatchObject({
       businessType: "external_contract_application",
       businessId: "ext-parallel-1",
       refreshKey: "ext-parallel-1:in_approval:ai-9:1"

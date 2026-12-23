@@ -316,7 +316,8 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain("<JgContinuousApprovalBar");
     expect(detail).toContain("continuousApprovalSignal.value += 1");
     expect(detail.match(/<PaymentCompositionCard/gu)).toHaveLength(1);
-    expect(detail.match(/<ApprovalTimeline/gu)).toHaveLength(1);
+    expect(detail).not.toContain("<ApprovalTimeline");
+    expect(detail.match(/<ApprovalProgressPanel/gu)).toHaveLength(1);
     expect(detail.match(/<EvidenceFileCards/gu)).toHaveLength(2);
     expect(detail).not.toContain("<BusinessDetailHeader");
     expect(detail).not.toContain("<t-tag");
@@ -769,7 +770,8 @@ describe("spot procurement web pages", () => {
       "SpotProcurementPaymentDetailPage.vue"
     );
 
-    expect(procurement).toContain('decision: "return_to_applicant"');
+    expect(procurement).toContain('"return_to_applicant"');
+    expect(procurement).toContain('"return_to_previous"');
     expect(procurement).toContain("createSpotProcurementVersion");
     expect(procurement).toContain("create_version");
     expect(procurement).toContain(
@@ -791,7 +793,8 @@ describe("spot procurement web pages", () => {
     expect(procurement).toContain("applicationDepartment");
     expect(procurement).toContain("requestedArrivalAt");
     expect(procurement).not.toMatch(/supplierName|unitPrice|invoiceMode/u);
-    expect(payment).toContain('decision: "return_to_applicant"');
+    expect(payment).toContain('"return_to_applicant"');
+    expect(payment).toContain('"return_to_previous"');
     expect(payment).toContain("merchantPayeeMismatchNote");
     expect(payment).toContain("付款主体已调整");
     expect(payment).toContain("按本轮冻结岗位重新审批");

@@ -87,12 +87,12 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     expect(source).toContain("padding: 12");
   });
 
-  it("renders a numeric TDesign t-badge showing total pending count instead of a 6px dot", async () => {
+  it("removes duplicate numeric red badge from header bell while preserving popup notification list", async () => {
     const fs = await import("node:fs");
     const source = fs.readFileSync(new URL("./WorkItemNotifications.vue", import.meta.url), "utf8");
-    expect(source).toContain("<t-badge");
-    expect(source).toContain(':count="count"');
-    expect(source).toContain(':max-count="99"');
+    expect(source).not.toContain("<t-badge");
     expect(source).not.toContain("work-notices__dot");
+    expect(source).toContain("work-notices__list");
+    expect(source).toContain("待我处理");
   });
 });

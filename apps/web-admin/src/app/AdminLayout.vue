@@ -449,6 +449,7 @@ import {
 } from "./admin-layout-breakpoints";
 import { clearLegacyRecentBusinessRoutes } from "./legacy-layout-storage";
 import { navigationWorkItemBadgeCounts } from "./navigation-work-item-badges";
+import { installWorkItemsSync } from "./work-item-sync";
 import { buildScreenWatermarkContent } from "./screen-watermark";
 import WorkItemNotifications from "./WorkItemNotifications.vue";
 import {
@@ -493,6 +494,7 @@ let unlockRevealTimer: ReturnType<typeof setTimeout> | undefined;
 let explicitLogoutInFlight = false;
 let lastActivityBroadcastAt = 0;
 let stopScreenLockSync: () => void = () => undefined;
+let stopWorkItemsSync: () => void = () => undefined;
 function engageScreenLock(
   reason: ScreenLockReason,
   options: { broadcast?: boolean; persist?: boolean } = {}
@@ -562,8 +564,9 @@ const routeRecoveryKey = ref(0);
 const navigationBadgeCounts = ref<Record<string, number>>({});
 const approvalTodoCount = computed(() => navigationBadgeCounts.value["/审批中心"] ?? 0);
 watch(
-  () => workItemsStore.fullData,
-  (latest) => {
+  () => [workItemsStore.fullData, workItemsStore.noticeData] as const,
+  ([latestFull, latestNotice]) => {
+    const latest = latestFull ?? latestNotice;
     if (latest && auth.user?.id && workItemsStore.ownerUserId === auth.user.id && !screenLocked.value) {
       navigationBadgeCounts.value = navigationWorkItemBadgeCounts(latest);
       pendingNotifications.value = latest.queues.pending;
@@ -633,8 +636,8 @@ const headerUserDropdownOptions = computed<DropdownOption[]>(() => [
 onMounted(() => {
   compactNavigationQuery.addEventListener("change", updateNavigationLayout);
   autoCollapseSidebarQuery.addEventListener("change", updateAutoCollapseSidebar);
-  document.addEventListener("visibilitychange", refreshVisibleWorkItems);
-  notificationRefreshTimer = window.setInterval(refreshVisibleWorkItems, 30_000);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  notificationRefreshTimer = window.setInterval(() => refreshVisibleWorkItems(false), 30_000);
   try { clearLegacyRecentBusinessRoutes(window.localStorage); } catch { /* Storage may be unavailable. */ }
   sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);
   stopScreenLockSync = installScreenLockSync({
@@ -656,13 +659,21 @@ onMounted(() => {
   if (auth.isAuthenticated && !screenLocked.value) {
     idleLockController.start();
   }
+  stopWorkItemsSync = installWorkItemsSync({
+    getUserId: () => auth.user?.id,
+    onRefresh: () => {
+      workItemsStore.invalidate();
+      refreshVisibleWorkItems(true);
+    }
+  });
 });
 onBeforeUnmount(() => {
+  stopWorkItemsSync();
   stopScreenLockSync();
   idleLockController.stop();
   compactNavigationQuery.removeEventListener("change", updateNavigationLayout);
   autoCollapseSidebarQuery.removeEventListener("change", updateAutoCollapseSidebar);
-  document.removeEventListener("visibilitychange", refreshVisibleWorkItems);
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
   window.clearInterval(notificationRefreshTimer);
   if (recentRecordTimer) clearTimeout(recentRecordTimer);
   if (unlockRevealTimer) clearTimeout(unlockRevealTimer);
@@ -957,19 +968,22 @@ async function logoutAndRedirect() {
     explicitLogoutInFlight = false;
   }
 }
-function refreshVisibleWorkItems() {
-  loadWorkItemPage(workItemNoticePage.value.offset);
+function handleVisibilityChange() {
+  refreshVisibleWorkItems(false);
 }
-function loadWorkItemPage(offset: number) {
+function refreshVisibleWorkItems(force = false) {
+  loadWorkItemPage(workItemNoticePage.value.offset, force);
+}
+function loadWorkItemPage(offset: number, force = false) {
   const userId = auth.user?.id;
   if (
     !screenLocked.value &&
     userId &&
     auth.isAuthenticated &&
     !auth.sessionExpired &&
-    document.visibilityState === "visible"
+    (force || document.visibilityState === "visible")
   ) {
-    void loadNavigationBadges(++workItemBadgeRequestId, userId, offset);
+    void loadNavigationBadges(++workItemBadgeRequestId, userId, offset, force);
   }
 }
 function dismissWorkItemNotices() {
@@ -1023,9 +1037,15 @@ async function syncNoticeIndex(workItems: WorkItemsReadModel, requestId: number,
   newWorkItemNotices.value = details;
 }
 
-async function loadNavigationBadges(requestId: number, userId: string, offset: number) {
+async function loadNavigationBadges(requestId: number, userId: string, offset: number, force = false) {
   try {
-    const workItems = await workItemsStore.load(userId, fetchWorkItems, { noticeOffset: offset });
+    const workItems = await workItemsStore.load(userId, fetchWorkItems, {
+      noticeOffset: offset,
+      force
+    });
+    if (force && workItemsStore.fullData) {
+      void workItemsStore.load(userId, fetchWorkItems, { force: true }).catch(() => undefined);
+    }
     if (requestId === workItemBadgeRequestId) {
       navigationBadgeCounts.value = navigationWorkItemBadgeCounts(workItems);
       pendingNotifications.value = workItems.queues.pending;

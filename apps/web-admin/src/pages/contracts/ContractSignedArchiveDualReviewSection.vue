@@ -238,11 +238,19 @@
         </div>
       </form>
     </t-dialog>
+
+    <ApprovalProgressPanel
+      v-if="detail.contractVersionId"
+      business-type="contract_archive"
+      :business-id="detail.contractVersionId"
+      :refresh-key="`${detail.contractVersionId}:${lifecycle?.state ?? ''}:${pendingArchiveReview?.submittedAt ?? ''}`"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type {
   ContractDetailReadModel,
   ContractV2LifecycleReadModel,

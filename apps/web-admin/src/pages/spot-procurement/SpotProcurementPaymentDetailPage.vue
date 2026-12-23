@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
@@ -76,7 +77,6 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { useAuthStore } from "../../auth/auth.store";
-import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { statusSemanticToTone } from "../../components/jg-status-tag.config";
@@ -179,6 +179,7 @@ const applicationInitialStep = ref<0 | 1 | 2 | 3>(0);
 const payerVisible = ref(false);
 const executionVisible = ref(false);
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const applicationError = ref("");
 const applicationLocalDraftNotice = ref("");
 const payerError = ref("");
@@ -1356,7 +1357,7 @@ function paymentReviewContextIsCurrent(
 }
 
 function capturePaymentReviewContext(
-  decision: "approve" | "return_to_applicant",
+  decision: "approve" | "return_to_applicant" | "return_to_previous",
   values: JgInlineApprovalActionPayload,
   paymentForm: "real_payment" | "legacy"
 ): SpotProcurementPaymentReviewActionContext | null {
@@ -1375,7 +1376,7 @@ function capturePaymentReviewContext(
       (action) => action.key === "review_approval" && action.enabled
     ) ?? [];
   const comment = values.comment.trim() || undefined;
-  if (decision === "return_to_applicant" && !comment) {
+  if (decision !== "approve" && !comment) {
     approvalError.value = "请填写退回原因";
     return null;
   }
@@ -1514,6 +1515,11 @@ async function completePaymentReview(
     );
     return;
   }
+  if (context.decision === "return_to_previous") {
+    showSuccess("已退回上一审批节点重新审批。");
+    await loadDetail();
+    return;
+  }
   showSuccess("付款审批已通过。");
   await loadDetail();
 }
@@ -1553,18 +1559,19 @@ function confirmA5PaymentApprove(payload: JgInlineApprovalActionPayload) {
 }
 
 function confirmA5PaymentReturn(payload: JgInlineApprovalActionPayload) {
+  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "return_to_applicant";
   return executeSpotProcurementPaymentReviewAction({
-    decision: "return_to_applicant",
+    decision,
     capture: () =>
       capturePaymentReviewContext(
-        "return_to_applicant",
+        decision,
         payload,
         "real_payment"
       ),
     preflight: (context) =>
       prepareSpotProcurementPaymentReviewAction({
         ...context,
-        decision: "return_to_applicant",
+        decision,
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,
@@ -1593,18 +1600,19 @@ function confirmLegacyPaymentApprove(payload: JgInlineApprovalActionPayload) {
 }
 
 function confirmLegacyPaymentReturn(payload: JgInlineApprovalActionPayload) {
+  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "return_to_applicant";
   return executeSpotProcurementPaymentReviewAction({
-    decision: "return_to_applicant",
+    decision,
     capture: () =>
       capturePaymentReviewContext(
-        "return_to_applicant",
+        decision,
         payload,
         "legacy"
       ),
     preflight: (context) =>
       prepareSpotProcurementPaymentReviewAction({
         ...context,
-        decision: "return_to_applicant",
+        decision,
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,
@@ -3146,6 +3154,7 @@ function canInvalidateInvoiceRow(row: {
           :show-return="true"
           return-label="退回申请人修改"
           :show-reject="false"
+          :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
           :requires-self-review="reviewRequiresSelfReviewConfirmation"
           test-id="spot-payment-inline-approval"
           @approve="confirmA5PaymentApprove"
@@ -3169,6 +3178,7 @@ function canInvalidateInvoiceRow(row: {
           :show-return="true"
           return-label="退回申请人"
           :show-reject="false"
+          :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
           :requires-self-review="reviewRequiresSelfReviewConfirmation"
           test-id="spot-payment-inline-approval"
           @approve="confirmLegacyPaymentApprove"
@@ -3244,13 +3254,6 @@ function canInvalidateInvoiceRow(row: {
           @submit="submitApplication"
           @cancel="cancelApplication"
         />
-
-        <t-card
-          title="审批历程"
-          :bordered="true"
-        >
-          <ApprovalTimeline :items="detail.approvalTimeline" />
-        </t-card>
       </div>
 
       <section
@@ -3754,6 +3757,7 @@ function canInvalidateInvoiceRow(row: {
       business-type="spot_procurement_payment"
       :business-id="payment?.id"
       :refresh-key="`${payment?.id ?? ''}:${payment?.status ?? ''}:${payment?.updatedAt ?? ''}:${detail?.executions.length ?? 0}`"
+      @loaded="latestApprovalFlow = $event"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar

@@ -1383,7 +1383,7 @@ describe("spot procurement API client", () => {
     expect(module).not.toHaveProperty("reviewSpotProcurementA5Payment");
     expectTypeOf<
       ReviewSpotProcurementPaymentPayload["decision"]
-    >().toEqualTypeOf<"approve" | "return_to_applicant">();
+    >().toEqualTypeOf<"approve" | "return_to_applicant" | "return_to_previous">();
     expect(module).toHaveProperty(
       "executeSpotProcurementPaymentReviewAction"
     );

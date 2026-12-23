@@ -244,6 +244,40 @@ const TTooltipStub = defineComponent({
   }
 });
 
+const TRadioGroupStub = defineComponent({
+  name: "TRadioGroup",
+  inheritAttrs: false,
+  props: {
+    modelValue: { type: String, default: "applicant" },
+    disabled: { type: Boolean, default: false }
+  },
+  emits: ["update:modelValue"],
+  setup(props, { attrs, slots, emit }) {
+    return () =>
+      h(
+        "t-radio-group",
+        {
+          ...attrs,
+          modelValue: props.modelValue,
+          disabled: props.disabled,
+          onSelectValue: (val: string) => emit("update:modelValue", val)
+        },
+        slots.default?.()
+      );
+  }
+});
+
+const TRadioStub = defineComponent({
+  name: "TRadio",
+  inheritAttrs: false,
+  props: {
+    value: { type: String, default: "" }
+  },
+  setup(props, { attrs, slots }) {
+    return () => h("t-radio", { ...attrs, value: props.value }, slots.default?.());
+  }
+});
+
 function mountPanel(
   props: Record<string, unknown> = {},
   slots: Record<string, () => Vue.VNodeChild> = {}
@@ -261,6 +295,8 @@ function mountPanel(
   app.component("TButton", TButtonStub);
   app.component("TPopconfirm", TPopconfirmStub);
   app.component("TTooltip", TTooltipStub);
+  app.component("TRadioGroup", TRadioGroupStub);
+  app.component("TRadio", TRadioStub);
   app.mount(root);
   return { root, app };
 }
@@ -358,6 +394,8 @@ describe("JgInlineApprovalPanel", () => {
     controlledApp.component("TButton", TButtonStub);
     controlledApp.component("TPopconfirm", TPopconfirmStub);
     controlledApp.component("TTooltip", TTooltipStub);
+    controlledApp.component("TRadioGroup", TRadioGroupStub);
+    controlledApp.component("TRadio", TRadioStub);
     controlledApp.mount(controlledRoot);
 
     const controlledTextarea = walk(controlledRoot).find(
@@ -616,6 +654,8 @@ describe("JgInlineApprovalPanel", () => {
     app.component("TButton", TButtonStub);
     app.component("TPopconfirm", TPopconfirmStub);
     app.component("TTooltip", TTooltipStub);
+    app.component("TRadioGroup", TRadioGroupStub);
+    app.component("TRadio", TRadioStub);
     app.mount(root);
 
     // Server error renders immediately
@@ -670,6 +710,48 @@ describe("JgInlineApprovalPanel", () => {
     const approveTooltip = walk(disabledApproveMount.root).find((node) => node.tag === "t-tooltip");
     expect(approveTooltip?.props.content).toBe("存在未解决风险项");
     disabledApproveMount.app.unmount();
+  });
+
+  it("supports two-choice returnTarget (applicant vs previous node) when canReturnToPrevious is true", async () => {
+    const onReject = vi.fn();
+    const { root, app } = mountPanel({
+      showApprove: true,
+      showReject: true,
+      canReturnToPrevious: true,
+      rejectRequireConfirm: true,
+      onReject
+    });
+
+    const selector = walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-return-target");
+    expect(selector).toBeDefined();
+    expect(textOf(root)).toContain("退回原发起人修改重提");
+    expect(textOf(root)).toContain("退回上一审批节点重审");
+
+    const commentBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    );
+    (commentBox!.props.onInputValue as (val: string) => void)("请上一节点重新复核数量");
+    await nextTick();
+
+    const radioGroup = walk(root).find((node) => node.tag === "t-radio-group");
+    expect(radioGroup?.props.modelValue).toBe("applicant");
+    (radioGroup!.props.onSelectValue as (val: string) => void)("previous");
+    await nextTick();
+
+    const rejectPopconfirm = walk(root).find(
+      (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "reject"
+    );
+    expect(String(rejectPopconfirm?.props.confirmBtn)).toBe("确认退回上一节点");
+    (rejectPopconfirm!.props.onTriggerConfirm as () => void)();
+    await nextTick();
+
+    expect(onReject).toHaveBeenCalledWith({
+      comment: "请上一节点重新复核数量",
+      selfReviewReason: "",
+      confirmationPassword: "",
+      returnTarget: "previous"
+    });
+    app.unmount();
   });
 
   it("enforces zero-modal architecture, --jg-* tokens, and mobile <= 767px full-width 44px touch targets", () => {

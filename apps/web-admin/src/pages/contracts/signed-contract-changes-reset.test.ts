@@ -32,6 +32,7 @@ function compileClientSignedChanges(): Vue.Component {
     vue: Vue,
     "@jiangkong/shared-domain": sharedDomain,
     "../../api/error-message": errorMessageModule,
+    "../../components/ApprovalProgressPanel.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../components/JgInlineFileGallery.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../lib/feedback-toast": { toastSuccess: vi.fn() },
     "../../lib/money": moneyModule,

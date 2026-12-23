@@ -17,6 +17,7 @@ import {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import type { FundReceiptEvidenceFile } from "../../api/fund-account-advance.api";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -479,6 +480,12 @@ onMounted(() => {
         />
       </div>
     </t-dialog>
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="contract_legacy_debt_offset"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.revision}`"
+    />
   </JgActionPageShell>
 </template>
 
