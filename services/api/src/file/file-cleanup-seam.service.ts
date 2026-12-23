@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
@@ -7,6 +7,7 @@ import {
   type CleanupManifest,
   type CleanupTarget
 } from "./file-binding-manifest";
+import { OfficePreviewMemoryCache } from "./office-preview-memory-cache";
 import {
   isValidObjectKey,
   withObjectStorageRetry,
@@ -57,7 +58,10 @@ function objectKeyFingerprint(objectKey: string): string {
 export class FileCleanupSeamService {
   private readonly logger = new Logger(FileCleanupSeamService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly officePreviewCache?: OfficePreviewMemoryCache
+  ) {}
 
   /** 只读：解析清理目标并生成精确文件绑定清单（永不执行删除）。 */
   previewManifest(
@@ -99,6 +103,7 @@ export class FileCleanupSeamService {
     storage: VersionedObjectStorage
   ): Promise<{ deletedKeys: string[] }> {
     this.assertExactObjectKeyScope(objectKeys);
+    this.officePreviewCache?.evictByObjectKeys(objectKeys);
     const residuals: ResidualObject[] = [];
     for (const objectKey of objectKeys) {
       await this.deleteExactObject(objectKey, storage, residuals);
